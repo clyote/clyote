@@ -589,6 +589,11 @@ fn read_tracked_streams(
 
         let mut batch = Vec::with_capacity(PAGE_ROWS);
         if let Some(last_version) = committed_version {
+            // The database is at an earlier version than the one committed: it was restored. Its
+            // changes since then have versions this position would skip.
+            if last_version > current_version {
+                return Err(ExecutionError::SourceCursorInvalid);
+            }
             // Verify retention window has not expired for this table
             let fq_name = format!("{schema}.{table}");
             let min_valid = session.integer(MIN_VALID_VERSION_SQL, Some(fq_name.as_str()))?;
@@ -1176,6 +1181,25 @@ mod tests {
         );
         assert!(records.is_empty());
         assert!(outcome.next_cursor_states.is_empty());
+    }
+
+    #[test]
+    fn a_saved_version_the_database_has_not_reached_is_refused() {
+        let mut session = FakeSession::new();
+        let (result, outcome, records) = run(&mut session, Some(12));
+        assert!(matches!(result, Err(ExecutionError::SourceCursorInvalid)));
+        assert_eq!(
+            session.statements.last().map(String::as_str),
+            Some("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION")
+        );
+        assert!(records.is_empty());
+        assert!(outcome.next_cursor_states.is_empty());
+
+        // A server with no new change is at the saved version.
+        let mut session = FakeSession::new();
+        session.changes = Vec::new();
+        let (result, _, _) = run(&mut session, Some(9));
+        result.expect("the saved version is the current one");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, NullReason, Replaced, RowNulls,
-    SourceRefusal, SyncMode,
+    SourceRefusal, SyncMode, check_cursor_nulls,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
@@ -19,7 +19,8 @@ use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
 };
-use duckdb::types::{TimeUnit, ValueRef};
+use duckdb::core::{LogicalTypeHandle, LogicalTypeId};
+use duckdb::types::{TimeUnit, Value as DuckValue, ValueRef};
 use duckdb::{AccessMode, Connection};
 use serde_json::{Map, Value, json};
 
@@ -792,6 +793,28 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         if condition.is_some() && committed_cursor.is_some() {
             row_filter::note_resumed(&format!("{schema}.{table}"));
         }
+        if incremental {
+            // No comparison matches NULL, so a cursor would leave such a row out on every run.
+            let field = cursor_field.ok_or(ExecutionError::Configuration)?;
+            let empty = format!("{} IS NULL", quote_identifier(field));
+            let rows: i64 = conn
+                .query_row(
+                    &format!(
+                        "SELECT COUNT(*) FROM {table_sql}{}",
+                        row_filter::clause(condition, Some(&empty))
+                    ),
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|_| {
+                    absent(&conn, context.config, schema, table).unwrap_or(ExecutionError::Http)
+                })?;
+            check_cursor_nulls(
+                u64::try_from(rows).map_err(|_| ExecutionError::Response)?,
+                &format!("{schema}.{table}"),
+                field,
+            )?;
+        }
         // Only the columns the pipeline lists are selected; none listed reads them all.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let select_list = clyote_core::sources::columns::select_list(
@@ -855,10 +878,14 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             None => stmt.query([]).map_err(|_| ExecutionError::Http)?,
         };
         // In duckdb-rs, column metadata is available after starting query execution.
-        let column_names: Vec<String> = rows
-            .as_ref()
-            .ok_or(ExecutionError::Response)?
-            .column_names();
+        let statement = rows.as_ref().ok_or(ExecutionError::Response)?;
+        let column_names: Vec<String> = statement.column_names();
+        // Before the first row: the library panics on a value of some of these types.
+        for (idx, column) in column_names.iter().enumerate() {
+            if let Some(kind) = unreadable_type(&statement.column_logical_type(idx), false) {
+                return Err(unreadable_column(schema, table, column, kind));
+            }
+        }
         context.sink.columns(selected.source_index, &column_names)?;
 
         let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
@@ -878,11 +905,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             let mut replaced = RowNulls::default();
             for (idx, col_name) in column_names.iter().enumerate() {
                 let raw = row.get_ref(idx).map_err(|_| ExecutionError::Response)?;
-                let held = !matches!(raw, ValueRef::Null);
-                let value = value_ref_to_json(raw);
+                let mut lost = false;
+                let value = value_ref_to_json(raw, &mut lost)
+                    .map_err(|kind| unreadable_column(schema, table, col_name, kind))?;
                 // A number or a date that JSON and the row cannot hold, such as `NaN` or an
                 // infinite date, is written as null.
-                if held && value.is_null() {
+                if lost {
                     replaced
                         .replaced
                         .push(Replaced::new(col_name.clone(), NullReason::OutOfRange));
@@ -1229,7 +1257,15 @@ fn discover_table_schema(
 
 fn duckdb_type_to_json_schema(sql_type: &str) -> (&'static str, Option<&'static str>) {
     let upper = sql_type.to_ascii_uppercase();
-    if upper.contains("BOOL") {
+    // The type of a nested value or of an `ENUM` holds other type names and the column's own
+    // words, so it is told apart before they are looked for.
+    let nested = upper.ends_with(']')
+        || ["STRUCT", "MAP", "UNION", "ENUM"]
+            .iter()
+            .any(|prefix| upper.starts_with(prefix));
+    if nested {
+        ("string", None)
+    } else if upper.contains("BOOL") {
         ("boolean", None)
     } else if upper.contains("INT") && !upper.contains("INTERVAL") {
         ("integer", None)
@@ -1249,8 +1285,32 @@ fn duckdb_type_to_json_schema(sql_type: &str) -> (&'static str, Option<&'static 
     }
 }
 
-fn value_ref_to_json(val: ValueRef<'_>) -> Value {
-    match val {
+/// The first part of a column's type that cannot be read without changing its values: a time
+/// whose offset would be dropped, a type the library panics on, or a `UHUGEINT` inside another
+/// type, which arrives negative above the largest `HUGEINT`.
+fn unreadable_type(kind: &LogicalTypeHandle, nested: bool) -> Option<&'static str> {
+    match kind.id() {
+        LogicalTypeId::TimeTZ => Some("TIME WITH TIME ZONE"),
+        LogicalTypeId::TimeNs => Some("TIME_NS"),
+        LogicalTypeId::UHugeint if nested => Some("UHUGEINT inside another type"),
+        _ => (0..kind.num_children()).find_map(|child| unreadable_type(&kind.child(child), true)),
+    }
+}
+
+fn unreadable_column(schema: &str, table: &str, column: &str, kind: &str) -> ExecutionError {
+    refused_source(
+        "CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED",
+        format!(
+            "Column {column} of {schema}.{table} has the type {kind}, which this source cannot read without changing its values. Leave it out with columns, or read a view with CAST({column} AS VARCHAR)."
+        ),
+    )
+}
+
+/// A column's value as JSON; the error names a type that is not read. `lost` is set when a value
+/// that is held is written as null, also inside a list or a struct. Nested values are JSON text,
+/// which keeps the column a string.
+fn value_ref_to_json(raw: ValueRef<'_>, lost: &mut bool) -> Result<Value, &'static str> {
+    let value = match raw {
         ValueRef::Null => Value::Null,
         ValueRef::Boolean(b) => Value::Bool(b),
         ValueRef::TinyInt(n) => json!(n),
@@ -1258,16 +1318,15 @@ fn value_ref_to_json(val: ValueRef<'_>) -> Value {
         ValueRef::Int(n) => json!(n),
         ValueRef::BigInt(n) => json!(n),
         ValueRef::HugeInt(n) => {
-            if let Ok(i) = i64::try_from(n) {
-                json!(i)
-            } else {
-                Value::String(n.to_string())
-            }
+            i64::try_from(n).map_or_else(|_| Value::String(n.to_string()), |n| json!(n))
         }
         ValueRef::UTinyInt(n) => json!(n),
         ValueRef::USmallInt(n) => json!(n),
         ValueRef::UInt(n) => json!(n),
         ValueRef::UBigInt(n) => json!(n),
+        ValueRef::UHugeInt(n) => {
+            i64::try_from(n).map_or_else(|_| Value::String(n.to_string()), |n| json!(n))
+        }
         ValueRef::Float(f) => {
             serde_json::Number::from_f64(f64::from(f)).map_or(Value::Null, Value::Number)
         }
@@ -1279,7 +1338,7 @@ fn value_ref_to_json(val: ValueRef<'_>) -> Value {
                 .map_or_else(|_| Value::String(text), Value::Number)
         }
         ValueRef::Text(bytes) => Value::String(String::from_utf8_lossy(bytes).into_owned()),
-        ValueRef::Blob(bytes) => {
+        ValueRef::Blob(bytes) | ValueRef::Geometry(bytes) => {
             Value::String(base64::engine::general_purpose::STANDARD.encode(bytes))
         }
         ValueRef::Date32(days) => NaiveDate::from_ymd_opt(1970, 1, 1)
@@ -1312,8 +1371,96 @@ fn value_ref_to_json(val: ValueRef<'_>) -> Value {
                 Value::String(ts.to_rfc3339_opts(chrono::SecondsFormat::Micros, true))
             })
         }
-        other => Value::String(format!("{other:?}")),
+        ValueRef::Interval {
+            months,
+            days,
+            nanos,
+        } => Value::String(interval_text(months, days, nanos)),
+        ValueRef::Enum(..) => Value::String(raw.as_str().map_err(|_| "ENUM")?.to_owned()),
+        ValueRef::List(..)
+        | ValueRef::Array(..)
+        | ValueRef::Struct(..)
+        | ValueRef::Map(..)
+        | ValueRef::Union(..) => match nested_to_json(&raw.to_owned(), lost)? {
+            // A union whose member holds NULL is NULL: nothing is lost.
+            Value::Null => return Ok(Value::Null),
+            value => Value::String(value.to_string()),
+        },
+        _ => return Err("unknown to this release"),
+    };
+    *lost |= value.is_null() && !matches!(raw, ValueRef::Null);
+    Ok(value)
+}
+
+/// A value of a list, a struct, a map or a union as JSON. The library cannot borrow an owned
+/// value of these kinds, so they are matched here and only the others are borrowed.
+fn nested_to_json(value: &DuckValue, lost: &mut bool) -> Result<Value, &'static str> {
+    Ok(match value {
+        DuckValue::Enum(label) => Value::String(label.clone()),
+        DuckValue::List(items) | DuckValue::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| nested_to_json(item, lost))
+                .collect::<Result<_, _>>()?,
+        ),
+        DuckValue::Struct(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(name, item)| nested_to_json(item, lost).map(|item| (name.clone(), item)))
+                .collect::<Result<_, _>>()?,
+        ),
+        DuckValue::Map(entries) => {
+            let pairs = entries
+                .iter()
+                .map(|(key, item)| -> Result<_, &'static str> {
+                    Ok((nested_to_json(key, lost)?, nested_to_json(item, lost)?))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            if pairs.iter().all(|(key, _)| key.is_string()) {
+                Value::Object(
+                    pairs
+                        .into_iter()
+                        .filter_map(|(key, item)| Some((key.as_str()?.to_owned(), item)))
+                        .collect(),
+                )
+            } else {
+                Value::Array(
+                    pairs
+                        .into_iter()
+                        .map(|(key, item)| json!({ "key": key, "value": item }))
+                        .collect(),
+                )
+            }
+        }
+        DuckValue::Union(member) => nested_to_json(member, lost)?,
+        scalar => value_ref_to_json(ValueRef::from(scalar), lost)?,
+    })
+}
+
+/// An interval as ISO 8601 writes one, its three parts kept apart: none converts to another.
+/// Each part carries its own sign, and a part that is zero is left out.
+fn interval_text(months: i32, days: i32, nanos: i64) -> String {
+    let mut text = "P".to_owned();
+    if months != 0 {
+        text += &format!("{months}M");
     }
+    if days != 0 {
+        text += &format!("{days}D");
+    }
+    if nanos != 0 || (months == 0 && days == 0) {
+        let sign = if nanos < 0 { "-" } else { "" };
+        let nanos = nanos.unsigned_abs();
+        let (seconds, rest) = (nanos / 1_000_000_000, nanos % 1_000_000_000);
+        let fraction = if rest == 0 {
+            String::new()
+        } else if rest % 1_000_000 == 0 {
+            format!(".{:03}", rest / 1_000_000)
+        } else {
+            format!(".{:06}", rest / 1_000)
+        };
+        text += &format!("T{sign}{seconds}{fraction}S");
+    }
+    text
 }
 
 #[cfg(test)]
@@ -1823,6 +1970,160 @@ mod tests {
         let (outcome, records) = read(&config, &plan, Mode::Sample { pages: 2 }, BTreeMap::new());
         assert_eq!(records[&1].len(), 600);
         assert!(!outcome.report.incomplete_sampling);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn nested_and_special_types_are_read_as_their_values() {
+        let (path, config, plan) = tables(
+            "values",
+            "CREATE TABLE orders (
+               status ENUM('open', 'paid'),
+               quantities INTEGER[],
+               tags VARCHAR[],
+               sizes INTEGER[2],
+               delivery STRUCT(city VARCHAR, day DATE),
+               labels MAP(VARCHAR, INTEGER),
+               codes MAP(INTEGER, VARCHAR),
+               lines STRUCT(sku VARCHAR, units INTEGER)[],
+               choice UNION(units INTEGER, note VARCHAR),
+               lead_time INTERVAL,
+               overdue INTERVAL,
+               no_time INTERVAL,
+               few UHUGEINT,
+               many UHUGEINT,
+               levels DOUBLE[]);
+             INSERT INTO orders VALUES (
+               'paid', [1, 2], ['a', NULL], [3, 4],
+               {'city': 'Porto', 'day': DATE '2026-01-02'},
+               MAP {'gift': 1}, MAP {7: 'express'},
+               [{'sku': 'A1', 'units': 2}],
+               union_value(note := 'call first'),
+               INTERVAL '1 month 2 days 3.004 seconds',
+               INTERVAL '-1 month -2 days -3 seconds',
+               INTERVAL '0 seconds',
+               '5', '340282366920938463463374607431768211455',
+               [CAST('nan' AS DOUBLE)]);
+             INSERT INTO orders DEFAULT VALUES;",
+            json!([{ "name": "orders" }]),
+            json!([{ "name": "orders" }]),
+        );
+        let (outcome, rows) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(
+            rows[&0][0],
+            json!({
+                "status": "paid",
+                "quantities": "[1,2]",
+                "tags": "[\"a\",null]",
+                "sizes": "[3,4]",
+                "delivery": "{\"city\":\"Porto\",\"day\":\"2026-01-02\"}",
+                "labels": "{\"gift\":1}",
+                "codes": "[{\"key\":7,\"value\":\"express\"}]",
+                "lines": "[{\"sku\":\"A1\",\"units\":2}]",
+                "choice": "\"call first\"",
+                "lead_time": "P1M2DT3.004S",
+                "overdue": "P-1M-2DT-3S",
+                "no_time": "PT0S",
+                "few": 5,
+                "many": "340282366920938463463374607431768211455",
+                "levels": "[null]",
+            })
+        );
+        assert!(
+            rows[&0][1]
+                .as_object()
+                .is_some_and(|row| row.values().all(Value::is_null))
+        );
+        assert_eq!(
+            outcome.report.nulled_values[&0].by_field,
+            BTreeMap::from([("levels".to_owned(), 1)])
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_type_that_cannot_be_read_is_refused_by_the_column_name() {
+        let setup = "CREATE TABLE orders (
+               id BIGINT,
+               opens TIMETZ,
+               sharp TIME_NS,
+               totals UHUGEINT[],
+               deep STRUCT(counts MAP(VARCHAR, UHUGEINT)),
+               kind ENUM('TIME_NS'));
+             INSERT INTO orders VALUES
+               (1, '10:00:00+02', '10:00:00.000000001', [1], {'counts': MAP {'a': 1}}, 'TIME_NS');";
+        for column in ["opens", "sharp", "totals", "deep"] {
+            let (path, config, plan) = tables(
+                column,
+                setup,
+                json!([{ "name": "orders" }]),
+                json!([{ "name": "orders", "columns": ["id", column] }]),
+            );
+            let Err(error) = try_read(&config, &plan, Mode::Read, BTreeMap::new()) else {
+                panic!("{column} is read");
+            };
+            let shown = error.to_string();
+            assert!(
+                shown.starts_with("CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED"),
+                "{shown}"
+            );
+            assert!(
+                shown.contains(&format!("Column {column} of main.orders")),
+                "{shown}"
+            );
+            let _ = std::fs::remove_file(&path);
+        }
+        // Left out, they stop nothing, and a label that spells a type name is a label.
+        let (path, config, plan) = tables(
+            "left-out",
+            setup,
+            json!([{ "name": "orders" }]),
+            json!([{ "name": "orders", "columns": ["id", "kind"] }]),
+        );
+        let (_, rows) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(rows[&0], [json!({ "id": 1, "kind": "TIME_NS" })]);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_nested_type_is_discovered_as_a_string() {
+        for kind in [
+            "INTEGER[]",
+            "INTEGER[3]",
+            "STRUCT(a INTEGER)",
+            "MAP(VARCHAR, INTEGER)",
+            "UNION(units INTEGER, note VARCHAR)",
+            "ENUM('print', 'web')",
+        ] {
+            assert_eq!(duckdb_type_to_json_schema(kind), ("string", None), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_null_cursor_stops_an_incremental_read() {
+        let (path, config, plan) = tables(
+            "null-cursor",
+            "CREATE TABLE orders (id BIGINT, status VARCHAR);
+             INSERT INTO orders VALUES (1, 'paid'), (NULL, 'draft');",
+            json!([{ "name": "orders", "cursor_field": "id", "cursor_kind": "incrementing" }]),
+            json!([{ "name": "orders", "sync_mode": "incremental" }]),
+        );
+        // A NULL outside `where` is not a row of the stream.
+        let filtered = filtered(&plan, "status = 'paid'");
+        let (first, rows) = read(&config, &filtered, Mode::Extract, BTreeMap::new());
+        assert_eq!(rows[&0].len(), 1);
+        // On the first run and after it, the count comes before any row.
+        for committed in [BTreeMap::new(), first.next_cursor_states.clone()] {
+            let Err(error) = try_read(&config, &plan, Mode::Extract, committed) else {
+                panic!("the NULL cursor is left out");
+            };
+            let shown = error.to_string();
+            assert!(shown.starts_with("CLY-SOURCE-CURSOR-NULL"), "{shown}");
+            assert!(shown.contains("main.orders, column id: 1 row"), "{shown}");
+        }
+        // A read of the whole table takes the row.
+        let (_, whole) = read(&config, &plan, Mode::Read, BTreeMap::new());
+        assert_eq!(whole[&0].len(), 2);
         let _ = std::fs::remove_file(&path);
     }
 

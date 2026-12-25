@@ -363,58 +363,104 @@ fn completed_async_job_resumes_download_without_recreating_or_repolling() {
     .unwrap();
     let mut creates = 0;
     let mut polls = 0;
-    let first = execute_async_job(
-        &mut control,
-        &mut clock,
-        None,
-        identity(),
-        &statuses,
-        Duration::from_secs(60),
-        Duration::from_secs(1),
-        5,
-        128,
-        |_| {
-            creates += 1;
-            Ok("job-1".into())
-        },
-        |job_id, _| {
-            polls += 1;
-            assert_eq!(job_id, "job-1");
-            Ok(AsyncPollResult {
-                status: "DONE".into(),
-                download_target: Some("https://example.invalid/result.csv".into()),
-            })
-        },
-        |target, limit, _| {
-            assert_eq!(target, "https://example.invalid/result.csv");
-            assert_eq!(limit, 128);
-            Ok(b"id,name\n1,Ada\n".to_vec())
-        },
-    )
-    .unwrap();
+    let mut attempt = || {
+        execute_async_job_with_context(
+            &mut control,
+            &mut clock,
+            None,
+            identity(),
+            &statuses,
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+            Duration::ZERO,
+            Duration::from_secs(1),
+            5,
+            128,
+            true,
+            |_, _, _| {
+                creates += 1;
+                Ok("job-1".into())
+            },
+            |_, _, job_id, _| {
+                polls += 1;
+                assert_eq!(job_id, "job-1");
+                Ok(AsyncPollResult {
+                    status: "DONE".into(),
+                    download_target: Some("result-7".into()),
+                })
+            },
+            |_, _, _, target, limit, _| {
+                assert_eq!(target, "result-7");
+                assert_eq!(limit, 128);
+                Ok(b"id,name\n1,Ada\n".to_vec())
+            },
+            |_, _, _, _| Ok(()),
+        )
+        .unwrap()
+    };
+    let first = attempt();
+    let resumed = attempt();
     assert_eq!(first, Some(b"id,name\n1,Ada\n".to_vec()));
-
-    let resumed = execute_async_job(
-        &mut control,
-        &mut clock,
-        None,
-        identity(),
-        &statuses,
-        Duration::from_secs(60),
-        Duration::from_secs(1),
-        5,
-        128,
-        |_| panic!("a persisted job must not be created again"),
-        |_, _| panic!("a persisted completed job must not be polled again"),
-        |target, _, _| {
-            assert_eq!(target, "https://example.invalid/result.csv");
-            Ok(b"id,name\n1,Ada\n".to_vec())
-        },
-    )
-    .unwrap();
     assert_eq!(resumed, first);
     assert_eq!(creates, 1);
     assert_eq!(polls, 1);
+}
+
+#[test]
+fn a_download_address_is_never_stored_and_a_later_attempt_asks_for_it_again() {
+    let mut control = Control::default();
+    let mut clock = TestClock {
+        now: instant("2026-10-03T12:00:00Z"),
+        elapsed: Duration::ZERO,
+        sleeps: 0,
+    };
+    let statuses = JobStatusMap::compile(&serde_json::json!({
+        "type":"JobStatusMap",
+        "running":["RUNNING"],
+        "completed":["DONE"],
+        "failed":["ERROR"],
+        "timeout":["EXPIRED"]
+    }))
+    .unwrap();
+    let mut creates = 0;
+    let mut polls = 0;
+    for attempt in 1..=2 {
+        let address = format!("https://example.invalid/result.csv?sig={attempt}");
+        let bytes = execute_async_job(
+            &mut control,
+            &mut clock,
+            None,
+            identity(),
+            &statuses,
+            Duration::from_secs(60),
+            Duration::from_secs(1),
+            5,
+            128,
+            |_| {
+                creates += 1;
+                Ok("job-1".into())
+            },
+            |job_id, _| {
+                polls += 1;
+                assert_eq!(job_id, "job-1");
+                Ok(AsyncPollResult {
+                    status: "DONE".into(),
+                    download_target: Some(address.clone()),
+                })
+            },
+            |target, _, _| {
+                assert_eq!(target, address);
+                Ok(b"id,name\n1,Ada\n".to_vec())
+            },
+        )
+        .unwrap();
+        assert_eq!(bytes, Some(b"id,name\n1,Ada\n".to_vec()));
+        for (_, record) in control.values.values() {
+            assert!(!String::from_utf8_lossy(record).contains("example.invalid"));
+        }
+    }
+    assert_eq!(creates, 1);
+    assert_eq!(polls, 2);
 }
 
 #[test]
@@ -608,7 +654,7 @@ fn oversized_async_download_fails_before_returning_bytes() {
         SourceJobRecord::decode(&control.values[&identity().control_key().unwrap()].1)
             .unwrap()
             .status,
-        SourceJobStatus::Completed
+        SourceJobStatus::Running
     );
 }
 

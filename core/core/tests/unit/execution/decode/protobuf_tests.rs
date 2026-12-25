@@ -76,6 +76,21 @@ mod with_feature {
     }
 
     #[test]
+    fn a_message_of_many_empty_elements_is_refused_while_its_value_is_built() {
+        // An element is two bytes of the body and many more once it is a value.
+        let body = feed_body(json!({"entity": vec![json!({}); 100_000]}));
+        let memory = crate::execution::MemoryBudget::new(1 << 20);
+        let error = feed()
+            .decode_budgeted(&body, 10, body.len(), &mut 0, &memory)
+            .err()
+            .unwrap();
+        assert!(matches!(error, ExecutionError::Budget));
+        // The budget was taken step by step, not asked for once the value was whole.
+        assert!(memory.metrics().peak_bytes > 1 << 19);
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
     fn a_body_that_is_not_the_message_is_a_body_failure() {
         let error = decode(&feed(), &[0x12, 0x7f, 0x01], 1 << 20).unwrap_err();
         assert!(matches!(error, ExecutionError::ProtobufBody));

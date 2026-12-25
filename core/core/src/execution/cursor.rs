@@ -786,7 +786,7 @@ pub(super) fn parse_one(format: &str, value: &Value) -> Option<DateTime<Utc>> {
                 .as_str()
                 .filter(|raw| raw.len() == 13)
                 .and_then(|raw| {
-                    NaiveDate::parse_from_str(&raw[..10], "%Y-%m-%d")
+                    NaiveDate::parse_from_str(raw.get(..10)?, "%Y-%m-%d")
                         .ok()?
                         .and_hms_opt(raw.get(11..)?.parse().ok()?, 0, 0)
                 })

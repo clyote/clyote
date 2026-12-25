@@ -664,7 +664,8 @@ pub enum ExecutionError {
         stream: String,
         field: String,
     },
-    /// A committed source cursor cannot be read: it is corrupt, or it names another schema version.
+    /// A committed source cursor cannot be read: it is corrupt, it names another schema version, or
+    /// it names a place the source no longer has, because it was restored or its log was dropped.
     /// The run refuses to start from it; resetting the stream's state reads the origin again.
     SourceCursorInvalid,
     /// The origin a view source reads does not write the column profile and record layout its source

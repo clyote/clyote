@@ -896,8 +896,25 @@ impl ExecutionPlan {
         let observed_checkpoints = if repair_hold.is_some() {
             BTreeMap::new()
         } else {
-            self.selected_cursor_checkpoints(&outcome)
-                .map_err(CommittedExecutionError::Execution)?
+            match self.selected_cursor_checkpoints(&outcome) {
+                Ok(checkpoints) => checkpoints,
+                Err(error) => {
+                    // A run left open holds its lease, and the next one is refused until it ends.
+                    let _ = crate::commit::finish_failed_run(
+                        store,
+                        pipeline_id,
+                        &run_id,
+                        &attempt_id,
+                        owner,
+                        fence,
+                        clock.now(),
+                        crate::commit::TerminalStatus::Failed,
+                        Some("execution_failed"),
+                        lease_policy.renewal_timeout,
+                    );
+                    return Err(CommittedExecutionError::Execution(error));
+                }
+            }
         };
         // Whether the run moved anything: judged here, where the checkpoint each stream began from
         // and the one the run observed are both at hand, and noted for `clyote run` to report.

@@ -9,4 +9,5 @@ mod contract_migration;
 mod loopback;
 mod planner;
 mod publication;
+mod receipt;
 mod sql;

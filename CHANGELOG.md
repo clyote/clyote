@@ -9,15 +9,33 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
+- **DuckDB source:** an incremental stream now stops with `CLY-SOURCE-CURSOR-NULL` when its cursor column holds a NULL, as the other database sources do. Such rows were never read. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **DuckDB source:** a selected column of the type `TIME WITH TIME ZONE` or `TIME_NS`, or with a `UHUGEINT` inside another type, is now refused with `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED`. A time with a zone was read without its offset. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A CSV file with a row longer than its header, a quote that is never closed, or a column name twice now stops the run of a `files` source,** with the file and the line. Before, cells or whole rows were left out without a word. A column name twice stops an Excel worksheet too. A shorter row is still read with nulls, and the run now says how many. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A date whose year has fewer than four digits is not a date.** `25-12-24` was kept as a day of the year 25. In a column of type `date`, or a timestamp without a zone, it is now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or in a declared column of a `files` source. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 
 ### Fixed
 
+- **SQL Server and PostgreSQL change capture:** a source that is behind the saved position, after a restore for example, stops the run with `CLY-EXECUTION-SOURCE-CURSOR-INVALID`. Before, the run went on and could leave changes out. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **ClickHouse destination:** the batch of a streaming source is confirmed once its rows are published, and a run that leaves work for the next run says so, with `windows_remaining: true`. Before, the chain ended after one batch and a webhook sender was asked to send again rows that were stored. When one stream of a run is published and a later one fails, the batch is not confirmed, and the rows of the first may arrive twice.
+- **Databricks destination:** a run that leaves work for the next run says so, with `windows_remaining: true`, so a chain of runs goes on at once. It always said false, and each further link waited for the schedule. The number of partition states dropped is reported too.
+- **MySQL change capture:** the message of error 1236 also names another reader with the same `server_id`, where no reset of the state is needed.
+- **DuckDB destination:** a column whose name holds a control character, such as a tab, holds its values. It was null in every row.
+- **DuckDB source:** `ENUM`, lists, `STRUCT`, `MAP`, `UNION`, `INTERVAL`, `UHUGEINT` and `GEOMETRY` columns are read as their values, nested ones as JSON text. They were stored as an internal text. Discovery calls a list, a struct, a map, a union and an enum a string.
 - **Avro in the `files` source:** decimals, times and durations are read as their exact text. Before, the column held an internal text such as `Decimal(Decimal { value: 12345, len: 2 })`. A value that cannot be read this way, such as a decimal of more than 38 digits, stops the run.
 - **Excel in the `files` source:** dates of workbooks that count from 1904, text with a Japanese reading aid, empty shared strings and empty cells written without a reference are read right. A cell that names a shared string the workbook does not have, or a workbook of several sheets that does not say which file holds the one read, stops the run.
 - **Memory:** an Excel, Parquet or ORC file whose repeated text passes the memory limit is refused earlier, and such a Parquet file is no longer called unreadable.
 - **Local folders of a `files` source:** a run says how many links that lead outside the folder or have no target, and names that are not UTF-8, it did not read. A link with no target no longer stops the run.
+- **Templates:** `replace`, `join` and `regex_replace` refuse a text over 64 KiB before they build it, and `day_delta` refuses a day count outside the range of a date.
+- A cursor of format `%Y-%m-%dT%H` reads a value with a letter outside ASCII as no date, with the usual error.
+- A record with a key named `$serde_json::private::Number` keeps the object it was sent with when Clyote reads its own rows again, in parallel reads, deduplication, repartition and repairs. Before, it could become a number or stop the run.
+- **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.
+
+### Security
+
+- **`protect` follows names joined with dots.** A source can send `address.street`, or the first names of a longer path such as `a.b` of `a.b.c`, as one key: the field under it is hashed or dropped, and such a key in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
+- **The download address of an export job is no longer written to the control records.** A retry of the run asks the provider for it again, and a retry after the job's time limit fails where the stored address was tried before. [Erase it](docs/operations/personal-data.md#erase-it) says how to remove what earlier releases wrote.
+- **SQL views of the runs:** the functions the views call are written by the run whenever it makes a view, also when a function of that name is already in the schema. A role that does not own such a function is told so, and the run goes on. Give Clyote a schema in which only its role can create objects. See [Tables](docs/reference/destinations/postgres.md#tables).
 
 ## [0.4.2] - 2026-12-25
 

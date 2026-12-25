@@ -6,7 +6,7 @@ use clyote_core::output_contract::{
 };
 use serde_json::Value;
 
-use crate::{quote_identifier, sql_literal};
+use crate::{quote_identifier, quoted_path_part, sql_literal};
 
 /// What a declared property is stored as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,11 +167,7 @@ impl Column {
 
     /// The value of this column in a staged row: a cast of the record's own JSON text.
     pub(crate) fn stage_expression(&self) -> String {
-        let path = format!(
-            "$.{}",
-            serde_json::to_string(&self.name).expect("a string serializes")
-        );
-        let path = sql_literal(&path);
+        let path = sql_literal(&format!("$.{}", quoted_path_part(&self.name)));
         match self.kind {
             Kind::Json => format!(
                 "CASE WHEN json_type(json_extract(clyote_stage.data, '{path}')) = 'NULL' THEN NULL ELSE json_extract(clyote_stage.data, '{path}') END"

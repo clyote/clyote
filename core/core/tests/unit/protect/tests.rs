@@ -122,6 +122,31 @@ fn a_field_in_another_spelling_or_shape_is_refused() {
         )),
         CODE_FIELD_MISMATCH
     );
+    // The names joined with dots, all of them or the first ones, are the same field.
+    for (field, record) in [
+        (
+            "address.street",
+            json!({"Address.Street": "Main 1, Recife"}),
+        ),
+        ("a.b.c", json!({"A.b": {"c": "x"}})),
+        ("a.b.c", json!({"a.b": "x"})),
+    ] {
+        assert_eq!(
+            refusal(cleared(&[(field, Action::Drop)], record)),
+            CODE_FIELD_MISMATCH
+        );
+    }
+    let joined = cleared(&[("a.b.c", Action::Drop)], json!({"a.b": {"c": "x"}})).unwrap();
+    assert_eq!(joined, json!({"a.b": {}}));
+    let both = cleared(
+        &[
+            ("address.street", Action::Drop),
+            ("Address.Street", Action::Drop),
+        ],
+        json!({"address.street": "a", "Address.Street": "b", "id": 1}),
+    )
+    .unwrap();
+    assert_eq!(both, json!({"id": 1}));
     // A sibling spelled alike is fine when it is protected too.
     let both = cleared(
         &[("email", Action::Drop), ("Email", Action::Drop)],

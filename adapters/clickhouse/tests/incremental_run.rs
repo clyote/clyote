@@ -17,14 +17,18 @@ mod fixture_pipeline;
 mod incremental_run;
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use buffered_run::{NotCancelled, SOURCE_HOST};
 use clyote_clickhouse::run::ClickHouseRuntime;
 use clyote_core::commit::{RunFailure, RunManifest};
-use clyote_core::execution::HttpRequest;
+use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
 use clyote_core::output_contract::META_COLUMN;
 use incremental_run::{
-    Documents, SourceHttp, failure_code, properties, record, run_attempt, succeeded,
+    Documents, LaggingClock, SourceHttp, failure_code, properties, record, run_attempt,
+    run_attempt_with, succeeded,
 };
 use serde_json::{Value, json};
 
@@ -397,6 +401,54 @@ fn a_resumed_run_reads_from_the_cursor_the_first_run_committed() {
         cursors[1]["generation"].as_i64() > cursors[0]["generation"].as_i64(),
         "a later run commits a higher generation"
     );
+}
+
+/// A source whose every answer takes 50 of the 60 seconds a run has.
+struct SlowSource {
+    inner: SourceHttp,
+    lag: Arc<AtomicU64>,
+}
+
+impl HttpPort for SlowSource {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        if request.url.starts_with(SOURCE_HOST) {
+            self.lag.fetch_add(50, Ordering::SeqCst);
+        }
+        self.inner.send(request, max_bytes, timeout)
+    }
+}
+
+/// A run that stops opening request windows at its soft limit says that windows remain, so the
+/// next run of a chain reads them; the run that reads the rest says that none do.
+#[test]
+fn a_run_stopped_by_its_time_limit_says_that_windows_remain() {
+    let (_documents, loaded) = setup("clickhouse-soft-stop");
+    let state = Arc::new(Mutex::new(Server::default()));
+    let lag = Arc::new(AtomicU64::new(0));
+    let mut http = SlowSource {
+        inner: SourceHttp::new(vec![record(1, "2024-01-01")], answering(&state)),
+        lag: lag.clone(),
+    };
+
+    let stopped = succeeded(run_attempt_with(
+        &ClickHouseRuntime,
+        &loaded,
+        "run-1",
+        "attempt-1",
+        &mut LaggingClock::new(FIRST, lag),
+        &NotCancelled,
+        &mut http,
+    ));
+    assert!(stopped.windows_remaining, "windows were left unread");
+    assert_eq!(http.inner.source_urls.lock().unwrap().len(), 1);
+
+    let rest = go(&loaded, &state, "run-2", "attempt-2", LATER, Vec::new());
+    assert!(!succeeded(rest.result).windows_remaining);
 }
 
 /// A run notes whether it moved anything, as the core's commit path does for every other

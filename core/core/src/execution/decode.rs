@@ -168,18 +168,33 @@ impl Decoder {
             }
             Self::Protobuf { schema, carry } => {
                 // The body is read whole, as an XML document is: it is one message. It may not
-                // be larger than the response limit, and the JSON built from it is charged to
-                // the run's budget as it is built, as the XML tree is.
+                // be larger than the response limit. A few bytes of a message can be many of
+                // JSON, so its text is charged while it is written, and the value while it is
+                // read back from the text.
                 if body.len() > max_bytes {
                     return Err(ExecutionError::ProtobufBodyTooLarge);
                 }
-                let mut value = schema.decode(body).map_err(protobuf_error)?;
-                for copy in carry {
-                    if !copy.apply(&mut value) {
-                        return Err(ExecutionError::Collision);
+                let mut value = {
+                    let mut text = guard.scratch_text();
+                    schema.write_json(body, &mut text).map_err(|failure| {
+                        if guard.exceeded() {
+                            ExecutionError::Budget
+                        } else {
+                            protobuf_error(failure)
+                        }
+                    })?;
+                    parse(text.as_bytes())?
+                };
+                if !carry.is_empty() {
+                    let before = crate::execution::retained_value_bytes(&value);
+                    for copy in carry {
+                        if !copy.apply(&mut value) {
+                            return Err(ExecutionError::Collision);
+                        }
                     }
+                    let after = crate::execution::retained_value_bytes(&value);
+                    guard.charge_bytes(after.saturating_sub(before))?;
                 }
-                guard.charge_value(&value)?;
                 Ok(value)
             }
             Self::Iterable => {

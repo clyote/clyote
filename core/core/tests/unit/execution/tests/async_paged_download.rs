@@ -239,7 +239,9 @@ fn a_resumed_job_pages_the_download_again_without_a_new_job() {
         )
         .is_err()
     );
+    // The address is not stored, so the second attempt polls the same job once for it.
     let mut second = AsyncHttp::new(vec![
+        (200, DONE.to_vec()),
         (
             200,
             br#"{"records":[{"id":1},{"id":2}],"cursor":"c1"}"#.to_vec(),
@@ -257,11 +259,7 @@ fn a_resumed_job_pages_the_download_again_without_a_new_job() {
     )
     .unwrap();
     assert_eq!(ids(&sink), [1, 2, 3]);
-    assert_eq!(
-        second.requests.len(),
-        2,
-        "no job is created or polled again"
-    );
+    assert_eq!(second.requests.len(), 3, "no job is created again");
 }
 
 #[test]

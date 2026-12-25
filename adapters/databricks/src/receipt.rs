@@ -41,6 +41,16 @@ pub(crate) struct Receipt {
     pub outputs: Vec<ExternalCommittedOutput>,
     pub total_records: u64,
     pub memory: MemoryMetrics,
+    /// Left out when there is nothing to say: a receipt written without the field must be written
+    /// again byte for byte when a recovery finishes its run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub windows_remaining: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub partition_states_evicted: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 impl Receipt {
@@ -67,8 +77,8 @@ impl Receipt {
             ExternalRunExtras {
                 memory_estimate: Some(self.memory),
                 destination_buffer_peak_bytes: None,
-                windows_remaining: false,
-                partition_states_evicted: 0,
+                windows_remaining: self.windows_remaining,
+                partition_states_evicted: self.partition_states_evicted,
             },
         )
     }

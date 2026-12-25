@@ -110,7 +110,12 @@ pub struct ClickHouseRuntime;
 
 impl ClickHouseRuntime {
     /// The run, before a failure is noted under its step; see [`DestinationRuntime::run`].
-    fn run_unnoted(invocation: RunInvocation<'_>) -> RunResult {
+    /// `committed` is set once the rows are published: the states a streaming source settles its
+    /// batch against.
+    fn run_unnoted(
+        invocation: RunInvocation<'_>,
+        committed: &mut Option<BTreeMap<usize, Value>>,
+    ) -> RunResult {
         let RunInvocation {
             loaded,
             run_id,
@@ -200,6 +205,9 @@ impl ClickHouseRuntime {
             config: config.clone(),
         }
         .output_identity();
+        // What the read says is left for the next run.
+        let mut windows_remaining = false;
+        let mut partition_states_evicted = 0;
         let outcome = (|| -> Result<Vec<PublishedStream>, RunFailure> {
             let has_terminal = control
                 .has_terminal_record(&client, http, &loaded.pipeline_id, run_id)
@@ -210,6 +218,8 @@ impl ClickHouseRuntime {
                 let markers = control
                     .publication_markers(&client, http, &loaded.pipeline_id, run_id)
                     .map_err(RunFailure::Execution)?;
+                // Nothing was read, so there is no batch to answer or to give up.
+                *committed = Some(BTreeMap::new());
                 return selected
                     .iter()
                     .map(
@@ -329,6 +339,8 @@ impl ClickHouseRuntime {
                         },
                     )
                 })?;
+            windows_remaining = outcome.report.windows_remaining;
+            partition_states_evicted = outcome.report.partition_states_evicted;
             // The cursor each stream proposes, with the generation of this run. It is written
             // with the stream's marker and takes effect only when that stream is published.
             let checkpoints = loaded
@@ -382,6 +394,8 @@ impl ClickHouseRuntime {
             let published = publisher
                 .publish(http, &streams)
                 .map_err(RunFailure::Execution)?;
+            // The rows are visible and their cursors stored, even if the final record fails.
+            *committed = Some(outcome.next_cursor_states);
             control
                 .record_terminal(
                     &client,
@@ -475,8 +489,8 @@ impl ClickHouseRuntime {
             memory_estimate: None,
             continuation: BTreeMap::new(),
             ended_by_expiry: false,
-            windows_remaining: false,
-            partition_states_evicted: 0,
+            windows_remaining,
+            partition_states_evicted,
             checkpoint_outputs: Vec::new(),
             dedup_deltas: false,
             run_progress: None,
@@ -528,7 +542,12 @@ impl DestinationRuntime for ClickHouseRuntime {
     }
 
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
-        let result = Self::run_unnoted(invocation);
+        let loaded = invocation.loaded;
+        let mut committed = None;
+        let result = Self::run_unnoted(invocation, &mut committed);
+        // Settled here, so once on every way out: with the published states, or with none, and
+        // then the sender of a batch is told to send it again.
+        loaded.plan.settle_streams(committed.as_ref());
         if let Err(failure) = &result {
             crate::refusal::note_failure(failure);
         }

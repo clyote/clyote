@@ -109,10 +109,16 @@ fn duckdb_json_path(path: &[String]) -> Result<String, String> {
     let mut result = String::from("$");
     for part in path {
         result.push('.');
-        result
-            .push_str(&serde_json::to_string(part).map_err(|_| "primary_key_invalid".to_owned())?);
+        result.push_str(&quoted_path_part(part));
     }
     Ok(result)
+}
+
+/// One key of a JSON path, as DuckDB reads a quoted one: a backslash escapes only `"` and `\`,
+/// and every other character, a control character too, stands for itself. JSON's own escapes,
+/// such as `\t`, would be taken letter by letter and name another key.
+fn quoted_path_part(part: &str) -> String {
+    format!("\"{}\"", part.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 fn sql_literal(value: &str) -> String {
