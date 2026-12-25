@@ -196,16 +196,43 @@ pub(crate) fn more_pages_event(
     })
 }
 
-/// The structured events of what the run's cursor values showed: the stream, the cursor field, a
-/// closed reason and a count, never a value.
-pub(crate) fn emit_cursor_warnings(
+/// The event of what a source warned about while a run read it
+/// (`clyote_core::sources::warnings`).
+pub(crate) const SOURCE_WARNING_EVENT: &str = "clyote_source_warning";
+
+/// The structured events of the warnings of what a run read: what its cursor values showed (the
+/// stream, the cursor field, a closed reason and a count, never a value) and what its source
+/// warned about.
+pub(crate) fn emit_read_warnings(
     run_id: &str,
     pipeline_id: &str,
-    found: &[clyote_core::cursor_notes::CursorNote],
+    cursor_notes: &[clyote_core::cursor_notes::CursorNote],
+    source_warnings: &[String],
 ) {
-    for note in found {
-        log::emit(&cursor_warning_event(run_id, pipeline_id, note));
+    let cursor = cursor_notes
+        .iter()
+        .map(|note| cursor_warning_event(run_id, pipeline_id, note));
+    let source = source_warnings
+        .iter()
+        .map(|warning| source_warning_event(run_id, pipeline_id, warning));
+    for event in cursor.chain(source) {
+        log::emit(&event);
     }
+}
+
+/// One warning of a source: its sentence, with any control character a name holds as a space.
+pub(crate) fn source_warning_event(
+    run_id: &str,
+    pipeline_id: &str,
+    warning: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "severity": "WARNING",
+        "message": SOURCE_WARNING_EVENT,
+        "run_id": run_id,
+        "pipeline_id": pipeline_id,
+        "warning": clyote_runtime::table::clean(warning),
+    })
 }
 
 /// One warning about the cursor of one stream.

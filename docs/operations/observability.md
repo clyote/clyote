@@ -256,7 +256,8 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_raw_folder_refused`, `clyote_flat_parts_publication_pending`,
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
-`clyote_more_pages`, `clyote_cursor_warning`, `clyote_parallel_adjusted`, `clyote_secret_expiring`,
+`clyote_more_pages`, `clyote_cursor_warning`, `clyote_source_warning`, `clyote_parallel_adjusted`,
+`clyote_secret_expiring`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
 `clyote_destination_retry`, `clyote_destination_cleanup_failed`, `clyote_step_failed`,
@@ -914,6 +915,16 @@ cursor is sent coarser than the records hold, so `append` writes records again).
 | Event | Severity | Fields |
 | --- | --- | --- |
 | `clyote_cursor_warning` | WARNING | `run_id`, `pipeline_id`, `stream`, `cursor_field`, `reason`, `records` (on `unreadable`), `warning` |
+
+What a database or `files` source warns about while a run reads it, such as rows with fewer cells
+than their header or a change that arrived without a value, is one event for each warning, with the
+sentence the result of `clyote run` holds in `warnings`. The names of tables, columns and files are
+in it, never a value of a row. A run that a person follows at a terminal says it as a `Warning:`
+line and writes no event.
+
+| Event | Severity | Fields |
+| --- | --- | --- |
+| `clyote_source_warning` | WARNING | `run_id`, `pipeline_id`, `warning` |
 
 ### Commit failure classes
 
