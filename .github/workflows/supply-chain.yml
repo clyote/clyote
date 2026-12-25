@@ -1,7 +1,8 @@
 name: Supply chain
 # Dependency license, source, ban and advisory checks (NFR-10), the workflows with zizmor and the OS
 # packages of the image with grype. Configuration: deny.toml and .cargo/audit.toml. See
-# docs/operations/supply-chain.md. The weekly run finds advisories published without a code change.
+# docs/operations/supply-chain.md. The weekly run finds advisories published without a code change,
+# and it alone, with a run by hand, fuzzes the parsers.
 on:
   pull_request:
     paths:
@@ -79,3 +80,39 @@ jobs:
         run: docker build --file deploy/Dockerfile --target rootfs --tag clyote-rootfs .
       - name: Scan it with grype
         run: dev/scripts/scan-image.sh clyote-rootfs
+  # The targets of dev/fuzz, five minutes each. Never on a pull request or a push: what a run finds
+  # depends on chance, so it blocks no change. cargo-fuzz needs a nightly compiler, named by date.
+  fuzz:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-12-10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install cargo-fuzz 0.13.2
+        run: cargo install --locked cargo-fuzz --version 0.13.2
+      - name: Install the nightly toolchain
+        run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+      # `cargo fuzz` takes no --locked: this stops the job before it would resolve other versions.
+      - name: Fetch the crates of dev/fuzz/Cargo.lock
+        run: cargo "+$FUZZ_TOOLCHAIN" fetch --locked --manifest-path dev/fuzz/Cargo.toml
+      - name: Fuzz each target for five minutes
+        # Every target runs, also after one that crashed.
+        run: |
+          status=0
+          for target in document manifest strict_json template; do
+            cargo "+$FUZZ_TOOLCHAIN" fuzz run --fuzz-dir dev/fuzz "$target" -- -max_total_time=300 || status=1
+          done
+          exit "$status"
+      - name: Keep the inputs that crashed
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-crashes
+          path: dev/fuzz/artifacts/
+          if-no-files-found: ignore
