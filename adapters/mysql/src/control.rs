@@ -414,28 +414,6 @@ pub(crate) fn update_pointer(
 }
 
 impl CommitControlPort for Control {
-    /// Whether the control table of a release under the former name (same table comment) exists in
-    /// the database and holds the commit pointer of the pipeline. Asked only when this build's
-    /// table holds no control state of the pipeline.
-    fn holds_former_name_store(&mut self, pipeline_id: &str, timeout: Duration) -> Result<bool> {
-        let table = clyote_core::legacy_store::former_stored_name(OBJECTS);
-        let comment = clyote_core::legacy_store::former_stored_name(OBJECTS_COMMENT);
-        let mut db = self.db.lock().map_err(|_| STORAGE)?;
-        if db.table(&table)?.as_deref() != Some(comment.as_str()) {
-            return Ok(false);
-        }
-        let pointer = clyote_core::commit::pointer_path(pipeline_id);
-        let rows: Vec<(u64, Vec<u8>)> = db.query(
-            &format!(
-                "SELECT generation, bytes FROM {} WHERE path = ?",
-                quote(&table)
-            ),
-            (pointer.as_str(),),
-            timeout,
-        )?;
-        Ok(!rows.is_empty())
-    }
-
     fn read(&mut self, path: &str, timeout: Duration) -> Result<Option<VersionedObject>> {
         let rows: Vec<(u64, Vec<u8>)> = self.db.lock().map_err(|_| STORAGE)?.query(
             "SELECT generation, bytes FROM clyote_control_objects WHERE path = ?",

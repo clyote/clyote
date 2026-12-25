@@ -4394,13 +4394,9 @@ fn product_name_counts(root: &Path) -> BTreeMap<&'static str, usize> {
     counts
 }
 
-/// The modules that may spell the product's first name, because they recognise a store an earlier
-/// release wrote in order to refuse it.
-const LEGACY_NAME_DEFINITIONS: &[&str] = &["core/core/src/legacy_store.rs"];
-
-/// The ceiling of each category of literal that spells the product's first name in product code
-/// outside [`LEGACY_NAME_DEFINITIONS`]: every one is zero. The first name is a hard cut: nothing
-/// reads it as an alias, and the one place that spells it is the module that refuses an old store.
+/// The ceiling of each category of literal that spells the product's first name in product code:
+/// every one is zero. The first name is a hard cut: nothing reads it as an alias and nothing
+/// spells it.
 const LEGACY_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ("env", 0, "an environment variable of the first name"),
     (
@@ -4491,7 +4487,7 @@ fn legacy_name_hits(line: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// The literals per category in the product code outside [`LEGACY_NAME_DEFINITIONS`].
+/// The literals per category in the product code that spell the first name.
 fn legacy_name_counts(root: &Path) -> BTreeMap<&'static str, usize> {
     let files = src_files_of_members(root);
     assert!(!files.is_empty(), "member sources not found");
@@ -4502,9 +4498,7 @@ fn legacy_name_counts(root: &Path) -> BTreeMap<&'static str, usize> {
     for (key, count) in count_hits(root, &files, legacy_name_hits) {
         let (file, hit) = key.rsplit_once(" (").expect("a key is `file (hit)`");
         let hit = hit.trim_end_matches(')');
-        if !PRODUCT_NAME_AREAS.iter().any(|area| file.starts_with(area))
-            || LEGACY_NAME_DEFINITIONS.contains(&file)
-        {
+        if !PRODUCT_NAME_AREAS.iter().any(|area| file.starts_with(area)) {
             continue;
         }
         *counts
@@ -4538,7 +4532,7 @@ fn product_names_are_defined_once() {
         if found > *ceiling {
             problems.push(format!(
                 "first name, {category}: {found} literals, ceiling {ceiling} ({what}). The first name is a hard cut: \
-                 product code does not spell it, except core/core/src/legacy_store.rs, which recognises an old store"
+                 product code does not spell it"
             ));
         } else if found < *ceiling {
             problems.push(format!(
@@ -4548,7 +4542,7 @@ fn product_names_are_defined_once() {
     }
     assert!(
         problems.is_empty(),
-        "literals that spell a name carrying the product name, outside core/core/src/product.rs and product/env.rs, or the first name outside core/core/src/legacy_store.rs:\n{}",
+        "literals that spell a name carrying the product name, outside core/core/src/product.rs and product/env.rs, or the first name:\n{}",
         problems.join("\n")
     );
 }
@@ -4615,7 +4609,7 @@ fn legacy_name_scanner_sorts_literals_into_categories() {
         LEGACY_NAME_CEILINGS
             .iter()
             .all(|(_, ceiling, _)| *ceiling == 0),
-        "the first name has no allowance outside its own module"
+        "the first name has no allowance"
     );
 }
 
@@ -4977,7 +4971,6 @@ const SPLIT_CONTRACT: &[&str] = &[
     "ignored_streams",
     "insecure_http",
     "interval",
-    "legacy_store",
     "maintenance",
     "load::destination_settings",
     "load::object_destination",

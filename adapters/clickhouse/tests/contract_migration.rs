@@ -4,7 +4,7 @@
 
 use clyote_clickhouse::client::ClickHouseClient;
 use clyote_clickhouse::contract_migration::{rename_contract_columns, require_current_columns};
-use clyote_core::commit::{FORMER_NAME_STORE, MIGRATION_REQUIRED, RunFailure};
+use clyote_core::commit::{MIGRATION_REQUIRED, RunFailure};
 use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
 use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
 use std::collections::BTreeMap;
@@ -94,35 +94,6 @@ fn a_run_refuses_a_table_that_still_has_the_old_column_and_writes_nothing() {
     );
     assert!(
         matches!(refused, Err(RunFailure::Execution(code)) if code == MIGRATION_REQUIRED),
-        "{refused:?}"
-    );
-    assert!(
-        server
-            .lock()
-            .unwrap()
-            .statements
-            .iter()
-            .all(|sql| sql.starts_with("SELECT")),
-        "the check changed something"
-    );
-}
-
-#[test]
-fn a_run_refuses_a_table_with_a_control_column_of_the_former_name_and_writes_nothing() {
-    // The column is built from the current one, so no old spelling is written here.
-    let former_column = clyote_core::legacy_store::former_stored_name(PAYLOAD_COLUMN);
-    assert_ne!(former_column, PAYLOAD_COLUMN);
-    assert!(clyote_core::legacy_store::is_legacy_column(&former_column));
-    let server = server_with(&["id", &former_column]);
-    let refused = require_current_columns(
-        &client(),
-        &mut Wire(server.clone()),
-        "db",
-        "clyote",
-        ["items", "orders"],
-    );
-    assert!(
-        matches!(refused, Err(RunFailure::Execution(code)) if code == FORMER_NAME_STORE),
         "{refused:?}"
     );
     assert!(

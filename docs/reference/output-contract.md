@@ -388,25 +388,11 @@ destination of another version, and what `clyote ops migrate` does when a later 
 | data of version 3 | go on |
 | data of an older version | stop with `CLY-CONTRACT-MIGRATION-REQUIRED`, and write nothing |
 | data of a newer version | stop with `CLY-CONTRACT-VERSION-NEWER`, and write nothing. `clyote ops migrate` refuses it too: use the release that wrote it, or a later one |
-| data that Runnel 0.1.x wrote | stop with `CLY-CONTRACT-FORMER-NAME-STORE`, and write nothing. `clyote ops migrate` and a read of the view refuse it too: see [Coming from Runnel](../operations/upgrading.md#coming-from-runnel-01x) |
 
 A transform or enrich run checks its stage and every output pipeline `<stage>--<table>` before it
 reads the origin, runs a query or calls a model, so no output commits and no model call is paid for
 before the refusal. A run that ends with one of the first two codes counts as `other` in the
 `error_class` label of `clyote.runs`.
-
-Runnel is the name this project had until 0.1.11. Its data is recognised by the control state it kept
-for the pipeline, and only where that is unambiguous. The check runs only when the destination holds no
-control state of Clyote for the pipeline, so a destination Clyote wrote makes no extra call:
-
-| Destination | What is looked for |
-| --- | --- |
-| Google Cloud Storage, Amazon S3, Azure Blob Storage (and the control bucket of Databricks and BigQuery destinations) | the commit pointer of the pipeline under the former hidden area of the destination prefix (one read) |
-| PostgreSQL, MySQL, SQL Server, DuckDB, Snowflake, Redshift | the former control table of the schema or database, and the commit pointer of the pipeline in it |
-| ClickHouse | a control column of the former release in a target table of the run |
-
-A local directory keeps its records under the same names in both, so nothing tells them apart and it is
-not checked: give Clyote a directory of its own.
 
 ### Migrating a destination
 

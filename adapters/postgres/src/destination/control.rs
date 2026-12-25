@@ -265,8 +265,6 @@ pub(crate) fn read_output_object<C: GenericClient>(
 pub struct PgControlStore {
     session: SharedSession,
     objects: String,
-    /// The control table a release under the former name kept, in the same schema.
-    former_objects: String,
 }
 
 /// Why a store could not be opened: a code with no value in it.
@@ -287,7 +285,6 @@ impl PgControlStore {
         let mut session =
             Session::open(Connector::new(config, password)).map_err(|_| OpenError::Connect)?;
         let objects = qualified(&config.target_schema, CONTROL_TABLE);
-        let former_objects = former_control_table(&config.target_schema);
         let client = session.client().map_err(|_| OpenError::Connect)?;
         ensure_control_table(client, &config.target_schema, &objects)
             .map_err(|_| OpenError::ControlTable)?;
@@ -295,7 +292,6 @@ impl PgControlStore {
         Ok(Self {
             session: Arc::new(Mutex::new(session)),
             objects,
-            former_objects,
         })
     }
 
@@ -309,7 +305,6 @@ impl PgControlStore {
         let mut session =
             Session::open(Connector::new(config, password)).map_err(|_| OpenError::Connect)?;
         let objects = qualified(&config.target_schema, CONTROL_TABLE);
-        let former_objects = former_control_table(&config.target_schema);
         let client = session.client().map_err(|_| OpenError::Connect)?;
         let exists: bool = client
             .query_one("SELECT to_regclass($1::text) IS NOT NULL", &[&objects])
@@ -318,7 +313,6 @@ impl PgControlStore {
         Ok(exists.then(|| Self {
             session: Arc::new(Mutex::new(session)),
             objects,
-            former_objects,
         }))
     }
 
@@ -480,14 +474,6 @@ impl PgControlStore {
     }
 }
 
-/// The control table a release under the former name kept in `schema`, qualified and quoted.
-fn former_control_table(schema: &str) -> String {
-    qualified(
-        schema,
-        &clyote_core::legacy_store::former_stored_name(CONTROL_TABLE),
-    )
-}
-
 fn ensure_control_table(
     client: &mut Client,
     schema: &str,
@@ -518,34 +504,6 @@ fn ensure_control_table(
 }
 
 impl CommitControlPort for PgControlStore {
-    /// Whether the control table of a release under the former name exists in the schema and holds
-    /// the commit pointer of the pipeline. Asked only when this build's table holds no control
-    /// state of the pipeline.
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        _timeout: Duration,
-    ) -> Result<bool, CommitError> {
-        let mut session = lock(&self.session)?;
-        let client = session.client()?;
-        let exists: bool = client
-            .query_one(
-                "SELECT to_regclass($1::text) IS NOT NULL",
-                &[&self.former_objects],
-            )
-            .map_err(|_| CommitError::StoreFailure)?
-            .get(0);
-        if !exists {
-            return Ok(false);
-        }
-        Ok(read_object(
-            client,
-            &self.former_objects,
-            &clyote_core::commit::pointer_path(pipeline_id),
-        )?
-        .is_some())
-    }
-
     fn read(
         &mut self,
         path: &str,

@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1031 codes in 118 families.
+1030 codes in 118 families.
 
 ## adapter
 
@@ -265,7 +265,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-CONTRACT-FORMER-NAME-STORE` | The destination holds the control state of a store that a 0.1.x release wrote under the product's former name, and none of its own, so this run refuses. | Written by a 0.1.x release under the former name. Clyote does not read or migrate it: use a 0.1.x binary to read it, or write to a new location. |
 | `CLY-CONTRACT-MIGRATION-IDENTITY-UNAVAILABLE` | A stream of the destination holds data but its output identity or schema document is missing, so its parts cannot be migrated. | Restore the identity records of the stream or reset the stream, then run clyote ops migrate NAME again. |
 | `CLY-CONTRACT-MIGRATION-REQUIRED` | The destination holds data written under an older output contract version, so this run, repair or companion refuses before it writes. | Run clyote ops migrate NAME, which moves the destination and the stages the file declares to the current output contract version in place. |
 | `CLY-CONTRACT-MIGRATION-UNSUPPORTED` | This destination type or publication cannot be moved to the current output contract version in place. | An Iceberg-published destination is not migrated in place: publish the stream to a new table, as the output says, or keep running the earlier release. |

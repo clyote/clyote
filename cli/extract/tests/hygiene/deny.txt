@@ -146,8 +146,8 @@ exact survey-memos-driver
 exact driver-list
 
 # The former product name and its diagnostic prefix. The product was renamed with no alias and no
-# migration, so no tracked file names it, except the files in allow.txt (history and the code that
-# recognises an old store). `anywhere` also catches it inside a longer word, a path or an identifier.
+# migration, so no tracked file names it, except the files in allow.txt (history).
+# `anywhere` also catches it inside a longer word, a path or an identifier.
 anywhere runnel
 exact RNL-
 

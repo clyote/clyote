@@ -88,18 +88,6 @@ impl clyote_core::commit::CommitControlPort for BackfillControl {
         self.real.object_namespace()
     }
 
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: Duration,
-    ) -> Result<bool, clyote_core::commit::CommitError> {
-        clyote_core::commit::CommitControlPort::holds_former_name_store(
-            &mut self.real,
-            pipeline_id,
-            timeout,
-        )
-    }
-
     fn confirm_place(
         &mut self,
         pipeline_id: &str,

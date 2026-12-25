@@ -8,7 +8,7 @@
 use crate::client::ClickHouseClient;
 use crate::sink::target_table_name;
 use crate::types::quote_identifier;
-use clyote_core::commit::{FORMER_NAME_STORE, MIGRATION_REQUIRED, RunFailure, STEPS};
+use clyote_core::commit::{MIGRATION_REQUIRED, RunFailure, STEPS};
 use clyote_core::destinations::TableRename;
 use clyote_core::execution::HttpPort;
 use std::collections::BTreeMap;
@@ -43,12 +43,10 @@ fn table_columns(
 }
 
 /// Refuses a run when a target table of `stream_keys` still holds a column that a later contract
-/// version renamed, or a control column that a release under the product's former name wrote,
-/// before the run creates, alters or writes anything.
+/// version renamed, before the run creates, alters or writes anything.
 ///
 /// # Errors
-/// `RunFailure::Execution(MIGRATION_REQUIRED)` for the first kind of table,
-/// `RunFailure::Execution(FORMER_NAME_STORE)` for the second, and the server's failure code.
+/// `RunFailure::Execution(MIGRATION_REQUIRED)` for such a table, and the server's failure code.
 pub fn require_current_columns<'a>(
     client: &ClickHouseClient,
     http: &mut (impl HttpPort + ?Sized),
@@ -63,13 +61,6 @@ pub fn require_current_columns<'a>(
         else {
             continue;
         };
-        // Looked at first: a table the former release wrote is neither migrated nor written to.
-        if columns
-            .iter()
-            .any(|column| clyote_core::legacy_store::is_legacy_column(column))
-        {
-            return Err(RunFailure::Execution(FORMER_NAME_STORE));
-        }
         let retired = STEPS
             .iter()
             .flat_map(|step| step.renames)

@@ -79,9 +79,6 @@ pub enum CommitError {
     RepairNotFound,
     /// The repair's run holds the pipeline's lease.
     RepairRunning,
-    /// The destination holds the control state of a release under the product's former name and
-    /// none of this build's: nothing is read, written or migrated.
-    FormerNameStore,
     /// The `control` block names a place that holds no commit pointer of the pipeline, and the
     /// default place of the destination holds one: a run would start from nothing.
     ControlMoved,
@@ -146,7 +143,6 @@ impl CommitError {
             Self::RepairOverlap => "CLY-REPAIR-OVERLAP",
             Self::RepairNotFound => "CLY-REPAIR-NOT-FOUND",
             Self::RepairRunning => "CLY-REPAIR-RUNNING",
-            Self::FormerNameStore => super::FORMER_NAME_STORE,
             Self::ControlMoved => CONTROL_MOVED,
         }
     }
@@ -251,19 +247,6 @@ pub trait CommitControlPort: Send {
         bytes: Vec<u8>,
         timeout: std::time::Duration,
     ) -> Result<CasResult, CommitError>;
-
-    /// Whether the destination holds the control state of `pipeline_id` as a release under the
-    /// product's former name stored it (see [`crate::legacy_store`]). The commit protocol asks only
-    /// when the store holds no control state of this build for the pipeline, and refuses the
-    /// destination when the answer is yes. A store that has no such marker keeps the default
-    /// (`false`); a wrapper forwards the underlying answer.
-    fn holds_former_name_store(
-        &mut self,
-        _pipeline_id: &str,
-        _timeout: std::time::Duration,
-    ) -> Result<bool, CommitError> {
-        Ok(false)
-    }
 
     /// Marks a store that holds records and no data, as the store of a `control` block does: it
     /// keeps no record of where records are. A wrapper forwards it.
@@ -490,14 +473,6 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         (**self).compare_and_swap(path, expected_generation, bytes, timeout)
     }
 
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: std::time::Duration,
-    ) -> Result<bool, CommitError> {
-        (**self).holds_former_name_store(pipeline_id, timeout)
-    }
-
     fn keeps_records_only(&mut self) {
         (**self).keeps_records_only();
     }
@@ -696,15 +671,6 @@ impl<S: CommitControlPort + ?Sized> CommitControlPort for UntilDeadline<'_, S> {
 
     fn lease_remaining(&self, now: DateTime<Utc>) -> Option<std::time::Duration> {
         self.store.lease_remaining(now)
-    }
-
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: std::time::Duration,
-    ) -> Result<bool, CommitError> {
-        let timeout = self.timeout(timeout)?;
-        self.store.holds_former_name_store(pipeline_id, timeout)
     }
 
     fn confirm_place(

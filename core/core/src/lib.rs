@@ -52,7 +52,6 @@ pub mod home;
 mod ignored_streams;
 mod insecure_http;
 pub mod interval;
-pub mod legacy_store;
 mod load;
 pub mod maintenance;
 mod manifest;

@@ -18,10 +18,8 @@ docs/architecture/window-bounds-in-identity-2026-11-24.md | dated architecture r
 docs/architecture/conditional-get-note.md | design note written under the former name: its commands and paths are those of that day; kept as history
 docs/architecture/idle-run-note.md | design note written under the former name: its commands and paths are those of that day; kept as history
 docs/architecture/run-index-note.md | design note written under the former name: its commands and paths are those of that day; kept as history
-docs/reference/output-contract.md | says what happens to a store that 0.1.x wrote under the former name
 docs/operations/upgrading.md | the old-to-new table of the 'Coming from' section and the upgrade history of 0.1.0 to 0.1.11 under the former name: the commands, codes and paths of those releases as they were
 core/core/tests/golden/schema-snapshot/0.1.7/ | frozen schema snapshot of the released 0.1.7: content and file names are the release's
 core/core/tests/golden/schema-snapshot/0.1.8/ | frozen schema snapshot of the released 0.1.8: content and file names are the release's
 core/core/tests/golden/schema-snapshot/0.1.9/ | frozen schema snapshot of the released 0.1.9: content and file names are the release's
 core/core/tests/golden/schema-snapshot/0.1.10/ | frozen schema snapshot of the released 0.1.10: content and file names are the release's
-core/core/src/legacy_store.rs | the one module that holds the spellings of the former stored names (`_runnel/` area, `_runnel_*` columns) so that new code can recognise and refuse an old store

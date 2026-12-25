@@ -48,13 +48,12 @@ mod dedup_proof;
 pub use dedup_proof::view_deduplicated_by;
 mod moved_parts;
 pub use contract_version::{
-    DataVersion, ExternalMigration, FORMER_NAME_STORE, MAX_DELETABLE_PARTS,
-    MIGRATION_IDENTITY_UNAVAILABLE, MIGRATION_REQUIRED, MIGRATION_UNSUPPORTED, ObjectMigration,
-    PartRewrite, STEPS, Step, StreamMigration, VERSION_NEWER, adopt_external_identities,
-    check_current_contract, identity_unavailable_streams, migrate_identity_document,
-    migrate_object_streams, migrated_part_path, output_contract_version_path, read_data_version,
-    record_version, require_current_contract, require_no_active_run, settle_superseded_parts,
-    step_from,
+    DataVersion, ExternalMigration, MAX_DELETABLE_PARTS, MIGRATION_IDENTITY_UNAVAILABLE,
+    MIGRATION_REQUIRED, MIGRATION_UNSUPPORTED, ObjectMigration, PartRewrite, STEPS, Step,
+    StreamMigration, VERSION_NEWER, adopt_external_identities, check_current_contract,
+    identity_unavailable_streams, migrate_identity_document, migrate_object_streams,
+    migrated_part_path, output_contract_version_path, read_data_version, record_version,
+    require_current_contract, require_no_active_run, settle_superseded_parts, step_from,
 };
 pub use moved_parts::{
     MovedPart, current_part, moved_part_path, moved_to, read_moved_part, verify_recorded_output,
