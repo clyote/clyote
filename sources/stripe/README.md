@@ -14,5 +14,4 @@ Each version is immutable at `<version>/manifest.yaml` and listed in [`../index.
 
 | Version | Needs Clyote | Date | What changed |
 |---|---|---|---|
-| 0.1.0 | 0.3.1 | 2026-12-22 | The first published version. |
-| 0.1.1 | 0.3.1 | 2026-12-25 | The same streams; the description adds Stripe's limit on reads by volume. |
+| 0.1.0 | 0.1.0 | 2026-12-25 | The first published version. |

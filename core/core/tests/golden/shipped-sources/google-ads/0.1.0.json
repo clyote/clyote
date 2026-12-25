@@ -1,7 +1,7 @@
 {
   "id": "google-ads",
   "lowered_sha256": "591d635719183b38a6de796db48c3a5dc478e60d660e4fa4ddc519cb3f3432c1",
-  "manifest_sha256": "fb13b897e9ce7abe3bf8abc164a34db0aebb8756189089a01b55c425f837dc66",
+  "manifest_sha256": "ba76fa26e46aa9234f4e8948c04f4a71405cfa7c384beeb206e3a2d271099036",
   "streams": [
     {
       "cursor_definition_sha256": "e8a9efe18875fd9979c86dbbb0abf3626efbe4f3e323027e14c701a41413f3ff",

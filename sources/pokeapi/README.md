@@ -12,5 +12,4 @@ Each version is immutable at `<version>/manifest.yaml` and listed in [`../index.
 
 | Version | Needs Clyote | Date | What changed |
 |---|---|---|---|
-| 0.1.0 | 0.2.0 | 2026-12-18 | The first published version: the `pokemon` stream, paginated by `offset`. |
-| 0.1.1 | 0.2.0 | 2026-12-22 | The same stream and data, written with one key or item on each line. |
+| 0.1.0 | 0.1.0 | 2026-12-25 | The first published version: the `pokemon` stream, paginated by `offset`. |

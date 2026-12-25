@@ -1,8 +1,8 @@
 api_version: clyote/v1
 kind: manifest
 id: hubspot
-version: 0.1.1
-min_clyote: 0.3.1
+version: 0.1.0
+min_clyote: 0.1.0
 description: |
   HubSpot: contacts, companies, deals and owners, through the CRM list endpoints of API version
   2026-09. Read only.
@@ -28,6 +28,10 @@ description: |
   those HubSpot returns by default are read; a property that the account does not have is left
   out. `dealstage` and `pipeline` hold internal ids, not their labels. `closedate` is kept as the
   text HubSpot sends.
+
+  The names of an owner are `firstname` and `lastname`, as those of a contact. The API writes them
+  `firstName` and `lastName`, and a database that does not tell the two cases apart refuses a
+  Pipeline with both.
 
   Not covered: custom properties, custom objects, the associations between records (which company
   a contact or a deal belongs to), pipelines and stage labels, engagements and tickets.
@@ -338,6 +342,17 @@ streams:
         - next
         - after
       param: after
+    transformations:
+      add_fields:
+        firstname:
+          value: "{{ record.firstName }}"
+          value_type: string
+        lastname:
+          value: "{{ record.lastName }}"
+          value_type: string
+      remove_fields:
+        - firstName
+        - lastName
     schema:
       type: object
       additionalProperties: true
@@ -350,11 +365,11 @@ streams:
           type:
             - string
             - "null"
-        firstName:
+        firstname:
           type:
             - string
             - "null"
-        lastName:
+        lastname:
           type:
             - string
             - "null"

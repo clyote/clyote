@@ -1,7 +1,7 @@
 {
   "id": "github",
   "lowered_sha256": "4fd434bed22e8a95317f48557c1b5601511283e8bc04031b68016a50a490c1cd",
-  "manifest_sha256": "dec69924ae0adc4a30cf92f7b9a94b5b491438afec31356606ddd2e655bf2313",
+  "manifest_sha256": "a699359c908b061d2330988c80667415140b507bd616d9c3633e5706566420a1",
   "streams": [
     {
       "cursor_definition_sha256": "82364762d2b5704c1bb5efbebcd4e3781b6431b9f5915ec0226b6ada7463f8fd",

@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: shopify
 version: 0.1.0
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 description: |
   Shopify: orders, customers, products, product variants, inventory items and locations of your
   own store, through the GraphQL Admin API, version 2026-10. Read only.

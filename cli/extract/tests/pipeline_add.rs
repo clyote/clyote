@@ -370,7 +370,7 @@ fn a_stage_of_each_kind_reads_the_table_of_a_transform_stage() {
     assert_eq!(bundle.files(), before);
 }
 
-/// A Pipeline with its keys at the top, as 0.2.0 wrote it, takes a stage of each kind too.
+/// A Pipeline with its keys at the top takes a stage of each kind too.
 #[test]
 fn a_stage_is_added_to_a_pipeline_with_its_keys_at_the_top() {
     let bundle = Bundle::new();

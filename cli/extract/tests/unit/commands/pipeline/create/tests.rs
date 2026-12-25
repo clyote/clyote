@@ -55,7 +55,7 @@ const TICKETS: &str = "\
 api_version: clyote/v1
 kind: manifest
 id: tickets
-version: 0.2.0
+version: 0.1.0
 config_schema:
   type: object
   additionalProperties: false

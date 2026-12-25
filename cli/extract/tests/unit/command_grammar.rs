@@ -311,7 +311,7 @@ fn the_pipeline_is_named_by_position_and_one_way() {
         else {
             continue;
         };
-        // Shown only where the name is something else; elsewhere it is the option of 0.2.0, left
+        // Shown only where the name is something else; elsewhere it is the hidden option, left
         // out of the help, beside the position.
         if option["deprecated"] == true {
             // `validate` takes the kind as a word, so the Pipeline's position is after it.

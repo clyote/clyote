@@ -1,8 +1,8 @@
 api_version: clyote/v1
 kind: manifest
 id: jira
-version: 0.1.1
-min_clyote: 0.3.1
+version: 0.1.0
+min_clyote: 0.1.0
 description: |
   Jira Cloud: issues, projects, users, fields and statuses, through REST API version 3. Read only.
 
@@ -18,6 +18,10 @@ description: |
 
       sync_mode: incremental
       write_mode: append_deduped
+
+  `issues` is asked oldest change first. A run of `issues` alone with `write_mode: append`, into a
+  directory, a bucket, DuckDB, PostgreSQL, MySQL or SQL Server, commits between two pages, so a long first read that stops goes
+  on where it was.
 
   Jira reads the time of the filter in the time zone of the account and to the minute, so every
   request asks from a day before the time it needs: a run reads the last day again, and may read
@@ -141,6 +145,7 @@ streams:
       start:
         datetime: "{{ config.start_date }}"
         format: "%Y-%m-%dT%H:%M:%SZ"
+      oldest_first: true
     transformations:
       add_fields:
         updated:

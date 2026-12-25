@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: google-analytics
 version: 0.1.0
-min_clyote: 0.4.4
+min_clyote: 0.1.0
 description: |
   Google Analytics 4: six daily reports of one property, through the Data API (`v1beta`
   `runReport`): `daily_overview`, `traffic_sources`, `pages`, `events`, `countries` and

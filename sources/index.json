@@ -5,23 +5,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.2.0",
-          "date": "2026-12-18",
+          "min_clyote": "0.1.0",
+          "date": "2026-12-25",
           "files": [
             {
               "path": "api/0.1.0/manifest.yaml",
-              "sha256": "e362d9c8670d515df5c55633286a0f7f269b86ccf1ef3acd298a2a4bcfa6d530"
-            }
-          ]
-        },
-        {
-          "version": "0.1.1",
-          "min_clyote": "0.2.0",
-          "date": "2026-12-22",
-          "files": [
-            {
-              "path": "api/0.1.1/manifest.yaml",
-              "sha256": "bc873dda0053c226caee0547f4780592f8e2f76fcc46f549fd17848b4aa0d6d3"
+              "sha256": "67972f58334636db54947e6b8b48d7c986820d3d8a72345df3e40504b6581f3d"
             }
           ]
         }
@@ -33,12 +22,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.3.1",
-          "date": "2026-12-22",
+          "min_clyote": "0.1.0",
+          "date": "2026-12-25",
           "files": [
             {
               "path": "github/0.1.0/manifest.yaml",
-              "sha256": "dec69924ae0adc4a30cf92f7b9a94b5b491438afec31356606ddd2e655bf2313"
+              "sha256": "a699359c908b061d2330988c80667415140b507bd616d9c3633e5706566420a1"
             }
           ]
         }
@@ -49,12 +38,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.4.4",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
               "path": "google-ads/0.1.0/manifest.yaml",
-              "sha256": "fb13b897e9ce7abe3bf8abc164a34db0aebb8756189089a01b55c425f837dc66"
+              "sha256": "ba76fa26e46aa9234f4e8948c04f4a71405cfa7c384beeb206e3a2d271099036"
             }
           ]
         }
@@ -65,12 +54,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.4.4",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
               "path": "google-analytics/0.1.0/manifest.yaml",
-              "sha256": "5f372420c987edc014626013b00bc667990bad073892b3e6c4ea10b214eb47a1"
+              "sha256": "086a457b176c456938dcbc7b089bcf89320091730b372eb700bbd9815612ad97"
             }
           ]
         }
@@ -81,30 +70,15 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.2.0",
-          "date": "2026-12-18",
+          "min_clyote": "0.1.0",
+          "date": "2026-12-25",
           "files": [
             {
               "path": "gtfs-realtime/0.1.0/manifest.yaml",
-              "sha256": "7254e92e42d702e089d538634d6d907acbc917f6afc30de7aceb3f2faff98750"
+              "sha256": "69f6f4ce6aea2348a2355979ca6446407e6f38658abff1ac4cbbb6da63103184"
             },
             {
               "path": "gtfs-realtime/0.1.0/gtfs-realtime.pb",
-              "sha256": "8237075ceb76b04b7e74df8a417c4d020966037a5e53abf93cb35a48d4b96a46"
-            }
-          ]
-        },
-        {
-          "version": "0.1.1",
-          "min_clyote": "0.2.0",
-          "date": "2026-12-22",
-          "files": [
-            {
-              "path": "gtfs-realtime/0.1.1/manifest.yaml",
-              "sha256": "73529214d4306c117ae1b2c71dd29efacd5e4a764cbab724940a8f3c569002cb"
-            },
-            {
-              "path": "gtfs-realtime/0.1.1/gtfs-realtime.pb",
               "sha256": "8237075ceb76b04b7e74df8a417c4d020966037a5e53abf93cb35a48d4b96a46"
             }
           ]
@@ -116,34 +90,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.3.1",
-          "date": "2026-12-22",
+          "min_clyote": "0.1.0",
+          "date": "2026-12-25",
           "files": [
             {
               "path": "hubspot/0.1.0/manifest.yaml",
-              "sha256": "0bebeefbc9c7cead70436a9b598ef0aa86767607b3e4eda56a22ed79276a9eec"
-            }
-          ]
-        },
-        {
-          "version": "0.1.1",
-          "min_clyote": "0.3.1",
-          "date": "2026-12-25",
-          "files": [
-            {
-              "path": "hubspot/0.1.1/manifest.yaml",
-              "sha256": "2e67f5993ebd633eb8924005bcf6b56a7baf145cb196081c836727dd80a9aa99"
-            }
-          ]
-        },
-        {
-          "version": "0.1.2",
-          "min_clyote": "0.3.1",
-          "date": "2026-12-25",
-          "files": [
-            {
-              "path": "hubspot/0.1.2/manifest.yaml",
-              "sha256": "4c66c5d0727f87dddb1a02a1f842ac06fcb2c6478f07a2ede62ee68ea5f7f3c0"
+              "sha256": "c7d9b454baa82b1ad6fe28d74604fd71b3e05ade124f756f3028ca8d7cf35d52"
             }
           ]
         }
@@ -154,23 +106,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.3.1",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
               "path": "jira/0.1.0/manifest.yaml",
-              "sha256": "d32be55e3088dd25d3102f6c3d579c4372067f607e5bf5da4fb94fa630155089"
-            }
-          ]
-        },
-        {
-          "version": "0.1.1",
-          "min_clyote": "0.3.1",
-          "date": "2026-12-25",
-          "files": [
-            {
-              "path": "jira/0.1.1/manifest.yaml",
-              "sha256": "ead2f19045737c91856958ad02a4e1a584019aaaa5332c08583eda95cdc0bb7e"
+              "sha256": "82d265b28a4ef0882257c0e45bfce947ad277f036a4d49b51f8c7e53145195ff"
             }
           ]
         }
@@ -181,12 +122,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.4.2",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
               "path": "meta-ads/0.1.0/manifest.yaml",
-              "sha256": "a0abf2815822129238ea3c3ffacf9da6a3ef23115cf93da49f6b7283f3c5efbe"
+              "sha256": "a455f446a39bc92a30c30a987db6588ae5edc694600b723156056a8f614f6f7c"
             }
           ]
         }
@@ -197,12 +138,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.4.2",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
               "path": "notion/0.1.0/manifest.yaml",
-              "sha256": "47c7adf05b3d2f18c5c4ef22d25d06758ddd87f205d92a37b0774f774335ff4a"
+              "sha256": "9b1482d31f226effe418f0021be06104138a53b33a1538e5b616c0ae8a6d4165"
             }
           ]
         }
@@ -212,23 +153,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.2.0",
-          "date": "2026-12-18",
+          "min_clyote": "0.1.0",
+          "date": "2026-12-25",
           "files": [
             {
               "path": "pokeapi/0.1.0/manifest.yaml",
-              "sha256": "1d4cb47abfbe78f1f80b05c6be86a0d9fe2ca08844d5223cf8961f5b969012a5"
-            }
-          ]
-        },
-        {
-          "version": "0.1.1",
-          "min_clyote": "0.2.0",
-          "date": "2026-12-22",
-          "files": [
-            {
-              "path": "pokeapi/0.1.1/manifest.yaml",
-              "sha256": "008b7f48e0c453785e233b27cc8e6787c2e29f9aa29301345d39e9c9c92815d0"
+              "sha256": "f6e6f268bdfe384c5eef3dc9a8277ae787b05b2ae45f5778b71745bf6cebf66c"
             }
           ]
         }
@@ -239,23 +169,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.3.1",
-          "date": "2026-12-22",
-          "files": [
-            {
-              "path": "salesforce/0.1.0/manifest.yaml",
-              "sha256": "2cc274a7e89d7f67d4df59990157ff431dc94ac20e4a04c1fb1477e3c8fc2145"
-            }
-          ]
-        },
-        {
-          "version": "0.1.1",
-          "min_clyote": "0.3.1",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
-              "path": "salesforce/0.1.1/manifest.yaml",
-              "sha256": "cb2cd4ad444307637c6850743a443171f1499afc1e1a92438a3c9f323339b265"
+              "path": "salesforce/0.1.0/manifest.yaml",
+              "sha256": "c0333d01c6e353eaaa2fbcdb8c84b1dfba38b43b4f8f4eadd42982897bdaa4a7"
             }
           ]
         }
@@ -266,12 +185,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.3.1",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
               "path": "shopify/0.1.0/manifest.yaml",
-              "sha256": "92521f524586f7fdc72044a7da0720daabcc025c8333ea59c8d85f0518638af9"
+              "sha256": "29ca9543bee9b300afc358e7eacdcdc86d8709b095e5e01f1a2c1347ff83d06a"
             }
           ]
         }
@@ -282,12 +201,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.3.1",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
               "path": "slack/0.1.0/manifest.yaml",
-              "sha256": "ac85802d5c66522cbc7762085b124f41a7c0b8321255d217fffb0bdd24fa4ff4"
+              "sha256": "1e707862ee6b9faddea4e63ab4ccf6903a65fbe40c9f910671d300b9503a9142"
             }
           ]
         }
@@ -298,23 +217,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.3.1",
-          "date": "2026-12-22",
-          "files": [
-            {
-              "path": "stripe/0.1.0/manifest.yaml",
-              "sha256": "aa358781fd46d9375cd69abab0351b5615f99902b06a9af04fea0f283b4f6860"
-            }
-          ]
-        },
-        {
-          "version": "0.1.1",
-          "min_clyote": "0.3.1",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
-              "path": "stripe/0.1.1/manifest.yaml",
-              "sha256": "6b6f950ed6d0bbf534cd2cd1f6913650d0caca6bc4ac45e08451c851ab8c3ee9"
+              "path": "stripe/0.1.0/manifest.yaml",
+              "sha256": "fd009dec053b3cf9b4291071bb3954e886acae46e6a9308e730d9d89deabcfd3"
             }
           ]
         }
@@ -325,12 +233,12 @@
       "versions": [
         {
           "version": "0.1.0",
-          "min_clyote": "0.4.2",
+          "min_clyote": "0.1.0",
           "date": "2026-12-25",
           "files": [
             {
               "path": "zendesk/0.1.0/manifest.yaml",
-              "sha256": "6c1b6b1e65e33dc602a39de2c196339ca50761ce8ede97c980011c898e2c4ee3"
+              "sha256": "7bc5d3abd694fad4c04f21a150cb12f947f11995d94fcf7c8894b217e6ea2f40"
             }
           ]
         }

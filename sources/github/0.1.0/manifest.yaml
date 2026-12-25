@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: github
 version: 0.1.0
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 description: |
   GitHub: the repositories of one user or organisation, and the issues, pull requests, commits and
   releases of the repositories you name. REST API, version 2026-03-10. Read only.

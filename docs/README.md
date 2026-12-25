@@ -36,7 +36,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 ## Operate
 
-- [Upgrading](operations/upgrading.md): what the rename to Clyote changed and what happens to a destination an earlier name wrote, then what each version from 0.1.0 to 0.1.11 asked of an operator, the contract version 3 migration and its limits, and what a rollback can and cannot do.
+- [Upgrading](operations/upgrading.md): how to move to a newer version, how to go back and what a version number promises.
 - [Observability with OpenTelemetry](operations/observability.md)
 - [Read the runs with SQL](operations/run-tables.md): the views a PostgreSQL database keeps of runs, cursors, checks and model tokens.
 - [Tell someone when a run fails](operations/notify.md): one message to a webhook when a run fails, works again or meets a changed schema.

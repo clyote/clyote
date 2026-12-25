@@ -2,27 +2,34 @@ api_version: clyote/v1
 kind: manifest
 id: salesforce
 version: 0.1.0
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 description: |
   Salesforce: accounts, contacts, leads, opportunities, cases and users, read with one fixed SOQL
   query for each stream through the REST API query resource, version 67.0. Read only.
 
-  Sign-in is the OAuth 2.0 client credentials flow of your own org: create an app with that flow
-  enabled, give it a "run as" user with read access to the six objects and their listed fields, and
-  give Clyote the consumer key and the consumer secret. `my_domain` is the part of your My Domain
-  URL before `.my.salesforce.com`.
+  Sign-in is the OAuth 2.0 client credentials flow of your own org. Create an External Client
+  App: enable OAuth with the scope "Manage user data via APIs (api)", enable the client
+  credentials flow, and in its policies set a "run as" user with read access to the six objects
+  and their listed fields. Give Clyote the consumer key and the consumer secret of the app. Since
+  Spring '26 new connected apps are disabled by default; one that exists and has this flow keeps
+  working. `my_domain` is the part of your My Domain URL before `.my.salesforce.com`.
 
   Incremental reads filter on `SystemModstamp`, ten minutes before the last value seen, so a row
   can come again: use `append_deduped` to keep one row for each `Id`. A deleted record is no longer
   returned by the query, so an incremental load keeps its last row; a full refresh with `overwrite`
-  drops it. A change to another object that only changes a formula value does not move
+  drops it. Each query asks for the oldest change first: a run of one stream with `append`, into a
+  directory, a bucket, DuckDB, PostgreSQL, MySQL or SQL Server, commits between two pages, so a long first read that stops goes
+  on where it was. A change to another object that only changes a formula value does not move
   `SystemModstamp`. A field that the "run as" user cannot see makes its whole query fail. Times
   arrive with the offset written `+0000`; the manifest writes it as `Z`, the same instant.
 
   Not covered: custom objects and custom fields, deleted records, activities, products, campaigns,
   multi-currency codes, and orgs outside `.my.salesforce.com`.
 
-  Written from the public documentation, without access to an org:
+  Written from the public documentation, without access to an org. Never run against the live
+  service. Tell us what you find. The pages read:
+  https://help.salesforce.com/s/articleView?id=xcloud.configure_client_credentials_flow_for_external_client_apps.htm&type=5
+  https://help.salesforce.com/s/articleView?id=005228017&type=1
   https://developer.salesforce.com/docs/platform/api-rest/guide/resources-query.html
   https://developer.salesforce.com/docs/platform/api-rest/guide/resources-query-more-results.html
   https://developer.salesforce.com/docs/platform/api-rest/guide/errorcodes.html
@@ -48,11 +55,11 @@ config_schema:
       maxLength: 80
       pattern: '^[A-Za-z0-9]+(-{1,2}[A-Za-z0-9]+)*(\.(sandbox|develop|scratch|demo|patch|trailblaze|free))?$'
     client_id:
-      description: The consumer key of the app.
+      description: The consumer key of the External Client App.
       type: string
       minLength: 1
     client_secret:
-      description: The consumer secret of the app.
+      description: The consumer secret of the External Client App.
       type: string
       secret: true
     start_date:
@@ -119,6 +126,7 @@ streams:
         - "%Y-%m-%dT%H:%M:%S.%f%z"
       start: "{{ config.start_date }}"
       lookback: PT10M
+      oldest_first: true
     transformations:
       add_fields:
         CreatedDate:
@@ -223,6 +231,7 @@ streams:
         - "%Y-%m-%dT%H:%M:%S.%f%z"
       start: "{{ config.start_date }}"
       lookback: PT10M
+      oldest_first: true
     transformations:
       add_fields:
         CreatedDate:
@@ -324,6 +333,7 @@ streams:
         - "%Y-%m-%dT%H:%M:%S.%f%z"
       start: "{{ config.start_date }}"
       lookback: PT10M
+      oldest_first: true
     transformations:
       add_fields:
         CreatedDate:
@@ -445,6 +455,7 @@ streams:
         - "%Y-%m-%dT%H:%M:%S.%f%z"
       start: "{{ config.start_date }}"
       lookback: PT10M
+      oldest_first: true
     transformations:
       add_fields:
         CreatedDate:
@@ -547,6 +558,7 @@ streams:
         - "%Y-%m-%dT%H:%M:%S.%f%z"
       start: "{{ config.start_date }}"
       lookback: PT10M
+      oldest_first: true
     transformations:
       add_fields:
         ClosedDate:
@@ -658,6 +670,7 @@ streams:
         - "%Y-%m-%dT%H:%M:%S.%f%z"
       start: "{{ config.start_date }}"
       lookback: PT10M
+      oldest_first: true
     transformations:
       add_fields:
         LastLoginDate:

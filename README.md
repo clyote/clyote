@@ -61,7 +61,7 @@ Or with Homebrew: `brew install clyote/tap/clyote`. The script checks the SHA-25
 
 - **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote/releases), check it with its `.sha256` file and unpack it.
 - **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](docs/operations/release.md#verify-a-published-image) before you pin it.
-- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles every source and destination but DuckDB, which needs its C++ library, and takes a long time: an earlier, smaller build took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
+- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles every source and destination but DuckDB, which needs its C++ library, and takes a long time: a smaller build took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
 
 </details>
 
@@ -251,7 +251,7 @@ The two index pages also say what the tests ran against:
 | Schedule it | [Cloud Run](docs/operations/cloud-run-scheduling.md), [Kubernetes](docs/operations/kubernetes.md), [Docker Compose](docs/operations/docker-compose.md), [orchestrators](docs/operations/orchestrators.md), [dbt](docs/operations/dbt.md) |
 | Watch it, and hear of a failure | [Observability](docs/operations/observability.md), [notifications](docs/operations/notify.md) |
 | Look something up | [Commands](docs/reference/cli.md), [manifest](docs/reference/clyote-manifest.md), [all pages](docs/README.md) |
-| Move from an earlier version | [Upgrading](docs/operations/upgrading.md), [changelog](CHANGELOG.md) |
+| Move to a newer version | [Upgrading](docs/operations/upgrading.md), [changelog](CHANGELOG.md) |
 
 ## Contributing
 

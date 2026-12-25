@@ -47,7 +47,7 @@ const TICKETS: &str = "\
 api_version: clyote/v1
 kind: manifest
 id: tickets
-version: 0.2.0
+version: 0.1.0
 config_schema:
   type: object
   additionalProperties: false
@@ -87,7 +87,7 @@ fn write(root: &Path, relative: &str, text: &str) {
 
 fn shipped_pokeapi() -> String {
     std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.1/manifest.yaml"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml"),
     )
     .unwrap()
 }
@@ -107,8 +107,7 @@ fn bundle() -> Scratch {
 /// The `versions` of `pokeapi` that the index of this release lists.
 fn pokeapi_versions() -> Value {
     json!([
-        {"version": "0.1.0", "min_clyote": "0.2.0", "date": "2026-12-18", "supported": true},
-        {"version": "0.1.1", "min_clyote": "0.2.0", "date": "2026-12-22", "supported": true}
+        {"version": "0.1.0", "min_clyote": "0.1.0", "date": "2026-12-25", "supported": true}
     ])
 }
 
@@ -143,39 +142,22 @@ type Shipped = (
     &'static [(&'static str, &'static str)],
 );
 
+/// The one version each of them publishes.
+const PUBLISHED: &[(&str, &str)] = &[("0.1.0", "2026-12-25")];
+
 const SHIPPED: &[Shipped] = &[
-    ("github", "0.1.0", &[("0.1.0", "2026-12-22")]),
-    ("google-ads", "0.1.0", &[("0.1.0", "2026-12-25")]),
-    ("google-analytics", "0.1.0", &[("0.1.0", "2026-12-25")]),
-    (
-        "hubspot",
-        "0.1.2",
-        &[
-            ("0.1.0", "2026-12-22"),
-            ("0.1.1", "2026-12-25"),
-            ("0.1.2", "2026-12-25"),
-        ],
-    ),
-    (
-        "jira",
-        "0.1.1",
-        &[("0.1.0", "2026-12-25"), ("0.1.1", "2026-12-25")],
-    ),
-    ("meta-ads", "0.1.0", &[("0.1.0", "2026-12-25")]),
-    ("notion", "0.1.0", &[("0.1.0", "2026-12-25")]),
-    (
-        "salesforce",
-        "0.1.1",
-        &[("0.1.0", "2026-12-22"), ("0.1.1", "2026-12-25")],
-    ),
-    ("shopify", "0.1.0", &[("0.1.0", "2026-12-25")]),
-    ("slack", "0.1.0", &[("0.1.0", "2026-12-25")]),
-    (
-        "stripe",
-        "0.1.1",
-        &[("0.1.0", "2026-12-22"), ("0.1.1", "2026-12-25")],
-    ),
-    ("zendesk", "0.1.0", &[("0.1.0", "2026-12-25")]),
+    ("github", "0.1.0", PUBLISHED),
+    ("google-ads", "0.1.0", PUBLISHED),
+    ("google-analytics", "0.1.0", PUBLISHED),
+    ("hubspot", "0.1.0", PUBLISHED),
+    ("jira", "0.1.0", PUBLISHED),
+    ("meta-ads", "0.1.0", PUBLISHED),
+    ("notion", "0.1.0", PUBLISHED),
+    ("salesforce", "0.1.0", PUBLISHED),
+    ("shopify", "0.1.0", PUBLISHED),
+    ("slack", "0.1.0", PUBLISHED),
+    ("stripe", "0.1.0", PUBLISHED),
+    ("zendesk", "0.1.0", PUBLISHED),
 ];
 
 /// Every id `list manifests` has in a bundle that holds the manifests `local`, in its order.
@@ -200,16 +182,10 @@ fn shipped_row((id, version, published): &Shipped) -> String {
 
 /// The same for `--json`.
 fn shipped_json((id, version, published): &Shipped) -> Value {
-    let min_clyote = match *id {
-        // They sign in with `oauth2_jwt_bearer`, which came with 0.4.4.
-        "google-ads" | "google-analytics" => "0.4.4",
-        "meta-ads" | "notion" | "zendesk" => "0.4.2",
-        _ => "0.3.1",
-    };
     let versions: Vec<Value> = published
         .iter()
         .map(|(version, date)| {
-            json!({"version": version, "min_clyote": min_clyote, "date": date, "supported": true})
+            json!({"version": version, "min_clyote": "0.1.0", "date": date, "supported": true})
         })
         .collect();
     json!({"id": id, "version": version, "kind": "manifest", "origin": "shipped", "path": null,
@@ -261,13 +237,13 @@ fn source_list_text_and_json() {
         listing(
             &[(
                 "pokeapi",
-                "pokeapi\t0.1.1\tmanifest\tshipped\t-\t0.1.0,0.1.1\tstable\n"
+                "pokeapi\t0.1.0\tmanifest\tshipped\t-\t0.1.0\tstable\n"
             )],
             &[]
         )
     );
     let output = clyote(&empty.0, &["--json", "list", "manifests"]);
-    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
         "origin": "shipped", "path": null, "shadows_shipped": false,
         "versions": pokeapi_versions(), "stability": "stable"});
     assert_eq!(
@@ -283,21 +259,21 @@ fn source_list_text_and_json() {
             &[
                 (
                     "pokeapi",
-                    "pokeapi\t0.1.1\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0,0.1.1\t-\n"
+                    "pokeapi\t0.1.0\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0\t-\n"
                 ),
                 (
                     "tickets",
-                    "tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\t-\n"
+                    "tickets\t0.1.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\t-\n"
                 ),
             ],
             &["tickets"]
         )
     );
     let output = clyote(&bundle.0, &["--json", "list", "manifests"]);
-    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
         "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": true,
         "versions": pokeapi_versions(), "stability": null});
-    let tickets = json!({"id": "tickets", "version": "0.2.0", "kind": "manifest",
+    let tickets = json!({"id": "tickets", "version": "0.1.0", "kind": "manifest",
         "origin": "local", "path": "manifests/tickets/manifest.yaml", "shadows_shipped": false,
         "versions": [], "stability": null});
     let rows = [("pokeapi", pokeapi), ("tickets", tickets)];
@@ -316,7 +292,7 @@ fn a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
         &shipped_pokeapi(),
     );
     let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
-    let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
+    let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
         "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
         "versions": pokeapi_versions(), "stability": "stable"});
     assert_eq!(
@@ -362,26 +338,8 @@ fn a_later_version_of_an_experimental_id_keeps_the_word_and_no_other_edit_does()
         Value::Null
     );
     assert_eq!(
-        stability("pokeapi", &later(&shipped_pokeapi(), "0.1.1")),
+        stability("pokeapi", &later(&shipped_pokeapi(), "0.1.0")),
         Value::Null
-    );
-}
-
-#[test]
-fn a_local_copy_of_an_earlier_published_version_does_not_shadow() {
-    let scratch = Scratch::new("earlier");
-    let earlier = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml"),
-    )
-    .unwrap();
-    write(&scratch.0, "manifests/pokeapi/manifest.yaml", &earlier);
-    let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
-    let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
-        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
-        "versions": pokeapi_versions(), "stability": "stable"});
-    assert_eq!(
-        json_of(&output)["sources"],
-        sources_json(&[("pokeapi", pokeapi)], &[])
     );
 }
 
@@ -419,7 +377,7 @@ fn source_describe_json_names_the_values_the_schema_asks_for() {
             "schema_version": 1,
             "role": "source",
             "id": "tickets",
-            "version": "0.2.0",
+            "version": "0.1.0",
             "kind": "manifest",
             "origin": "local",
             "path": "manifests/tickets/manifest.yaml",
@@ -453,7 +411,7 @@ fn source_describe_text() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stdout(&output),
-        "source tickets (version 0.2.0, kind manifest, local manifests/tickets/manifest.yaml)\n\
+        "source tickets (version 0.1.0, kind manifest, local manifests/tickets/manifest.yaml)\n\
          \n\
          streams:\n\
          \x20 tickets  sync modes: full_refresh, incremental  primary key: id  cursor field: updated_at  schema: declared\n\

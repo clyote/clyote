@@ -5,7 +5,7 @@
 #
 #   deploy/resolve-image.sh [--mirror <registry/path>] <version>
 #
-#   <version>   the release version without the leading `v`, for example 0.1.9.
+#   <version>   the release version without the leading `v`, for example 0.1.0.
 #   --mirror    copy the verified image, by digest, to <registry/path> (for example an Artifact Registry
 #               repository, which Cloud Run reads and ghcr.io it does not) and print the mirror reference.
 #               The signature is verified on the source before the copy. The copy keeps the digest, but the
@@ -18,7 +18,6 @@
 #                             does not follow the name of the source repository.
 #   CLYOTE_SOURCE_REPOSITORY  the GitHub repository whose release workflow signed the image, `<owner>/<name>` as
 #                             GitHub writes it. Default clyote/clyote. The signature identity is built from it.
-#                             Release 0.2.0 was signed under the former name: set clyote/clyote-cli for it.
 #   DOCKER                   the docker command (needs `buildx imagetools`); default `docker`.
 #   COSIGN                   the cosign command; default `cosign`.
 #
@@ -63,7 +62,7 @@ done
 
 # A release version: digits and dots, an optional pre-release part. A leading `v` is the Git tag, not the image tag.
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-  echo "resolve-image: '$version' is not a release version such as 0.1.9 (no leading v)" >&2
+  echo "resolve-image: '$version' is not a release version such as 0.1.0 (no leading v)" >&2
   exit 2
 fi
 

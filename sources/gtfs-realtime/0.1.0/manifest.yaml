@@ -1,8 +1,8 @@
 # GTFS Realtime feeds: vehicle positions, trip updates and service alerts. The body of each feed
 # is one protobuf message, `transit_realtime.FeedMessage`, which the publisher replaces with a new
 # snapshot every few seconds; Clyote reads it by pulling at short intervals. The message is read
-# through gtfs-realtime.pb, the descriptor built from gtfs-realtime.proto (see the README and
-# build-descriptor.sh), and its `entity` list is the records.
+# through gtfs-realtime.pb, the descriptor compiled from the public gtfs-realtime.proto, and its
+# `entity` list is the records.
 #
 # Every record carries `snapshot_time`, the timestamp of the feed header, which is not part of the
 # entity. It is the cursor: the filter keeps a record only when its snapshot is newer than the one
@@ -39,16 +39,22 @@ config_schema:
     auth_mode:
       description: "`api_key` sends `api_key` in the x-api-key header of every request; `none` sends nothing."
       type: string
-      enum: [none, api_key]
+      enum:
+        - none
+        - api_key
       default: none
     api_key:
       description: The publisher's API key, read when auth_mode is api_key. Give it as a secret reference.
       type: string
       secret: true
-  required: [vehicle_positions_url, trip_updates_url, alerts_url]
+  required:
+    - vehicle_positions_url
+    - trip_updates_url
+    - alerts_url
 auth:
   type: selective
-  selection_path: [auth_mode]
+  selection_path:
+    - auth_mode
   authenticators:
     none:
       type: none
@@ -66,9 +72,18 @@ streams:
       descriptor: gtfs-realtime.pb
       message: transit_realtime.FeedMessage
       carry:
-        - {from: [header, timestamp], into: [entity], as: snapshot_time}
-    records_path: [entity]
-    primary_key: [[id], [vehicle, timestamp]]
+        - from:
+            - header
+            - timestamp
+          into:
+            - entity
+          as: snapshot_time
+    records_path:
+      - entity
+    primary_key:
+      - - id
+      - - vehicle
+        - timestamp
     incremental:
       type: incrementing_count
       cursor_field: snapshot_time
@@ -78,14 +93,19 @@ streams:
     schema:
       type: object
       properties:
-        id: {type: string}
-        is_deleted: {type: boolean}
-        snapshot_time: {type: integer}
+        id:
+          type: string
+        is_deleted:
+          type: boolean
+        snapshot_time:
+          type: integer
         vehicle:
           type: object
           properties:
-            timestamp: {type: integer}
-      required: [id]
+            timestamp:
+              type: integer
+      required:
+        - id
   - name: trip_updates
     url: "{{ config.trip_updates_url }}"
     method: GET
@@ -95,9 +115,18 @@ streams:
       descriptor: gtfs-realtime.pb
       message: transit_realtime.FeedMessage
       carry:
-        - {from: [header, timestamp], into: [entity], as: snapshot_time}
-    records_path: [entity]
-    primary_key: [[id], [trip_update, timestamp]]
+        - from:
+            - header
+            - timestamp
+          into:
+            - entity
+          as: snapshot_time
+    records_path:
+      - entity
+    primary_key:
+      - - id
+      - - trip_update
+        - timestamp
     incremental:
       type: incrementing_count
       cursor_field: snapshot_time
@@ -107,14 +136,19 @@ streams:
     schema:
       type: object
       properties:
-        id: {type: string}
-        is_deleted: {type: boolean}
-        snapshot_time: {type: integer}
+        id:
+          type: string
+        is_deleted:
+          type: boolean
+        snapshot_time:
+          type: integer
         trip_update:
           type: object
           properties:
-            timestamp: {type: integer}
-      required: [id]
+            timestamp:
+              type: integer
+      required:
+        - id
   - name: alerts
     url: "{{ config.alerts_url }}"
     method: GET
@@ -124,9 +158,16 @@ streams:
       descriptor: gtfs-realtime.pb
       message: transit_realtime.FeedMessage
       carry:
-        - {from: [header, timestamp], into: [entity], as: snapshot_time}
-    records_path: [entity]
-    primary_key: [id]
+        - from:
+            - header
+            - timestamp
+          into:
+            - entity
+          as: snapshot_time
+    records_path:
+      - entity
+    primary_key:
+      - id
     incremental:
       type: incrementing_count
       cursor_field: snapshot_time
@@ -136,8 +177,13 @@ streams:
     schema:
       type: object
       properties:
-        id: {type: string}
-        is_deleted: {type: boolean}
-        snapshot_time: {type: integer}
-        alert: {type: object}
-      required: [id]
+        id:
+          type: string
+        is_deleted:
+          type: boolean
+        snapshot_time:
+          type: integer
+        alert:
+          type: object
+      required:
+        - id

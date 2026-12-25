@@ -12,12 +12,12 @@ The script downloads the archive of the system, checks it against the sha256 fil
 
 | Variable or option | What it does |
 |---|---|
-| `CLYOTE_VERSION` | Install this version, such as `0.3.0`, instead of the one of the script |
+| `CLYOTE_VERSION` | Install this version, such as `0.1.0`, instead of the one of the script |
 | `CLYOTE_INSTALL_DIR` | Install into this directory |
 | `CLYOTE_DOWNLOAD_BASE` | Download from a mirror of the release downloads |
 | `--uninstall` | Remove the executable and the record the script wrote, if the executable did not change since |
 
-`--uninstall` leaves your work in place: `~/.clyote`, with your pipelines, manifests and the data of local runs, and the former `~/.config/clyote` when you have one. It also leaves the folders of your projects and every bucket and database. Remove them yourself when you no longer want them.
+`--uninstall` leaves your work in place: `~/.clyote`, with your pipelines, manifests and the data of local runs, and `~/.config/clyote` when you have one. It also leaves the folders of your projects and every bucket and database. Remove them yourself when you no longer want them.
 
 The sha256 file comes from the same place as the archive, so it finds a damaged download, not a replaced release. To check who built an archive, verify its attestation with the [GitHub CLI](https://cli.github.com/):
 
@@ -45,7 +45,7 @@ There is no archive for musl (Alpine), Intel Macs or Windows. Use the container 
 cargo install --locked clyote
 ```
 
-This takes the newest version from [crates.io](https://crates.io/crates/clyote); `clyote@X.Y.Z` picks one. It compiles every dependency, which takes a long time: an earlier, smaller default build took 48 minutes on a machine with 2 cores. It builds every source and destination but DuckDB, whose C++ library it would have to compile or find ([DuckDB in the release](build-features.md#duckdb-in-the-release)). For a commit that is not released, use `cargo install --git https://github.com/clyote/clyote --locked clyote`.
+This takes the newest version from [crates.io](https://crates.io/crates/clyote); `clyote@X.Y.Z` picks one. It compiles every dependency, which takes a long time: a smaller build took 48 minutes on a machine with 2 cores. It builds every source and destination but DuckDB, whose C++ library it would have to compile or find ([DuckDB in the release](build-features.md#duckdb-in-the-release)). For a commit that is not released, use `cargo install --git https://github.com/clyote/clyote --locked clyote`.
 
 For Windows see the [operator commands](../reference/windows-ops.md).
 

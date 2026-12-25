@@ -2,13 +2,16 @@ api_version: clyote/v1
 kind: manifest
 id: hubspot
 version: 0.1.0
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 description: |
   HubSpot: contacts, companies, deals and owners, through the CRM list endpoints of API version
   2026-09. Read only.
 
-  Sign-in is the access token of a private app (or a service key) with the read scopes for
-  contacts, companies, deals and owners, given as a secret.
+  Sign-in is a service key of the account with the read scopes for contacts, companies, deals
+  and owners, given as a secret. A super admin, or a user with the developer tools permission,
+  makes it under Development > Keys > Service keys. The token of a legacy private app made
+  earlier is sent the same way, but HubSpot makes no new legacy private apps (since 2026-09-28
+  for new accounts, 2026-10-26 for the others) and asks to move from them by September 2027.
 
   Every stream is read in full on every run; use `overwrite`. The list endpoints have no filter by
   modification time. The search endpoint has one, but it returns at most 10,000 results for a
@@ -26,10 +29,18 @@ description: |
   out. `dealstage` and `pipeline` hold internal ids, not their labels. `closedate` is kept as the
   text HubSpot sends.
 
+  The names of an owner are `firstname` and `lastname`, as those of a contact. The API writes them
+  `firstName` and `lastName`, and a database that does not tell the two cases apart refuses a
+  Pipeline with both.
+
   Not covered: custom properties, custom objects, the associations between records (which company
   a contact or a deal belongs to), pipelines and stage labels, engagements and tickets.
 
-  Written from the public documentation, without access to an account:
+  Written from the public documentation, without access to an account. Never run against the live
+  service. Tell us what you find. The pages read:
+  https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys
+  https://developers.hubspot.com/changelog/legacy-private-app-creation-sunset
+  https://developers.hubspot.com/changelog/legacy-apis-and-legacy-apps-whats-going-unsupported-and-when
   https://developers.hubspot.com/docs/api-reference/latest/crm/objects/contacts/guide
   https://developers.hubspot.com/docs/api-reference/latest/crm/objects/contacts/get-contacts
   https://developers.hubspot.com/docs/api-reference/latest/crm/objects/companies/guide
@@ -46,7 +57,7 @@ config_schema:
     - access_token
   properties:
     access_token:
-      description: The access token of a private app, or a service key, with read scopes.
+      description: A service key of the account with read scopes.
       type: string
       secret: true
 base_url: https://api.hubapi.com/
@@ -331,6 +342,17 @@ streams:
         - next
         - after
       param: after
+    transformations:
+      add_fields:
+        firstname:
+          value: "{{ record.firstName }}"
+          value_type: string
+        lastname:
+          value: "{{ record.lastName }}"
+          value_type: string
+      remove_fields:
+        - firstName
+        - lastName
     schema:
       type: object
       additionalProperties: true
@@ -343,11 +365,11 @@ streams:
           type:
             - string
             - "null"
-        firstName:
+        firstname:
           type:
             - string
             - "null"
-        lastName:
+        lastname:
           type:
             - string
             - "null"

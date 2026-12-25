@@ -1,7 +1,7 @@
 {
   "id": "zendesk",
   "lowered_sha256": "c23b438fc1cb6c2aa10799206ee8badcd86f2d98be22bad53a710c8224573ce4",
-  "manifest_sha256": "6c1b6b1e65e33dc602a39de2c196339ca50761ce8ede97c980011c898e2c4ee3",
+  "manifest_sha256": "7bc5d3abd694fad4c04f21a150cb12f947f11995d94fcf7c8894b217e6ea2f40",
   "streams": [
     {
       "cursor_definition_sha256": "3d64908a0f84f25e83c806c018c5d6b73b8d3246f3029d31d8833794215bd734",

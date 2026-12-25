@@ -1,7 +1,7 @@
 {
   "id": "google-analytics",
   "lowered_sha256": "0f82199aa80e2219c120fa29dce639ce4868d7d2ce233c5ae5139133f470901c",
-  "manifest_sha256": "5f372420c987edc014626013b00bc667990bad073892b3e6c4ea10b214eb47a1",
+  "manifest_sha256": "086a457b176c456938dcbc7b089bcf89320091730b372eb700bbd9815612ad97",
   "streams": [
     {
       "cursor_definition_sha256": "db14d039e7667f76971447c8eb537ff6211926bcb5a27465dbba1414753feec3",

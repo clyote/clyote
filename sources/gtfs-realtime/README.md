@@ -14,8 +14,7 @@ Reference: [gtfs-realtime](../../docs/reference/sources/gtfs-realtime.md).
 
 | Version | Needs Clyote | Date | What changed |
 |---|---|---|---|
-| `0.1.0` | 0.2.0 | 2026-12-18 | First published version: the manifest as it was, with its descriptor. |
-| `0.1.1` | 0.2.0 | 2026-12-22 | The same manifest written in block YAML: one key and one item per line. Same descriptor. |
+| `0.1.0` | 0.1.0 | 2026-12-25 | The first published version: the manifest with its descriptor. |
 
 A version is a folder, `<x.y.z>/`, that holds every file the manifest needs; it never changes once
 published. [`clyote create manifest gtfs-realtime --from-registry`](../../docs/reference/cli.md#clyote-create-manifest---from-registry) downloads

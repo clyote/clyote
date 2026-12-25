@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: meta-ads
 version: 0.1.0
-min_clyote: 0.4.2
+min_clyote: 0.1.0
 description: |
   Meta Ads: campaigns, ad sets, ads, ad creatives and daily insights by ad of one ad account,
   through the Marketing API v27.0. Read only.

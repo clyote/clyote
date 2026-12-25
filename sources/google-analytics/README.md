@@ -14,4 +14,4 @@ Each version is immutable at `<version>/manifest.yaml` and listed in [`../index.
 
 | Version | Needs Clyote | Date | What changed |
 |---|---|---|---|
-| 0.1.0 | 0.4.4 | 2026-12-25 | The first published version. |
+| 0.1.0 | 0.1.0 | 2026-12-25 | The first published version. |

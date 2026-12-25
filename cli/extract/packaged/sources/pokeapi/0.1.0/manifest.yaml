@@ -5,7 +5,7 @@
 api_version: clyote/v1
 kind: manifest
 id: pokeapi
-version: 0.1.1
+version: 0.1.0
 config_schema:
   type: object
   additionalProperties: false

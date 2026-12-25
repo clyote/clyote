@@ -74,21 +74,21 @@ fn a_new_folder_of_one_part_is_written() {
 }
 
 #[test]
-fn only_an_earlier_release_of_the_same_documents_is_upgraded() {
+fn only_a_lower_version_of_the_same_documents_is_upgraded() {
     let lock = |api: &str, version: &str| serde_json::json!({"api_version": api, "clyote_version": version});
-    let now = lock("clyote/v1", "0.3.10");
-    for earlier in ["0.3.9", "0.3.1", "0.2.0", "0.3.10-rc.1"] {
+    let now = lock("clyote/v1", "0.1.10");
+    for earlier in ["0.1.9", "0.1.1", "0.0.2", "0.1.10-rc.1"] {
         assert!(
             from_an_earlier_release(&lock("clyote/v1", earlier), &now),
             "{earlier}"
         );
     }
     for other in [
-        lock("clyote/v1", "0.3.10"),
-        lock("clyote/v1", "0.3.11"),
+        lock("clyote/v1", "0.1.10"),
+        lock("clyote/v1", "0.1.11"),
         lock("clyote/v1", "1.0.0"),
         lock("clyote/v1", "next"),
-        lock("clyote/v2", "0.3.1"),
+        lock("clyote/v2", "0.1.1"),
         serde_json::json!({}),
     ] {
         assert!(!from_an_earlier_release(&other, &now), "{other}");

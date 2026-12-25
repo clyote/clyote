@@ -32,8 +32,8 @@ const BASE: &str = "https://mirror.example/sources";
 /// The sidecar of the two-file version `pairs` below.
 const SIDECAR: &[u8] = b"\x0a\x05descriptor-bytes";
 const OLD: &[u8] = b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
-const NEW: &[u8] = b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.2.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
-const LATER: &[u8] = b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.3.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
+const NEW: &[u8] = b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.1\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
+const LATER: &[u8] = b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.2\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
 
 fn index_text() -> Vec<u8> {
     let entry = |version: &str, bytes: &[u8], min_clyote: &str| {
@@ -51,8 +51,8 @@ fn index_text() -> Vec<u8> {
         "schema_version": 1,
         "sources": {"items": {"versions": [
             entry("0.1.0", OLD, "0.1.0"),
-            entry("0.2.0", NEW, "0.1.8"),
-            entry("0.3.0", LATER, "9.0.0"),
+            entry("0.1.1", NEW, "0.1.8"),
+            entry("0.1.2", LATER, "9.0.0"),
         ]}},
     }))
     .unwrap()
@@ -68,11 +68,11 @@ fn mirror() -> Answers {
         Ok(OLD.to_vec()),
     );
     answers.insert(
-        format!("{BASE}/items/0.2.0/manifest.yaml"),
+        format!("{BASE}/items/0.1.1/manifest.yaml"),
         Ok(NEW.to_vec()),
     );
     answers.insert(
-        format!("{BASE}/items/0.3.0/manifest.yaml"),
+        format!("{BASE}/items/0.1.2/manifest.yaml"),
         Ok(LATER.to_vec()),
     );
     answers
@@ -109,8 +109,8 @@ fn code(result: Result<Pulled, Refusal>) -> &'static str {
 fn a_request_is_an_id_with_an_optional_version() {
     let plain = Request::parse("items").unwrap();
     assert_eq!((plain.id.as_str(), plain.version), ("items", None));
-    let pinned = Request::parse("items@0.2.0").unwrap();
-    assert_eq!(pinned.version, Version::parse("0.2.0"));
+    let pinned = Request::parse("items@0.1.1").unwrap();
+    assert_eq!(pinned.version, Version::parse("0.1.1"));
     for refused in [
         "",
         "@0.1.0",
@@ -152,7 +152,7 @@ fn the_default_base_is_the_main_branch_and_the_variable_overrides_it() {
 fn without_a_version_the_newest_supported_one_is_pulled() {
     let bundle = Bundle::new();
     let pulled = pull_from(&mirror(), "items", &bundle, false).unwrap();
-    assert_eq!(pulled.version, "0.2.0", "0.3.0 needs a newer binary");
+    assert_eq!(pulled.version, "0.1.1", "0.1.2 needs a newer binary");
     assert_eq!(pulled.manifest_path(), "manifests/items/manifest.yaml");
     assert!(!pulled.replaced && !pulled.unchanged);
     assert_eq!(fs::read(bundle.manifest("items")).unwrap(), NEW);
@@ -180,7 +180,7 @@ fn a_plan_reads_and_checks_the_version_and_writes_nothing() {
     .unwrap();
     assert_eq!(
         planned.plan_text(),
-        "Would write items 0.2.0 in manifests/items/manifest.yaml; nothing was written"
+        "Would write items 0.1.1 in manifests/items/manifest.yaml; nothing was written"
     );
     assert!(!bundle.0.join("manifests").exists());
 }
@@ -197,7 +197,7 @@ fn a_pinned_version_is_pulled_even_when_it_is_not_the_newest() {
 fn a_version_the_binary_does_not_support_is_refused_and_nothing_is_written() {
     let bundle = Bundle::new();
     assert_eq!(
-        code(pull_from(&mirror(), "items@0.3.0", &bundle, false)),
+        code(pull_from(&mirror(), "items@0.1.2", &bundle, false)),
         "CLY-SOURCE-PULL-VERSION-UNSUPPORTED"
     );
     assert!(!bundle.manifest("items").exists());
@@ -210,10 +210,10 @@ fn an_id_with_no_supported_version_is_refused() {
     let only_later = serde_json::to_vec(&json!({
         "schema_version": 1,
         "sources": {"items": {"versions": [{
-            "version": "0.3.0",
+            "version": "0.1.2",
             "min_clyote": "9.0.0",
             "date": "2026-12-18",
-            "files": [{"path": "items/0.3.0/manifest.yaml", "sha256": sha256_hex(LATER)}],
+            "files": [{"path": "items/0.1.2/manifest.yaml", "sha256": sha256_hex(LATER)}],
         }]}},
     }))
     .unwrap();
@@ -234,7 +234,7 @@ fn an_unknown_id_and_an_unknown_version_have_their_own_codes() {
     let refusal = pull_from(&mirror(), "items@0.9.9", &bundle, false).unwrap_err();
     assert_eq!(refusal.code, "CLY-SOURCE-PULL-VERSION-UNKNOWN");
     assert!(
-        refusal.message.contains("0.1.0, 0.2.0, 0.3.0"),
+        refusal.message.contains("0.1.0, 0.1.1, 0.1.2"),
         "{}",
         refusal.message
     );
@@ -246,9 +246,9 @@ fn a_file_that_does_not_match_the_index_is_never_written() {
     let bundle = Bundle::new();
     let mut answers = mirror();
     answers.insert(
-        format!("{BASE}/items/0.2.0/manifest.yaml"),
+        format!("{BASE}/items/0.1.1/manifest.yaml"),
         Ok(
-            b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.2.0\n# tampered\n"
+            b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.1\n# tampered\n"
                 .to_vec(),
         ),
     );
@@ -284,7 +284,7 @@ fn a_network_failure_a_status_and_an_oversized_answer_have_their_own_codes() {
     );
     let mut answers = mirror();
     answers.insert(
-        format!("{BASE}/items/0.2.0/manifest.yaml"),
+        format!("{BASE}/items/0.1.1/manifest.yaml"),
         Err(FetchFault::TooLarge),
     );
     assert_eq!(
@@ -292,7 +292,7 @@ fn a_network_failure_a_status_and_an_oversized_answer_have_their_own_codes() {
         "CLY-SOURCE-PULL-RESPONSE-TOO-LARGE"
     );
     let mut answers = mirror();
-    answers.remove(&format!("{BASE}/items/0.2.0/manifest.yaml"));
+    answers.remove(&format!("{BASE}/items/0.1.1/manifest.yaml"));
     assert_eq!(
         code(pull_from(&answers, "items", &bundle, false)),
         "CLY-SOURCE-PULL-OFFLINE"
@@ -323,7 +323,7 @@ fn replacing_a_manifest_needs_replace_and_names_both_versions() {
         refusal.message
     );
     assert!(
-        refusal.message.contains("pulling 0.2.0"),
+        refusal.message.contains("pulling 0.1.1"),
         "{}",
         refusal.message
     );
@@ -336,7 +336,7 @@ fn replacing_a_manifest_needs_replace_and_names_both_versions() {
     assert_eq!(fs::read(bundle.manifest("items")).unwrap(), NEW);
     assert_eq!(
         pulled.text(),
-        "replaced items 0.1.0 with 0.2.0 in manifests/items/manifest.yaml"
+        "replaced items 0.1.0 with 0.1.1 in manifests/items/manifest.yaml"
     );
     let leftovers: Vec<_> = fs::read_dir(bundle.manifest("items").parent().unwrap())
         .unwrap()
@@ -383,13 +383,13 @@ fn the_same_bytes_are_left_alone_and_need_no_replace() {
 #[test]
 fn the_report_names_what_was_pulled() {
     let bundle = Bundle::new();
-    let pulled = pull_from(&mirror(), "items@0.2.0", &bundle, false).unwrap();
+    let pulled = pull_from(&mirror(), "items@0.1.1", &bundle, false).unwrap();
     assert_eq!(
         pulled.to_json(),
         json!({
             "schema_version": 1,
             "id": "items",
-            "version": "0.2.0",
+            "version": "0.1.1",
             "files": [{"path": "manifests/items/manifest.yaml", "sha256": sha256_hex(NEW)}],
             "replaced": false,
             "previous_version": null,
@@ -398,7 +398,7 @@ fn the_report_names_what_was_pulled() {
     );
     assert_eq!(
         pulled.text(),
-        "pulled items 0.2.0 into manifests/items/manifest.yaml"
+        "pulled items 0.1.1 into manifests/items/manifest.yaml"
     );
 }
 
@@ -581,30 +581,30 @@ fn a_refusal_names_a_closed_class_for_the_failure_counter() {
     assert_eq!(class("CLY-SOURCE-PULL-WRITE-FAILED"), "resources");
 }
 
-/// A mirror whose id `items` has one version, 0.2.0, with the manifest `bytes` and a digest that
+/// A mirror whose id `items` has one version, 0.1.1, with the manifest `bytes` and a digest that
 /// matches them: what a published file this binary cannot read looks like.
 fn mirror_serving(bytes: &[u8]) -> Answers {
     let index = serde_json::to_vec(&json!({
         "schema_version": 1,
         "sources": {"items": {"versions": [{
-            "version": "0.2.0",
+            "version": "0.1.1",
             "min_clyote": "0.1.8",
             "date": "2026-12-18",
-            "files": [{"path": "items/0.2.0/manifest.yaml", "sha256": sha256_hex(bytes)}],
+            "files": [{"path": "items/0.1.1/manifest.yaml", "sha256": sha256_hex(bytes)}],
         }]}},
     }))
     .unwrap();
     let mut answers = Answers::new();
     answers.insert(format!("{BASE}/index.json"), Ok(index));
     answers.insert(
-        format!("{BASE}/items/0.2.0/manifest.yaml"),
+        format!("{BASE}/items/0.1.1/manifest.yaml"),
         Ok(bytes.to_vec()),
     );
     answers
 }
 
 /// A stream field no release knows: the file verifies against the index and does not lower.
-const UNREADABLE: &[u8] = b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.2.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n    a_field_of_a_later_release: true\n";
+const UNREADABLE: &[u8] = b"api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.1\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n    a_field_of_a_later_release: true\n";
 
 #[test]
 fn a_manifest_that_does_not_lower_never_replaces_the_one_in_the_bundle() {
@@ -618,7 +618,7 @@ fn a_manifest_that_does_not_lower_never_replaces_the_one_in_the_bundle() {
         refusal.message
     );
     assert!(
-        refusal.message.contains("0.2.0") && refusal.message.contains("unchanged"),
+        refusal.message.contains("0.1.1") && refusal.message.contains("unchanged"),
         "{}",
         refusal.message
     );

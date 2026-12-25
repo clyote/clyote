@@ -4,7 +4,7 @@
     "schema_version": 1,
     "role": "source",
     "id": "tickets",
-    "version": "0.2.0",
+    "version": "0.1.0",
     "kind": "manifest",
     "origin": "local",
     "path": "manifests/tickets/manifest.yaml",

@@ -14,7 +14,7 @@ fi
 version=$1
 directory=$2
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
-  echo "homebrew-formula: '$version' is not a version such as 0.3.0" >&2
+  echo "homebrew-formula: '$version' is not a version such as 0.1.0" >&2
   exit 2
 fi
 base=${CLYOTE_DOWNLOAD_BASE:-https://github.com/clyote/clyote/releases/download}

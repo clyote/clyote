@@ -14,5 +14,4 @@ Each version is immutable at `<version>/manifest.yaml` and listed in [`../index.
 
 | Version | Needs Clyote | Date | What changed |
 |---|---|---|---|
-| 0.1.0 | 0.3.1 | 2026-12-25 | The first published version. |
-| 0.1.1 | 0.3.1 | 2026-12-25 | Every request asks from a day before the time it needs, because Jira reads it in the time zone of the account: a first load with `start_date` and a repair miss nothing. |
+| 0.1.0 | 0.1.0 | 2026-12-25 | The first published version. |

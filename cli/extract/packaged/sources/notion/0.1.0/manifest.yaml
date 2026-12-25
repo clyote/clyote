@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: notion
 version: 0.1.0
-min_clyote: 0.4.2
+min_clyote: 0.1.0
 description: |
   Notion: the rows of your data sources, the pages and data sources your connection can see, and
   the users of the workspace. Read only. API version 2026-03-11: the newer 2026-12-01 gives only

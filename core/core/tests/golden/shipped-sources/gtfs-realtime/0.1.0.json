@@ -1,7 +1,7 @@
 {
   "id": "gtfs-realtime",
   "lowered_sha256": "d3990436b4fd56fd00980fb7ff4bab71ee8daf83c24a2e83053beac0bd9fa8f8",
-  "manifest_sha256": "7254e92e42d702e089d538634d6d907acbc917f6afc30de7aceb3f2faff98750",
+  "manifest_sha256": "69f6f4ce6aea2348a2355979ca6446407e6f38658abff1ac4cbbb6da63103184",
   "streams": [
     {
       "cursor_definition_sha256": "157fae90aa3644818d887c80db4c484b7b9d6ddff844f7803d6e5cf329a1d7dd",

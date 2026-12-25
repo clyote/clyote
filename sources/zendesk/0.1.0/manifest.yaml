@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: zendesk
 version: 0.1.0
-min_clyote: 0.4.2
+min_clyote: 0.1.0
 description: |
   Zendesk Support: tickets, users, organizations, ticket metrics and satisfaction ratings,
   through the Support API v2. Read only.

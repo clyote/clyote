@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: google-ads
 version: 0.1.0
-min_clyote: 0.4.4
+min_clyote: 0.1.0
 description: |
   Google Ads: the account, campaigns, ad groups and ads of one Ads account, and daily numbers by
   campaign and by ad group, through the Google Ads API v26 (`googleAds:search`). Read only.
