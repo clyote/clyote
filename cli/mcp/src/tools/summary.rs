@@ -1904,7 +1904,6 @@ mod tests {
                 .map(str::to_owned)
         };
         for (name, arguments) in [
-            ("ops_migrate", json!({"pipeline": "p.yaml"})),
             ("ops_repartition", json!({"pipeline": "p.yaml"})),
             ("ops_iceberg", json!({"pipeline": "p.yaml"})),
             ("ops_flat_parts", json!({"pipeline": "p.yaml"})),
@@ -1916,7 +1915,6 @@ mod tests {
             assert!(next.contains("may have written"), "{name}: {next}");
         }
         for (name, arguments) in [
-            ("ops_migrate", json!({"pipeline": "p.yaml", "plan": true})),
             ("ops_clean", json!({"pipeline": "p.yaml"})),
             ("ops_history_audit", json!({"pipeline": "p.yaml"})),
         ] {

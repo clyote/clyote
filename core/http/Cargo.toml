@@ -33,7 +33,7 @@ grpc = [
 ]
 
 [dependencies]
-clyote-core = { path = "../core", version = "=0.4.4" }
+clyote-core = { path = "../core", version = "=0.1.0" }
 reqwest.workspace = true
 rustls.workspace = true
 rustls-native-certs = "0.8"

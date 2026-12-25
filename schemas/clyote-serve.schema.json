@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Clyote serve project",
-  "description": "A serve project (kind: serve) for clyote serve --serve-project: the Pipeline documents one process hosts, each on its own cadence (interval_seconds, else the uniform period of its schedule) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a child, as `clyote run --stage` does. Keys not listed here are rejected. This schema checks shape only; clyote validate project FILE stays authoritative.",
+  "description": "A serve project (kind: serve) for clyote serve --serve-project: the Pipeline documents one process hosts, each on its own timer (interval_seconds, else where its schedule fires in its time zone) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a child, as `clyote run --stage` does. Keys not listed here are rejected. This schema checks shape only; clyote validate project FILE stays authoritative.",
   "type": "object",
   "required": ["api_version", "kind", "limits", "pipelines"],
   "additionalProperties": false,
@@ -21,7 +21,7 @@
       "additionalProperties": false,
       "properties": {
         "max_concurrent_runs": {
-          "description": "Runs the process holds at once, across every pipeline. A tick that finds every slot held is skipped, never queued.",
+          "description": "Runs the process holds at once, across every pipeline. A tick that finds every slot held is skipped, never queued; an entry timed by its schedule alone holds the latest one until a run ends.",
           "type": "integer",
           "minimum": 1,
           "maximum": 64
@@ -89,6 +89,12 @@
             "description": "The pipeline_id of another pipeline of this project. This pipeline then has no timer of its own: it runs once after each run of that pipeline that committed a new generation (not an idle or a reused run), at most one run at a time, with one follow-up held while it runs. A chain is at most 3 links long and never loops.",
             "type": "string",
             "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+          },
+          "catch_up_seconds": {
+            "description": "When the process starts and the last occurrence of this entry is at most this many seconds old, it runs once, under that occurrence's own key; a run that already ended for that key answers with its stored result. Not with after.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800
           },
           "stage": {
             "description": "A stage of the Pipeline's transform key (a map of stage ids). The entry then runs clyote run --stage <id> in place of the Pipeline's extraction, and its id in the project, in after links and in the state is the stage id. Usually combined with after: <the Pipeline id>, so the stage runs once after each extraction that committed.",

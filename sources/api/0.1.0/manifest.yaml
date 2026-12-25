@@ -1,8 +1,7 @@
-# API source type reference: the native manifest that a declarative HTTP source is written in
-# (schemas/clyote-manifest.schema.json; clyote_core::native_manifest::lower reads it). The example
-# describes a made-up service at example.com, a domain reserved for documentation (RFC 2606).
-# clyote/core/tests/shipped_sources.rs lowers this file. sources/pokeapi/ holds a real
-# API written in the same form.
+# The reference example of the manifest form of a declarative HTTP source, which the schema
+# clyote-manifest.schema.json describes. It reads a made-up service at example.com, a domain
+# reserved for documentation (RFC 2606). The `pokeapi` manifest is a real API written in the same
+# form.
 api_version: clyote/v1
 kind: manifest
 id: api
@@ -24,7 +23,8 @@ streams:
   - name: items
     path: items
     method: GET
-    records_path: [data]
+    records_path:
+      - data
     pagination:
       type: offset
       page_size: "{{ config.page_size }}"
@@ -33,6 +33,9 @@ streams:
     schema:
       type: object
       properties:
-        id: {type: string}
-        name: {type: string}
-      required: [id]
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id

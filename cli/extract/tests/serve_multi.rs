@@ -1,6 +1,6 @@
 #![allow(dead_code, unused_imports)]
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
-//! `clyote serve --serve-project` and `clyote validate <serve project>` as a user runs them: two
+//! `clyote serve --serve-project` and `clyote validate project` as a user runs them: two
 //! pipelines whose sources share one `budget_group`, a fake API on loopback and local
 //! destinations, no cloud. The runs execute inside the serve process, so the group's window holds
 //! across both pipelines.
@@ -211,7 +211,7 @@ fn clyote() -> Command {
 
 fn validate(project: &Path) -> Output {
     clyote()
-        .args(["validate", "--json"])
+        .args(["validate", "project", "--json"])
         .arg(project)
         .output()
         .unwrap()
@@ -321,11 +321,11 @@ fn validate_refuses_what_would_fail_only_once_runs_start() {
     pipeline(&workspace, "other-limit", 9, "shared", 60, EVERY_MINUTE);
     pipeline(
         &workspace,
-        "weekdays",
+        "never",
         9,
         "alone",
         30,
-        "schedule: \"0 9 * * 1-5\"",
+        "schedule: \"0 0 31 2 *\"",
     );
     let mismatch = project(&workspace, &["first", "other-limit"], "");
     assert_eq!(
@@ -337,9 +337,9 @@ fn validate_refuses_what_would_fail_only_once_runs_start() {
         first_code(&validate(&duplicate)),
         "CLY-SERVE-PIPELINE-DUPLICATE"
     );
-    let cron = project(&workspace, &["weekdays"], "");
+    let never = project(&workspace, &["never"], "");
     assert_eq!(
-        first_code(&validate(&cron)),
+        first_code(&validate(&never)),
         "CLY-SERVE-CADENCE-UNSUPPORTED"
     );
     // A listed document's own diagnostic keeps its code and gains the entry's place.

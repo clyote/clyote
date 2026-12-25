@@ -355,7 +355,7 @@ fn unsupported(id: &str, entry: &Entry) -> Refusal {
     Refusal::new(
         "CLY-SOURCE-PULL-VERSION-UNSUPPORTED",
         format!(
-            "Version {} of {id} needs Clyote {} or later, and this binary is {}. Upgrade Clyote, or pull a version the index marks for an older release.",
+            "Version {} of {id} needs Clyote {} or later, and this binary is {}. Upgrade Clyote, or pull a version of the manifest that this binary supports.",
             entry.version,
             entry.min_clyote,
             env!("CARGO_PKG_VERSION")

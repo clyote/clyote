@@ -36,6 +36,13 @@ pub struct DestinationRunControl<'a, S> {
     /// context (`true` is a refresh). Empty once reserved, and for a run that reserved before
     /// reading its source.
     pub(super) deferred_metadata: BTreeMap<String, bool>,
+    /// The `protect` records to write as soon as the run's first commit that holds rows lands, by
+    /// stream: from then on rows written under them are visible whatever becomes of the run.
+    /// Until then the record written before the read stands. One that cannot be written stays here
+    /// for the next commit and for the end of the read.
+    pub(super) protection_at_first_commit: Vec<(String, crate::schema_drift::StreamDefinition)>,
+    /// A commit that held rows landed: the records above are due.
+    pub(super) protection_owed: bool,
 }
 
 impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
@@ -45,20 +52,16 @@ impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
         self.store.object_namespace()
     }
 
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: Duration,
-    ) -> std::result::Result<bool, crate::commit::CommitError> {
-        self.store.holds_former_name_store(pipeline_id, timeout)
-    }
-
     fn confirm_place(
         &mut self,
         pipeline_id: &str,
         timeout: Duration,
     ) -> std::result::Result<(), crate::commit::CommitError> {
         self.store.confirm_place(pipeline_id, timeout)
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.store.control_read_limit()
     }
 
     fn read(
@@ -153,6 +156,36 @@ impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
 }
 
 impl<S: crate::commit::CommitControlPort> DestinationRunControl<'_, S> {
+    /// Write the records a landed commit owes. One that cannot be written stays owed.
+    fn record_committed_protection(&mut self) {
+        let store = &mut *self.store;
+        let (pipeline_id, timeout) = (self.pipeline_id, self.policy.renewal_timeout);
+        self.protection_at_first_commit
+            .retain(|(stream, definition)| {
+                crate::commit::record_stream_protection(
+                    &mut *store,
+                    pipeline_id,
+                    stream,
+                    definition,
+                    timeout,
+                )
+                .is_err()
+            });
+    }
+
+    /// Once the read ends, however it ended: write the record a landed commit could not, while
+    /// the run still holds its lease.
+    pub(super) fn record_owed_protection(&mut self, now: DateTime<Utc>) {
+        if self.protection_owed
+            && !self.protection_at_first_commit.is_empty()
+            && self
+                .verify_ownership(now, self.policy.renewal_timeout)
+                .is_ok()
+        {
+            self.record_committed_protection();
+        }
+    }
+
     /// Construct supervision for a freshly claimed fenced maintenance attempt.
     #[allow(clippy::too_many_arguments)]
     pub fn for_claim<'a>(
@@ -187,6 +220,8 @@ impl<S: crate::commit::CommitControlPort> DestinationRunControl<'_, S> {
             checkpoints_published: false,
             repair: None,
             deferred_metadata: BTreeMap::new(),
+            protection_at_first_commit: Vec::new(),
+            protection_owed: false,
         })
     }
 
@@ -313,8 +348,12 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
         Some(self.run_id)
     }
 
-    fn adopt_pointer_generation(&mut self, generation: u64) {
+    fn adopt_pointer_generation(&mut self, generation: u64, holds_rows: bool) {
         self.generation = generation;
+        if holds_rows && !self.protection_at_first_commit.is_empty() {
+            self.protection_owed = true;
+            self.record_committed_protection();
+        }
     }
 
     fn pipeline_id(&self) -> Option<&str> {
@@ -503,6 +542,7 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         };
         let (owner, fence, timeout) = (self.owner, self.fence, self.policy.renewal_timeout);
         // Verifying many objects may cross a renewal point; none of them gets only a sliver.
@@ -575,6 +615,7 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         };
         let (owner, fence, timeout) = (self.owner, self.fence, self.policy.renewal_timeout);
         let cross_renewal_point = std::mem::replace(&mut self.cross_renewal_point, true);
@@ -631,6 +672,7 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         };
         let (owner, fence, timeout) = (self.owner, self.fence, self.policy.renewal_timeout);
         let cross_renewal_point = std::mem::replace(&mut self.cross_renewal_point, true);

@@ -19,16 +19,13 @@ pub(super) fn validate(
         ("pipeline", None)
     };
     let mut argv = words(&["validate", word, "--json"]);
-    // A stage belongs to a Pipeline: the guard refuses it with the other two.
-    if word == "pipeline" {
-        arguments.flag("stage", "--stage", &mut argv);
-    }
     match file {
         Some(file) => {
             argv.push("--".into());
             argv.push(file.into());
         }
-        None => name_pipeline(&mut argv, admitted),
+        // A stage belongs to a Pipeline: the guard refuses it with the other two.
+        None => name_part(&mut argv, arguments, admitted, &["stage"]),
     }
     let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
     Ok(report(captured, Shape::Json))
@@ -373,7 +370,7 @@ pub(super) fn show_run(
     let mut argv = words(&["show", "run", "--json"]);
     let pipeline = admitted.pipeline();
     if !pipeline.as_os_str().is_empty() {
-        argv.push(path_flag("--pipeline", pipeline));
+        argv.push(path_flag("--select", pipeline));
     }
     argv.push("--".into());
     let file = admitted.path("run");
@@ -440,8 +437,8 @@ pub(super) fn create_stage(
             .workdir
             .inside(directory, taxonomy, &pointer("enrich_taxonomy"))?;
     }
-    let mut argv = words(&["create", "stage", "--json", "--pipeline"]);
-    argv.push(path.into());
+    let mut argv = words(&["create", "stage", "--json"]);
+    argv.push(path_flag("--select", path));
     for name in STAGE_OPTIONS {
         // The stream a stage reads is `--stream` for both kinds of stage.
         let flag = match *name {

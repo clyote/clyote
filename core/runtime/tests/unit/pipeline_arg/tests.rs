@@ -187,8 +187,8 @@ fn manifests_are_listed_and_a_missing_name_says_which_pipelines_there_are() {
 }
 
 #[test]
-fn a_name_given_to_the_former_option_becomes_its_file() {
-    let scratch = Scratch::new("former");
+fn a_name_given_to_the_pipeline_option_becomes_its_file() {
+    let scratch = Scratch::new("option");
     let path = scratch.write("project/pipelines/orders/pipeline.yaml");
     let places = scratch.places();
     let mut given = PathBuf::from("orders");

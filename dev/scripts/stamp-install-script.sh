@@ -5,7 +5,7 @@
 set -euo pipefail
 version=${1:-}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
-  echo "usage: stamp-install-script.sh <version>, such as 0.3.0 or 0.3.0-rc.1" >&2
+  echo "usage: stamp-install-script.sh <version>, such as 0.1.0 or 0.1.0-rc.1" >&2
   exit 2
 }
 script=$(dirname "$0")/../../install.sh

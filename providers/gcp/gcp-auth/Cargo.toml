@@ -8,6 +8,7 @@ rust-version.workspace = true
 description = "What every Google Cloud adapter shares: the ADC token provider and its port, the lazily built blocking runtime, and the loopback endpoint check."
 
 [dependencies]
+clyote-core = { path = "../../../core/core", version = "=0.1.0" }
 google-cloud-auth.workspace = true
 # Not called here: it names `prefer-post-quantum` for every Google client built on this crate
 # (see the root Cargo.toml).

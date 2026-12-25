@@ -230,6 +230,8 @@ fn body_of(name: &str) -> Vec<u8> {
 }
 
 fn commit(store: &mut LocalObjectStore, run: &str, key: &str, part: ObjectRef) {
+    // As a run does: without the record the pointer below is not read.
+    clyote_core::commit::require_current_contract(store, PIPELINE, T).unwrap();
     let path = pointer_path(PIPELINE);
     let current = CommitControlPort::read(store, &path, T).unwrap();
     let mut pointer = current

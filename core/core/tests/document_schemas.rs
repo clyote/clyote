@@ -295,6 +295,11 @@ fn invalid_documents_are_rejected() {
             pipeline_with("schedule", json!("every day")),
         ),
         (
+            "schedule_time_zone that is not a text",
+            "pipeline",
+            pipeline_with("schedule_time_zone", json!(-3)),
+        ),
+        (
             "interval_seconds below minimum",
             "pipeline",
             pipeline_with("interval_seconds", json!(0)),
@@ -479,7 +484,7 @@ fn schema_and_loader_agree_on_placement_errors() {
         (
             "linked-source",
             stage("linked-source", "source: source.yaml\n", DESTINATION, ""),
-            "CLY-DOCUMENT-KIND-RETIRED",
+            "CLY-DOCUMENT-FIELD-MISPLACED",
             "/source",
         ),
     ];
@@ -682,7 +687,7 @@ fn invalid_files_blocks_are_rejected_by_the_schema() {
     }
 }
 
-/// A serve project the loader accepts, by the rules of `clyote validate <serve project>`.
+/// A serve project the loader accepts, by the rules of `clyote validate project`.
 fn serve_document() -> Value {
     json!({
         "api_version": "clyote/v1",
@@ -799,6 +804,8 @@ fn pipeline_schema_takes_blocks_and_the_fields_of_each_stream() {
     }
     let mut window = pipeline.clone();
     window["commit_granularity"] = json!("window");
+    assert!(validator.is_valid(&window));
+    window["commit_granularity"] = json!("often");
     assert!(validator.is_valid(&window));
     window["commit_granularity"] = json!("checkpoint");
     assert!(!validator.is_valid(&window));

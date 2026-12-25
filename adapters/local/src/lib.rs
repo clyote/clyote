@@ -101,7 +101,7 @@ pub use published::{LocalPublished, claim_data_folders};
 mod local_destination;
 pub use local_destination::{
     DATA_ROOT_FIELD, LOCAL_DESTINATION_TYPE, LocalDestinationContract, claim_store,
-    former_store_warning, local_run_manifest_uri, register_local, valid_local_path,
+    local_run_manifest_uri, register_local, valid_local_path,
 };
 
 /// The longest object name the store accepts, as Cloud Storage's limit is.
@@ -815,6 +815,10 @@ pub struct LocalStagingGarbage {
 }
 
 impl CommitControlPort for LocalObjectStore {
+    fn control_read_limit(&self) -> usize {
+        MAX_POINTER_BYTES
+    }
+
     fn read(
         &mut self,
         path: &str,

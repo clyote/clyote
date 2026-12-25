@@ -434,6 +434,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             {}
             Ok(())
         });
+        if meter.over_limit.get() {
+            self.note_over_grant(max_bytes);
+        }
+        if expanded.get() > self.limits.response_bytes {
+            self.usage.note_oversized_response();
+        }
         let result = result.map_err(|error| {
             if meter.cancelled.get() {
                 ExecutionError::Cancelled

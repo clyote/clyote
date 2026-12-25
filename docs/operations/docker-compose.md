@@ -56,13 +56,13 @@ The address of `clyote serve` itself is on that loopback too, so it needs no tok
 docker compose --profile grafana up --detach
 ```
 
-Open `http://127.0.0.1:3000` and sign in as `admin`. The dashboard shows the runs, the failed runs, the records each stream wrote and how long each run took. It reads two of the [views of the runs](run-tables.md) that Clyote makes in the database from 0.4.2 on, `clyote_control_runs` and `clyote_control_run_streams`. With an earlier image `grafana-role` waits five minutes, says that the views do not exist and fails.
+Open `http://127.0.0.1:3000` and sign in as `admin`. The dashboard shows the runs, the failed runs, the records each stream wrote and how long each run took. It reads two of the [views of the runs](run-tables.md) that Clyote makes in the database, `clyote_control_runs` and `clyote_control_run_streams`. When they do not exist, `grafana-role` waits five minutes, says so and fails.
 
 Grafana connects as `clyote_reader`, which can read those two views and nothing else: not the tables of rows, not the control table under the views. The column `cursor_after` of `clyote_control_run_streams` holds the cursor value, which is data of the source. The dashboard is read from [`grafana/runs.json`](../../deploy/compose/grafana/runs.json); to change it, edit a copy in Grafana or the file.
 
 ## Your own Pipelines
 
-Replace the content of `project/`: the manifests under `manifests/`, the Pipelines under `pipelines/`, and one line for each in [`serve.yaml`](../../deploy/compose/project/serve.yaml). Each Pipeline needs a `schedule` or `interval_seconds`. Give a secret as `env:NAME` and pass the variable in the `environment` of the `clyote` service. Check the project and start it again:
+Replace the content of `project/`: the manifests under `manifests/`, the Pipelines under `pipelines/`, and one line for each in [`serve.yaml`](../../deploy/compose/project/serve.yaml). Each Pipeline needs a `schedule` or `interval_seconds`. A `schedule` is read in UTC, or in the Pipeline's `schedule_time_zone` ([schedules and time zones](cloud-run-scheduling.md#schedules-and-time-zones)). Give a secret as `env:NAME` and pass the variable in the `environment` of the `clyote` service. Check the project and start it again:
 
 ```sh
 docker compose run --rm --no-deps clyote validate project /project/serve.yaml

@@ -45,14 +45,14 @@ postgres = ["clyote-destinations/postgres"]
 postgres-destination = ["clyote-destinations/postgres-destination"]
 
 [dependencies]
-clyote-transform = { path = "../../engine/transform", version = "=0.4.4" }
-clyote-core = { path = "../../core/core", version = "=0.4.4" }
-clyote-destinations = { path = "../../core/destinations", version = "=0.4.4", default-features = false, features = ["gcs", "localfs", "view", "files"] }
-clyote-runtime = { path = "../../core/runtime", version = "=0.4.4", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
-clyote-formats = { path = "../../core/formats", version = "=0.4.4" }
-clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.4.4", default-features = false }
-clyote-view = { path = "../../adapters/clyote-view", version = "=0.4.4" }
-clyote-files = { path = "../../adapters/files", version = "=0.4.4" }
+clyote-transform = { path = "../../engine/transform", version = "=0.1.0" }
+clyote-core = { path = "../../core/core", version = "=0.1.0" }
+clyote-destinations = { path = "../../core/destinations", version = "=0.1.0", default-features = false, features = ["gcs", "localfs", "view", "files"] }
+clyote-runtime = { path = "../../core/runtime", version = "=0.1.0", default-features = false, features = ["gcs", "localfs", "derived", "secrets"] }
+clyote-formats = { path = "../../core/formats", version = "=0.1.0" }
+clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.1.0", default-features = false }
+clyote-view = { path = "../../adapters/clyote-view", version = "=0.1.0" }
+clyote-files = { path = "../../adapters/files", version = "=0.1.0" }
 base64.workspace = true
 # The HTTP server of `serve`, the one `clyote serve` runs.
 hyper.workspace = true

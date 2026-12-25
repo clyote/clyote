@@ -345,17 +345,6 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
         "{}",
         unknown.all()
     );
-    // The former form says the same.
-    let former = project.run(&["validate", "customers"]);
-    assert_eq!(former.code, Some(64), "{}", former.all());
-    assert!(
-        former
-            .stderr
-            .contains("`clyote validate manifest customers`"),
-        "{}",
-        former.all()
-    );
-
     let unknown = project.run(&["validate", "manifest", "orders"]);
     assert_eq!(unknown.code, Some(64), "{}", unknown.all());
     assert!(
@@ -425,41 +414,18 @@ fn a_pipeline_named_like_a_word_is_named_after_the_word() {
 }
 
 #[test]
-fn the_form_without_the_word_runs_and_says_the_new_one_once() {
+fn a_name_without_the_word_is_unknown() {
     let project = Project::empty();
     project.pipeline("orders");
 
-    let former = project.run(&["validate", "orders"]);
-    assert_eq!(former.code, Some(0), "{}", former.all());
-    assert!(former.stdout.starts_with("Pipeline orders is valid."));
-    assert_eq!(
-        former
-            .stderr
-            .matches("`clyote validate orders` is now `clyote validate pipeline orders`")
-            .count(),
-        1,
-        "{}",
-        former.all()
-    );
-    assert!(!former.stdout.contains("is now"), "{}", former.all());
-
-    let file = project.run(&["validate", "manifests/pokeapi/manifest.yaml", "--json"]);
-    assert_eq!(file.code, Some(0), "{}", file.all());
-    assert_eq!(file.json()["kind"], "manifest");
+    let refused = project.run(&["validate", "orders"]);
+    assert_eq!(refused.code, Some(64), "{}", refused.all());
     assert!(
-        file.stderr
-            .contains("`clyote validate manifest manifests/pokeapi/manifest.yaml`"),
+        refused.stderr.contains("unrecognized subcommand 'orders'"),
         "{}",
-        file.all()
+        refused.all()
     );
-
-    // A refusal with `--json` stays the one document on standard error.
-    project.write("broken.yaml", "kind: manifest\nid: broken\n");
-    let refused = project.run(&["validate", "broken.yaml", "--json"]);
-    assert_eq!(refused.code, Some(2), "{}", refused.all());
-    let diagnostics: Value = serde_json::from_str(&refused.stderr)
-        .unwrap_or_else(|error| panic!("{error}: {}", refused.all()));
-    assert!(diagnostics[0]["code"].is_string(), "{diagnostics}");
+    assert!(refused.stdout.is_empty(), "{}", refused.all());
 }
 
 /// What `create pipeline` is given beside the source, for each source type it writes with no
@@ -474,6 +440,14 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
             r#"repositories=["example"]"#,
         ],
         "sheets" => &["--source-value", "spreadsheet=stand-in-spreadsheet-id"],
+        "google-ads" => &[
+            "--source-value",
+            "customer_id=1234567890",
+            "--source-value",
+            "start_date=2026-01-01",
+            "--source-secret",
+            "service_account_key=env:EXAMPLE_SECRET",
+        ],
         "google-analytics" => &[
             "--source-value",
             "property_id=123456789",
@@ -491,6 +465,15 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
             "--source-secret",
             "api_token=env:EXAMPLE_SECRET",
         ],
+        "meta-ads" => &[
+            "--source-value",
+            "account_id=1234567890",
+            "--source-value",
+            "start_date=2026-01-01",
+            "--source-secret",
+            "access_token=env:EXAMPLE_SECRET",
+        ],
+        "notion" => &["--source-secret", "token=env:EXAMPLE_SECRET"],
         "salesforce" => &[
             "--source-value",
             "my_domain=example",
@@ -509,6 +492,14 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
         ],
         "slack" => &["--source-secret", "bot_token=env:EXAMPLE_SECRET"],
         "stripe" => &["--source-secret", "api_key=env:EXAMPLE_SECRET"],
+        "zendesk" => &[
+            "--source-value",
+            "subdomain=example",
+            "--source-value",
+            "client_id=example-client",
+            "--source-secret",
+            "client_secret=env:EXAMPLE_SECRET",
+        ],
         "bigquery" => &[
             "--source-value",
             "project=example-project",

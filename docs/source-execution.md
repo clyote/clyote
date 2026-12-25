@@ -103,7 +103,7 @@ report run state and safe error codes without URLs, headers, bodies, credentials
 or cursor values. BigQuery additionally records durable query intent and
 reconciles the stable provider job before publishing table references or
 cursors. See [run status and logs](operations/run-status-and-logs.md) and the
-[BigQuery migration and recovery guide](operations/bigquery-migration.md).
+[BigQuery setup and recovery guide](operations/bigquery-setup.md).
 
 A substream's cursor is kept per partition, in at most 64 KiB (several hundred
 partitions). Past that, Clyote drops the partitions the run did not resolve
@@ -117,11 +117,15 @@ such substreams on one pipeline can still fill it. Clyote keeps one cursor for e
 
 A pipeline with `commit_granularity: window` (one incremental stream that
 is not a child and has no partition routers, with a stepped datetime cursor, on
-a destination that takes checkpoints: DuckDB, or GCS with `write_mode: append`;
+a destination that takes checkpoints: DuckDB, PostgreSQL, MySQL, SQL Server, or
+GCS with `write_mode: append`;
 on GCS its output may be date partitioned, and each checkpoint then publishes the
 open part of every date the window touched) commits each
-datetime window as it is read: its rows and its cursor together. BigQuery,
-PostgreSQL, MySQL, SQL Server, Snowflake and Redshift accept the setting too, but
+datetime window as it is read: its rows and its cursor together. `often`, or no
+`commit_granularity`, commits when a commit is due, and a stream marked
+`oldest_first` may commit between two pages, with no `step`
+([When a run commits](reference/delivery-guarantees.md#when-a-run-commits)). BigQuery,
+Snowflake and Redshift accept the setting too, but
 commit the windows a run read only with the run
 (a run that fails keeps none of them, as without it); they gain the backfill over
 several runs described below, and, as for the others, its cursor becomes the
@@ -159,15 +163,17 @@ left; in `append` such a record is written again by the next run). Its Run
 Manifest says `windows_remaining: true` (as do `clyote run --json` and, on GCS, a
 progress event); the run that reads the last windows omits it. The next run
 starts there, so a backfill finishes over
-several runs, each succeeding, provided the partition limit is what stops each
-run: size `max_partitions` so a run's windows fit its deadline and, on
-BigQuery, the run's record and byte stage limits, since a run stopped by any
-other limit fails (and on BigQuery, PostgreSQL, MySQL, SQL Server, Snowflake and
-Redshift keeps nothing). `clyote run --max-runs N`
+several runs, each succeeding. A run that reaches its deadline or its request,
+page or record limit after a commit succeeds in the same way, and before its
+first commit it fails ([When a run commits](reference/delivery-guarantees.md#when-a-run-commits)).
+On BigQuery, Snowflake and Redshift, which commit a run's windows only with the
+run, a run that reaches one of those limits keeps nothing: size `max_partitions`
+so a run's windows fit its deadline and, on BigQuery, the run's record and byte
+stage limits. `clyote run --max-runs N`
 chains such runs in one process: while a run succeeds with `windows_remaining`,
 the next starts (its own run ID, derived from the idempotency key, and its own
 deadline), up to `N` runs; `--json` prints the last run's result with `runs`.
-On BigQuery, PostgreSQL, MySQL, SQL Server, Snowflake and Redshift, which commit a
+On BigQuery, Snowflake and Redshift, which commit a
 checkpointed run's windows only with the run, `max_partitions` is then the number of windows published together: with `1`
 (plus room for the window re-read, see above) each window is published as soon as
 it is read. Each run re-reads the window its

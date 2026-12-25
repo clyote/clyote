@@ -1,6 +1,8 @@
 //! `clyote validate`: check a Pipeline document, with the source and destination it names, or a
 //! manifest or serve project alone, without network or cloud access. [`words`] reads which of
 //! them was asked for.
+use chrono::{DateTime, Utc};
+use clyote_core::calendar::Calendar;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::view;
 use std::{path::Path, process::ExitCode};
@@ -22,6 +24,9 @@ struct ReportWithNotices<'a> {
     /// Present only when `interval_seconds` is shorter than the run deadline.
     #[serde(skip_serializing_if = "Option::is_none")]
     interval_warning: Option<serde_json::Value>,
+    /// Present only when the Pipeline has a `schedule`: it, its time zone and its next runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schedule: Option<serde_json::Value>,
     /// Present only when the destination type is declared `experimental`: a notice, not a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_destination: Option<serde_json::Value>,
@@ -231,8 +236,56 @@ fn interval_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde
     })
 }
 
-/// The one line about a Pipeline written before the `extract` block, which is still read.
-const EXTRACT_NOTICE: &str = "source, destination, streams and the other keys of the extraction now go under extract; this file is still read as it is.";
+/// When the `schedule` of a Pipeline fires next.
+struct ScheduleRuns {
+    calendar: Calendar,
+    /// The next three occurrences; none for a schedule that never fires.
+    next: Vec<DateTime<Utc>>,
+}
+
+/// The next runs of the `schedule` of `document` after `now`; `None` without one.
+fn schedule_runs(document: &serde_json::Value, now: DateTime<Utc>) -> Option<ScheduleRuns> {
+    document.get("schedule")?;
+    let calendar = Calendar::of_document(document).ok()?;
+    let next = calendar.upcoming(now, 3);
+    Some(ScheduleRuns { calendar, next })
+}
+
+impl ScheduleRuns {
+    /// The line `validate` prints, in the schedule's time zone; `None` with no run to come.
+    fn line(&self) -> Option<String> {
+        let zone = self.calendar.time_zone();
+        let runs: Vec<String> = self
+            .next
+            .iter()
+            .map(|at| format!("{} ({zone})", self.calendar.local_text(*at)))
+            .collect();
+        (!runs.is_empty()).then(|| format!("Next runs: {}", runs.join(", ")))
+    }
+
+    fn warning(&self) -> Option<String> {
+        self.next.is_empty().then(|| {
+            format!(
+                "schedule `{}` never fires: no day of the next eight years matches it.",
+                self.calendar.expression()
+            )
+        })
+    }
+
+    /// The `schedule` block of the JSON report, its instants in UTC.
+    fn json(&self) -> serde_json::Value {
+        let next: Vec<String> = self
+            .next
+            .iter()
+            .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+            .collect();
+        serde_json::json!({
+            "expression": self.calendar.expression(),
+            "time_zone": self.calendar.time_zone(),
+            "next_runs": next,
+        })
+    }
+}
 
 /// What `validate` leaves unchecked in a manifest that no Pipeline gives values to.
 const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as templates that read config, and requests to the source";
@@ -240,31 +293,6 @@ const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as temp
 /// What it leaves unchecked in the manifest of a source type.
 const SOURCE_TYPE_NOT_CHECKED: &str =
     "what needs a pipeline's values, such as where the source is, and requests to the source";
-
-/// `clyote validate <file>`, without the word: the kind the document declares decides what is
-/// checked.
-fn validate_named(path: &Path, json: bool, stage: Option<&str>) -> u8 {
-    match clyote_runtime::pipeline_arg::declared_kind(path).as_deref() {
-        Some(kind) if is_manifest_kind(kind) => validate_manifest(path, json),
-        Some("serve") => validate_serve_project(path, json),
-        kind => {
-            // A retired kind has a diagnostic that says so; any other one gets this sentence
-            // before the diagnostic that refuses it.
-            if !json
-                && let Some(kind) = kind
-                && !["pipeline", "source", "destination"].contains(&kind)
-            {
-                eprintln!(
-                    "{} declares `kind: {kind}`; `{} validate` reads a pipeline, a manifest or a \
-                     serve project.",
-                    path.display(),
-                    clyote_core::product::command::CLI
-                );
-            }
-            validate(Some(path), json, stage)
-        }
-    }
-}
 
 /// Whether a document of `kind` is a manifest: of an HTTP API, or of a source type.
 pub(super) fn is_manifest_kind(kind: &str) -> bool {
@@ -512,6 +540,7 @@ struct Checked {
     notify: Option<serde_json::Value>,
     document: serde_json::Value,
     settings: Option<sources::Sources>,
+    runs: Option<ScheduleRuns>,
 }
 
 fn load(
@@ -534,6 +563,7 @@ fn load(
     let settings = path.as_deref().and_then(sources::of);
     let kept = kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id));
     let notify = clyote_core::notify::described(&document);
+    let runs = schedule_runs(&document, Utc::now());
     checked.map(|(loaded, held)| Checked {
         loaded,
         held,
@@ -541,11 +571,13 @@ fn load(
         notify,
         document,
         settings,
+        runs,
     })
 }
 
 impl Checked {
-    /// Whether the JSON report is the fields of the load alone.
+    /// Whether there is nothing to say of the load beside its fields. The next runs of a
+    /// schedule are not a note; a schedule that never fires is one.
     fn is_plain(&self) -> bool {
         let loaded = &self.loaded;
         self.held.is_none()
@@ -559,25 +591,25 @@ impl Checked {
             && loaded.plan.protection().is_empty()
             && loaded.plan.record_as() == "fields"
             && load_warnings(loaded).is_empty()
+            && self.runs.as_ref().is_none_or(|runs| !runs.next.is_empty())
     }
 
     /// Whether `validate pipeline` says more of it than that it is valid.
-    fn has_notes(&self, pipeline: &Path) -> bool {
+    fn has_notes(&self) -> bool {
         let ignored = !self.loaded.report.ignored_streams.streams.is_empty();
-        !self.is_plain()
-            || ignored
-            || clyote_core::documents::writes_extraction_at_top(
-                &super::config_dir::resolve_pipeline(pipeline),
-            )
+        !self.is_plain() || ignored
     }
 
     /// The fields of the load, then the notices.
     fn with_notices(&self) -> ReportWithNotices<'_> {
         let loaded = &self.loaded;
+        let mut warnings = load_warnings(loaded);
+        warnings.extend(self.runs.as_ref().and_then(ScheduleRuns::warning));
         ReportWithNotices {
             report: &loaded.report,
             insecure_transport: insecure_report(loaded),
             interval_warning: interval_report(loaded),
+            schedule: self.runs.as_ref().map(ScheduleRuns::json),
             experimental_destination: experimental_report(&loaded.destination_type),
             experimental_source: experimental_source_report(&self.document, loaded),
             parallel_notice: self.held.clone(),
@@ -585,7 +617,7 @@ impl Checked {
             record_as: record_as_report(loaded),
             protected: super::protected::streams(loaded),
             protect_notice: super::protected::unrecorded(loaded),
-            warnings: load_warnings(loaded),
+            warnings,
             notify_notice: super::notify::unrecorded(&self.document, loaded),
             notify: self.notify.clone(),
             settings: self.settings.as_ref().map(sources::Sources::json),
@@ -594,7 +626,7 @@ impl Checked {
 
     /// The document `--json` prints for this Pipeline.
     fn json(&self) -> String {
-        if self.is_plain() {
+        if self.is_plain() && self.runs.is_none() {
             serde_json::to_string_pretty(&self.loaded.report)
         } else {
             serde_json::to_string_pretty(&self.with_notices())
@@ -640,6 +672,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             kept,
             document,
             settings,
+            runs,
             ..
         }) => {
             let stages = stages();
@@ -663,12 +696,16 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
                     .unwrap_or_default(),
             ]
             .concat();
-            let warnings = load_warnings(&loaded);
+            let mut warnings = load_warnings(&loaded);
+            warnings.extend(runs.as_ref().and_then(ScheduleRuns::warning));
             let source_notice = experimental_source(&document, &loaded);
             let report = loaded.report;
             clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
             clyote_runtime::outln!("Source type: {}", report.source_type);
             for line in protected {
+                clyote_runtime::outln!("{line}");
+            }
+            if let Some(line) = runs.as_ref().and_then(ScheduleRuns::line) {
                 clyote_runtime::outln!("{line}");
             }
             if let Some(overlay) = &report.applied_overlay {
@@ -749,13 +786,6 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             }
             if let Some(kept) = kept {
                 clyote_runtime::outln!("Notice: {kept}");
-            }
-            if pipeline.is_some_and(|path| {
-                clyote_core::documents::writes_extraction_at_top(
-                    &super::config_dir::resolve_pipeline(path),
-                )
-            }) {
-                clyote_runtime::outln!("Notice: {EXTRACT_NOTICE}");
             }
             stages.say(resolved.as_deref(), Passed::Stdout)
         }
@@ -970,7 +1000,7 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         }
     }
     if json {
-        let mut report = super::serve::project::report(&project);
+        let mut report = super::serve::project::report(&project, chrono::Utc::now());
         report["warnings"] = serde_json::Value::Array(checks.skipped.into_iter().collect());
         clyote_runtime::outln!(
             "{}",
@@ -1004,18 +1034,21 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         };
         let when = match &entry.trigger {
             super::serve::project::Trigger::Every { cadence, phase } => {
-                let phase = match phase.as_secs() {
-                    0 => String::new(),
-                    seconds => format!(" (offset {seconds}s)"),
-                };
-                format!("every {}s{phase}", cadence.as_secs())
+                every_words(cadence.as_secs(), phase.as_secs())
+            }
+            super::serve::project::Trigger::Calendar(calendar) => {
+                calendar_words(calendar, chrono::Utc::now())
             }
             super::serve::project::Trigger::After(after) => {
                 format!("after each committed run of {after}")
             }
         };
+        let catch_up = entry
+            .catch_up
+            .map(|window| format!(", catch up {}s", window.as_secs()))
+            .unwrap_or_default();
         clyote_runtime::outln!(
-            "Pipeline {}: {when}, class {}{group}{runner}",
+            "Pipeline {}: {when}{catch_up}, class {}{group}{runner}",
             entry.pipeline_id(),
             entry.class
         );
@@ -1024,6 +1057,32 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         clyote_runtime::outln!("Warning: {}", tool_diagnostic_line(warning));
     }
     EXIT_SUCCESS
+}
+
+/// What `validate project` says of a timer that fires every `cadence` seconds.
+fn every_words(cadence: u64, phase: u64) -> String {
+    let phase = match phase {
+        0 => String::new(),
+        seconds => format!(" (offset {seconds}s)"),
+    };
+    format!("every {cadence}s{phase}")
+}
+
+/// What `validate project` says of a timer that follows a schedule: a uniform one in UTC reads as
+/// an interval does, every other names its next run after `now`.
+fn calendar_words(calendar: &Calendar, now: DateTime<Utc>) -> String {
+    if let Some((period, offset)) = calendar.uniform() {
+        return every_words(period, offset % period);
+    }
+    let next = calendar
+        .next_after(now)
+        .map(|at| format!(", next {}", calendar.local_text(at)))
+        .unwrap_or_default();
+    format!(
+        "on `{}` ({}){next}",
+        calendar.expression(),
+        calendar.time_zone()
+    )
 }
 
 /// One diagnostic object as `clyote validate` prints a diagnostic without `--json`:

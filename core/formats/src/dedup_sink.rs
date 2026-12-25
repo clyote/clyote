@@ -1,15 +1,20 @@
 //! The deduplicating GCS sink: a run's records are buffered, then merged with the
 //! stream's committed view under the run's lease supervision and staged once.
-use super::dedup_spill::{DedupSpill, PENDING_ROW_OVERHEAD, SpillSession, SpillState};
+use super::dedup_by_object::{self, RunRows, Winner, Winners};
+use super::dedup_spill::{
+    DedupSpill, PENDING_ROW_OVERHEAD, RowFile, SpillSession, SpillState, does_not_fit,
+};
 use super::retained::RetainedMeter;
 use super::{
     BatchLimits, ConfiguredRecordSink, DEFAULT_BUFFER_LIMIT, MAX_BUFFER_LIMIT, StagedObject, dedup,
 };
+use clyote_core::dedup::CursorColumn;
 use clyote_core::execution::retained_value_bytes;
 use clyote_core::execution::{
-    DeduplicationProgress, DestinationBufferMetrics, DestinationConfig, ExecutionError, ObjectPort,
-    RecordSink, SinkCompletion,
+    ByObjectStream, DeduplicationProgress, DestinationBufferMetrics, DestinationConfig,
+    DestinationFormat, ExecutionError, ObjectPort, RecordSink, SinkCompletion,
 };
+use clyote_core::sources::failure::note_refused_line;
 use serde_json::Value;
 use std::{
     borrow::Cow,
@@ -29,6 +34,14 @@ impl DeduplicationProgress for SharedDeduplicationProgress<'_> {
 
     fn bound_write_timeout(&mut self, requested: Duration) -> Result<Duration, ExecutionError> {
         self.0.borrow_mut().bound_write_timeout(requested)
+    }
+
+    fn read_committed(
+        &mut self,
+        object: &clyote_core::commit::ObjectRef,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, ExecutionError> {
+        self.0.borrow_mut().read_committed(object, max_bytes)
     }
 }
 
@@ -179,6 +192,19 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
 
     pub(crate) fn spills(&self) -> bool {
         self.spill.is_some()
+    }
+
+    /// The run's rows of `stream_index` this sink took.
+    pub(crate) fn run_rows(&self, stream_index: usize) -> usize {
+        self.ordinals.get(&stream_index).copied().unwrap_or(0)
+    }
+
+    /// Drop what was spilled of the committed view of `stream_index`, merged by object instead.
+    /// `false` when the sink does not spill, or has lost rows of the run it could not write.
+    pub(crate) fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.spill
+            .as_mut()
+            .is_some_and(|spill| spill.discard_committed(stream_index))
     }
 
     /// Decode one committed object of `stream_index` to the spill files (spill mode only).
@@ -379,10 +405,21 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
     }
 
     pub(crate) fn finish(
+        self,
+        input: clyote_core::execution::DeduplicationInput,
+        progress: &mut dyn DeduplicationProgress,
+    ) -> Result<SinkCompletion, ExecutionError> {
+        self.finish_counting(input, progress)
+            .map(|(completion, _)| completion)
+    }
+
+    /// [`Self::finish`], and how many staged rows are the tables' and not the run's, in the views
+    /// that can be merged by object.
+    pub(crate) fn finish_counting(
         mut self,
         mut input: clyote_core::execution::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
-    ) -> Result<SinkCompletion, ExecutionError> {
+    ) -> Result<(SinkCompletion, u64), ExecutionError> {
         if input.max_records == 0
             || input.max_records > MAX_DEDUP_BUFFER_RECORDS
             || input.max_bytes == 0
@@ -397,7 +434,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
         stream_indexes.extend(input.committed_objects.keys().copied());
         stream_indexes.extend(input.primary_keys.keys().copied());
         // One run record budget covers every stream's merged (deduplicated)
-        // view; each stream's pre-dedup input keeps the full per-stream cap.
+        // view, see `counted_rows`; each stream's pre-dedup input keeps the full per-stream cap.
         let format = self.destination.format;
         let iceberg_field_ids = self.iceberg_field_ids.clone();
         let progress = SharedDeduplicationProgress(Rc::new(RefCell::new(progress)));
@@ -418,13 +455,16 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             Some(IcebergIds::Single(ids)) => writer.with_iceberg_field_ids(Some(ids))?,
             Some(IcebergIds::ByStream(ids)) => writer.with_iceberg_field_ids_by_stream(ids)?,
         };
+        let chunk_limit = (self.retained.metrics().limit_bytes / 4).max(1);
         let mut remaining_records = input.max_records;
         let mut incremental = BTreeMap::new();
+        let mut copied_rows = 0_u64;
         for stream_index in stream_indexes {
             let primary_key = input
                 .primary_keys
                 .get(&stream_index)
                 .ok_or(ExecutionError::Configuration)?;
+            let cursor = input.cursors.get(&stream_index);
             // Move this stream's inputs into the merge. Cloning either vector
             // doubles the largest buffers exactly while compaction is at peak.
             let committed = input
@@ -432,76 +472,126 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 .remove(&stream_index)
                 .unwrap_or_default();
             let mut new_records = self.records.remove(&stream_index).unwrap_or_default();
-            if self.incremental.contains(&stream_index) {
+            let by_object = input.by_object.remove(&stream_index);
+            let run_rows = new_records.len();
+            // The incremental merge keeps files. One written before `table: iceberg` cannot be
+            // kept, so the whole table is written again.
+            let keeps = self.incremental.contains(&stream_index)
+                && match written_field_ids(
+                    self.iceberg_field_ids.as_deref(),
+                    stream_index,
+                    self.destination.schema_of(stream_index),
+                )? {
+                    Some(field_ids) => all_hold_field_ids(&committed, &field_ids)?,
+                    None => true,
+                };
+            let whole = if by_object.as_ref().is_none_or(|by| by.whole_first) {
                 let before = self.retained.used();
-                match dedup::merge_incremental_with_progress(
+                let held = new_records.len();
+                match merge_whole(
                     format,
                     self.destination.schema_of(stream_index),
+                    keeps,
                     &committed,
-                    new_records,
+                    &mut new_records,
                     primary_key,
-                    input.cursors.get(&stream_index),
+                    cursor,
                     input.max_records,
                     input.max_bytes,
                     &mut progress.clone(),
                     &mut self.retained,
-                )
-                .map_err(in_stream(stream_index))?
-                {
-                    dedup::IncrementalOutcome::Merged(merged) => {
-                        drop(committed);
-                        remaining_records = remaining_records
-                            .checked_sub(merged.rows.len())
-                            .ok_or(ExecutionError::Budget)?;
-                        if !merged.rows.is_empty() {
-                            writer.page(stream_index, &merged.rows)?;
-                            // The rows stay live while the writer fills its own buffers.
-                            self.retained.observe_extra(
-                                writer.destination_buffer_metrics().peak_buffered_bytes,
-                            );
-                        }
-                        drop(merged.rows);
-                        self.retained.release(merged.retained_bytes);
-                        incremental.insert(stream_index, merged.replaced);
-                        continue;
-                    }
-                    dedup::IncrementalOutcome::Whole(records) => {
-                        // The attempt charged the committed objects it decoded; they are merged
-                        // again below, so its charges go back first. The run's own rows stay charged.
+                    by_object.is_some(),
+                ) {
+                    Ok(merged) => Some(merged),
+                    // Nothing is staged and the run's rows are whole: merge by object.
+                    Err(error)
+                        if by_object.is_some()
+                            && does_not_fit(&error)
+                            && new_records.len() == held =>
+                    {
                         let leaked = self.retained.used().saturating_sub(before);
                         self.retained.release(leaked);
-                        new_records = records;
+                        None
                     }
+                    Err(error) => return Err(in_stream(stream_index)(error)),
                 }
+            } else {
+                None
+            };
+            drop(committed);
+            if let Some(merged) = whole {
+                let counted = counted_rows(merged.rows.len(), run_rows, by_object.is_some());
+                remaining_records = remaining_records
+                    .checked_sub(counted)
+                    .ok_or(ExecutionError::Budget)?;
+                copied_rows = copied_rows.saturating_add((merged.rows.len() - counted) as u64);
+                if !merged.rows.is_empty() {
+                    writer.page(stream_index, &merged.rows)?;
+                    // The winners stay live while the writer fills its own buffers.
+                    self.retained
+                        .observe_extra(writer.destination_buffer_metrics().peak_buffered_bytes);
+                }
+                drop(merged.rows);
+                self.retained.release(merged.retained_bytes);
+                if let Some(replaced) = merged.replaced {
+                    incremental.insert(stream_index, replaced);
+                }
+                continue;
             }
-            let deduplicated = dedup::merge_output_records_with_progress(
-                format,
-                self.destination.schema_of(stream_index),
-                &committed,
+            let by = by_object.ok_or(ExecutionError::Configuration)?;
+            let schema = self.destination.schema_of(stream_index);
+            let mut rule = rule(format, schema, primary_key, cursor);
+            rule.field_ids =
+                written_field_ids(self.iceberg_field_ids.as_deref(), stream_index, schema)?;
+            if !by.proven && (!new_records.is_empty() || by.schema_changed) {
+                dedup_by_object::require_one_row_per_key(
+                    &rule,
+                    &by,
+                    new_records.len(),
+                    &mut self.retained,
+                    &mut progress.clone(),
+                )
+                .map_err(in_stream(stream_index))?;
+            }
+            let winners = dedup::deduplicate_current(
+                schema,
                 new_records,
                 primary_key,
-                input.cursors.get(&stream_index),
+                cursor,
                 input.max_records,
                 input.max_bytes,
                 &mut progress.clone(),
                 &mut self.retained,
             )
+            .map_err(|error| of_the_run(&by, error))
             .map_err(in_stream(stream_index))?;
-            drop(committed);
+            let held = winners.retained_bytes;
+            let winners = Winners::in_memory(&rule, winners.rows, &mut self.retained)
+                .map_err(|error| of_the_run(&by, error))?;
+            let mut chunk = Chunk::new(chunk_limit);
+            let merged = dedup_by_object::merge(
+                &rule,
+                &by,
+                winners,
+                &mut self.retained,
+                &mut progress.clone(),
+                &mut |meter, row| chunk.push(&mut writer, stream_index, meter, row),
+            )
+            .map_err(in_stream(stream_index))?;
+            chunk.flush(&mut writer, stream_index, &mut self.retained)?;
+            self.retained
+                .release(held.saturating_sub(merged.moved_bytes));
             remaining_records = remaining_records
-                .checked_sub(deduplicated.rows.len())
+                .checked_sub(merged.run_rows)
                 .ok_or(ExecutionError::Budget)?;
-            if !deduplicated.rows.is_empty() {
-                writer.page(stream_index, &deduplicated.rows)?;
-                // The winners stay live while the writer fills its own buffers.
-                self.retained
-                    .observe_extra(writer.destination_buffer_metrics().peak_buffered_bytes);
-            }
-            drop(deduplicated.rows);
-            self.retained.release(deduplicated.retained_bytes);
+            copied_rows = copied_rows.saturating_add(merged.copied_rows);
+            incremental.insert(stream_index, merged.replaced);
         }
         let output = writer.finish()?;
-        completion(&self.retained, output, incremental)
+        Ok((
+            completion(&self.retained, output, incremental)?,
+            copied_rows,
+        ))
     }
 
     /// Merge the rows buffered for `stream_index` (one repair window) into the committed view
@@ -534,7 +624,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             .committed_objects
             .remove(&stream_index)
             .unwrap_or_default();
-        let new_records = self.records.remove(&stream_index).unwrap_or_default();
+        let mut new_records = self.records.remove(&stream_index).unwrap_or_default();
         // The window's rows leave the buffer: the next window counts from what is left.
         self.record_count = self.record_count.saturating_sub(new_records.len());
         if self.records.values().all(Vec::is_empty) {
@@ -574,13 +664,14 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             format,
             destination.schema_of(stream_index),
             &committed,
-            new_records,
+            &mut new_records,
             primary_key,
             input.cursors.get(&stream_index),
             input.max_records,
             input.max_bytes,
             &mut progress.clone(),
             &mut self.retained,
+            false,
         )
         .map_err(in_stream(stream_index))?;
         drop(committed);
@@ -601,7 +692,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
         mut self,
         mut input: clyote_core::execution::DeduplicationInput,
         progress: &mut dyn DeduplicationProgress,
-    ) -> Result<SinkCompletion, ExecutionError> {
+    ) -> Result<(SinkCompletion, u64), ExecutionError> {
         let mut spill = self.spill.take().ok_or(ExecutionError::Configuration)?;
         // A caller that read the committed view itself hands it over here; spill it in order.
         for (stream_index, objects) in std::mem::take(&mut input.committed_objects) {
@@ -641,58 +732,336 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
         };
         // Winners reach the writer in chunks of at most a quarter of the limit.
         let chunk_limit = (self.retained.metrics().limit_bytes / 4).max(1);
+        let format = self.destination.format;
         let mut remaining_records = input.max_records;
+        let mut incremental = BTreeMap::new();
+        let mut copied_rows = 0_u64;
         for stream_index in stream_indexes {
             let primary_key = input
                 .primary_keys
                 .get(&stream_index)
                 .ok_or(ExecutionError::Configuration)?;
-            let mut chunk = Vec::new();
-            let mut chunk_bytes = 0_usize;
-            let mut write_chunk = |meter: &mut RetainedMeter,
-                                   chunk: &mut Vec<Value>,
-                                   chunk_bytes: &mut usize|
-             -> Result<(), ExecutionError> {
-                if !chunk.is_empty() {
-                    writer.page(stream_index, chunk)?;
-                    // The chunk stays live while the writer fills its own buffers.
-                    meter.observe_extra(writer.destination_buffer_metrics().peak_buffered_bytes);
-                }
-                chunk.clear();
-                meter.release(std::mem::take(chunk_bytes));
-                Ok(())
-            };
-            let winners = spill
-                .deduplicate_stream(
+            let cursor = input.cursors.get(&stream_index);
+            let schema = self.destination.schema_of(stream_index);
+            let mut rule = rule(format, schema, primary_key, cursor);
+            rule.field_ids =
+                written_field_ids(self.iceberg_field_ids.as_deref(), stream_index, schema)?;
+            let by_object = input.by_object.remove(&stream_index);
+            if by_object.as_ref().is_none_or(|by| by.whole_first) {
+                let mut chunk = Chunk::new(chunk_limit);
+                let fallback = by_object.is_some() && spill.has_committed(stream_index);
+                let winners = spill.deduplicate_stream(
                     stream_index,
                     primary_key,
-                    &dedup::KeyColumns::of(self.destination.schema_of(stream_index)),
-                    input.cursors.get(&stream_index),
+                    &rule.columns,
+                    cursor,
                     input.max_records,
                     &mut self.retained,
                     &mut progress.clone(),
-                    &mut |meter, row| {
-                        let retained = retained_value_bytes(&row);
-                        if !chunk.is_empty() && chunk_bytes.saturating_add(retained) > chunk_limit {
-                            write_chunk(meter, &mut chunk, &mut chunk_bytes)?;
+                    fallback,
+                    &mut |meter, _, row| chunk.push(&mut writer, stream_index, meter, row),
+                );
+                match winners {
+                    Ok(winners) => {
+                        chunk.flush(&mut writer, stream_index, &mut self.retained)?;
+                        let run_rows = self.ordinals.get(&stream_index).copied().unwrap_or(0);
+                        let counted = counted_rows(winners, run_rows, by_object.is_some());
+                        remaining_records = remaining_records
+                            .checked_sub(counted)
+                            .ok_or(ExecutionError::Budget)?;
+                        copied_rows = copied_rows.saturating_add((winners - counted) as u64);
+                        continue;
+                    }
+                    // Nothing is staged: merge by object, with the run's rows still on disk.
+                    Err(error) if fallback && !chunk.paged && does_not_fit(&error) => {}
+                    Err(error) => return Err(in_stream(stream_index)(error)),
+                }
+            }
+            let by = by_object.ok_or(ExecutionError::Configuration)?;
+            if !spill.discard_committed(stream_index) {
+                return Err(ExecutionError::DedupSpillUnusable);
+            }
+            let run_rows = self.ordinals.get(&stream_index).copied().unwrap_or(0);
+            if !by.proven && (run_rows > 0 || by.schema_changed) {
+                dedup_by_object::require_one_row_per_key(
+                    &rule,
+                    &by,
+                    run_rows,
+                    &mut self.retained,
+                    &mut progress.clone(),
+                )
+                .map_err(in_stream(stream_index))?;
+            }
+            // The winners go to a file of their own, to be read back by the index.
+            let mut file = None::<RowFile>;
+            let mut index = Vec::new();
+            spill
+                .deduplicate_stream(
+                    stream_index,
+                    primary_key,
+                    &rule.columns,
+                    cursor,
+                    input.max_records,
+                    &mut self.retained,
+                    &mut progress.clone(),
+                    false,
+                    &mut |meter, session, row| {
+                        if file.is_none() {
+                            file = Some(RowFile::create(session)?);
                         }
-                        meter.charge(retained)?;
-                        chunk_bytes += retained;
-                        chunk.push(row);
+                        let file = file.as_mut().ok_or(ExecutionError::Sink)?;
+                        let json = serde_json::to_vec(&row).map_err(|_| ExecutionError::Sink)?;
+                        let place = file.push(session, &json)?;
+                        index.push(Winner::new(&rule, &row, place, meter)?);
                         Ok(())
                     },
                 )
+                .map_err(|error| of_the_run(&by, error))
                 .map_err(in_stream(stream_index))?;
-            write_chunk(&mut self.retained, &mut chunk, &mut chunk_bytes)?;
+            let (rows, winners_file) = match file {
+                Some(file) => {
+                    let (rows, file) = file.into_placed()?;
+                    (RunRows::Spilled(rows), Some(file))
+                }
+                None => (RunRows::Memory(Vec::new()), None),
+            };
+            let mut chunk = Chunk::new(chunk_limit);
+            let merged = dedup_by_object::merge(
+                &rule,
+                &by,
+                Winners::new(rows, index),
+                &mut self.retained,
+                &mut progress.clone(),
+                &mut |meter, row| chunk.push(&mut writer, stream_index, meter, row),
+            )
+            .map_err(in_stream(stream_index))?;
+            chunk.flush(&mut writer, stream_index, &mut self.retained)?;
+            // The merge is over, so the next stream has this room of the spill directory.
+            if let Some(file) = winners_file {
+                spill.remove_file(file);
+            }
             remaining_records = remaining_records
-                .checked_sub(winners)
+                .checked_sub(merged.run_rows)
                 .ok_or(ExecutionError::Budget)?;
+            copied_rows = copied_rows.saturating_add(merged.copied_rows);
+            incremental.insert(stream_index, merged.replaced);
         }
         let output = writer.finish()?;
         // Remove the spill files before the result is handed on.
         drop(spill);
-        completion(&self.retained, output, BTreeMap::new())
+        Ok((
+            completion(&self.retained, output, incremental)?,
+            copied_rows,
+        ))
     }
+}
+
+/// What a whole merge takes from the run's record budget. For a view that could also be merged
+/// by object the rows are the table's, so only the run's count, as they do by object.
+fn counted_rows(merged: usize, run_rows: usize, by_object: bool) -> usize {
+    if by_object {
+        merged.min(run_rows)
+    } else {
+        merged
+    }
+}
+
+/// Rows on their way to the writer, held up to a quarter of the buffer.
+struct Chunk {
+    rows: Vec<Value>,
+    bytes: usize,
+    limit: usize,
+    /// Whether the writer has been given rows.
+    paged: bool,
+}
+
+impl Chunk {
+    fn new(limit: usize) -> Self {
+        Self {
+            rows: Vec::new(),
+            bytes: 0,
+            limit,
+            paged: false,
+        }
+    }
+
+    fn push<O: ObjectPort>(
+        &mut self,
+        writer: &mut ConfiguredRecordSink<O>,
+        stream_index: usize,
+        meter: &mut RetainedMeter,
+        row: Value,
+    ) -> Result<(), ExecutionError> {
+        let retained = retained_value_bytes(&row);
+        if !self.rows.is_empty() && self.bytes.saturating_add(retained) > self.limit {
+            self.flush(writer, stream_index, meter)?;
+        }
+        meter.charge(retained)?;
+        self.bytes += retained;
+        self.rows.push(row);
+        Ok(())
+    }
+
+    fn flush<O: ObjectPort>(
+        &mut self,
+        writer: &mut ConfiguredRecordSink<O>,
+        stream_index: usize,
+        meter: &mut RetainedMeter,
+    ) -> Result<(), ExecutionError> {
+        if !self.rows.is_empty() {
+            self.paged = true;
+            writer.page(stream_index, &self.rows)?;
+            // The chunk stays live while the writer fills its own buffers.
+            meter.observe_extra(writer.destination_buffer_metrics().peak_buffered_bytes);
+        }
+        self.rows.clear();
+        meter.release(std::mem::take(&mut self.bytes));
+        Ok(())
+    }
+}
+
+/// A stream merged whole in memory: the rows to stage and, for an incremental merge, the
+/// committed objects they replace.
+struct WholeMerge {
+    rows: Vec<Value>,
+    retained_bytes: usize,
+    replaced: Option<Vec<usize>>,
+}
+
+/// The whole merge of one stream in memory. A refusal that reached none of `new_records` leaves
+/// them there, and with `keeps_rows` so does one for room that came later.
+#[allow(clippy::too_many_arguments)]
+fn merge_whole(
+    format: DestinationFormat,
+    schema: &Value,
+    incremental: bool,
+    committed: &[Vec<u8>],
+    new_records: &mut Vec<Value>,
+    primary_key: &[Vec<String>],
+    cursor: Option<&CursorColumn>,
+    max_records: usize,
+    max_bytes: usize,
+    progress: &mut dyn DeduplicationProgress,
+    meter: &mut RetainedMeter,
+    keeps_rows: bool,
+) -> Result<WholeMerge, ExecutionError> {
+    if incremental {
+        let before = meter.used();
+        match dedup::merge_incremental_with_progress(
+            format,
+            schema,
+            committed,
+            new_records,
+            primary_key,
+            cursor,
+            max_records,
+            max_bytes,
+            progress,
+            meter,
+            keeps_rows,
+        )? {
+            dedup::IncrementalOutcome::Merged(merged) => {
+                return Ok(WholeMerge {
+                    rows: merged.rows,
+                    retained_bytes: merged.retained_bytes,
+                    replaced: Some(merged.replaced),
+                });
+            }
+            dedup::IncrementalOutcome::Whole(records) => {
+                // The attempt charged the committed objects it decoded; they are merged again
+                // below, so its charges go back first. The run's own rows stay charged.
+                let leaked = meter.used().saturating_sub(before);
+                meter.release(leaked);
+                *new_records = records;
+            }
+        }
+    }
+    let deduplicated = dedup::merge_output_records_with_progress(
+        format,
+        schema,
+        committed,
+        new_records,
+        primary_key,
+        cursor,
+        max_records,
+        max_bytes,
+        progress,
+        meter,
+        keeps_rows,
+    )?;
+    Ok(WholeMerge {
+        rows: deduplicated.rows,
+        retained_bytes: deduplicated.retained_bytes,
+        replaced: None,
+    })
+}
+
+/// How the merge by object reads, keys and ranks the rows of one stream.
+fn rule<'a>(
+    format: DestinationFormat,
+    schema: &'a Value,
+    primary_key: &'a [Vec<String>],
+    cursor: Option<&'a CursorColumn>,
+) -> dedup_by_object::Rule<'a> {
+    dedup_by_object::Rule {
+        format,
+        schema,
+        primary_key,
+        columns: dedup::KeyColumns::of(schema),
+        cursor,
+        digest: dedup_by_object::key_digest,
+        field_ids: None,
+    }
+}
+
+/// Whether every committed file has the IDs a table gives its columns.
+fn all_hold_field_ids(
+    committed: &[Vec<u8>],
+    field_ids: &BTreeMap<String, i64>,
+) -> Result<bool, ExecutionError> {
+    for bytes in committed {
+        if !dedup_by_object::holds_field_ids(bytes, field_ids)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The field ID each column of a stream takes in the files this sink writes, `None` for a stream
+/// that is written without IDs.
+fn written_field_ids(
+    ids: Option<&IcebergIds>,
+    stream_index: usize,
+    schema: &Value,
+) -> Result<Option<BTreeMap<String, i64>>, ExecutionError> {
+    let Some(mut ids) = (match ids {
+        None => None,
+        Some(IcebergIds::Single(ids)) => Some(ids.clone()),
+        Some(IcebergIds::ByStream(ids)) => ids.get(&stream_index).cloned(),
+    }) else {
+        return Ok(None);
+    };
+    let columns = super::parquet_columns(schema)?.schema;
+    Ok(Some(
+        columns
+            .fields()
+            .iter()
+            .map(|field| (field.name().clone(), ids.assign(field.name())))
+            .collect(),
+    ))
+}
+
+/// In a merge by object only the run's rows are held, so a refusal of room is about them.
+fn of_the_run(stream: &ByObjectStream, error: ExecutionError) -> ExecutionError {
+    if does_not_fit(&error) {
+        note_refused_line(format!(
+            "{}: {}: the rows of this run do not fit its limits. The rows the table already \
+             holds do not count.",
+            error.code(),
+            stream.name,
+        ));
+    }
+    error
 }
 
 /// A rank knows no stream, so the merge of one stream names it in a refusal.

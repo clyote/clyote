@@ -18,7 +18,6 @@ mod bigquery_publication;
 mod bigquery_rest;
 mod bigquery_run;
 mod bigquery_stage;
-mod contract_migration;
 mod runtime;
 pub mod source;
 mod source_cdc;

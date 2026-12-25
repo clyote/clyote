@@ -381,7 +381,7 @@ Several streams (one table per stream):
 
 - `iceberg.table` is a plain identifier or a template with exactly one `{stream}` placeholder, with
   letters, digits, underscores or hyphens around it. A plain identifier is the table of the one selected
-  stream, exactly as before; more than one selected stream with a plain identifier is refused with
+  stream; more than one selected stream with a plain identifier is refused with
   `CLY-DESTINATION-ICEBERG-STREAM-COUNT`. A template gives each selected stream a table of its own in the
   one namespace, with the one catalog.
 - A stream's table name is the template with `{stream}` replaced by the stream's name, each character
@@ -422,6 +422,11 @@ Schema evolution (by column name):
   publication uses. The run's Parquet then takes the field IDs the catalog returned for the table, so a catalog
   that numbers a new table's fields itself cannot leave the run's files with IDs the table does not declare. A run
   that fails after the creation leaves an empty table; the next run loads it, creates nothing and appends to it.
+- Files written before `table: iceberg` was set have no field IDs, and a reader of the table finds no column in
+  them by ID. An `append_deduped` run that brings rows for the stream writes them again with the IDs. A run that
+  brings none can still publish the table with those files as they are, and `append` never writes an earlier file
+  again. Run once with new rows before the table is read, or set `table: iceberg` on a destination that holds no
+  files yet.
 Verification of the write modes against the development catalog:
 
 - `overwrite` and `overwrite_deduped` ran live. `overwrite_deduped` on the PokeAPI stream published
@@ -433,18 +438,18 @@ Verification of the write modes against the development catalog:
   read 0 rows and republished the same 7. A pyiceberg reader saw the same 7 rows.
 - `append_deduped` is accepted only for an incremental stream. `compact_every_runs` defaults to 1,
   which is the only value Iceberg accepts for it; the native PostgreSQL source refuses the field.
-- A PostgreSQL source password resolved through Secret Manager failed when the project was named
-  by ID: Secret Manager answers with the project number. `validate_pin` now accepts that alias for
-  the same secret and version.
+- A PostgreSQL source password resolved through Secret Manager may name the project by ID:
+  Secret Manager answers with the project number, which is accepted for the same secret and version.
 
 The control columns:
 
-- The table takes the four `_clyote_*` control columns every pipeline's output carries, which the
-  sink writes into every data file: `_clyote_raw_id` (string, required), `_clyote_generation_id` (long,
-  optional), `_clyote_extracted_at` (timestamp with zone, required) and `_clyote_metadata_json` (string, required).
+- The table takes the `_clyote_*` contract columns every pipeline's output carries, which the
+  sink writes into every data file: `_clyote_raw_id`, `_clyote_generation_id`, `_clyote_extracted_at`,
+  `_clyote_loaded_at`, `_clyote_metadata_json` and the payload `_clyote_record_json`.
 - Reserved field IDs. Each `_clyote_*` column has a fixed Iceberg field ID, not a number counted from the
   table's other columns: `_clyote_raw_id` 1000000000, `_clyote_generation_id` 1000000001,
-  `_clyote_extracted_at` 1000000002 and `_clyote_metadata_json` 1000000003. The whole block is 1000000000 to 1000000099.
+  `_clyote_extracted_at` 1000000002, `_clyote_metadata_json` 1000000004, `_clyote_record_json` 1000000005 and
+  `_clyote_loaded_at` 1000000006. The whole block is 1000000000 to 1000000099.
 - Why this block: user columns count up from 1 and skip the block, and the partition field IDs (1000 and up) are a
   separate numbering. A user column reaches the block only after about a billion columns; if the counter gets
   there, it jumps over the block. The IDs sit far below Iceberg's metadata-column IDs near 2147483647.
@@ -454,9 +459,9 @@ The control columns:
   before it writes and takes the IDs the catalog returned, so its Parquet and the table agree. The reserved block holds
   only on a catalog that keeps the requested IDs.
 - The control columns are plain Iceberg types (`string`, `long`, `timestamptz`), so the table spec holds every one of
-  them, and they need no partition or sort spec. BigQuery reads all four from the BigLake table (see the end-to-end
-  proof): no null in any of them over 8,106 rows, and `_clyote_metadata_json` parses with `JSON_VALUE`.
-- A stream column named after one of the four control columns is refused with
+  them, and they need no partition or sort spec. BigQuery read four of them from the BigLake table (see the
+  end-to-end proof): no null in any of them over 8,106 rows, and `_clyote_metadata_json` parses with `JSON_VALUE`.
+- A stream column named after one of the five control columns is refused with
   `CLY-DESTINATION-METADATA-COLLISION`: the names are reserved.
 
 - `_clyote_record_json` carries the whole canonical record, so a declared column
@@ -505,7 +510,7 @@ Appends and the snapshot summary:
   generation already holds this origin commit. The publication reports `AlreadyPublished` and writes nothing, and the
   catalog keeps one snapshot per generation. The run ID is recorded beside the generation in the summary, for audit.
   A call that names the same generation with another run also writes nothing, because the generation already
-  fixes the view; the outcome is the same as before run IDs were recorded. A call that names a generation the catalog
+  fixes the view; the run ID does not change the outcome. A call that names a generation the catalog
   holds with a different view, by its file count and digest, is refused with `CLY-ICEBERG-PUBLICATION-VIEW-MISMATCH`
   and writes nothing. A table whose metadata is not format version 2 is refused with
   `CLY-ICEBERG-PUBLICATION-FORMAT-VERSION` before anything is written. The read-back after a lost commit reply
@@ -586,15 +591,14 @@ BigLake table location (found 2026-11-21, with a derived table of a `transform` 
 - So a BigLake destination's `bucket` is the bucket of the catalog's default location, for example `example-bucket`, and its
   `prefix` names a new folder in that bucket. The data files and the staging objects go under that prefix.
 
-Herbarium derived as an Iceberg table (2026-11-21):
+A derived Iceberg table, measured on 2026-11-21:
 
-- A `transform` stage reads the committed view of the Herbarium raw pipeline through a `view` source. Its one output,
-  `survey_readings`, is an `append_deduped` Iceberg table keyed by survey, reading, segment type and segment start,
-  ordered by extraction time. The serve project runs it after each committed raw run (see
+- A `transform` stage reads the committed view of a raw pipeline through a `view` source. Its one output
+  is an `append_deduped` Iceberg table with a composite key, ordered by extraction time. The serve project runs it after each committed raw run (see
   [transform stages in a serve project](../operations/transform.md#transform-stages-in-a-serve-project)).
-- Measured on a development BigLake catalog, in a new folder of the catalog's bucket, with the raw view at 3,075 reads over 281
-  surveys: the table held 1,714 rows, 1,714 distinct leg keys and 281 surveys, and BigQuery read them through the
-  four-part name. The leg keys equal the raw view's leg keys in both directions. Counts and keys only are recorded here.
+- Measured on a development BigLake catalog, in a new folder of the catalog's bucket, with the raw view at 3,075 rows:
+  the table held 1,714 rows with 1,714 distinct keys, and BigQuery read them through the
+  four-part name. The keys equal the raw view's keys in both directions. Counts and keys only are recorded here.
 - By default (`incremental_merge` omitted or `false`), a run with new raw rewrites the whole merged view as an `overwrite`
   that lists every live file. With `incremental_merge: true` in `destination.config` (enabled in that project), `append_deduped` keeps untouched committed objects by reference and merges only
   objects whose keys appear in the new batch: a run with only new keys publishes an `append` snapshot listing only the new
@@ -604,7 +608,7 @@ Herbarium derived as an Iceberg table (2026-11-21):
 
 Cargo features: `iceberg-rest` builds the REST catalog client, the snapshot publication and the SigV4 signer, with no Google Cloud crate, so
 `--features s3,iceberg-rest` and `--features azure,iceberg-rest` publish to a catalog of Amazon or Azure without compiling Google's code. `biglake` adds the
-BigLake client, Google's application default credentials and Cloud Storage (and enables `gcs`). `iceberg` is both, as it was before the split.
+BigLake client, Google's application default credentials and Cloud Storage (and enables `gcs`). `iceberg` is both.
 See [Build features](../operations/build-features.md).
 
 Maintenance:

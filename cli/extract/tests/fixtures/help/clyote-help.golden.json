@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote",
-  "version": "0.4.4",
+  "version": "0.1.0",
   "global_arguments": [
     {
       "long": "--log-level",
@@ -612,12 +612,13 @@
           "help": "The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The pipeline to add the stage to, by name or file; not needed when there is only one"
+          "help": "The pipeline, by name or file; not needed when there is only one"
         },
         {
           "long": "--kind",
@@ -919,12 +920,13 @@
           "help": "The id of the stage"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The pipeline of the stage, by name or file; not needed when there is only one"
+          "help": "The pipeline, by name or file; not needed when there is only one"
         },
         {
           "long": "--plan",
@@ -1045,15 +1047,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -1062,10 +1055,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -1104,15 +1093,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document whose destination stores the commit pointer",
-          "deprecated": true
-        },
-        {
           "long": "--limit",
           "value_name": "LIMIT",
           "value_type": "integer",
@@ -1130,10 +1110,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -1172,15 +1148,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -1189,10 +1156,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -1226,15 +1189,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--stage",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Show one stage of the pipeline: what it reads, calls and writes",
-          "deprecated": true
         }
       ],
       "conflicts": [
@@ -1326,15 +1280,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document whose destination holds the commit pointer",
-          "deprecated": true
-        },
-        {
           "long": "--redact-cursors",
           "value_type": "boolean",
           "required": false,
@@ -1350,10 +1295,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -1384,12 +1325,13 @@
           "help": "The id of the run, or the file of a run record"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The pipeline of the run, by name or file; not needed when there is only one"
+          "help": "The pipeline, by name or file; not needed when there is only one"
         },
         {
           "long": "--json",
@@ -1422,12 +1364,13 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`"
+          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `-s`"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
           "help": "A Pipeline that reads the manifest: its values, secrets and network settings are used"
@@ -1510,11 +1453,11 @@
           "--plan"
         ],
         [
-          "--pipeline",
+          "--select",
           "--source-secret"
         ],
         [
-          "--pipeline",
+          "--select",
           "--source-value"
         ]
       ]
@@ -1541,12 +1484,13 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`"
+          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `-s`"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
           "help": "A Pipeline that reads the manifest: its values, secrets and network settings are used"
@@ -1638,11 +1582,11 @@
           "--plan"
         ],
         [
-          "--pipeline",
+          "--select",
           "--source-secret"
         ],
         [
-          "--pipeline",
+          "--select",
           "--source-value"
         ]
       ]
@@ -1669,29 +1613,11 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Emit the report/diagnostics as JSON"
-        },
-        {
-          "long": "--stage",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Check the tool of one stage only, beside the Pipeline's documents",
-          "deprecated": true
         }
       ]
     },
@@ -1729,15 +1655,6 @@
           "required": false,
           "repeatable": false,
           "help": "Emit the report/diagnostics as JSON"
-        },
-        {
-          "long": "--stage",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Check the tool of one stage only, beside the Pipeline's documents",
-          "deprecated": true
         }
       ],
       "conflicts": [
@@ -1839,15 +1756,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -1913,10 +1821,6 @@
           "--replay"
         ],
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--record",
           "--replay"
         ],
@@ -1959,15 +1863,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
         },
         {
           "long": "--json",
@@ -2026,15 +1921,6 @@
           "help": "With --all: the state an earlier full read printed, to read on from it"
         },
         {
-          "long": "--stage",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Sample one stage instead of the source: what its SQL gives over the rows committed now",
-          "deprecated": true
-        },
-        {
           "long": "--input",
           "value_name": "FILE",
           "value_type": "path",
@@ -2061,28 +1947,8 @@
           "--show"
         ],
         [
-          "--all",
-          "--stage"
-        ],
-        [
-          "--pages",
-          "--stage"
-        ],
-        [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--record",
           "--replay"
-        ],
-        [
-          "--record",
-          "--stage"
-        ],
-        [
-          "--replay",
-          "--stage"
         ],
         [
           "--select",
@@ -2120,15 +1986,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
         },
         {
           "long": "--idempotency-key",
@@ -2173,34 +2030,11 @@
           "maximum": 32
         },
         {
-          "long": "--step",
-          "value_name": "STEP",
-          "value_type": "string",
-          "possible_values": [
-            "extract",
-            "transform",
-            "enrich"
-          ],
-          "required": false,
-          "repeatable": false,
-          "help": "Run one step alone: the extraction, or every stage of one tool over what is committed. The enrich step calls a model, which costs money, and needs --with-enrich",
-          "deprecated": true
-        },
-        {
           "long": "--with-enrich",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Also run the enrich stages, which call a model and cost money"
-        },
-        {
-          "long": "--stage",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Run one stage alone, over what is committed: no extraction",
-          "deprecated": true
         },
         {
           "long": "--all",
@@ -2251,10 +2085,6 @@
       "conflicts": [
         [
           "--all",
-          "--pipeline"
-        ],
-        [
-          "--all",
           "--select"
         ],
         [
@@ -2266,16 +2096,8 @@
           "--plan"
         ],
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--select",
           "name"
-        ],
-        [
-          "--stage",
-          "--step"
         ]
       ]
     },
@@ -2318,15 +2140,6 @@
           "required": false,
           "repeatable": false,
           "help": "A serve project (`kind: serve`) that lists several Pipeline documents to host in this process, which starts their runs itself, each on its own cadence. Its `limits` replace `--max-active-runs`"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
         },
         {
           "long": "--bind",
@@ -2386,16 +2199,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Run the pipeline's transform stage when a commit of an upstream pipeline matches a rule of this JSON file, in place of running the pipeline on request. The listener reads the `CLYOTE_TRANSFORM_SERVE_*` variables"
-        },
-        {
-          "long": "--stage",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "With --rules: the stage that listens. Needed only when the pipeline has several",
-          "deprecated": true
+          "help": "Run the pipeline's transform stage when a commit of an upstream pipeline matches a rule of this JSON file, in place of running the pipeline on request. The listener checks the same token and header variables, `CLYOTE_SERVE_AUTH_*`"
         }
       ],
       "conflicts": [
@@ -2406,14 +2210,6 @@
         [
           "--memory-limit-bytes",
           "--rules"
-        ],
-        [
-          "--pipeline",
-          "--serve-project"
-        ],
-        [
-          "--pipeline",
-          "name"
         ],
         [
           "--rules",
@@ -2470,36 +2266,14 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document whose destination stores the commit pointer",
-          "deprecated": true
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Print the status as JSON"
-        },
-        {
-          "long": "--stage",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Narrow to one stage of the Pipeline: its last run, and what an enrich stage holds (batch jobs, token use)",
-          "deprecated": true
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -2540,30 +2314,12 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PATH",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document, as `run` takes it",
-          "deprecated": true
-        },
-        {
           "long": "--stream",
           "value_name": "STREAM",
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "One table of a stage, beside PIPELINE.STAGE; alone, the former way to write PIPELINE.STREAM"
-        },
-        {
-          "long": "--stage",
-          "value_name": "ID",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams",
-          "deprecated": true
+          "help": "One table of a stage, beside PIPELINE.STAGE; alone, the same as PIPELINE.STREAM"
         },
         {
           "long": "--out",
@@ -2597,10 +2353,6 @@
         [
           "--max-records",
           "--out"
-        ],
-        [
-          "--pipeline",
-          "name"
         ],
         [
           "--select",
@@ -2701,24 +2453,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document; it names its source and destination",
-          "deprecated": true
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stream: its name, or `namespace/name`",
-          "deprecated": true
         },
         {
           "long": "--from",
@@ -2876,19 +2610,11 @@
         ],
         [
           "--abandon",
-          "--stream"
-        ],
-        [
-          "--abandon",
           "--to"
         ],
         [
           "--max-runs",
           "--plan"
-        ],
-        [
-          "--pipeline",
-          "name"
         ],
         [
           "--plan",
@@ -2932,24 +2658,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The Pipeline document whose destination holds the commit pointer",
-          "deprecated": true
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stream to reset: its name, or `namespace/name` for a stream with a namespace",
-          "deprecated": true
-        },
-        {
           "long": "--plan",
           "value_type": "boolean",
           "required": false,
@@ -2972,10 +2680,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--plan",
           "--yes"
@@ -3080,7 +2784,7 @@
       "path": [
         "ops"
       ],
-      "about": "Clean up, audit and migrate what a destination stores",
+      "about": "Clean up and audit what a destination stores",
       "takes_documents": [
         "pipeline:reads"
       ],

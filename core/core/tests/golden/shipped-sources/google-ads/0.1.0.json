@@ -1,0 +1,176 @@
+{
+  "id": "google-ads",
+  "lowered_sha256": "591d635719183b38a6de796db48c3a5dc478e60d660e4fa4ddc519cb3f3432c1",
+  "manifest_sha256": "ba76fa26e46aa9234f4e8948c04f4a71405cfa7c384beeb206e3a2d271099036",
+  "streams": [
+    {
+      "cursor_definition_sha256": "e8a9efe18875fd9979c86dbbb0abf3626efbe4f3e323027e14c701a41413f3ff",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"customer\"]",
+        "version": 1
+      },
+      "definition_sha256": "637987ff7de0d50a72b5ccd700f736b991cc9dc395030eb8cedcc7336ec886a8",
+      "name": "customer",
+      "namespace": null,
+      "primary_key": [
+        [
+          "customer_id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "e049bccb31a582b587db5a3110b67f80a47cb7a9c575a8cf82729a5ba96b62b0",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "92dffbdcfead93b475dc9a76a43285f201c16420b9a9863c1d4fb045e105b7b6",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"campaigns\"]",
+        "version": 1
+      },
+      "definition_sha256": "fa3742f6f4419e045565313fd01879fc2564408d2d16e2ce0f4befa800fd3667",
+      "name": "campaigns",
+      "namespace": null,
+      "primary_key": [
+        [
+          "customer_id"
+        ],
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "55d899551aeba3d59a31165b77bcf952619d9cb5c92fde699115685798277f5e",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "53a170adfc81b2ee92ea70cbd4cf1da132369fb1b47c1182744370dea4feff7d",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"ad_groups\"]",
+        "version": 1
+      },
+      "definition_sha256": "509e0d4f81dc979719d224496354d7c66be8fbe06022a0bf106fc80b2bbf33b2",
+      "name": "ad_groups",
+      "namespace": null,
+      "primary_key": [
+        [
+          "customer_id"
+        ],
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "66c73ad91cbf0e94b0057148bbd38d5b7c6031eb06bf48977e88960d6f3b4249",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "9bf6fe405e8387b5ae3b1387c7eebd6242cc757e8e7dd7fb80f7f750e8aeb9d8",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"ads\"]",
+        "version": 1
+      },
+      "definition_sha256": "9404fb746b78a06deb309061deeaad41fac6db68a75d8a9576898606fba4f0af",
+      "name": "ads",
+      "namespace": null,
+      "primary_key": [
+        [
+          "customer_id"
+        ],
+        [
+          "ad_group_id"
+        ],
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "7ef0943b9e6cf376052342d8d9deeade0aacada9f30475df1065f6f2b46ef904",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "aa42e3cf49a46c21fec25d8858831517fcbd51f3142ba79f37b31864c7023b8a",
+      "cursor_field": "date",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "date",
+          "format": "%Y-%m-%d",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"campaign_daily\"]",
+        "version": 1
+      },
+      "definition_sha256": "e0b7debd08aafab2a544aa37ebcb71e30e7a8f070ba130068fc2b76b8830f559",
+      "name": "campaign_daily",
+      "namespace": null,
+      "primary_key": [
+        [
+          "customer_id"
+        ],
+        [
+          "campaign_id"
+        ],
+        [
+          "date"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "8039603b8f9aeb89d4fbb0ad5577af67bdb26393af7375dbfd181c01554e016e",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "d7ece8c3d3addae0892450260e465614fd9eb82b3be0bede1a96d116b4be0545",
+      "cursor_field": "date",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "date",
+          "format": "%Y-%m-%d",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"ad_group_daily\"]",
+        "version": 1
+      },
+      "definition_sha256": "ca8e71040072d0d80ab3aa37b8f85e288d6e4f499e4d84177b2488a2ea8bc5d2",
+      "name": "ad_group_daily",
+      "namespace": null,
+      "primary_key": [
+        [
+          "customer_id"
+        ],
+        [
+          "ad_group_id"
+        ],
+        [
+          "date"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "19771f8d66ef99d024bd9555db1fa453989c0aaeb068f0037044f9b67031dbfb",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    }
+  ],
+  "version": "0.1.0"
+}

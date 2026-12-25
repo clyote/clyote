@@ -1,5 +1,5 @@
-//! The soft stop: a stream that has used the share of the run's deadline `limits.soft_stop` names
-//! opens no new request window. The run keeps the windows it read in full, ends the stream at the
+//! The soft stop: a stream that has used the share of the run's deadline, requests, pages or
+//! records `limits.soft_stop` names opens no new request window. The run keeps the windows it read in full, ends the stream at the
 //! end of the last of them (as a stream does that holds no more windows than its partition limit
 //! allows), and reports `windows_remaining`, so the next run, or the next of a `--max-runs`
 //! chain, continues from there instead of this one failing at its deadline with nothing committed.
@@ -7,15 +7,18 @@ use super::super as execution;
 use super::Runner;
 use super::read_window::Window;
 use execution::cursor::{CursorKind, parse_cursor_datetime};
-use execution::{Clock, HttpPort, Mode, RecordSink, Result};
+use execution::{Clock, HttpPort, Mode, RecordSink, Result, SyncMode};
 use serde_json::Value;
 
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
     /// Whether a soft stop may end the windows of this stream: an unpartitioned stream with a
-    /// stepped datetime cursor that the run extracts (a parent and a data feed read differently), in a pipeline whose `limits.soft_stop` is below 1.
+    /// stepped datetime cursor that the run extracts (a parent and a data feed read differently),
+    /// in a pipeline whose `limits.soft_stop` is below 1. Only an incremental one: a full refresh
+    /// has no cursor for the next run to go on from, so what it read so far cannot be committed.
     fn soft_stop_applies(&self, window: &Window<'_>) -> bool {
         self.plan.soft_stop < 1.0
             && matches!(self.mode, Mode::Extract)
+            && self.plan.selects_incremental(window.index)
             && !window.parent
             && !window.auxiliary
             && !window.schema_sample
@@ -49,7 +52,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let Some(end) = completed_end else {
             return Ok(false);
         };
-        if !self.soft_stop_applies(window) || !self.soft_stop_reached() {
+        if !self.soft_stop_applies(window) {
+            return Ok(false);
+        }
+        let timed = self.soft_stop_reached();
+        if !timed && !self.near_a_count_limit() {
             return Ok(false);
         }
         let Some(cursor) = window.stream.cursor.as_ref() else {
@@ -65,7 +72,22 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             }
         }
         self.end_before_windows_left(window.index, window.stream, Some(end.clone()))?;
-        self.report.soft_stops.insert(window.index, windows_left);
+        // The event of the soft stop speaks of the deadline.
+        if timed {
+            self.report.soft_stops.insert(window.index, windows_left);
+        }
         Ok(true)
+    }
+}
+
+impl execution::ExecutionPlan {
+    /// Whether the run reads stream `index` from its cursor on, not whole.
+    pub(in crate::execution) fn selects_incremental(&self, index: usize) -> bool {
+        self.selected
+            .iter()
+            .position(|selected| *selected == index)
+            .is_some_and(|position| {
+                self.selected_modes.get(position) == Some(&SyncMode::Incremental)
+            })
     }
 }

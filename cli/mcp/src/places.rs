@@ -9,9 +9,8 @@ use crate::confine::{Refusal, Workdir};
 use crate::guard::NOT_ALLOWED;
 
 /// The settings by which a destination sends to an address of its own, in place of its provider's.
-const ADDRESS_SETTINGS: [&str; 6] = [
+const ADDRESS_SETTINGS: [&str; 5] = [
     "endpoint",
-    "api_root",
     "url",
     "control.endpoint",
     "iceberg.catalog.uri",
@@ -184,7 +183,7 @@ fn location_values(
     let part = |name: &str| text(name).filter(|value| !value.is_empty() && !value.contains('/'));
     match kind {
         "bigquery" => {
-            let (project, dataset) = (part("project_id")?, part("dataset_id")?);
+            let (project, dataset) = (part("project")?, part("dataset")?);
             return Some(vec![format!("bigquery://{project}/{dataset}")]);
         }
         "azure_blob" => {

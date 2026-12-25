@@ -162,7 +162,8 @@ expired. A holder whose lease was taken over fails with `lease_lost` and writes 
 ## What a commit makes visible
 
 A run's rows are staged with `COPY ... FROM STDIN` into session-local temporary tables, one source
-page at a time. Publication is then one transaction:
+page at a time. Publication is then one transaction, at the end of the run or, with
+[window commits](#window-commits), at the end of each window:
 
 1. lock the pointer row and check the lease;
 2. create or widen the stream tables;
@@ -187,6 +188,24 @@ reports success without writing anything again; when it is not, the transaction 
 the run fails. When even this cannot be read, the run ends with `commit_outcome_unknown` and the
 next run of the pipeline decides from the pointer. Running the same run key again returns the
 committed outcome and publishes nothing a second time.
+
+### Window commits
+
+An incremental `append` or `append_deduped` stream with a stepped datetime cursor, or with
+`incremental.oldest_first`, commits while it
+reads: by default for a Pipeline with one selected stream and no quality checks, when
+[a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
+`commit_granularity: window`. Each of these commits is one transaction with the steps
+above, except that the run stays active and leaves no run record: its staged rows move into the
+table, the staging is emptied, and the cursor and the pointer advance with them. A reader sees the
+rows of a commit as soon as it lands. When the answer to such a commit is lost, the destination
+reads the pointer back and compares the bytes it wrote. When they are there, the commit landed and
+the run stops at it, because the staging went with the connection: it asks the source for nothing
+more, and the next run goes on from the pointer. When another holder wrote the pointer, the run ends
+as one that lost its lease. When the pointer cannot be read, it ends with
+`commit_outcome_unknown`. A table created or widened for a committed window stays when the run
+fails later. A run that reaches a limit after a commit empties the staging and succeeds, with
+windows remaining. `commit_granularity: run` publishes once, at the end.
 
 ## Schema evolution
 
@@ -284,10 +303,9 @@ to temporary files.
 
 ## Limits
 
-* The commit unit is the run. With `commit_granularity: window` the run reads as many datetime
-  windows as its `limits.partitions` hold, publishes them with the cursor at the end of the last,
-  and reports that windows remain; a backfill of more windows than `max_partitions` is read over
-  chained runs. A run that stops part way does not keep its earlier windows.
+* The commit unit is the run, or the window ([window commits](#window-commits)). A run reads as
+  many datetime windows as its `limits.partitions` hold and reports that windows remain; a
+  backfill of more windows than `max_partitions` is read over chained runs.
 * The destination keeps no staging between processes. A run that fails before its commit is
   recorded as failed and the next run extracts again.
 * One table per stream. A stream that flattens to the name of another stream, or to

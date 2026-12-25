@@ -820,6 +820,47 @@ fn lower_transforms_partitions_and_cursor_options() {
 }
 
 #[test]
+fn oldest_first_is_lowered_only_when_written_and_refused_where_it_cannot_hold() {
+    let with = |incremental: Value| {
+        let mut manifest = golden(1);
+        manifest["streams"][0]["incremental"] = incremental;
+        lower(&manifest)
+    };
+    let dated = json!({
+        "cursor_field": "updated_at",
+        "format": "%Y-%m-%dT%H:%M:%SZ",
+        "start": "2026-01-01T00:00:00Z"
+    });
+    let plain = with(dated.clone()).unwrap();
+    assert!(
+        plain["streams"][0]["cursor_sync"]
+            .get("oldest_first")
+            .is_none()
+    );
+    let counted = json!({"type": "incrementing_count", "cursor_field": "id"});
+    for block in [dated.clone(), counted] {
+        let mut marked = block;
+        marked["oldest_first"] = json!(true);
+        let lowered = with(marked).unwrap();
+        assert_eq!(lowered["streams"][0]["cursor_sync"]["oldest_first"], true);
+        crate::manifest::resolve(&lowered).unwrap();
+    }
+    let mut feed = dated;
+    feed["oldest_first"] = json!(true);
+    feed["is_data_feed"] = json!(true);
+    let token = json!({
+        "type": "sync_token",
+        "token_path": ["next"],
+        "token_param": "token",
+        "oldest_first": true
+    });
+    for refused in [feed, token] {
+        let failure = with(refused).unwrap_err();
+        assert!(failure.0[0].path.ends_with("/oldest_first"), "{failure}");
+    }
+}
+
+#[test]
 fn lower_retry_rules_and_backoff_strategies() {
     let mut manifest = golden(1);
     manifest["retry"] = json!({

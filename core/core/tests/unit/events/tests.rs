@@ -503,7 +503,7 @@ fn one_message_carries_the_exact_cloudevents_attributes_and_the_unchanged_body()
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .collect();
     assert_eq!(message.attributes, expected);
-    // The body is the five-field document of earlier builds, byte for byte. serde_json writes object
+    // The body is the five-field document, byte for byte. serde_json writes object
     // keys in sorted order here, so `extracted_at` comes before `key`.
     assert_eq!(
         message.payload,
@@ -642,6 +642,7 @@ fn every_error_has_a_distinct_registered_looking_code() {
         EventError::CursorConflict,
         EventError::CursorUnavailable,
         EventError::MessageTooLarge,
+        EventError::TableTooLarge,
         EventError::Publish(PublishFailure::Unavailable),
         EventError::Publish(PublishFailure::Rejected),
         EventError::Publish(PublishFailure::Credentials),

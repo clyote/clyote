@@ -309,8 +309,7 @@ impl DestinationContract for DuckDbDestinationContract {
         Ok(())
     }
 
-    /// A tool and `ops migrate` open the database from the loaded document, without the
-    /// Pipeline's folder.
+    /// A tool opens the database from the loaded document, without the Pipeline's folder.
     fn keeps_resolved_document(&self) -> bool {
         true
     }

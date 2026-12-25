@@ -791,7 +791,7 @@ fn a_record_destination_with_no_secret_is_refused_before_the_source_is_read() {
             if resolved {
                 resolve_streams_by_request(&project, &api);
             }
-            config["api_root"] = json!(format!("http://127.0.0.1:{}", api.port));
+            config["endpoint"] = json!(format!("http://127.0.0.1:{}", api.port));
             edit_pipeline(&project, |document| {
                 document["extract"]["destination"] = json!({
                     "manifest": manifest,

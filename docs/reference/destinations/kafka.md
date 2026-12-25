@@ -32,7 +32,7 @@ The `kafka` destination (`clyote-kafka`, Cargo feature `kafka`) sends each extra
 | --- | --- |
 | Key | The primary key of the stream, when the stream declares one and `message_key` is `primary_key`. One field is the key as it is (a string as its text, another value as its JSON text). Several fields are the JSON array text of their values. A record with a missing or null part of the key, or a stream with no primary key, sends no key. |
 | Value | One JSON object: each control column of the output contract under its own name (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`), and `_clyote_record_json` holding the record. The record and the metadata are JSON values in the object, not JSON text inside a string, and a number keeps the token the source sent. Instants are RFC 3339 with milliseconds and a `Z` suffix. The generation is a JSON integer, and a row without one is refused. |
-| Headers | `clyote_stream` (the stream name, or `namespace/name`) and `clyote_run_id` (the run identifier). |
+| Headers | `_clyote_stream` (the stream name, or `namespace/name`) and `_clyote_run_id` (the run identifier). |
 | Timestamp | The instant the run extracted the record (`_clyote_extracted_at`), so a retry of a run stamps the same time. |
 
 No column is added to the contract. A value larger than `max_message_bytes` (key, value and headers together) ends the run as a sink failure before anything is sent.

@@ -193,15 +193,6 @@ fn help_json_subtree_filtering_and_unknown_help_path() {
         "stderr: {}",
         stderr(&unknown_verb)
     );
-
-    // An old name has no help of its own: the refusal says the new one.
-    let old = clyote(&["help", "gc"]);
-    assert_eq!(old.status.code(), Some(64));
-    assert!(
-        stderr(&old).contains("`gc` is now `ops clean`"),
-        "stderr: {}",
-        stderr(&old)
-    );
 }
 
 #[test]
@@ -334,7 +325,7 @@ fn golden_help_json() {
         show_state["conflicts"]
             .as_array()
             .unwrap()
-            .contains(&serde_json::json!(["--pipeline", "name"]))
+            .contains(&serde_json::json!(["--select", "name"]))
     );
 
     // `validate` takes the kind as a word: its own position is out of the help.

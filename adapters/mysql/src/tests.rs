@@ -6,6 +6,36 @@ use serde_json::json;
 use std::sync::Arc;
 
 #[test]
+fn mysql_takes_username_and_ssl_mode_and_opens_without_tls_on_loopback_only() {
+    let document = json!({
+        "type": "mysql", "host": "db.example.test", "database": "analytics", "username": "loader",
+        "password_secret": "env:PASSWORD",
+        "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+    });
+    let parse = |changes: &[(&str, &str)]| {
+        let mut changed = document.clone();
+        for (key, value) in changes {
+            changed[*key] = json!(value);
+        }
+        crate::config::Config::parse(&changed).map(|config| config.plain)
+    };
+    assert_eq!(parse(&[]), Ok(false));
+    assert_eq!(parse(&[("ssl_mode", "verify-full")]), Ok(false));
+    for loopback in ["127.0.0.1", "::1"] {
+        assert_eq!(
+            parse(&[("host", loopback), ("ssl_mode", "disable")]),
+            Ok(true)
+        );
+    }
+    for host in ["db.example.test", "localhost", "10.0.0.5"] {
+        let refused = parse(&[("host", host), ("ssl_mode", "disable")]);
+        assert_eq!(refused, Err("/ssl_mode"), "{host}");
+    }
+    assert_eq!(parse(&[("ssl_mode", "preferred")]), Err("/ssl_mode"));
+    assert_eq!(parse(&[("user", "loader")]), Err("/"));
+}
+
+#[test]
 fn mysql_identifiers_and_statement_shapes() {
     let hostile = "a".to_owned() + &char::from(96).to_string() + "; SELECT 1";
     assert_eq!(

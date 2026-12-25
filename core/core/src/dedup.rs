@@ -14,13 +14,125 @@ use crate::Diagnostic;
 use crate::execution::{ExecutionError, SelectedStreamDescriptor};
 use chrono::Datelike;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Stable diagnostic for a dedup stream whose cursor is not a typed column.
 /// The most data a GCS deduplication holds in memory: the committed view it reads back and the
 /// run's new records, each. A run may read more than this in total; its merge may not.
 pub const MAX_DEDUP_BYTES: usize = 256 * 1024 * 1024;
 
+/// `12400000` as `12,400,000`, for a message that names a count of rows or of files.
+pub fn grouped_count(count: u64) -> String {
+    let digits = count.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// What one run read and wrote of a table it merged one committed object at a time.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ByObjectReport {
+    pub stream: String,
+    pub rows_read: u64,
+    pub files_read: u64,
+    /// The files that left the view: written again without the rows the run replaces, or
+    /// together with other small ones.
+    pub files_replaced: u64,
+    /// The files that stayed as they were.
+    pub files_kept: u64,
+    /// The files the run wrote.
+    pub files_written: u64,
+}
+
+impl ByObjectReport {
+    /// What a person is told.
+    pub fn sentence(&self) -> String {
+        let were = |count: u64| if count == 1 { "was" } else { "were" };
+        let files = |count: u64| if count == 1 { "file" } else { "files" };
+        format!(
+            "{}: {} rows in {} {} were read; {} {} {} replaced, {} {} kept, {} new {} {} written.",
+            self.stream,
+            grouped_count(self.rows_read),
+            grouped_count(self.files_read),
+            files(self.files_read),
+            grouped_count(self.files_replaced),
+            files(self.files_replaced),
+            were(self.files_replaced),
+            grouped_count(self.files_kept),
+            were(self.files_kept),
+            grouped_count(self.files_written),
+            files(self.files_written),
+            were(self.files_written),
+        )
+    }
+}
+
+thread_local! {
+    static BY_OBJECT: RefCell<Vec<ByObjectReport>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Notes a table merged by object, for `clyote run` to report once the run has ended.
+pub fn note_by_object(report: ByObjectReport) {
+    BY_OBJECT.with_borrow_mut(|noted| {
+        noted.retain(|other| other.stream != report.stream);
+        noted.push(report);
+    });
+}
+
+/// Says how many files the run wrote for `stream`, if it was merged by object.
+pub fn note_by_object_written(stream: &str, files: u64) {
+    BY_OBJECT.with_borrow_mut(|noted| {
+        for report in noted.iter_mut().filter(|report| report.stream == stream) {
+            report.files_written = files;
+        }
+    });
+}
+
+/// Drops what was noted of `stream`, for a run that committed nothing.
+pub(crate) fn forget_by_object(stream: &str) {
+    BY_OBJECT.with_borrow_mut(|noted| noted.retain(|report| report.stream != stream));
+}
+
+/// The tables merged by object since the last call.
+pub fn take_by_object() -> Vec<ByObjectReport> {
+    BY_OBJECT.take()
+}
+
+/// The version of what makes two rows rows of one key. Raise it when two keys that differed
+/// become equal, so that a table deduplicated by the old rule is checked again.
+const KEY_RULE_VERSION: u32 = 1;
+
+/// The digest of the rule a table is deduplicated by: the key paths, the stored types of their
+/// columns and the version of the key rule. `schema` is the writer format schema of the stream.
+pub fn key_rule_digest(paths: &[Vec<String>], schema: &Value) -> String {
+    let columns = paths
+        .iter()
+        .map(|path| {
+            let property = match path.as_slice() {
+                [name] => schema
+                    .get("properties")
+                    .and_then(|properties| properties.get(name)),
+                _ => None,
+            };
+            property.map(|property| {
+                (
+                    crate::mapping::declared_scalar(schema, property).map(|(kind, _)| kind),
+                    crate::mapping::declared_format(schema, property),
+                    property.get(crate::product::header::DECIMAL_PRECISION),
+                    property.get(crate::product::header::DECIMAL_SCALE),
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    crate::digest::sha256_hex(serde_json::json!([KEY_RULE_VERSION, paths, columns]).to_string())
+}
+
+/// Stable diagnostic for a dedup stream whose cursor is not a typed column.
 pub const CURSOR_UNTYPED_CODE: &str = "CLY-DEDUP-CURSOR-UNTYPED";
 /// Stable diagnostic for a cursor whose source formats cannot fill its column.
 pub const CURSOR_FORMAT_CODE: &str = "CLY-DEDUP-CURSOR-FORMAT-INCOMPATIBLE";
@@ -157,6 +269,27 @@ pub struct DeduplicationInput {
     pub cursors: BTreeMap<usize, CursorColumn>,
     pub max_records: usize,
     pub max_bytes: usize,
+    /// Streams whose view may be merged one object at a time, read through the run's progress.
+    pub by_object: BTreeMap<usize, ByObjectStream>,
+}
+
+/// A committed view that may be merged one object at a time: the run then holds only its own rows,
+/// an object that holds none of their keys stays in the view by reference, and each other object
+/// is written again without the rows the run replaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ByObjectStream {
+    /// The stream's key, which names the table in a refusal.
+    pub name: String,
+    /// The view, in order. A sink answers with the places here of the objects it wrote again.
+    pub objects: Vec<crate::commit::ObjectRef>,
+    /// The last commit of the view left one row for each key. Without it the keys are read and
+    /// checked first.
+    pub proven: bool,
+    /// The view was written under another schema, so every object is written again.
+    pub schema_changed: bool,
+    /// The committed rows were given to the sink too: it merges the view whole, and by object only
+    /// when the whole merge does not fit before any of its parts is staged.
+    pub whole_first: bool,
 }
 
 /// The cursor a selected source stream declares through `cursor_sync`,

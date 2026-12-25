@@ -47,6 +47,6 @@ fn check_destination_refuses_a_pipeline_that_does_not_load_with_its_diagnostic()
         b"api_version: clyote/v1\nkind: destination\n",
     );
     let refusal = check_destination(Some(&pipeline), std::time::Duration::from_secs(1))
-        .expect_err("a retired document kind is not a Pipeline");
-    assert!(refusal.contains("CLY-DOCUMENT-KIND-RETIRED"), "{refusal}");
+        .expect_err("a document of another kind is not a Pipeline");
+    assert!(refusal.contains("CLY-DOCUMENT-KIND-INVALID"), "{refusal}");
 }

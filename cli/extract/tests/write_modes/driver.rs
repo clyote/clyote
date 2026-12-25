@@ -81,16 +81,21 @@ impl Workspace {
     /// `clyote run` with the destination fields `fields` (YAML lines that start with `type:`), the
     /// write mode of the pair and the schema of the request.
     pub fn run(&self, fields: &str, request: &RunRequest) -> RunReport {
-        self.execute(fields, request, false)
+        self.execute(fields, request, None)
     }
 
     /// As [`Self::run`], with the process stopped dead after its first staged upload and before its
     /// commit (`CLYOTE_TEST_ABORT_AT=after_upload`, which the object run path reads).
     pub fn run_aborted_after_upload(&self, fields: &str, request: &RunRequest) -> RunReport {
-        self.execute(fields, request, true)
+        self.run_aborted_at(fields, request, "after_upload")
     }
 
-    fn execute(&self, fields: &str, request: &RunRequest, abort_after_upload: bool) -> RunReport {
+    /// As [`Self::run`], with the process stopped dead at the crash point `point`.
+    pub fn run_aborted_at(&self, fields: &str, request: &RunRequest, point: &str) -> RunReport {
+        self.execute(fields, request, Some(point))
+    }
+
+    fn execute(&self, fields: &str, request: &RunRequest, abort_at: Option<&str>) -> RunReport {
         self.write(
             "destination.yaml",
             &format!(
@@ -125,8 +130,8 @@ impl Workspace {
         for (key, value) in &self.envs {
             command.env(key, value);
         }
-        if abort_after_upload {
-            command.env("CLYOTE_TEST_ABORT_AT", "after_upload");
+        if let Some(point) = abort_at {
+            command.env("CLYOTE_TEST_ABORT_AT", point);
         }
         report(&command.output().expect("run clyote"))
     }

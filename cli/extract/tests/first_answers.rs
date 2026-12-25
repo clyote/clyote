@@ -95,27 +95,35 @@ fn show_run_asks_for_the_option_and_explains_a_wrong_id() {
     assert_eq!(code, Some(2), "{said}");
     assert!(
         said.contains(
-            "`clyote show run` needs a pipeline: name it with `--pipeline NAME`, or give its file \
-             there. There are several: orders, users."
+            "`clyote show run` needs a pipeline: name it with `-s PIPELINE`, by name or by file. \
+             There are several: orders, users."
         ),
         "{said}"
     );
     assert!(!said.contains("clyote show run orders"), "{said}");
 
-    let (code, said) = project.run(&["show", "run", "latest", "--pipeline", "orders"]);
-    assert_eq!(code, Some(2), "{said}");
-    assert!(
-        said.contains(
-            "CLY-STATUS-RUN-ID-INVALID: `latest` is not a run ID. `clyote list runs orders` \
-             lists them."
-        ),
-        "{said}"
-    );
+    // `-s` names the pipeline, as for every command; the hidden option is what one command passes
+    // to another.
+    for option in ["-s", "--select", "--pipeline"] {
+        let (code, said) = project.run(&["show", "run", "latest", option, "orders"]);
+        assert_eq!(code, Some(2), "{said}");
+        assert!(
+            said.contains(
+                "CLY-STATUS-RUN-ID-INVALID: `latest` is not a run ID. `clyote list runs orders` \
+                 lists them."
+            ),
+            "{said}"
+        );
+    }
+
+    let (code, said) = project.run(&["show", "run", "latest", "-s", "orders.extract"]);
+    assert_eq!(code, Some(64), "{said}");
+    assert!(said.contains("works on a whole pipeline"), "{said}");
 
     // A command whose position is a stage asks for the option too.
     let (code, said) = project.run(&["remove", "stage", "clean", "--plan"]);
     assert_eq!(code, Some(64), "{said}");
-    assert!(said.contains("name it with `--pipeline NAME`"), "{said}");
+    assert!(said.contains("name it with `-s PIPELINE`"), "{said}");
 }
 
 #[test]

@@ -69,7 +69,7 @@
     "type_mismatch"
   ],
   "reserved_columns": [
-    "_clyote_files"
+    "_clyote_files_json"
   ],
   "reserved_prefixes": [
     "_clyote_cdc_"

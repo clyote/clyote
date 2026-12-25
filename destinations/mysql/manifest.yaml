@@ -40,12 +40,9 @@ config_schema:
   required:
     - host
     - database
-    - user
+    - username
     - password_secret
   properties:
-    allow_plain_loopback:
-      default: false
-      type: boolean
     database:
       type: string
     host:
@@ -62,5 +59,12 @@ config_schema:
     reject_empty_overwrite:
       default: true
       type: boolean
-    user:
+    ssl_mode:
+      default: verify-full
+      description: "verify-full requires TLS and checks the server certificate and host name. disable is accepted only for a numeric loopback address."
+      enum:
+        - verify-full
+        - disable
+      type: string
+    username:
       type: string

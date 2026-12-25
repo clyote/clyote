@@ -35,12 +35,14 @@ impl Providers {
     fn new(service: &'static str, traces: SdkTracerProvider, metrics: SdkMeterProvider) -> Self {
         let tracer = traces.tracer(service);
         let meter = metrics.meter(service);
+        // Every name has one prefix: the service `clyote-mcp` counts `clyote.mcp.commands`.
+        let prefix = service.replacen('-', ".", 1);
         let commands = meter
-            .u64_counter(format!("{service}.commands"))
+            .u64_counter(format!("{prefix}.commands"))
             .with_unit("{command}")
             .build();
         let start_failures = meter
-            .u64_counter(format!("{service}.start_failures"))
+            .u64_counter(format!("{prefix}.start_failures"))
             .with_unit("{failure}")
             .with_description(
                 "Commands that could not start (exit code 2), by closed class (validation, configuration, arguments, secrets, webhook, resources, environment, other) ({failure})",
@@ -250,7 +252,7 @@ fn outcome_of(status: ExitCode) -> &'static str {
 }
 
 /// One command of a process that already started [`ProcessTelemetry`]: the span `name`, one count
-/// of `{service}.commands` with `operation`, `outcome` and, when it failed, the closed `code` of
+/// of `{prefix}.commands` (the service name with a dot: `clyote.mcp.commands`) with `operation`, `outcome` and, when it failed, the closed `code` of
 /// [`failure_code`], and the `clyote_command_finished` event. A command that ends with exit code
 /// `2` is also counted once as a start failure of `start_failure_class` (one of
 /// `result::START_FAILURE_CLASSES`), unless it already counted one itself through
@@ -344,28 +346,6 @@ impl Operation {
 
     pub fn finish(self, outcome: &'static str) {
         self.finish_with(outcome, &[]);
-    }
-
-    /// End the span of an operation nested in a command that is counted and reported once
-    /// elsewhere (`clyote ops migrate` inside `clyote-ops.migrate`): the `outcome` and each closed
-    /// detail are attributes of the span, and an outcome other than `succeeded` is its Error status,
-    /// but nothing is counted and no finish event is written, or the one command would be counted
-    /// twice.
-    pub fn finish_span(self, outcome: &'static str, details: &[(&'static str, &'static str)]) {
-        #[cfg(not(feature = "otel-otlp"))]
-        let _ = (outcome, details);
-        #[cfg(feature = "otel-otlp")]
-        if let Some(context) = &self.context {
-            let span = context.span();
-            span.set_attribute(KeyValue::new("outcome", outcome));
-            for &(key, value) in details {
-                span.set_attribute(KeyValue::new(key, value));
-            }
-            if outcome != "succeeded" {
-                span.set_status(Status::error(outcome));
-            }
-            span.end();
-        }
     }
 
     /// Finish with closed `details` beside the outcome: each pair is a span attribute, a label of

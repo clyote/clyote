@@ -22,7 +22,7 @@ impl BodyDigest {
     }
 
     /// Raw digest of everything passed to [`update`](Self::update).
-    pub(crate) fn finalize_bytes(self) -> [u8; 32] {
+    pub fn finalize_bytes(self) -> [u8; 32] {
         self.0.finalize().into()
     }
 

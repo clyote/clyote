@@ -28,7 +28,7 @@ directory of a [`local` destination](../../operations/run-locally.md) is, so a c
 whatever folder it runs. An absolute path is used as written, and so is one that starts with `~`, which DuckDB reads
 from the home directory. The folder the file is in must exist.
 
-Releases before 0.3.2 read a relative path from the current folder. When no file is at the path beside the Pipeline and
+When no file is at the path beside the Pipeline and
 one is at the same path of the current folder, every command that loads the Pipeline stops with
 `CLY-DUCKDB-PATH-ELSEWHERE` before it sends a request or writes, and names both places. Move the database file (and its
 `.wal` file, if there is one) to the Pipeline's folder, or write its absolute path. The committed state is inside the
@@ -36,7 +36,9 @@ file, so it moves with it.
 
 ## Size of a deduplicated table
 
-A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
+`limits.max_records` and `limits.max_total_bytes` bound what one run brings, not what the table holds. The merge runs inside DuckDB, so a table with more rows than these limits takes the next run of `append_deduped`. After the merge, the destination counts the rows of the run, one for each key, and the bytes of their records; a run over a limit changes nothing. With `overwrite_deduped` those rows are the whole new table, so the limits bound it too.
+
+The unique index on the key lives in the database file, and DuckDB needs memory for it as the table grows. No size of table has been measured.
 
 ## Schema widening
 

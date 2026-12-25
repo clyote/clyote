@@ -38,7 +38,7 @@ config_schema:
   properties:
     url:
       type: string
-      description: "https URL. Plain http only for a loopback host (127.0.0.1, ::1 or localhost) with allow_insecure_http_loopback."
+      description: "https URL. Plain http only for a loopback host (127.0.0.1, ::1 or localhost) with allow_insecure_loopback."
     database:
       type: string
       maxLength: 128
@@ -53,7 +53,7 @@ config_schema:
       minLength: 1
       description: "Secret field holding the password."
       secret: true
-    allow_insecure_http_loopback:
+    allow_insecure_loopback:
       type: boolean
       default: false
     reject_empty_overwrite:

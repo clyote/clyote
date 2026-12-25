@@ -31,8 +31,8 @@ fn the_operation_of_a_command_is_the_prefix_and_its_path_with_underscores() {
     assert_eq!(operation_name("tool", &["validate"]), "tool.validate");
     assert_eq!(operation_name("tool", &["flat-parts"]), "tool.flat_parts");
     assert_eq!(
-        operation_name("clyote-ops", &["attachments", "inventory"]),
-        "clyote-ops.attachments.inventory"
+        operation_name("clyote.ops", &["attachments", "inventory"]),
+        "clyote.ops.attachments.inventory"
     );
 }
 

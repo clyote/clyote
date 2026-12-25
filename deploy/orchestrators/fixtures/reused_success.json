@@ -3,7 +3,7 @@
   "recorded": false,
   "source": "written by hand from core/runtime/src/result.rs and cli/extract/src/commands/run.rs; not recorded from a binary",
   "exit_code": 0,
-  "stdout": "{\"run_id\":\"48e89c93-9781-5cf5-bb48-7f88211a5b8e\",\"status\":\"succeeded\",\"reused\":true,\"run_record\":\"gs://example-bucket/_clyote/runs/48e89c93-9781-5cf5-bb48-7f88211a5b8e.json\",\"outputs\":[{\"stream\":\"items\",\"uri\":\"gs://example-bucket/raw/items/part-0.parquet\",\"generation\":1,\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"bytes\":2048,\"records\":120}],\"error_code\":null,\"bigquery_outputs\":[],\"duckdb_outputs\":[],\"idempotency_key\":\"airflow-demo-1\"}\n",
+  "stdout": "{\"run_id\":\"48e89c93-9781-5cf5-bb48-7f88211a5b8e\",\"status\":\"succeeded\",\"reused\":true,\"run_record\":\"gs://example-bucket/_clyote/runs/48e89c93-9781-5cf5-bb48-7f88211a5b8e.json\",\"outputs\":[{\"stream\":\"items\",\"uri\":\"gs://example-bucket/raw/items/part-0.parquet\",\"generation\":1,\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"bytes\":2048,\"records\":120}],\"error_code\":null,\"idempotency_key\":\"airflow-demo-1\"}\n",
   "stderr": "{\"severity\":\"INFO\",\"message\":\"clyote_run_terminal\",\"run_id\":\"48e89c93-9781-5cf5-bb48-7f88211a5b8e\",\"pipeline_id\":\"example-pipeline\",\"state\":\"succeeded\",\"reused\":true,\"idle\":false,\"records\":120,\"duration_ms\":1200,\"error_code\":null}\n",
   "expected": {
     "kind": "reused_success",

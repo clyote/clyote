@@ -79,7 +79,7 @@ fn conforms_to_output_contract() {
     let _ = clyote_pubsub::destination::register_destination();
     let documents = buffered_run::Documents::new("pubsub-conformance");
     let loaded = documents.load(&format!(
-        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
+        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\nendpoint: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
         conformance::schema()
     ));
     let sent = Arc::new(Mutex::new(Vec::new()));

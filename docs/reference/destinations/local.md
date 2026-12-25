@@ -74,13 +74,13 @@ About the readable folders:
 - Landed files are under `data/<pipeline id>/_files/<table>/` without `path`, and under `<path>/raw/<pipeline id>/_files/<table>/` with it.
 - In a container the folders are lost when the container ends: write a `path` on a volume, or use a bucket or a database.
 
-**Keep `path` in a Pipeline that has run.** Without it the store is `control/<pipeline id>/`, another directory, and the next run starts from the beginning. A run warns when it does so while `data/` or `data/raw/` beside the Pipeline file still holds its state.
+**Keep `path` in a Pipeline that has run.** Without it the store is `control/<pipeline id>/`, another directory, and the next run starts from the beginning.
 
-A Pipeline that an earlier release wrote with `path` is unchanged. Adding `layout: flat_parts` to it writes `<path>/data/` from the next run, from the rows already committed; nothing in the store is copied or moved.
+Adding `layout: flat_parts` to a Pipeline written with `path` writes `<path>/data/` from the next run, from the rows already committed; nothing in the store is copied or moved.
 
 ## Size of a deduplicated table
 
-A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
+`limits.max_records` and `limits.max_total_bytes` bound what one run with `append_deduped` brings, not the table. A table that does not fit them together with the run's rows is merged one committed file at a time: files that hold a changed key are written again, and the others stay. Each such run reads the whole table, so its time grows with the table. A table with `date_partitioning` is still bound by those limits. See [Large deduplicated tables](../delivery-guarantees.md#large-deduplicated-tables).
 
 ## Empty overwrite
 

@@ -174,15 +174,19 @@ fn every_shipped_source_directory_holds_a_manifest_an_adapter_reads() {
         [
             "api",
             "github",
+            "google-ads",
             "google-analytics",
             "gtfs-realtime",
             "hubspot",
             "jira",
+            "meta-ads",
+            "notion",
             "pokeapi",
             "salesforce",
             "shopify",
             "slack",
-            "stripe"
+            "stripe",
+            "zendesk"
         ]
     );
     assert_eq!(
@@ -440,7 +444,7 @@ fn the_image_ships_the_newest_listed_version_of_each_id() {
 fn a_published_entry_that_changed_or_disappeared_is_found() {
     let entry = |digest: &str| {
         serde_json::json!({
-            "version": "0.1.0", "min_clyote": "0.1.7", "date": "2026-12-18",
+            "version": "0.1.0", "min_clyote": "0.1.0", "date": "2026-12-18",
             "files": [{"path": "items/0.1.0/manifest.yaml", "sha256": digest}],
         })
     };
@@ -448,8 +452,8 @@ fn a_published_entry_that_changed_or_disappeared_is_found() {
     let base = index(vec![entry(&"a".repeat(64))]);
     // A new version beside the published one is fine.
     let mut added = entry(&"b".repeat(64));
-    added["version"] = "0.2.0".into();
-    added["files"][0]["path"] = "items/0.2.0/manifest.yaml".into();
+    added["version"] = "0.1.1".into();
+    added["files"][0]["path"] = "items/0.1.1/manifest.yaml".into();
     assert!(
         changed_published_entries(&base, &index(vec![entry(&"a".repeat(64)), added])).is_empty()
     );
@@ -516,9 +520,16 @@ fn base_index(root: &Path, base: &str) -> Result<Option<Vec<u8>>, String> {
     base_file(root, base, "sources/index.json")
 }
 
-/// Whether the workspace version of `base` is older than 0.2.0, the first release under the
-/// product's current name. A base whose manifest cannot be read counts as not older.
-fn base_predates_the_current_name(root: &Path, base: &str) -> bool {
+/// The first public version: nothing was published before it.
+const FIRST_VERSION: (u64, u64, u64) = (0, 1, 0);
+
+/// Whether nothing that `base` holds was published: this tree is the first public version and the
+/// workspace of `base` carries a higher number, so no release stands behind its index. A base whose
+/// manifest cannot be read is compared.
+fn base_publishes_nothing(root: &Path, base: &str, workspace: (u64, u64, u64)) -> bool {
+    if workspace != FIRST_VERSION {
+        return false;
+    }
     let Ok(Some(manifest)) = base_file(root, base, "Cargo.toml") else {
         return false;
     };
@@ -526,20 +537,7 @@ fn base_predates_the_current_name(root: &Path, base: &str) -> bool {
         .lines()
         .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
         .and_then(semver)
-        .is_some_and(|version| version < (0, 2, 0))
-}
-
-/// `index` with no `min_clyote` in any entry.
-fn without_min_clyote(mut index: serde_json::Value) -> serde_json::Value {
-    let sources = index["sources"].as_object_mut().into_iter().flatten();
-    for (_, source) in sources {
-        for entry in source["versions"].as_array_mut().into_iter().flatten() {
-            if let Some(entry) = entry.as_object_mut() {
-                entry.remove("min_clyote");
-            }
-        }
-    }
-    index
+        .is_some_and(|version| version > FIRST_VERSION)
 }
 
 /// Published versions never change. The index of the base branch (`CLYOTE_SOURCES_INDEX_BASE`,
@@ -581,30 +579,32 @@ fn the_published_entries_of_the_base_index_are_unchanged() {
             return;
         }
     };
-    // The base of the release that renamed the product holds an index that spells the product's first
-    // name in the key of every entry: nothing of it was published under the current name, so there is
-    // no entry to compare. The spelling is built from pieces so that this file does not name it.
-    let first_name_key = format!("min_{}", ["run", "nel"].concat());
-    if String::from_utf8_lossy(&shown).contains(&first_name_key) {
+    let workspace = semver(env!("CARGO_PKG_VERSION")).expect("the workspace version is x.y.z");
+    if base_publishes_nothing(&root, &base, workspace) {
         eprintln!(
-            "{base} holds the index of the product's first name: nothing was published under the current name, so no published entry is compared"
+            "{base} is not behind the first public version: nothing was published from it, so no entry is compared"
         );
         return;
     }
-    let mut published = read_index(&shown);
-    let mut current = read_index(&fs::read(sources_dir().join("index.json")).unwrap());
-    // Before the first release under the current name no binary could read an entry, so the
-    // `min_clyote` of a base from then is a placeholder that this release raises. The versions, dates,
-    // files and digests of its entries are compared all the same.
-    if base_predates_the_current_name(&root, &base) {
-        published = without_min_clyote(published);
-        current = without_min_clyote(current);
-    }
+    let published = read_index(&shown);
+    let current = read_index(&fs::read(sources_dir().join("index.json")).unwrap());
     let changed = changed_published_entries(&published, &current);
     assert!(
         changed.is_empty(),
         "published versions changed or disappeared since {base}: {changed:?}. A published version is immutable: publish a new version instead."
     );
+}
+
+/// Only the first public version skips the comparison, and only for a base whose number is higher.
+#[test]
+fn a_later_version_always_compares_the_index_of_its_base() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for workspace in [(0, 1, 1), (0, 10, 0), (1, 0, 0)] {
+        assert!(
+            !base_publishes_nothing(&root, "HEAD", workspace),
+            "{workspace:?}"
+        );
+    }
 }
 
 /// A base that does not exist is an error with git's reason, which the test above turns into a
@@ -687,7 +687,7 @@ fn every_published_version_of_the_index_lowers() {
 fn every_version_folder_of_a_versioned_source_is_read_in_version_order() {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shipped-sources-versions");
     let _ = fs::remove_dir_all(&directory);
-    for version in ["0.10.0", "0.9.0", "1.0.0", "0.2.1"] {
+    for version in ["0.10.0", "0.9.0", "1.0.0", "0.1.1"] {
         fs::create_dir_all(directory.join(version)).unwrap();
         fs::write(directory.join(version).join("manifest.yaml"), version).unwrap();
     }
@@ -698,7 +698,7 @@ fn every_version_folder_of_a_versioned_source_is_read_in_version_order() {
         .iter()
         .map(|path| fs::read_to_string(path).unwrap())
         .collect();
-    assert_eq!(order, ["0.2.1", "0.9.0", "0.10.0", "1.0.0"]);
+    assert_eq!(order, ["0.1.1", "0.9.0", "0.10.0", "1.0.0"]);
     assert_eq!(
         fs::read_to_string(manifest_file(&directory)).unwrap(),
         "1.0.0"

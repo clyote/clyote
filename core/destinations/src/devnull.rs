@@ -290,11 +290,6 @@ impl RecordSink for DevNullSink {
 pub struct DevNullRuntime;
 
 impl DestinationRuntime for DevNullRuntime {
-    /// It stores nothing, so only the version is recorded.
-    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
-        clyote_core::destinations::ContractMigration::VersionOnly
-    }
-
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
         let RunInvocation {
             loaded,
@@ -433,11 +428,10 @@ impl DestinationRuntime for DevNullRuntime {
         };
         RunOutputs {
             lines,
+            // No table to name, and the manifest keeps only the total: one row.
             json: vec![(
-                "devnull_summary",
-                json!({
-                    "records": manifest.counts.records,
-                }),
+                "devnull_outputs",
+                json!([{"records": manifest.counts.records}]),
             )],
         }
     }

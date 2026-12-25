@@ -2,19 +2,19 @@
 
 This page holds the release rules of the production image: the procedure, what the workflow proves, how to verify a published image, and the base-image pins.
 
-The workflow is `.github/workflows/release.yml`. Its header records that it has run on GitHub as a dry run and as a tag push (the release candidates, `v0.1.0` and `v0.1.1` were published with it), and version tags exist in git through `v0.1.8`. This page does not say which of them the workflow published: the Actions page of the repository does. Every statement below about what a tag push does describes the workflow text and the Rust tests that hold it (`cli/extract/tests/release_workflow.rs`); a signed image is one that `cosign verify` accepts, as below.
+The workflow is `.github/workflows/release.yml`. What it has run is on the Actions page of the repository. Every statement below about what a tag push does describes the workflow text and the Rust tests that hold it (`cli/extract/tests/release_workflow.rs`); a signed image is one that `cosign verify` accepts, as below.
 
 ## Which number comes next
 
-Versions go up one at a time: 0.4.1, 0.4.2, 0.4.3. What a release asks of the person who upgrades decides which part goes up.
+Versions go up one at a time: 0.1.1, 0.1.2, 0.1.3. What a release asks of the person who upgrades decides which part goes up.
 
 | Goes up | When | What the person does |
 |---|---|---|
-| `0.4.x` | Fixes and additions. Pipelines, manifests, stored state and commands keep working; an old form of a command may print one line with the new one | Upgrades |
+| `0.1.x` | Fixes and additions. Pipelines, manifests, stored state and commands keep working; an old form of a command may print one line with the new one | Upgrades |
 | `0.x.0` | A command, a document or a default changes or goes away, or data, configuration or state move to another place | Reads the changelog, then upgrades |
 | `1.0.0` | The commands, the documents and the output columns are declared stable | |
 
-A security fix or a wrong result may have to refuse something that worked, even in `0.4.x`. The changelog then says so under `Changed` or `Fixed`.
+A security fix or a wrong result may have to refuse something that worked, even in `0.1.x`. The changelog then says so under `Changed` or `Fixed`.
 
 ## Release procedure
 
@@ -22,7 +22,7 @@ A security fix or a wrong result may have to refuse something that worked, even 
 2. Set `version = "X.Y.Z"` (or `"X.Y.Z-rc.N"` for a candidate) in the `[workspace.package]` table of `Cargo.toml`, put the same number in every `version = "=X.Y.Z"` of a dependency between the crates (`git ls-files '*Cargo.toml' | xargs sed -i 's/version = "=OLD"/version = "=X.Y.Z"/g'`; `packaging.rs` fails when one differs), put it in `cli/mcp/agent/.claude-plugin/plugin.json` too (a test of `clyote-mcp` fails when it differs) and in the image of the `clyote` service of `deploy/compose/compose.yaml` (`release_image.rs` fails when it differs), and let `Cargo.lock` follow. A candidate's section in `CHANGELOG.md` is then `## [X.Y.Z-rc.N]`.
 3. Run the toolchain and pin tests: `cargo test -p clyote-extract --test integration -- toolchain_agreement:: dockerfile_pins:: workflow_policy:: packaging:: release_image::` and `cargo test -p clyote-extract --test release_workflow`.
 4. Optionally run the [release sweep](release-sweep.md) by hand on the commit to tag. The tag workflow does not call it.
-5. Start the workflow by hand first (Actions, Release, Run workflow). A manual run is always a dry run, see [Dry run](#dry-run). Then push `vX.Y.Z-rc.1` when you want a candidate first. That run publishes a GitHub pre-release and a signed image tagged `X.Y.Z-rc.1`, and nothing under a floating tag. Before the tag, take the executable of the dry run, add it with `clyote mcp install` to a real Claude Code and a real Codex in an empty home directory, and compare the tools each one shows with what the server lists, with and without `--allow-effects`. A client can leave a tool out without an error: 0.3.0 to 0.3.2 were released with four tools that Claude Code did not show.
+5. Start the workflow by hand first (Actions, Release, Run workflow). A manual run is always a dry run, see [Dry run](#dry-run). Then push `vX.Y.Z-rc.1` when you want a candidate first. That run publishes a GitHub pre-release and a signed image tagged `X.Y.Z-rc.1`, and nothing under a floating tag. Before the tag, take the executable of the dry run, add it with `clyote mcp install` to a real Claude Code and a real Codex in an empty home directory, and compare the tools each one shows with what the server lists, with and without `--allow-effects`. A client can leave a tool out without an error.
 6. Push `vX.Y.Z` from the commit that passed the dry run (and the Gate). The tag then publishes the files of that dry run and builds nothing, see [Promoting a dry run](#promoting-a-dry-run).
 7. [Snapshot the schemas of the release](#snapshot-the-schemas-of-the-release) in the first commit after the tag. No build is needed.
 
@@ -45,13 +45,13 @@ The registry accepts 5 new crates at once and then 1 every 10 minutes, so the fi
 
 ## Snapshot the schemas of the release
 
-The schemas of `schemas/` are a contract, and `core/core/tests/schema_snapshot.rs` compares the working tree with the newest snapshot of a release, and each snapshot with the one before it. A snapshot is a folder `core/core/tests/golden/schema-snapshot/X.Y.Z/` that holds every `schemas/*.schema.json` exactly as the tag `vX.Y.Z` published it. It is taken with `git show`, so it needs no build and no test run. After the tag is pushed, in the first commit of the next version:
+The schemas of `schemas/` are a contract, and `core/core/tests/schema_snapshot.rs` compares the working tree with the newest snapshot of a release, and each snapshot with the one before it. A snapshot is a folder `core/core/tests/golden/schema-snapshot/X.Y.Z/` that holds every `schemas/*.schema.json` exactly as the tag `vX.Y.Z` published it. It is taken with `git show`, so it needs no build and no test run. Before the first snapshot the test compares nothing. After the tag is pushed, in the first commit of the next version:
 
 ```bash
 rel=X.Y.Z
 rev=v$rel   # the tag; before it exists, the release commit on main
 dir=core/core/tests/golden/schema-snapshot/$rel
-mkdir "$dir"
+mkdir -p "$dir"
 for f in $(git ls-tree --name-only "$rev" schemas/ | grep '\.schema\.json$'); do
   git show "$rev:$f" > "$dir/$(basename "$f")"
 done
@@ -61,7 +61,7 @@ printf 'release: %s\ncommit: %s\n' "$rel" "$(git rev-parse "$rev^{commit}")" > "
 
 Then:
 
-- Add a third line to `SOURCE.txt` when the tag did not exist yet (for example `The tag did not exist when this was taken: this is the release commit on main`), and keep the command text of the older folders as the model.
+- Add a third line to `SOURCE.txt` when the tag did not exist yet (for example `The tag did not exist when this was taken: this is the release commit on main`).
 - Move every `UNRELEASED` entry of `ALLOWED_BREAKING` in `schema_snapshot.rs` to `release: "X.Y.Z"`: the break shipped with that release. The list is otherwise left alone.
 - Never edit a snapshot folder afterwards: `a_snapshot_is_the_files_its_digests_name` fails when a file is not the one its digest names. A tool that rewrites files across the repository (a rename, a formatter) must skip `core/core/tests/golden/schema-snapshot/`.
 - A manifest in `sources/index.json` whose `min_clyote` is `X.Y.Z` is checked against `X.Y.Z/clyote-manifest.schema.json` from then on (see [the sources index](../reference/sources/README.md)).
@@ -133,7 +133,6 @@ The repository holds no secret for any step below.
 5. In a fork or a new repository that adopts the workflow, run `vX.Y.Z-rc.1` there first: the registry, the package visibility, the environment `release` and the OIDC permission are settings of each repository, and a dry run cannot prove them (see [Dry run](#dry-run)).
 6. Create the environment `release` (Settings, Environments) and, when a human should approve a release, add a required reviewer to it. The `publish` and `release` jobs name this environment and wait for that approval. No job before them writes to the registry.
 7. Once: create the public repository `clyote/homebrew-tap` and copy [`deploy/homebrew/update-formula.yml`](../../deploy/homebrew/update-formula.yml) to its `.github/workflows/`. It copies `clyote.rb` of the latest release into `Formula/` daily with the tap's own token; after a release, `gh workflow run update-formula.yml --repo clyote/homebrew-tap` does it at once.
-8. Decide the version policy text (semantic versioning); this page does not state one.
 
 ## Build images
 

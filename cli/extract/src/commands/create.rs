@@ -44,7 +44,7 @@ pub(crate) struct ManifestArgs {
         long = "from-registry",
         conflicts_with_all = [
             "base_url", "stream", "records_path", "param", "header", "primary_key", "auth",
-            "auth_header", "auth_param", "documentation", "out", "report_json",
+            "auth_header", "auth_param", "documentation", "out",
         ]
     )]
     pub(crate) from_registry: bool,
@@ -111,16 +111,10 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         }
         ExitCode::from(EXIT_USAGE)
     };
-    if flags.report_json {
-        eprintln!("`--report-json` is now `--json`; the old name goes away in a later release.");
-    }
-    // The former name keeps its report on standard error.
-    flags.document = json && !flags.report_json;
-    flags.report_json |= json;
+    flags.report_json = json;
     // With `--json` a refusal that is a sentence alone is a JSON object too.
-    let document = flags.document;
     let refuse = |message: &str| {
-        if document {
+        if json {
             refused(&manifest::refusal_as_json(message))
         } else {
             refused(message)

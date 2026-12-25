@@ -762,6 +762,10 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         self.inner.take_checkpoint_objects(stream_index)
     }
 
+    fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool, ExecutionError> {
+        self.inner.discard_uncommitted(stream_index)
+    }
+
     fn checkpoint_published(&mut self, stream_index: usize) {
         self.inner.checkpoint_published(stream_index);
         self.streams.entry(stream_index).or_default().checkpoints += 1;
@@ -798,6 +802,14 @@ impl<S: CompletingRecordSink> CompletingRecordSink for ProgressSink<S> {
 
     fn spills_deduplication(&self) -> bool {
         self.inner.spills_deduplication()
+    }
+
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        self.inner.rows_for_object_merge(stream_index)
+    }
+
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.inner.discard_spilled_committed(stream_index)
     }
 
     fn spill_committed_object(

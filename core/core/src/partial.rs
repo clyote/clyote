@@ -92,6 +92,14 @@ pub(crate) fn refuse_selected(ignored: &IgnoredStreams, pipeline: &Value) -> Vec
                     "The selected stream depends on a Custom component, which Clyote does not run. The other streams of the manifest are not affected.",
                 )
             } else {
+                // The one compile failure that names a key: a date format of the cursor.
+                let message = if found.cause == IgnoredCause::Compile
+                    && found.path.contains("/incremental/")
+                {
+                    crate::execution::CURSOR_FORMAT_REFUSED
+                } else {
+                    "The selected stream fails a validation pass or does not compile, so Clyote does not run it. The other streams of the manifest are not affected."
+                };
                 diagnostic(
                     "CLY-MANIFEST-STREAM-UNSUPPORTED",
                     "pipeline",
@@ -101,7 +109,7 @@ pub(crate) fn refuse_selected(ignored: &IgnoredStreams, pipeline: &Value) -> Vec
                         found.code,
                         found.path
                     ),
-                    "The selected stream fails a validation pass or does not compile, so Clyote does not run it. The other streams of the manifest are not affected.",
+                    message,
                 )
             })
         })

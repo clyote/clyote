@@ -136,16 +136,20 @@ fn destination_types() -> Vec<String> {
 }
 
 /// The APIs whose manifests are versioned under `sources/`, all of the `api` type.
-const API_MANIFESTS: [&str; 9] = [
+const API_MANIFESTS: [&str; 13] = [
     "github",
+    "google-ads",
     "google-analytics",
     "hubspot",
     "jira",
+    "meta-ads",
+    "notion",
     "pokeapi",
     "salesforce",
     "shopify",
     "slack",
     "stripe",
+    "zendesk",
 ];
 
 /// A directory of `sources/` is a source type, except `derived` (the family a clyote-transform or clyote enrich

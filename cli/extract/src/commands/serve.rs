@@ -471,6 +471,9 @@ fn unkept_cadence(pipeline: &serde_json::Value, interval: bool) -> Option<String
     let why = if interval {
         "Note: this process starts no run on a timer: `interval_seconds` repeats runs only within a \
          scheduler's `POST /run` (header `x-cloudscheduler: true`)."
+    } else if pipeline["schedule"].is_string() && pipeline["schedule_time_zone"].is_string() {
+        "Note: this process starts no run on a timer, so `schedule` and `schedule_time_zone` are \
+         not kept here: a scheduler outside, set to that time zone, calls `POST /run`."
     } else if pipeline["schedule"].is_string() {
         "Note: this process starts no run on a timer, so `schedule` is not kept here: a scheduler \
          outside calls `POST /run`."
@@ -1065,7 +1068,7 @@ pub(super) fn service_child_output(
 }
 
 /// Whether a key of a run result lists what the run wrote: `outputs` for the object stores,
-/// `<type>_outputs` for the other destinations. `checkpoint_outputs` lists the objects a run
+/// `<type>_outputs` for the other destinations. `checkpoint_outputs` lists what a run
 /// committed window by window, which `outputs` does not hold.
 fn is_output_key(key: &str) -> bool {
     key == "outputs" || key.ends_with("_outputs")
@@ -1074,9 +1077,17 @@ fn is_output_key(key: &str) -> bool {
 /// The fields of one row of the list `key` that leave the service.
 fn output_fields(key: &str) -> &'static [&'static str] {
     match key {
-        "outputs" | "checkpoint_outputs" => {
-            &["stream", "uri", "generation", "sha256", "bytes", "records"]
-        }
+        "outputs" => &["stream", "uri", "generation", "sha256", "bytes", "records"],
+        // A database's rows have no object: they come with the cursor they reach.
+        "checkpoint_outputs" => &[
+            "stream",
+            "uri",
+            "generation",
+            "sha256",
+            "bytes",
+            "records",
+            "cursor",
+        ],
         "duckdb_outputs" => &["stream", "table", "records"],
         "bigquery_outputs" => &["stream", "project", "dataset", "table", "records"],
         _ => &[

@@ -12,8 +12,8 @@
 #
 # Idempotency and retry contract (docs/operations/orchestrators.md, "Keys and retries"):
 # - A terminal failure (`exit 3`) is final for its `--idempotency-key`, so Airflow retries use
-#   `-try-{{ ti.try_number }}` to get a fresh key. A pod returns an exit status and no JSON, so this
-#   DAG cannot tell a failed run from `pipeline_active`: one key per try, safe for an incremental
+#   `-try-{{ ti.try_number }}` to get a fresh key. A pod returns an exit status and no JSON, and this
+#   DAG does not read the status (`75` is `pipeline_active`): one key per try, safe for an incremental
 #   stream with a cursor and NOT for `full_refresh` with `append`.
 # - The key is `airflow-<dag_id, first 40 characters>-<run_id with + as p>-try-<n>`: `run_id` may
 #   contain `+`, which `--idempotency-key` refuses, and the key must stay within 128 characters.

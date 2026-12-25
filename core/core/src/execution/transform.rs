@@ -452,6 +452,11 @@ impl RecordTransform {
                         record_page(record, response, headers, last_record, page_record_count);
                     field.value.record_value(context, &page)?
                 };
+                if matches!(field.value_type, AddedValueType::String)
+                    && (value.is_array() || value.is_object())
+                {
+                    return Err(ExecutionError::AddedValueNotScalar(field.path.join(".")));
+                }
                 let value = match (field.value_type, columns) {
                     (AddedValueType::Infer, Some(columns)) if value.is_string() => {
                         let inferred = coerce_added_value(value.clone(), field.value_type)?;

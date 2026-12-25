@@ -24,6 +24,8 @@ mod cursor_ceiling;
 mod cursor_values;
 #[path = "tests/freshness.rs"]
 mod freshness;
+#[path = "tests/halving.rs"]
+mod halving;
 #[path = "tests/hidden_parent_reuse.rs"]
 mod hidden_parent_reuse;
 #[path = "tests/identity_edits.rs"]
@@ -68,6 +70,8 @@ mod requester_transport;
 mod retry_on_accepted;
 #[path = "tests/run_deadline.rs"]
 mod run_deadline;
+#[path = "tests/safe_points.rs"]
+mod safe_points;
 #[path = "tests/schema_observations.rs"]
 mod schema_observations;
 #[path = "tests/soft_stop.rs"]
@@ -3869,6 +3873,30 @@ fn an_added_null_is_null_whatever_the_value_type() {
             ]
         )]
     );
+}
+
+#[test]
+fn a_list_added_as_a_string_names_the_field_and_what_to_write() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_source");
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":[
+        added_c(json!(["meta", "tags"]), Some("string"))
+    ]}]);
+    let plan = compile(&source, &pipeline).unwrap();
+    for value in [json!(["a", "b"]), json!({"a": 1})] {
+        let mut http = Http::new(vec![(200, json!({"items":[{"id":1,"c":value}]}))]);
+        let (result, _) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+        let Err(error) = result else {
+            panic!("{value} was added as a string");
+        };
+        assert_eq!(error.code(), "CLY-EXECUTION-CONFIGURATION");
+        let said = error.to_string();
+        assert!(said.contains("add_fields `meta.tags`"), "{said}");
+        assert!(said.contains("{{ record.tags | join(',') }}"), "{said}");
+    }
 }
 
 #[test]
@@ -8645,6 +8673,24 @@ impl<S: CompletingRecordSink> CompletingRecordSink for CancelAfterStaging<S> {
     fn finish(self) -> Result<Vec<crate::commit::ObjectRef>> {
         self.inner.finish()
     }
+
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        self.inner.rows_for_object_merge(stream_index)
+    }
+
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.inner.discard_spilled_committed(stream_index)
+    }
+
+    // A sink that merges by object answers with the kept files here, so the two go together.
+    fn finish_deduplicated_supervised_with_metrics(
+        self,
+        input: crate::execution::DeduplicationInput,
+        progress: &mut dyn crate::execution::DeduplicationProgress,
+    ) -> Result<crate::execution::SinkCompletion> {
+        self.inner
+            .finish_deduplicated_supervised_with_metrics(input, progress)
+    }
 }
 
 struct CancelWhenSinkFinished(Rc<Cell<bool>>);
@@ -8876,6 +8922,7 @@ fn later_page_retry_exhaustion_never_publishes_prior_pages_or_cursor() {
         partition_states_evicted: 0,
         dedup_delta: false,
         kept_objects: Vec::new(),
+        deduplicated_by: None,
     })
     .unwrap();
     let pointer_path = "pipelines/test/commit-pointer.json";

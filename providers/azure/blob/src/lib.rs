@@ -14,6 +14,7 @@
 //! A build that leaves this crate out refuses the type with `CLY-TYPE-NOT-COMPILED`.
 mod config;
 mod destination;
+mod identity;
 
 pub use clyote_azure_blob_client::AzureBlobClient;
 pub use clyote_object_store::ObjectStore;

@@ -121,8 +121,8 @@ then its repair proof, and fails unless the number of tests it ran is the number
 The Gate workflow reports the checks `gate`, `feature-matrix` (one check that joins the parallel
 `feature-group` jobs), `postgres`, `mysql`, `mssql` and `repair-emulators` (the last two run the
 SQL Server suite and its repair proof, and the repair proof of the object stores, see
-[repair](docs/reference/repair.md#evidence-per-destination)). The check `gcs-emulator` (the Cloud Storage client, the commit path, the contract
-migration and the write-mode suite against the floci-gcp emulator) fails the workflow run when it fails; whether it blocks a merge is the
+[repair](docs/reference/repair.md#evidence-per-destination)). The check `gcs-emulator` (the Cloud Storage client, the commit path
+and the write-mode suite against the floci-gcp emulator) fails the workflow run when it fails; whether it blocks a merge is the
 ruleset's decision, and a release tag does not read it. A release
 tag is accepted only when those six checks succeeded for the tagged commit, see
 [Release](docs/operations/release.md).
@@ -142,7 +142,7 @@ Linux x86_64, Linux arm64 and macOS arm64, the platforms Clyote is distributed f
 
 ## Building on small machines
 
-The workspace `[profile.release]` uses fat LTO (`lto = "fat"`) with a single codegen unit (`codegen-units = 1`). That combination is slow and memory-hungry: a single `cargo build --release -p clyote-transform-cli` took 1,185.7 s wall clock (1,388 s user) on a 10-core, 16 GiB machine with `CARGO_BUILD_JOBS=2`. Heavy local Cargo builds also need disk space — the [tooling policy](docs/operations/tooling-policy.md#resumed-hosted-qualification-boundary) recommends `CARGO_BUILD_JOBS=2`, `--locked`, a shared target directory, debug info disabled (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`), incremental compilation off (`CARGO_INCREMENTAL=0`), and at least 15 GiB of free disk space before starting.
+The workspace `[profile.release]` uses fat LTO (`lto = "fat"`) with a single codegen unit (`codegen-units = 1`). That combination is slow and memory-hungry: a single `cargo build --release -p clyote-transform-cli` took 1,185.7 s wall clock (1,388 s user) on a 10-core, 16 GiB machine with `CARGO_BUILD_JOBS=2`. Heavy local Cargo builds also need disk space: use `CARGO_BUILD_JOBS=2`, `--locked`, a shared target directory, debug info disabled (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`), incremental compilation off (`CARGO_INCREMENTAL=0`), and at least 15 GiB of free disk space before starting.
 
 When building on a laptop or constrained host:
 
@@ -203,6 +203,8 @@ Two tests of the `test` step hold part of the rule:
 
 - `cli/extract/tests/vocabulary.rs` reads the help of every `clyote` command, the schemas and the registered diagnostics; the `vocabulary` test of `cli/transform`, `cli/enrich` and `cli/ops` reads the help of its own binary. It fails on a term the glossary bans, and on the name of another tool's manifest format. Clyote is never described as a version, variant, derivative or alternative of another product.
 - `cli/extract/tests/readme_default_quickstart.rs` runs the commands of the README's quickstart as they are written. `cli/extract/tests/readme_quickstart.rs` does the same for the DuckDB quickstart of [Run locally](docs/operations/run-locally.md), and `cli/extract/tests/run_locally_guide.rs` and `cli/ops/tests/run_locally_guide.rs` for its local directory sections. Change a quickstart and its test together.
+
+[Names in the code](docs/architecture/names.md) says the word for each idea and the verb for each act in Rust code. Two tests of `architecture.rs` refuse the verbs and the short names it replaces.
 
 ## Unit tests
 

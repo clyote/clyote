@@ -2,7 +2,7 @@
 #[cfg(feature = "gcs")]
 use super::repartition_refusal::Refusal;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE, Exit};
-use clyote_runtime::pipeline_arg::{self, PipelineName, Refused, Takes};
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Takes};
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
@@ -37,7 +37,6 @@ pub(crate) struct RepartitionArgs {
             "max_input_bytes",
             "max_records",
             "memory_bytes",
-            "former_memory_bytes",
             "max_output_objects",
             "timeout_seconds"
         ]
@@ -68,9 +67,6 @@ pub(crate) struct RepartitionArgs {
         default_value_t = 134_217_728
     )]
     memory_bytes: usize,
-    /// The former name of --memory-limit-bytes.
-    #[arg(long = "memory-bytes", hide = true, conflicts_with = "memory_bytes")]
-    former_memory_bytes: Option<usize>,
     /// Maximum number of output objects (at most 128 per input object).
     #[arg(long, default_value_t = 4096)]
     max_output_objects: usize,
@@ -246,10 +242,6 @@ impl Deadline {
 const COMMAND: &str = "ops repartition";
 
 pub(crate) fn repartition(mut args: RepartitionArgs) -> ExitCode {
-    if let Some(bytes) = args.former_memory_bytes {
-        args.memory_bytes = bytes;
-        pipeline_arg::say_old_memory_option(bytes, args.json);
-    }
     let mut pipeline = args.pipeline.clone();
     // Without a pipeline the loader refuses, after a plan file that cannot be read.
     let taken = Takes::Stream(&mut args.stream);
@@ -652,6 +644,7 @@ fn plan(args: PlanArgs) -> Result<(), Exit> {
         .with_declared_control(declared);
     super::require_existing(&mut store, &loaded.pipeline_id)
         .map_err(|missing| fail(args.json, missing.code()))?;
+    super::check_contract(&mut store, &loaded.pipeline_id).map_err(|code| fail(args.json, code))?;
     let evidence = deadline
         .call(|timeout| {
             clyote_core::commit::plan_repartition_segmented(
@@ -759,6 +752,7 @@ fn apply(args: ApplyArgs) -> Result<(), Exit> {
         .with_declared_control(declared);
     super::require_existing(&mut store, &loaded.pipeline_id)
         .map_err(|missing| fail(args.json, missing.code()))?;
+    super::check_contract(&mut store, &loaded.pipeline_id).map_err(|code| fail(args.json, code))?;
     if deadline
         .call(|timeout| {
             clyote_core::commit::repartition_completed_resumable(

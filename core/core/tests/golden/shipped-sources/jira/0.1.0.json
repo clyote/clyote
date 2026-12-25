@@ -1,7 +1,7 @@
 {
   "id": "jira",
-  "lowered_sha256": "aec463ddc9467d7bd3b1ecb7e349a400d574476a52542c2a9474ecd1e5bbd789",
-  "manifest_sha256": "d32be55e3088dd25d3102f6c3d579c4372067f607e5bf5da4fb94fa630155089",
+  "lowered_sha256": "6348c7f783513a25effdd7467c596256ce84c00121114ca78d8ec43260528157",
+  "manifest_sha256": "82d265b28a4ef0882257c0e45bfce947ad277f036a4d49b51f8c7e53145195ff",
   "streams": [
     {
       "cursor_definition_sha256": "af86019deeed69f92f5dc467df86cc5a8eefee7a2b076923176566f2cd7d3e65",
@@ -15,7 +15,7 @@
         "stream": "[null,\"issues\"]",
         "version": 1
       },
-      "definition_sha256": "8db5871e7da013eaf7b586e9eced05529b7df15a97d30d16d162807347d6f3d8",
+      "definition_sha256": "8676f20340039e4a90e548f96c65e5ea38a9b57f33fd20ed054842a6ae414b5c",
       "name": "issues",
       "namespace": null,
       "primary_key": [

@@ -13,9 +13,9 @@ The examples below use `clyote`. MySQL, SQL Server, DuckDB, Snowflake and Redshi
 
 ## How the views are made
 
-The first run that opens the store to write makes them, and says once, on standard error, in which database and schema they are. Nothing is set and nothing is run by hand. They show the history from before the views existed, because they read the records that are already there, and a run writes nothing more because of them.
+The first run that opens the store to write makes them, and says once, on standard error, in which database and schema they are. Nothing is set and nothing is run by hand. They read the records in the control table, so they also show the runs that ended before the views were made, and a run writes nothing more because of them.
 
-- The role of the run needs `CREATE` on the schema. A role without it runs as before and prints one line with the code `CLY-POSTGRES-RUN-VIEWS-NOT-CREATED` and the `GRANT` to give:
+- The role of the run needs `CREATE` on the schema. A role without it still runs and prints one line with the code `CLY-POSTGRES-RUN-VIEWS-NOT-CREATED` and the `GRANT` to give:
 
   ```sql
   GRANT CREATE ON SCHEMA clyote TO clyote_run;
@@ -26,7 +26,7 @@ The first run that opens the store to write makes them, and says once, on standa
 - Give Clyote a schema in which only its role can create objects. See [Tables](../reference/destinations/postgres.md#tables) for the `public` schema of an older database.
 - `clyote_control_runs`, `clyote_control_run_streams`, `clyote_control_cursors`, `clyote_control_checks`, `clyote_control_running` and `clyote_control_model_spend` are names Clyote takes in that schema, with the functions `clyote_json`, `clyote_time`, `clyote_count` and `clyote_stream`. Each view is named after the table it reads.
 - A table or a view of yours that already has one of the view names is left as it is: that view is not made, and the line that says where the views are says which.
-- No stream table takes a view name, as none takes the name of the control table. With the default `table_prefix` that is a stream called `control_runs`, `control_run_streams`, `control_cursors`, `control_checks`, `control_running` or `control_model_spend`: it is refused with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`. A table an earlier release wrote under such a name is not changed; give the destination another `table_prefix` to go on writing.
+- No stream table takes a view name, as none takes the name of the control table. With the default `table_prefix` that is a stream called `control_runs`, `control_run_streams`, `control_cursors`, `control_checks`, `control_running` or `control_model_spend`: it is refused with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`. A table that already stands under such a name is not changed; give the destination another `table_prefix` to go on writing.
 - The views depend on the control table: `DROP TABLE clyote.clyote_control_objects` now needs `CASCADE`, which drops the views too.
 
 ## Give a role read access
@@ -155,9 +155,9 @@ One row for each operation of each table of an [`enrich`](enrich.md) run that co
 | `cost_usd` | numeric | The estimate the run used. |
 | `items` | bigint | Rows that got a result. |
 | `recorded_at` | timestamptz | As in `clyote_control_runs`. |
-| `model` | text | The model the operation asked, as the document names it. `NULL` for a run of a release before 0.4.2. |
+| `model` | text | The model the operation asked, as the document names it. `NULL` when the run did not record it. |
 
-With a `control` block, the runs of 0.4.2 and later are here: what an earlier release recorded of them is beside the data, not in the database. What a failed run paid is not here: [the spend records](enrich.md) count it, without the run.
+What a failed run paid is not here: [the spend records](enrich.md) count it, without the run.
 
 ## Six questions
 

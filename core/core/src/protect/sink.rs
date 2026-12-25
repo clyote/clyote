@@ -375,6 +375,12 @@ impl RecordSink for SourceSink<'_> {
     ) -> Result<Option<Vec<crate::commit::ObjectRef>>> {
         self.inner.take_checkpoint_objects(stream_index)
     }
+    fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool> {
+        self.inner.discard_uncommitted(stream_index)
+    }
+    fn has_lost_staging(&self) -> bool {
+        self.inner.has_lost_staging()
+    }
     fn checkpoint_published(&mut self, stream_index: usize) {
         self.inner.checkpoint_published(stream_index);
     }

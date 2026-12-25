@@ -173,6 +173,7 @@ const MIGRATED_LITERALS: &[(&str, &[&str])] = &[
             "end_time_option",
             "is_client_side_incremental",
             "is_data_feed",
+            "oldest_first",
             "global_substream_cursor",
             "is_compare_strictly",
             "partition_field_start",
@@ -187,6 +188,7 @@ const MIGRATED_LITERALS: &[(&str, &[&str])] = &[
             "start_value",
             "start_value_option",
             "start_offset",
+            "oldest_first",
         ],
     ),
 ];

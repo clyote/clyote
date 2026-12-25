@@ -46,7 +46,7 @@ Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enric
 | Feature    | Adds                                                                    | Leaves out when off                                    |
 | ---------- | ----------------------------------------------------------------------- | ------------------------------------------------------ |
 | `gcp` | `secrets` and `cloud-control`: Secret Manager and the GCS control store | Bucket-based cloud inspection/mutation |
-| `secrets` | `clyote-secret-manager`: Secret Manager resolution and the cloud secret backend | `sm:` references fail at validation; only `env:` and local-file references resolve |
+| `secrets` | `clyote-secret-manager`: Secret Manager resolution and the cloud secret backend | Secret Manager references (`projects/<project>/secrets/<secret>/versions/<version>`) resolve only from a local secrets file; `env:` references resolve |
 | `aws-secrets` | `clyote-aws-secrets`: AWS Secrets Manager references (`awssm:`), read with one signed `GetSecretValue` call and the standard AWS credential chain, through `clyote-http` and the S3 client's signer (no AWS SDK); read-only: rotation of a refresh token still needs `secrets`; see [AWS Secrets Manager references](deployment-contract.md#aws-secrets-manager-references) | `awssm:` references fail at validation |
 | `cloud-control` | `clyote-gcs` with `clyote-gcs-client`: the GCS control store that `status`, `state` and `serve` read | Bucket-based inspection and mutation fail closed |
 | `local` | HTTP, DuckDB and the local directory destination, without GCP when defaults are disabled | Cloud destinations/control and managed secret rotation |
@@ -65,7 +65,7 @@ Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enric
 | `databricks` | `clyote-databricks`: the Unity Catalog destination through a SQL warehouse (enables `gcp`); not yet run against a workspace, see [Databricks](../reference/destinations/databricks.md) | `type: databricks` destinations |
 | `redshift` | `clyote-redshift`: the Amazon Redshift Data API client, the cursor and receipt control table, and the overwrite and append publication, with requests signed by the S3 client's signer (enables `s3`). Not run against the live service, see [Amazon Redshift](../reference/destinations/redshift.md) | `type: redshift` destinations |
 | `snowflake` | `clyote-snowflake`: the Snowflake SQL API v2 client, planner, and the commit control store of the shared protocol. Not run against an account, see [Snowflake](../reference/destinations/snowflake.md) | `type: snowflake` destinations |
-| `clickhouse` | `clyote-clickhouse`: the ClickHouse HTTP client, statement generation, and the JSONEachRow record sink, which writes the current output contract (version 3) and records no version: the column names a table holds are its version, see [Output contract](../reference/output-contract.md#migrating-a-destination). Its write modes ran against a ClickHouse 25.8 server, see [ClickHouse](../reference/destinations/clickhouse.md) | `type: clickhouse` destinations |
+| `clickhouse` | `clyote-clickhouse`: the ClickHouse HTTP client, statement generation, and the JSONEachRow record sink, which writes the current output contract (version 3) and records no version. Its write modes ran against a ClickHouse 25.8 server, see [ClickHouse](../reference/destinations/clickhouse.md) | `type: clickhouse` destinations |
 | `pubsub` | `clyote-pubsub`: the Pub/Sub publisher (`topics:publish`) behind the `pubsub` destination (`type: pubsub`, at-least-once; incremental with a declared `control` location); enables the cloud secret backend `secrets`. Not run against the live service, see [Pub/Sub destination](../reference/destinations/pubsub.md) | `type: pubsub` destinations |
 | `kafka` | `clyote-kafka`: the Kafka-compatible topic producer (the pure-Rust `rskafka` client, with TLS, SASL and gzip and snappy compression) behind the `kafka` destination (`type: kafka`, at-least-once; incremental with a declared `control` location). Its full refresh ran against a Redpanda broker, see [Kafka-compatible topic destination](../reference/destinations/kafka.md) | `type: kafka` destinations |
 | `files` | `clyote-files`: the `files` source family, which reads Parquet, CSV, JSON, JSONL, Avro, ORC and Excel (`.xlsx`) objects from `file:///` directories, and from `gs://` prefixes when `gcs` is enabled, `s3://` prefixes when `s3` is enabled and `az://` prefixes when `azure` is enabled; a build without the feature of a store refuses its scheme with `CLY-FILES-SCHEME-UNSUPPORTED` | Projects selecting the `files` source family |
@@ -73,7 +73,7 @@ Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enric
 | `postgres-iam` | Adds Google Cloud IAM database authentication to the `postgres` source through Application Default Credentials (`auth: gcp_iam`); a feature of its own, so that a build with `postgres` alone stays free of cloud credential crates | PostgreSQL users that authenticate with a short-lived IAM token |
 | `iceberg-rest` | `clyote-iceberg/publish`, `rest` and `sigv4`: publishes a committed run's snapshot to an Iceberg table on a generic REST catalog (Polaris, Unity Catalog, AWS Glue, Nessie, Lakekeeper and the like), signed or with a bearer or OAuth2 token. It compiles no Google Cloud crate: with `s3` it is the build for a catalog of Amazon, and with `azure` for one of Azure. Experimental for every catalog but the ones [the catalog page](../compatibility/iceberg-destination.md) lists as run against a real service | Iceberg publication after an `s3` or `azure` run with `table: iceberg`, or after a GCS run to a non-BigLake catalog |
 | `biglake` | `clyote-iceberg/biglake` on top of `iceberg-rest` (enables `gcs`): the BigLake REST catalog of Google Cloud, with Google's application default credentials as the bearer and Cloud Storage for the table's metadata objects. The Google Cloud code is compiled | Iceberg publication to a BigLake catalog |
-| `iceberg` | `iceberg-rest` and `biglake`: every Iceberg catalog. The union is what the `iceberg` feature meant before the split, so an existing build line keeps working | Iceberg publication to any catalog |
+| `iceberg` | `iceberg-rest` and `biglake`: every Iceberg catalog | Iceberg publication to any catalog |
 | `sheets` | `clyote-sheets`: the read-only Google Sheets source and the `sheets` destination (`type: sheets`; incremental append with a declared `control` location), with the ADC token provider `clyote-gcp-auth` and the cloud secret backend `secrets`; it does **not** add the GCS destination | Projects selecting the Google Sheets source family or the `sheets` destination |
 | `view` | `clyote-view`, the source family that reads another pipeline's committed view, in a GCS bucket (`gcs`) or a local directory (`localfs`), and emits the objects its cursor has not consumed; see [clyote-view source](../reference/sources/view.md) | Projects selecting the `view` source family |
 | `crash-points` | Test builds only: `clyote-core/crash-points`, the named crash points the emulator proofs of `clyote repair` use (`CLYOTE_TEST_ABORT_AT=repair_before_delete`); never part of a shipped build | Nothing: a shipped build reads no such variable |
@@ -167,13 +167,12 @@ dev/scripts/gate.sh --profile sql clippy
 
 `--profile` comes first. Without a step name it runs `fmt`, `clippy` and `test`; with step names it runs
 only those, and only those three steps take a profile. `test` runs on the `clyote-extract` package and
-`clippy` on it and on `clyote`, with the features of the profile, not on the whole workspace. Without `--profile` the gate runs as it always did,
+`clippy` on it and on `clyote`, with the features of the profile, not on the whole workspace. Without `--profile` the gate runs on the workspace,
 and CI never passes the flag. The `everything` profile links DuckDB, so `DUCKDB_LIB_DIR` and the loader path
 must name libduckdb 1.5.6; the other three do not link it.
 
-Unverified: the `small` and `default` profiles were added to `check-features.sh` and the gate script
-without a run, and no result for either is recorded yet. Run `dev/scripts/gate.sh --profile small` and
-`dev/scripts/gate.sh --profile default` before relying on them.
+Unverified: no result of the gate with `--profile small` or `--profile default` is recorded. Run
+`dev/scripts/gate.sh --profile small` and `dev/scripts/gate.sh --profile default` before relying on them.
 
 The profiles say nothing about the stability of a destination. `clyote list destinations` shows it for
 each destination of a build, and the [destination index](../reference/destinations/README.md) shows it next
@@ -224,7 +223,7 @@ cargo tree --locked -p clyote-extract --no-default-features --features local
 That tree contains no Google Cloud crate (`clyote-gcs`, `clyote-gcs-client`, `clyote-gcp-auth`, `clyote-secret-manager`, `clyote-pubsub`, `clyote-bigquery`, `clyote-sheets`) and no Google Cloud SDK. `local` is an additive
 Cargo feature: enabling it together with default features still includes cloud
 adapters. Add `postgres` explicitly for the native source family. DuckDB stores
-data, cursor state, run receipts and history in its existing database transaction;
+data, cursor state, run receipts and history in its database transaction;
 there is no generic filesystem replacement for cloud transactions. `status`,
 `reset state`, `serve` and `clyote ops history` open the commit
 control store through the destination contract for every adapter compiled into
@@ -235,9 +234,9 @@ and `duckdb` pipelines without `cloud-control` or `gcs`).
 
 A no-GCP build has no secret backend unless `CLYOTE_LOCAL_SECRETS_FILE` explicitly
 selects a local JSON file. Unauthenticated fixtures need no secret file. A build
-with `secrets` retains Secret Manager by default; an explicit local file selects only
+with `secrets` uses Secret Manager by default; an explicit local file selects only
 the local store and never falls back to Secret Manager on an error. The file is
-read-only, accepts regular files only, and uses existing reference keys and concrete numeric version pins:
+read-only, accepts regular files only, and uses the same reference keys, with concrete numeric version pins:
 
 ```json
 {
@@ -248,7 +247,7 @@ read-only, accepts regular files only, and uses existing reference keys and conc
 }
 ```
 
-Pipeline `secrets` retain their existing syntax. Both the configured
+Pipeline `secrets` use the same syntax. Both the configured
 alias and the concrete pin resolve from the same in-memory snapshot, so retries
 retain their pin. The file is limited to 1 MiB and 256 entries, with nonempty
 UTF-8 values of at most 64 KiB; mismatched/conflicting pins and duplicate JSON keys fail closed. Keep real
@@ -297,7 +296,7 @@ cargo build --locked --release -p clyote
 cargo build --locked --release -p clyote --no-default-features --features http,gcs,bigquery,postgres,iceberg
 ```
 
-The `http,gcs` examples omit Secret Manager; add `secrets` if the configuration uses `sm:` references.
+The `http,gcs` examples omit Secret Manager; add `secrets` if the configuration reads secrets from Secret Manager.
 
 A build without `http` rejects declarative API sources. The native PostgreSQL
 source requires `postgres` independently, and the PostgreSQL destination requires `postgres-destination`. `status` remains available with DuckDB Connections; bucket-based operations require `cloud-control`. A build without a destination feature rejects
@@ -356,7 +355,7 @@ feature. It is never a panic and never a silent skip.
 - `status` and `reset state` on a run whose control state belongs to a destination
   the build left out (by destination type, or by its terminal-record prefix such
   as `bigquery-commits/`) fail with `CLY-TYPE-NOT-COMPILED` and the same message
-  naming the feature, instead of an opaque `CLY-STATUS-UNAVAILABLE`.
+  naming the feature.
 
 The unsupported-destination message (`CLY-DESTINATION-UNSUPPORTED`) lists only the
 destinations the build compiles, for example `Destination type must be gcs.` in a
@@ -373,14 +372,14 @@ that was declared not compiled is rejected. The code and message are built in
 
 ## clyote ops features
 
-`clyote ops` holds the operator commands `attachments`, `clean`, `export`, `flat-parts`, `history`, `migrate` and `repartition`. They are a package of their own, so a `clyote` without `ops` compiles none of them. Its features select the pieces it needs, and the `clyote` package gives it those of its own list:
+`clyote ops` holds the operator commands `attachments`, `clean`, `export`, `flat-parts`, `history`, `iceberg` and `repartition`. They are a package of their own, so a `clyote` without `ops` compiles none of them. Its features select the pieces it needs, and the `clyote` package gives it those of its own list:
 
 - `gcs` (default): the GCS staging collector, the GCS control store, the attachment inventory and the repartition writers. Commands that require this feature report `CLY-COMMAND-NOT-COMPILED` when it is unavailable.
 - `local` (default): local directory cleanup through `ops clean --files`.
 - `http` (with `gcs`, on Unix): the HTTPS source fetch that `attachments sync` needs.
 - `duckdb`: the local DuckDB control store that `ops history audit` reads and `ops history index` writes for DuckDB Pipelines. A build without this feature refuses a DuckDB Pipeline with `CLY-TYPE-NOT-COMPILED`.
 - `postgres`: the PostgreSQL source, so a Pipeline that reads one loads. `clyote-transform` and `clyote enrich` take the same feature, for their stages and `query`.
-- `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql`, `mssql`, `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub` and `kafka`: the destination of that type, so `history` reads its control store and `migrate` moves it to the current output contract version. `clyote ops` loads the Pipeline through the same registry as `clyote`, so a destination type whose feature is left out is refused with `CLY-TYPE-NOT-COMPILED`. The release has all of them. A list of your own names the types you run, for example `CLYOTE_FEATURES=full,http,gcs,localfs,secrets,otel-otlp,bigquery,snowflake`.
+- `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql`, `mssql`, `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub` and `kafka`: the destination of that type, so `history` reads its control store. `clyote ops` loads the Pipeline through the same registry as `clyote`, so a destination type whose feature is left out is refused with `CLY-TYPE-NOT-COMPILED`. The release has all of them. A list of your own names the types you run, for example `CLYOTE_FEATURES=full,http,gcs,localfs,secrets,otel-otlp,bigquery,snowflake`.
 
 ```sh
 cargo build --locked --release -p clyote
@@ -396,50 +395,10 @@ There is one image: its entrypoint is `clyote`, and an operator command is run w
 
 Every release measures its own files and publishes the numbers beside them, so they are not copied to this page. On the [releases page](https://github.com/clyote/clyote/releases), the assets `release-numbers-<tag>.md`, `binary-size-amd64.txt` and `binary-size-arm64.txt` state the sizes ([Release procedure](release.md)).
 
-The sections below are measurements of older builds on a different machine and stay as the history they are.
-
-### Measured builds and crate counts (2026-11-19 loading audit)
-
-Measured with `cargo build --release --locked -p clyote --no-default-features --features ...` on commit `784cc2cc` (`aarch64-apple-darwin`, stripped copy):
-
-| Build (`--no-default-features --features ...`) | Stripped bytes | Delta vs `http,gcs` | Crates |
-| --- | ---: | ---: | ---: |
-| `none` | 14,933,960 | -23,892,952 | 174 |
-| `gcs` | 38,607,904 | -219,008 | 345 |
-| **`http,gcs` (audit baseline)** | **38,826,912** | **0** | **346** |
-| `http,gcs,bigquery` | 39,973,288 | +1,146,376 | 346 |
-| `http,gcs,events,iceberg,sheets` | 39,361,400 | +534,488 | 346 |
-| `http,gcs,bigquery,sheets,iceberg,events,postgres,view` | 41,643,704 | +2,816,792 | 372 |
-| `clyote-transform-cli` (separate transform binary) | 84,020,736 | +45,193,824 | 416 |
-
-Key takeaways from that audit:
-
-- The no-feature core base is `14,933,960` bytes (`174` crates); enabling `http` adds `clyote-http` (`1` crate, `219,008` bytes).
-- Enabling `gcs` adds the Google Cloud SDK and Arrow/Parquet/Avro writers (`+171` crates).
-- Leaving `bigquery` out of the audit baseline saves `1,146,376` bytes (`3.0%`).
-- Subsequent binary-diet changes (`lto = "fat"`, trimmed `parquet`/`zip`/`clap` default features, and Zstd level 1 default Parquet compression) landed on `main` after `784cc2cc`.
-
-### Historical measurements (before cloud-free composition)
-
-Historical measurements, before cloud-free composition. These do not measure the new local profile. Measured with the release profile (`cargo build --locked --release -p clyote ...`).
-The release profile now sets `lto = "fat"`, `codegen-units = 1` and `strip = "symbols"`
-(workspace `Cargo.toml`), so these rows describe an older build. The release image and the release archives hold one `clyote` that includes the transform surface, so `deploy/build-binaries.sh` builds it with `lto = "thin"` and `codegen-units = 16` (the values of `release-dev`); a feature list with neither `full` nor `transform` keeps the release profile.
-These are the file sizes as built at that time, without a separate `strip`. Measured
-on aarch64-apple-darwin with Rust 1.98.1:
-
-| Build                                   | Features            | Binary size                  |
-| --------------------------------------- | ------------------- | ---------------------------- |
-| Before feature split (`68f81cd`, default) | (none existed)      | 38,291,520 bytes (36.5 MiB)  |
-| Default / all features                  | `http,gcs,bigquery` | 38,291,216 bytes (36.5 MiB)  |
-| GCS deployment                          | `http,gcs`          | 37,365,168 bytes (35.6 MiB)  |
-| BigQuery deployment                     | `http,bigquery`     | 23,793,904 bytes (22.7 MiB)  |
-| Minimal (no adapter feature)            | none                | 20,059,952 bytes (19.1 MiB)  |
-
-The default build is the same size as before, within a few hundred bytes. Most of the size difference is
-the Avro and Parquet writers (`gcs`): a BigQuery-only build is about 38% smaller
-than the full build. Leaving out BigQuery saves less, because the GCS control store
-already links the Google Cloud HTTP and auth stack. Sizes on the Linux container
-target differ in absolute terms. Re-measure there before sizing an image.
+The release profile sets `lto = "fat"`, `codegen-units = 1` and `strip = "symbols"` (workspace
+`Cargo.toml`). The release image and the release archives hold one `clyote` that includes the transform
+surface, so `deploy/build-binaries.sh` builds it with `lto = "thin"` and `codegen-units = 16` (the values
+of `release-dev`); a feature list with neither `full` nor `transform` keeps the release profile.
 
 ## One crate per Google Cloud service
 
@@ -460,7 +419,7 @@ The shared `clyote-runtime` crate composes destination and service adapters for 
 | `clyote-iceberg` (`rest`, `publish` and `sigv4` features) | `adapters/iceberg` | The REST catalog client, the snapshot publication and the SigV4 signer, with no Google Cloud crate | `iceberg-rest` |
 | `clyote-iceberg` (`biglake` feature) | `adapters/iceberg` | The BigLake catalog client, with the ADC token and the GCS object store | `biglake` |
 
-The package `clyote-gcp` no longer exists. The events check of a GCS destination's `events` block needs the Pub/Sub topic
+The events check of a GCS destination's `events` block needs the Pub/Sub topic
 rules, which `clyote-gcs` cannot link, so a build with `events` installs them with
 `clyote_runtime::events::register_validation()`; a build without `events` refuses the block with
 `CLY-DESTINATION-EVENTS-NOT-COMPILED`.
@@ -469,9 +428,7 @@ rules, which `clyote-gcs` cannot link, so a build with `events` installs them wi
 
 `clyote-runtime` holds the CLI plumbing and post-commit publication shared by extract and load and by transform:
 
-- `secrets`: Cloud Secret Manager composition (`dep:clyote-secret-manager`). `gcp` is a
-  compatibility alias of it.
-- `gcp`: compatibility alias of `secrets`.
+- `secrets`: Cloud Secret Manager composition (`dep:clyote-secret-manager`).
 - `aws-secrets`: AWS Secrets Manager composition (`dep:clyote-aws-secrets`): `awssm:` references. It adds no Google Cloud crate and no rotation.
 - `gcs`: GCS client and dedup staging helpers (`dep:clyote-formats`, `dep:clyote-gcs`, `dep:clyote-gcs-client`, `dep:clyote-gcp-auth`).
 - `iceberg-rest`: Iceberg pre-run field IDs and snapshot publication through a REST catalog (`object`, `clyote-iceberg/publish`, `clyote-iceberg/rest`, `clyote-iceberg/sigv4`). No Google Cloud crate.
@@ -500,9 +457,6 @@ a BigLake catalog is wanted:
 cargo build --locked --release -p clyote --no-default-features --features s3,iceberg-rest
 cargo build --locked --release -p clyote --no-default-features --features azure,iceberg-rest
 ```
-
-The dependency-tree proof of the first line is written in `dev/scripts/check-features.sh`; it has not
-been run yet. A build that names `biglake` or `iceberg` refuses nothing it did before the split.
 
 ## Checking supported feature combinations
 
@@ -582,22 +536,11 @@ Not proved by the matrix: the packages that the script does not name (for exampl
 `clyote-http` and the destination crates other than those above) are tested with `--all-features` by the manual
 workflow `full-sweep.yml` and, with the workspace feature set, by the gate job. Their tests that need a feature to
 be off (`clyote ops`: `gc_bounds`, `attachments_exit_codes`, `help` and `repartition_feature_off`) run in
-neither. This was already so before the matrix changed.
+neither.
 
 No feature of a package in the matrix excludes another: no `compile_error!` is in the workspace, and `clyote`
-and `clyote-runtime` already ran with `--all-features` in this script. `dev/scripts/sweep-package-tests.sh` (the
-manual workflow `full-sweep.yml`) runs `cargo test -p <package> --all-features` for every workspace package. The
-`--all-features` runs of `clyote-core`, `clyote-transform-cli`, `clyote-enrich-cli`, `clyote-iceberg`,
-`clyote-postgres`, `clyote-gcs`, `clyote-bigquery`, `clyote-pubsub`, `clyote-duckdb` and `clyote-mysql` are new in
-this script, and no result of them on the current tree is recorded here (unverified).
-
-**Numbers, estimates from reading the script, not measured.** Before: about 74 feature-set checks (44 on `clyote`),
-each a build, a test run and a lint, so about 222 cargo calls (74 builds, 74 test runs, 74 lints). After: 33 full
-profiles (33 builds, 33 test runs, 33 lints) and 51 type-checks (51 lints), so about 150 cargo calls (33, 33, 84).
-Of the 44 `clyote` sets, 5 are built and tested and 39 are type-checked. The groups `profiles`, `databases`,
-`adapters` and `single-adapters` run mostly `clyote` and lose most of their build and test time; `every-feature`
-is unchanged; the transform, enrich, runtime and core groups gain `--all-features` full runs of packages that
-link DuckDB and the destination crates. No run of the changed script has been timed.
+and `clyote-runtime` run with `--all-features` in this script. `dev/scripts/sweep-package-tests.sh` (the
+manual workflow `full-sweep.yml`) runs `cargo test -p <package> --all-features` for every workspace package.
 
 ### Feature groups
 
@@ -609,7 +552,7 @@ link DuckDB and the destination crates. No run of the changed script has been ti
 | `databases` | The PostgreSQL and MySQL builds of `clyote` (source, IAM, destination); `clyote-postgres`; `clyote-mysql`. Full: `clyote-postgres` and `clyote-mysql` (default and all features); the `clyote` sets are type-checked. |
 | `adapters` | The all-adapters build, the `gcp` and DuckDB builds of `clyote`, and `clyote-duckdb`. Full: `clyote-duckdb` (default and all features); the `clyote` sets are type-checked. |
 | `every-feature` | `clyote --all-features` (full). |
-| `single-adapters` | One build each of `clickhouse`, `snowflake`, `redshift`, `pubsub`, `kafka`, `sheets`, `files`, `mssql`, `s3` and `azure`, alone. All type-checked: the group has no full profile and stays so that its name and the workflow stay as they are. |
+| `single-adapters` | One build each of `clickhouse`, `snowflake`, `redshift`, `pubsub`, `kafka`, `sheets`, `files`, `mssql`, `s3` and `azure`, alone. All type-checked: the group has no full profile. |
 | `transform` | `clyote-transform`, `clyote-transform-cli` with the defaults (both full) and `dev/scripts/check-transform-tree.sh`. |
 | `transform-features` | `clyote-transform-cli` with `events`, `iceberg-rest`, `iceberg`, and `events` with `iceberg` (type-checked), and with all features (full). |
 | `enrich` | `clyote-enrich-engine` and `clyote-enrich-cli` (also with `events`). Full: the defaults and all features. |
@@ -629,20 +572,9 @@ The job `feature-matrix` needs `feature-group` and fails unless every group pass
 failed, was cancelled or did not run. It exists under that exact name because the branch rule of the
 public repository requires a check named `feature-matrix`; no other job may take that name.
 
-**Timing, measured and not measured.** One hosted run of the unsplit matrix took about three hours.
-Its log gives the start of each section up to `clyote --all-features`, which started 78 minutes after
-the run began. From those sections the measured work is: `profiles` about 25 minutes (the cold
-`local` build alone took 7), `cloud-crates` about 20, the `clyote` builds of `databases` about 12 and
-those of `adapters` about 21. The log used for this page ends at `--all-features`, so there is no
-measurement of `every-feature`, `single-adapters`, the transform and enrich groups, nor of the
-crates `clyote-postgres`, `clyote-mysql` and `clyote-duckdb`; the remaining time of the run was about
-100 minutes for all of them together. The 60-minute limit is an estimate from that total and from
-the fact that each group job starts with an empty build cache and so pays the cold build once. It has
-not been observed on a split run. After the first split run, read the duration of each group job and
-re-split any group that is near the limit.
-
-The split run of 2026-12-21 (Gate run 50887952264) took 36 minutes for the `transform` group, 26 for
-`profiles` and 26 for the group of enrich, runtime and core, so each of the three is now two groups.
+**Timing.** The 60-minute limit of a group job is an estimate. Each group job starts with an empty
+build cache and so pays the cold build once; on a hosted runner the cold `local` build alone takes
+about 7 minutes. Read the duration of each group job and split any group that is near the limit.
 
 Tests that need an adapter compile only with its feature. The missing-feature tests
 (`cli/extract/tests/features.rs` and the `cfg(not(feature = ...))` tests in

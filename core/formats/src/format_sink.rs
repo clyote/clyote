@@ -9,7 +9,7 @@ use crate::parts::{
     ByStream, PartCounters, PartKey, PartSink, admit_partition, other_open_part, part_bookkeeping,
     part_path, validate_partition_schema, write_routed_page,
 };
-use crate::{BatchLimits, BufferBudget, CompleteOutput, StagedObject};
+use crate::{BatchLimits, BufferBudget, CompleteOutput, StagedObject, take_staged};
 use apache_avro::{
     Codec, DeflateSettings, Schema, Writer, ZstandardSettings, types::Value as AvroValue,
 };
@@ -233,6 +233,22 @@ impl<O: ObjectPort, F: PartFormat> FormatSink<O, F> {
         if let Some(writers) = &mut self.writers {
             writers.finish(&mut self.staged)?;
         }
+        Ok(())
+    }
+
+    /// Drop what `stream_index` has buffered and staged: none of it is in a commit. A dropped
+    /// part keeps its number taken, so no later part takes the name of one already written.
+    pub(crate) fn discard_stream(&mut self, stream_index: usize) -> Result<(), ExecutionError> {
+        // A part a thread is still writing is listed only once it is written.
+        if let Some(writers) = &mut self.writers {
+            writers.finish(&mut self.staged)?;
+        }
+        for (key, part) in &mut self.streams {
+            if key.stream == stream_index && F::counts(part).0 > 0 {
+                *part = F::next_part(std::mem::take(part));
+            }
+        }
+        take_staged(&mut self.staged, stream_index);
         Ok(())
     }
 

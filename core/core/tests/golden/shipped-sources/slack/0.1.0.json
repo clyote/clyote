@@ -1,7 +1,7 @@
 {
   "id": "slack",
   "lowered_sha256": "5dc633e7e295185c84dd363da1c3db7f69acc1c0d9f5beae50bf388bfb721457",
-  "manifest_sha256": "ac85802d5c66522cbc7762085b124f41a7c0b8321255d217fffb0bdd24fa4ff4",
+  "manifest_sha256": "1e707862ee6b9faddea4e63ab4ccf6903a65fbe40c9f910671d300b9503a9142",
   "streams": [
     {
       "cursor_definition_sha256": "a1242453818ac7475067ef784a1d66e00979c2479a001bf0e41ffc0c22be45e4",

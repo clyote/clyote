@@ -208,6 +208,7 @@ fn recovery_rejects_a_preexisting_outcome_that_disagrees_with_active_run_metadat
         step_failure: None,
         resolved_secret_versions: BTreeMap::new(),
         ended_by_expiry: false,
+        committed_rows: Vec::new(),
     };
     store
         .create_immutable(
@@ -662,8 +663,8 @@ fn recovery_before_a_run_does_not_trust_a_manifest_whose_outputs_differ_from_the
     );
 }
 
-/// What `clyote ops migrate` does to the pointer of `committed_seed_with_manifest`: the history
-/// names `renamed` in place of the part the run wrote, with its own generation, digest and size.
+/// The pointer of `committed_seed_with_manifest` with `renamed` in the history in place of the
+/// part the run wrote, with its own generation, digest and size.
 fn replace_the_part_in_the_history(store: &mut MemoryStore, renamed: &str) {
     let object = store
         .objects
@@ -683,87 +684,7 @@ fn replace_the_part_in_the_history(store: &mut MemoryStore, renamed: &str) {
 }
 
 #[test]
-fn recovery_before_a_run_reuses_the_manifest_of_a_run_whose_part_a_migration_rewrote() {
-    let timeout = std::time::Duration::from_secs(1);
-    let mut store = committed_seed_with_manifest(timeout);
-    let stored = store.objects["runs/conn/seed.json"].clone();
-    replace_the_part_in_the_history(&mut store, "staging/conn/seed/attempt/contract-3-part.avro");
-    // The migration deleted the part the run wrote, so a rebuilt manifest could not verify it.
-    store
-        .corrupt_outputs
-        .insert("staging/conn/seed/attempt/part.avro".into());
-    let manifest = recover_expired_run(&mut store, "conn", now(), timeout)
-        .unwrap()
-        .unwrap();
-    assert_eq!(manifest.run_id, "seed");
-    assert_eq!(serde_json::to_vec(&manifest).unwrap(), stored.bytes);
-    assert_eq!(store.objects["runs/conn/seed.json"], stored);
-}
-
-#[test]
-fn a_migrated_part_of_another_name_does_not_stand_for_the_part_the_manifest_names() {
-    let timeout = std::time::Duration::from_secs(1);
-    let mut store = committed_seed_with_manifest(timeout);
-    // The prefix alone is no proof: this part replaced some other part, not the one the run wrote.
-    replace_the_part_in_the_history(
-        &mut store,
-        "staging/conn/seed/attempt/contract-3-other.avro",
-    );
-    store
-        .corrupt_outputs
-        .insert("staging/conn/seed/attempt/part.avro".into());
-    assert!(recover_expired_run(&mut store, "conn", now(), timeout).is_err());
-}
-
-#[test]
-fn a_manifest_is_rebuilt_for_a_run_whose_part_a_migration_moved() {
-    let timeout = std::time::Duration::from_secs(1);
-    let mut store = committed_seed_with_manifest(timeout);
-    let stored = store.objects["runs/conn/seed.json"].clone();
-    let pointer: CommitPointer =
-        serde_json::from_slice(&store.objects["pipelines/conn/commit-pointer.json"].bytes).unwrap();
-    let old = pointer
-        .history
-        .iter()
-        .find_map(|entry| entry.objects.first().cloned())
-        .expect("the seed run is in the history");
-    let new = ObjectRef {
-        path: "staging/conn/seed/attempt/contract-3-part.avro".to_owned(),
-        generation: old.generation + 100,
-        sha256: "c".repeat(64),
-        bytes: old.bytes + 7,
-        records: old.records,
-    };
-    replace_the_part_in_the_history(&mut store, &new.path);
-    let identity = identity("schema", "avro");
-    crate::commit::moved_parts::write_moved_part(
-        &mut store,
-        &crate::commit::MovedPart::new_record(
-            "conn",
-            3,
-            "items",
-            &old,
-            &new,
-            (&identity, &identity),
-        ),
-        timeout,
-    )
-    .unwrap();
-    store.missing_outputs.insert(old.path.clone());
-    // A retry of the run id rebuilds the manifest from the record, which names the part the
-    // migration deleted: the part that took its place is the one verified.
-    let rebuilt = materialize_run_manifest(&mut store, "conn", "seed", timeout).unwrap();
-    assert_eq!(serde_json::to_vec(&rebuilt).unwrap(), stored.bytes);
-    assert_eq!(store.objects["runs/conn/seed.json"], stored);
-    // Without the record of the move the part is lost, and the rebuild says so.
-    store
-        .objects
-        .retain(|path, _| !path.starts_with("pipelines/conn/contract-moved-v3/"));
-    assert!(materialize_run_manifest(&mut store, "conn", "seed", timeout).is_err());
-}
-
-#[test]
-fn recovery_before_a_run_still_rebuilds_when_a_part_differs_and_no_migration_wrote_it() {
+fn recovery_before_a_run_still_rebuilds_when_a_part_differs() {
     let timeout = std::time::Duration::from_secs(1);
     let mut store = committed_seed_with_manifest(timeout);
     replace_the_part_in_the_history(&mut store, "staging/conn/seed/attempt/other-part.avro");

@@ -40,7 +40,7 @@ fn a_record_of_tool_records_has_a_version_of_its_own_and_keeps_it() {
     let place = json!({"type": "gcs", "bucket": "records"});
     let bytes = record_bytes(&place, true, &[Value::Null], true);
     let written: Value = serde_json::from_slice(&bytes).unwrap();
-    // The releases before 0.4.2 read version 1 alone, so they refuse this one.
+    // A reader of version 1 alone refuses this one.
     assert_eq!(written["version"], 2);
     let record = parse(&bytes).expect("this build reads it");
     assert!(record.tools && record.committed);

@@ -52,7 +52,7 @@ pub const CDC_DELETED_AT_COLUMN: &str = "_clyote_cdc_deleted_at";
 
 /// The column that holds the record as the source sent it: its lossless JSON text. It is the
 /// Clyote column that keeps the fields a schema does not declare. Contract versions 1 and 2 named
-/// it [`RETIRED_PAYLOAD_COLUMN`]; `clyote ops migrate` renames it in place.
+/// it [`RETIRED_PAYLOAD_COLUMN`].
 pub const PAYLOAD_COLUMN: &str = "_clyote_record_json";
 
 /// The control column that identifies a row. See [`ControlValues::derive`].
@@ -234,15 +234,13 @@ pub const FILE_LANDING_COLUMNS: [&str; 8] = crate::mapping::file_columns::FILE_C
 /// the single-file columns above. The name is reserved so a schema column cannot take it.
 pub const FILES_COLUMN: &str = crate::mapping::file_columns::FILE_LIST_COLUMN;
 
-/// The column an earlier build wrote into the final tables of the SQL destinations. It is not
-/// part of the contract and nothing writes it: a table that has it keeps it, relaxed to nullable,
+/// A column of the final tables of the SQL destinations that is not part of the contract and that
+/// nothing writes: a table that has it keeps it, relaxed to nullable,
 /// and a reader must not depend on it. Staging may hold a position of its own under a name of its
 /// own; a final table never does.
 pub const RETIRED_ORDINAL_COLUMN: &str = "_clyote_row_ordinal";
 
-/// The name contract version 2 gave [`PAYLOAD_COLUMN`]. Nothing writes it since version 3. A
-/// destination written under version 2 still holds it until `clyote ops migrate` renames it, and
-/// only the migration (`crate::contract_migration`) names it.
+/// A retired name of [`PAYLOAD_COLUMN`], which the contract's definition lists. Nothing writes it.
 pub const RETIRED_PAYLOAD_COLUMN: &str = "_clyote_data_json";
 
 /// The lossless JSON text of a record: the value of `_clyote_record_json` and the seed of a content

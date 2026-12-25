@@ -63,7 +63,7 @@ fn the_embedded_index_parses_and_lists_every_shipped_manifest() {
 fn an_index_sorts_versions_and_picks_the_newest_the_binary_supports() {
     let index = Index::parse(&index_of(&[
         entry("0.10.0", "9.0.0"),
-        entry("0.2.0", "0.1.0"),
+        entry("0.1.1", "0.1.0"),
         entry("0.9.0", "0.1.7"),
     ]))
     .unwrap();
@@ -72,7 +72,7 @@ fn an_index_sorts_versions_and_picks_the_newest_the_binary_supports() {
         .iter()
         .map(|entry| entry.version.as_str())
         .collect();
-    assert_eq!(versions, ["0.2.0", "0.9.0", "0.10.0"]);
+    assert_eq!(versions, ["0.1.1", "0.9.0", "0.10.0"]);
     let running = Version::parse("0.1.8").unwrap();
     assert_eq!(
         index.newest_supported("items", running).unwrap().version,
@@ -86,7 +86,7 @@ fn an_index_sorts_versions_and_picks_the_newest_the_binary_supports() {
             .unwrap()
             .supported_by(running)
     );
-    assert!(index.find("items", Version(0, 3, 0)).is_none());
+    assert!(index.find("items", Version(0, 1, 2)).is_none());
     assert!(index.versions("nothing").is_empty());
     assert!(!index.knows("nothing"));
 }
@@ -114,7 +114,7 @@ fn an_index_with_a_fault_is_refused_with_the_fault_named() {
     assert!(refused(index_of(&[bad_digest])).contains("sha256"));
     for bad in [
         "../items/0.1.0/manifest.yaml",
-        "items/0.2.0/manifest.yaml",
+        "items/0.1.1/manifest.yaml",
         "items/0.1.0/sub/manifest.yaml",
         "items/0.1.0/.hidden",
         "items/0.1.0/",
@@ -211,13 +211,17 @@ fn the_experimental_ids_of_the_embedded_index_are_these() {
     assert_eq!(word("github"), Some("experimental"));
     assert_eq!(word("gtfs-realtime"), Some("experimental"));
     for id in [
+        "google-ads",
         "google-analytics",
         "hubspot",
         "jira",
+        "meta-ads",
+        "notion",
         "salesforce",
         "shopify",
         "slack",
         "stripe",
+        "zendesk",
     ] {
         assert_eq!(word(id), Some("experimental"), "{id}");
         assert_eq!(index.experimental_reason(id), Some(NOT_PROVEN), "{id}");

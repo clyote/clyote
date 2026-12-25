@@ -1,6 +1,7 @@
 //! Structured run lifecycle/resource log events, console output, JSON run results, and error
 //! formatting shared by `clyote run` and `clyote-transform run`.
 use clyote_core::commit::{HistoryReadDiagnostic, RunFailure, RunManifest, TerminalStatus};
+use clyote_core::dedup::ByObjectReport;
 use clyote_core::destinations::RunOutputs;
 use clyote_core::digest::sha256_hex;
 use clyote_core::execution::{
@@ -153,6 +154,42 @@ pub fn idle_published(manifest: &RunManifest) -> Option<Value> {
                 "events": idle.events_published,
             })
         })
+}
+
+/// The tables the run that just ended merged one committed file at a time, each also written as its
+/// `clyote_run_merged_by_file` event: the stream's name and the counts of rows and files. Only a run
+/// that committed says so: empty for a stored outcome and for a run that failed.
+pub fn take_merged_by_file(
+    run_id: &str,
+    pipeline_id: &str,
+    result: &Result<(RunManifest, bool), RunFailure>,
+) -> Vec<ByObjectReport> {
+    let merged = clyote_core::dedup::take_by_object();
+    if !matches!(result, Ok((manifest, false)) if manifest.status == TerminalStatus::Succeeded) {
+        return Vec::new();
+    }
+    for table in &merged {
+        log::emit(&serde_json::json!({
+            "severity": "INFO",
+            "message": clyote_core::product::event::RUN_MERGED_BY_FILE,
+            "run_id": run_id,
+            "pipeline_id": pipeline_id,
+            "stream": table.stream,
+            "rows_read": table.rows_read,
+            "files_read": table.files_read,
+            "files_replaced": table.files_replaced,
+            "files_kept": table.files_kept,
+            "files_written": table.files_written,
+        }));
+    }
+    merged
+}
+
+/// Adds `merged_by_file`, what the run read and wrote of each table merged one file at a time.
+pub fn mark_merged_by_file(value: &mut Value, merged: &[ByObjectReport]) {
+    if !merged.is_empty() {
+        value["merged_by_file"] = serde_json::json!(merged);
+    }
 }
 
 /// Emits one `clyote_run_lifecycle` structured log event per selected stream key.
@@ -481,10 +518,6 @@ pub fn describe_outputs(manifest: &RunManifest) -> RunOutputs {
     }
 }
 
-/// The `--json` keys every destination type carries. A runtime fills the ones it owns; the rest
-/// stay empty.
-const RESULT_KEYS: [&str; 2] = ["bigquery_outputs", "duckdb_outputs"];
-
 /// The manifest URI of the manifest's destination, `null` when its runtime keeps none. Uses
 /// `fallback` if no runtime is registered in the process.
 pub fn manifest_uri_of_with(
@@ -516,6 +549,17 @@ pub fn run_result_value_with(
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
 ) -> Value {
     let object = |output: &clyote_core::commit::ManifestOutput| {
+        // Rows of a database table: there is no object to name.
+        if output.uri.is_empty() {
+            let mut rows = serde_json::json!({
+                "stream": output.stream,
+                "records": output.records,
+            });
+            if let Some(cursor) = &output.cursor {
+                rows["cursor"] = cursor.clone();
+            }
+            return rows;
+        }
         serde_json::json!({
             "stream": output.stream,
             "uri": output.uri,
@@ -544,18 +588,16 @@ pub fn run_result_value_with(
     {
         result["code"] = serde_json::json!(code);
     }
-    for key in RESULT_KEYS {
-        result[key] = serde_json::json!([]);
-    }
     if manifest.idle.is_some() {
         result["idle"] = serde_json::json!(true);
         if let Some(published) = idle_published(manifest) {
             result["published"] = published;
         }
-    } else {
-        for (key, value) in describe_outputs(manifest).json {
-            result[key] = value;
-        }
+    }
+    // The list of the destination that ran, under `<type>_outputs`, and of no other. A destination
+    // that writes objects adds none: `outputs` names them.
+    for (key, value) in describe_outputs(manifest).json {
+        result[key] = value;
     }
     if let Some(diagnostic) = &manifest.http_error {
         result["http_error"] = serde_json::json!(diagnostic);
@@ -984,7 +1026,7 @@ fn print_run_result_to(
             ));
         }
         if manifest.windows_remaining {
-            console.out("Windows remain: the next run continues this backfill from its cursor.");
+            console.out("More to read: the next run goes on from here.");
         }
         if let Some(bytes) = manifest
             .destination_buffer_peak_bytes

@@ -56,7 +56,7 @@ pub fn string_column_values(
 }
 
 /// The object names one committed part's file columns reference, in row order: each
-/// `_clyote_file_path` value, then the `path` of each element of each `_clyote_files` list. A list
+/// `_clyote_file_path` value, then the `path` of each element of each `_clyote_files_json` list. A list
 /// that is not a JSON array of objects is an error, never empty, for the same reason as a column of
 /// another type.
 pub fn file_reference_values(name: &str, bytes: &[u8]) -> Result<Vec<String>, ColumnError> {
@@ -600,7 +600,7 @@ mod tests {
             r#"{"status":"stored","path":"gs://b/c"}]"#
         );
         let schema = Arc::new(arrow_schema::Schema::new(vec![arrow_schema::Field::new(
-            "_clyote_files",
+            "_clyote_files_json",
             DataType::Utf8,
             true,
         )]));
@@ -619,7 +619,7 @@ mod tests {
         );
 
         let schema = Arc::new(arrow_schema::Schema::new(vec![arrow_schema::Field::new(
-            "_clyote_files",
+            "_clyote_files_json",
             DataType::Utf8,
             true,
         )]));

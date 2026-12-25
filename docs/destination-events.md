@@ -11,24 +11,25 @@ be built is skipped and counted, not retried, and a publication never fails the 
 
 ## Configuration reference
 
-The block sits in the Pipeline document's `output` block, beside `write_mode` and `schema`:
+The block sits in the Pipeline document's `extract.output` block, beside `write_mode` and `schema`:
 which events a committed run publishes belongs to the pipeline, not to the destination's
 storage settings.
 
 ```yaml
 # pipeline.yaml
-output:
-  write_mode: append_deduped
-  schema:
-    type: object
-  events:
-    topic: projects/example-project/topics/call-events
-    source: urn:clyote:example-org:pipelines:example-pipeline
-    key: "{{ record['call_id'] }}"
-    condition: "{{ record['direction'] == 'inbound' }}"
-    ordering: false
-    attributes:
-      direction: "{{ record['direction'] }}"
+extract:
+  output:
+    write_mode: append_deduped
+    schema:
+      type: object
+    events:
+      topic: projects/example-project/topics/call-events
+      source: urn:clyote:example-org:pipelines:example-pipeline
+      key: "{{ record['call_id'] }}"
+      condition: "{{ record['direction'] == 'inbound' }}"
+      ordering: false
+      attributes:
+        direction: "{{ record['direction'] }}"
 ```
 
 The fields are:
@@ -138,12 +139,13 @@ want.
 
 ### Deduplicating streams publish only new rows
 
-A stream with `write_mode: append_deduped` commits the complete merged table in every run. Its run publishes an
+A stream with `write_mode: append_deduped` commits the merged table in every run. Its run publishes an
 event only for a row whose `key` is not in the table before that run. A key that the table already held has no
 event, whether its row is unchanged or was updated by the run, and a run with no new keys publishes nothing while
 its entry still moves the cursor. The table before the run is the stream's view just before the run's entry, read
 from the commit history. The events code reads that table once more for the comparison, so a publication can read up
-to about twice the object budget. Nothing is added to the commit records and no setting turns this off.
+to about twice the object budget. No setting turns this off. The comparison holds one key in memory for each row, so it
+stops at 2,000,000 rows: over that, the run's rows have no event (`CLY-EVENTS-TABLE-TOO-LARGE`).
 
 The comparison is by the event `key`, not by the stream's primary key:
 
@@ -183,7 +185,7 @@ history entry, so its publication moves the cursor past it and sends nothing.
 ## What an event announces
 
 An event announces rows that a commit made visible. It does not reference a raw snapshot, and it does not name the
-parts of `data/` that hold those rows. With `layout: flat_parts`, this is what a consumer sees (a stream that an earlier release published is in `raw/`, not `data/`):
+parts of `data/` that hold those rows. With `layout: flat_parts`, this is what a consumer sees (a stream already published under `raw/` is there, not in `data/`):
 
 - The `data/` folder of an `overwrite` stream holds the latest completed view of the stream. It does not hold one
   folder per run.
@@ -220,6 +222,9 @@ does not hold back the pipeline. A row is skipped for one of these reasons:
 - `CLY-EVENTS-KEY-INVALID`: the key is missing, null, empty, longer than 1024 bytes, or not a scalar.
 - `CLY-EVENTS-ATTRIBUTE-INVALID`: an attribute is not a scalar, or is longer than 1024 bytes.
 - `CLY-EVENTS-MESSAGE-TOO-LARGE`: the event does not fit in one publish request.
+- `CLY-EVENTS-TABLE-TOO-LARGE`: an `append_deduped` table holds more than 2,000,000 rows. Telling the new rows from the
+  others needs one key in memory for each row, so the run's rows have no event and are counted as skipped. The load is
+  committed as usual, and the cursor moves past the run.
 
 Other failures stop the publication, and the cursor stays at the last run it fully covered:
 
@@ -324,8 +329,7 @@ The position is part of cursor schema version 2:
 the run, in history order (its entries in commit order, each entry's objects in order). `position.row` is the number of
 rows of that object already handled: sent, skipped or outside the delta. The digest and the record count repeat what the
 history says about the object, so a position that no longer matches is refused. A cursor with no position is written as
-version 1, the same as in earlier builds, and a version 1 cursor is read as before. A version 1 cursor that holds a
-position is invalid.
+version 1. A version 1 cursor that holds a position is invalid.
 
 Delivery stays at-least-once. After a kill the batch in flight may already have been accepted, so up to one batch is
 sent again: at most 1,000 messages and 8 MiB. If the cursor write after a batch fails, the walk stops before the next

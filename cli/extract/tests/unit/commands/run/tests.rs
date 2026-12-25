@@ -469,6 +469,7 @@ fn cli_failure_projection_never_advertises_partial_outputs() {
             sha256: "a".repeat(64),
             bytes: 3,
             records: 1,
+            cursor: None,
         }],
         external_outputs: Vec::new(),
         cursor_boundaries: Default::default(),
@@ -1103,7 +1104,7 @@ fn bigquery_cli_composes_source_cursor_publication_and_terminal_manifest() {
     );
     let destination = fixture.write(
             "destination.yaml",
-            "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+            "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
         );
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let mut invalid_control = Store::default();
@@ -1277,7 +1278,7 @@ fn bigquery_load_jobs_stage_rows_from_the_control_bucket_without_streaming_inser
     );
     let destination = fixture.write(
         "destination.yaml",
-        "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nstaging_method: load_job\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+        "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nstaging_method: load_job\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
     );
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let invalid = fixture.write(
@@ -1395,7 +1396,7 @@ fn bigquery_cli_recovers_expired_intent_after_query_success_evidence_write_fails
     );
     let destination = fixture.write(
             "destination.yaml",
-            "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+            "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
         );
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let initial_time = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
@@ -1521,7 +1522,7 @@ fn bigquery_cli_recovers_cancelled_intent_without_resubmitting_provider_job() {
         );
     let destination = fixture.write(
             "destination.yaml",
-            "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+            "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
         );
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let initial_time = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
@@ -1657,7 +1658,7 @@ fn bigquery_incremental_fixture_in_project(
     );
     let destination = fixture.write(
             "destination.yaml",
-            &format!("type: bigquery\nproject_id: {project_id}\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {{type: integer}}\n    date: {{type: string, format: date}}\n"),
+            &format!("type: bigquery\nproject: {project_id}\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {{type: integer}}\n    date: {{type: string, format: date}}\n"),
         );
     load_files(&source, &pipeline, &destination).unwrap()
 }
@@ -2760,6 +2761,23 @@ impl<S: clyote_core::execution::CompletingRecordSink> clyote_core::execution::Co
         input: clyote_core::execution::DeduplicationInput,
     ) -> Result<Vec<clyote_core::commit::ObjectRef>, ExecutionError> {
         let result = self.inner.finish_deduplicated(input);
+        *self.compaction.borrow_mut() = Some(result.as_ref().map(|_| ()).map_err(Clone::clone));
+        result
+    }
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        self.inner.rows_for_object_merge(stream_index)
+    }
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.inner.discard_spilled_committed(stream_index)
+    }
+    fn finish_deduplicated_supervised_with_metrics(
+        self,
+        input: clyote_core::execution::DeduplicationInput,
+        progress: &mut dyn clyote_core::execution::DeduplicationProgress,
+    ) -> Result<clyote_core::execution::SinkCompletion, ExecutionError> {
+        let result = self
+            .inner
+            .finish_deduplicated_supervised_with_metrics(input, progress);
         *self.compaction.borrow_mut() = Some(result.as_ref().map(|_| ()).map_err(Clone::clone));
         result
     }
@@ -4453,7 +4471,7 @@ fn a_bigquery_backfill_longer_than_one_run_finishes_over_runs_that_each_succeed(
     };
     let destination = fixture.write(
         "destination.yaml",
-        "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+        "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
     );
     let checkpointed = pipeline("checkpoint.yaml", "commit_granularity: window\n");
     let per_run = pipeline("run.yaml", "");
@@ -5635,6 +5653,7 @@ fn succeeded_object_manifest(
                 sha256: "3".repeat(64),
                 bytes: 10,
                 records: 3,
+                cursor: None,
             })
             .collect(),
         external_outputs: Vec::new(),
@@ -5718,8 +5737,6 @@ fn golden_result_value_of_a_succeeded_gcs_run() {
                 {"stream": "items", "uri": "gs://bucket-a/items/part-1.parquet", "generation": 1, "sha256": "3".repeat(64), "bytes": 10, "records": 3},
                 {"stream": "items", "uri": "gs://bucket-a/items/part-2.parquet", "generation": 1, "sha256": "3".repeat(64), "bytes": 10, "records": 3}
             ],
-            "bigquery_outputs": [],
-            "duckdb_outputs": [],
             "error_code": null
         })
     );
@@ -5752,7 +5769,6 @@ fn golden_result_value_of_a_succeeded_bigquery_run() {
                 {"stream": "items", "project": "demo-project", "dataset": "analytics", "table": "items", "records": 3},
                 {"stream": "orders", "project": "demo-project", "dataset": "analytics", "table": "orders", "records": 5}
             ],
-            "duckdb_outputs": [],
             "error_code": null
         })
     );
@@ -5771,7 +5787,6 @@ fn golden_result_value_of_a_duckdb_run_keeps_its_rows_whatever_the_status() {
             "reused": false,
             "run_record": null,
             "outputs": [],
-            "bigquery_outputs": [],
             "duckdb_outputs": [
                 {"stream": "items", "table": "items", "records": 3},
                 {"stream": "orders", "table": "orders", "records": 5}
@@ -5789,7 +5804,6 @@ fn golden_result_value_of_a_duckdb_run_keeps_its_rows_whatever_the_status() {
             "reused": false,
             "run_record": null,
             "outputs": [],
-            "bigquery_outputs": [],
             "duckdb_outputs": [
                 {"stream": "items", "table": "items", "records": 3},
                 {"stream": "orders", "table": "orders", "records": 5}
@@ -5799,6 +5813,40 @@ fn golden_result_value_of_a_duckdb_run_keeps_its_rows_whatever_the_status() {
             "retry_class": "unknown"
         })
     );
+    // A later run with the same key answers from the stored record: the same list, and no other.
+    let stored: clyote_core::commit::RunManifest =
+        serde_json::from_value(serde_json::to_value(&manifest).unwrap()).unwrap();
+    let mut reused = run_result_value(&manifest, false, None);
+    reused["reused"] = serde_json::json!(true);
+    assert_eq!(run_result_value(&stored, true, None), reused);
+    // An idle run of a table destination carries its list, empty.
+    let mut idle = manifest.clone();
+    idle.external_outputs.clear();
+    idle.idle = Some(Default::default());
+    let value = run_result_value(&idle, false, None);
+    assert_eq!(value["duckdb_outputs"], serde_json::json!([]));
+    assert!(value.get("bigquery_outputs").is_none());
+}
+
+#[cfg(any(feature = "duckdb", feature = "bigquery"))]
+#[test]
+fn a_devnull_run_lists_what_it_discarded_under_its_own_type() {
+    crate::register_destinations().unwrap();
+    let mut manifest = succeeded_external_manifest("devnull");
+    manifest.external_outputs.clear();
+    manifest.counts.records = 8;
+    let value = run_result_value(&manifest, false, None);
+    assert_eq!(
+        value["devnull_outputs"],
+        serde_json::json!([{"records": 8}])
+    );
+    let lists: Vec<&String> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|key| key.ends_with("_outputs"))
+        .collect();
+    assert_eq!(lists, ["devnull_outputs"]);
 }
 
 /// Two selected streams whose names map to one table stop the run before it asks anything of the

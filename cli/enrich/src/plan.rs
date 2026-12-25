@@ -83,6 +83,10 @@ struct PlanProducer {
     found: Arc<Mutex<Vec<TableEstimate>>>,
     input_items: Arc<AtomicU64>,
     backfill: Option<Vec<String>>,
+    /// The tables the stage has still to estimate.
+    pending: usize,
+    /// The calls of the tables estimated before, which `limits.max_calls_per_run` counts too.
+    prior_calls: u64,
 }
 
 /// What a table would do.
@@ -94,6 +98,11 @@ struct TableEstimate {
 }
 
 impl OutputProducer for PlanProducer {
+    fn prepare(&mut self, outputs: &[OutputSpec]) -> Result<(), ExecutionError> {
+        self.pending = outputs.len();
+        Ok(())
+    }
+
     fn produce(
         &mut self,
         relations: &Relations,
@@ -132,6 +141,10 @@ impl OutputProducer for PlanProducer {
         .map_err(|error| refuse_row(&self.pipeline, &error))?;
         let mut options = RunOptions::new(self.pipeline.clone(), "1970-01-01T00:00:00Z");
         options.backfill = self.backfill.clone();
+        // A run counts its calls across the tables; a batch job holds the cap of each table apart.
+        if self.block.mode != clyote_enrich::Mode::Batch {
+            options.prior_run_calls = self.prior_calls;
+        }
         let executor = Executor::new(&self.block, table, plan.operations.clone(), options)
             .map_err(|_| ExecutionError::Configuration)?;
         let visited: Vec<clyote_enrich::ExecItem> = match &self.backfill {
@@ -167,6 +180,7 @@ impl OutputProducer for PlanProducer {
         // The rows past the run cap wait for a later run: the plan is the only one that counts them.
         let mut skips = window.skipped;
         skips.over_run_cap = estimate.over_run_cap;
+        self.prior_calls = self.prior_calls.saturating_add(estimate.calls());
         self.found
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -185,8 +199,12 @@ impl OutputProducer for PlanProducer {
         budget: Duration,
         _: &mut dyn DeduplicationProgress,
     ) -> Result<Vec<RecordBatch>, ExecutionError> {
-        self.produce(relations, output, budget)?;
-        // The estimate is made: stop before anything commits.
+        let rows = self.produce(relations, output, budget)?;
+        self.pending = self.pending.saturating_sub(1);
+        if self.pending > 0 {
+            return Ok(rows);
+        }
+        // Every table is estimated: stop before anything commits.
         Err(ExecutionError::Cancelled)
     }
 }
@@ -316,6 +334,16 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
             },
         };
     let models = if args.count_tokens {
+        if let Some(found) = models::refused_host(&valid.block) {
+            return start_failed(
+                console,
+                json,
+                None,
+                None,
+                "configuration_invalid",
+                Some(failure_of(crate::validate::Failure(vec![found]))),
+            );
+        }
         match models::factory(&valid.block) {
             Ok(models) => Some(models),
             Err(_) => return start_failed(console, json, None, None, "model_invalid", None),
@@ -377,7 +405,10 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         models,
         found: Arc::clone(&found),
         input_items: Arc::clone(&input_items),
+        pending: 0,
+        prior_calls: 0,
     };
+    let tables_planned = specs.len();
     let stage = Stage {
         block: Block::ENRICH,
         specs,
@@ -427,6 +458,10 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
     }
     let found = found.lock().unwrap_or_else(PoisonError::into_inner);
     let input_items = input_items.load(Ordering::Relaxed);
+    // An estimate of some tables is not the estimate of the run: what stopped it is said already.
+    if !found.is_empty() && found.len() < tables_planned {
+        return start_failed(console, json, None, None, "plan_incomplete", None);
+    }
     if found.is_empty() && input_items <= item_limit(&valid.block) {
         let note = "the pipeline has no new input rows: nothing would be called";
         if !json {

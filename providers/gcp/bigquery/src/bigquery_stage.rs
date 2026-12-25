@@ -412,12 +412,10 @@ impl<S: CommitControlPort> SharedStore<'_, S> {
 }
 
 impl<S: CommitControlPort> CommitControlPort for SharedStore<'_, S> {
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: Duration,
-    ) -> Result<bool, CommitError> {
-        self.with(|store| store.holds_former_name_store(pipeline_id, timeout))
+    fn control_read_limit(&self) -> usize {
+        self.0
+            .lock()
+            .map_or(usize::MAX, |store| store.control_read_limit())
     }
 
     fn read(

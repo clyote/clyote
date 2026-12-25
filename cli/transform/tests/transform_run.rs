@@ -1619,6 +1619,35 @@ FROM pokemon"#;
         assert!(!output_has_a_pointer(&world, "pokemon_primary_type"));
     }
 
+    /// A table is merged one file at a time once it no longer fits a run, so only the new rows of
+    /// an output count against the record limit.
+    #[test]
+    fn an_output_over_max_records_takes_new_rows() {
+        let world = world("table-over-limit");
+        write_derived(&world, &stage_outputs(true), &primary_type_schema());
+        let loaded = load_derived(&world).expect("the block validates");
+        let (seen, faults) = (invocations(), no_faults());
+        let limited = Limits {
+            records: 4,
+            ..limits()
+        };
+        // Four ability rows fill the limit, and the second window adds two more.
+        for (run_id, origin, rows) in [
+            ("derived-1", "origin-1", vec![bulbasaur(), ivysaur()]),
+            ("derived-2", "origin-2", vec![venusaur()]),
+        ] {
+            publish_origin(&world, origin, rows);
+            let stage = stage_of(&world, &loaded, &seen, &faults);
+            let (manifest, _) =
+                run_derived_limited(&world, &loaded, stage, run_id, limited.clone())
+                    .expect("the run starts");
+            assert_eq!(manifest.status, TerminalStatus::Succeeded, "{manifest:?}");
+        }
+
+        assert_eq!(table_rows(&world, "pokemon_abilities").len(), 6);
+        assert_eq!(type_ids(&world), [1, 2, 3]);
+    }
+
     // ---- the lease during the stage ----------------------------------------------------------------
 
     /// A lease supervisor that logs what the stage asks of it, and answers every request for time
@@ -2301,9 +2330,9 @@ FROM pokemon"#;
         (world, loaded)
     }
 
-    /// An output pipeline as 0.1.7 left it: a commit pointer that holds a view and no version
-    /// record, which reads as output contract version 2.
-    fn write_version_two_output(world: &World, table: &str) {
+    /// An output pipeline of a contract this version does not read: a commit pointer that holds a
+    /// view and no version record.
+    fn write_unrecorded_output(world: &World, table: &str) {
         let mut store = world.store.clone();
         let output = world.output_id(table);
         let part = ObjectRef {
@@ -2343,21 +2372,18 @@ FROM pokemon"#;
     }
 
     #[test]
-    fn an_output_still_on_version_two_refuses_the_run_before_any_output_commits() {
-        let (world, loaded) = two_outputs("output-version-two");
-        // The second output is on version 2; the first has never run. The first would commit
+    fn an_output_of_another_contract_refuses_the_run_before_any_output_commits() {
+        let (world, loaded) = two_outputs("output-unrecorded");
+        // The second output holds data with no version record; the first has never run. The first would commit
         // before the second output's own check, so the refusal has to come before both.
-        write_version_two_output(&world, "pokemon_primary_type");
+        write_unrecorded_output(&world, "pokemon_primary_type");
         let seen = invocations();
         let stage = stage_of(&world, &loaded, &seen, &no_faults());
 
         let refused = run_derived_with(&world, &loaded, stage, "derived-1");
 
         assert!(
-            matches!(
-                refused,
-                Err(RunFailure::Execution(commit::MIGRATION_REQUIRED))
-            ),
+            matches!(refused, Err(RunFailure::Execution(commit::VERSION_MISSING))),
             "{refused:?}"
         );
         assert!(seen.lock().unwrap().is_empty(), "no output run started");
@@ -2365,11 +2391,11 @@ FROM pokemon"#;
         // its view is not resolvable, and the refusal must come before the first output anyway.
         assert!(
             table_rows(&world, "pokemon_abilities").is_empty(),
-            "the output on version 3 stayed uncommitted"
+            "the other output stayed uncommitted"
         );
         assert!(!output_has_a_pointer(&world, "pokemon_abilities"));
-        // Nothing was recorded: the stage's own pipeline is still new and the output still reads
-        // as version 2, so `clyote ops migrate` finds both as they were.
+        // Nothing was recorded: the stage's own pipeline is still new and the output still has no
+        // version record.
         let mut store = world.store.clone();
         assert_eq!(
             commit::read_data_version(&mut store, &loaded.pipeline_id, TIMEOUT).unwrap(),
@@ -2382,7 +2408,7 @@ FROM pokemon"#;
                 TIMEOUT
             )
             .unwrap(),
-            commit::DataVersion::Version(2)
+            commit::DataVersion::Unrecorded
         );
     }
 
@@ -2932,8 +2958,8 @@ FROM pokemon"#;
             json!([]),
             "the input run commits no object"
         );
-        assert_eq!(result["bigquery_outputs"], json!([]));
-        assert_eq!(result["duckdb_outputs"], json!([]));
+        assert!(result.get("bigquery_outputs").is_none(), "{result}");
+        assert!(result.get("duckdb_outputs").is_none(), "{result}");
         assert!(result["error_code"].is_null());
         assert!(
             result.get("idempotency_key").is_none(),
@@ -4963,9 +4989,9 @@ FROM pokemon"#;
             .expect("the version is readable")
     }
 
-    /// Makes the data of `pipelines` what the release before the version record left: the version
-    /// record is removed and the commit pointer, which holds the committed view, stays.
-    fn make_version_2(world: &World, pipelines: &[String]) {
+    /// Removes the version record of each of `pipelines`; the commit pointer, which holds the
+    /// committed view, stays.
+    fn remove_version_records(world: &World, pipelines: &[String]) {
         let mut state = world.store.0.lock().unwrap();
         for pipeline in pipelines {
             let record = commit::output_contract_version_path(pipeline, CONTRACT_VERSION);
@@ -4978,7 +5004,7 @@ FROM pokemon"#;
         for pipeline in pipelines {
             assert_eq!(
                 data_version(world, pipeline),
-                commit::DataVersion::Version(2),
+                commit::DataVersion::Unrecorded,
                 "{pipeline}"
             );
         }
@@ -5042,8 +5068,8 @@ FROM pokemon"#;
     }
 
     #[test]
-    fn transform_run_refuses_a_destination_on_contract_version_2_and_writes_nothing() {
-        let world = transform_world("transform-v2");
+    fn transform_run_refuses_a_destination_of_another_contract_and_writes_nothing() {
+        let world = transform_world("transform-unrecorded");
         let (code, first) = transform_run(&world, &transform_args(&world, Some("key-1"), true));
         assert_eq!(code, 0, "{}", first.stderr);
         let pipelines = stage_pipelines(&world);
@@ -5055,9 +5081,8 @@ FROM pokemon"#;
             );
         }
 
-        // The destination as the release before the version record left it, with a window the next
-        // run would write.
-        make_version_2(&world, &pipelines);
+        // The destination holds data with no version record, with a window the next run would write.
+        remove_version_records(&world, &pipelines);
         publish_origin(&world, "origin-2", vec![venusaur()]);
         let before = snapshot(&world);
         let rows_before = table_rows(&world, "pokemon_abilities").len();
@@ -5066,31 +5091,31 @@ FROM pokemon"#;
 
         assert_ne!(code, 0, "{}", console.stdout);
         let failure = json_of(&console.stdout);
-        assert_eq!(failure["code"], commit::MIGRATION_REQUIRED, "{failure}");
+        assert_eq!(failure["code"], commit::VERSION_MISSING, "{failure}");
         assert!(
             failure["hint"]
                 .as_str()
-                .is_some_and(|hint| hint.contains("clyote ops migrate")),
-            "the refusal names the command: {failure}"
+                .is_some_and(|hint| hint.contains("start in a new location")),
+            "the refusal says where to start: {failure}"
         );
         assert_eq!(snapshot(&world), before, "a refused run wrote");
         assert_eq!(table_rows(&world, "pokemon_abilities").len(), rows_before);
     }
 
     #[test]
-    fn transform_run_commits_no_row_to_an_output_pipeline_on_contract_version_2() {
-        let world = transform_world("transform-v2-outputs");
+    fn transform_run_commits_no_row_to_an_output_pipeline_of_another_contract() {
+        let world = transform_world("transform-unrecorded-outputs");
         let (code, first) = transform_run(&world, &transform_args(&world, Some("key-1"), true));
         assert_eq!(code, 0, "{}", first.stderr);
 
-        // Only the outputs are behind: the stage's own pipeline is current. The run reads the version
+        // Only the outputs lack a record: the stage's own pipeline is current. The run reads the version
         // of every output pipeline before it reads the origin (`run_derived`), so it is refused with
         // the code before any output run starts.
         let outputs = [
             world.output_id("pokemon_abilities"),
             world.output_id("pokemon_primary_type"),
         ];
-        make_version_2(&world, &outputs);
+        remove_version_records(&world, &outputs);
         assert_eq!(
             data_version(&world, &world.derived_id()),
             commit::DataVersion::Version(CONTRACT_VERSION)
@@ -5104,7 +5129,7 @@ FROM pokemon"#;
 
         assert_ne!(code, 0, "{}", console.stdout);
         let result = json_of(&console.stdout);
-        assert_eq!(result["code"], commit::MIGRATION_REQUIRED, "{result}");
+        assert_eq!(result["code"], commit::VERSION_MISSING, "{result}");
         assert_eq!(table_rows(&world, "pokemon_abilities"), abilities);
         assert_eq!(table_rows(&world, "pokemon_primary_type"), primary_types);
         let own = format!("{}--", world.derived_id());
@@ -5114,11 +5139,11 @@ FROM pokemon"#;
             .map(|(path, _)| path)
             .collect();
         assert!(written.is_empty(), "a refused output run wrote {written:?}");
-        // Still version 2: the refusal records nothing either.
+        // Still no record: the refusal writes none either.
         for output in &outputs {
             assert_eq!(
                 data_version(&world, output),
-                commit::DataVersion::Version(2),
+                commit::DataVersion::Unrecorded,
                 "{output}"
             );
         }

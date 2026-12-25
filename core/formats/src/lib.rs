@@ -15,12 +15,12 @@ mod avro_schema;
 #[cfg(test)]
 #[path = "../tests/unit/buffering_tests.rs"]
 mod buffering_tests;
-mod contract_rename;
 mod csv_format;
 mod csv_read;
 mod decimal;
 mod decode;
 mod dedup;
+mod dedup_by_object;
 mod dedup_sink;
 mod dedup_spill;
 mod earlier_schema;
@@ -52,7 +52,6 @@ mod visible_date;
 #[cfg(test)]
 use avro_schema::{avro_type, json_to_avro};
 use avro_schema::{avro_writer_schema, required_fields};
-pub use contract_rename::rename_columns;
 pub use csv_format::CsvFormat;
 pub use decode::{
     committed_records_batch, decode_avro_records, decode_committed_batches,
@@ -695,6 +694,10 @@ impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
         }
     }
 
+    fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool, ExecutionError> {
+        self.discard_objects(stream_index)
+    }
+
     fn take_checkpoint_objects(
         &mut self,
         stream_index: usize,
@@ -811,6 +814,24 @@ impl<O: ObjectPort> CompletingRecordSink for ConfiguredRecordSink<O> {
         match self {
             Self::Deduplicating(sink) => sink.spills(),
             Self::Mixed(sink) => sink.spills(),
+            Self::Avro(_) | Self::Parquet(_) | Self::Csv(_) | Self::Orc(_) | Self::Jsonl(_) => {
+                false
+            }
+        }
+    }
+
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        match self {
+            Self::Deduplicating(sink) => Some(sink.run_rows(stream_index)),
+            Self::Mixed(sink) => Some(sink.run_rows(stream_index)),
+            Self::Avro(_) | Self::Parquet(_) | Self::Csv(_) | Self::Orc(_) | Self::Jsonl(_) => None,
+        }
+    }
+
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        match self {
+            Self::Deduplicating(sink) => sink.discard_spilled_committed(stream_index),
+            Self::Mixed(sink) => sink.discard_spilled_committed(stream_index),
             Self::Avro(_) | Self::Parquet(_) | Self::Csv(_) | Self::Orc(_) | Self::Jsonl(_) => {
                 false
             }

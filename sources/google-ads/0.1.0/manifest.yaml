@@ -1,0 +1,889 @@
+api_version: clyote/v1
+kind: manifest
+id: google-ads
+version: 0.1.0
+min_clyote: 0.1.0
+description: |
+  Google Ads: the account, campaigns, ad groups and ads of one Ads account, and daily numbers by
+  campaign and by ad group, through the Google Ads API v26 (`googleAds:search`). Read only.
+
+  Sign-in is a service account with a JSON key. Google Ads is one step longer than other sources:
+  a new Cloud project reads test accounts only, and you must apply before the first real row.
+  1. In the Google Cloud console, pick or make a project and enable the Google Ads API in it.
+     This gives Test access, which reads test accounts only.
+  2. On the Google Ads API Overview page of the console, press "Apply for access" for Explorer
+     access: 2,880 operations a day on production accounts. Google says that the review is
+     automated in most cases. Developer tokens ended on 2026-09-09: none is needed.
+  3. Under IAM & Admin, Service accounts, create a service account, then Keys, Add key, Create new
+     key, JSON. The file is downloaded once; keep it as you keep a password. An organisation may
+     forbid these keys: an administrator can allow them for the project, and without a key this
+     manifest cannot be used.
+  4. In Google Ads, as an administrator, open Admin, Access and security, and add the e-mail of
+     the account (`client_email` in the file) as a user with the access level Read only. A second
+     administrator may have to approve it. You can instead add it to a manager account that holds
+     the Ads account.
+
+  `customer_id` is the ten digits of the Ads account; dashes are removed. If the service account
+  was added to a manager account, give the ten digits of the manager as `login_customer_id` too;
+  otherwise leave it out. Put the whole key file in a variable and name it when the Pipeline is
+  created:
+
+      export GOOGLE_ADS_SERVICE_ACCOUNT_KEY="$(cat key.json)"
+      clyote create pipeline work --source google-ads \
+        --source-value customer_id=1234567890 --source-value start_date=2026-01-01 \
+        --source-secret service_account_key=env:GOOGLE_ADS_SERVICE_ACCOUNT_KEY
+
+  `campaign_daily` and `ad_group_daily` have one row for each day and campaign or ad group, in the
+  time zone of the account, asked for thirty days at a time. They can be read incrementally:
+  `clyote create pipeline` writes them as `full_refresh`, and under `- name: campaign_daily` or
+  `- name: ad_group_daily` in the Pipeline write these two lines instead:
+
+      sync_mode: incremental
+      write_mode: append_deduped
+
+  An incremental run reads the last `lookback_days` days again (30 unless you set it), because a
+  conversion can be added to a day long after that day; `append_deduped` keeps one row for each
+  day and campaign or ad group. Google keeps daily numbers for 37 months, so an older
+  `start_date` is read from 1095 days ago. A day on which all the numbers of a campaign or an ad
+  group are zero has no row, so an incremental load keeps the old row of a day that fell to zero.
+
+  The other four streams are read whole on each run. Removed campaigns, ad groups and ads are
+  asked for, with the status `REMOVED`.
+
+  Columns are named after the fields of the query language. Money ending in `_micros` is in
+  millionths of the currency of the account (`currency_code` of `customer`); `conversions_value`
+  is in whole units. A value that Google leaves out of an answer is null. IDs are text, and the
+  date and time columns of a campaign are the text Google sends, in the time zone of the account.
+
+  Each request is one operation of the daily quota, and Google does not count the further pages of
+  one query; a page has up to 10,000 rows. When Google answers 429 or a server error, the run
+  waits and tries again a few times, and then fails; a spent daily quota needs the next day.
+
+  An `overwrite` in which a selected stream has no record at all is refused by default, so leave
+  out a stream with nothing to read, or set `reject_empty_overwrite: false` in the destination's
+  config.
+
+  Not covered: keywords, search terms, assets, conversion actions, segments other than the date,
+  a free query, and more than one account in a Pipeline. A manager account has no numbers of its
+  own: name an account under it.
+
+  Written from the public documentation, without access to an account. Never run against the live
+  service, and no published Clyote had read this file when it was written. Tell us what you find.
+  The pages read:
+  https://developers.google.com/google-ads/api/docs/sunset-dates
+  https://developers.google.com/google-ads/api/docs/api-policy/access-levels
+  https://developers.google.com/google-ads/api/docs/api-policy/developer-token
+  https://developers.google.com/google-ads/api/docs/oauth/service-accounts
+  https://developers.google.com/google-ads/api/docs/rest/auth
+  https://developers.google.com/google-ads/api/docs/rest/common/search
+  https://developers.google.com/google-ads/api/rest/common/errors
+  https://developers.google.com/google-ads/api/docs/best-practices/quotas
+  https://developers.google.com/google-ads/api/docs/query/grammar
+  https://developers.google.com/google-ads/api/docs/query/date-ranges
+  https://developers.google.com/google-ads/api/docs/reporting/zero-metrics
+  https://developers.google.com/google-ads/api/fields/v26/campaign
+
+  The names of the service belong to their owner and imply no endorsement.
+questions:
+  - "How much was spent by campaign in each week?"
+  - "Which campaigns had the lowest cost per conversion in the last 30 days?"
+  - "Which enabled ad groups had no clicks this month?"
+  - "Which ads are not approved, and in which campaigns?"
+  - "How did the click-through rate of each campaign change by month?"
+config_schema:
+  type: object
+  additionalProperties: false
+  required:
+    - customer_id
+    - start_date
+    - service_account_key
+  properties:
+    customer_id:
+      description: The ten digits of the Google Ads account. Dashes are removed.
+      type: string
+      pattern: '^[0-9]{3}-?[0-9]{3}-?[0-9]{4}$'
+    login_customer_id:
+      description: The ten digits of the manager account the service account was added to, or empty.
+      type: string
+      pattern: '^([0-9]{3}-?[0-9]{3}-?[0-9]{4})?$'
+      default: ""
+    start_date:
+      description: The first day of the daily streams, `YYYY-MM-DD`.
+      type: string
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    lookback_days:
+      description: Days that an incremental run reads again, for conversions that arrive late.
+      type: integer
+      minimum: 1
+      maximum: 90
+      default: 30
+    service_account_key:
+      description: The whole JSON key file of the service account.
+      type: string
+      secret: true
+base_url: https://googleads.googleapis.com/v26/
+auth:
+  type: oauth2_jwt_bearer
+  token_url: https://oauth2.googleapis.com/token
+  secret_key: "{{ json_loads(config['service_account_key'])['private_key'] }}"
+  algorithm: RS256
+  token_duration: 3600
+  jwt_payload:
+    iss: "{{ json_loads(config['service_account_key'])['client_email'] }}"
+    aud: https://oauth2.googleapis.com/token
+  scopes:
+    - https://www.googleapis.com/auth/adwords
+headers:
+  # Empty without a manager account, and an empty header is not sent.
+  login-customer-id: "{{ config.login_customer_id | replace('-', '') }}"
+retry:
+  max_attempts: 4
+  max_total_wait_seconds: 600
+  backoff:
+    - from_header:
+        header: Retry-After
+        max_wait_seconds: 600
+    - exponential:
+        factor: 5
+  rules:
+    - action: retry
+      http_codes:
+        - 429
+        - 500
+        - 502
+        - 503
+        - 504
+    - action: fail
+      http_codes:
+        - 401
+        - 403
+      failure_type: config_error
+      error_message: "Google Ads refused the request: {{ response.error.message }}"
+    - action: fail
+      http_codes:
+        - 400
+      error_message: "Google Ads refused the request: {{ response.error.message }}"
+check:
+  stream_names:
+    - customer
+streams:
+  - name: customer
+    path: "customers/{{ config.customer_id | replace('-', '') }}/googleAds:search"
+    method: POST
+    body:
+      query: >-
+        SELECT customer.descriptive_name, customer.currency_code, customer.time_zone,
+        customer.status, customer.manager, customer.test_account, customer.auto_tagging_enabled,
+        customer.tracking_url_template, customer.final_url_suffix
+        FROM customer
+    records_path:
+      - results
+    primary_key:
+      - customer_id
+    pagination:
+      type: cursor
+      cursor_path:
+        - nextPageToken
+      param: pageToken
+      inject_into: body_json
+      stop_condition: "{{ not response.nextPageToken }}"
+    transformations:
+      add_fields:
+        customer_id:
+          value: "{{ config.customer_id | replace('-', '') }}"
+          value_type: string
+        name:
+          value: "{{ record.customer.descriptiveName }}"
+          value_type: string
+        currency_code:
+          value: "{{ record.customer.currencyCode }}"
+          value_type: string
+        time_zone:
+          value: "{{ record.customer.timeZone }}"
+          value_type: string
+        status:
+          value: "{{ record.customer.status }}"
+          value_type: string
+        manager:
+          value: "{{ record.customer.manager }}"
+          value_type: boolean
+        test_account:
+          value: "{{ record.customer.testAccount }}"
+          value_type: boolean
+        auto_tagging_enabled:
+          value: "{{ record.customer.autoTaggingEnabled }}"
+          value_type: boolean
+        tracking_url_template:
+          value: "{{ record.customer.trackingUrlTemplate }}"
+          value_type: string
+        final_url_suffix:
+          value: "{{ record.customer.finalUrlSuffix }}"
+          value_type: string
+      remove_fields:
+        - customer
+        - campaign
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        customer_id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        currency_code:
+          type:
+            - string
+            - "null"
+        time_zone:
+          type:
+            - string
+            - "null"
+        status:
+          type:
+            - string
+            - "null"
+        tracking_url_template:
+          type:
+            - string
+            - "null"
+        final_url_suffix:
+          type:
+            - string
+            - "null"
+        manager:
+          type:
+            - boolean
+            - "null"
+        test_account:
+          type:
+            - boolean
+            - "null"
+        auto_tagging_enabled:
+          type:
+            - boolean
+            - "null"
+  - name: campaigns
+    path: "customers/{{ config.customer_id | replace('-', '') }}/googleAds:search"
+    method: POST
+    body:
+      query: >-
+        SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status,
+        campaign.primary_status, campaign.advertising_channel_type,
+        campaign.advertising_channel_sub_type, campaign.bidding_strategy_type,
+        campaign.start_date_time, campaign.end_date_time, campaign_budget.id,
+        campaign_budget.amount_micros, campaign_budget.period, campaign_budget.explicitly_shared
+        FROM campaign
+        WHERE campaign.status IN ('ENABLED', 'PAUSED', 'REMOVED')
+    records_path:
+      - results
+    primary_key:
+      - customer_id
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - nextPageToken
+      param: pageToken
+      inject_into: body_json
+      stop_condition: "{{ not response.nextPageToken }}"
+    transformations:
+      add_fields:
+        customer_id:
+          value: "{{ config.customer_id | replace('-', '') }}"
+          value_type: string
+        id:
+          value: "{{ record.campaign.id }}"
+          value_type: string
+        name:
+          value: "{{ record.campaign.name }}"
+          value_type: string
+        status:
+          value: "{{ record.campaign.status }}"
+          value_type: string
+        serving_status:
+          value: "{{ record.campaign.servingStatus }}"
+          value_type: string
+        primary_status:
+          value: "{{ record.campaign.primaryStatus }}"
+          value_type: string
+        advertising_channel_type:
+          value: "{{ record.campaign.advertisingChannelType }}"
+          value_type: string
+        advertising_channel_sub_type:
+          value: "{{ record.campaign.advertisingChannelSubType }}"
+          value_type: string
+        bidding_strategy_type:
+          value: "{{ record.campaign.biddingStrategyType }}"
+          value_type: string
+        start_date_time:
+          value: "{{ record.campaign.startDateTime }}"
+          value_type: string
+        end_date_time:
+          value: "{{ record.campaign.endDateTime }}"
+          value_type: string
+        budget_id:
+          value: "{{ record.campaignBudget.id }}"
+          value_type: string
+        budget_amount_micros:
+          value: "{{ record.campaignBudget.amountMicros }}"
+          value_type: integer
+        budget_period:
+          value: "{{ record.campaignBudget.period }}"
+          value_type: string
+        budget_explicitly_shared:
+          value: "{{ record.campaignBudget.explicitlyShared }}"
+          value_type: boolean
+      remove_fields:
+        - campaignBudget
+        - campaign
+        - customer
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        customer_id:
+          type:
+            - string
+            - "null"
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        status:
+          type:
+            - string
+            - "null"
+        serving_status:
+          type:
+            - string
+            - "null"
+        primary_status:
+          type:
+            - string
+            - "null"
+        advertising_channel_type:
+          type:
+            - string
+            - "null"
+        advertising_channel_sub_type:
+          type:
+            - string
+            - "null"
+        bidding_strategy_type:
+          type:
+            - string
+            - "null"
+        start_date_time:
+          type:
+            - string
+            - "null"
+        end_date_time:
+          type:
+            - string
+            - "null"
+        budget_id:
+          type:
+            - string
+            - "null"
+        budget_period:
+          type:
+            - string
+            - "null"
+        budget_amount_micros:
+          type:
+            - integer
+            - "null"
+        budget_explicitly_shared:
+          type:
+            - boolean
+            - "null"
+  - name: ad_groups
+    path: "customers/{{ config.customer_id | replace('-', '') }}/googleAds:search"
+    method: POST
+    body:
+      query: >-
+        SELECT campaign.id, ad_group.id, ad_group.name, ad_group.status, ad_group.type,
+        ad_group.primary_status, ad_group.cpc_bid_micros
+        FROM ad_group
+        WHERE ad_group.status IN ('ENABLED', 'PAUSED', 'REMOVED')
+    records_path:
+      - results
+    primary_key:
+      - customer_id
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - nextPageToken
+      param: pageToken
+      inject_into: body_json
+      stop_condition: "{{ not response.nextPageToken }}"
+    transformations:
+      add_fields:
+        customer_id:
+          value: "{{ config.customer_id | replace('-', '') }}"
+          value_type: string
+        campaign_id:
+          value: "{{ record.campaign.id }}"
+          value_type: string
+        id:
+          value: "{{ record.adGroup.id }}"
+          value_type: string
+        name:
+          value: "{{ record.adGroup.name }}"
+          value_type: string
+        status:
+          value: "{{ record.adGroup.status }}"
+          value_type: string
+        type:
+          value: "{{ record.adGroup.type }}"
+          value_type: string
+        primary_status:
+          value: "{{ record.adGroup.primaryStatus }}"
+          value_type: string
+        cpc_bid_micros:
+          value: "{{ record.adGroup.cpcBidMicros }}"
+          value_type: integer
+      remove_fields:
+        - adGroup
+        - campaign
+        - customer
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        customer_id:
+          type:
+            - string
+            - "null"
+        campaign_id:
+          type:
+            - string
+            - "null"
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        status:
+          type:
+            - string
+            - "null"
+        type:
+          type:
+            - string
+            - "null"
+        primary_status:
+          type:
+            - string
+            - "null"
+        cpc_bid_micros:
+          type:
+            - integer
+            - "null"
+  - name: ads
+    path: "customers/{{ config.customer_id | replace('-', '') }}/googleAds:search"
+    method: POST
+    body:
+      query: >-
+        SELECT campaign.id, ad_group.id, ad_group_ad.ad.id, ad_group_ad.ad.name,
+        ad_group_ad.ad.type, ad_group_ad.ad.final_urls, ad_group_ad.status,
+        ad_group_ad.primary_status, ad_group_ad.ad_strength,
+        ad_group_ad.policy_summary.approval_status
+        FROM ad_group_ad
+        WHERE ad_group_ad.status IN ('ENABLED', 'PAUSED', 'REMOVED')
+    records_path:
+      - results
+    primary_key:
+      - customer_id
+      - ad_group_id
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - nextPageToken
+      param: pageToken
+      inject_into: body_json
+      stop_condition: "{{ not response.nextPageToken }}"
+    transformations:
+      add_fields:
+        customer_id:
+          value: "{{ config.customer_id | replace('-', '') }}"
+          value_type: string
+        campaign_id:
+          value: "{{ record.campaign.id }}"
+          value_type: string
+        ad_group_id:
+          value: "{{ record.adGroup.id }}"
+          value_type: string
+        id:
+          value: "{{ record.adGroupAd.ad.id }}"
+          value_type: string
+        name:
+          value: "{{ record.adGroupAd.ad.name }}"
+          value_type: string
+        type:
+          value: "{{ record.adGroupAd.ad.type }}"
+          value_type: string
+        final_urls:
+          value: "{{ record.adGroupAd.ad.finalUrls }}"
+        status:
+          value: "{{ record.adGroupAd.status }}"
+          value_type: string
+        primary_status:
+          value: "{{ record.adGroupAd.primaryStatus }}"
+          value_type: string
+        ad_strength:
+          value: "{{ record.adGroupAd.adStrength }}"
+          value_type: string
+        approval_status:
+          value: "{{ record.adGroupAd.policySummary.approvalStatus }}"
+          value_type: string
+      remove_fields:
+        - adGroupAd
+        - adGroup
+        - campaign
+        - customer
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        customer_id:
+          type:
+            - string
+            - "null"
+        campaign_id:
+          type:
+            - string
+            - "null"
+        ad_group_id:
+          type:
+            - string
+            - "null"
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        type:
+          type:
+            - string
+            - "null"
+        status:
+          type:
+            - string
+            - "null"
+        primary_status:
+          type:
+            - string
+            - "null"
+        ad_strength:
+          type:
+            - string
+            - "null"
+        approval_status:
+          type:
+            - string
+            - "null"
+        final_urls:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+  - name: campaign_daily
+    path: "customers/{{ config.customer_id | replace('-', '') }}/googleAds:search"
+    method: POST
+    body:
+      query: >-
+        SELECT segments.date, campaign.id, campaign.name, metrics.impressions, metrics.clicks,
+        metrics.interactions, metrics.cost_micros, metrics.conversions,
+        metrics.conversions_value, metrics.all_conversions, metrics.view_through_conversions,
+        metrics.video_trueview_views
+        FROM campaign
+        WHERE segments.date BETWEEN '{{ stream_interval.start_time }}' AND '{{ stream_interval.end_time }}'
+        AND campaign.status IN ('ENABLED', 'PAUSED', 'REMOVED')
+    records_path:
+      - results
+    primary_key:
+      - customer_id
+      - campaign_id
+      - date
+    pagination:
+      type: cursor
+      cursor_path:
+        - nextPageToken
+      param: pageToken
+      inject_into: body_json
+      stop_condition: "{{ not response.nextPageToken }}"
+    incremental:
+      cursor_field: date
+      format: "%Y-%m-%d"
+      start:
+        # Daily numbers go back 37 months: an older start is moved to 1095 days ago.
+        template: "{{ [config.start_date, format_datetime(now_utc() - duration('P1095D'), '%Y-%m-%d')] | max }}"
+      step: P30D
+      granularity: P1D
+      lookback: "P{{ config.lookback_days }}D"
+    transformations:
+      add_fields:
+        customer_id:
+          value: "{{ config.customer_id | replace('-', '') }}"
+          value_type: string
+        date:
+          value: "{{ record.segments.date }}"
+          value_type: string
+        campaign_id:
+          value: "{{ record.campaign.id }}"
+          value_type: string
+        campaign_name:
+          value: "{{ record.campaign.name }}"
+          value_type: string
+        impressions:
+          value: "{{ record.metrics.impressions }}"
+          value_type: integer
+        clicks:
+          value: "{{ record.metrics.clicks }}"
+          value_type: integer
+        interactions:
+          value: "{{ record.metrics.interactions }}"
+          value_type: integer
+        cost_micros:
+          value: "{{ record.metrics.costMicros }}"
+          value_type: integer
+        conversions:
+          value: "{{ record.metrics.conversions }}"
+          value_type: number
+        conversions_value:
+          value: "{{ record.metrics.conversionsValue }}"
+          value_type: number
+        all_conversions:
+          value: "{{ record.metrics.allConversions }}"
+          value_type: number
+        view_through_conversions:
+          value: "{{ record.metrics.viewThroughConversions }}"
+          value_type: integer
+        video_trueview_views:
+          value: "{{ record.metrics.videoTrueviewViews }}"
+          value_type: integer
+      remove_fields:
+        - campaign
+        - metrics
+        - segments
+        - customer
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        customer_id:
+          type:
+            - string
+            - "null"
+        campaign_id:
+          type:
+            - string
+            - "null"
+        campaign_name:
+          type:
+            - string
+            - "null"
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        impressions:
+          type:
+            - integer
+            - "null"
+        clicks:
+          type:
+            - integer
+            - "null"
+        interactions:
+          type:
+            - integer
+            - "null"
+        cost_micros:
+          type:
+            - integer
+            - "null"
+        view_through_conversions:
+          type:
+            - integer
+            - "null"
+        video_trueview_views:
+          type:
+            - integer
+            - "null"
+        conversions:
+          type:
+            - number
+            - "null"
+        conversions_value:
+          type:
+            - number
+            - "null"
+        all_conversions:
+          type:
+            - number
+            - "null"
+  - name: ad_group_daily
+    path: "customers/{{ config.customer_id | replace('-', '') }}/googleAds:search"
+    method: POST
+    body:
+      query: >-
+        SELECT segments.date, campaign.id, ad_group.id, ad_group.name, metrics.impressions,
+        metrics.clicks, metrics.interactions, metrics.cost_micros, metrics.conversions,
+        metrics.conversions_value, metrics.all_conversions, metrics.view_through_conversions,
+        metrics.video_trueview_views
+        FROM ad_group
+        WHERE segments.date BETWEEN '{{ stream_interval.start_time }}' AND '{{ stream_interval.end_time }}'
+        AND ad_group.status IN ('ENABLED', 'PAUSED', 'REMOVED')
+    records_path:
+      - results
+    primary_key:
+      - customer_id
+      - ad_group_id
+      - date
+    pagination:
+      type: cursor
+      cursor_path:
+        - nextPageToken
+      param: pageToken
+      inject_into: body_json
+      stop_condition: "{{ not response.nextPageToken }}"
+    incremental:
+      cursor_field: date
+      format: "%Y-%m-%d"
+      start:
+        # Daily numbers go back 37 months: an older start is moved to 1095 days ago.
+        template: "{{ [config.start_date, format_datetime(now_utc() - duration('P1095D'), '%Y-%m-%d')] | max }}"
+      step: P30D
+      granularity: P1D
+      lookback: "P{{ config.lookback_days }}D"
+    transformations:
+      add_fields:
+        customer_id:
+          value: "{{ config.customer_id | replace('-', '') }}"
+          value_type: string
+        date:
+          value: "{{ record.segments.date }}"
+          value_type: string
+        campaign_id:
+          value: "{{ record.campaign.id }}"
+          value_type: string
+        ad_group_id:
+          value: "{{ record.adGroup.id }}"
+          value_type: string
+        ad_group_name:
+          value: "{{ record.adGroup.name }}"
+          value_type: string
+        impressions:
+          value: "{{ record.metrics.impressions }}"
+          value_type: integer
+        clicks:
+          value: "{{ record.metrics.clicks }}"
+          value_type: integer
+        interactions:
+          value: "{{ record.metrics.interactions }}"
+          value_type: integer
+        cost_micros:
+          value: "{{ record.metrics.costMicros }}"
+          value_type: integer
+        conversions:
+          value: "{{ record.metrics.conversions }}"
+          value_type: number
+        conversions_value:
+          value: "{{ record.metrics.conversionsValue }}"
+          value_type: number
+        all_conversions:
+          value: "{{ record.metrics.allConversions }}"
+          value_type: number
+        view_through_conversions:
+          value: "{{ record.metrics.viewThroughConversions }}"
+          value_type: integer
+        video_trueview_views:
+          value: "{{ record.metrics.videoTrueviewViews }}"
+          value_type: integer
+      remove_fields:
+        - adGroup
+        - campaign
+        - metrics
+        - segments
+        - customer
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        customer_id:
+          type:
+            - string
+            - "null"
+        campaign_id:
+          type:
+            - string
+            - "null"
+        ad_group_id:
+          type:
+            - string
+            - "null"
+        ad_group_name:
+          type:
+            - string
+            - "null"
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        impressions:
+          type:
+            - integer
+            - "null"
+        clicks:
+          type:
+            - integer
+            - "null"
+        interactions:
+          type:
+            - integer
+            - "null"
+        cost_micros:
+          type:
+            - integer
+            - "null"
+        view_through_conversions:
+          type:
+            - integer
+            - "null"
+        video_trueview_views:
+          type:
+            - integer
+            - "null"
+        conversions:
+          type:
+            - number
+            - "null"
+        conversions_value:
+          type:
+            - number
+            - "null"
+        all_conversions:
+          type:
+            - number
+            - "null"

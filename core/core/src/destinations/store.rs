@@ -72,14 +72,6 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
         self.0.object_namespace()
     }
 
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: Duration,
-    ) -> Result<bool, CommitError> {
-        self.0.holds_former_name_store(pipeline_id, timeout)
-    }
-
     fn keeps_records_only(&mut self) {
         self.0.keeps_records_only();
     }
@@ -124,6 +116,10 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
 
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         self.0.confirm_place(pipeline_id, timeout)
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.0.control_read_limit()
     }
 
     fn read(
@@ -273,14 +269,6 @@ impl CommitControlPort for DestinationStore {
         self.ports.object_namespace()
     }
 
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: Duration,
-    ) -> Result<bool, CommitError> {
-        self.ports.holds_former_name_store(pipeline_id, timeout)
-    }
-
     fn keeps_records_only(&mut self) {
         self.ports.keeps_records_only();
     }
@@ -325,6 +313,10 @@ impl CommitControlPort for DestinationStore {
 
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         self.ports.confirm_place(pipeline_id, timeout)
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.ports.control_read_limit()
     }
 
     fn read(

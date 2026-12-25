@@ -331,7 +331,7 @@ fn execute_report(exercise: &Exercise<'_>, show: Show) -> Result<Exercised, Exec
     let mut http = Recorder::new(live);
     let mut secrets = RecordingSecrets::new(secrets);
     let mut outcome = exercise_pipeline(exercise, show, &mut http, &mut secrets)?;
-    save_recording(exercise, dir, http, secrets.seen())?;
+    write_recording(exercise, dir, http, secrets.seen())?;
     outcome.recorded = true;
     Ok(outcome)
 }
@@ -358,7 +358,7 @@ fn replay_report(
 
 /// Write the recording of the run that just succeeded to `dir`, with the pipeline document beside
 /// it. Nothing is written when the recording is refused.
-fn save_recording<H: HttpPort>(
+fn write_recording<H: HttpPort>(
     exercise: &Exercise<'_>,
     dir: &std::path::Path,
     http: Recorder<H>,

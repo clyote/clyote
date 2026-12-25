@@ -15,8 +15,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 impl execution::ExecutionPlan {
-    /// What the declared formats already show, before any run: a format the stream reads holds a
-    /// finer time than the one it sends, under `append`, or than the granularity between windows.
+    /// What the declarations already show, before any run: a format the stream reads holds a
+    /// finer time than the one it sends, under `append`, or than the granularity between windows;
+    /// or `oldest_first` under pages that a change at the source moves.
     #[must_use]
     pub fn cursor_format_warnings(&self) -> Vec<CursorNote> {
         let mut found = Vec::new();
@@ -27,18 +28,9 @@ impl execution::ExecutionPlan {
             let Some(stream) = self.streams.get(index) else {
                 continue;
             };
-            let Some(cursor) = stream
-                .cursor
-                .as_ref()
-                .filter(|cursor| cursor.kind == CursorKind::Datetime)
-            else {
+            let Some(cursor) = stream.cursor.as_ref() else {
                 continue;
             };
-            let read: Vec<FormatUnit> = cursor
-                .input_formats
-                .iter()
-                .filter_map(|format| format_unit(format))
-                .collect();
             let mut note = |kind| {
                 found.push(CursorNote {
                     stream: stream.metric_stream.to_string(),
@@ -46,6 +38,22 @@ impl execution::ExecutionPlan {
                     kind,
                 });
             };
+            if cursor.oldest_first
+                && stream
+                    .pagination
+                    .as_ref()
+                    .is_some_and(|pagination| pagination.counts_position())
+            {
+                note(CursorNoteKind::CountedPages);
+            }
+            if cursor.kind != CursorKind::Datetime {
+                continue;
+            }
+            let read: Vec<FormatUnit> = cursor
+                .input_formats
+                .iter()
+                .filter_map(|format| format_unit(format))
+                .collect();
             let granularity = if cursor.granularity_months > 0 {
                 Some(FormatUnit::Months(cursor.granularity_months))
             } else {
@@ -106,6 +114,15 @@ impl execution::ExecutionPlan {
                 kind,
             });
         };
+        if cursor.oldest_first
+            && self.selects_incremental(index)
+            && stream
+                .pagination
+                .as_ref()
+                .is_some_and(|pagination| pagination.counts_position())
+        {
+            note(CursorNoteKind::CountedPages);
+        }
         if seen.unreadable > 0 {
             note(CursorNoteKind::Unreadable {
                 records: seen.unreadable,
@@ -220,6 +237,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             && stream.repair_requests_interval_start()
             && execution::cursor::coarser_than_a_second(&cursor.format).is_some();
         let mut seen = CursorValues::default();
+        let mut span: Option<(DateTime<Utc>, DateTime<Utc>)> = None;
         for record in records {
             let value = record
                 .get(&cursor.field)
@@ -239,9 +257,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             };
             page.readable += 1;
             if let Some(at) = at {
+                let (low, high) = span.unwrap_or((at, at));
+                span = Some((low.min(at), high.max(at)));
                 seen.finer_than_granularity |= windowed && !on_granularity(cursor, at);
                 seen.finer_than_format |= repeats && !sent_whole(cursor, at);
             }
+        }
+        if let Some(span) = span {
+            self.note_span(window.index, span);
         }
         if seen != CursorValues::default() {
             self.report

@@ -16,7 +16,7 @@
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `mysql` job of the Gate, against a MySQL 8.4 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
-| Required settings | `host`, `database`, `user`, `password_secret` |
+| Required settings | `host`, `database`, `username`, `password_secret` |
 | Against a live service | Run against a real MySQL 8.4 server in this repository's tests. Not run against a managed service. |
 
 
@@ -42,15 +42,15 @@ The `destination` block of the Pipeline holds the server, the target and what is
 | `host` | yes | Server host name or address. |
 | `port` | no | Server port. Default 3306. |
 | `database` | yes | Database that holds the stream tables and the control table, at most 64 characters. In MySQL a database is also a schema. It must exist. |
-| `user` | yes | Account the destination connects as. |
+| `username` | yes | Account the destination connects as. |
 | `password_secret` | yes | Secret reference of the account's password. The password is never a field of a document, a log line or a diagnostic. The resolved version is recorded with the run. |
-| `allow_plain_loopback` | no | `true` allows a connection without TLS, and only to a numeric loopback address. Default `false`. |
+| `ssl_mode` | no | `verify-full` (default) requires TLS and checks the server certificate and host name. `disable` connects without TLS and is accepted only for a numeric loopback address. |
 | `table_prefix` | no | Default `clyote`. At most 64 characters, not starting with `_clyote_`. |
 | `write_mode` | no | `append`, `overwrite`, `append_deduped` or `overwrite_deduped`. Default `overwrite`. |
 | `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records, so an empty answer does not replace the table with nothing. Nothing of the run is written. Append modes are unchanged. Default `true`. Set `false` to allow an empty replacement. |
 | `schema` | yes | The record schema; see [Types](#types). |
 
-TLS is required unless `allow_plain_loopback` is set, and the connection uses rustls with the
+TLS is required unless `ssl_mode` is `disable`, and the connection uses rustls with the
 aws-lc-rs provider. The plain loopback connection is what the tests here ran; a TLS connection to a
 real server has not been run against this destination.
 
@@ -262,12 +262,20 @@ The destination creates tables and adds columns and never drops anything. It ret
 * **A large overwrite is one transaction.** `DELETE` of every row keeps the old rows in the undo
   log until the commit; a very large table needs the disk and the time for that.
 * **`path` is bounded.** A control path over 512 characters is refused by the server.
-* **Checkpoints publish with the run.** Independent window checkpoints are not published: the run
-  publishes once. With `commit_granularity: window` the run reads as many datetime windows as its
-  `limits.partitions` hold, publishes them with the cursor at the end of the last, and the terminal
-  record keeps the flag that windows remain for the next run, so a backfill of more windows than
-  `max_partitions` is read over chained runs. A run that stops part way does not keep its earlier
-  windows.
+* **Window commits.** An incremental `append` or `append_deduped` stream with a stepped datetime
+  cursor, or with `incremental.oldest_first`, commits while it reads, each time in one InnoDB transaction with its cursor and the
+  pointer: by default for a Pipeline with one selected stream and no quality checks, when
+  [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
+  `commit_granularity: window`. A table change is committed by MySQL before that transaction, as
+  before the final one. A run that reaches a limit after a commit empties the staging and succeeds,
+  with windows remaining. A run that stops part way keeps its earlier windows. When the answer
+  to such a commit is lost, the destination reads the pointer back and compares the bytes it wrote.
+  When they are there, the commit landed and the run stops at it, because the staging went with the
+  connection: it asks the source for nothing more, and the next run goes on from the pointer. When
+  another holder wrote the pointer, the run ends as one that lost its lease. When the pointer cannot
+  be read, it ends with `commit_outcome_unknown`. A run reads as many datetime
+  windows as its `limits.partitions` hold, and its record says that windows remain.
+  `commit_granularity: run` publishes once, at the end.
 
 ## Refusals
 

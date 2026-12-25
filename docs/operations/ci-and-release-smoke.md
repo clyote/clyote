@@ -2,12 +2,8 @@
 
 The cloud release smoke writes to GCP, is opt-in, and never runs in CI.
 
-## Local API conformance replay (removed)
+## Script safety tests
 
-The `postman-replay` CI job and `dev/scripts/postman-conformance.sh` were removed on 2026-11-29.
-The job required a Fleetio simulation from the former `sources/fleetio/simulations/light-hardening/`
-directory. The simulation files had already been removed. The `clyote-ci postman` verifier and the
-ignored `postman_*` harnesses of `http_error_conformance` remain in the tree without a caller.
 The gate that runs in CI is `dev/scripts/gate.sh`; see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ```sh
@@ -15,9 +11,6 @@ cargo test --locked -p clyote-ci --features test-fixtures   # evidence and scrip
 ```
 
 The Rust tests also preserve the PostgreSQL script's exact ignored-test selection, passing-test accounting and cleanup. That disposable database gate now runs five correctness tests separately: snapshot/resume, JSON values/rejections, cursor boundaries, JSON budgets and committed-read retry. Adapter memory remains a separate measurement.
-
-The former simulation ran without a Postman login (checked with an empty home
-directory; the first start downloads dataset support for about 5 s).
 
 ## Cloud release smoke (operator-run, writes to GCP)
 
@@ -95,6 +88,8 @@ release as provider-validated.
 Local Docker, Colima and Lima remain off. `dev/scripts/check-host.sh` runs the Rust tooling tests and strict lint using fake provider commands and bounded loopback processes; it never provisions a container or server. It is also the CI tooling-test entrypoint. Full `cargo test --workspace --locked --features clyote-extract/duckdb`, `dev/scripts/check-features.sh`, corpus fixtures and the Postman replay use host processes, with their documented native dependencies and serialized execution when run in a shared checkout. Ignored provider/database/cgroup checks do not become passes through those commands.
 
 `dev/scripts/test-postgres-local.sh --external` requires both `CLYOTE_TEST_POSTGRES_DISPOSABLE=1` and a decimal `CLYOTE_TEST_POSTGRES_PORT` in 1..65535. The Rust tests fix the host to `127.0.0.1` and use only their disposable `clyote_test` fixture. This mode performs no Docker calls and never starts a server. Do not point it at a non-disposable local database: the tests create/drop fixture tables. No host-native PostgreSQL binary was available in the resumed inventory, so no local server was installed or started. The `postgres` CI job supplies a fresh PostgreSQL 17 service with an automatically assigned port and runs the same exact counted checks through `--external`: five of the PostgreSQL source, then 22 of the PostgreSQL destination adapter and 2 of the binary writing to it, each one ignored test run alone. `--local-podman` starts a disposable `postgres:17` in rootless Podman (512 MiB, a free loopback port, a password generated for the run and passed by name) and runs the destination and binary checks only; it is the way to run them on a developer machine.
+
+The `postgres` job also runs `dev/scripts/test-postgres-tls.sh`, on a hosted runner only. It starts a `postgres:17-alpine` that takes only `hostssl` with `scram-sha-256` over the network, with a certificate authority and a server certificate made for the run, once with RSA and SHA-256 and once with ECDSA P-256 and SHA-512. It proves that the adapter signs in with channel binding required, reads a result of 8 MiB, and refuses an unknown authority and a certificate for another name.
 
 After those five correctness checks, `dev/scripts/measure-postgres-hosted.sh` runs the existing sixth memory workload directly at4k/40k rows using one hashed test executable and GNUtime. Its managed-only step receives the same service ID/port and retains raw child RSS, exact Rust workload counters and separately identified service cgroupv2 snapshots under `target/ci/postgres/memory`, including partial failures. The Rust workload checks requested rows/cursor and bounded batches. Service peaks are lifetime high-water marks, limits may be unlimited, and event/OOMKilled interpretation remains a separate artifact review. A successful capture alone establishes no OOM-free result, cgroup limit, constant memory, production minimum, writer-memory or provider qualification.
 

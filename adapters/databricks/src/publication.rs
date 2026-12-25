@@ -549,7 +549,7 @@ impl Publisher<'_> {
                     if matches!(waited, Some(Ok(_))) || history.as_deref() == Some("FINISHED") {
                         let mut done = journal;
                         done.done = true;
-                        save_step(store, path, Some(generation), &done)?;
+                        write_step(store, path, Some(generation), &done)?;
                         return Ok(());
                     }
                     let failed = journal.rejected
@@ -600,23 +600,23 @@ impl Publisher<'_> {
             return Err(SqlError::Stopped);
         }
         // Only the process that writes this journal version may submit its statement.
-        let generation = save_step(store, path, expected, &journal)?;
+        let generation = write_step(store, path, expected, &journal)?;
         match self.api.submit(&sql, &[], Some(&journal.tag), timeout) {
             Ok(statement) => {
                 let id = statement.statement_id.clone();
                 journal.statement_id = Some(id.clone());
-                let next = save_step(store, path, Some(generation), &journal)?;
+                let next = write_step(store, path, Some(generation), &journal)?;
                 match self.api.wait(&id, Some(statement), self.end, self.cancel) {
                     Ok(_) => {}
                     Err(SqlError::Failed) => {
                         journal.rejected = true;
-                        save_step(store, path, Some(next), &journal)?;
+                        write_step(store, path, Some(next), &journal)?;
                         return Err(SqlError::Failed);
                     }
                     Err(_) => return Err(unresolved),
                 }
                 journal.done = true;
-                save_step(store, path, Some(next), &journal)?;
+                write_step(store, path, Some(next), &journal)?;
                 Ok(())
             }
             Err(
@@ -626,7 +626,7 @@ impl Publisher<'_> {
                 | SqlError::Stopped),
             ) => {
                 journal.rejected = true;
-                save_step(store, path, Some(generation), &journal)?;
+                write_step(store, path, Some(generation), &journal)?;
                 Err(error)
             }
             Err(_) => Err(unresolved),
@@ -734,7 +734,7 @@ impl Publisher<'_> {
 }
 
 /// Write one journal version. `expected` is the version this writer read, or `None` to create.
-fn save_step(
+fn write_step(
     store: &mut dyn CommitControlPort,
     path: &str,
     expected: Option<u64>,

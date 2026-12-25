@@ -28,9 +28,10 @@ A repair never resets the live cursor, never runs the pipeline from zero, and ne
 
 ## Support by destination and operation
 
-The repair has four commands, `plan`, `run`, `list` and `abandon` (and the MCP tools `repair`, with `plan` or
-`abandon`, and `list_repairs`). A repair that stopped is resumed by running the same `run` again, which
-continues at the first window that is not committed; there is no separate command. A destination declares its repair
+This page calls the four things a repair does `plan`, `run`, `list` and `abandon`. They are
+`clyote repair --plan`, `clyote repair`, `clyote list repairs` and `clyote repair --abandon ID` (over MCP, the
+tools `repair`, with `plan` or `abandon`, and `list_repairs`). A repair that stopped is resumed by running the
+same `run` again, which continues at the first window that is not committed; there is no separate command. A destination declares its repair
 once, in the `repair` block of its manifest and in its runtime, so every command takes part together or is refused
 together: no destination plans a repair that it cannot run.
 
@@ -284,7 +285,7 @@ clyote repair <file> --abandon <id> [--plan] [--yes] [--json]
 
 It asks first; without a terminal it needs `--yes`. `--plan` says which repair would end, and writes nothing.
 
-Ends a repair. Its committed windows stay committed: abandon removes no row of the view and no committed file. It does delete what the repair left that no view holds: the objects a replacing window superseded and had not yet deleted (see [Replacing the period](#replacing-the-period)), and the staged parts of windows that failed or were cut off before their commit (for a repair of an `append_deduped` stream the staged parts are left, because its merged views leave earlier parts out of the view while the history names them). The cleanup is best effort for the staged parts: what it could not delete is counted in `cleanup_failed` and stays in the store until it is removed. Its range no longer
+Ends a repair. Its committed windows stay committed: abandon removes no row of the view and no committed file. It does delete what the repair left that no view holds: the objects a replacing window superseded and had not yet deleted (see [Replacing the period](#replacing-the-period)), and the staged parts of windows that failed or were cut off before their commit (for a repair of an `append_deduped` stream `abandon` leaves the staged parts, because its merged views leave earlier parts out of the view while the history names them; [`clyote ops clean`](../operations/commit-pointer-archive.md) removes those that no view and no history names). The cleanup is best effort for the staged parts: what it could not delete is counted in `cleanup_failed` and stays in the store until it is removed. Its range no longer
 blocks an overlapping repair, and the same `run` command starts a new repair. Abandon is one conditional write of
 the commit pointer. It starts no run and writes no run record, and it needs an idle pipeline.
 
@@ -472,7 +473,7 @@ it uses the same rule as a normal run of that stream, and it needs the stream's 
 - `rows.written` counts the rows the window handed to the merge, not the rows that changed.
 - **Not repaired.** `snowflake` and `redshift` do not list `append_deduped` among their write modes, so their
   repair stays `append` only. `bigquery`, `databricks`, `clickhouse` and the other destinations that take no part in
-  a repair refuse as before with `CLY-REPAIR-DESTINATION-UNSUPPORTED`.
+  a repair refuse with `CLY-REPAIR-DESTINATION-UNSUPPORTED`.
 
 ## Streams with partitions
 
@@ -740,7 +741,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
 - **Through the commit pointer** (`clyote-view`, transform, enrich): a repair window's files appear with the commit
   that adds them, after every file committed before. A `clyote-view` cursor reads them as new objects of a view
   that only grew, so the derived tables receive the repaired rows on their next run.
-- **The raw folder** (`data/<raw_path>/<raw_name>/[dt=D/]part-<n>.parquet`, or `raw/...` for what an earlier release published): the files arrive after the commit,
+- **The raw folder** (`data/<raw_path>/<raw_name>/[dt=D/]part-<n>.parquet`, or `raw/...` for a stream published there): the files arrive after the commit,
   under the next free numbers of their days. A reader that lists the folder during the copy can see some of a
   window's files and not the rest. A file never replaces another, and a name never changes its bytes.
 - **An external table over the raw folder**: the repaired rows appear in their days when the copy completes. A
@@ -836,10 +837,6 @@ Beside the eight cases, the Gate runs these proofs, through the `clyote` binary 
   the period of each of the three, `skip_existing` and `when_changed` are refused for each with
   `CLY-REPAIR-DEDUP-FORMAT-UNSUPPORTED`, and an Avro `append_deduped` stream is merged by key. `duckdb` writes no file
   format. The `gcs`, `s3` and `azure_blob` stores have no repair test with another format than Parquet.
-- **A view migrated by `clyote ops migrate`**, in the in-memory harness of the core tests
-  (`core/core/tests/unit/execution/tests/repair_run.rs`): a `replace` repair of a period that cuts through migrated
-  parts replaces it, removes the superseded parts from the view and deletes them at their migrated names, and a repair
-  of an `append_deduped` stream merges into the migrated view by key. A repair never reads the moved-part records.
 
 The emulators are third-party implementations: a pass shows that the repair works over each store's protocol against a
 server Clyote did not write, and says nothing about the cloud services. The `flat_parts` layout shares the commit path
@@ -908,7 +905,7 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `done_through` | string | Every window ending at or before this instant is committed. |
 | `windows` | object | `committed_this_run`, `committed_total`, `total` and `remaining`. |
 | `rows` | object | This run's `written`, `skipped_existing`, `skipped_unchanged`, `outside_range`, `existing_without_key` and `removed` (the rows of a replaced period that the source no longer returned and the window's commit removed from the view; `0` unless `dedup` is `replace`). |
-| `checkpoint_outputs` | array | The objects this run committed, as `clyote run --json` lists them. |
+| `checkpoint_outputs` | array | What this run committed window by window, as `clyote run --json` lists it: objects, or for a database table that a failed run wrote, the rows of each stream. |
 | `run_record` | string or null | The URI of the run record. |
 | `publication_warnings` | array | As for `clyote run --json`. |
 | `warnings` | array | What the runs warned about, such as partitions a `replace` does not read again. Absent when there is nothing to say. |

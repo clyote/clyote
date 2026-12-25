@@ -106,6 +106,24 @@ fn an_azure_account_and_authorization_come_from_the_azure_variables() {
 
 #[cfg(feature = "azure")]
 #[test]
+fn an_az_address_of_another_azure_cloud_takes_no_account_in_the_path() {
+    let government = environment(&[
+        ("AZURE_STORAGE_ACCOUNT", "devacct"),
+        (
+            "AZURE_STORAGE_SERVICE_ENDPOINT",
+            "https://devacct.blob.core.usgovcloudapi.net/",
+        ),
+    ]);
+    let (document, _) = azure_settings("configs", &government).unwrap();
+    let config = clyote_azure_blob::AzureBlobConfig::parse(&document).unwrap();
+    assert_eq!(
+        config.endpoint().unwrap().resource_path("configs", None),
+        "/configs"
+    );
+}
+
+#[cfg(feature = "azure")]
+#[test]
 fn an_azure_endpoint_is_reduced_to_its_origin() {
     for public in [
         "https://devacct.blob.core.windows.net",

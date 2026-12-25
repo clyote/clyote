@@ -63,17 +63,17 @@ uuid.workspace = true
 # writer render a `UTC` timestamp column, which the output rows convert.
 # `ipc_compression` compresses the spool files of a derived run (`derived::spool`).
 arrow = { version = "=59.3.3", features = ["chrono-tz", "ipc_compression"], optional = true }
-clyote-core = { path = "../core", version = "=0.4.4" }
-clyote-formats = { path = "../formats", version = "=0.4.4", optional = true }
-clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.4.4", optional = true }
-clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.4.4", optional = true }
-clyote-pubsub = { path = "../../providers/gcp/pubsub", version = "=0.4.4", optional = true }
-clyote-secret-manager = { path = "../../providers/gcp/secret-manager", version = "=0.4.4", optional = true }
-clyote-aws-secrets = { path = "../../providers/aws/secrets", version = "=0.4.4", optional = true }
-clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.4.4", default-features = false, optional = true }
-clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.4.4", default-features = false }
-clyote-local = { path = "../../adapters/local", version = "=0.4.4", optional = true }
-clyote-object-store = { path = "../object-store", version = "=0.4.4", optional = true }
+clyote-core = { path = "../core", version = "=0.1.0" }
+clyote-formats = { path = "../formats", version = "=0.1.0", optional = true }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.1.0", optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.1.0", optional = true }
+clyote-pubsub = { path = "../../providers/gcp/pubsub", version = "=0.1.0", optional = true }
+clyote-secret-manager = { path = "../../providers/gcp/secret-manager", version = "=0.1.0", optional = true }
+clyote-aws-secrets = { path = "../../providers/aws/secrets", version = "=0.1.0", optional = true }
+clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.1.0", default-features = false, optional = true }
+clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.1.0", default-features = false }
+clyote-local = { path = "../../adapters/local", version = "=0.1.0", optional = true }
+clyote-object-store = { path = "../object-store", version = "=0.1.0", optional = true }
 
 [dev-dependencies]
 futures-executor = "0.3"

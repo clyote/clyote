@@ -3,7 +3,6 @@
   "license": "Product license for project-authored code and descriptors.",
   "patterns": [
     "sources/api/0.1.0/manifest.yaml",
-    "sources/api/0.1.1/manifest.yaml",
     "sources/bigquery/manifest.yaml",
     "sources/derived/manifest.yaml",
     "sources/duckdb/manifest.yaml",
@@ -34,7 +33,6 @@
     "destinations/sheets/manifest.yaml",
     "destinations/snowflake/manifest.yaml",
     "sources/api/0.1.0/manifest.yaml",
-    "sources/api/0.1.1/manifest.yaml",
     "sources/bigquery/manifest.yaml",
     "sources/derived/manifest.yaml",
     "sources/duckdb/manifest.yaml",

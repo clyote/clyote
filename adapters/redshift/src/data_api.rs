@@ -328,9 +328,9 @@ pub fn classify_response(response: &DataApiHttpResponse) -> Result<PollState, Da
             message: response.body.clone(),
         });
     }
-    let val: Value = serde_json::from_str(&response.body)
+    let answer: Value = serde_json::from_str(&response.body)
         .map_err(|e| DataApiError::InvalidResponse(e.to_string()))?;
-    let status_str = val
+    let status_str = answer
         .get("Status")
         .and_then(Value::as_str)
         .ok_or_else(|| DataApiError::InvalidResponse("missing Status field".to_owned()))?;
@@ -339,7 +339,7 @@ pub fn classify_response(response: &DataApiHttpResponse) -> Result<PollState, Da
         "FINISHED" => Ok(PollState::Finished),
         "ABORTED" => Ok(PollState::Aborted),
         "FAILED" => {
-            let err = val
+            let err = answer
                 .get("Error")
                 .and_then(Value::as_str)
                 .unwrap_or("unknown Redshift error")
@@ -418,9 +418,9 @@ pub fn execute_statement(
         &Value::Object(map),
         now_secs,
     )?;
-    let val: Value = serde_json::from_str(&response.body)
+    let answer: Value = serde_json::from_str(&response.body)
         .map_err(|e| DataApiError::InvalidResponse(e.to_string()))?;
-    let id = val
+    let id = answer
         .get("Id")
         .and_then(Value::as_str)
         .ok_or_else(|| DataApiError::InvalidResponse("missing Id in ExecuteStatement".to_owned()))?
@@ -461,9 +461,9 @@ pub fn submit_batch(
         &Value::Object(map),
         now_secs,
     )?;
-    let val: Value = serde_json::from_str(&response.body)
+    let answer: Value = serde_json::from_str(&response.body)
         .map_err(|e| DataApiError::InvalidResponse(e.to_string()))?;
-    Ok(val
+    Ok(answer
         .get("Id")
         .and_then(Value::as_str)
         .ok_or_else(|| {

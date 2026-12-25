@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: slack
 version: 0.1.0
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 description: |
   Slack: channels, users and channel messages, through the Web API. Read only.
 

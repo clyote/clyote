@@ -36,7 +36,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 ## Operate
 
-- [Upgrading](operations/upgrading.md): what the rename to Clyote changed and what happens to a destination an earlier name wrote, then what each version from 0.1.0 to 0.1.11 asked of an operator, the contract version 3 migration and its limits, and what a rollback can and cannot do.
+- [Upgrading](operations/upgrading.md): how to move to a newer version, how to go back and what a version number promises.
 - [Observability with OpenTelemetry](operations/observability.md)
 - [Read the runs with SQL](operations/run-tables.md): the views a PostgreSQL database keeps of runs, cursors, checks and model tokens.
 - [Tell someone when a run fails](operations/notify.md): one message to a webhook when a run fails, works again or meets a changed schema.
@@ -47,7 +47,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Backup observed attachment bytes](operations/attachment-backup.md)
 - [Destination operation capabilities](operations/destination-capabilities.md)
 - [Claim cost as terminal history grows](operations/commit-history-claim-scaling.md)
-- [Read the tables of a `gcs` destination with BigQuery](operations/bigquery-external-table.md) and the [BigQuery migration guide](operations/bigquery-migration.md)
+- [Read the tables of a `gcs` destination with BigQuery](operations/bigquery-external-table.md) and the [BigQuery setup guide](operations/bigquery-setup.md)
 
 ## Release and maintenance
 
@@ -55,7 +55,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Release and upgrades runbook](operations/release-and-upgrades-runbook.md): the maintainers' checklist (fork dry run, dependency and toolchain moves), not the operator upgrade path.
 - [CI API replay and cloud release smoke](operations/ci-and-release-smoke.md)
 - [Supply-chain checks](operations/supply-chain.md)
-- [Clyote validation language and release readiness](operations/tooling-policy.md)
+- [Language rule and scripts run by hand](operations/tooling-policy.md)
 
 ## Reference
 
@@ -86,6 +86,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 ## Architecture
 
+- [Names in the code](architecture/names.md)
 - [Repository layout](architecture/repository-layout.md) and [product layout and configuration boundaries](architecture/product-layout-decisions-2026-11-26.md)
 - [Native Clyote manifest (`kind: manifest`)](architecture/native-clyote-manifest-migration-2026-11-28.md) and [template engine architecture (MiniJinja seam)](architecture/minijinja-replacement-note.md)
 - [Date partitioning](architecture/date-partitioning.md) and [checkpointing partitioned streams](architecture/checkpoint-partitioned-streams-2026-11-23.md)

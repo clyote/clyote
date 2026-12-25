@@ -22,13 +22,13 @@ lists the behaviour you can meet and what to do about it.
 | --- | --- | --- |
 | GCS and local directory | One conditional write of the commit pointer makes the verified data objects and their state visible together. Readers see the committed view through the pointer. | `checkpoint_commits_load_everything_once_and_later_runs_repeat_nothing`, `incremental_append_deduped_replaces_view_and_advances_cursor_atomically` |
 | DuckDB | One transaction writes the rows, the state and the run record. If a checkpoint transaction fails, neither the rows nor the state change. Clyote adds the run record to the commit pointer in a separate step after that transaction. | `a_failed_checkpoint_transaction_leaves_no_rows_and_no_cursor` |
-| PostgreSQL | One transaction writes the rows, the cursor state, the run record and the commit pointer. A reader of the tables and a reader of `clyote status` see the same state. If the connection is lost after the commit was sent, the run record decides whether it landed. | `a_connection_killed_before_commit_leaves_no_rows_no_table_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` |
-| SQL Server | One transaction commits the rows, the cursor state, the run record and the fenced pointer; table creation and added columns are DDL that SQL Server runs inside that transaction, so a run cut before `COMMIT` leaves no table either. The run key identifies the committed outcome after a lost acknowledgement. A reader sees the old state or the new one under snapshot isolation; under `READ COMMITTED` it waits for the commit. Tested against SQL Server 2022. | `a_connection_killed_before_commit_leaves_no_rows_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` (ignored SQL Server suite) |
+| PostgreSQL | One transaction writes the rows, the cursor state, the run record and the commit pointer. A reader of the tables and a reader of `clyote status` see the same state. If the connection is lost after the commit was sent, the run record decides whether it landed. A window commit is one such transaction without the run record; the run stays active. | `a_connection_killed_before_commit_leaves_no_rows_no_table_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` |
+| SQL Server | One transaction commits the rows, the cursor state, the run record and the fenced pointer; table creation and added columns are DDL that SQL Server runs inside that transaction, so a run cut before `COMMIT` leaves no table either. The run key identifies the committed outcome after a lost acknowledgement. A reader sees the old state or the new one under snapshot isolation; under `READ COMMITTED` it waits for the commit. Tested against SQL Server 2022. A window commit is one such transaction without the run record; the run stays active. | `a_connection_killed_before_commit_leaves_no_rows_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` (ignored SQL Server suite) |
 | ClickHouse | Each overwritten table is replaced by one `EXCHANGE TABLES` statement, so a reader sees the previous table or the complete replacement of that table. Nothing is atomic across the streams of a run, because each stream is swapped on its own, and there is no multi-statement transaction. An append is not atomic when its insert spans more than one block. The publication markers are rows of `<table_prefix>_control`, and the lease is a best-effort insert-only log in `<table_prefix>_lease_log`. An incremental stream (append only) keeps its committed cursor in the marker of the rows it covers: the cursor is written with the `publishing` marker and counts only once a `published` marker carries it, so a retry that finds the rows landed and the `published` marker missing confirms them and moves the cursor without appending again. The cursor is fenced only as far as the lease is, which is best effort. The adapter's tests drive the statements against a transport fake, and no ClickHouse server has run them. See the [page](destinations/clickhouse.md). | none |
 | BigQuery | One transaction script applies the table changes. Clyote saves the job intent before it submits the job. It publishes its own control state in a separate step after the job succeeds, and it can recover a successful job by its ID before it publishes that state. | `multi_stream_transaction_combines_targets_and_names_temp_tables_uniquely`, `bigquery_submission_persists_intent_first_and_retries_same_intent`, `expired_bigquery_attempt_recovers_success_before_marking_the_run_failed` |
 | Snowflake | One request carries one `BEGIN` … `COMMIT` transaction. It moves the commit pointer in `clyote_control_objects`, writes the run receipt, and inserts the rows of each stream (deleting the old rows first for `overwrite`). The pointer update and each data statement carry the lease guard, so a run that lost its lease changes nothing. When the answer is lost, a new session reads the receipt to decide the outcome. Written against Snowflake's SQL API v2 description and never run against a Snowflake account. See the [page](destinations/snowflake.md). | `the_publication_is_one_guarded_transaction_and_truncates_nothing`, `a_lost_answer_is_settled_by_the_receipt` (offline) |
 | Databricks | In `atomic` mode, the default, one `BEGIN ATOMIC` statement applies the control compare-and-set and every stream's DML to catalog-managed Delta tables. The design is that either all of it commits or none does. In `separate` mode, the run claims the control row first and runs one journaled statement per stream, so readers can see a partial publication until the control row commits. Clyote saves the intent in the control bucket before it publishes. Not yet run against a warehouse. See [the Databricks destination](destinations/databricks.md). | `table_and_control_statements_name_their_owner`, `the_recovery_table_decides_every_case` (offline; written, not run) |
-| MySQL | One InnoDB transaction writes the rows, the cursor state, the run record and the commit pointer, for every write mode; an overwrite deletes and inserts inside it. A reader of the tables and a reader of `clyote status` see the same state. If the connection is lost after the commit was sent, the run record decides whether it landed. Table creation and added columns are DDL that MySQL commits before the transaction. | `a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture`, `a_connection_killed_before_commit_leaves_no_rows_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` |
+| MySQL | One InnoDB transaction writes the rows, the cursor state, the run record and the commit pointer, for every write mode; an overwrite deletes and inserts inside it. A reader of the tables and a reader of `clyote status` see the same state. If the connection is lost after the commit was sent, the run record decides whether it landed. Table creation and added columns are DDL that MySQL commits before the transaction. A window commit is one such transaction without the run record; the run stays active. | `a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture`, `a_connection_killed_before_commit_leaves_no_rows_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` |
 | Amazon S3 (emulator only) | A compare-and-set of the commit pointer sends the ETag it read in `If-Match`, and a create uses `If-None-Match: *`. The verified objects and the state become visible together, as on Cloud Storage. Tested against the floci AWS emulator and never run against Amazon S3. See [Amazon S3 destination](#amazon-s3-destination). | Named in [Amazon S3 destination](#amazon-s3-destination) |
 | Azure Blob Storage (emulator only) | A compare-and-set of the commit pointer sends the blob's ETag in `If-Match`, and a create uses `If-None-Match: *`. Tested against the floci-az emulator and never run against Microsoft's service. See [Azure Blob Storage destination](#azure-blob-storage-destination). | Named in [Azure Blob Storage destination](#azure-blob-storage-destination) |
 | Amazon Redshift | One `BatchExecuteStatement` carries the publication: an `UPDATE` of the commit pointer guarded by the generation the run was leased at, a guard that fails unless the pointer holds this run's bytes, the run receipt, and for each stream a `DELETE` (`overwrite` only) and an `INSERT ... SELECT` from its staging table. The Data API is documented to run a batch as one transaction. When two runs of one pipeline saw one generation, the guard makes the second batch fail once the first has moved the pointer; that the service serializes the two writes is not verified here. Written against the Data API description; no test has run it against Amazon Redshift. See the [page](destinations/redshift.md). | The crate's tests use a transport fake; see the [page](destinations/redshift.md) |
@@ -95,9 +95,9 @@ says otherwise.
   run. A reader never sees a mixture of the two (the divergences below name the types that cannot promise it for every
   stream).
 - **`append_deduped`** (incremental only). The view keeps one row per primary key. The winner of each key in the run
-  replaces the committed row, or is added when the key is new. On files and buckets the run reads the rows the table
-  already holds, and they count in `limits.max_records`: a table with more rows than that (100,000 by default, at most
-  1,000,000) takes no further run. Use a database or a warehouse for a larger table.
+  replaces the committed row, or is added when the key is new. On files and buckets `limits.max_records` and
+  `limits.max_total_bytes` bound what one run brings, and a table may hold more (see
+  [Large deduplicated tables](#large-deduplicated-tables)).
 - **`overwrite_deduped`** (full refresh only). As `overwrite`, with one row per primary key.
 
 For both deduplicating modes the key and the winner follow one rule:
@@ -110,6 +110,35 @@ For both deduplicating modes the key and the winner follow one rule:
   must be a typed destination column, or the run is refused before any source request
   (`CLY-DEDUP-CURSOR-*`). The full rule is in the
   [deduplication contract](../compatibility/destination-output-contract.md#deduplication-contract).
+
+### Large deduplicated tables
+
+This is about `append_deduped` into `local`, `gcs`, `s3` and `azure_blob`. While the table and the rows of the run fit
+the run's limits together, the run merges the whole table. A table that does not fit is merged one committed file at a
+time, with no setting:
+
+- A file that holds a key the run changes is written again without the old row. The other files stay as they are, and
+  the rows the run adds or changes go into new files. When more than 16 files each hold fewer than half the rows of the
+  largest one, they are written together. After a schema change every file is written again, once. With
+  `table: iceberg`, a file without the column IDs of the table, such as one written before `table` was set, is written
+  again too, by the next run that has rows.
+- The run keeps only its own rows, which keep their limits, so memory and spill files do not follow the table. **It
+  still reads the whole table**: the time and the data read grow with it. A run that reaches its deadline says how many
+  files it read and names `limits.deadline_seconds` (600 by default, at most 86,400).
+- The run says what it did, such as `orders: 1,200,000 rows in 80 files were read; 3 files were replaced, 77 were
+  kept, 4 new files were written.` With `--json` the same counts are in `merged_by_file`.
+- The merge has to know that the table holds one row for each key. The commit record of an `append_deduped` run says
+  so. When it does not (the last commit is from a `repair`, or the
+  `primary_key` changed, for example), the run first reads the table for its keys, holding 16 bytes for each row, at
+  most half of the destination buffer: about 2,000,000 rows with a 64 MiB buffer. That run records the result, and
+  later runs do not check.
+
+Three tables are refused with `CLY-RUN-BUDGET`, and nothing is committed: one that holds some key more than once (it
+was loaded with `append` before, its key changed, or `compact_every_runs` above 1 left rows to merge) and is too large
+to merge whole: raise `limits.max_records` for one run; one too large to check with the
+buffer at hand; and one whose files one commit record cannot list. A run whose own rows do not fit its limits is
+refused. A table with `date_partitioning` is not merged file by file, so the limits of a run still bound it, and
+`clyote repair` merges in memory.
 
 ### The matrix
 
@@ -257,7 +286,7 @@ every scenario that applies to them; the other pairs are refused offline and are
 | `crash_before_commit` | all | A run that stops before its commit leaves the previous view and cursor; its run key then completes it once. |
 | `dedup_key_and_winner` | `append_deduped`, `overwrite_deduped` | One row per key; the highest cursor wins over a later position; a newer cursor replaces the committed row. |
 | `schema_drift_addition` | all | A new nullable column is applied by default and the old rows read back with no value for it. |
-| `empty_run` | all | An empty answer is refused by `overwrite` and `overwrite_deduped` with the previous data kept, and adds no row to the others. Two differences between destinations are recorded in the suite and not hidden: `duckdb` refuses the empty overwrite under the generic code `execution_failed` where an object destination reports `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED`; and for a deduplicating mode the records a run reports are the rows of the merged view, so a run that read nothing reports the rows already there (an object destination that merges its whole view on every run, `append_deduped` without `incremental_merge`, and DuckDB, which reports the row count of the table after the merge), with the view unchanged. |
+| `empty_run` | all | An empty answer is refused by `overwrite` and `overwrite_deduped` with the previous data kept, and adds no row to the others. Two differences between destinations are recorded in the suite and not hidden: `duckdb` refuses the empty overwrite under the generic code `execution_failed` where an object destination reports `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED`; and for a deduplicating mode the records a run reports are the rows of the merged view, so a run that read nothing reports the rows already there (an object destination that merges its whole view, `append_deduped` without `incremental_merge` while the table fits the run's limits, and DuckDB, which reports the row count of the table after the merge), with the view unchanged. |
 
 Each destination declares one guarantee class, and the runner skips the scenarios the class does not state, so a
 destination that does less than the contract runs a declared, weaker set and is never left out by omission:
@@ -345,6 +374,69 @@ transaction writes it together with the rows. Three differences remain:
 ClickHouse keeps no objects table. It keeps its publication markers in `<table_prefix>_control` and a
 best-effort lease log in `<table_prefix>_lease_log`, both in the target database.
 
+## When a run commits
+
+A commit writes rows and their cursor together. Where a stream can be committed while it is read
+(its destination takes checkpoints), a run commits at a safe point, when a commit is due.
+
+**Safe points.** The end of a datetime window read in full, and, for a stream marked
+[`incremental.oldest_first`](clyote-manifest.md#a-source-that-lists-the-oldest-records-first) with no
+partitions, the place between two pages where every record of the next page is newer than every
+record read. Never inside a page. A commit between two pages never splits the records of one cursor
+value, a record with no readable cursor value takes no part in the order, and the cursor never goes behind the
+one the run began from. No commit between pages is made below where its window began, so a source
+that answers with records older than the start it was asked for moves no cursor.
+
+**The pace.** `commit_granularity` of the Pipeline chooses it:
+
+| Value | What a run does |
+| --- | --- |
+| left out | A single incremental stream that can be committed commits when a commit is due: `append` into a destination that takes checkpoints, and `append_deduped` into DuckDB, PostgreSQL, MySQL and SQL Server. With [quality checks](quality-checks.md), `append` commits after every window and each commit is judged; `append_deduped`, and every write mode of PostgreSQL, MySQL and SQL Server, commits once. Other pipelines commit once, with the run. |
+| `often` | Commits when a commit is due, between pages with quality checks too. Refused by `validate` for a stream with no safe point. |
+| `window` | Commits at the end of every window, never between two pages. Refused by `validate` for a stream with no `step`. |
+| `run` | Commits once, when the run succeeds. |
+
+A commit is due when the rows written since the last one hold 16 MiB as JSON, or when they have
+waited 60 seconds (tables) or 5 minutes (files and buckets), or a tenth of the run's deadline where
+that is shorter, or when a tenth of the run's requests, pages or records was used since the last
+commit. It never starts sooner than ten times as long as the last commit took after it, so commits
+take at most a tenth of a run. A window with no record then makes no commit of its own, and a run of
+a few rows commits once, at its end. Where every window is committed (`window`, and quality checks
+without `often`), an empty one commits its cursor too.
+
+**A source that is not oldest first.** The run checks the order it was promised. At the first record
+older than one already read it makes no more commits between pages, puts the cursor back where the
+window began if such a commit had moved it, reads to the end and warns once with
+`CLY-RUN-CURSOR-NOT-SORTED`. A run that fails after that reads those rows again, and `append` writes
+them twice. Putting the cursor back judges no row, so no quality check, undeclared field or time limit
+keeps it where it was: a directory or a bucket writes the cursor alone, and a database writes it with
+the rows it holds, which are judged at the next commit and stay if that one is refused. Where the
+cursor cannot be written, the run fails and its error names the command that reads the records left
+behind it.
+
+**Near a limit.** From the `limits.soft_stop` share (0.8 by default) of its deadline, requests, pages
+or records, a run commits at the next safe point and ends the stream there, with
+`windows_remaining: true`. A run that reaches the limit itself with a commit behind it leaves out what
+it read since that commit and succeeds in the same way. Finished windows with no rows count as one:
+the run succeeds and writes only their cursor, once, so the empty years before an account began are not
+asked for again. With neither it fails. A response over
+`limits.max_response_bytes`, or a page the memory limit cannot hold, is no limit a later run gets past:
+it fails the run at once, commits or not. Going back needs one selected
+stream and, when rows were read since, a destination that can leave them out: a directory, a bucket,
+DuckDB, PostgreSQL, MySQL or SQL Server. `clyote run` then says `More to read: the next run goes on from here.`
+
+**A window too large for the run.** A stream that reads datetime request windows and sends both their
+ends may find that one window takes too much of a run. When a window has used a quarter of the run's
+requests, pages or records and is not at its end, the run goes back to the stream's last commit, or
+to its start, and reads on in shorter windows, the older first. The new step is half the window, or
+half the time between the lowest and the highest cursor value read in it when that is less, so one
+shrink is enough for records spread evenly. After a window that used less than a sixteenth of each of
+those limits the step doubles, never past the manifest's `step`. A shorter step never goes under one
+day, or under the manifest's `step` when that is shorter. What the run spent stays spent, and no row
+is written twice. It needs what going back to a commit needs; elsewhere the window is read whole. So
+is one, read again under a `lookback_window`, when the shorter windows the run has left would all end
+at or before the committed cursor.
+
 ## What a failed, cancelled or over-budget run leaves behind
 
 - A run that fails or is cancelled before it commits leaves the previous
@@ -352,7 +444,23 @@ best-effort lease log in `<table_prefix>_lease_log`, both in the target database
   same run committed stay committed. Tests
   `cancellation_after_prepare_leaves_the_prepared_record_unreferenced` and
   `a_source_failure_after_checkpoints_keeps_them_and_a_new_key_completes`.
-- BigQuery, PostgreSQL, MySQL, SQL Server, Snowflake and Redshift do not commit a
+- PostgreSQL, MySQL and SQL Server make each commit of a run one transaction: its
+  rows, the cursor and the commit pointer move together, or none of them does.
+  The run record of a run that fails or is cancelled after such a commit lists,
+  for each stream, the rows it committed and their cursor under
+  `checkpoint_outputs`; the next run goes on from there. A run that loses its
+  lease commits nothing more, and a lost answer to such a commit is settled
+  by reading the pointer back: the bytes the commit wrote say whether it
+  landed. The staged rows of a server go with a lost connection, so such a
+  run stops at that commit, also when it landed. Tests
+  `a_window_commit_moves_rows_cursor_and_pointer_together`,
+  `a_connection_killed_during_a_window_commit_keeps_the_last_one`,
+  `a_failed_run_keeps_its_window_commits_and_says_so`,
+  `a_lost_lease_stops_the_next_window_commit`,
+  `a_limit_after_a_window_commit_keeps_it_and_the_next_run_finishes`,
+  `a_window_too_large_for_the_run_is_halved_into_the_database` and
+  `a_load_killed_at_every_commit_equals_an_uninterrupted_load`.
+- BigQuery, Snowflake and Redshift do not commit a
   window on their own. With `commit_granularity: window` they commit the state of
   all windows the run read with the run, so a failed run keeps none of its
   windows, and the next run reads them again. A backfill of more windows than
@@ -381,20 +489,21 @@ pipeline has caught up. Run the pipeline again to continue. Test
 `hitting_a_run_limit_keeps_only_complete_parent_windows`.
 
 A run also ends this way at its soft stop. `limits.soft_stop` is the share of the run's deadline
-(`limits.deadline_seconds`) after which a stream that reads datetime request windows opens no new
-one: 0.8 unless the Pipeline sets another value from 0.1 to 1, and 1 turns it off. The run keeps the
+(`limits.deadline_seconds`), requests, pages or records after which a stream that reads datetime
+request windows opens no new one: 0.8 unless the Pipeline sets another value from 0.1 to 1, and 1 turns it off. The run keeps the
 windows it read in full and ends the stream at the end of the last of them, so the cursor it commits
-never passes a window it did not read. The window being read is never cut short, and a stream reads at
-least one window, so a run that stops always moves its cursor forward and the next run does not repeat
+never passes a window it did not read. The window being read is not cut short (a stream marked
+`oldest_first` may end between two of its pages, see [When a run commits](#when-a-run-commits)), and a
+stream reads at least one window, so a run that stops always moves its cursor forward and the next run does not repeat
 it. It applies to every destination, whether the windows are committed one by one (a stream with
-`commit_granularity: window`) or with the run. In the second case a run that reached its deadline in
-the middle of a backfill used to fail and commit nothing, and the next run started from the same
-cursor with the same budget; now it commits the windows it read. A child stream of an incremental
+`commit_granularity: window`) or with the run. In the second case a run that reaches its deadline in
+the middle of a backfill commits the windows it read. A child stream of an incremental
 parent also soft stops: between two parent windows, and between two partitions of the window it is
 reading, where it commits the partitions it read in full and the next run reads only the rest of the
-window (see [partial parent windows](../operations/observability.md#partial-parent-windows)). Other
-streams without datetime windows (full refresh, partitions of a list, sync tokens) are not affected
-and still fail at the deadline. `clyote run --max-runs`
+window (see [partial parent windows](../operations/observability.md#partial-parent-windows)). A
+full refresh, whose stream may read datetime windows too, and streams without them (partitions of a
+list, sync tokens) are not affected and still fail at the deadline, with the table as it was. Test
+`a_full_refresh_is_read_whole_or_fails`. `clyote run --max-runs`
 chains the runs. Event `clyote_run_soft_stop`, counter `clyote.run.soft_stop`; see
 [observability](../operations/observability.md#soft-stop). Tests
 `a_run_at_its_soft_stop_ends_the_stream_after_the_last_window_it_read_in_full` and
@@ -622,6 +731,14 @@ in storage until then. Tests
 
 ## Several streams with window commits
 
+With no `commit_granularity`, a Pipeline with one selected stream, incremental
+with a stepped datetime cursor or `incremental.oldest_first`, commits during the run where the destination can:
+`append` into a directory or a bucket, and `append` or `append_deduped` into
+DuckDB, PostgreSQL, MySQL and SQL Server. A Pipeline with quality checks judges
+each commit, so it keeps one commit per run into PostgreSQL, MySQL and SQL
+Server, and for `append_deduped`; write `commit_granularity: window` to commit
+its windows. `commit_granularity: run` commits once, at the end.
+
 `commit_granularity: window` requires exactly one selected incremental stream.
 Clyote refuses a pipeline with several selected streams before it reads
 anything. Test
@@ -661,7 +778,7 @@ writer clears the marker. Test
 ## GCS raw files and events
 
 With `layout: flat_parts`, Clyote copies the committed view to
-`<prefix>/data/<raw_path>/<raw_name>/` after the pointer commit (a stream that an earlier release published stays in `<prefix>/raw/...`; where this section says `data/`, read `raw/` for it). `raw_path` is a
+`<prefix>/data/<raw_path>/<raw_name>/` after the pointer commit. `raw_path` is a
 field of the destination and defaults to the pipeline ID. `raw_name` is a
 field of the pipeline's stream entry and defaults to the stream name. The
 pointer stays the authority: the `data/` prefix trails it.
@@ -734,7 +851,7 @@ key, and a failed file is a status in its row, never a failed run.
 
 A stream whose `file_uploader` has a `list_extractor` (`files.list_path`) lands each
 element of the record's list as one file. The record keeps its row. The row carries
-one nullable column, `_clyote_files`, a JSON array as text, with one element per file in
+one nullable column, `_clyote_files_json`, a JSON array as text, with one element per file in
 list order. Each element has the keys `status`, `reason`, `http_status`, `path`,
 `generation`, `bytes`, `sha256` and `content_type`, the single-file columns without their
 `_clyote_file_` prefix. A stream that lists its files has this column instead of the eight

@@ -794,9 +794,13 @@ fn build(args: &ServeArgs, project: &ServeProject, parts: Parts<'_>) -> (Arc<Hos
                 Trigger::Every { cadence, phase } => HostedPipeline::new(id, class, *cadence)
                     .with_phase(*phase)
                     .with_failure_backoff(super::interval::failure_backoff_from_env()),
+                Trigger::Calendar(calendar) => HostedPipeline::new(id, class, Duration::ZERO)
+                    .with_calendar(calendar.clone())
+                    .with_failure_backoff(super::interval::failure_backoff_from_env()),
                 Trigger::After(after) => HostedPipeline::chained(id, class, after.clone()),
             }
             .with_transform(entry.is_transform())
+            .with_catch_up(entry.catch_up)
         })
         .collect();
     let metrics = Arc::clone(parts.telemetry);

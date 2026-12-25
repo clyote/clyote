@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::destinations::{check_identity_host, valid_api_root};
 use clyote_core::execution::{
     CursorColumn, ExecutionError, ExecutionOutcome, HttpMethod, HttpRequest, HttpResponse, Mode,
     SyncMode, check_cursor_column, check_cursor_nulls, parse_cursor_time,
@@ -20,7 +21,7 @@ use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
 };
-use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
 
 use crate::bigquery_rest::BIGQUERY_API_ROOT;
@@ -73,7 +74,7 @@ impl SourceAdapter for BigQuerySource {
                         "default": "standard",
                         "description": "`standard` queries tables via snapshot or cursor. `cdc` reads a first snapshot as of ten minutes before the run and then table changes via BigQuery CHANGES() in intervals of at most one day that end ten minutes before the current time; it needs the table option enable_change_history and a committed position inside the time travel window, and a change committed exactly at an interval boundary may be delivered again (at-least-once)."
                     },
-                    "api_root": {
+                    "endpoint": {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 512,
@@ -160,20 +161,6 @@ pub(crate) fn valid_bq_ident(ident: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn valid_api_root(raw: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(raw) else {
-        return false;
-    };
-    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.query().is_some() {
-        return false;
-    }
-    match parsed.scheme() {
-        "https" => parsed.host_str().is_some(),
-        "http" => matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")),
-        _ => false,
-    }
-}
-
 fn compile_document(
     document: &Value,
     pipeline: &Value,
@@ -221,14 +208,14 @@ fn compile_document(
                 "BigQuery dataset must be a valid identifier.",
             )
         })?;
-    if let Some(root) = config.get("api_root").and_then(Value::as_str)
+    if let Some(root) = config.get("endpoint").and_then(Value::as_str)
         && !valid_api_root(root)
     {
         return Err(diag(
             "CLY-BIGQUERY-CONFIG-INVALID",
             "pipeline",
-            "/config/api_root",
-            "api_root must be an HTTPS URL (or loopback HTTP for local testing).",
+            "/config/endpoint",
+            "endpoint must be an HTTPS URL (or loopback HTTP for local testing).",
         ));
     }
 
@@ -629,6 +616,7 @@ fn parse_cursor_state(value: &Value, kind: CursorKind) -> Result<CursorValue, Ex
 
 fn resolve_bearer_token(
     context: &mut SourceRunContext<'_>,
+    api_root: &str,
 ) -> Result<(String, BTreeMap<String, String>), ExecutionError> {
     let timeout = Duration::from_secs(10);
     if let Some(token_ref) = context.secret_references.get("access_token") {
@@ -639,6 +627,12 @@ fn resolve_bearer_token(
         }
         return Ok((secret.value, pins));
     }
+    check_identity_host(
+        GOOGLE_IDENTITY,
+        api_root,
+        None,
+        "a token of your own in access_token",
+    )?;
     let mut provider = GoogleAdcTokenProvider::with_scopes(&[BIGQUERY_READONLY_SCOPE]);
     let token = provider
         .access_token(timeout)
@@ -692,7 +686,7 @@ fn send_request(
         headers,
         body: encoded_body,
         json_rpc_id: None,
-        transport: Default::default(),
+        transport: clyote_core::execution::HttpTransportOptions::service(),
     };
     let timeout = Duration::from_secs(30);
     let resp = context
@@ -912,7 +906,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         .clone();
     let api_root = context
         .config
-        .get("api_root")
+        .get("endpoint")
         .and_then(Value::as_str)
         .unwrap_or(BIGQUERY_API_ROOT)
         .trim_end_matches('/')
@@ -932,7 +926,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         .unwrap_or(DEFAULT_MAX_RESULTS);
 
     check_control(&mut context)?;
-    let (token, secret_pins) = resolve_bearer_token(&mut context)?;
+    let (token, secret_pins) = resolve_bearer_token(&mut context, &api_root)?;
     if let Some(lease) = context.lease_supervisor.as_deref_mut()
         && !secret_pins.is_empty()
     {
@@ -1507,6 +1501,7 @@ mod tests {
                 request.headers.get("Authorization").map(String::as_str),
                 Some("Bearer ya29.test-token")
             );
+            assert!(request.transport.service_address);
             self.calls.push((request.method, request.url.clone()));
             let payload = if request.url.contains("/tables/orders") {
                 json!({
@@ -1583,7 +1578,7 @@ mod tests {
                 "project": "acme-data",
                 "dataset": "sales",
                 "location": "US",
-                "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                "endpoint": "http://127.0.0.1:9050/bigquery/v2"
             },
             "secrets": { "access_token": "env:BQ_TOKEN" },
             "streams": [{ "name": "orders", "sync_mode": "incremental" }]
@@ -1705,6 +1700,60 @@ mod tests {
     }
 
     #[test]
+    fn the_login_of_this_machine_is_not_sent_to_a_host_of_the_documents_own() {
+        let _ = register_source();
+        let doc = json!({
+            "api_version": "clyote/v1",
+            "kind": "bigquery",
+            "streams": [{ "name": "orders" }]
+        });
+        let conn_doc = json!({
+            "config": {
+                "project": "acme-data",
+                "dataset": "sales",
+                "endpoint": "https://gateway.example/bigquery/v2"
+            },
+            "streams": [{ "name": "orders" }]
+        });
+        let plan = compile_document(&doc, &conn_doc).expect("compile");
+        let cfg = conn_doc["config"].as_object().unwrap().clone();
+        let limits = Limits::default();
+        let mut http = MockBqHttp { calls: Vec::new() };
+        let mut sink = CollectSink::default();
+        let error = execute(SourceRunContext {
+            config: &cfg,
+            secret_references: &BTreeMap::new(),
+            selected_streams: vec![SelectedStreamDescriptor {
+                source_index: 0,
+                stream_key: "orders".into(),
+                source_mode: SourceSyncMode::FullRefresh,
+                primary_key_paths: Vec::new(),
+                cursor_field: None,
+            }],
+            adapter_plan: Some(&plan.adapter_plan),
+            committed_cursor_states: BTreeMap::new(),
+            limits: &limits,
+            mode: Mode::Extract,
+            allow_incremental: false,
+            pins: &BTreeMap::new(),
+            http: &mut http,
+            secrets: &mut FixedSecret,
+            clock: &mut FixedClock,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
+            lease_supervisor: None,
+            cancellation: None,
+        })
+        .err()
+        .unwrap();
+        assert_eq!(error.code(), "CLY-EXECUTION-IDENTITY-HOST-REFUSED");
+        assert!(error.to_string().contains("gateway.example"), "{error}");
+        assert!(http.calls.is_empty());
+    }
+
+    #[test]
     fn a_sample_takes_512_rows_of_each_table_and_succeeds() {
         let _ = register_source();
         let doc = json!({
@@ -1716,7 +1765,7 @@ mod tests {
             "config": {
                 "project": "acme-data",
                 "dataset": "sales",
-                "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                "endpoint": "http://127.0.0.1:9050/bigquery/v2"
             },
             "secrets": { "access_token": "env:BQ_TOKEN" },
             "streams": [{ "name": "orders" }, { "name": "events" }]
@@ -1881,7 +1930,7 @@ mod tests {
                 "config": {
                     "project": "acme-data",
                     "dataset": "sales",
-                    "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                    "endpoint": "http://127.0.0.1:9050/bigquery/v2"
                 },
                 "secrets": { "access_token": "env:BQ_TOKEN" },
                 "streams": [{ "name": "orders", "sync_mode": "full_refresh", "columns": columns }]
@@ -1942,7 +1991,7 @@ mod tests {
             "config": {
                 "project": "acme-data",
                 "dataset": "sales",
-                "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                "endpoint": "http://127.0.0.1:9050/bigquery/v2"
             },
             "secrets": { "access_token": "env:BQ_TOKEN" },
             "streams": [{ "name": "orders", "sync_mode": "incremental" }]

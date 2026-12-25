@@ -6,7 +6,7 @@
 #   sh install.sh [--uninstall] [--help]
 #
 # Environment:
-#   CLYOTE_VERSION        install this version (0.3.0 or v0.3.0) instead of the one of this script
+#   CLYOTE_VERSION        install this version (0.1.0 or v0.1.0) instead of the one of this script
 #   CLYOTE_INSTALL_DIR    where to put it; default $HOME/.local/bin
 #   CLYOTE_DOWNLOAD_BASE  a mirror of the release downloads
 #
@@ -169,7 +169,7 @@ install_clyote() {
   case $version in
     '') fail "this copy of install.sh names no version. Set CLYOTE_VERSION=X.Y.Z, or use the install.sh of a release:
 $repository/releases/latest/download/install.sh" ;;
-    *[!0-9A-Za-z.-]*) fail "CLYOTE_VERSION '$version' is not a version such as 0.3.0" ;;
+    *[!0-9A-Za-z.-]*) fail "CLYOTE_VERSION '$version' is not a version such as 0.1.0" ;;
   esac
   check_tools
 

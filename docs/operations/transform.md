@@ -1,6 +1,6 @@
 # Transform stages: transform Parquet in object storage
 
-One executable, `clyote`, holds both sets of commands. `clyote run` extracts and loads: it reads a source and
+One executable, `clyote`, extracts, loads and transforms. `clyote run` extracts and loads: it reads a source and
 commits what it read to a destination. A transform stage transforms: it reads Parquet from GCS, or what Clyote committed to GCS or a local
 directory, and writes output tables to GCS or a local directory through the commit protocol. Its input is one of two sources: a [`files` source](../reference/sources/files.md),
 any Parquet under a storage prefix, written by anything, so a transform stage runs alone; or a
@@ -179,8 +179,6 @@ Its bucket then holds two areas under the prefix:
 <prefix>/data/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-*.parquet   the published copies (flat_parts)
 ```
 
-A stream that an earlier release published stays in `<prefix>/raw/<raw_path>/<raw_name>/`.
-
 **Through a `view` source** (the committed view, with the commit guarantees). Copy `bucket` and `prefix` from the
 origin Pipeline's `destination.config`, and name each stream by the origin manifest's stream name, which is also the
 relation the SQL reads. `layout`, `raw_path` and `raw_name` play no part: the view reads the objects the pointer
@@ -274,10 +272,6 @@ transform:
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
   With `layout: flat_parts`, the files of a table are in `data/<pipeline id>/<table>/`, beside the tables of the Pipeline
   (see [Where the files are](../reference/destinations/local.md#where-the-files-are)).
-- **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
-  output contract version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate
-  <file>`, given the document that declares the stage, has moved them (see
-  [Stages](../reference/output-contract.md#stages)). The run checks every output before it reads or queries anything.
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the project
   (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction.
@@ -285,7 +279,7 @@ transform:
 `clyote run`, `clyote validate pipeline`, `clyote sample`, `clyote status`, `clyote show pipeline` and `clyote serve --rules` take one
 stage as `PIPELINE.STAGE`, which narrows them to one stage. A name that is no stage is refused (`CLY-STAGE-NOT-FOUND`). `clyote validate`
 checks every stage, with the tool's own offline check as a child for each when the tool is installed.
-`clyote create stage --pipeline FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
+`clyote create stage -s FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
 stage's lines, keeps every other byte, writes one starter SQL file for each table, and writes nothing when a check
 fails. The table of a stream is `<stream>_clean`, unless `--transform-table` names it. A column of an output table is a boolean, an integer, a number or a string (with `date`, `time`, `date-time`
 or `decimal` formats): a stream's arrays and objects reach the SQL as JSON text, and the written schema declares them
@@ -449,22 +443,23 @@ It refuses, with exit code 2 and a registered code before any effect: a pipeline
 (`CLY-TRANSFORM-STAGE-REQUIRED`, which names `clyote run`), or a destination type that has no writer for
 stage outputs yet (`CLY-DESTINATION-OPERATION-UNSUPPORTED`).
 
-The result and the exit codes are `clyote run`'s. The JSON result has the same keys (`run_id`, `status`, `reused`,
-`manifest`, `outputs`, `error_code`, and the optional ones). The run is the *input run*, which commits no object of
-its own, so `outputs` is empty; each output table is committed by its own run of the pipeline
-`<stage>--<table>`, reported on standard error as `transform output <table>: committed by run <id>`. A failed
+The exit codes are `clyote run`'s. The JSON result has `status` and `stages`: one entry for each stage, with `stage`, `tool`, `status`,
+what the stage's run reported (`run_id`, `reused`, `idle`, `error_code`, `code`) and, when it wrote tables,
+`outputs` (the `stream` and `records` of each). The stage's own run commits no row: each output table is committed by
+its own run of the pipeline `<stage>--<table>`, reported on standard error as
+`transform output <table>: committed by run <id>`. A failed
 run also prints where it stopped, in text and JSON modes, as `Failure: <component> step=<step> code=<code>`: the
 component is the source type (`view`, `files`) or the `derived` stage, the step a closed label (for
 example `origin_schema`, `object_read`, `query`, `output_run`) and the code the error's (`CLY-EXECUTION-SINK`), never
 a value; a failure no component noted prints `Failure: run step=unrecorded code=<outcome code>`. Exit codes:
 `0` for a succeeded, idle or reused-succeeded run, `2` for a run that could not start (the failure is printed first),
-`3` for a failed run, `4` for a cancelled one. SIGINT and SIGTERM cancel the run, as for `clyote run`: the commit
+`3` for a failed run, `4` for a cancelled one, `75` when another run holds the pipeline. SIGINT and SIGTERM cancel the run, as for `clyote run`: the commit
 protocol stops at its next check and the run is `cancelled`. The environment is `clyote run`'s too:
 `CLYOTE_PIPELINE_CONFIG_SHA256` (a configuration pin), `CLYOTE_LOCAL_SECRETS_FILE`, `CLYOTE_INSTANCE_MEMORY_BYTES`,
 `CLYOTE_DEDUP_SPILL_DIR` and `CLYOTE_DEDUP_SPILL_MAX_BYTES` (where the run spools its rows and spills the dedup merge of
 each output, and how many bytes those files may hold; unset, the system's temporary directory and 1 GiB),
-and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error keep `clyote`'s names (`clyote_run_lifecycle`,
-`clyote_run_progress`, `clyote_events_publication`, `clyote_panic`), so one log monitor covers both tools.
+and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error have `clyote`'s names (`clyote_run_lifecycle`,
+`clyote_run_progress`, `clyote_events_publication`, `clyote_panic`), so one log monitor covers the extraction and the stages.
 
 ## Where the stage runs from
 
@@ -521,6 +516,10 @@ pipelines:
   pipeline that committed a new generation: a Clyote run that wrote rows, to any destination, or a transform run that is not idle; never
   a run that read nothing new, an idle run or a reused one. Its idempotency key is `after:<run ID of that run>`, so two
   processes that saw one commit derive one run ID, and the lease refuses the second.
+  A Clyote run that committed rows while it read and then failed starts it too, once, under
+  `after:<run ID of that run>:failed`: a later attempt of the same run ID that succeeds is followed under the key above.
+  A failed run that committed no row starts none. The record of the follow-up has no field for its trigger: the key
+  is what names the run it follows, and the follow-up's own run ID is derived from the key.
 - **One at a time, coalesced.** A follow-up that finds the pipeline running, or no slot free, is held: one per
   pipeline, the latest commit's (`coalesced` in the counts, `clyote_serve_after_coalesced` in the log). It starts
   as soon as a run of the process ends, so many commits during one derived run give one follow-up run, which reads
@@ -560,13 +559,12 @@ pipelines:
 ### Timing: from a raw commit to the end of the derived run
 
 Measured on 2026-11-21 on macOS arm64 (10 CPUs, 16 GiB) with `clyote` and `clyote-transform` built in release without LTO, by
-an ignored test that is no longer in the repository, so the figures cannot be reproduced from this tree.
+an ignored test that is not in the repository, so the figures cannot be reproduced from this tree.
 
-The serve project holds the raw stage of a Orbital Herbarium pipeline in its shape (stream
-`survey_details_query` with its output columns, incremental, over a fake API on loopback) and a
-derived pipeline (its transform stage, its `survey_readings.sql` and its table schema), after it, both on local
+The serve project holds a raw Pipeline (one incremental stream over a fake API on loopback) and a
+derived Pipeline (its transform stage, its SQL and its table schema), after it, both on local
 destinations. Each of 20 iterations adds one
-survey (two observers, one session each, two segments each) and asks for one raw run; the time is
+nested record and asks for one raw run; the time is
 `since_commit_ms` of `clyote_serve_after_finished`, from the end of the committed raw run to the end of the derived run.
 
 | Run | Median, commit to end of derived | Max | Median of the stage's child process alone |
@@ -614,8 +612,11 @@ existing run outcome when one was recorded. A terminal outcome is returned
 as JSON with HTTP 200. A request that could not reach a terminal outcome
 returns HTTP 503 for retry.
 
-The default socket is `127.0.0.1:8080`. Set `CLYOTE_TRANSFORM_SERVE_TOKEN` to require an
-`Authorization: Bearer` token, or `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256` (from `clyote serve token-digest`) to keep only its SHA-256 digest in the process. The token or its digest is required for non-loopback binds.
+The default socket is `127.0.0.1:8080`. Set `CLYOTE_SERVE_AUTH_TOKEN` to require a token, or
+`CLYOTE_SERVE_AUTH_TOKEN_SHA256` (from `clyote serve token-digest`) to keep only its SHA-256 digest in the
+process. The token or its digest is required for non-loopback binds. The listener takes it as `clyote serve`
+does, in `X-Clyote-Token` or `Authorization: Bearer`, with the same
+[serve authentication variables](../reference/cli.md#serve-authentication-variables).
 Use an authenticated HTTPS ingress for external delivery.
 
 One run goes at a time, and a commit that arrives meanwhile waits for it. The service takes 64
@@ -702,16 +703,15 @@ run time (`CLY-FILES-SCHEMA-MISMATCH`), not a validation failure.
 `CLY-TRANSFORM-SCHEMA-MISMATCH` at run time), and it does not check secrets, the configuration pin
 (`CLYOTE_PIPELINE_CONFIG_SHA256`) or anything that needs the cloud.
 
-## Prepare Herbarium survey_memos and calls
+## Two outputs from two inputs
 
-A survey_memos and calls project writes two
-independent derived outputs, each from one input: `survey_memos` from the raw survey_memos stream (with
+A project can write two
+independent derived outputs, each from one input: for example `memos` from a raw stream that lands files (with
 the `_clyote_file_*` columns, whose audio path is kept only for `stored` and `reused` rows) and
-`calls` from the raw surveys stream (queue, agent, times, media type, ANI and DNIS).
+`visits` from another raw stream.
 A transform sees only the rows each input consumed in the current run, so the project should not
-join the two inside a transform stage: a survey and its survey_memos usually arrive in different runs.
-Join the two derived tables on the survey id in a BigQuery view. Select no names or
-attributes in either query.
+join the two inside a transform stage: a record and the files that belong to it usually arrive in different runs.
+Join the two derived tables on their shared key in a view of the warehouse.
 
 Run `clyote validate pipeline <pipeline document>` in the project to plan it offline. Append
 deduplication keeps the newest row per key and does not retract rows.
@@ -779,8 +779,8 @@ What `clyote run` accepts:
 `dev/scripts/check-transform-tree.sh` proves the dependency rules: `clyote-extract`, `clyote-ops` and the slim build of `clyote` never list `clyote-transform`,
 `clyote-transform-cli` or `datafusion`, default `clyote-transform-cli` and `clyote-runtime --features gcs` never list `clyote-http`, and
 with `--all-features` neither lists `clyote` (`clyote-runtime` also never lists `clyote-transform`, `clyote-transform-cli` or `datafusion`).
-The engine and the stage were run against real GCS with PokeAPI data, and every output was compared with an
-independent oracle. The live proof of 2026-11-18 found zero differences in any output (DataFusion against the Python oracle and against the DuckDB twin). Its full record is in the archived `datafusion-live-proof.md`.
+The engine and the stage were run against real GCS with PokeAPI data on 2026-11-18, and every output was compared
+with an independent oracle in Python and with the same queries in DuckDB: no output differed.
 
 ### How a run applies a stage
 
@@ -817,8 +817,12 @@ registered code and a pointer that names the output (and column):
   quote a cell, so no value of the input reaches the diagnostic, standard error, the structured log or the run outcome.
 - A primary key column holds no NULL (`CLY-TRANSFORM-PRIMARY-KEY-NULL`), and no float column holds NaN or an
   infinity, which the row conversion would write as NULL (`CLY-TRANSFORM-NON-FINITE-NUMBER`).
-- An output has at most `limits.max_records` rows, and the rows it would merge into the committed view fit the dedup
-  budget (`CLY-TRANSFORM-LIMIT-EXCEEDED`). An unnest can make an output larger than its input.
+- An output has at most `limits.max_records` new rows (`CLY-TRANSFORM-LIMIT-EXCEEDED`). An unnest can make an output
+  larger than its input. The rows the table already holds do not count: a table in a directory or a bucket that does
+  not fit a run is merged one file at a time (see
+  [Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)). A date partitioned
+  table is merged whole, so there the new rows and the committed ones together fit `limits.max_records`, and the
+  committed files fit the dedup budget.
 - The pipeline ID of each output run is this transform's (see below), and the key of each output run is free or
   already succeeded.
 
@@ -859,15 +863,12 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
 - The output pipeline ID `<stage>--<table>` belongs to the transform. Before anything commits, the input run
   marks each ID in the control store (`derived-outputs/<id>.json`, which names the input pipeline). An ID whose
   pointer exists with no mark, because a plain pipeline already has that name, or that another transform marked,
-  is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`. Outputs written before the mark existed are refused the
-  same way, and need their ID marked by hand or a new pipeline ID.
+  is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`.
 - Two outputs never publish into one folder. With `layout: flat_parts`, the first output that publishes into a folder
   owns it (`owners/<raw_path>/<table>.json` names its output pipeline ID), and an output that finds it owned takes the
-  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`. A table that an earlier release published stays in
-  `raw/<stage id>--<table>/<table>/`.
+  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`.
 - A new pipeline ID over an older pipeline's published `raw_path` is refused, not merged. When the stage writes
-  `output.raw_path`, each output publishes into `data/<raw_path>/<table>/` (`raw/` for what an earlier release
-  published). A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
+  `output.raw_path`, each output publishes into `data/<raw_path>/<table>/`. A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
   stops before it writes, and the input run fails in its deduplicating finish with
   `CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED` (failure kind `configuration`). The marker is not relaxed, because two
   pipelines publishing into one folder would mix their parts. Set a `raw_path` of its own in the new destination, or
@@ -918,29 +919,19 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   they are sorted: 1.5 KiB of spill for each output row of about 700 bytes. A merge that passes the byte limit stops
   its output run with `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`, and the `clyote_run_dedup_refused` event names
   `CLYOTE_DEDUP_SPILL_MAX_BYTES` as the setting to raise. With no directory it can write, the merge is in memory and a
-  table that does not fit its buffer stops the output run with `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`.
-- Measured on the audit's workload (rows of 365 bytes, one projection that keeps every row and one aggregation into
+  table that does not fit its buffer stops the output run with `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`. A table in a
+  directory or a bucket that is not date partitioned does not stop for either reason: it is then merged one committed
+  file at a time, and only the run's own rows are sorted and held
+  ([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
+- Measured on a workload of rows of 365 bytes (one projection that keeps every row and one aggregation into
   50 groups, both `append_deduped` to a local directory), with `clyote run NAME` and no other flag or
   variable, on macOS: the peak resident memory is 127 MiB at 100 thousand rows and 128 to 138 MiB at 400 thousand,
   and the peak heap stays between 30 and 40 MiB from 20 to 400 thousand rows (`cli/transform/tests/memory.rs`; in the debug build of that test on Linux it moves between 30 and 52 MiB from 35 to 280 thousand rows, with the size of the input and not with its growth, and the test holds the highest peak of the larger runs to 1.25 times the highest of the smaller ones). One
   million rows need about 1.5 GiB of spill, so they stop at the default limit and pass with
-  `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. A table is still at most 1,000,000 rows, new and committed
-  together, the most `limits.max_records` accepts.
+  `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. The new rows of one output in one run are still at most
+  1,000,000, the most `limits.max_records` accepts.
 - A `.sql` file is read from inside the pipeline directory: a link whose real path leaves it is refused with
   `CLY-TRANSFORM-SQL-UNREADABLE`. `clyote run`, `clyote validate` and `clyote sample` read the SQL files.
 - After each output commits, `clyote run` publishes any declared Iceberg snapshot (`iceberg` feature) first and then
   any new-key domain events (`events` feature), while the input run commits only the source cursor (or releases idle
   when no new rows arrived, retrying any pending output snapshot or events).
-
-### Considered and deferred
-
-Core synthetic streams: each output as a stream of the pipeline's own plan, committed in one run with its inputs.
-This would make the commit atomic across outputs. It is deferred, because the core indexes every stream by its
-position in the source manifest:
-
-- 41 `streams[` indexing sites in core non-test source, across 35 files that touch selection or `source_index`.
-- `selected_stream_descriptors` reads `plan.streams[selected.source_index]`, so a stream without a manifest entry
-  fails there.
-- Estimated size: several hundred to about 1500 lines in core, plus commit-protocol tests for cursors, manifests,
-  Iceberg publication and deduplication. A maintainer must review the commit protocol before it starts.
-

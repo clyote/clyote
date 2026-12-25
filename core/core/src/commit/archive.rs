@@ -98,33 +98,9 @@ pub fn archive_segment_path(pipeline_id: &str, sequence: u64, sha256: &str) -> S
 impl CommitPointer {
     /// Whether the version matches the pointer's state: 1 with neither an `archive_head` nor a
     /// view segment, 2 with a head and no segment, 3 with view segments (a head or not). A view
-    /// segment is safe only at 3: an older binary would drop it on its next write.
+    /// segment is safe only at 3: a binary that does not know it would drop it on its next write.
     pub fn has_valid_schema_version(&self) -> bool {
         self.schema_version_valid_through(super::POINTER_SCHEMA_VERSION_REPAIRS)
-            || self.version_lost_to_index_removal().is_some()
-    }
-
-    /// `ops history index --remove` of 0.3.0 and 0.3.1 lowered a pointer to version 8 whatever
-    /// else it held, so that a pointer with `_clyote_loaded_at` or repair state was then refused.
-    /// Everything it held is still there: the version this pointer needs, when it is one of those.
-    /// Nothing else writes these fields at version 8, since every writer of them raises it.
-    fn version_lost_to_index_removal(&self) -> Option<u32> {
-        if self.schema_version != super::POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE
-            || self.run_index.is_some()
-            || self.schema_version_valid_through(super::POINTER_SCHEMA_VERSION_REPAIRS)
-        {
-            return None;
-        }
-        let mut restored = self.clone();
-        [
-            super::POINTER_SCHEMA_VERSION_LOADED_AT,
-            super::POINTER_SCHEMA_VERSION_REPAIRS,
-        ]
-        .into_iter()
-        .find(|version| {
-            restored.schema_version = *version;
-            restored.schema_version_valid_through(super::POINTER_SCHEMA_VERSION_REPAIRS)
-        })
     }
 
     /// The oldest version from `floor` up to the pointer's own that holds everything it holds.
@@ -202,12 +178,8 @@ impl CommitPointer {
 /// # Errors
 /// `InvalidPointer` for malformed JSON or a version/head mismatch.
 pub fn decode_pointer(bytes: &[u8]) -> Result<CommitPointer, CommitError> {
-    let mut pointer: CommitPointer =
+    let pointer: CommitPointer =
         serde_json::from_slice(bytes).map_err(|_| CommitError::InvalidPointer)?;
-    // The next write then stores the version its content needs.
-    if let Some(version) = pointer.version_lost_to_index_removal() {
-        pointer.schema_version = version;
-    }
     if !pointer.has_valid_schema_version()
         || pointer
             .metadata_generations

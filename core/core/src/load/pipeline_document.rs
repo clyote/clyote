@@ -6,15 +6,12 @@
 //! A source manifest id resolves to `<bundle>/manifests/<id>/manifest.yaml` only, where the bundle is
 //! the parent of the nearest directory named `pipelines` above the Pipeline file. A destination
 //! manifest id resolves to the catalog compiled into the binary only.
-//!
-//! The retired three-document form (a `kind: source` or `kind: destination` document, or a
-//! Pipeline that links one by file name) is refused with `CLY-DOCUMENT-KIND-RETIRED`.
 use super::*;
 use crate::destinations::{DynClock, DynHttp, DynSecrets};
 use crate::document::parse_pipeline;
 use crate::documents::{
     EXTRACT_FIELDS, check_destination_block, check_pipeline_blocks, destination_secret_names,
-    merge_pipeline_blocks, retired_document_kind, retired_form_diagnostic,
+    merge_pipeline_blocks,
 };
 use crate::sources::SourceType;
 
@@ -410,6 +407,12 @@ fn reads_in_place(source_type: &str) -> bool {
     matches!(source_type, "view" | "files")
 }
 
+/// Whether the stages of the Pipeline at `path` read its `source` as it is (a `view` or `files`
+/// source), and not the Pipeline's own committed rows: the rule [`load_stage`] applies.
+pub fn stage_reads_in_place(path: &Path) -> Result<bool, ValidationFailure> {
+    Ok(reads_in_place(&read_pipeline(path, None)?.source_type))
+}
+
 /// The first stage a Pipeline writes in a map of stages: a `clyote-transform` one, else a `clyote enrich` one.
 fn first_stage(pipeline: &Value) -> Option<(crate::transform::Tool, String)> {
     crate::transform::Tool::ALL.into_iter().find_map(|tool| {
@@ -495,9 +498,6 @@ fn read_pipeline_from(
         value: pipeline,
         under_extract,
     } = file;
-    if retired_document_kind(&pipeline).is_some() {
-        return Err(ValidationFailure(vec![retired_form_diagnostic("/kind")]));
-    }
     // A mapping of another kind, or of none, is not read as a Pipeline: the kind is the one
     // thing to say about it.
     if pipeline.is_object() && pipeline.get("kind").and_then(Value::as_str) != Some("pipeline") {

@@ -296,16 +296,6 @@ const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
         "permanent: the `clyote` binary runs `clyote mcp`, behind the `mcp` feature",
     ),
     (
-        "clyote-sheets",
-        "clyote-http",
-        "permanent: the header migration calls the Sheets API through the shared hardened HTTP client",
-    ),
-    (
-        "clyote-clickhouse",
-        "clyote-http",
-        "permanent: the ClickHouse client sends its statements through the shared hardened HTTP client",
-    ),
-    (
         "clyote-snowflake",
         "clyote-http",
         "permanent: the Snowflake SQL API client sends through the shared hardened HTTP client",
@@ -520,6 +510,11 @@ const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
 /// Adapter-to-adapter edges that exist only in `[dev-dependencies]`: a test builds against another
 /// adapter's parts or fixtures, which the product does not link.
 const ALLOWED_DEV_EDGES: &[(&str, &str, &str)] = &[
+    (
+        "clyote-clickhouse",
+        "clyote-http",
+        "permanent: the ClickHouse live-server test builds the shared hardened HTTP client, as a run does",
+    ),
     (
         "clyote-postgres",
         "clyote-object-store",
@@ -833,6 +828,8 @@ const RAW_DIGEST_SITES: &[(&str, usize)] = &[
     ("adapters/duckdb/src/control.rs", 1),
     ("adapters/duckdb/src/receipt.rs", 1),
     ("adapters/mssql/src/control.rs", 1),
+    // The hash of the server certificate that SCRAM binds to: bytes, by the algorithm it is signed with.
+    ("adapters/postgres/src/tls.rs", 1),
     ("adapters/snowflake/src/auth.rs", 1),
     ("cli/ops/src/commands/attachments.rs", 1),
     ("cli/ops/src/commands/repartition.rs", 2),
@@ -3360,6 +3357,161 @@ fn all_rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// Verbs that `docs/architecture/names.md` replaces, each with the one to use.
+const VERBS_THAT_GO: &[(&str, &str)] = &[
+    (
+        "get_",
+        "`read_` for a disk, a store or a wire, `find_` when it may answer nothing, no verb for a getter",
+    ),
+    ("lookup_", "`find_`"),
+    ("persist_", "`write_`"),
+    ("save_", "`write_`, or `set_` for a value held in memory"),
+];
+
+/// Functions whose name is not ours: methods of a trait of another crate or of the standard
+/// library's habit, and a call of a cloud API.
+const NAMES_FROM_OUTSIDE: &[&str] = &[
+    "get_blob",
+    "get_mut",
+    "get_statement_result",
+    "get_store",
+    "get_table",
+    "get_value",
+];
+
+/// Short names that `docs/architecture/names.md` keeps out of signatures and fields.
+const SHORT_NAMES: &[(&str, &str)] = &[
+    ("cfg", "config"),
+    ("conn", "connection"),
+    ("ctx", "context"),
+    ("opts", "options"),
+    ("req", "request"),
+    ("resp", "response"),
+    ("stmt", "statement"),
+    ("val", "value"),
+];
+
+/// The production lines of every member, each with its place: `(path, line)`.
+fn production_lines() -> Vec<(String, String)> {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    for member in members() {
+        let src = member.dir.join("src");
+        if src.is_dir() {
+            source_files(&src, &mut files);
+        }
+    }
+    assert!(!files.is_empty(), "no sources found");
+    let declared_tests = declared_test_files(&files);
+    let mut found = Vec::new();
+    for file in files {
+        if declared_tests.contains(&file) {
+            continue;
+        }
+        let path = file.strip_prefix(&root).unwrap_or(&file);
+        let path = path.to_string_lossy().replace('\\', "/");
+        for line in non_test_source(&fs::read_to_string(&file).unwrap()) {
+            found.push((path.clone(), line.trim().to_owned()));
+        }
+    }
+    found
+}
+
+/// The name of the function a line declares.
+fn declared_function(line: &str) -> Option<&str> {
+    let at = line.find("fn ")?;
+    let before = &line[..at];
+    let only_qualifiers = before.split_whitespace().all(|word| {
+        word.starts_with("pub")
+            || matches!(word, "async" | "const" | "unsafe" | "extern" | "in")
+            || word.ends_with(')')
+    });
+    let name = &line[at + 3..];
+    let end = name
+        .find(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+        .unwrap_or(name.len());
+    (only_qualifiers && end > 0).then(|| &name[..end])
+}
+
+/// Whether a line gives `name` a type: a parameter, a field or a typed `let`. A comment and the
+/// text of a string do not count.
+fn gives_a_type_to(line: &str, name: &str) -> bool {
+    if line.starts_with("//") {
+        return false;
+    }
+    line.match_indices(name).any(|(at, _)| {
+        let before = &line[..at];
+        let word_starts = !before
+            .ends_with(|character: char| character.is_ascii_alphanumeric() || character == '_');
+        let in_text = before.matches('"').count() % 2 == 1;
+        word_starts && !in_text && line[at + name.len()..].starts_with(": ")
+    })
+}
+
+/// One act has one verb (`docs/architecture/names.md`).
+#[test]
+fn functions_use_the_verb_of_their_act() {
+    let mut problems = Vec::new();
+    for (path, line) in production_lines() {
+        let Some(name) = declared_function(&line) else {
+            continue;
+        };
+        if NAMES_FROM_OUTSIDE.contains(&name) {
+            continue;
+        }
+        for (verb, instead) in VERBS_THAT_GO {
+            if name.starts_with(verb) {
+                problems.push(format!("{path}: `{name}`: use {instead}"));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "functions named with a verb that docs/architecture/names.md replaces:\n{}",
+        problems.join("\n")
+    );
+}
+
+/// A signature and a field say the whole word (`docs/architecture/names.md`).
+#[test]
+fn short_names_stay_out_of_signatures_and_fields() {
+    let mut problems = Vec::new();
+    for (path, line) in production_lines() {
+        for (name, whole) in SHORT_NAMES {
+            if gives_a_type_to(&line, name) {
+                problems.push(format!("{path}: `{name}`: write `{whole}`: {line}"));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "short names that docs/architecture/names.md keeps out of signatures and fields:\n{}",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn the_scanners_of_names_read_declarations_only() {
+    assert_eq!(declared_function("fn save_state("), Some("save_state"));
+    assert_eq!(
+        declared_function("pub(crate) async fn get_rows<T>("),
+        Some("get_rows")
+    );
+    assert_eq!(
+        declared_function("pub(in crate::commands) fn read(&self)"),
+        Some("read")
+    );
+    assert_eq!(declared_function("// the fn save_state wrote it"), None);
+    assert_eq!(declared_function("run: fn(&str) -> bool,"), None);
+    assert!(gives_a_type_to("fn open(conn: &Connection) {", "conn"));
+    assert!(gives_a_type_to("pub cfg: Config,", "cfg"));
+    assert!(gives_a_type_to("let val: Value = parse()?;", "val"));
+    assert!(!gives_a_type_to("interval: Duration,", "val"));
+    assert!(!gives_a_type_to("let conn = open()?;", "conn"));
+    assert!(!gives_a_type_to("\"pipeline_id = conn: none\",", "conn"));
+    assert!(!gives_a_type_to("/// conn: the connection", "conn"));
+}
+
 #[test]
 fn core_source_never_names_a_destination_provider() {
     let root = workspace_root();
@@ -4085,7 +4237,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "telemetry",
-        177,
+        200,
         "an instrument, span or service name (`clyote_core::product::telemetry`, `binary`); each is a literal that the telemetry guard reads",
     ),
     (
@@ -4095,12 +4247,12 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "stored",
-        446,
+        439,
         "a stored name: a column, table, marker, metadata key, hashed identity or schema extension that users' data already holds, and that keeps its own definition beside its code",
     ),
     (
         "prose",
-        236,
+        228,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4237,13 +4389,9 @@ fn product_name_counts(root: &Path) -> BTreeMap<&'static str, usize> {
     counts
 }
 
-/// The modules that may spell the product's first name, because they recognise a store an earlier
-/// release wrote in order to refuse it.
-const LEGACY_NAME_DEFINITIONS: &[&str] = &["core/core/src/legacy_store.rs"];
-
-/// The ceiling of each category of literal that spells the product's first name in product code
-/// outside [`LEGACY_NAME_DEFINITIONS`]: every one is zero. The first name is a hard cut: nothing
-/// reads it as an alias, and the one place that spells it is the module that refuses an old store.
+/// The ceiling of each category of literal that spells the product's first name in product code:
+/// every one is zero. The first name is a hard cut: nothing reads it as an alias and nothing
+/// spells it.
 const LEGACY_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ("env", 0, "an environment variable of the first name"),
     (
@@ -4334,7 +4482,7 @@ fn legacy_name_hits(line: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// The literals per category in the product code outside [`LEGACY_NAME_DEFINITIONS`].
+/// The literals per category in the product code that spell the first name.
 fn legacy_name_counts(root: &Path) -> BTreeMap<&'static str, usize> {
     let files = src_files_of_members(root);
     assert!(!files.is_empty(), "member sources not found");
@@ -4345,9 +4493,7 @@ fn legacy_name_counts(root: &Path) -> BTreeMap<&'static str, usize> {
     for (key, count) in count_hits(root, &files, legacy_name_hits) {
         let (file, hit) = key.rsplit_once(" (").expect("a key is `file (hit)`");
         let hit = hit.trim_end_matches(')');
-        if !PRODUCT_NAME_AREAS.iter().any(|area| file.starts_with(area))
-            || LEGACY_NAME_DEFINITIONS.contains(&file)
-        {
+        if !PRODUCT_NAME_AREAS.iter().any(|area| file.starts_with(area)) {
             continue;
         }
         *counts
@@ -4381,7 +4527,7 @@ fn product_names_are_defined_once() {
         if found > *ceiling {
             problems.push(format!(
                 "first name, {category}: {found} literals, ceiling {ceiling} ({what}). The first name is a hard cut: \
-                 product code does not spell it, except core/core/src/legacy_store.rs, which recognises an old store"
+                 product code does not spell it"
             ));
         } else if found < *ceiling {
             problems.push(format!(
@@ -4391,7 +4537,7 @@ fn product_names_are_defined_once() {
     }
     assert!(
         problems.is_empty(),
-        "literals that spell a name carrying the product name, outside core/core/src/product.rs and product/env.rs, or the first name outside core/core/src/legacy_store.rs:\n{}",
+        "literals that spell a name carrying the product name, outside core/core/src/product.rs and product/env.rs, or the first name:\n{}",
         problems.join("\n")
     );
 }
@@ -4458,7 +4604,7 @@ fn legacy_name_scanner_sorts_literals_into_categories() {
         LEGACY_NAME_CEILINGS
             .iter()
             .all(|(_, ceiling, _)| *ceiling == 0),
-        "the first name has no allowance outside its own module"
+        "the first name has no allowance"
     );
 }
 
@@ -4477,7 +4623,7 @@ fn product_name_scanner_sorts_literals_into_categories() {
         (r#"uri: "clyote://docs/guide","#, &["uri"]),
         (r#"api_version: "clyote/v1","#, &["document"]),
         (
-            r#"telemetry::command("clyote-ops.gc", run)"#,
+            r#"telemetry::command("clyote.ops.gc", run)"#,
             &["telemetry"],
         ),
         (r#"observed("clyote.run.records")"#, &["telemetry"]),
@@ -4770,6 +4916,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "serve_contract",
     "adapters",
     "attachments",
+    "calendar",
     "candidate",
     "commit",
     "config_versions",
@@ -4819,7 +4966,6 @@ const SPLIT_CONTRACT: &[&str] = &[
     "ignored_streams",
     "insecure_http",
     "interval",
-    "legacy_store",
     "maintenance",
     "load::destination_settings",
     "load::object_destination",

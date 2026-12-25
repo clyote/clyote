@@ -33,7 +33,7 @@ fn destination(control: &Path) -> String {
         "type": "pubsub",
         "project": "acme-gcp",
         "topic": "raw-events",
-        "api_root": "https://pubsub.example/v1",
+        "endpoint": "https://pubsub.example/v1",
         "access_token_secret": "env:CLYOTE_TEST_PUBSUB_TOKEN",
         "batch_size": 2,
         "write_mode": "append",
@@ -123,6 +123,36 @@ fn go(
 
 const FIRST: i64 = 1_780_000_000;
 const LATER: i64 = 1_780_100_000;
+
+/// With no token of its own, the login of this machine would go to `endpoint`: it goes to
+/// Google's hosts only, so the run stops before a token is asked for.
+#[test]
+fn a_gateway_of_the_documents_own_gets_no_login_of_this_machine() {
+    let _ = clyote_pubsub::destination::register_destination();
+    register_local_control();
+    let documents = Documents::new("pubsub-gateway");
+    let mut document: Value =
+        serde_json::from_str(&destination(&documents.directory("control"))).unwrap();
+    document
+        .as_object_mut()
+        .unwrap()
+        .remove("access_token_secret");
+    let loaded = documents.load(&document.to_string(), true);
+
+    let run = go(
+        &loaded,
+        "run-1",
+        "attempt-1",
+        FIRST,
+        vec![record(1, "2024-01-02")],
+        Box::new(|_| panic!("a request went to the gateway")),
+    );
+    assert_eq!(
+        failure_code(&run.result),
+        "CLY-EXECUTION-IDENTITY-HOST-REFUSED"
+    );
+    assert!(run.publishes().is_empty());
+}
 
 /// The first run reads from the start the source declares; the next one reads from the cursor the
 /// first one committed, and each publishes only its own rows.
@@ -376,7 +406,7 @@ fn an_incremental_selection_without_a_control_location_names_the_setting() {
         "type": "pubsub",
         "project": "acme-gcp",
         "topic": "raw-events",
-        "api_root": "https://pubsub.example/v1",
+        "endpoint": "https://pubsub.example/v1",
         "access_token_secret": "env:CLYOTE_TEST_PUBSUB_TOKEN",
         "write_mode": "append",
         "schema": {"type": "object", "properties": properties()},

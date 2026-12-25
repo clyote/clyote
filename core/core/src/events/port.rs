@@ -77,6 +77,10 @@ pub enum EventError {
     /// A committed object is larger than the publication reads, or decodes to more memory, rows or bytes
     /// than its budget allows. The object's events stay pending, and the cursor does not move.
     ObjectTooLarge,
+    /// A deduplicated table holds more rows than a publication keeps keys for, so the rows that
+    /// are new in a run cannot be told apart. The run's rows have no event and are counted as
+    /// skipped.
+    TableTooLarge,
     /// A committed object or the commit history could not be read back.
     ReadFailed,
     /// The event cursor is absent when it is needed, unreadable in content, foreign, or names a run
@@ -107,6 +111,7 @@ impl EventError {
             Self::SchemaMismatch => "CLY-EVENTS-SCHEMA-MISMATCH",
             Self::StreamRemoved => "CLY-EVENTS-STREAM-REMOVED",
             Self::ObjectTooLarge => "CLY-EVENTS-OBJECT-TOO-LARGE",
+            Self::TableTooLarge => "CLY-EVENTS-TABLE-TOO-LARGE",
             Self::ReadFailed => "CLY-EVENTS-READ-FAILED",
             Self::CursorInvalid => "CLY-EVENTS-CURSOR-INVALID",
             Self::CursorPositionStale => "CLY-EVENTS-CURSOR-POSITION-STALE",

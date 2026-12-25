@@ -47,7 +47,7 @@ fn unsupported(path: impl Into<String>, message: &'static str) -> Diagnostic {
     diagnostic("CLY-MANIFEST-UNSUPPORTED", "source", path, message)
 }
 
-/// The release of a version such as `0.3.1` or `0.3.1-rc.1`, to compare.
+/// The release of a version such as `0.1.0` or `0.1.0-rc.1`, to compare.
 fn release(version: &str) -> Option<[u64; 3]> {
     let mut parts = version.split('-').next()?.split('.').map(str::parse);
     Some([

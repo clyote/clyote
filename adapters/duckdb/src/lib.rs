@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 mod apply;
 mod columns;
 mod config;
-mod contract_migration;
 mod control;
 mod folder;
 mod receipt;
@@ -91,11 +90,10 @@ fn durable_schema(connection: &Connection) -> Result<String, Error> {
     Ok(format!("{}.main", quote_identifier(&catalog)))
 }
 
-/// The control objects, with the time each was last written. A row written before the column
-/// existed has no time.
+/// The control objects, with the time each was last written.
 fn create_control_objects_sql(durable_schema: &str) -> String {
     format!(
-        "CREATE TABLE IF NOT EXISTS {durable_schema}.clyote_control_objects (path VARCHAR PRIMARY KEY, generation BIGINT NOT NULL, bytes BLOB NOT NULL); ALTER TABLE {durable_schema}.clyote_control_objects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;"
+        "CREATE TABLE IF NOT EXISTS {durable_schema}.clyote_control_objects (path VARCHAR PRIMARY KEY, generation BIGINT NOT NULL, bytes BLOB NOT NULL, updated_at TIMESTAMPTZ);"
     )
 }
 

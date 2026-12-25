@@ -178,8 +178,8 @@ extract:
   destination:
     manifest: bigquery
     config:
-      project_id: example-project
-      dataset_id: raw
+      project: example-project
+      dataset: raw
       location: US
 ```
 

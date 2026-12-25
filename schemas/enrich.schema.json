@@ -173,7 +173,7 @@
               "minimum": 0
             },
             "list": {
-              "description": "The column that lists the files of a row (`_clyote_files`). With it the stage reads one element of the list, chosen by pick, and path, sha256, content_type, size and status are not used. Goes with pick.",
+              "description": "The column that lists the files of a row (`_clyote_files_json`). With it the stage reads one element of the list, chosen by pick, and path, sha256, content_type, size and status are not used. Goes with pick.",
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
@@ -401,7 +401,7 @@
               "pattern": "[:/]"
             },
             "allow_custom_endpoint": {
-              "description": "Allow sending the Google bearer token to a custom HTTPS origin. Enable only for a trusted proxy.",
+              "description": "Allow a custom HTTPS origin for a trusted proxy. The Google bearer token goes to it only when CLYOTE_IDENTITY_HOSTS names its host too.",
               "type": "boolean",
               "default": false
             },
@@ -616,11 +616,11 @@
                           "pattern": "^(?!/)(?!.*\\\\)(?!.*//)(?!.*(^|/)$)[^\\x00-\\x1f\\x7f]+\\.j2$"
                         },
                         "model": {
-                          "description": "Optional. Vertex model used for this operation. Defaults to the stage's model.name.",
+                          "description": "Optional. The model this operation calls, named as model.name is for the stage's provider. Defaults to the stage's model.name.",
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 128,
-                          "pattern": "^[A-Za-z0-9._-]+$"
+                          "pattern": "^[!-~]+$"
                         },
                         "diarization": {
                           "description": "Label the speakers.",
@@ -665,11 +665,11 @@
                           "pattern": "^(?!/)(?!.*\\\\)(?!.*//)(?!.*(^|/)$)[^\\x00-\\x1f\\x7f]+\\.j2$"
                         },
                         "model": {
-                          "description": "Optional. Vertex model used for this operation. Defaults to the stage's model.name.",
+                          "description": "Optional. The model this operation calls, named as model.name is for the stage's provider. Defaults to the stage's model.name.",
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 128,
-                          "pattern": "^[A-Za-z0-9._-]+$"
+                          "pattern": "^[!-~]+$"
                         },
                         "metadata": {
                           "description": "Optional. A MiniJinja template over the input row's columns, rendered into the prompt, for context the model cannot see in the audio or text.",
@@ -703,11 +703,11 @@
                           "pattern": "^(?!/)(?!.*\\\\)(?!.*//)(?!.*(^|/)$)[^\\x00-\\x1f\\x7f]+\\.j2$"
                         },
                         "model": {
-                          "description": "Optional. Vertex model used for this operation. Defaults to the stage's model.name.",
+                          "description": "Optional. The model this operation calls, named as model.name is for the stage's provider. Defaults to the stage's model.name.",
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 128,
-                          "pattern": "^[A-Za-z0-9._-]+$"
+                          "pattern": "^[!-~]+$"
                         },
                         "metadata": {
                           "description": "Optional. A MiniJinja template over the input row's columns, rendered into the prompt, for context the model cannot see in the audio or text.",
@@ -741,11 +741,11 @@
                           "pattern": "^(?!/)(?!.*\\\\)(?!.*//)(?!.*(^|/)$)[^\\x00-\\x1f\\x7f]+\\.j2$"
                         },
                         "model": {
-                          "description": "Optional. Vertex model used for this operation. Defaults to the stage's model.name.",
+                          "description": "Optional. The model this operation calls, named as model.name is for the stage's provider. Defaults to the stage's model.name.",
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 128,
-                          "pattern": "^[A-Za-z0-9._-]+$"
+                          "pattern": "^[!-~]+$"
                         },
                         "taxonomy": {
                           "description": "Manual mode: `name` and `version`, with `labels`. Smart mode: `file`, a versioned taxonomy document in the configuration repository.",
@@ -972,11 +972,11 @@
                           "maxLength": 96
                         },
                         "model": {
-                          "description": "Optional. Vertex model used for this operation. Defaults to the stage's model.name.",
+                          "description": "Optional. The model this operation calls, named as model.name is for the stage's provider. Defaults to the stage's model.name.",
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 128,
-                          "pattern": "^[A-Za-z0-9._-]+$"
+                          "pattern": "^[!-~]+$"
                         },
                         "metadata": {
                           "description": "Optional. A MiniJinja template over the input row's columns, rendered into the prompt, for context the model cannot see in the audio or text.",
@@ -1047,11 +1047,11 @@
                           "maxLength": 96
                         },
                         "model": {
-                          "description": "Optional. Vertex model used for this operation. Defaults to the stage's model.name.",
+                          "description": "Optional. The model this operation calls, named as model.name is for the stage's provider. Defaults to the stage's model.name.",
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 128,
-                          "pattern": "^[A-Za-z0-9._-]+$"
+                          "pattern": "^[!-~]+$"
                         },
                         "metadata": {
                           "description": "Optional. A MiniJinja template over the input row's columns, rendered into the prompt, for context the model cannot see in the audio or text.",
@@ -1239,7 +1239,47 @@
             "batch"
           ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "model"
+            ],
+            "properties": {
+              "model": {
+                "required": [
+                  "provider"
+                ],
+                "properties": {
+                  "provider": {
+                    "const": "vertex"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "outputs": {
+                "additionalProperties": {
+                  "properties": {
+                    "operations": {
+                      "additionalProperties": {
+                        "properties": {
+                          "model": {
+                            "pattern": "^[A-Za-z0-9._-]+$"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "stages": {
       "description": "The `clyote enrich` stages of the Pipeline, keyed by stage id (the id has the rules of a pipeline id; the default is <pipeline>-enrich). Each stage names the stream it reads in input, and writes each output to its own table.",

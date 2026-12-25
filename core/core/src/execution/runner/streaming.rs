@@ -308,9 +308,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             // The open batch is discarded, never committed: the next start reads it again.
             BatchEnd::Cancelled => return Err(ExecutionError::Cancelled),
             end if !end.is_final() => {
-                self.report.windows_remaining = matches!(self.mode, Mode::Extract);
-                if self.report.windows_remaining {
-                    self.sink.windows_remaining(index);
+                if matches!(self.mode, Mode::Extract) {
+                    self.leave_windows(index);
                 }
             }
             _ => {}

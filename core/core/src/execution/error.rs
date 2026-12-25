@@ -457,6 +457,10 @@ pub enum ExecutionError {
     /// A template is outside the supported set of the template engine.
     TemplateUnsupported,
     Configuration,
+    /// An `add_fields` value declared `value_type: string` evaluated to a list or an object. Holds
+    /// the field's path as the manifest writes it, never the value. Its code is that of
+    /// [`ExecutionError::Configuration`].
+    AddedValueNotScalar(String),
     UnsafeRequest,
     /// The egress rules refused the host of a request: a private, loopback, link-local or local
     /// name host that `network.allow_hosts` does not list, or a cloud metadata address. Nothing
@@ -482,6 +486,14 @@ pub enum ExecutionError {
     WithHttpContext {
         cause: Box<ExecutionError>,
         diagnostic: SourceHttpDiagnostic,
+    },
+    /// The cursor of a stream that committed between two pages could not be put back behind the
+    /// records the run has not read. The reason stays primary; `remedy` is the command that
+    /// reads them.
+    CursorNotPutBack {
+        stream: String,
+        remedy: String,
+        cause: Box<ExecutionError>,
     },
     /// An origin store error and the execution classification it maps to.
     WithOriginReadCause {
@@ -569,6 +581,8 @@ pub enum ExecutionError {
     CheckpointCommit,
     CheckpointOutcomeUnknown,
     CheckpointWriteNotApplied,
+    /// A checkpoint appends under an identity that does not continue the committed one.
+    CheckpointAppendIdentityMismatch,
     /// A response rule requested bounded datetime request-window splitting.
     RequestWindowSplitRequested,
     /// A request window could not be subdivided within configured bounds.
@@ -612,6 +626,14 @@ pub enum ExecutionError {
     /// (`async_download_origins`): refused before the request is built, so no credential or
     /// request goes there.
     DownloadOriginRefused,
+    /// The login this machine has of itself would have gone to a host that is not the provider's,
+    /// not this machine and not named in `CLYOTE_IDENTITY_HOSTS`: refused before a token is asked
+    /// for. Holds the host alone, the provider, and the setting that takes a token of its own.
+    IdentityHostRefused {
+        host: String,
+        provider: &'static str,
+        instead: &'static str,
+    },
     /// A request used plain `http://` for a host the pipeline's `insecure_http_hosts` does not
     /// list, or a scheme other than `http` and `https`: refused before it is sent, so no
     /// credential or data goes there. Waiting cannot fix it, so no retry path takes it.
@@ -773,10 +795,12 @@ impl ExecutionError {
             Self::Cancelled => FailureKind::Cancelled,
             Self::CheckpointCommit
             | Self::CheckpointOutcomeUnknown
-            | Self::CheckpointWriteNotApplied => FailureKind::Checkpoint,
-            Self::Configuration | Self::BudgetGroupMismatch | Self::SourceRefused(_) => {
-                FailureKind::Configuration
-            }
+            | Self::CheckpointWriteNotApplied
+            | Self::CheckpointAppendIdentityMismatch => FailureKind::Checkpoint,
+            Self::Configuration
+            | Self::AddedValueNotScalar(_)
+            | Self::BudgetGroupMismatch
+            | Self::SourceRefused(_) => FailureKind::Configuration,
             Self::Deadline => FailureKind::Deadline,
             Self::DedupSpillCapExceeded => FailureKind::DedupSpillCapExceeded,
             Self::DedupSpillUnusable => FailureKind::DedupSpillUnusable,
@@ -831,7 +855,7 @@ impl ExecutionError {
             Self::Unsupported => "CLY-EXECUTION-UNSUPPORTED",
             Self::Template => "CLY-EXECUTION-TEMPLATE",
             Self::TemplateUnsupported => "CLY-EXECUTION-TEMPLATE-UNSUPPORTED",
-            Self::Configuration => "CLY-EXECUTION-CONFIGURATION",
+            Self::Configuration | Self::AddedValueNotScalar(_) => "CLY-EXECUTION-CONFIGURATION",
             Self::UnsafeRequest => "CLY-EXECUTION-UNSAFE-REQUEST",
             Self::EgressRefused(_) => "CLY-EXECUTION-EGRESS-REFUSED",
             Self::Collision => "CLY-EXECUTION-COLLISION",
@@ -874,6 +898,7 @@ impl ExecutionError {
             Self::CheckpointCommit => "CLY-EXECUTION-CHECKPOINT-COMMIT",
             Self::CheckpointOutcomeUnknown => "CLY-COMMIT-OUTCOME-UNKNOWN",
             Self::CheckpointWriteNotApplied => "CLY-COMMIT-STORE-FAILURE",
+            Self::CheckpointAppendIdentityMismatch => "CLY-COMMIT-APPEND-IDENTITY-MISMATCH",
             Self::RequestWindowSplitRequested => "CLY-EXECUTION-REQUEST-WINDOW-SPLIT-REQUESTED",
             Self::NextPageUrlRejected => "CLY-EXECUTION-NEXT-PAGE-URL-REJECTED",
             Self::OAuthTokenEndpoint => "CLY-EXECUTION-OAUTH-TOKEN-ENDPOINT",
@@ -881,6 +906,7 @@ impl ExecutionError {
             Self::OAuthTokenMissing => "CLY-EXECUTION-OAUTH-TOKEN-MISSING",
             Self::AsyncTokenExpired => "CLY-EXECUTION-ASYNC-TOKEN-EXPIRED",
             Self::DownloadOriginRefused => "CLY-EXECUTION-DOWNLOAD-ORIGIN-REFUSED",
+            Self::IdentityHostRefused { .. } => "CLY-EXECUTION-IDENTITY-HOST-REFUSED",
             Self::InsecureHttpRefused => "CLY-EXECUTION-INSECURE-HTTP-REFUSED",
             Self::AsyncJobIgnored => "CLY-EXECUTION-ASYNC-JOB-IGNORED",
             Self::JwtSigning => "CLY-EXECUTION-JWT-SIGNING",
@@ -902,12 +928,15 @@ impl ExecutionError {
             Self::WithHttpContext { .. }
             | Self::WithOriginReadCause { .. }
             | Self::WithOriginDecodeCause { .. }
+            | Self::CursorNotPutBack { .. }
             | Self::RetryWaitExceedsDeadline { .. } => "CLY-EXECUTION-UNKNOWN",
         }
     }
     pub fn primary_error(&self) -> &Self {
         match self {
-            Self::WithHttpContext { cause, .. } => cause.primary_error(),
+            Self::WithHttpContext { cause, .. } | Self::CursorNotPutBack { cause, .. } => {
+                cause.primary_error()
+            }
             Self::WithOriginReadCause { primary, .. }
             | Self::WithOriginDecodeCause { primary, .. } => primary.primary_error(),
             Self::HttpResponseBudget { .. } => &Self::Budget,
@@ -963,14 +992,37 @@ impl std::fmt::Display for ExecutionError {
             Self::FileLanding(fault) => fault.fmt(f),
             Self::Protect(fault) => fault.fmt(f),
             Self::SourceRefused(refusal) => refusal.fmt(f),
+            Self::AddedValueNotScalar(field) => write!(
+                f,
+                "{}: add_fields `{field}` got a list or an object, and `value_type: string` takes one value. Join a list into one text in the template (`{{{{ record.tags | join(',') }}}}`), or remove value_type to keep the value as it is.",
+                self.code()
+            ),
             Self::EgressRefused(host) => write!(
                 f,
                 "{}: the egress rules refuse the host {host}. A private, loopback, link-local or local-name host is reached only when network.allow_hosts of the source lists it, and a cloud metadata address never.",
                 self.code()
             ),
+            Self::IdentityHostRefused {
+                host,
+                provider,
+                instead,
+            } => write!(
+                f,
+                "{}: this machine's {provider} login is not sent to {host}. Give {instead}, or set {}={host}.",
+                self.code(),
+                crate::product::env::IDENTITY_HOSTS
+            ),
             Self::WithHttpContext { cause, diagnostic } => write!(f, "{cause}: {diagnostic}"),
             Self::WithOriginReadCause { primary, cause } => write!(f, "{primary}: {cause}"),
             Self::WithOriginDecodeCause { primary, cause } => write!(f, "{primary}: {cause}"),
+            Self::CursorNotPutBack {
+                stream,
+                remedy,
+                cause,
+            } => write!(
+                f,
+                "{cause}: the cursor of {stream} may be past unread records. Run `{remedy}`"
+            ),
             Self::RequestWindowSplitNoProgress(Some(message)) => {
                 write!(f, "{}: {message}", self.code())
             }
@@ -1072,6 +1124,8 @@ pub fn retry_class(
         Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
         Some("CLY-PROTECT-KEY-INVALID") => "config",
+        // The data is of another contract until the program or the place is another.
+        Some(crate::commit::VERSION_MISSING | crate::commit::VERSION_NEWER) => "config",
         Some("CLY-PROTECT-FIELD-MISMATCH") => "input",
         // The SQL names what it names until somebody writes it another way.
         Some(
@@ -1081,7 +1135,8 @@ pub fn retry_class(
         Some(
             "CLY-EXECUTION-SECRET"
             | "CLY-SECRET-BACKEND-UNAVAILABLE"
-            | "CLY-EXECUTION-EGRESS-REFUSED",
+            | "CLY-EXECUTION-EGRESS-REFUSED"
+            | "CLY-EXECUTION-IDENTITY-HOST-REFUSED",
         ) => "config",
         // The model's name, the form of the request or the key stays until somebody changes it.
         Some("ENR-MODEL-AUTH-FAILED" | "ENR-MODEL-NOT-FOUND" | "ENR-MODEL-REQUEST-REFUSED") => {

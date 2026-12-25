@@ -421,6 +421,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                                 cursors,
                                 max_records,
                                 max_bytes,
+                                by_object: Default::default(),
                             },
                             &mut progress,
                         )
@@ -594,8 +595,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .sink
             .commit_repair_window(index, &window, expected, &|| clock.now())
             .map_err(|error| match error {
-                // A failed check of the window's rows is the run's own failure, not a commit's.
-                ExecutionError::QualityCheckFailed => error,
+                // A failed check of the window's rows is the run's own failure, not a commit's,
+                // and another holder's write is the lease's.
+                ExecutionError::QualityCheckFailed | ExecutionError::Lease => error,
                 _ => ExecutionError::CheckpointCommit,
             })?;
         #[cfg(feature = "otel")]
@@ -603,8 +605,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if let (Some(generation), Some(supervisor)) =
             (committed.generation, self.lease_supervisor.as_deref_mut())
         {
-            supervisor.adopt_pointer_generation(generation);
+            supervisor.adopt_pointer_generation(generation, committed.counts.rows_written > 0);
         }
+        self.stop_without_staging()?;
         Ok(committed)
     }
 
@@ -705,7 +708,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             #[cfg(feature = "otel")]
             crate::telemetry::repair_commit(carried.windows, carried.counts.rows_written);
             if let Some(supervisor) = self.lease_supervisor.as_deref_mut() {
-                supervisor.adopt_pointer_generation(generation);
+                supervisor.adopt_pointer_generation(generation, wrote_objects);
             }
             if wrote_objects {
                 self.publish_view_after_checkpoint(index);

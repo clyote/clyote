@@ -20,6 +20,7 @@ macro_rules! eprintln {
 pub mod adapters;
 pub mod attachments;
 pub mod authoring;
+pub mod calendar;
 pub mod candidate;
 mod clyote_template;
 pub mod commit;
@@ -51,7 +52,6 @@ pub mod home;
 mod ignored_streams;
 mod insecure_http;
 pub mod interval;
-pub mod legacy_store;
 mod load;
 pub mod maintenance;
 mod manifest;
@@ -112,6 +112,7 @@ pub use load::{
     load_source_execution_with_ports, load_source_read_files_with_ports,
     load_source_read_with_ports, load_stage, missing_sign_in_values, read_pipeline_limits,
     read_pipeline_source, read_stage_limits, resolve_pipeline_blocks, selected_stream_label,
+    stage_reads_in_place,
 };
 pub use load::{StageInput, stage_inputs};
 pub use partial::{IgnoredCause, IgnoredKind, IgnoredStream, IgnoredStreams};

@@ -237,6 +237,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             continuations: Default::default(),
             repair_dedup: None,
             repair_source_count: None,
+            commits: std::mem::take(&mut self.commits),
         };
         let memory = Arc::clone(self.usage.memory());
         let mut replayed_records = 0;
@@ -308,6 +309,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     continuations: Default::default(),
                     repair_dedup: None,
                     repair_source_count: None,
+                    commits: Default::default(),
                 };
                 let mut collected =
                     ParentRows::new(Arc::clone(&worker.usage), worker.plan.parent_cache_bytes);
@@ -360,6 +362,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         replayed_records += received - records.len();
                         coordinator.before_effect()?;
                         coordinator.remaining()?;
+                        coordinator.count_uncommitted(index, &records);
                         let written = super::write_sink_page(
                             coordinator.sink,
                             &coordinator.plan.streams[index],
@@ -395,6 +398,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         self.report.records = self.report.records.saturating_sub(replayed_records);
         self.cursor_candidates = std::mem::take(&mut coordinator.cursor_candidates);
         self.cursor_boundary = coordinator.cursor_boundary.take();
+        self.commits = std::mem::take(&mut coordinator.commits);
         self.discovered_schemas = std::mem::take(&mut coordinator.discovered_schemas);
         self.mapped_record_ordinals = std::mem::take(&mut coordinator.mapped_record_ordinals);
         self.record_contexts = std::mem::take(&mut coordinator.record_contexts);

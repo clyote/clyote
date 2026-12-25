@@ -3,11 +3,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use clyote_core::destinations::check_identity_host;
+use clyote_core::execution::ExecutionError;
+use clyote_core::product::env::IDENTITY_HOSTS;
 use clyote_enrich::{
     Diagnostic, EnrichBlock, Model, ModelError, ModelErrorKind, ModelRequest, ModelResponse,
     Pricing, Provider, TokenCount,
 };
-use clyote_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
+use clyote_gcp_auth::{BigQueryAccessToken, GOOGLE_IDENTITY, GoogleAuthError, GoogleTokenPort};
 use reqwest::header::HeaderValue;
 
 use crate::batch::port::BatchPort;
@@ -64,6 +67,33 @@ fn config(block: &EnrichBlock) -> VertexConfig {
         request_timeout: request_timeout(block),
         allow_inline_audio: block.audio.allow_inline_audio,
     }
+}
+
+/// The refusal of a `vertex` block whose `endpoint` is not Google's, not this machine and not
+/// named in `CLYOTE_IDENTITY_HOSTS`, so a command stops before it asks for a token:
+/// `allow_custom_endpoint` in the document does not send the login of this machine alone. `None`
+/// for any other block.
+pub(crate) fn refused_host(block: &EnrichBlock) -> Option<Diagnostic> {
+    if block.model.provider != Provider::Vertex {
+        return None;
+    }
+    let endpoint = block.model.endpoint.as_deref()?;
+    let refused = check_identity_host(GOOGLE_IDENTITY, endpoint, None, "no endpoint").err()?;
+    let detail = match &refused {
+        ExecutionError::IdentityHostRefused { host, .. } => {
+            format!("{host} gets this machine's Google login only with {IDENTITY_HOSTS}={host}")
+        }
+        other => other.to_string(),
+    };
+    Some(
+        Diagnostic::new(
+            "CLY-EXECUTION-IDENTITY-HOST-REFUSED",
+            "pipeline",
+            "/enrich/model/endpoint",
+            "The Google login of this machine is not sent to a host that only the document names. No model was called.",
+        )
+        .with_detail(detail),
+    )
 }
 
 /// The refusal of a block whose model key cannot be read, so a command stops before it calls

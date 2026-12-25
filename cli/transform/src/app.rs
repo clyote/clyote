@@ -134,17 +134,17 @@ const INTERNAL: &[&str] = &[
 const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["run"], CommandTelemetry::Own),
     (&["serve"], CommandTelemetry::Own),
-    (&["develop"], observed("transform.develop")),
-    (&["sample"], observed("transform.sample")),
-    (&["query"], observed("transform.query")),
+    (&["develop"], observed("clyote.transform.develop")),
+    (&["sample"], observed("clyote.transform.sample")),
+    (&["query"], observed("clyote.transform.query")),
     (
         &["validate"],
         CommandTelemetry::Observed {
-            operation: "transform.validate",
+            operation: "clyote.transform.validate",
             start_failure_class: "validation",
         },
     ),
-    (&["describe"], observed("transform.describe")),
+    (&["describe"], observed("clyote.transform.describe")),
     (&["completions"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
 ];
@@ -162,7 +162,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     ) {
         return code;
     }
-    let cli = match bootstrap::parse_cli::<Cli>(&[], &args) {
+    let cli = match bootstrap::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
     };
@@ -197,13 +197,15 @@ fn dispatch(cli: Cli) -> ExitCode {
                         product::binary::TRANSFORM,
                         env!("CARGO_PKG_VERSION"),
                     );
-                    clyote_runtime::telemetry::command("transform.run", || command::run(&args))
+                    clyote_runtime::telemetry::command("clyote.transform.run", || {
+                        command::run(&args)
+                    })
                 }
                 Err(code) => code,
             }
         }
         Command::Serve(args) => {
-            clyote_runtime::telemetry::command("transform.serve", || serve(&args))
+            clyote_runtime::telemetry::command("clyote.transform.serve", || serve(&args))
         }
         Command::Develop(args) => develop(&args),
         Command::Sample(args) => sample(&args),

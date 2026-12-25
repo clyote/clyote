@@ -34,7 +34,7 @@ use clyote_core::execution::{DeduplicationProgress, DestinationFormat, Execution
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
 /// Where a deduplicating sink may spill its merge, and the most bytes its files may hold at once.
@@ -61,6 +61,16 @@ const MAX_FRAME_BYTES: u64 = clyote_core::dedup::MAX_DEDUP_BYTES as u64;
 pub(crate) const PENDING_ROW_OVERHEAD: usize = std::mem::size_of::<Vec<u8>>();
 /// What a sorted entry costs beyond its key and JSON bytes.
 const ENTRY_OVERHEAD: usize = std::mem::size_of::<Entry>();
+
+/// A refusal of the room a merge takes, which a merge by object may still pass.
+pub(crate) fn does_not_fit(error: &ExecutionError) -> bool {
+    matches!(
+        error,
+        ExecutionError::Budget
+            | ExecutionError::DedupBufferExceeded
+            | ExecutionError::DedupSpillCapExceeded
+    )
+}
 
 fn unusable<E>(_: E) -> ExecutionError {
     ExecutionError::DedupSpillUnusable
@@ -146,6 +156,20 @@ impl SpillSession {
         self.used_bytes = self.used_bytes.saturating_sub(file.bytes);
     }
 
+    /// Where the session stands, to take back what is written after.
+    fn mark(&self) -> (u64, u64) {
+        (self.next_file, self.used_bytes)
+    }
+
+    /// Remove the files made since `mark` and give their bytes back.
+    fn roll_back(&mut self, mark: (u64, u64)) {
+        let (next_file, used_bytes) = mark;
+        for number in next_file..self.next_file {
+            let _ = fs::remove_file(self.dir.join(format!("{number:06}.spill")));
+        }
+        self.used_bytes = used_bytes;
+    }
+
     fn reserve(&mut self, bytes: u64) -> Result<(), ExecutionError> {
         self.used_bytes = self
             .used_bytes
@@ -224,6 +248,70 @@ impl<'f> FrameWriter<'f> {
     fn finish(self) -> Result<(), ExecutionError> {
         self.out.into_inner().map_err(unusable)?;
         Ok(())
+    }
+}
+
+/// Rows kept on disk to be read back by their place: the run's winners of a merge by object.
+pub(crate) struct RowFile {
+    file: SpillFile,
+    out: BufWriter<File>,
+}
+
+impl RowFile {
+    pub(crate) fn create(session: &mut SpillSession) -> Result<Self, ExecutionError> {
+        let file = session.create_file()?;
+        let handle = OpenOptions::new()
+            .append(true)
+            .open(&file.path)
+            .map_err(unusable)?;
+        Ok(Self {
+            file,
+            out: BufWriter::with_capacity(IO_BLOCK_BYTES, handle),
+        })
+    }
+
+    /// Append one row and return its place.
+    pub(crate) fn push(
+        &mut self,
+        session: &mut SpillSession,
+        json: &[u8],
+    ) -> Result<u64, ExecutionError> {
+        let place = self.file.bytes;
+        let bytes = 8 + json.len() as u64;
+        session.reserve(bytes)?;
+        self.file.bytes += bytes;
+        self.out
+            .write_all(&(json.len() as u64).to_le_bytes())
+            .and_then(|()| self.out.write_all(json))
+            .map_err(unusable)?;
+        Ok(place)
+    }
+
+    /// The written rows, to read, and the file they are in, to remove once they were read.
+    pub(crate) fn into_placed(self) -> Result<(PlacedRows, SpillFile), ExecutionError> {
+        self.out.into_inner().map_err(unusable)?;
+        let handle = File::open(&self.file.path).map_err(unusable)?;
+        Ok((PlacedRows { handle }, self.file))
+    }
+}
+
+/// The rows of a [`RowFile`].
+pub(crate) struct PlacedRows {
+    handle: File,
+}
+
+impl PlacedRows {
+    pub(crate) fn row(&mut self, place: u64) -> Result<Vec<u8>, ExecutionError> {
+        self.handle.seek(SeekFrom::Start(place)).map_err(unusable)?;
+        let mut length = [0_u8; 8];
+        self.handle.read_exact(&mut length).map_err(unusable)?;
+        let length = u64::from_le_bytes(length);
+        if length > MAX_FRAME_BYTES {
+            return Err(ExecutionError::DedupSpillUnusable);
+        }
+        let mut bytes = vec![0_u8; usize::try_from(length).map_err(unusable)?];
+        self.handle.read_exact(&mut bytes).map_err(unusable)?;
+        Ok(bytes)
     }
 }
 
@@ -388,6 +476,10 @@ fn merge_sources(
 pub(crate) type NextCandidate<'a> =
     dyn FnMut(&mut RetainedMeter) -> Result<Option<(Vec<u8>, bool)>, ExecutionError> + 'a;
 
+/// Takes one winner, with the session for what it writes to disk beside the sorted runs.
+pub(crate) type Emit<'a> =
+    dyn FnMut(&mut RetainedMeter, &mut SpillSession, Value) -> Result<(), ExecutionError> + 'a;
+
 /// Deduplicate one stream's candidates through sorted spill runs. `next` yields each candidate's
 /// JSON and whether it is a current-run row, in extraction order. The checks and the rank are
 /// those of the in-memory merge, so the winners and their key order are the same; each winner
@@ -404,7 +496,7 @@ pub(crate) fn deduplicate_spilled(
     meter: &mut RetainedMeter,
     progress: &mut dyn DeduplicationProgress,
     budget: MergeBudget,
-    emit: &mut dyn FnMut(&mut RetainedMeter, Value) -> Result<(), ExecutionError>,
+    emit: &mut Emit<'_>,
 ) -> Result<usize, ExecutionError> {
     if primary_key.is_empty() || max_records == 0 || max_bytes == 0 {
         return Err(ExecutionError::Configuration);
@@ -487,7 +579,7 @@ pub(crate) fn deduplicate_spilled(
             clyote_core::parse_written_json(&entry.json).map_err(|_| ExecutionError::Sink)?;
         meter.release(entry.retained());
         winners += 1;
-        emit(meter, record)
+        emit(meter, session, record)
     })?;
     for file in runs {
         session.remove(file);
@@ -511,6 +603,8 @@ pub(crate) struct SpillState {
     pending: BTreeMap<usize, Vec<Vec<u8>>>,
     pending_bytes: usize,
     streams: BTreeMap<usize, StreamFiles>,
+    /// Held rows could not be written, and are gone: nothing may be merged any more.
+    lost_rows: bool,
 }
 
 impl SpillState {
@@ -520,7 +614,36 @@ impl SpillState {
             pending: BTreeMap::new(),
             pending_bytes: 0,
             streams: BTreeMap::new(),
+            lost_rows: false,
         }
+    }
+
+    /// Whether committed rows of `stream` are in a spill file.
+    pub(crate) fn has_committed(&self, stream: usize) -> bool {
+        self.streams
+            .get(&stream)
+            .is_some_and(|files| files.committed.is_some())
+    }
+
+    /// Drop what was spilled of the committed view of `stream`, which is merged another way.
+    /// `false`, and nothing dropped, once rows of the run were lost.
+    pub(crate) fn discard_committed(&mut self, stream: usize) -> bool {
+        if self.lost_rows {
+            return false;
+        }
+        if let Some(files) = self.streams.get_mut(&stream) {
+            if let Some(file) = files.committed.take() {
+                self.session.remove(file);
+            }
+            files.committed_rows = 0;
+            files.committed_object_bytes = 0;
+        }
+        true
+    }
+
+    /// Remove a file of rows that were all read back and give its bytes back.
+    pub(crate) fn remove_file(&mut self, file: SpillFile) {
+        self.session.remove(file);
     }
 
     /// The bytes held run rows are charged at.
@@ -539,6 +662,15 @@ impl SpillState {
         &mut self,
         meter: &mut RetainedMeter,
     ) -> Result<(), ExecutionError> {
+        let written = self.write_pending();
+        self.lost_rows |= written.is_err();
+        written?;
+        meter.release(self.pending_bytes);
+        self.pending_bytes = 0;
+        Ok(())
+    }
+
+    fn write_pending(&mut self) -> Result<(), ExecutionError> {
         for (stream, rows) in std::mem::take(&mut self.pending) {
             let files = self.streams.entry(stream).or_default();
             if files.current.is_none() {
@@ -551,8 +683,6 @@ impl SpillState {
             }
             writer.finish()?;
         }
-        meter.release(self.pending_bytes);
-        self.pending_bytes = 0;
         Ok(())
     }
 
@@ -576,6 +706,35 @@ impl SpillState {
         }
         // The held run rows go to disk first, so the object has the whole buffer.
         self.flush_pending(meter)?;
+        let used = meter.used();
+        let spilled = self.spill_object(
+            format,
+            schema,
+            stream,
+            object,
+            max_records,
+            max_bytes,
+            progress,
+            meter,
+        );
+        if spilled.is_err() {
+            meter.release(meter.used().saturating_sub(used));
+        }
+        spilled
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spill_object(
+        &mut self,
+        format: DestinationFormat,
+        schema: &Value,
+        stream: usize,
+        object: Vec<u8>,
+        max_records: usize,
+        max_bytes: usize,
+        progress: &mut dyn DeduplicationProgress,
+        meter: &mut RetainedMeter,
+    ) -> Result<(), ExecutionError> {
         progress.checkpoint()?;
         let files = self.streams.entry(stream).or_default();
         files.committed_object_bytes = files.committed_object_bytes.saturating_add(object.len());
@@ -658,6 +817,11 @@ impl SpillState {
     /// Deduplicate `stream` through spill runs and hand its winners, in key order, to `emit`. At
     /// most `max_records` candidate rows are read. Their bytes have no quota here: a row is in a
     /// spill file, under the session's cap, or among the held rows the sink's buffer bounds.
+    ///
+    /// With `keep_on_refusal`, a merge that does not fit leaves the run's rows of the stream as
+    /// they were, drops its committed rows and gives back the room of its sorted runs, so the
+    /// caller can merge the view another way. It asks only while no row is held in memory: the
+    /// rows are all in the stream's file once committed rows were spilled.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn deduplicate_stream(
         &mut self,
@@ -668,9 +832,14 @@ impl SpillState {
         max_records: usize,
         meter: &mut RetainedMeter,
         progress: &mut dyn DeduplicationProgress,
-        emit: &mut dyn FnMut(&mut RetainedMeter, Value) -> Result<(), ExecutionError>,
+        keep_on_refusal: bool,
+        emit: &mut Emit<'_>,
     ) -> Result<usize, ExecutionError> {
-        let files = self.streams.remove(&stream).unwrap_or_default();
+        let mark = self.session.mark();
+        let used = meter.used();
+        // Rows held in memory would be gone with the refused merge.
+        let keep_on_refusal = keep_on_refusal && !self.pending.contains_key(&stream);
+        let mut files = self.streams.remove(&stream).unwrap_or_default();
         let pending = self.pending.remove(&stream).unwrap_or_default();
         let budget = MergeBudget::for_limit(meter.metrics().limit_bytes);
         let mut committed = files
@@ -714,7 +883,21 @@ impl SpillState {
             progress,
             budget,
             emit,
-        )?;
+        );
+        let winners = match winners {
+            Err(error) if keep_on_refusal && does_not_fit(&error) => {
+                self.session.roll_back(mark);
+                meter.release(meter.used().saturating_sub(used));
+                if let Some(file) = files.committed.take() {
+                    self.session.remove(file);
+                }
+                files.committed_rows = 0;
+                files.committed_object_bytes = 0;
+                self.streams.insert(stream, files);
+                return Err(error);
+            }
+            winners => winners?,
+        };
         for file in [files.committed, files.current].into_iter().flatten() {
             self.session.remove(file);
         }

@@ -47,7 +47,7 @@ jobs:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -63,7 +63,7 @@ jobs:
       - name: Clippy
         run: dev/scripts/gate.sh clippy
   gate-test:
-    # The workspace tests in three parts that run at the same time (dev/scripts/gate.sh, which says
+    # The workspace tests in two parts that run at the same time (dev/scripts/gate.sh, which says
     # what each part runs). Only the `integration` part on `main` writes the dependency cache.
     name: gate-test (${{ matrix.part }})
     runs-on: ubuntu-24.04
@@ -71,13 +71,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [unit, migration, integration]
+        part: [unit, integration]
     env:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
       GATE_PART: ${{ matrix.part }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Fetch the published index of main (the immutability test reads it)
@@ -94,7 +94,7 @@ jobs:
         run: dev/scripts/record-ci-environment.sh target/ci/gate
       - name: Restore the dependency cache
         id: dependencies
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -114,7 +114,7 @@ jobs:
         run: dev/scripts/prune-dependency-cache.sh
       - name: Save the dependency cache
         if: matrix.part == 'integration' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -126,7 +126,7 @@ jobs:
           key: gate-linux-x86_64-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Retain gate evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gate-test-${{ matrix.part }}
           path: target/ci/gate
@@ -135,7 +135,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install pinned Rust toolchain
@@ -155,7 +155,7 @@ jobs:
           cargo test --locked -p clyote-formats --test date_partition_routing 2>&1 | tee target/ci/date-partition-routing/tests.log
       - name: Retain gate evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gate-tools
           path: target/ci/date-partition-routing
@@ -210,7 +210,7 @@ jobs:
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
       FEATURE_GROUP: ${{ matrix.group }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Fetch the published index of main (clyote-core's tests read it)
@@ -226,7 +226,7 @@ jobs:
         run: dev/scripts/check-features.sh "$FEATURE_GROUP" 2>&1 | tee "target/ci/features/matrix-$FEATURE_GROUP.log"
       - name: Retain feature matrix evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: feature-matrix-${{ matrix.group }}
           path: target/ci/features
@@ -269,7 +269,7 @@ jobs:
           --health-cmd "pg_isready --username=clyote_test --dbname=clyote_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -317,6 +317,10 @@ jobs:
       - name: Stop the logical-replication PostgreSQL
         if: always()
         run: docker rm --force clyote-postgres-cdc >/dev/null 2>&1 || true
+      - name: TLS and SCRAM channel binding against a PostgreSQL that takes only hostssl
+        env:
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: dev/scripts/test-postgres-tls.sh 2>&1 | tee target/ci/postgres/tls-tests.log
       - name: Repair proof on PostgreSQL (the table_repair cells, ignored without a server)
         env:
           CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
@@ -333,7 +337,7 @@ jobs:
         run: bash dev/scripts/measure-postgres-hosted.sh
       - name: Retain PostgreSQL evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: postgres
           path: target/ci/postgres
@@ -356,7 +360,7 @@ jobs:
           --health-cmd "mysqladmin ping --silent --host=127.0.0.1 --user=root --password=clyote-test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -386,12 +390,12 @@ jobs:
           dev/scripts/count-executed-tests.sh 'MySQL repair proof' target/ci/mysql/repair-tests.log 13
       - name: Retain MySQL evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mysql
           path: target/ci/mysql
   gcs-emulator:
-    # The Cloud Storage client, the commit path, the contract migration and the write-mode suite
+    # The Cloud Storage client, the commit path and the write-mode suite
     # (five sync-mode pairs, every output format) against the third-party floci-gcp emulator. The
     # job has no `continue-on-error`: a failure fails the workflow run. Whether it also blocks a
     # merge is the ruleset's decision (a required check named `gcs-emulator`), which this file does
@@ -400,9 +404,7 @@ jobs:
     # the contract lets exactly one racer win and that the one write-mode contract holds over the
     # store's protocol. It does not show anything about Google's service.
     runs-on: ubuntu-24.04
-    # 45 minutes: the migration proof builds the `clyote-ops` binary the way a user would, in a
-    # target directory of its own (cli/extract/tests/support/companion_binary.rs), and the write-mode
-    # suite waits 100 seconds once, for the lease of the runs it killed.
+    # 45 minutes: the write-mode suite waits 100 seconds once, for the lease of the runs it killed.
     timeout-minutes: 45
     env:
       CLYOTE_TEST_FLOCI_GCP: '1'
@@ -417,7 +419,7 @@ jobs:
         options: >-
           --memory 768m
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
@@ -454,7 +456,6 @@ jobs:
             cargo test --locked -p clyote-extract --test audit_regression -- --ignored emulator:: --nocapture
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored gcs_proof:: --nocapture
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored drift::gcs --nocapture
-            cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored migration::gcs --nocapture
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored bucket_config::gcs --nocapture
             cargo test --locked -p clyote-extract --test write_modes -- --ignored gcs:: --nocapture
           } 2>&1 | tee target/ci/gcs-emulator/tests.log
@@ -464,14 +465,14 @@ jobs:
             exit 1
           fi
           # How many tests ran, were ignored or filtered out; fails when none ran.
-          # 34 = 12 (the client: 10 and 2 in two files), 2 (conformance), 4 (flat parts run), 2 (audit battery), 2 (end-to-end proof and notify recovery), 1 (schema drift proof), 1 (contract migration proof), 1 (published config) and 9 (write-mode suite: the 8 scenarios and the resume after a crash, each over every output format).
-          dev/scripts/count-executed-tests.sh 'Cloud Storage emulator (gate subset)' target/ci/gcs-emulator/tests.log 34
+          # 33 = 12 (the client: 10 and 2 in two files), 2 (conformance), 4 (flat parts run), 2 (audit battery), 2 (end-to-end proof and notify recovery), 1 (schema drift proof), 1 (published config) and 9 (write-mode suite: the 8 scenarios and the resume after a crash, each over every output format).
+          dev/scripts/count-executed-tests.sh 'Cloud Storage emulator (gate subset)' target/ci/gcs-emulator/tests.log 33
       - name: Retain the emulator's own log
         if: always()
         run: docker logs ${{ job.services.floci-gcp.id }} > target/ci/gcs-emulator/emulator.log 2>&1 || true
       - name: Retain emulator evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gcs-emulator
           path: target/ci/gcs-emulator
@@ -499,7 +500,7 @@ jobs:
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Clyote-Test-1 -Q 'SELECT 1' -b"
           --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -525,7 +526,7 @@ jobs:
           dev/scripts/count-executed-tests.sh 'SQL Server repair proof' target/ci/mssql/repair-tests.log 13
       - name: Retain SQL Server evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mssql
           path: target/ci/mssql
@@ -565,7 +566,7 @@ jobs:
         options: >-
           --memory 768m
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
@@ -598,7 +599,7 @@ jobs:
           dev/scripts/count-executed-tests.sh 'Repair proof (object stores)' target/ci/repair-emulators/tests.log 33+
       - name: Retain repair proof evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: repair-emulators
           path: target/ci/repair-emulators

@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: jira
 version: 0.1.0
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 description: |
   Jira Cloud: issues, projects, users, fields and statuses, through REST API version 3. Read only.
 
@@ -19,11 +19,16 @@ description: |
       sync_mode: incremental
       write_mode: append_deduped
 
-  Jira reads the time of the filter in the time zone of the account and to the minute, so each
-  run reads the last day again. `updated` is written as a UTC time. `fields` holds everything else of an issue
-  as JSON, custom fields by their id: the `fields` stream names them. Comments and worklogs are
-  left out, because Jira pages them on their own. `start_date` bounds a full refresh too, and is
-  read in the time zone of the account.
+  `issues` is asked oldest change first. A run of `issues` alone with `write_mode: append`, into a
+  directory, a bucket, DuckDB, PostgreSQL, MySQL or SQL Server, commits between two pages, so a long first read that stops goes
+  on where it was.
+
+  Jira reads the time of the filter in the time zone of the account and to the minute, so every
+  request asks from a day before the time it needs: a run reads the last day again, and may read
+  issues of the day before `start_date`. `updated` is written as a UTC time. `fields` holds
+  everything else of an issue as JSON, custom fields by their id: the `fields` stream names them.
+  Comments and worklogs are left out, because Jira pages them on their own. `start_date` bounds
+  a full refresh too.
 
   A deleted issue is not returned, so an incremental load keeps its last row; a full refresh with
   `overwrite` drops it. Issues of archived projects are not read. The other streams are read in
@@ -118,7 +123,8 @@ streams:
     method: GET
     params:
       jql: >-
-        updated >= "{{ format_datetime(stream_interval.start_time, '%Y/%m/%d %H:%M', '%Y-%m-%dT%H:%M:%SZ') }}"
+        updated >= "{{ format_datetime(str_to_datetime(stream_interval.start_time) - duration('P1D'), '%Y/%m/%d %H:%M')
+        if stream_interval.start_time >= '1970-01-02' else '1970/01/01 00:00' }}"
         ORDER BY updated ASC
       fields: "*all,-comment,-worklog"
       maxResults: "100"
@@ -139,7 +145,7 @@ streams:
       start:
         datetime: "{{ config.start_date }}"
         format: "%Y-%m-%dT%H:%M:%SZ"
-      lookback: P1D
+      oldest_first: true
     transformations:
       add_fields:
         updated:

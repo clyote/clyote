@@ -621,7 +621,7 @@ fn a_stage_table_published_before_stays_where_it_is() {
     for (area, label) in [("data", "table-former-data"), ("raw", "table-former-raw")] {
         let folder = Folder::new(label);
         if area == "raw" {
-            // What makes an unrecorded stream of this run publish under raw/, as 0.3.3 did.
+            // What makes an unrecorded stream of this run publish under raw/.
             fs::create_dir_all(folder.0.join("raw/shop")).unwrap();
             fs::write(folder.0.join("raw/shop/earlier"), "").unwrap();
         }

@@ -34,14 +34,10 @@ mod history_exit_codes;
 #[cfg(feature = "iceberg")]
 #[path = "iceberg_maintain.rs"]
 mod iceberg_maintain;
-#[path = "migrate_local.rs"]
-mod migrate_local;
 // `otlp.rs` declares a module named `otlp`; this one is named differently so that
 // `clippy::module_inception` stays quiet.
 #[path = "otlp.rs"]
 mod otlp_tests;
-#[path = "removed_location_flags.rs"]
-mod removed_location_flags;
 #[path = "repartition_exit_codes.rs"]
 mod repartition_exit_codes;
 #[path = "repartition_feature_off.rs"]

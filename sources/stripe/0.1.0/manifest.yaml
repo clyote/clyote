@@ -2,7 +2,7 @@ api_version: clyote/v1
 kind: manifest
 id: stripe
 version: 0.1.0
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 description: |
   Stripe: customers, charges, invoices, subscriptions and refunds, through the v1 list endpoints,
   with the API version 2026-12-16.endive sent on every request. Read only.
@@ -15,7 +15,19 @@ description: |
   load therefore brings new objects and never a later change: a refunded or disputed charge, a
   paid or voided invoice, a canceled subscription or an edited customer keeps the row first
   read. Use it only where the state at creation is what matters; it reads again ten minutes before
-  the newest object seen, so load it with `append_deduped`.
+  the end of the last window it read, so load it with `append_deduped`.
+
+  Set `created_from` to the year your account began. A run asks for two years of creation time
+  at a time, from `created_from` to the start of the run, and each window costs at least one
+  request for each stream, empty windows too. From the default, 2010, that is 9 windows a stream,
+  so the five streams take at least 45 of the 100 requests a run makes by default.
+  When two years hold too much for one run, an `incremental` load of one stream into a directory,
+  a bucket, DuckDB, PostgreSQL, MySQL or SQL Server asks in shorter windows by itself.
+
+  Stripe also limits reads by volume: over a rolling 30 days, at most 500 read requests for each
+  transaction of the account on average, and every account has at least 10,000 a month. A full
+  refresh reads every page again, at most 100 objects a request, so a daily run on a large account
+  can reach that limit. `created_from` reads fewer objects.
 
   An `overwrite` in which a selected stream has no record at all is refused by default, so for
   an account without, say, any refund, leave that stream out, or set
@@ -29,7 +41,8 @@ description: |
   Not covered: payment intents, balance transactions, payouts, disputes, products, prices,
   invoice and subscription items as streams, and connected accounts.
 
-  Written from the public documentation, without access to an account:
+  Written from the public documentation, without access to an account. Never run against the live
+  service. Tell us what you find. The pages read:
   https://docs.stripe.com/api/versioning
   https://docs.stripe.com/api/pagination
   https://docs.stripe.com/api/customers/list
@@ -117,6 +130,11 @@ streams:
         format: "%Y-%m-%dT%H:%M:%SZ"
       lookback: PT10M
       start_param: "created[gte]"
+      # Both bounds are inclusive and `created` is a whole second: a window ends one second
+      # before the next begins, so two windows share no second and leave none between them.
+      step: P2Y
+      granularity: PT1S
+      end_param: "created[lte]"
     schema:
       type: object
       additionalProperties: true
@@ -191,6 +209,11 @@ streams:
         format: "%Y-%m-%dT%H:%M:%SZ"
       lookback: PT10M
       start_param: "created[gte]"
+      # Both bounds are inclusive and `created` is a whole second: a window ends one second
+      # before the next begins, so two windows share no second and leave none between them.
+      step: P2Y
+      granularity: PT1S
+      end_param: "created[lte]"
     schema:
       type: object
       additionalProperties: true
@@ -297,6 +320,11 @@ streams:
         format: "%Y-%m-%dT%H:%M:%SZ"
       lookback: PT10M
       start_param: "created[gte]"
+      # Both bounds are inclusive and `created` is a whole second: a window ends one second
+      # before the next begins, so two windows share no second and leave none between them.
+      step: P2Y
+      granularity: PT1S
+      end_param: "created[lte]"
     schema:
       type: object
       additionalProperties: true
@@ -408,6 +436,11 @@ streams:
         format: "%Y-%m-%dT%H:%M:%SZ"
       lookback: PT10M
       start_param: "created[gte]"
+      # Both bounds are inclusive and `created` is a whole second: a window ends one second
+      # before the next begins, so two windows share no second and leave none between them.
+      step: P2Y
+      granularity: PT1S
+      end_param: "created[lte]"
     schema:
       type: object
       additionalProperties: true
@@ -502,6 +535,11 @@ streams:
         format: "%Y-%m-%dT%H:%M:%SZ"
       lookback: PT10M
       start_param: "created[gte]"
+      # Both bounds are inclusive and `created` is a whole second: a window ends one second
+      # before the next begins, so two windows share no second and leave none between them.
+      step: P2Y
+      granularity: PT1S
+      end_param: "created[lte]"
     schema:
       type: object
       additionalProperties: true

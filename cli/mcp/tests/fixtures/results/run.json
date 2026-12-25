@@ -15,8 +15,6 @@
         "records": 25
       }
     ],
-    "bigquery_outputs": [],
-    "duckdb_outputs": [],
     "error_code": null,
     "idempotency_key": "nightly-1",
     "windows_remaining": true,

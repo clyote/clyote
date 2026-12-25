@@ -1,5 +1,7 @@
 # ADR-36: Native Manifest Compiler Seam & Sources Layout
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 - **Status**: Accepted
 
 ## Decisions

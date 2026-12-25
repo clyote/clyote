@@ -47,7 +47,7 @@ jobs:
       SHARD: ${{ matrix.shard }}
       CLYOTE_SWEEP_LOG_DIR: ${{ github.workspace }}/target/ci/sweep/package-tests
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -63,7 +63,7 @@ jobs:
         run: dev/scripts/sweep-package-tests.sh "$SHARD" 4
       - name: Retain the package test logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sweep-package-tests-${{ matrix.shard }}
           path: target/ci/sweep
@@ -88,7 +88,7 @@ jobs:
           --health-cmd "pg_isready --username=clyote_test --dbname=clyote_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -132,7 +132,7 @@ jobs:
         run: docker rm --force clyote-postgres-cdc >/dev/null 2>&1 || true
       - name: Retain the PostgreSQL logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sweep-postgres
           path: target/ci/sweep
@@ -156,7 +156,7 @@ jobs:
           --health-cmd "mysqladmin ping --silent --host=127.0.0.1 --user=root --password=clyote-test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -171,7 +171,7 @@ jobs:
         run: dev/scripts/test-mysql-local.sh --external 2>&1 | tee target/ci/sweep/mysql.log
       - name: Retain the MySQL logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sweep-mysql
           path: target/ci/sweep
@@ -195,7 +195,7 @@ jobs:
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Clyote-Test-1 -Q 'SELECT 1' -b"
           --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -212,7 +212,7 @@ jobs:
           dev/scripts/test-mssql-local.sh --external 2>&1 | tee target/ci/sweep/mssql.log
       - name: Retain the SQL Server logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sweep-mssql
           path: target/ci/sweep
@@ -243,7 +243,7 @@ jobs:
           --health-cmd "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping"
           --health-interval 5s --health-timeout 5s --health-retries 24
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
@@ -275,7 +275,7 @@ jobs:
           dev/scripts/count-executed-tests.sh 'ClickHouse dates, 26.8' target/ci/sweep/clickhouse-dates-new.log 1
       - name: Retain the ClickHouse logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sweep-clickhouse
           path: target/ci/sweep
@@ -287,7 +287,7 @@ jobs:
       CLYOTE_TEST_KAFKA_DISPOSABLE: '1'
       CLYOTE_TEST_KAFKA_PORT: '19092'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
@@ -317,7 +317,7 @@ jobs:
         run: docker rm --force clyote-kafka-test >/dev/null 2>&1 || true
       - name: Retain the Kafka logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sweep-kafka
           path: target/ci/sweep
@@ -326,15 +326,15 @@ jobs:
     # The ignored `full_` tests, which wait for the 90 second lease of a killed run or run a long
     # scenario: the five of the audit regression battery (`dev/scripts/gate.sh battery`, about four
     # minutes) and the two that kill a streaming `clyote run` between staging and commit (about 100
-    # seconds each, run side by side) and the one of the write-mode suite (`local`, every pair and format in
-    # one test, about two minutes). They do not run in every Gate; a release runs them here.
+    # seconds each, run side by side) and the three of the write-mode suite (`local` and `duckdb`, about
+    # two minutes). They do not run in every Gate; a release runs them here.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free disk space
@@ -357,12 +357,12 @@ jobs:
           dev/scripts/count-executed-tests.sh 'Streaming kill between staging and commit' target/ci/sweep/streaming-kill.log 2
       - name: Write-mode suite, resume after a crash
         run: |
-          cargo test --locked -p clyote-extract --test write_modes -- --ignored full_local --nocapture 2>&1 | tee target/ci/sweep/write-modes.log
-          # 1 = full_local_resumes_after_a_crash of cli/extract/tests/write_modes/local.rs: one thread for each pair and format waits for the lease together.
-          dev/scripts/count-executed-tests.sh 'Write-mode suite (resume after a crash)' target/ci/sweep/write-modes.log 1
+          cargo test --locked -p clyote-extract --features duckdb --test write_modes -- --ignored full_local full_duckdb --nocapture 2>&1 | tee target/ci/sweep/write-modes.log
+          # 3 = full_local_resumes_after_a_crash of cli/extract/tests/write_modes/local.rs (one thread for each pair and format waits for the lease together), and full_local_ and full_duckdb_a_load_killed_at_every_commit_equals_an_uninterrupted_load (killed.rs).
+          dev/scripts/count-executed-tests.sh 'Write-mode suite (resume after a crash)' target/ci/sweep/write-modes.log 3
       - name: Retain the full profile logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sweep-full-profile
           path: target/ci/sweep
@@ -388,7 +388,7 @@ jobs:
       STORE: ${{ matrix.store }}
       SCRIPT: ${{ matrix.script }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
@@ -401,7 +401,7 @@ jobs:
           "$SCRIPT" 2>&1 | tee "target/ci/sweep/emulator-$STORE.log"
       - name: Retain the emulator logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sweep-emulator-${{ matrix.store }}
           path: target/ci/sweep

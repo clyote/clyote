@@ -329,7 +329,6 @@ fn walk(bundle: &Bundle) {
     bundle.ok(&["ops", "history", "audit", PIPELINE, "--json"]);
     bundle.ok(&["ops", "history", "index", PIPELINE, "--plan", "--json"]);
     bundle.ok(&["ops", "history", "index", PIPELINE, "--json"]);
-    bundle.ok(&["ops", "migrate", PIPELINE, "--plan", "--json"]);
     // `ops clean` lists the staged objects over the gRPC surface, which the fake does not serve.
     // It gets as far as the listing: the pointer it asks for first is found where the records are.
     let (_, stdout, stderr) = bundle.clyote(&[

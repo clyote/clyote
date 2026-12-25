@@ -88,7 +88,7 @@ fn record_run(
         KeyValue::new("outcome", outcome),
     ];
     meter
-        .u64_counter("transform.run.records")
+        .u64_counter("clyote.transform.run.records")
         .with_unit("{record}")
         .with_description(
             "Records a transform run committed, by pipeline and outcome (succeeded, failed, cancelled, reused, idle, unknown); a replayed outcome counts none ({record})",
@@ -96,7 +96,7 @@ fn record_run(
         .build()
         .add(records, &labels);
     meter
-        .f64_histogram("transform.run.duration")
+        .f64_histogram("clyote.transform.run.duration")
         .with_unit("s")
         .with_description(
             "Wall time of a transform run, from its start to its terminal state, by pipeline and outcome (s)",
@@ -108,7 +108,7 @@ fn record_run(
 #[cfg(feature = "otel-otlp")]
 fn record_rejection(meter: &Meter, reason: &'static str) {
     meter
-        .u64_counter("transform.serve.rejections")
+        .u64_counter("clyote.transform.serve.rejections")
         .with_unit("{request}")
         .with_description(
             "Requests clyote serve --rules refused, by closed reason (token_rejected, invalid_body, invalid_commit_event, invalid_trigger) ({request})",
@@ -120,7 +120,7 @@ fn record_rejection(meter: &Meter, reason: &'static str) {
 #[cfg(feature = "otel-otlp")]
 fn record_receive_failure(meter: &Meter) {
     meter
-        .u64_counter("transform.serve.receive_failures")
+        .u64_counter("clyote.transform.serve.receive_failures")
         .with_unit("{failure}")
         .with_description(
             "Times the listener of clyote serve --rules failed to receive, which stops the service ({failure})",

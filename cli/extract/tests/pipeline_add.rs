@@ -59,7 +59,7 @@ impl Bundle {
 
     fn add(&self, extra: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["--json", "create", "stage", "--pipeline"])
+            .args(["--json", "create", "stage", "-s"])
             .arg(self.pipeline())
             .args(extra)
             // No companion tool is installed for these tests: the stage's own check is skipped.
@@ -219,7 +219,7 @@ fn the_command_says_that_the_tables_are_replaced() {
     let bundle = Bundle::new();
     for extra in [&["--plan"][..], &[]] {
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["create", "stage", "--kind", "transform", "--pipeline"])
+            .args(["create", "stage", "--kind", "transform", "-s"])
             .arg(bundle.pipeline())
             .args(extra)
             .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")
@@ -370,7 +370,7 @@ fn a_stage_of_each_kind_reads_the_table_of_a_transform_stage() {
     assert_eq!(bundle.files(), before);
 }
 
-/// A Pipeline with its keys at the top, as 0.2.0 wrote it, takes a stage of each kind too.
+/// A Pipeline with its keys at the top takes a stage of each kind too.
 #[test]
 fn a_stage_is_added_to_a_pipeline_with_its_keys_at_the_top() {
     let bundle = Bundle::new();

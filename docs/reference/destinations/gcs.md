@@ -23,7 +23,7 @@ Writes committed objects to a Cloud Storage bucket and records the commit in a p
 
 ## Size of a deduplicated table
 
-A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
+`limits.max_records` and `limits.max_total_bytes` bound what one run with `append_deduped` brings, not the table. A table that does not fit them together with the run's rows is merged one committed file at a time: files that hold a changed key are written again, and the others stay. Each such run reads the whole table, so its time grows with the table. A table with `date_partitioning` is still bound by those limits. See [Large deduplicated tables](../delivery-guarantees.md#large-deduplicated-tables).
 
 ## Empty overwrite
 
@@ -43,7 +43,7 @@ A `control` block can keep the control records in another place: see [Control re
 
 ## Proof
 
-The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit path with racing writers and a lease, the contract migration (`clyote ops migrate`), a schema change and the [write-mode suite](../delivery-guarantees.md#cross-destination-conformance-suite) against the floci-gcp emulator, through the shipped `clyote` binary. The suite runs the five sync-mode pairs, `first_run` to `empty_run`, for each of `parquet`, `avro`, `csv`, `orc` and `jsonl`, and a run killed after its first staged upload resumes once its lease has expired. The `repair-emulators` job runs the repair cells. The emulator is a third-party server: these jobs show that the protocol works against an implementation Clyote did not write, and nothing about Google's service. No test runs `clyote check` against the emulator. The permissions, retries and quotas of Cloud Storage itself are exercised by no test in this repository.
+The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit path with racing writers and a lease, a schema change and the [write-mode suite](../delivery-guarantees.md#cross-destination-conformance-suite) against the floci-gcp emulator, through the shipped `clyote` binary. The suite runs the five sync-mode pairs, `first_run` to `empty_run`, for each of `parquet`, `avro`, `csv`, `orc` and `jsonl`, and a run killed after its first staged upload resumes once its lease has expired. The `repair-emulators` job runs the repair cells. The emulator is a third-party server: these jobs show that the protocol works against an implementation Clyote did not write, and nothing about Google's service. No test runs `clyote check` against the emulator. The permissions, retries and quotas of Cloud Storage itself are exercised by no test in this repository.
 
 ## See also
 

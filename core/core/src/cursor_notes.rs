@@ -2,6 +2,9 @@
 //! loses records or repeats them. Stream and field names and counts only, never a value.
 use std::cell::RefCell;
 
+/// The code of [`CursorNoteKind::NotSorted`].
+const NOT_SORTED_CODE: &str = "CLY-RUN-CURSOR-NOT-SORTED";
+
 /// One warning about the cursor of one stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorNote {
@@ -19,6 +22,10 @@ pub enum CursorNoteKind {
     FinerThanGranularity,
     /// The cursor is sent in a format that keeps only the `unit`, under `append`.
     CoarserFormat { unit: &'static str },
+    /// `oldest_first` under pages asked for by number or offset.
+    CountedPages,
+    /// `oldest_first`, and a record older than one already read arrived.
+    NotSorted,
 }
 
 impl CursorNote {
@@ -29,6 +36,8 @@ impl CursorNote {
             CursorNoteKind::Unreadable { .. } => "unreadable",
             CursorNoteKind::FinerThanGranularity => "finer_than_granularity",
             CursorNoteKind::CoarserFormat { .. } => "coarser_format",
+            CursorNoteKind::CountedPages => "counted_pages",
+            CursorNoteKind::NotSorted => "not_sorted",
         }
     }
 
@@ -58,6 +67,12 @@ impl CursorNote {
             ),
             CursorNoteKind::CoarserFormat { unit } => format!(
                 "Stream {stream}: `{field}` is sent in a format that keeps only the {unit}, and the records hold more, so with append the records of the last {unit} are written again on every run. Use is_client_side_incremental: true or write_mode: append_deduped."
+            ),
+            CursorNoteKind::CountedPages => format!(
+                "Stream {stream}: oldest_first on `{field}` with page or offset paging: a record changed during a read can shift pages and be missed."
+            ),
+            CursorNoteKind::NotSorted => format!(
+                "Stream {stream}: `{field}` is not oldest first: remove oldest_first from the manifest ({NOT_SORTED_CODE})."
             ),
         }
     }

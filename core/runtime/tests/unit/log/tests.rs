@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Run-scoped events: each carries a non-empty `run_id`. Asserted by
 /// `run::event_tests::every_run_scoped_event_carries_run_id`.
-const RUN_SCOPED_EVENTS: [&str; 27] = [
+const RUN_SCOPED_EVENTS: [&str; 28] = [
     "clyote_run_lifecycle",
     "clyote_run_terminal",
     "clyote_insecure_transport",
@@ -20,6 +20,7 @@ const RUN_SCOPED_EVENTS: [&str; 27] = [
     "clyote_run_dedup_refused",
     "clyote_run_soft_stop",
     "clyote_run_no_progress",
+    "clyote_run_merged_by_file",
     "clyote_child_window_partial",
     "clyote_run_resources",
     "clyote_iceberg_full_listing",
@@ -37,7 +38,7 @@ const RUN_SCOPED_EVENTS: [&str; 27] = [
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
-const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
+const PROCESS_SCOPED_EVENTS: [(&str, &str); 43] = [
     (
         "clyote_notify_not_delivered",
         "describes a `notify` notice sent after a command ended, or the test of `check --notify`; it names the pipeline and, when one run is meant, that run",
@@ -110,6 +111,10 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
     (
         "clyote_serve_after_coalesced",
         "describes commits merged into one held follow-up run, not a run",
+    ),
+    (
+        "clyote_serve_tick_held",
+        "describes a tick of a serve project held until a slot frees, before its run exists",
     ),
     (
         "clyote_serve_transform_exited",
@@ -207,12 +212,13 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-/// Seven of them name their event with a constant of `product::event`, which the scan of literals
-/// below does not see: `MORE_PAGES`, `CURSOR_WARNING` and `RUN_DEDUP_REFUSED` are run-scoped, as
+/// Eight of them name their event with a constant of `product::event`, which the scan of literals
+/// below does not see: `MORE_PAGES`, `CURSOR_WARNING`, `RUN_DEDUP_REFUSED` and
+/// `RUN_MERGED_BY_FILE` are run-scoped, as
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
 /// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING` and `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are
 /// process-scoped.
-const EMIT_SITES: usize = 64;
+const EMIT_SITES: usize = 67;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {
@@ -328,11 +334,19 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
         // The two partition-state events are built with `"message": name` from a table, so they
         // have no `"message": "…"` literal and are found as a quoted literal.
         let quoted = format!("\"{name}\"");
-        // `product` defines the name of this one, and the sources use the constant.
-        let constant = name == clyote_core::product::event::RUN_DEDUP_REFUSED
-            && texts
-                .iter()
-                .any(|text| text.contains("event::RUN_DEDUP_REFUSED"));
+        // `product` defines the names of these, and the sources use the constants.
+        let constant = [
+            (
+                clyote_core::product::event::RUN_DEDUP_REFUSED,
+                "event::RUN_DEDUP_REFUSED",
+            ),
+            (
+                clyote_core::product::event::RUN_MERGED_BY_FILE,
+                "event::RUN_MERGED_BY_FILE",
+            ),
+        ]
+        .iter()
+        .any(|(event, path)| name == *event && texts.iter().any(|text| text.contains(path)));
         assert!(
             constant || names.contains(name) || texts.iter().any(|text| text.contains(&quoted)),
             "{name} is not in the source; the scan or the list is stale"
@@ -347,6 +361,10 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
             (
                 clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT,
                 "telemetry::SERVE_STAGE_NOT_RUN_EVENT",
+            ),
+            (
+                clyote_core::product::telemetry::SERVE_TICK_HELD_EVENT,
+                "telemetry::SERVE_TICK_HELD_EVENT",
             ),
             (
                 clyote_core::product::event::PARALLEL_ADJUSTED,
@@ -625,4 +643,23 @@ fn a_failed_lifecycle_line_carries_every_closed_field_as_a_top_level_key() {
     ] {
         assert_eq!(line[key], expected, "{key}");
     }
+}
+
+#[test]
+fn a_table_merged_by_file_names_its_stream_once_and_the_files_it_kept() {
+    let fields = serde_json::json!({
+        "stream": "orders",
+        "rows_read": 10,
+        "files_read": 3,
+        "files_replaced": 1,
+        "files_kept": 2,
+        "files_written": 1,
+    });
+    let line = summarize_event(
+        "INFO",
+        clyote_core::product::event::RUN_MERGED_BY_FILE,
+        fields.as_object().unwrap(),
+    );
+    assert_eq!(line.matches("stream=orders").count(), 1, "{line}");
+    assert!(line.contains("files_kept=2"), "{line}");
 }

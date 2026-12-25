@@ -120,7 +120,7 @@ pub struct AudioConfig {
     pub min_bytes: u64,
     /// Send a `file://` object inline to a model endpoint that is not loopback, for development.
     pub allow_inline_audio: bool,
-    /// The column that lists the files of a row (`_clyote_files`). With it the stage reads one
+    /// The column that lists the files of a row (`_clyote_files_json`). With it the stage reads one
     /// element of the list, chosen by [`AudioConfig::pick`], and the single-file columns above are
     /// not used.
     pub list: Option<String>,

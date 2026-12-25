@@ -10,7 +10,7 @@ use crate::block::{
     Classification, Drift, Operation, OperationKind, Propose, Source, TaxonomyRef, VersionChange,
 };
 use crate::columns::operation_column_names;
-use crate::enrich::{Inputs, MAX_NAME_BYTES, MAX_OPERATIONS, is_model_name, sorted};
+use crate::enrich::{Inputs, MAX_NAME_BYTES, MAX_OPERATIONS, sorted};
 use crate::read::{Reader, is_column_name, is_identifier, is_relative_path, segment};
 use crate::taxonomy::{is_taxonomy_name, read_labels};
 
@@ -201,7 +201,15 @@ fn read_operation(
         |p| is_relative_path(p, ".j2"),
         "a relative path to a .j2 file",
     );
-    let model = reader.string(map, "model", at, 128, is_model_name, "a model name");
+    // The provider's own rule is checked once the stage's model is read: see `enrich::parse`.
+    let model = reader.string(
+        map,
+        "model",
+        at,
+        128,
+        |name| name.chars().all(|c| c.is_ascii_graphic()),
+        "the model name the provider takes, without spaces",
+    );
     let metadata = reader.string(
         map,
         "metadata",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote enrich",
-  "version": "0.4.4",
+  "version": "0.1.0",
   "global_arguments": [
     {
       "long": "--log-level",
@@ -60,24 +60,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
-          "deprecated": true
-        },
-        {
-          "long": "--stage",
-          "value_name": "STAGE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage of the Pipeline to evaluate: its key under `enrich`. Needed only when the Pipeline holds more than one",
-          "deprecated": true
-        },
-        {
           "long": "--table",
           "value_name": "TABLE",
           "value_type": "string",
@@ -107,7 +89,7 @@
           "value_type": "path",
           "required": true,
           "repeatable": false,
-          "help": "The labelled set: a JSON Lines file of `{\"id\", \"input\", \"label\"}` objects. A relative path is read from the current folder, and from the Pipeline's when no file is there"
+          "help": "The labelled set: a JSON Lines file of `{\"id\", \"input\", \"label\"}` objects. A relative path is read from the current folder"
         },
         {
           "long": "--models",
@@ -127,10 +109,6 @@
       ],
       "experimental": true,
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -217,24 +195,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
-          "deprecated": true
-        },
-        {
-          "long": "--stage",
-          "value_name": "STAGE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage of the Pipeline: its key under `enrich`. Needed only when the Pipeline holds more than one",
-          "deprecated": true
-        },
-        {
           "long": "--operation",
           "value_name": "OPERATION",
           "value_type": "string",
@@ -297,7 +257,7 @@
           "minimum": 500
         },
         {
-          "long": "--out-dir",
+          "long": "--out",
           "value_name": "DIR",
           "value_type": "path",
           "required": false,
@@ -322,10 +282,6 @@
       "experimental": true,
       "conflicts": [
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--select",
           "name"
         ]
@@ -336,7 +292,7 @@
         "taxonomy",
         "approve"
       ],
-      "about": "Check an edited draft, stamp it approved and write the approved taxonomy file. With `on_version_change: reclassify` also write the backfill pipeline stub. Exit codes: 0 done, 2 refused (the draft is invalid, or the file in the repository is as new or newer), 3 a file could not be written",
+      "about": "Check an edited draft, stamp it approved and write the approved taxonomy file. With `on_version_change: reclassify` also write the backfill pipeline stub of a stage that reads a view or files source, else name the `--backfill` run. Exit codes: 0 done, 2 refused (the draft is invalid, or the file in the repository is as new or newer), 3 a file could not be written",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -361,24 +317,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
-          "deprecated": true
-        },
-        {
-          "long": "--stage",
-          "value_name": "STAGE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage of the Pipeline: its key under `enrich`. Needed only when the Pipeline holds more than one",
-          "deprecated": true
         },
         {
           "long": "--operation",
@@ -423,10 +361,6 @@
       "experimental": true,
       "conflicts": [
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--select",
           "name"
         ]
@@ -463,24 +397,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
-          "deprecated": true
-        },
-        {
-          "long": "--stage",
-          "value_name": "STAGE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage of the Pipeline: its key under `enrich`. Needed only when the Pipeline holds more than one",
-          "deprecated": true
         },
         {
           "long": "--operation",
@@ -544,10 +460,6 @@
       ],
       "experimental": true,
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"

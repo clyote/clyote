@@ -32,6 +32,8 @@ mod dockerfile_pins;
 mod docs_index;
 #[path = "documentation_blocks.rs"]
 mod documentation_blocks;
+#[path = "documented_facts.rs"]
+mod documented_facts;
 #[path = "duckdb_example_validate.rs"]
 mod duckdb_example_validate;
 #[path = "duckdb_relative_path.rs"]
@@ -112,8 +114,6 @@ mod record_as_duckdb;
 mod record_as_local;
 #[path = "release_image.rs"]
 mod release_image;
-#[path = "removed_location_flags.rs"]
-mod removed_location_flags;
 #[path = "repair_async_job.rs"]
 mod repair_async_job;
 #[path = "repair_stream_shapes.rs"]

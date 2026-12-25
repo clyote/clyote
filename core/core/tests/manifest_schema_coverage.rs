@@ -1071,6 +1071,10 @@ fn cases() -> BTreeMap<String, Value> {
         (format!("{INCREMENTAL}/format"), incremental(json!({}))),
         (format!("{INCREMENTAL}/start"), incremental(json!({}))),
         (
+            format!("{INCREMENTAL}/oldest_first"),
+            incremental(json!({"oldest_first": true})),
+        ),
+        (
             format!("{INCREMENTAL}/type"),
             incremental(json!({"type": "datetime"})),
         ),

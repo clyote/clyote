@@ -299,7 +299,7 @@ fn run_unnoted(
                     }
                     Some(_) => {}
                     None => staged
-                        .persist_staging(
+                        .write_staging(
                             &run_id,
                             &destination_identity,
                             &active.cursor_boundaries,

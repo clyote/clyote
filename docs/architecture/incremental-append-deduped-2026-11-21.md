@@ -1,5 +1,7 @@
 # Incremental append_deduped by key (2026-11-21)
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 ## Problem
 
 An `append_deduped` stream rewrites its whole view on every run that has new raw. The sink reads every

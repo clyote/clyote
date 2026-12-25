@@ -229,8 +229,8 @@ fn without_index(pointer: &CommitPointer) -> bool {
     pointer.run_index.is_none() && version_without_index(pointer) == pointer.schema_version
 }
 
-/// The version of `pointer` once its index is gone: version 8, the newest one the release before
-/// the index reads, unless a field it holds needs a later one.
+/// The version of `pointer` once its index is gone: version 8, the newest one without the index,
+/// unless a field it holds needs a later one.
 fn version_without_index(pointer: &CommitPointer) -> u32 {
     let mut without = pointer.clone();
     without.run_index = None;
@@ -325,7 +325,7 @@ pub fn index_run_history<S: CommitControlPort + ?Sized>(
 
 /// Write the pointer back without its run index. Everything else the pointer holds stays, and so
 /// does the version each of those fields needs; a pointer with none that needs more goes back to
-/// the newest version the release before the index reads
+/// the newest version without the index
 /// ([`POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE`]). The index objects stay, unreachable.
 /// `None` when the pipeline has no pointer.
 ///

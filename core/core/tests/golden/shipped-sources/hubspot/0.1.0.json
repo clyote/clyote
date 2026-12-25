@@ -1,7 +1,7 @@
 {
   "id": "hubspot",
-  "lowered_sha256": "fe8dab5eb8cd8384dbb5246cb1f5a70971d71e7de82b79ee6563d54f13d08ae9",
-  "manifest_sha256": "0bebeefbc9c7cead70436a9b598ef0aa86767607b3e4eda56a22ed79276a9eec",
+  "lowered_sha256": "21a65f9a45307065763de6b77fb786aadbcb4d32b009be55a7d9171aa662cd03",
+  "manifest_sha256": "c7d9b454baa82b1ad6fe28d74604fd71b3e05ade124f756f3028ca8d7cf35d52",
   "streams": [
     {
       "cursor_definition_sha256": "e20aca173e730cedfd702bb8c7e94c7b2ad32ce2c11ca372fc994b7d00c2d43a",
@@ -82,7 +82,7 @@
         "stream": "[null,\"owners\"]",
         "version": 1
       },
-      "definition_sha256": "68acbdd4c49f2f104a0fc998ee97a1749ebfac7b4c38423b23c6fedf93a11342",
+      "definition_sha256": "4c47b37abd404df30bd1946924084a78f920002ecb6d8a505d2c5ceb668082cc",
       "name": "owners",
       "namespace": null,
       "primary_key": [
@@ -91,7 +91,7 @@
         ]
       ],
       "schema_is_dynamic": false,
-      "schema_sha256": "79e4784f609024ffdf649055059d525caee9811ca89c24d2f98518343f45eced",
+      "schema_sha256": "07689c766c1f426073d3c6fd56992c73392ce30f7fee2ec8349ab02bb5c18a6c",
       "source_mode": "full_refresh",
       "supported_sync_modes": [
         "full_refresh"

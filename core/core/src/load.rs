@@ -57,6 +57,7 @@ pub use pipeline_document::{
     LoadPorts, LoadScope, ResolvedPipelineBlocks, StageInput, load_pipeline,
     load_pipeline_for_source, load_pipeline_stream, load_pipeline_with_family, load_stage,
     read_pipeline_source, resolve_pipeline_blocks, selected_stream_label, stage_inputs,
+    stage_reads_in_place,
 };
 pub(crate) use schema_files::hydrate_json_file_schemas;
 use source_documents::{
@@ -429,6 +430,7 @@ fn compile_source_execution_documents(
         .into_iter()
         .for_each(|error| errors.push(error));
     crate::validation::validate_source_identity(&pipeline, &mut errors);
+    crate::calendar::validate_time_zone(&pipeline, &mut errors);
     crate::interval::validate_interval_seconds(&pipeline, &mut errors);
     crate::maintenance::validate_maintenance(&pipeline, &mut errors);
     let mut protected = match crate::protect::Declared::parse(&pipeline) {
@@ -576,7 +578,8 @@ pub enum CommitGranularity {
 impl CommitGranularity {
     pub fn from_pipeline(pipeline: &Value) -> Self {
         match pipeline.get("commit_granularity").and_then(Value::as_str) {
-            Some("window") => Self::Window,
+            // `often` commits where `window` does, and between pages where the stream allows it.
+            Some("window" | "often") => Self::Window,
             _ => Self::Run,
         }
     }
@@ -1038,6 +1041,8 @@ fn load_resolved_documents(
     }
     plan.attach_partition_retry(&pipeline)?;
     plan.attach_quality(&source, &pipeline)?;
+    plan.set_commit_pace(&pipeline);
+    plan.refuse_often_without_a_safe_point()?;
     finalize::finalize_validated_configuration(
         plan,
         finalize::FinalizeInputs {

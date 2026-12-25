@@ -21,7 +21,7 @@ fn every_visible_command_has_exactly_one_telemetry_entry() {
         .filter(|(path, _)| !INTERNAL.contains(&path[0]))
         .copied()
         .collect();
-    verify_table("transform", COMMAND_ANNOTATIONS, &visible).unwrap_or_else(|errors| {
+    verify_table("clyote.transform", COMMAND_ANNOTATIONS, &visible).unwrap_or_else(|errors| {
         panic!("clyote transform telemetry drifted:\n{}", errors.join("\n"))
     });
 }
@@ -59,7 +59,7 @@ fn the_wrapper_observes_the_command_clap_selects() {
             "q.sql"
         ]),
         Some(&CommandTelemetry::Observed {
-            operation: "transform.develop",
+            operation: "clyote.transform.develop",
             start_failure_class: "other",
         })
     );
@@ -72,7 +72,7 @@ fn the_wrapper_observes_the_command_clap_selects() {
             "p.yaml"
         ]),
         Some(&CommandTelemetry::Observed {
-            operation: "transform.validate",
+            operation: "clyote.transform.validate",
             start_failure_class: "validation",
         })
     );
@@ -98,6 +98,6 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
     }
     // `run` and `serve` keep theirs, in the dispatch.
     let main = include_str!("../../src/app.rs");
-    assert!(main.contains("telemetry::command(\"transform.run\""));
-    assert!(main.contains("telemetry::command(\"transform.serve\""));
+    assert!(main.contains("telemetry::command(\"clyote.transform.run\""));
+    assert!(main.contains("telemetry::command(\"clyote.transform.serve\""));
 }

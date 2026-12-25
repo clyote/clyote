@@ -229,6 +229,14 @@ fn validate() -> Value {
                 }),
                 &["interval_seconds", "deadline_seconds", "warning"],
             ),
+            "schedule": object(
+                json!({
+                    "expression": string(),
+                    "time_zone": string(),
+                    "next_runs": {"type": "array", "items": string()}
+                }),
+                &["expression", "time_zone", "next_runs"],
+            ),
             "experimental_destination": object(
                 json!({
                     "destination_type": string(),
@@ -263,6 +271,10 @@ fn validate() -> Value {
                         "class": string(),
                         "cadence_seconds": {"type": ["integer", "null"]},
                         "phase_seconds": {"type": ["integer", "null"]},
+                        "schedule": nullable_string(),
+                        "schedule_time_zone": nullable_string(),
+                        "next_runs": {"type": ["array", "null"], "items": {"type": "string"}},
+                        "catch_up_seconds": {"type": ["integer", "null"]},
                         "after": nullable_string(),
                         "budget_group": nullable_string(),
                         "pipeline_sha256": string()
@@ -726,14 +738,6 @@ fn run() -> Value {
                     json!({"type": ["string", "null"], "description": "Where the run record is; null for an idle run or a destination that keeps none."}),
                 ),
                 ("outputs", json!({"type": "array", "items": output})),
-                (
-                    "bigquery_outputs",
-                    json!({"type": "array", "items": {"type": "object"}}),
-                ),
-                (
-                    "duckdb_outputs",
-                    json!({"type": "array", "items": {"type": "object"}}),
-                ),
                 ("error_code", nullable_string()),
                 ("code", string()),
                 ("idle", json!({"type": "boolean"})),
@@ -784,6 +788,10 @@ fn run() -> Value {
                     json!({"type": "array", "items": {"type": "object"}}),
                 ),
                 ("empty_streams", json!({"type": "array", "items": string()})),
+                (
+                    "merged_by_file",
+                    json!({"type": "array", "items": {"type": "object"}}),
+                ),
                 ("warning", json!({"type": "object"})),
                 (
                     "runs",
@@ -800,12 +808,10 @@ fn run() -> Value {
                 "reused",
                 "run_record",
                 "outputs",
-                "bigquery_outputs",
-                "duckdb_outputs",
                 "error_code",
             ],
         ),
-        "The result of the run, or of the last run of a chain: its id, status, the outputs it committed with their digest and record count, and the notes the run added (idle, windows remaining, quality, schema changes).",
+        "The result of the run, or of the last run of a chain: its id, status, the outputs it committed with their digest and record count, and the notes the run added (idle, windows remaining, quality, schema changes). A table destination lists its tables under the key of its type, as `duckdb_outputs`.",
     )
 }
 

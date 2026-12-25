@@ -12,9 +12,9 @@ use clyote_core::output_contract::{Cell, ControlValues, PAYLOAD_COLUMN, RowInput
 use serde_json::Value;
 
 /// The header that names the stream of a message.
-pub const STREAM_HEADER: &str = "clyote_stream";
+pub const STREAM_HEADER: &str = "_clyote_stream";
 /// The header that names the run that produced a message.
-pub const RUN_HEADER: &str = "clyote_run_id";
+pub const RUN_HEADER: &str = "_clyote_run_id";
 
 /// One message, as it is handed to the producer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub struct OutgoingMessage {
     pub key: Option<Vec<u8>>,
     /// The JSON text of the output-contract row of the record.
     pub value: Vec<u8>,
-    /// `clyote_stream` and `clyote_run_id`.
+    /// `_clyote_stream` and `_clyote_run_id`.
     pub headers: Vec<(String, Vec<u8>)>,
     /// The instant the run extracted the record, so a retry of the run stamps the same time.
     pub timestamp: DateTime<Utc>,

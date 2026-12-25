@@ -533,7 +533,7 @@ pub(super) fn partition_path(s: &str) -> Option<&str> {
 
 /// A page path ending in `.get('k')` with no default reads None for an absent key, and that is a
 /// defined value. The path's last step is a key that always resolves, so `is defined` holds of it.
-pub(super) fn get_last_step(text: &str, operand: Expr) -> Expr {
+pub(super) fn last_step_of_get(text: &str, operand: Expr) -> Expr {
     let Expr::Page(root, mut segments) = operand else {
         return operand;
     };

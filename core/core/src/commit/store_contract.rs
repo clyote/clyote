@@ -409,6 +409,10 @@ impl MemoryObjectStore {
 }
 
 impl CommitControlPort for MemoryObjectStore {
+    fn control_read_limit(&self) -> usize {
+        MAX_POINTER_BYTES
+    }
+
     fn read(&mut self, path: &str, _: Duration) -> Result<Option<VersionedObject>, CommitError> {
         match self.state().objects.get(path) {
             Some((object, _)) if object.bytes.len() > MAX_POINTER_BYTES => {

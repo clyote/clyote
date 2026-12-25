@@ -213,26 +213,32 @@ const INTERNAL: &[&str] = &[
 const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["run"], CommandTelemetry::Own),
     (&["plan"], CommandTelemetry::Own),
-    (&["status"], observed("enrich.status")),
+    (&["status"], observed("clyote.enrich.status")),
     (
         &["validate"],
         CommandTelemetry::Observed {
-            operation: "enrich.validate",
+            operation: "clyote.enrich.validate",
             start_failure_class: "validation",
         },
     ),
-    (&["describe"], observed("enrich.describe")),
+    (&["describe"], observed("clyote.enrich.describe")),
     (&["eval"], CommandTelemetry::Own),
-    (&["ledger", "release"], observed("enrich.ledger.release")),
+    (
+        &["ledger", "release"],
+        observed("clyote.enrich.ledger.release"),
+    ),
     (
         &["taxonomy", "propose"],
-        observed("enrich.taxonomy.propose"),
+        observed("clyote.enrich.taxonomy.propose"),
     ),
     (
         &["taxonomy", "approve"],
-        observed("enrich.taxonomy.approve"),
+        observed("clyote.enrich.taxonomy.approve"),
     ),
-    (&["taxonomy", "drift"], observed("enrich.taxonomy.drift")),
+    (
+        &["taxonomy", "drift"],
+        observed("clyote.enrich.taxonomy.drift"),
+    ),
     (&["completions"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
 ];
@@ -248,7 +254,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     {
         return code;
     }
-    let cli = match bootstrap::parse_cli::<Cli>(&[], &args) {
+    let cli = match bootstrap::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
     };
@@ -280,7 +286,9 @@ fn dispatch(cli: Cli) -> ExitCode {
                         product::binary::ENRICH,
                         env!("CARGO_PKG_VERSION"),
                     );
-                    clyote_runtime::telemetry::command("enrich.run", || crate::run::run(&args))
+                    clyote_runtime::telemetry::command("clyote.enrich.run", || {
+                        crate::run::run(&args)
+                    })
                 }
                 Err(code) => code,
             }
@@ -289,7 +297,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             let quiet = args.json || cli.quiet;
             let taken = Takes::Stage(&mut args.stage);
             match name.apply_to(&mut args.pipeline, taken, "enrich plan", quiet) {
-                Ok(()) => clyote_runtime::telemetry::command("enrich.plan", || plan(&args)),
+                Ok(()) => clyote_runtime::telemetry::command("clyote.enrich.plan", || plan(&args)),
                 Err(code) => code,
             }
         }
@@ -297,7 +305,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             let quiet = args.json || cli.quiet;
             let taken = Takes::Stage(&mut args.stage);
             match name.apply_to(&mut args.pipeline, taken, "enrich eval", quiet) {
-                Ok(()) => clyote_runtime::telemetry::command("enrich.eval", || eval(&args)),
+                Ok(()) => clyote_runtime::telemetry::command("clyote.enrich.eval", || eval(&args)),
                 Err(code) => code,
             }
         }
@@ -343,7 +351,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         // Hidden, so the wrapper does not observe it: it keeps its span here.
         Command::Cache { command } => {
-            clyote_runtime::telemetry::command("enrich.cache.prune", || cache(&command))
+            clyote_runtime::telemetry::command("clyote.enrich.cache.prune", || cache(&command))
         }
         Command::Ledger { command } => ledger(&command),
         Command::Completions { shell } => {

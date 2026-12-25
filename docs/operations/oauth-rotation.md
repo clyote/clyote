@@ -3,8 +3,8 @@
 A native manifest declares the rotation with `rotate` on an `oauth2_refresh_token` auth (`rotate: true` reads the response field `refresh_token`; `rotate: {response_field: <name>}` names another one). It lowers to the `token_rotation` described below, with the config key of the grant's `refresh_token` as the secret it replaces. See [Rotating refresh tokens](../reference/clyote-manifest.md#rotating-refresh-tokens).
 
 Every `token_rotation` exchange uses a GCS generation-guarded claim for the
-Secret Manager secret, across `read`, `discover`, `execute`
-and scheduled runs. Set `CLYOTE_OAUTH_COORDINATION_BUCKET` to one shared bucket for
+Secret Manager secret, across `run`, `sample`, `check`,
+`list streams` and scheduled runs. Set `CLYOTE_OAUTH_COORDINATION_BUCKET` to one shared bucket for
 every invocation using that credential. It defaults to `CLYOTE_CONTROL_BUCKET`.
 Source-only commands need the bucket environment variable and Google credentials;
 they do not need a destination configuration. Nonrotating authentication needs no
@@ -13,7 +13,7 @@ coordination bucket.
 Use the same complete `projects/PROJECT/secrets/SECRET` resource name in every
 pipeline sharing a credential; numbered versions and `latest` share one claim.
 Project ID versus project number spellings are not interchangeable in Clyote's
-existing secret-reference contract. Credentials copied into different secrets are
+secret-reference contract. Credentials copied into different secrets are
 independent to the runtime and must not share a single-use provider token.
 
 The runtime checks `secretmanager.versions.add` on the exact secret before it
@@ -47,7 +47,7 @@ request. A failure while reading the fresh credential releases the unspent claim
 when storage is available. A successfully parsed and handled rotation releases
 the claim with an exact generation precondition, even if the run then stops or
 the access token is invalid. A provider that omits or nulls the refresh-token
-field retains the current durable credential, as in the existing OAuth contract.
+field retains the current durable credential, as in the OAuth contract.
 If a guard release itself fails, subsequent invocations also fail closed with
 `CLY-SECRET`; SDK error details and credential values are not exposed.
 

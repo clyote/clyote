@@ -15,13 +15,13 @@
 //!   operation did in one committed run, written create-only after the commit (see [`crate::stats`]).
 //!
 //! With a `control` block, the records are in the place it names, under the same names with the
-//! block's `prefix`; the store of the destination takes the logical path `enrich/...` there. The
-//! releases before 0.4.2 wrote them beside the data even so. What is not in the declared place is
-//! read from there, so that no answer is paid for twice and no limit starts again from zero; it is
-//! never moved, only copied when a run uses a cached answer. Before the first record is written to
-//! the declared place, the store marks the record of where records are, which those releases then
-//! refuse: they would not see what is written there. The large files of a provider's batch job
-//! stay in the destination bucket, where the provider reads them ([`crate::batch::blobs`]).
+//! block's `prefix`; the store of the destination takes the logical path `enrich/...` there. What
+//! is not in the declared place is read from beside the data, so that no answer is paid for twice
+//! and no limit starts again from zero; it is never moved, only copied when a run uses a cached
+//! answer. Before the first record is written to the declared place, the store marks the record of
+//! where records are: a binary that reads only beside the data then refuses, because it would not
+//! see what is written there. The large files of a provider's batch job stay in the destination
+//! bucket, where the provider reads them ([`crate::batch::blobs`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -49,8 +49,8 @@ const STORE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_LISTED_OBJECTS: usize = 100_000;
 /// The scope of the result cache under `enrich/`: shared by every pipeline of the destination.
 const CACHE_SCOPE: &str = "shared";
-/// The generation of a record read from beside the data, where an earlier release left it: a write
-/// over it creates the record in the declared place.
+/// The generation of a record read from beside the data: a write over it creates the record in the
+/// declared place.
 const CARRIED: u64 = u64::MAX;
 
 /// Opens the stores of a destination in this process, through the runtime of its destination type.
@@ -261,8 +261,8 @@ impl<C: CommitControlPort> ResultStore<C> {
         }
     }
 
-    /// Where an earlier release wrote the record at `path`, when that is another place: the
-    /// object name beside the data, which is no logical path and so stays in the destination.
+    /// Where the record at `path` is beside the data, when that is another place: the object
+    /// name there, which is no logical path and so stays in the destination.
     fn former(&self, path: &str) -> Option<String> {
         self.moved
             .as_ref()
@@ -289,7 +289,7 @@ impl<C: CommitControlPort> ResultStore<C> {
             .map(|object| (object.bytes, CARRIED)))
     }
 
-    /// Whether an earlier release left a record at `path` beside the data.
+    /// Whether there is a record at `path` beside the data.
     fn left_beside(&self, path: &str) -> Result<bool, String> {
         match self.former(path) {
             Some(former) => Ok(self.read_named(&former)?.is_some()),
@@ -339,7 +339,7 @@ impl<C: CommitControlPort> ResultStore<C> {
         let expected = match expected {
             // The record read beside the data is written in the declared place from now on.
             Some(CARRIED) if self.moved.is_some() => None,
-            // Nothing was to be there, and an earlier release left a record.
+            // Nothing was to be there, and there is a record beside the data.
             None if self.left_beside(path)? => return Ok(None),
             other => other,
         };

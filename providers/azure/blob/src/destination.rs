@@ -9,6 +9,7 @@ use clyote_core::destinations::{
     ObjectDestinationContract, OperationCapabilities, RegistrationError, RepartitionCapabilities,
     StorageRequirements, StreamSelection,
 };
+use clyote_core::execution::ExecutionError;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -79,7 +80,12 @@ impl DestinationContract for AzureBlobDestinationContract {
         };
         let client = config
             .build_client(secret.as_deref(), clyote_http::current_egress_policy)
-            .map_err(|_| ControlOpenError::Unavailable)?;
+            .map_err(|error| match error {
+                ExecutionError::IdentityHostRefused { .. } => {
+                    ControlOpenError::Invalid(error.code())
+                }
+                _ => ControlOpenError::Unavailable,
+            })?;
         let declared = clyote_core::destinations::declared_control(
             &request.loaded.pipeline_id,
             AZURE_BLOB_DESTINATION_TYPE,

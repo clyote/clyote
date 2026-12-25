@@ -125,6 +125,8 @@ A datetime cursor ends its window at the instant the run started, however long t
 
 `format` is how the cursor is written in a request, and `read_formats` how it is read from a record. When `format` is coarser than the records (a day, for records with a time), the next run asks for the last day again and gets the rows it already has. With `append` they are written again. Use `write_mode: append_deduped`, or `is_client_side_incremental: true`, which leaves out what is not newer than the saved cursor. `validate` and `run` warn about it.
 
+A date format a cursor does not take, such as `%.3f` or `%b`, is refused where it is written: the path names `format`, the entry of `read_formats` or the `format` of `start` or `end`, and the message lists the formats that exist. For a fraction of a second write `.%f`, or `.%_ms` to send three digits.
+
 A record whose cursor is missing, null or in a form that `read_formats` does not name is delivered and does not move the cursor, and the run says how many there were. When a page holds two or more values in such a form and none that can be read, or the whole read of the stream finds none, the run stops with `CLY-EXECUTION-CURSOR-UNREADABLE`.
 
 ### 3. OAuth2 + Parent-Child `resolve`
@@ -289,7 +291,7 @@ says the same.
 
 `files.list_path` lists several files in one record. Each element of the list at that path is one
 file: `url_path` reads its URL from the element, and `filename` reads the element. It takes
-`url_path`, not `request`. The record's row holds the outcome of every file in one `_clyote_files`
+`url_path`, not `request`. The record's row holds the outcome of every file in one `_clyote_files_json`
 column, a JSON array as text. A reader parses it and reads one element per file, in list order.
 [Raw file landing](delivery-guarantees.md#raw-file-landing) gives the element keys and the limits.
 A file URL template starts with a literal `https://` (or `http://` for a loopback host), has a
@@ -389,7 +391,7 @@ streams:
         - secret.token
 ```
 
-A value of `add_fields` without a `value_type` takes the type it reads as: the text `123` becomes a number, `true` a boolean and `null` a null. When the column of the field takes text and not that type (`type: string`, nullable or not), the text is kept as it is. The column is the one the schema of the destination declares (the stream's `schema`, unless the Pipeline gives another); for a database or a warehouse, which converts the records itself, the stream's `schema` decides. A field that no schema declares is read as before. With a `value_type`, the value is converted to that type and a value it cannot be converted to stops the run. A null stays null, with or without a `value_type`.
+A value of `add_fields` without a `value_type` takes the type it reads as: the text `123` becomes a number, `true` a boolean and `null` a null. When the column of the field takes text and not that type (`type: string`, nullable or not), the text is kept as it is. The column is the one the schema of the destination declares (the stream's `schema`, unless the Pipeline gives another); for a database or a warehouse, which converts the records itself, the stream's `schema` decides. A field that no schema declares takes the type it reads as. With a `value_type`, the value is converted to that type and a value it cannot be converted to stops the run. A null stays null, with or without a `value_type`. `value_type: string` takes one value, so a list or an object stops the run with `CLY-EXECUTION-CONFIGURATION` and a message that names the field. Join a list of texts or numbers into one text in the template, `{{ record.tags | join(',') }}`, or leave `value_type` out to keep the value as it is.
 
 `partitions.values` is a list written in the manifest, or a template over the config that renders to a list of strings or numbers, for example `values: "{{ config.queue_ids }}"` with `queue_ids` declared as an array in `config_schema`. The list then stays in the Pipeline and the manifest stays reusable. A list with no value is refused, as is a value that is neither a string nor a number: a stream never reads zero partitions in silence. A list has at most 10,000 values. `group_size` and `deduplicate` work with either form.
 
@@ -399,6 +401,8 @@ A value of `add_fields` without a `value_type` takes the type it reads as: the t
 #### The message of a rule
 
 A rule may carry `error_message`, what to tell the person when the response it matched ends the run. It is plain text that may read fields of that response and its headers, such as `{{ response.error }}`, `{{ response.errors[0].message }}` or `{{ headers['retry-after'] }}`. Nothing else is rendered: no filter, no `config` and never `response` as a whole. The command shows the message under the error, on a line `Source message:`, and `--json` in `source_message`: at most 300 characters, control characters replaced by spaces and the secrets of the run masked. A response may hold a value that [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) covers, which no mask finds: when a selected stream of the Pipeline has `protect`, a message that reads the response or its headers is not shown, for any request of the run, and the error keeps its code. A message that is text alone is still shown. When a field is not there or is not a single value, or the text holds anything else, the error is shown without a message. It is not stored in the run record or sent to telemetry, so a stored outcome answered again for the same idempotency key has none.
+
+`incremental.split_window.failure_message` is shown the same way when a window the source refuses cannot be split any further (`CLY-EXECUTION-REQUEST-WINDOW-SPLIT-NO-PROGRESS`). It is at most 256 bytes of text alone, with no braces and no line break, so a Pipeline that has `protect` shows it too, and the secrets of the run are masked in it. It takes the place of the message of the `split_request_window` rule.
 
 `timeout_seconds` (1 to 300) bounds one attempt of a request, from the first byte sent to the last byte read; `timeout` bounds it in three parts: `connect_seconds` (the connection, 10 by default), `read_seconds` (the wait for the server's next bytes, none by default, so only the total applies) and `total_seconds` (one whole attempt; 300 is the default and the ceiling, and an attempt never outlasts what remains of the run). Give one of the two keys, never both. Both are defaults at the top of the document, inherited by every stream and by the `create` and `poll` requests of a job, and a stream (or job request) that gives either key replaces the top-level one. A timed-out attempt counts as no response and is retried like any other. `timeout` does not apply to the download of a file a `files` block names, which has its own limits.
 ```yaml
@@ -521,7 +525,7 @@ auth:
     - https://api.example.com/auth/orders.readonly
 ```
 
-For each access token Clyote signs a new JWT, sends it to `token_url` in a form with the grant type and nothing else, and sends the access token it gets back as `Authorization: Bearer`. The strategy takes `token_url`, `secret_key`, `algorithm`, `token_duration`, `jwt_headers`, `jwt_payload` and `scopes`; there is no `client_id` or `client_secret`. `scopes` are written as one `scope` claim, joined by spaces. `secret_key` is a secret reference, or the `private_key` field of a secret JSON. A claim may read `client_email`, `client_id`, `project_id`, `private_key_id` or `token_uri` of that JSON, and the `kid` of `jwt_headers` may read its `private_key_id`; neither reads the key. `token_url` is written in the manifest, not read from the key file, and follows the same rules as the token endpoint of the other grants. A manifest that uses this type says `min_clyote: 0.4.4`.
+For each access token Clyote signs a new JWT, sends it to `token_url` in a form with the grant type and nothing else, and sends the access token it gets back as `Authorization: Bearer`. The strategy takes `token_url`, `secret_key`, `algorithm`, `token_duration`, `jwt_headers`, `jwt_payload` and `scopes`; there is no `client_id` or `client_secret`. `scopes` are written as one `scope` claim, joined by spaces. `secret_key` is a secret reference, or the `private_key` field of a secret JSON. A claim may read `client_email`, `client_id`, `project_id`, `private_key_id` or `token_uri` of that JSON, and the `kid` of `jwt_headers` may read its `private_key_id`; neither reads the key. `token_url` is written in the manifest, not read from the key file, and follows the same rules as the token endpoint of the other grants.
 
 ### 11. Query Properties and Chunking
 ```yaml
@@ -936,13 +940,13 @@ bare date expression.
 Two optional keys at the top of a manifest are for the people and the agents that use it:
 
 ```yaml
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 questions:
   - Which customers paid late in the last 90 days?
   - How many invoices are open, by currency?
 ```
 
-`questions` holds up to 10 plain sentences, of at most 200 characters, about what the data can answer. `clyote show manifest` prints them, and the MCP prompt `explore_data` gives them to an agent as data, not as instructions. `min_clyote` is the oldest Clyote that reads the manifest: an older one refuses it with `CLY-MANIFEST-CLYOTE-TOO-OLD`. Clyote 0.3.0 and earlier know neither key and refuse a manifest that has one of them as an unknown field.
+`questions` holds up to 10 plain sentences, of at most 200 characters, about what the data can answer. `clyote show manifest` prints them, and the MCP prompt `explore_data` gives them to an agent as data, not as instructions. `min_clyote` is the oldest Clyote that reads the manifest: an older one refuses it with `CLY-MANIFEST-CLYOTE-TOO-OLD`.
 
 ### Integer cursors and one cursor for all partitions
 
@@ -983,6 +987,31 @@ partitions:
     scope: stream
 ```
 
+### A source that lists the oldest records first
+
+`incremental.oldest_first: true` says that the pages of the stream hold the records from the oldest
+cursor value to the newest. A run can then commit between two pages, without a `step`
+([When a run commits](delivery-guarantees.md#when-a-run-commits)). Write it only when the API promises
+that order, and ask for it in the request where the API takes a sort parameter.
+
+```yaml
+params:
+  sort: updated_at
+  direction: asc
+incremental:
+  cursor_field: updated_at
+  format: "%Y-%m-%dT%H:%M:%SZ"
+  start: "{{ config.since }}"
+  start_param: since
+  oldest_first: true
+```
+
+It applies to a `datetime` or `incrementing_count` cursor of a stream with no partitions. It is refused
+with a `sync_token` cursor, which has no order, and with `is_data_feed`, which says the opposite order.
+The run checks the order and stops committing between pages when it does not hold
+(`CLY-RUN-CURSOR-NOT-SORTED`). With page-number or offset paging a record changed during a read can
+move to a later page and shift the ones after it, so one can be missed: `validate` and the run say so.
+
 ### The cursor ceiling (`incremental.beyond`)
 
 A datetime cursor does not move past the earlier of `incremental.end` and the instant the run
@@ -995,7 +1024,7 @@ clock when the page arrives, so a record dated while the run reads is not one of
 | `clamp` (default) | The record is delivered and the cursor stops at the ceiling. |
 | `drop` | The record is discarded and counted. |
 | `fail` | The run fails with `CLY-EXECUTION-CURSOR-BEYOND-CEILING`. |
-| `allow` | The cursor follows the record, as before the ceiling existed. |
+| `allow` | The cursor follows the record, past the ceiling. |
 
 ```yaml
 incremental:
@@ -1057,7 +1086,7 @@ downloads of a page at once, each on its own forked connection, so a run downloa
 `concurrency` x `files.concurrency` files at once. The files go under the same paths as a serial
 read (a file already stored under its path is reused, see `files.reuse_existing`, so a window read
 again after a failed run repeats no file). A stream read in turn (`concurrency` 1, or any stream
-the list above keeps serial) lands the files of a page with the same pool, as before. A run whose
+the list above keeps serial) lands the files of a page with the same pool. A run whose
 cancellation port cannot be forked for threads keeps the files of a page on the worker's thread, and
 the reservation below is then larger than it needs. The files hold their memory together: `concurrency` x `files.concurrency` x
 (`files.upload_chunk_bytes` plus 1 MiB of read buffers) is reserved before the first request, and a
@@ -1077,10 +1106,10 @@ twice; if the window is not the same (a parent row came or went), it is read in 
 nothing is skipped. The run succeeds with `windows_remaining: true` and says so with the event
 `clyote_child_window_partial` (see [observability](../operations/observability.md#partial-parent-windows)).
 
-Limits of the partial commit in 0.1.8:
+Limits of the partial commit:
 
 - A run stops between two partitions (or two batches of a pool), never inside one. A limit crossed
-  inside one partition ends the run as before, and that partition is read again from its own
+  inside one partition ends the run, and that partition is read again from its own
   cursor.
 - A stream that retries its partitions (`partition_retry`) stops between windows, never inside
   one: it never commits a window in part.
@@ -1196,7 +1225,7 @@ it; the string `decoder: xml` is `{type: xml, namespaces: refuse}`.
 | `strip` | Drops the prefix from every element and attribute name, and does not read `xmlns` and `xmlns:prefix` attributes. It does not check that a prefix is declared. | `Item` with `{"@id": "1"}` |
 | `keep` | Keeps every name as written, and reads the declarations as the attributes `@xmlns` and `@xmlns:prefix`. | `t:Item` with `{"@xmlns:t": "urn:x", "@t:id": "1"}` |
 
-A manifest without `namespaces` behaves as it did before the field existed.
+A manifest without `namespaces` refuses prefixed names and `xmlns` attributes.
 
 **A collision after `strip` is refused, never merged.** When dropping prefixes makes two names
 equal, the body fails with `CLY-EXECUTION-XML-NAME-COLLISION` (the hint names `namespaces: keep`).

@@ -107,7 +107,7 @@ bounded at 100,000 objects (`CLY-FILES-PREFIX-TOO-LARGE`).
 A path holds no credential. The credentials of a store are the ones its destination of the same store uses,
 and a pipeline sets them with the `config` and `secrets` of its `source` block, which take the same names as
 the destination document of that store. There is no other mechanism: a `source` block with no `config` reads
-`gs://` and `file:///` as before.
+`gs://` and `file:///`.
 
 | Scheme | `source.config` | `source.secrets` | Credentials |
 |---|---|---|---|

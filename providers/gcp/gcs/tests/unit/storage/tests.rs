@@ -94,6 +94,7 @@ fn commit_control_adapter_writes_record_before_pointer_cas() {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         }],
         "worker",
         fence,
@@ -254,6 +255,7 @@ fn pointer_reader_verifies_referenced_output_generation_and_digest() {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         }],
         "worker",
         fence,
@@ -1704,104 +1706,13 @@ fn an_upload_and_the_check_that_follows_it_end_together_by_the_timeout_the_uploa
     );
 }
 
-/// Puts `name` into the fake store's control objects, as a store of an earlier release holds it.
-fn plant(store: &mut GcsObjectStore<FakeStorage>, name: &str) {
-    store.client.control.insert(
-        format!("{}/{name}", store.bucket),
-        VersionedObject {
-            bytes: vec![1],
-            generation: 3,
-        },
-    );
-}
-
-/// The object name of the commit pointer of `conn` under the hidden area `area` of `prefix`.
-fn pointer_object(prefix: &str, area: &str) -> String {
-    let path = clyote_core::commit::pointer_path("conn");
-    if prefix.is_empty() {
-        format!("{area}/control/{path}")
-    } else {
-        format!("{prefix}/{area}/control/{path}")
-    }
-}
-
-#[test]
-fn a_destination_holding_the_former_pointer_and_none_of_its_own_is_refused_and_untouched() {
-    use clyote_core::commit::read_data_version;
-    let timeout = Duration::from_secs(1);
-    for prefix in ["", "prefix", "a/b"] {
-        let mut store = GcsObjectStore::new("bucket".into(), FakeStorage::default());
-        if !prefix.is_empty() {
-            store = store.in_prefix(prefix);
-        }
-        plant(
-            &mut store,
-            &pointer_object(prefix, clyote_core::legacy_store::HIDDEN_AREA),
-        );
-        assert_eq!(store.holds_former_name_store("conn", timeout), Ok(true));
-        assert_eq!(
-            read_data_version(&mut store, "conn", timeout),
-            Err(CommitError::FormerNameStore),
-            "prefix `{prefix}`"
-        );
-        // Another pipeline of the destination has no former pointer: it is new.
-        assert_eq!(store.holds_former_name_store("other", timeout), Ok(false));
-        // The check only reads.
-        assert!(store.client.requests.is_empty());
-    }
-}
-
-#[test]
-fn a_destination_with_no_marker_of_either_name_is_new() {
-    use clyote_core::commit::{DataVersion, read_data_version};
-    let timeout = Duration::from_secs(1);
-    let mut store =
-        GcsObjectStore::new("bucket".into(), FakeStorage::default()).in_prefix("prefix");
-    // A former pointer of another prefix, or outside any hidden area, belongs to someone else.
-    plant(
-        &mut store,
-        &pointer_object("other", clyote_core::legacy_store::HIDDEN_AREA),
-    );
-    plant(&mut store, &clyote_core::commit::pointer_path("conn"));
-    assert_eq!(store.holds_former_name_store("conn", timeout), Ok(false));
-    assert_eq!(
-        read_data_version(&mut store, "conn", timeout),
-        Ok(DataVersion::New)
-    );
-    assert!(store.client.requests.is_empty());
-}
-
-#[test]
-fn a_destination_with_its_own_marker_is_not_refused_for_a_former_pointer_beside_it() {
-    use clyote_core::commit::{DataVersion, output_contract_version_path, read_data_version};
-    let timeout = Duration::from_secs(1);
-    let mut store =
-        GcsObjectStore::new("bucket".into(), FakeStorage::default()).in_prefix("prefix");
-    plant(
-        &mut store,
-        &pointer_object("prefix", clyote_core::legacy_store::HIDDEN_AREA),
-    );
-    let own_marker = clyote_core::commit::hidden_area::control_object_name(
-        store.control_root(),
-        &output_contract_version_path("conn", clyote_core::output_contract::CONTRACT_VERSION),
-    )
-    .into_owned();
-    plant(&mut store, &own_marker);
-    assert_eq!(
-        read_data_version(&mut store, "conn", timeout),
-        Ok(DataVersion::Version(
-            clyote_core::output_contract::CONTRACT_VERSION
-        ))
-    );
-}
-
 #[test]
 fn a_record_that_a_tool_names_in_full_stays_beside_the_data() {
     use clyote_core::commit::CommitControlPort;
     use clyote_core::commit::hidden_area::{control_object_name, hidden_root};
 
     let second = Duration::from_secs(1);
-    // The name `clyote enrich` gives an entry of its cache, as in 0.3.3.
+    // The name `clyote enrich` gives an entry of its cache.
     let name = control_object_name(&hidden_root("base"), "enrich/shared/cache/summary/a.json")
         .into_owned();
     assert_eq!(

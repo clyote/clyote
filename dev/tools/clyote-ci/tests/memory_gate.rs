@@ -69,7 +69,7 @@ fn complete_evidence_preserves_summary_refusal_process_and_estimate() {
     let s = f.summary();
     assert_eq!(s["passed"], true);
     assert_eq!(s["margin_mib"], 350);
-    assert_eq!(s["runs"].as_array().unwrap().len(), 44);
+    assert_eq!(s["runs"].as_array().unwrap().len(), 45);
     assert_eq!(
         s["refusals_not_counted_as_extractions"]
             .as_array()
@@ -311,7 +311,7 @@ fn maintenance_metrics_are_required_and_preserved_in_summary() {
 #[test]
 fn workload_table_matches_every_ignored_rust_workload_without_exemptions() {
     let rows = workloads(TABLE).unwrap();
-    assert_eq!(rows.len(), 32);
+    assert_eq!(rows.len(), 33);
     assert!(
         rows.iter()
             .filter(|w| w.scaled)

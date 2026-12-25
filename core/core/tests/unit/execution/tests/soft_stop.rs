@@ -64,6 +64,10 @@ impl RecordSink for Reporting {
 
 /// A stream of one-day windows from 1 to 6 September, one record dated in each.
 fn soft_stop_plan(limits: Option<Value>) -> ExecutionPlan {
+    plan_in_mode("incremental", limits)
+}
+
+fn plan_in_mode(sync_mode: &str, limits: Option<Value>) -> ExecutionPlan {
     let (mut source, mut pipeline) = documents();
     source["streams"][0]["schema_source"]["schema"]["properties"]["date"] =
         json!({"type":"string"});
@@ -74,7 +78,7 @@ fn soft_stop_plan(limits: Option<Value>) -> ExecutionPlan {
         "start_time_option":{"type":"RequestOption","inject_into":"request_parameter","field_name":"start"},
         "end_time_option":{"type":"RequestOption","inject_into":"request_parameter","field_name":"end"}
     });
-    pipeline["streams"][0]["sync_mode"] = json!("incremental");
+    pipeline["streams"][0]["sync_mode"] = json!(sync_mode);
     let mut plan = compile(&source, &pipeline).unwrap();
     plan.set_cursor_identity(crate::commit::CursorIdentity {
         manifest_version: "test".into(),
@@ -93,6 +97,15 @@ fn run_for(
     plan: &ExecutionPlan,
     checkpoints: bool,
     request_seconds: u64,
+) -> (Result<ExecutionOutcome>, Reporting, usize) {
+    run_within(plan, checkpoints, request_seconds, Limits::default())
+}
+
+fn run_within(
+    plan: &ExecutionPlan,
+    checkpoints: bool,
+    request_seconds: u64,
+    limits: Limits,
 ) -> (Result<ExecutionOutcome>, Reporting, usize) {
     let clock = Arc::new(Mutex::new(Duration::ZERO));
     let mut http = Timed {
@@ -115,7 +128,7 @@ fn run_for(
     };
     let limits = Limits {
         elapsed: Duration::from_secs(100),
-        ..Limits::default()
+        ..limits
     };
     let result = plan.execute_with_cursor_state(
         &mut http,
@@ -182,6 +195,68 @@ fn a_soft_stop_of_one_reads_on_until_the_deadline_as_before() {
     assert!(requests >= 3, "{requests}");
     assert!(sink.stopped.is_empty());
     assert!(sink.remaining.is_empty());
+}
+
+#[test]
+fn a_full_refresh_is_read_whole_or_fails() {
+    let plan = plan_in_mode("full_refresh", None);
+    // 15 s a window: the soft stop (80 s) is passed with windows left, and all are read.
+    let (result, sink, requests) = run_for(&plan, false, 15);
+    let outcome = result.expect("the deadline is not reached");
+    assert_eq!(requests, 6);
+    assert_eq!(sink.ids, [1, 2, 3, 4, 5, 6]);
+    assert!(!outcome.report.windows_remaining);
+    assert!(sink.stopped.is_empty());
+    assert!(sink.remaining.is_empty());
+
+    // 30 s a window: the deadline comes first. A part of the table never ends as a success.
+    let (result, sink, _) = run_for(&plan, false, 30);
+    assert!(result.is_err(), "the deadline ends the run");
+    assert!(sink.stopped.is_empty());
+    assert!(sink.remaining.is_empty());
+
+    // Each window is one request, one page and one record. At six of them the soft share is
+    // passed after the fifth and all are read; at five the run fails.
+    let limited: [fn(usize) -> Limits; 3] = [
+        |requests| Limits {
+            requests,
+            ..Limits::default()
+        },
+        |pages| Limits {
+            pages,
+            ..Limits::default()
+        },
+        |records| Limits {
+            records,
+            ..Limits::default()
+        },
+    ];
+    for limits in limited {
+        let (result, sink, _) = run_within(&plan, false, 0, limits(6));
+        assert!(!result.expect("six fit").report.windows_remaining);
+        assert_eq!(sink.ids, [1, 2, 3, 4, 5, 6]);
+        let (result, sink, _) = run_within(&plan, false, 0, limits(5));
+        let error = result.err().expect("the sixth does not fit");
+        assert_eq!(error.primary_error(), &ExecutionError::Budget);
+        assert!(sink.remaining.is_empty());
+    }
+}
+
+#[test]
+fn a_full_refresh_with_windows_left_is_not_published() {
+    // Only a sink that takes checkpoints gets the windows its partition limit holds: no full
+    // refresh has one, and the run refuses the part all the same.
+    let mut plan = plan_in_mode("full_refresh", None);
+    plan.set_commit_pace(&json!({}));
+    let limits = Limits {
+        partitions: 3,
+        ..Limits::default()
+    };
+    let (result, sink, requests) = run_within(&plan, true, 0, limits);
+    assert_eq!(requests, 3);
+    assert_eq!(sink.remaining, [0]);
+    let error = result.err().expect("three windows of six");
+    assert_eq!(error.primary_error(), &ExecutionError::Budget);
 }
 
 #[test]

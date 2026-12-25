@@ -1,5 +1,6 @@
-//! The secrets of a run, and the `error_message` of a retry rule rendered over the response the rule
-//! matched, with those secrets masked, on one line and short.
+//! The secrets of a run, and what a manifest says with the error that ends it: the `error_message`
+//! of a retry rule, rendered over the response the rule matched, and the `failure_message` of
+//! `split_window`, which is text alone. Both with those secrets masked, on one line and short.
 use super::retry::Rule;
 use super::{HttpRequest, HttpResponse, SourceMessage};
 use crate::recording::{MIN_SECRET_BYTES, SecretForms};
@@ -61,20 +62,33 @@ impl RunSecrets {
             return None;
         }
         let rendered = rule.message_for(response)?;
-        let mut secrets: Vec<String> = self.lock().iter().cloned().collect();
+        let mut echoed = Vec::new();
         // An `Authorization` value may be made of secrets (`Basic`), and an answer may echo it.
         for (name, value) in &request.headers {
             if name.eq_ignore_ascii_case("authorization") {
-                secrets.push(value.clone());
+                echoed.push(value.clone());
                 if let Some((_, credential)) = value.split_once(' ') {
-                    secrets.push(credential.to_owned());
-                    secrets.push(credential.trim_end_matches('=').to_owned());
+                    echoed.push(credential.to_owned());
+                    echoed.push(credential.trim_end_matches('=').to_owned());
                 }
             }
         }
+        self.masked(&rendered, echoed)
+    }
+
+    /// A message the manifest writes out whole. It reads no response, so a run that protects a
+    /// field shows it too.
+    pub(super) fn written(&self, text: &str) -> Option<SourceMessage> {
+        self.masked(text, Vec::new())
+    }
+
+    /// `text` on one line and short, with the secrets of the run and `more` masked.
+    fn masked(&self, text: &str, more: Vec<String>) -> Option<SourceMessage> {
+        let mut secrets: Vec<String> = self.lock().iter().cloned().collect();
+        secrets.extend(more);
         // Masked first: a secret with a line break must be found as it is.
         let line: String = SecretForms::new(&secrets)
-            .redact(&rendered)
+            .redact(text)
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
@@ -85,3 +99,7 @@ impl RunSecrets {
         self.values.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/execution/run_secrets/tests.rs"]
+mod tests;

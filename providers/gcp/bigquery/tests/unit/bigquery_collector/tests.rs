@@ -5,8 +5,8 @@ use chrono::DateTime;
 fn collector_config(layout: Option<&str>) -> crate::bigquery_planner::DestinationConfig {
     let mut value = serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -68,8 +68,8 @@ fn bigquery_record_collector_uses_validated_stream_selection_and_bounds_pages() 
 
     let value = serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -214,8 +214,8 @@ fn bigquery_metadata_ordinals_are_stable_per_stream_when_pages_arrive_out_of_ord
 
     let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -453,8 +453,8 @@ fn dedup_modes_reject_records_without_a_primary_key_before_staging_them() {
     for write_mode in ["append_deduped", "overwrite_deduped"] {
         let value = serde_json::json!({
             "type": "bigquery",
-            "project_id": "demo-project",
-            "dataset_id": "analytics",
+            "project": "demo-project",
+            "dataset": "analytics",
             "location": "US",
             "table_prefix": "clyote",
             "write_mode": write_mode,

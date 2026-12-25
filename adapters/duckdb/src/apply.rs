@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 use crate::columns::{self, Column};
 use crate::{DestinationConfig, duckdb_json_path, quote_identifier, sql_literal};
 
+/// The temporary table with the one row of each key that a unit brings.
+const DEDUP_DELTA: &str = "clyote_dedup_delta";
+
 /// The SQL error code of a failed write: a value a column cannot take is named, nothing else is.
 pub(crate) fn write_failure(error: &duckdb::Error) -> String {
     if error.to_string().contains("Conversion Error") {
@@ -90,6 +93,14 @@ fn is_key_indexed(
         .map_err(|_| "database_read_failed".to_owned())
 }
 
+/// What a deduplicating run brings into a table: its own rows, one per key, and the bytes of their
+/// records. The rows the table already holds are not in it. Zero for the plain modes.
+#[derive(Default)]
+pub(crate) struct Winners {
+    pub rows: u64,
+    pub bytes: u64,
+}
+
 /// Apply the staged rows of one stream: plain append or overwrite, or the keyed upsert of this
 /// run's winners for the deduplicated modes. Shared by the final publication and by checkpoint
 /// commits.
@@ -105,11 +116,12 @@ pub(crate) fn apply_stage(
     primary_keys: &BTreeMap<usize, Vec<Vec<String>>>,
     cursor_fields: &BTreeMap<usize, Option<String>>,
     context: &RecordContext,
-) -> Result<(), String> {
+) -> Result<Winners, String> {
     let declared = columns::declared(&config.schema)?;
     let all = columns::all(&config.schema)?;
     let names = list(&all);
     let values = stage_expressions(&declared, context)?;
+    let mut winners = Winners::default();
     match write_mode {
         WriteMode::Append | WriteMode::Overwrite => {
             // Rows of the plain modes do not keep keys unique: a deduplicating run's index goes.
@@ -225,17 +237,31 @@ pub(crate) fn apply_stage(
                 .join(", ");
             // The winners of this run alone, one row per key.
             transaction
-                .execute_batch("DROP TABLE IF EXISTS temp.main.clyote_dedup_delta;")
+                .execute_batch(&format!("DROP TABLE IF EXISTS temp.main.{DEDUP_DELTA};"))
                 .map_err(|_| "database_write_failed".to_owned())?;
             transaction
                 .execute(
                     &format!(
-                        "CREATE TEMP TABLE clyote_dedup_delta AS SELECT {names} FROM (SELECT {selected}, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {}) AS winner_rank FROM clyote_stage WHERE clyote_stage.stream_index = ?) WHERE winner_rank = 1",
+                        "CREATE TEMP TABLE {DEDUP_DELTA} AS SELECT {names} FROM (SELECT {selected}, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {}) AS winner_rank FROM clyote_stage WHERE clyote_stage.stream_index = ?) WHERE winner_rank = 1",
                         order.join(", ")
                     ),
                     duckdb::params![index as i64],
                 )
                 .map_err(|error| write_failure(&error))?;
+            let (rows, bytes): (i64, i64) = transaction
+                .query_row(
+                    &format!(
+                        "SELECT COUNT(*), COALESCE(SUM(strlen(CAST({} AS VARCHAR))), 0) FROM {DEDUP_DELTA}",
+                        payload_name()
+                    ),
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .map_err(|_| "database_read_failed".to_owned())?;
+            winners = Winners {
+                rows: u64::try_from(rows).map_err(|_| "database_read_failed".to_owned())?,
+                bytes: u64::try_from(bytes).map_err(|_| "database_read_failed".to_owned())?,
+            };
             transaction
                 .execute_batch(&format!(
                     "CREATE UNIQUE INDEX IF NOT EXISTS {} ON {output_table} ({key_list});",
@@ -253,7 +279,7 @@ pub(crate) fn apply_stage(
                     .join(" AND ");
                 transaction
                     .execute_batch(&format!(
-                        "DELETE FROM {output_table} WHERE NOT EXISTS (SELECT 1 FROM clyote_dedup_delta d WHERE {same_key});"
+                        "DELETE FROM {output_table} WHERE NOT EXISTS (SELECT 1 FROM {DEDUP_DELTA} d WHERE {same_key});"
                     ))
                     .map_err(|_| "database_write_failed".to_owned())?;
             }
@@ -279,12 +305,12 @@ pub(crate) fn apply_stage(
                 .join(", ");
             transaction
                 .execute_batch(&format!(
-                    "INSERT INTO {output_table} ({names}) SELECT {names} FROM clyote_dedup_delta ON CONFLICT ({key_list}) DO UPDATE SET {assignments}{takes_over}; DROP TABLE clyote_dedup_delta;"
+                    "INSERT INTO {output_table} ({names}) SELECT {names} FROM {DEDUP_DELTA} ON CONFLICT ({key_list}) DO UPDATE SET {assignments}{takes_over}; DROP TABLE {DEDUP_DELTA};"
                 ))
                 .map_err(|_| "database_write_failed".to_owned())?;
         }
     }
-    Ok(())
+    Ok(winners)
 }
 
 /// The columns of the table of a stream, by lower-case name.

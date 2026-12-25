@@ -48,16 +48,12 @@ impl<C: CommitControlPort> CommitControlPort for SharedControl<C> {
         self.namespace.as_deref()
     }
 
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: Duration,
-    ) -> Result<bool, CommitError> {
-        self.lock().holds_former_name_store(pipeline_id, timeout)
-    }
-
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         self.lock().confirm_place(pipeline_id, timeout)
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.lock().control_read_limit()
     }
 
     fn read(

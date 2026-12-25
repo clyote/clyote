@@ -396,7 +396,7 @@ fn status_reads_a_bigquery_destination_through_pipeline() {
     );
     let pipeline = write_pipeline(
         &workspace,
-        "destination:\n  manifest: bigquery\n  config:\n    project_id: demo-project\n    dataset_id: analytics\n    location: US\n",
+        "destination:\n  manifest: bigquery\n  config:\n    project: demo-project\n    dataset: analytics\n    location: US\n",
         "output:\n  table_prefix: clyote\n  write_mode: overwrite\n",
     );
     assert_pending_then_terminal(
@@ -784,7 +784,7 @@ fn state_reset_works_on_bigquery_and_obeys_lease() {
     );
     let pipeline = write_incremental_pipeline(
         &workspace,
-        "destination:\n  manifest: bigquery\n  config:\n    project_id: demo-project\n    dataset_id: analytics\n    location: US\n",
+        "destination:\n  manifest: bigquery\n  config:\n    project: demo-project\n    dataset: analytics\n    location: US\n",
         "output:\n  table_prefix: clyote\n  write_mode: append\n",
     );
     assert_reset_obeys_lease(
@@ -907,7 +907,7 @@ fn status_and_state_work_on_mysql_and_obey_lease() {
     let pipeline = write_incremental_pipeline(
         &workspace,
         &format!(
-            "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: {database}\n    user: root\n    allow_plain_loopback: true\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n"
+            "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: {database}\n    username: root\n    ssl_mode: disable\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n"
         ),
         "output:\n  table_prefix: clyote\n  write_mode: append\n",
     );

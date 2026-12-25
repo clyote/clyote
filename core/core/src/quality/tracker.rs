@@ -220,6 +220,13 @@ impl StreamTracker {
             + self.nulls.capacity() * std::mem::size_of::<u64>()
     }
 
+    /// Start the unit being read again, holding nothing.
+    fn discard(&mut self) {
+        self.nulls.fill(0);
+        (self.records, self.unparsable, self.future, self.newest) = (0, 0, 0, None);
+        self.validated_before_unit = self.validated;
+    }
+
     /// Evaluate the unit being read against `now` and start the next one.
     fn evaluate(&mut self, now: DateTime<Utc>) -> Vec<QualityResult> {
         self.unit += 1;
@@ -400,6 +407,14 @@ impl QualityRun {
         };
         let results = stream.evaluate(now);
         self.keep(results)
+    }
+
+    /// Forget what the unit being read of the stream at `index` counted: the run drops those
+    /// records uncommitted.
+    pub fn discard_unit(&mut self, index: usize) {
+        if let Some(stream) = self.streams.get_mut(&index) {
+            stream.discard();
+        }
     }
 
     /// End the run: evaluate the unit each stream still holds. A stream that checkpointed and

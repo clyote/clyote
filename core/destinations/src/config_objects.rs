@@ -155,8 +155,9 @@ pub(crate) fn s3_client(
 }
 
 /// The endpoint the Azure destination's document takes for `AZURE_STORAGE_SERVICE_ENDPOINT`: the
-/// origin alone, since the client adds the account to the path. `None` is the account's public
-/// endpoint, which the client knows. A trailing `/<account>`, as emulators print it, is dropped.
+/// origin alone, since the client adds the account to the path of a host that does not name it.
+/// `None` is the account's public endpoint, which the client knows. A trailing `/<account>`, as
+/// emulators print it, is dropped.
 #[cfg(feature = "azure")]
 fn azure_endpoint<'a>(endpoint: &'a str, account: &str) -> Option<&'a str> {
     let endpoint = endpoint.trim_end_matches('/');

@@ -52,7 +52,7 @@ config_schema:
     - database
   anyOf:
     - required:
-        - user
+        - username
         - private_key_secret
         - public_key_fingerprint
     - required:
@@ -75,13 +75,13 @@ config_schema:
       type: string
     role:
       type: string
-    user:
+    username:
       type: string
       description: "Key-pair authentication, with private_key_secret and public_key_fingerprint."
     private_key_secret:
       type: string
       maxLength: 512
-      description: "Secret field holding the private key; used with user."
+      description: "Secret field holding the private key; used with username."
       secret: true
     public_key_fingerprint:
       type: string

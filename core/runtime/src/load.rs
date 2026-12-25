@@ -109,8 +109,8 @@ pub fn require_compiled_adapters_for_source(
     }
 }
 
-/// The DuckDB database of the Pipeline is in the current folder, where releases before 0.3.2 looked.
-/// The first command after an update may be one that only inspects, so each of them says it.
+/// The DuckDB database of the Pipeline is in the current folder, not beside the Pipeline. The first
+/// command may be one that only inspects, so each of them says it.
 pub const DATABASE_ELSEWHERE: &str = "CLY-DUCKDB-PATH-ELSEWHERE";
 
 /// The operator's validation refusal. A compiled-out type has its own diagnostic, which names

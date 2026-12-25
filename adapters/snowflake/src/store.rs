@@ -314,29 +314,6 @@ impl Control {
 }
 
 impl CommitControlPort for Control {
-    /// Whether the control table of a release under the former name (same table comment) exists in
-    /// the target schema and holds the commit pointer of the pipeline. Asked only when this
-    /// build's table holds no control state of the pipeline.
-    fn holds_former_name_store(&mut self, pipeline_id: &str, timeout: Duration) -> Result<bool> {
-        let former = clyote_core::legacy_store::former_stored_name(OBJECTS);
-        let comment = clyote_core::legacy_store::former_stored_name(OBJECTS_COMMENT);
-        let table = {
-            let mut session = self.db.lock().map_err(|_| STORAGE)?;
-            if session.table_comment(&former, timeout)?.as_deref() != Some(comment.as_str()) {
-                return Ok(false);
-            }
-            session.qualified(&former)?
-        };
-        let rows = self.query(
-            &format!("SELECT \"generation\" FROM {table} WHERE \"path\" = ?"),
-            &[BindParam::text(clyote_core::commit::pointer_path(
-                pipeline_id,
-            ))],
-            timeout,
-        )?;
-        Ok(!rows.is_empty())
-    }
-
     fn read(&mut self, path: &str, timeout: Duration) -> Result<Option<VersionedObject>> {
         let rows = self.query(
             &format!(

@@ -13,12 +13,9 @@
         {
           "path": "/work/pipelines/growth-topic-v2-backfill.yaml",
           "written": true
-        },
-        {
-          "path": "/work/manifests/growth-topic-v2-backfill/manifest.yaml",
-          "written": true
         }
       ]
-    }
+    },
+    "reclassify_command": null
   }
 }

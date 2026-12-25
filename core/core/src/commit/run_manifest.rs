@@ -74,7 +74,8 @@ pub struct RunManifest {
     pub partition_states_evicted: usize,
     /// Objects the run published at its checkpoints (`commit_granularity: window`), oldest
     /// first, apart from `outputs` (the final commit's): with them the manifests list every
-    /// object a run made visible, a failed run's included.
+    /// object a run made visible, a failed run's included. A failed run into a database's own
+    /// tables lists, for each stream, the rows it committed and the cursor they reach.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checkpoint_outputs: Vec<ManifestOutput>,
     /// A deduplicated view this run appended to instead of merging (`compact_every_runs`): it
@@ -145,6 +146,10 @@ pub struct ManifestOutput {
     pub sha256: String,
     pub bytes: u64,
     pub records: u64,
+    /// The cursor committed with the rows of a database table, which is no object: `uri` and
+    /// `sha256` are then empty, and `generation` and `bytes` zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -243,6 +248,7 @@ pub fn read_run_manifest_with_history(
                         sha256: object.sha256.clone(),
                         bytes: object.bytes,
                         records: object.records,
+                        cursor: None,
                     };
                     // Account for JSON escaping as well as owned strings before retention.
                     let encoded =
@@ -251,12 +257,7 @@ pub fn read_run_manifest_with_history(
                         .checked_add(encoded.len())
                         .filter(|bytes| *bytes <= MAX_MAINTENANCE_OUTPUT_JSON_BYTES)
                         .ok_or(CommitError::InvalidManifest)?;
-                    history.complete(super::moved_parts::verify_recorded_output(
-                        store,
-                        pipeline_id,
-                        object,
-                        history.timeout(timeout)?,
-                    ))?;
+                    history.complete(store.verify_output(object, history.timeout(timeout)?))?;
                     outputs.push(output);
                 }
                 Ok(false)
@@ -369,12 +370,8 @@ pub fn read_run_manifest_with_history(
                 }
                 verify_batch.push(object.clone());
                 if verify_batch.len() == batch_size {
-                    history.complete(super::moved_parts::verify_recorded_outputs(
-                        store,
-                        pipeline_id,
-                        &verify_batch,
-                        history.timeout(timeout)?,
-                    ))?;
+                    history
+                        .complete(store.verify_outputs(&verify_batch, history.timeout(timeout)?))?;
                     history.check()?;
                     verify_batch.clear();
                 }
@@ -388,6 +385,7 @@ pub fn read_run_manifest_with_history(
                     sha256: object.sha256.clone(),
                     bytes: object.bytes,
                     records: object.records,
+                    cursor: None,
                 });
             }
             if !stream.kept_objects.is_empty() {
@@ -404,12 +402,7 @@ pub fn read_run_manifest_with_history(
             }
         }
         if !verify_batch.is_empty() {
-            history.complete(super::moved_parts::verify_recorded_outputs(
-                store,
-                pipeline_id,
-                &verify_batch,
-                history.timeout(timeout)?,
-            ))?;
+            history.complete(store.verify_outputs(&verify_batch, history.timeout(timeout)?))?;
             history.check()?;
         }
         if reference.records != records {
@@ -493,6 +486,12 @@ pub fn read_run_manifest_with_history(
                 .safe_error_code
                 .as_deref()
                 .is_some_and(|code| !super::recovery::valid_terminal_error_code(code))
+            || record.committed_rows.iter().any(|rows| {
+                !record
+                    .manifest_inputs
+                    .selected_stream_names
+                    .contains(&rows.stream)
+            })
             || !record.source_schema_observations_are_valid()
             || !record.http_error_is_valid()
             || !record.execution_failure_is_valid()
@@ -522,7 +521,7 @@ pub fn read_run_manifest_with_history(
             destination_buffer_peak_bytes: None,
             memory_estimate: None,
             continuation: BTreeMap::new(),
-            checkpoint_outputs: Vec::new(),
+            checkpoint_outputs: record.committed_rows,
             dedup_deltas: false,
             run_progress: None,
             idle: None,
@@ -540,7 +539,7 @@ pub fn read_run_manifest_with_history(
     {
         let (outputs, observations) =
             checkpoint_outputs(store, pipeline_id, &pointer, &manifest, timeout, history)?;
-        manifest.checkpoint_outputs = outputs;
+        manifest.checkpoint_outputs.extend(outputs);
         // Successful final records carry the full extraction snapshot. A failed run
         // retains only the latest successfully published checkpoint for each stream.
         for (stream, value) in observations {
@@ -664,6 +663,7 @@ fn checkpoint_outputs(
                 sha256: object.sha256.clone(),
                 bytes: object.bytes,
                 records: object.records,
+                cursor: None,
             });
         }
     }

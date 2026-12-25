@@ -1,6 +1,6 @@
 //! The pipeline a command works on: the `[PIPELINE]` argument, or the only pipeline there is.
-//! Every command that acts on a pipeline takes it this way, and takes the hidden `--pipeline` of
-//! 0.2.0 too ([`crate::renamed::HIDDEN_OPTION`]).
+//! Every command that acts on a pipeline takes it this way, and takes a hidden `--pipeline` too,
+//! by which one command passes its pipeline to another.
 //!
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
 //! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`, or
@@ -16,10 +16,7 @@ use crate::config_location;
 use crate::exit::EXIT_USAGE;
 
 mod selector;
-pub use selector::{
-    Chosen, Part, Refused, Selector, Takes, announce_old_options, choose, part, say_old,
-    say_old_memory_option, split,
-};
+pub use selector::{Chosen, Part, Refused, Selector, Takes, choose, part, split};
 
 /// The folder of the Pipeline documents, in a project and in a configuration bundle.
 pub const PIPELINES: &str = "pipelines";
@@ -84,7 +81,7 @@ impl PipelineName {
     /// the kind of the document.
     pub fn select_into(&self, pipeline: &mut Option<PathBuf>, json: bool) -> Result<(), ExitCode> {
         if let Some(given) = pipeline.as_mut() {
-            // The former `--pipeline` takes a name as the position does.
+            // `--pipeline` takes a name as the position does.
             if let Some(text) = given.to_str().map(str::to_owned)
                 && !take_former(&Places::of_values(&[text], json)?, given, json)
             {
@@ -112,6 +109,37 @@ impl PipelineName {
     }
 }
 
+/// `-s PIPELINE` of a command whose position names something else, such as a stage or a run,
+/// beside the hidden `--pipeline` by which one command passes its pipeline to another.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct PipelineOption {
+    /// The pipeline, by name or file; not needed when there is only one.
+    #[arg(short = 's', long = "select", value_name = "PIPELINE")]
+    pub select: Option<String>,
+    #[arg(long, hide = true, conflicts_with = "select")]
+    pub pipeline: Option<PathBuf>,
+}
+
+impl PipelineOption {
+    /// The file of the pipeline of `command`: the one named, else the only one there is. `None`
+    /// when none is named and there is none or several. A part of a pipeline is refused.
+    pub fn resolve(&self, command: &str, json: bool) -> Result<Option<PathBuf>, ExitCode> {
+        let mut pipeline = self.pipeline.clone();
+        if let Some(select) = &self.select {
+            PipelineName {
+                name: None,
+                selector: Selector {
+                    select: vec![select.clone()],
+                },
+            }
+            .apply(&mut pipeline, command, json)?;
+        } else {
+            resolve_flag(&mut pipeline, command, json)?;
+        }
+        Ok(pipeline)
+    }
+}
+
 /// Turns `given` into the file of the pipeline it names; a file, or a text that is no name of one,
 /// stays as it is.
 pub fn name_to_file(places: &Places, given: &mut PathBuf) {
@@ -123,7 +151,7 @@ pub fn name_to_file(places: &Places, given: &mut PathBuf) {
     }
 }
 
-/// [`name_to_file`] for the value of the former `--pipeline`. With a config location a name is
+/// [`name_to_file`] for the value of `--pipeline`. With a config location a name is
 /// looked up there only: one that no Pipeline there has is refused here, because left as written
 /// it would be read as a file of the folder one is in. `false` after that refusal is written.
 #[must_use]
@@ -139,7 +167,7 @@ pub fn take_former(places: &Places, given: &mut PathBuf, json: bool) -> bool {
     true
 }
 
-/// Settles the `--pipeline` of a command that names something else, such as a stage or a run: a
+/// Settles the pipeline option of a command that names something else, such as a stage or a run: a
 /// name becomes its file, and without the option the only pipeline is taken, as
 /// [`PipelineName::apply`] does.
 pub fn resolve_flag(
@@ -182,7 +210,7 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
 }
 
 /// [`require`] for a command whose position names something else, such as a stage or a run: the
-/// pipeline is named with `--pipeline`.
+/// pipeline is named with `-s`.
 pub fn require_option(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, ExitCode> {
     pipeline.ok_or_else(|| {
         let message = option_needed(&Places::of_process(), command);
@@ -201,8 +229,7 @@ pub fn option_needed(places: &Places, command: &str) -> String {
         String::new()
     };
     format!(
-        "`{} {command}` needs a pipeline: name it with `--pipeline NAME`, or give its file \
-         there.{several}",
+        "`{} {command}` needs a pipeline: name it with `-s PIPELINE`, by name or by file.{several}",
         clyote_core::product::command::CLI
     )
 }

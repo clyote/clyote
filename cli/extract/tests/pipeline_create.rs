@@ -132,7 +132,7 @@ const TICKETS: &str = "\
 api_version: clyote/v1
 kind: manifest
 id: tickets
-version: 0.2.0
+version: 0.1.0
 config_schema:
   type: object
   additionalProperties: false
@@ -199,7 +199,7 @@ fn creates_offline_and_a_second_run_is_refused_until_forced() {
     let before = files(&repo);
     assert_eq!(
         before[Path::new("manifests/pokeapi/manifest.yaml")],
-        include_bytes!("../../../sources/pokeapi/0.1.1/manifest.yaml")
+        include_bytes!("../../../sources/pokeapi/0.1.0/manifest.yaml")
     );
     let again = workspace.run_local(&[]);
     assert!(refused(&again).contains("CLY-PIPELINE-WRITE-REFUSED"));
@@ -610,9 +610,9 @@ streams:
 #[test]
 fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
     let notice = "manifests/pokeapi/manifest.yaml of this project is used, not the version packaged in clyote.";
-    let shipped = include_str!("../../../sources/pokeapi/0.1.1/manifest.yaml");
+    let shipped = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
     // A newer version than the packaged one, as `create manifest --from-registry` leaves it.
-    let newer = shipped.replacen("version: 0.1.1", "version: 0.1.2", 1);
+    let newer = shipped.replacen("version: 0.1.0", "version: 0.1.1", 1);
     assert_ne!(newer, shipped);
     let workspace = Workspace::new();
     workspace.manifest("pokeapi", &newer);
@@ -640,17 +640,6 @@ fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
     let created = same.run_local(&["--yes"]);
     success(&created);
     assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
-    // So is the version an earlier release shipped, and the project keeps it.
-    let older = Workspace::new();
-    let earlier = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
-    older.manifest("pokeapi", earlier);
-    let created = older.run_local(&["--yes"]);
-    success(&created);
-    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
-    assert_eq!(
-        std::fs::read_to_string(older.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
-        earlier
-    );
 }
 
 #[cfg(feature = "files")]
@@ -891,16 +880,16 @@ fn a_new_folder_named_without_a_leading_dot_is_created() {
     );
 }
 
-/// A project of an earlier release takes another Pipeline: its lock and schemas are brought up to
-/// this release.
+/// A project whose lock names a lower version takes another Pipeline: its lock and schemas are
+/// brought up to this binary.
 #[test]
-fn a_project_of_an_earlier_release_takes_another_pipeline() {
+fn a_project_with_a_lower_version_in_its_lock_takes_another_pipeline() {
     let workspace = Workspace::new();
     success(&workspace.run_local(&["--yes"]));
     let lock_path = workspace.repo().join("product.lock");
     let written = std::fs::read(&lock_path).unwrap();
     let mut lock: Value = serde_json::from_slice(&written).unwrap();
-    lock["clyote_version"] = "0.3.1".into();
+    lock["clyote_version"] = "0.0.1".into();
     lock["schemas_sha256"] = "0".repeat(64).into();
     std::fs::write(&lock_path, lock.to_string()).unwrap();
     let schema = workspace.repo().join("schemas/clyote-pipeline.schema.json");
@@ -1179,12 +1168,14 @@ fn placeholder(value: &Value) -> String {
         // The values of the `google-analytics` manifest: a numeric id and a day.
         "property_id" => "123456789".to_owned(),
         "start_date" => "2026-01-01".to_owned(),
+        // The account numbers of the `meta-ads` and `google-ads` manifests: digits, ten for Google.
+        "account_id" | "customer_id" => "1234567890".to_owned(),
         // The repositories of the `github` manifest: a JSON array of names.
         "repositories" => r#"["example"]"#.to_owned(),
         "bucket" => "example-bucket".to_owned(),
         "host" => "db.example.invalid".to_owned(),
-        "project_id" => "example-project".to_owned(),
-        "dataset_id" => "example_dataset".to_owned(),
+        "project" => "example-project".to_owned(),
+        "dataset" => "example_dataset".to_owned(),
         "location" => "EU".to_owned(),
         // The `sheets` type takes an id of at least 20 characters, or the URL of one.
         "spreadsheet" => "example-spreadsheet-id".to_owned(),
@@ -1238,7 +1229,7 @@ fn conditionally_required(described: &Value) -> std::collections::BTreeSet<Strin
 fn unpublished_alternative(destination: &str) -> &'static [&'static str] {
     match destination {
         "redshift" => &["workgroup_name"],
-        "snowflake" => &["user", "private_key_secret", "public_key_fingerprint"],
+        "snowflake" => &["username", "private_key_secret", "public_key_fingerprint"],
         _ => &[],
     }
 }

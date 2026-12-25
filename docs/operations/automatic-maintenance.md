@@ -1,16 +1,16 @@
 # Automatic maintenance of a pipeline's storage
 
-`clyote serve` can clean up after its pipeline on its own. Three collectors used to run only when
-someone called them; with the `maintenance` block they run inside the service, on a tick.
+`clyote serve` can clean up after its pipeline on its own. Three collectors run when someone calls
+them; with the `maintenance` block they run inside the service, on a tick.
 
 | Collector | Removes | By hand |
 | --- | --- | --- |
 | Staging | Staged objects under `[<prefix>/]_clyote/staging/<pipeline>/` that no committed view or history references, older than `min_age_seconds` | `clyote ops clean` |
 | Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops history index --collect` |
-| Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]data/<raw_path>/<raw_name>/` (`raw/` for what an earlier release published) outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
+| Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]data/<raw_path>/<raw_name>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
 
 The block is off by default. Control records and staging live under `[<prefix>/]_clyote/`, extracted
-data under `[<prefix>/]data/`, or `raw/` (see the [raw layout](../architecture/bigquery-readable-raw-layout-2026-11-20.md)).
+data under `[<prefix>/]data/`, landed files under `[<prefix>/]raw/` (see the [raw layout](../architecture/bigquery-readable-raw-layout-2026-11-20.md)).
 The tick never deletes a published file that a committed view references: a published name is removed only
 when it lies outside the stream's current list, and a staged object is removed only when nothing
 references it.
@@ -112,7 +112,7 @@ jq -c 'select(.event == "clyote_maintenance_pass") | {pipeline_id, stopped_by, f
 for every collector: a listing that ran out its time or failed part way reports what it had listed, and a
 failure in a later step (the reference check, a pointer read, a deletion call) reports the whole listing. A
 failure before the first object reports `0`. The same holds for the staging collection of the Amazon S3 and
-Azure Blob Storage destinations (`clyote ops clean`), whose clients now count the objects they listed. For flat
+Azure Blob Storage destinations (`clyote ops clean`), whose clients count the objects they listed. For flat
 parts, the objects the failed or pending prune of a stream had listed are added to `listed`. Only the count
 is reported, never an object name. A collector that stopped early still reports what it listed and deleted.
 
@@ -147,8 +147,7 @@ ask at, so it passes `--yes`.
 When a stream legitimately returns zero rows (such as reference lists empty in an organization),
 `layout: flat_parts` normally writes no object under `data/<raw_path>/<raw_name>/`, causing
 BigQuery external table queries over that folder to fail with `matched no files`. Setting
-`empty_part: true` on a GCS destination with `layout: flat_parts` and `format: parquet` (enabled in
-the Herbarium example destinations) makes `clyote run`, `clyote serve` maintenance, and
+`empty_part: true` on a GCS destination with `layout: flat_parts` and `format: parquet` makes `clyote run`, `clyote serve` maintenance, and
 `clyote ops flat-parts` publish one schema-only zero-row Parquet file when a stream's committed
 view is empty (`part-<sequence>.parquet`, or `dt=1970-01-01/part-<sequence>.parquet` for
 date-partitioned streams). `reject_empty_overwrite: true` still refuses empty overwrites before

@@ -103,9 +103,7 @@ fn bigquery(
 ) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
     load(
         "bigquery",
-        &format!(
-            "    project_id: demo-project\n    dataset_id: analytics\n    location: US\n{extra}"
-        ),
+        &format!("    project: demo-project\n    dataset: analytics\n    location: US\n{extra}"),
         "",
         "  table_prefix: clyote\n  write_mode: append\n  schema: {type: object}\n",
     )

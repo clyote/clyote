@@ -1,6 +1,7 @@
 //! The loops of a serve project on a virtual wall clock, with a fake runner: each pipeline on its
 //! own cadence and jitter, skip if running, the process and class caps, failure isolation, the
-//! stop, and the `after` chains (follow-ups of committed runs only, coalescing, isolation, slots).
+//! stop, the `after` chains (follow-ups of committed runs only, coalescing, isolation, slots), and
+//! the timers that follow a schedule (held ticks, catch up).
 //! No socket, no child process and no real run.
 use super::*;
 use std::collections::BTreeMap;
@@ -85,6 +86,10 @@ enum Behavior {
     Script(&'static [Answer], Duration),
     /// Answers `502 failed` at once.
     Fail,
+    /// Commits rows, then answers `502 failed` with its run ID.
+    FailAfterCommit,
+    /// Answers the stored failure of an earlier run under the same key at once.
+    StoredFailure,
     /// Refused at once: another process holds the pipeline's lease.
     Refused,
     /// Panics at once.
@@ -193,6 +198,15 @@ impl HostedRunner for FakeRunner {
                 (200, self.scripted(&pipeline.id, script, index))
             }
             Behavior::Fail => (502, br#"{"code":"execution_failed"}"#.to_vec()),
+            Behavior::FailAfterCommit => {
+                clyote_core::run_progress::note_committed_rows();
+                (
+                    502,
+                    br#"{"code":"execution_failed","run_id":"00000000-0000-4000-8000-000000000009"}"#
+                        .to_vec(),
+                )
+            }
+            Behavior::StoredFailure => (502, br#"{"status":"failed","reused":true}"#.to_vec()),
             Behavior::Refused => (
                 502,
                 br#"{"code":"pipeline_active","run_id":"held-by-peer"}"#.to_vec(),
@@ -608,11 +622,11 @@ fn a_phased_pipeline_ticks_where_its_schedule_fires() {
     let midnight = Duration::from_secs(START - START % 86_400);
     assert_eq!(
         pipeline.next_tick(midnight),
-        midnight + Duration::from_secs(1_020)
+        Some(midnight + Duration::from_secs(1_020))
     );
     assert_eq!(
         pipeline.next_tick(midnight + Duration::from_secs(1_021)),
-        midnight + six_hours + Duration::from_secs(1_020)
+        Some(midnight + six_hours + Duration::from_secs(1_020))
     );
 }
 
@@ -658,6 +672,32 @@ fn a_chained_pipeline_runs_after_each_committed_run_and_never_after_an_idle_or_r
     assert_eq!(expected.len(), 3);
     assert_eq!(rig.runner.keys("derived"), expected);
     assert!(rig.host.pipeline("derived").unwrap().after.is_some());
+    rig.stop();
+}
+
+#[test]
+fn a_run_that_committed_rows_and_failed_is_followed_once_under_its_own_key() {
+    let quick = Behavior::Succeed(Duration::ZERO);
+    let rig = chained_rig(
+        &[
+            ("partly", "default", 100, Behavior::FailAfterCommit),
+            ("nothing", "default", 100, Behavior::Fail),
+        ],
+        &[
+            ("after-partly", "default", "partly", quick),
+            ("after-nothing", "default", "nothing", quick),
+        ],
+        &[],
+        4,
+    );
+    rig.run_for(59);
+    assert_eq!(rig.counts("partly")["failed"], 1);
+    assert_eq!(rig.counts("nothing")["failed"], 1);
+    assert_eq!(
+        rig.runner.keys("after-partly"),
+        ["after:00000000-0000-4000-8000-000000000009:failed"]
+    );
+    assert!(rig.runner.keys("after-nothing").is_empty());
     rig.stop();
 }
 
@@ -971,5 +1011,280 @@ fn a_refused_lease_is_a_skip_and_does_not_back_off_the_timer() {
     let counts = rig.counts("fails");
     assert!(counts["failed"].as_u64().unwrap() >= 60, "{counts}");
     assert_eq!(counts["skipped_backoff"], 0, "{counts}");
+    rig.stop();
+}
+
+/// A pipeline timed by `schedule` alone, in UTC.
+fn scheduled(id: &str, schedule: &str) -> HostedPipeline {
+    HostedPipeline::new(id.into(), "default".into(), Duration::ZERO)
+        .with_calendar(Calendar::parse(Some(schedule), None).unwrap())
+}
+
+/// Wait until `pipeline` of `host` has succeeded `runs` times and nothing goes.
+fn wait_for_successes(host: &Host, pipeline: &str, runs: u64) {
+    let started = Instant::now();
+    while host.counts()[pipeline]["succeeded"] != runs || host.active() > 0 {
+        assert!(started.elapsed() < SETTLE_TIMEOUT, "the held run never ran");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// A host of one slot over `pipeline` and a `blocker` that holds it, with no loop started.
+fn blocked(pipeline: HostedPipeline) -> (Arc<Host>, Arc<FakeRunner>, Ticket) {
+    let clock = VirtualClock::new();
+    let stopping = Arc::new(AtomicBool::new(false));
+    let quick = Behavior::Succeed(Duration::ZERO);
+    let runner = FakeRunner::new(
+        &clock,
+        &stopping,
+        BTreeMap::from([(pipeline.id.clone(), quick), ("blocker".to_owned(), quick)]),
+    );
+    let host = host(
+        vec![
+            pipeline,
+            HostedPipeline::new("blocker".into(), "default".into(), SECOND),
+        ],
+        &[],
+        1,
+        &runner,
+        &clock,
+        &stopping,
+    );
+    let ticket = host.try_start(host.pipeline("blocker").unwrap()).unwrap();
+    (host, runner, ticket)
+}
+
+#[test]
+fn a_weekday_entry_runs_over_a_weekend() {
+    // The rig starts on Friday 2027-01-15 at 08:00.
+    let rig = started_rig(
+        vec![scheduled("orders", "0 9 * * 1-5")],
+        BTreeMap::from([("orders".to_owned(), Behavior::Succeed(Duration::ZERO))]),
+        &[],
+        4,
+    );
+    // Past the jitter, which is under 5 s.
+    rig.clock.advance(Duration::from_secs(3_605));
+    rig.settle();
+    assert_eq!(rig.counts("orders")["started"], 1);
+    rig.clock.advance(Duration::from_secs(86_400));
+    rig.settle();
+    assert_eq!(rig.counts("orders")["started"], 1, "nothing on Saturday");
+    rig.clock.advance(Duration::from_secs(2 * 86_400));
+    rig.settle();
+    assert_eq!(
+        rig.runner.keys("orders"),
+        [
+            "interval:2027-01-15T09:00:00Z",
+            "interval:2027-01-18T09:00:00Z"
+        ]
+    );
+    assert_eq!(rig.counts("orders")["next_run_at"], "2027-01-19T09:00:00Z");
+    rig.stop();
+}
+
+#[test]
+fn a_held_tick_starts_when_the_slot_frees_and_keeps_its_key() {
+    let (host, runner, blocker) = blocked(scheduled("orders", "* * * * *"));
+    let orders = Arc::clone(host.pipeline("orders").unwrap());
+    let tick = Duration::from_secs(START);
+    let event = host.fire(&orders, tick).unwrap();
+    assert_eq!(event["message"], "clyote_serve_tick_held");
+    assert_eq!(event["severity"], "INFO");
+    assert_eq!(event["reason"], "skipped_busy");
+    let counts = host.counts()["orders"].clone();
+    assert_eq!(counts["held"], 1, "{counts}");
+    assert_eq!(counts["skipped_busy"], 0, "{counts}");
+    host.run(blocker, "blocker-1");
+    wait_for_successes(&host, "orders", 1);
+    assert_eq!(runner.keys("orders"), [interval_key(tick)]);
+
+    // The same while the pipeline's previous run goes.
+    let going = host.try_start(&orders).unwrap();
+    let event = host.fire(&orders, tick + Duration::from_secs(60)).unwrap();
+    assert_eq!(event["reason"], "skipped_running");
+    assert_eq!(host.counts()["orders"]["skipped_running"], 0);
+    host.run(going, "request-1");
+    wait_for_successes(&host, "orders", 3);
+    assert_eq!(
+        runner.keys("orders"),
+        [
+            interval_key(tick),
+            "request-1".to_owned(),
+            interval_key(tick + Duration::from_secs(60))
+        ]
+    );
+}
+
+#[test]
+fn a_held_tick_is_replaced_by_the_next_one() {
+    let (host, runner, blocker) = blocked(scheduled("orders", "* * * * *"));
+    let orders = Arc::clone(host.pipeline("orders").unwrap());
+    let first = Duration::from_secs(START);
+    let second = first + Duration::from_secs(60);
+    host.fire(&orders, first).unwrap();
+    let event = host.fire(&orders, second).unwrap();
+    assert_eq!(event["severity"], "WARNING");
+    assert_eq!(event["replaced"], interval_key(first));
+    host.run(blocker, "blocker-1");
+    wait_for_successes(&host, "orders", 1);
+    assert_eq!(runner.keys("orders"), [interval_key(second)]);
+    assert_eq!(host.counts()["orders"]["held"], 2);
+}
+
+#[test]
+fn a_held_tick_waits_out_the_failures_of_its_pipeline() {
+    let clock = VirtualClock::new();
+    let stopping = Arc::new(AtomicBool::new(false));
+    let runner = FakeRunner::new(
+        &clock,
+        &stopping,
+        BTreeMap::from([("orders".to_owned(), Behavior::Fail)]),
+    );
+    let host = host(
+        vec![
+            scheduled("orders", "* * * * *")
+                .with_failure_backoff(Some(FailureBackoffPolicy::default())),
+        ],
+        &[],
+        4,
+        &runner,
+        &clock,
+        &stopping,
+    );
+    let orders = Arc::clone(host.pipeline("orders").unwrap());
+    let going = host.try_start(&orders).unwrap();
+    let event = host.fire(&orders, Duration::from_secs(START)).unwrap();
+    assert_eq!(event["message"], "clyote_serve_tick_held");
+    host.run(going, "request-1");
+    let counts = host.counts()["orders"].clone();
+    assert_eq!(host.active(), 0);
+    assert_eq!(runner.keys("orders"), ["request-1"], "{counts}");
+    assert_eq!(counts["skipped_backoff"], 1, "{counts}");
+}
+
+#[test]
+fn a_stored_failure_does_not_make_the_next_tick_wait() {
+    let policy = Some(FailureBackoffPolicy::default());
+    let rig = one_second_rig(Behavior::StoredFailure, policy);
+    rig.run_for(10);
+    let counts = rig.counts("fails");
+    assert_eq!(counts["skipped_backoff"], 0, "{counts}");
+    assert!(counts["failed"].as_u64().unwrap() >= 10, "{counts}");
+    rig.stop();
+}
+
+#[test]
+fn an_interval_entry_still_skips() {
+    let (host, runner, blocker) = blocked(HostedPipeline::new(
+        "orders".into(),
+        "default".into(),
+        Duration::from_secs(60),
+    ));
+    let orders = Arc::clone(host.pipeline("orders").unwrap());
+    let event = host.fire(&orders, Duration::from_secs(START)).unwrap();
+    assert_eq!(event["message"], "clyote_serve_interval_skipped");
+    assert_eq!(event["reason"], "skipped_busy");
+    host.run(blocker, "blocker-1");
+    assert_eq!(host.active(), 0);
+    assert!(runner.keys("orders").is_empty());
+    assert_eq!(host.counts()["orders"]["held"], 0);
+}
+
+#[test]
+fn catch_up_runs_a_young_enough_missed_occurrence_once_at_start() {
+    // The process starts at 08:00; the schedule last fired at 07:00.
+    let daily = |id: &str, window: Option<u64>| {
+        scheduled(id, "0 7 * * *").with_catch_up(window.map(Duration::from_secs))
+    };
+    let quick = Behavior::Succeed(Duration::ZERO);
+    let rig = started_rig(
+        vec![
+            daily("young", Some(3_600)),
+            daily("old", Some(3_599)),
+            daily("without", None),
+        ],
+        ["young", "old", "without"]
+            .into_iter()
+            .map(|id| (id.to_owned(), quick))
+            .collect(),
+        &[],
+        4,
+    );
+    rig.run_for(10);
+    assert_eq!(rig.runner.keys("young"), ["interval:2027-01-15T07:00:00Z"]);
+    assert!(rig.runner.keys("old").is_empty());
+    assert!(rig.runner.keys("without").is_empty());
+    rig.stop();
+}
+
+#[test]
+fn a_clock_that_jumps_a_week_forward_starts_one_run() {
+    let quick = Behavior::Succeed(Duration::ZERO);
+    let rig = started_rig(
+        vec![
+            scheduled("caught-up", "0 9 * * *").with_catch_up(Some(Duration::from_secs(60))),
+            scheduled("as-before", "0 9 * * *"),
+        ],
+        ["caught-up", "as-before"]
+            .into_iter()
+            .map(|id| (id.to_owned(), quick))
+            .collect(),
+        &[],
+        4,
+    );
+    // To the next Friday at 09:00:10.
+    rig.clock.advance(Duration::from_secs(7 * 86_400 + 3_610));
+    rig.settle();
+    // Only the latest occurrence counts with `catch_up_seconds`; without it the run the loop
+    // waited for starts, as before. Either way it is one, and the loop goes on from now.
+    assert_eq!(
+        rig.runner.keys("caught-up"),
+        ["interval:2027-01-22T09:00:00Z"]
+    );
+    assert_eq!(
+        rig.runner.keys("as-before"),
+        ["interval:2027-01-15T09:00:00Z"]
+    );
+    for id in ["caught-up", "as-before"] {
+        assert_eq!(rig.counts(id)["next_run_at"], "2027-01-23T09:00:00Z");
+    }
+    rig.stop();
+}
+
+#[test]
+fn a_loop_that_wakes_just_before_a_run_is_due_still_runs_it() {
+    let quick = Behavior::Succeed(Duration::ZERO);
+    let ids = ["caught-up", "as-before"];
+    let rig = started_rig(
+        vec![
+            scheduled("caught-up", "*/5 * * * *").with_catch_up(Some(Duration::from_secs(60))),
+            scheduled("as-before", "*/5 * * * *"),
+        ],
+        ids.into_iter().map(|id| (id.to_owned(), quick)).collect(),
+        &[],
+        4,
+    );
+    for id in ids {
+        assert!(
+            pipeline_jitter(id, 300) > Duration::from_millis(100),
+            "{id}"
+        );
+    }
+    // From 08:00:00 to 08:10:00: the run of 08:10 starts a moment later, after its jitter.
+    rig.clock.advance(Duration::from_secs(600));
+    rig.settle();
+    rig.run_for(10);
+    assert_eq!(
+        rig.runner.keys("caught-up"),
+        ["interval:2027-01-15T08:10:00Z"]
+    );
+    assert_eq!(
+        rig.runner.keys("as-before"),
+        [
+            "interval:2027-01-15T08:00:00Z",
+            "interval:2027-01-15T08:10:00Z"
+        ]
+    );
     rig.stop();
 }

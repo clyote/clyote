@@ -389,6 +389,10 @@ pub struct PreparedStream {
     /// `objects` holds only the objects this run staged.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_objects: Vec<ObjectRef>,
+    /// The key this commit left one row of, in the whole view: [`crate::dedup::key_rule_digest`].
+    /// Written by every `append_deduped` commit that is not a delta. A reader that does not know it ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deduplicated_by: Option<String>,
 }
 
 /// Immutable description of every selected stream in one atomic publication.
@@ -469,6 +473,10 @@ pub struct TerminalOutcome {
     /// in every other outcome, so older readers see an ordinary `execution_failed`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ended_by_expiry: bool,
+    /// What the run had committed into a database's own tables when it ended, one entry for
+    /// each stream. Those rows have no history entry, so the run record lists them from here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub committed_rows: Vec<super::ManifestOutput>,
 }
 
 fn is_false(value: &bool) -> bool {

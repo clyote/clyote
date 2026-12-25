@@ -124,11 +124,24 @@ deduplicating mode refuses a record whose key is null or missing, and the run fa
 
 ## What is atomic
 
-The run is one transaction. Table creation and added columns are DDL, and SQL Server runs DDL
-inside a transaction, so a run cut before `COMMIT` leaves neither rows nor a created table, and the
-cursor state does not move. The commit pointer, the run record and the cursor state are written in
-the same transaction. If the connection is lost after `COMMIT` was sent, the next attempt reads the
-run record by the run key and either finds the run committed or runs it again.
+A run that commits once is one transaction. Table creation and added columns are DDL, and SQL Server
+runs DDL inside a transaction, so a run cut before `COMMIT` leaves neither rows nor a created table,
+and the cursor state does not move. The commit pointer, the run record and the cursor state are
+written in the same transaction. If the connection is lost after `COMMIT` was sent, the next attempt
+reads the run record by the run key and either finds the run committed or runs it again.
+
+An incremental `append` or `append_deduped` stream with a stepped datetime cursor, or with
+`incremental.oldest_first`, commits while it
+reads, each time in one transaction with its rows, the cursor and the pointer: by default for a
+Pipeline with one selected stream and no quality checks, when
+[a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
+`commit_granularity: window`. A run that stops part way keeps its earlier commits, and one that
+reaches a limit after a commit empties the staging and succeeds, with windows remaining. When the answer to such a commit is lost, the destination reads
+the pointer back and compares the bytes it wrote. When they are there, the commit landed and the
+run stops at it, because the staging went with the connection: it asks the source for nothing more,
+and the next run goes on from the pointer. When another holder wrote the pointer, the run ends as
+one that lost its lease. When the pointer cannot be read, it ends with `commit_outcome_unknown`.
+`commit_granularity: run` publishes once, at the end.
 
 A reader sees the old state or the new one when it uses snapshot isolation (the database has
 `ALLOW_SNAPSHOT_ISOLATION ON` and the reader runs `SET TRANSACTION ISOLATION LEVEL SNAPSHOT`).

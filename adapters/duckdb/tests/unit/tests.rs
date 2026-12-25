@@ -552,12 +552,25 @@ fn publish_deduped(
     try_publish_deduped(control, write_mode, source_mode, run_id, records).unwrap();
 }
 
+/// The default limits of a run.
 fn try_publish_deduped(
     control: &mut DuckDbControlStore,
     write_mode: &str,
     source_mode: SourceSyncMode,
     run_id: &str,
     records: &[Value],
+) -> Result<(), String> {
+    let limits = clyote_core::execution::Limits::default();
+    publish_deduped_within(control, write_mode, source_mode, run_id, records, &limits)
+}
+
+fn publish_deduped_within(
+    control: &mut DuckDbControlStore,
+    write_mode: &str,
+    source_mode: SourceSyncMode,
+    run_id: &str,
+    records: &[Value],
+    limits: &clyote_core::execution::Limits,
 ) -> Result<(), String> {
     use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
@@ -589,7 +602,7 @@ fn try_publish_deduped(
             "items-pipeline",
             &active_run_for_streams(run_id, &format!("attempt-{run_id}"), &["items"]),
             &BTreeMap::new(),
-            &clyote_core::execution::Limits::default(),
+            limits,
             &clyote_core::execution::NeverCancelled,
             &clyote_core::execution::SystemClock::default(),
             std::time::Duration::ZERO,
@@ -703,6 +716,56 @@ fn a_deduplicated_publish_over_the_record_limit_fails_and_leaves_no_table() {
     );
     assert_eq!(error, "deduplication_limit_exceeded");
     assert!(!table_exists(&control, "clyote_items"));
+}
+
+#[test]
+fn a_table_over_the_limits_takes_the_next_run() {
+    let mut control = DuckDbControlStore::in_memory().unwrap();
+    let row = |id: i64| serde_json::json!({"id":id,"name":"order","version":1});
+    publish_deduped(
+        &mut control,
+        "append_deduped",
+        SourceSyncMode::Incremental,
+        "run-one",
+        &[row(1), row(2), row(3)],
+    );
+    // The table holds more rows, and more bytes, than one run may bring.
+    let limits = clyote_core::execution::Limits {
+        records: 1,
+        total_bytes: 60,
+        ..clyote_core::execution::Limits::default()
+    };
+    publish_deduped_within(
+        &mut control,
+        "append_deduped",
+        SourceSyncMode::Incremental,
+        "run-two",
+        &[row(4)],
+        &limits,
+    )
+    .unwrap();
+    assert_eq!(item_rows(&control).len(), 4);
+    // Two rows of one key are one row of the run.
+    publish_deduped_within(
+        &mut control,
+        "append_deduped",
+        SourceSyncMode::Incremental,
+        "run-three",
+        &[row(4), row(4)],
+        &limits,
+    )
+    .unwrap();
+    let error = publish_deduped_within(
+        &mut control,
+        "append_deduped",
+        SourceSyncMode::Incremental,
+        "run-four",
+        &[row(5), row(6)],
+        &limits,
+    )
+    .unwrap_err();
+    assert_eq!(error, "deduplication_limit_exceeded");
+    assert_eq!(item_rows(&control).len(), 4);
 }
 
 #[test]
@@ -929,7 +992,7 @@ fn durable_staging_is_reused_only_when_its_digest_verifies() {
     .unwrap();
     let staged = sink.finish_selected(&BTreeMap::new()).unwrap();
     staged
-        .persist_staging("run-1", "identity", &boundaries, &BTreeMap::new())
+        .write_staging("run-1", "identity", &boundaries, &BTreeMap::new())
         .unwrap();
     assert_eq!(staging_rows(&control, "run-1"), 2);
 
@@ -951,7 +1014,7 @@ fn durable_staging_is_reused_only_when_its_digest_verifies() {
     sink.page(0, &[serde_json::json!({"id":1})]).unwrap();
     sink.finish_selected(&BTreeMap::new())
         .unwrap()
-        .persist_staging("run-2", "identity", &boundaries, &BTreeMap::new())
+        .write_staging("run-2", "identity", &boundaries, &BTreeMap::new())
         .unwrap();
     control
         .connection()
@@ -1005,7 +1068,7 @@ fn staging_of_other_runs_is_discarded_and_a_commit_removes_its_own() {
         sink.windows_remaining(0);
         sink.finish_selected(&BTreeMap::new())
             .unwrap()
-            .persist_staging(run_id, "identity", &BTreeMap::new(), &BTreeMap::new())
+            .write_staging(run_id, "identity", &BTreeMap::new(), &BTreeMap::new())
             .unwrap();
     };
     persist("abandoned");
@@ -1764,410 +1827,6 @@ fn duckdb_widening_pairs_keep_every_value_and_its_text() {
         canonical_type(&Kind::Timestamp.sql())
     );
     assert_eq!(canonical_type("DECIMAL(10,2)"), "DECIMAL(10,2)");
-}
-
-mod contract_migration_tests {
-    use super::*;
-    use crate::contract_migration::rename_contract_columns;
-    use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
-
-    const RENAMES: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
-
-    fn config() -> DestinationConfig {
-        DestinationConfig::parse(&serde_json::json!({
-            "type":"duckdb",
-            "path":"unused.duckdb",
-            "write_mode":"append",
-            "schema":{"type":"object"}
-        }))
-        .unwrap()
-    }
-
-    fn columns(connection: &Connection, table: &str) -> Vec<String> {
-        let mut statement = connection
-            .prepare("SELECT column_name FROM duckdb_columns() WHERE table_name = ? ORDER BY column_index")
-            .unwrap();
-        statement
-            .query_map(duckdb::params![table], |row| row.get::<_, String>(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap()
-    }
-
-    fn table_with(connection: &Connection, table: &str, payload: &str) {
-        connection
-            .execute_batch(&format!(
-                "CREATE TABLE \"{table}\" (id BIGINT, \"{payload}\" VARCHAR); INSERT INTO \"{table}\" VALUES (1, '{{\"a\":1}}');"
-            ))
-            .unwrap();
-    }
-
-    #[test]
-    fn a_table_of_the_old_contract_has_its_column_renamed_and_keeps_its_rows() {
-        let config = config();
-        let table = config.table_name("items");
-        let connection = open_in_memory().unwrap();
-        table_with(&connection, &table, RETIRED_PAYLOAD_COLUMN);
-        let report =
-            rename_contract_columns(&connection, &config, &["items".into()], RENAMES, false)
-                .unwrap();
-        assert_eq!(report.len(), 1);
-        assert_eq!(
-            report[0].renamed,
-            [(RETIRED_PAYLOAD_COLUMN.to_owned(), PAYLOAD_COLUMN.to_owned())]
-        );
-        assert!(!report[0].missing);
-        assert_eq!(columns(&connection, &table), ["id", PAYLOAD_COLUMN]);
-        let payload: String = connection
-            .query_row(
-                &format!("SELECT \"{PAYLOAD_COLUMN}\" FROM \"{table}\""),
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(payload, "{\"a\":1}");
-    }
-
-    fn index_count(connection: &Connection, name: &str) -> i64 {
-        connection
-            .query_row(
-                "SELECT COUNT(*) FROM duckdb_indexes() WHERE index_name = ? AND is_unique",
-                duckdb::params![name],
-                |row| row.get(0),
-            )
-            .unwrap()
-    }
-
-    #[test]
-    fn a_table_with_the_key_index_of_a_deduplicating_mode_is_renamed_and_keeps_the_index() {
-        // DuckDB refuses to alter a table an index depends on, and a deduplicating mode keeps a
-        // unique index over the key columns: the migration drops it, renames and makes it again.
-        let config = config();
-        let table = config.table_name("items");
-        let index = format!("{table}__clyote_key");
-        let connection = open_in_memory().unwrap();
-        table_with(&connection, &table, RETIRED_PAYLOAD_COLUMN);
-        connection
-            .execute_batch(&format!(
-                "CREATE UNIQUE INDEX \"{index}\" ON \"{table}\" (id);"
-            ))
-            .unwrap();
-        let report =
-            rename_contract_columns(&connection, &config, &["items".into()], RENAMES, false)
-                .unwrap();
-        assert_eq!(report[0].renamed.len(), 1);
-        assert_eq!(columns(&connection, &table), ["id", PAYLOAD_COLUMN]);
-        assert_eq!(index_count(&connection, &index), 1);
-        // The index still keeps the key unique, and the row is still there.
-        assert!(
-            connection
-                .execute_batch(&format!("INSERT INTO \"{table}\" VALUES (1, 'again');"))
-                .is_err()
-        );
-        let rows: i64 = connection
-            .query_row(&format!("SELECT COUNT(*) FROM \"{table}\""), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(rows, 1);
-        let again =
-            rename_contract_columns(&connection, &config, &["items".into()], RENAMES, false)
-                .unwrap();
-        assert!(again[0].renamed.is_empty());
-        assert_eq!(index_count(&connection, &index), 1);
-    }
-
-    #[test]
-    fn an_index_over_the_renamed_column_stops_the_migration_before_any_change() {
-        let config = config();
-        let first = config.table_name("first");
-        let second = config.table_name("second");
-        let connection = open_in_memory().unwrap();
-        table_with(&connection, &first, RETIRED_PAYLOAD_COLUMN);
-        table_with(&connection, &second, RETIRED_PAYLOAD_COLUMN);
-        connection
-            .execute_batch(&format!(
-                "CREATE INDEX \"{second}__other\" ON \"{second}\" (\"{RETIRED_PAYLOAD_COLUMN}\");"
-            ))
-            .unwrap();
-        let refused = rename_contract_columns(
-            &connection,
-            &config,
-            &["first".into(), "second".into()],
-            RENAMES,
-            false,
-        );
-        assert_eq!(refused.unwrap_err(), "migrate_column_dependency");
-        assert_eq!(columns(&connection, &first), ["id", RETIRED_PAYLOAD_COLUMN]);
-        assert_eq!(
-            columns(&connection, &second),
-            ["id", RETIRED_PAYLOAD_COLUMN]
-        );
-    }
-
-    /// The migration of a table a run of the destination made, faked back to version 2: the payload
-    /// column under its old name and the indexes the mode keeps, which a table made by hand lacks.
-    /// The engine refuses to alter a table an index depends on, so the fake drops each index
-    /// around its rename and makes it again from its own statement.
-    fn migrate_a_table_a_run_made(
-        write_mode: &str,
-        source_mode: SourceSyncMode,
-        second_run: &[Value],
-        expected: &[(i64, &str)],
-        indexed: bool,
-    ) {
-        let config = config();
-        let table = config.table_name("items");
-        let mut control = DuckDbControlStore::in_memory().unwrap();
-        let row = |id: i64, name: &str, version: i64| serde_json::json!({"id": id, "name": name, "version": version});
-        publish_deduped(
-            &mut control,
-            write_mode,
-            source_mode,
-            "run-one",
-            &[row(1, "one", 1), row(2, "two", 1)],
-        );
-        let indexes_of = |connection: &Connection| -> Vec<(String, String)> {
-            let mut statement = connection
-                .prepare("SELECT index_name, sql FROM duckdb_indexes() WHERE table_name = ? ORDER BY index_name")
-                .unwrap();
-            statement
-                .query_map(duckdb::params![table], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                })
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap()
-        };
-        {
-            let connection = control.connection();
-            let connection = connection.lock().unwrap();
-            let held = indexes_of(&connection);
-            assert_eq!(held.len(), usize::from(indexed), "{held:?}");
-            for (name, _) in &held {
-                connection
-                    .execute_batch(&format!("DROP INDEX \"{name}\""))
-                    .unwrap();
-            }
-            connection
-                .execute_batch(&format!(
-                    "ALTER TABLE \"{table}\" RENAME COLUMN \"{PAYLOAD_COLUMN}\" TO \"{RETIRED_PAYLOAD_COLUMN}\""
-                ))
-                .unwrap();
-            for (_, statement) in &held {
-                connection.execute_batch(statement).unwrap();
-            }
-            assert!(columns(&connection, &table).contains(&RETIRED_PAYLOAD_COLUMN.to_owned()));
-        }
-        let held = {
-            let connection = control.connection();
-            let connection = connection.lock().unwrap();
-            let held = indexes_of(&connection);
-            let report =
-                rename_contract_columns(&connection, &config, &["items".into()], RENAMES, false)
-                    .unwrap();
-            assert_eq!(report[0].renamed.len(), 1);
-            let after = columns(&connection, &table);
-            assert!(after.contains(&PAYLOAD_COLUMN.to_owned()));
-            assert!(!after.contains(&RETIRED_PAYLOAD_COLUMN.to_owned()));
-            // The indexes are the ones the mode made, and a second migration changes nothing.
-            assert_eq!(indexes_of(&connection), held);
-            let again =
-                rename_contract_columns(&connection, &config, &["items".into()], RENAMES, false)
-                    .unwrap();
-            assert!(again[0].renamed.is_empty());
-            assert_eq!(columns(&connection, &table), after);
-            held
-        };
-        assert_eq!(held.len(), usize::from(indexed));
-        let kept: Vec<_> = item_rows(&control)
-            .into_iter()
-            .map(|(id, name, _)| (id, name))
-            .collect();
-        assert_eq!(kept, [(1, "one".to_owned()), (2, "two".to_owned())]);
-        // The next run in the same mode takes the migrated table.
-        publish_deduped(&mut control, write_mode, source_mode, "run-two", second_run);
-        let names: Vec<_> = item_rows(&control)
-            .into_iter()
-            .map(|(id, name, _)| (id, name))
-            .collect();
-        let expected: Vec<_> = expected
-            .iter()
-            .map(|(id, name)| (*id, (*name).to_owned()))
-            .collect();
-        assert_eq!(names, expected);
-    }
-
-    #[test]
-    fn a_table_an_append_run_made_is_migrated_and_the_next_run_takes_it() {
-        let row = |id: i64, name: &str| serde_json::json!({"id": id, "name": name, "version": 1});
-        migrate_a_table_a_run_made(
-            "append",
-            SourceSyncMode::FullRefresh,
-            &[row(3, "three")],
-            &[(1, "one"), (2, "two"), (3, "three")],
-            false,
-        );
-    }
-
-    #[test]
-    fn a_table_an_append_deduped_run_made_is_migrated_with_its_key_index_and_the_next_run_takes_it()
-    {
-        let row = |id: i64, name: &str, version: i64| serde_json::json!({"id": id, "name": name, "version": version});
-        migrate_a_table_a_run_made(
-            "append_deduped",
-            SourceSyncMode::Incremental,
-            &[row(1, "one-newer", 2), row(3, "three", 1)],
-            &[(1, "one-newer"), (2, "two"), (3, "three")],
-            true,
-        );
-    }
-
-    #[test]
-    fn a_table_an_overwrite_deduped_run_made_is_migrated_with_its_key_index_and_the_next_run_takes_it()
-     {
-        let row = |id: i64, name: &str, version: i64| serde_json::json!({"id": id, "name": name, "version": version});
-        migrate_a_table_a_run_made(
-            "overwrite_deduped",
-            SourceSyncMode::FullRefresh,
-            &[row(1, "one-newer", 2), row(3, "three", 1)],
-            &[(1, "one-newer"), (3, "three")],
-            true,
-        );
-    }
-
-    #[test]
-    fn running_the_migration_again_renames_nothing() {
-        let config = config();
-        let table = config.table_name("items");
-        let connection = open_in_memory().unwrap();
-        table_with(&connection, &table, RETIRED_PAYLOAD_COLUMN);
-        rename_contract_columns(&connection, &config, &["items".into()], RENAMES, false).unwrap();
-        let again =
-            rename_contract_columns(&connection, &config, &["items".into()], RENAMES, false)
-                .unwrap();
-        assert!(again[0].renamed.is_empty());
-        assert_eq!(columns(&connection, &table), ["id", PAYLOAD_COLUMN]);
-    }
-
-    #[test]
-    fn a_dry_run_reports_the_rename_and_changes_nothing() {
-        let config = config();
-        let table = config.table_name("items");
-        let connection = open_in_memory().unwrap();
-        table_with(&connection, &table, RETIRED_PAYLOAD_COLUMN);
-        let report =
-            rename_contract_columns(&connection, &config, &["items".into()], RENAMES, true)
-                .unwrap();
-        assert_eq!(report[0].renamed.len(), 1);
-        assert_eq!(columns(&connection, &table), ["id", RETIRED_PAYLOAD_COLUMN]);
-    }
-
-    #[test]
-    fn a_stream_whose_table_does_not_exist_is_reported_missing() {
-        let connection = open_in_memory().unwrap();
-        let report =
-            rename_contract_columns(&connection, &config(), &["items".into()], RENAMES, false)
-                .unwrap();
-        assert!(report[0].missing);
-        assert!(report[0].renamed.is_empty());
-    }
-
-    #[test]
-    fn a_table_with_both_names_is_refused_and_no_table_is_changed() {
-        let config = config();
-        let first = config.table_name("first");
-        let second = config.table_name("second");
-        let connection = open_in_memory().unwrap();
-        table_with(&connection, &first, RETIRED_PAYLOAD_COLUMN);
-        connection
-            .execute_batch(&format!(
-                "CREATE TABLE \"{second}\" (id BIGINT, \"{RETIRED_PAYLOAD_COLUMN}\" VARCHAR, \"{PAYLOAD_COLUMN}\" VARCHAR);"
-            ))
-            .unwrap();
-        let refused = rename_contract_columns(
-            &connection,
-            &config,
-            &["first".into(), "second".into()],
-            RENAMES,
-            false,
-        );
-        assert_eq!(refused.unwrap_err(), "migrate_columns_conflict");
-        assert_eq!(columns(&connection, &first), ["id", RETIRED_PAYLOAD_COLUMN]);
-    }
-}
-
-/// A database that holds the control table of an earlier release's name, with the commit pointer of
-/// `pipeline`, beside the control table of this release (empty). The old table is built from the
-/// name of the current one, so no old spelling is written here.
-fn database_with_a_former_control_table(pipeline: &str) -> DuckDbControlStore {
-    let store = DuckDbControlStore::in_memory().unwrap();
-    let current = "clyote_control_objects";
-    let former = clyote_core::legacy_store::former_stored_name(current);
-    assert_ne!(former, current);
-    let shared = store.connection();
-    let connection = shared.lock().unwrap();
-    let schema = durable_schema(&connection).unwrap();
-    connection
-        .execute_batch(&format!(
-            "CREATE TABLE {schema}.{former} (path VARCHAR PRIMARY KEY, generation BIGINT NOT NULL, bytes BLOB NOT NULL, updated_at TIMESTAMPTZ);"
-        ))
-        .unwrap();
-    connection
-        .execute(
-            &format!("INSERT INTO {schema}.{former} (path, generation, bytes) VALUES (?, 1, ?)"),
-            duckdb::params![clyote_core::commit::pointer_path(pipeline), b"{}".to_vec()],
-        )
-        .unwrap();
-    drop(connection);
-    store
-}
-
-#[test]
-fn a_database_that_holds_the_former_control_table_and_none_of_its_own_state_is_refused() {
-    let timeout = std::time::Duration::from_secs(1);
-    let mut store = database_with_a_former_control_table("orders");
-    assert_eq!(store.holds_former_name_store("orders", timeout), Ok(true));
-    assert_eq!(
-        clyote_core::commit::read_data_version(&mut store, "orders", timeout),
-        Err(clyote_core::commit::CommitError::FormerNameStore)
-    );
-    // A pipeline the former table holds no pointer of is new, and nothing was written to either table.
-    assert_eq!(store.holds_former_name_store("other", timeout), Ok(false));
-    assert_eq!(
-        clyote_core::commit::read_data_version(&mut store, "other", timeout),
-        Ok(clyote_core::commit::DataVersion::New)
-    );
-    let own: Option<clyote_core::commit::VersionedObject> = store
-        .read(&clyote_core::commit::pointer_path("orders"), timeout)
-        .unwrap();
-    assert!(own.is_none());
-}
-
-#[test]
-fn a_fresh_database_and_one_with_its_own_marker_are_not_refused() {
-    let timeout = std::time::Duration::from_secs(1);
-    let mut fresh = DuckDbControlStore::in_memory().unwrap();
-    assert_eq!(fresh.holds_former_name_store("orders", timeout), Ok(false));
-    assert_eq!(
-        clyote_core::commit::read_data_version(&mut fresh, "orders", timeout),
-        Ok(clyote_core::commit::DataVersion::New)
-    );
-    // A database with the former table AND this release's own version record is this release's.
-    let mut both = database_with_a_former_control_table("orders");
-    clyote_core::commit::record_version(
-        &mut both,
-        "orders",
-        clyote_core::output_contract::CONTRACT_VERSION,
-        timeout,
-    )
-    .unwrap();
-    assert_eq!(
-        clyote_core::commit::read_data_version(&mut both, "orders", timeout),
-        Ok(clyote_core::commit::DataVersion::Version(
-            clyote_core::output_contract::CONTRACT_VERSION
-        ))
-    );
 }
 
 #[test]

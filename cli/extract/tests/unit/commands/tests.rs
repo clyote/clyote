@@ -36,7 +36,7 @@ fn bigquery_destination_without_its_feature_fails_validation_naming_the_feature(
     // Fields only the BigQuery contract allows are not reported as unknown:
     // the missing feature is the one diagnostic.
     let direct = destination_failures(
-        "  manifest: bigquery\n  config:\n    project_id: demo-project\n    dataset_id: analytics\n    location: US\n",
+        "  manifest: bigquery\n  config:\n    project: demo-project\n    dataset: analytics\n    location: US\n",
         "  table_prefix: clyote\n  write_mode: append\n  schema: {type: object}\n",
     );
     assert_eq!(direct.len(), 1, "{direct:?}");

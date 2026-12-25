@@ -24,7 +24,9 @@ use duckdb::types::{TimeUnit, Value as DuckValue, ValueRef};
 use duckdb::{AccessMode, Connection};
 use serde_json::{Map, Value, json};
 
-use crate::source_refusal::{absent, query_failed, read_refused, refused_source};
+use crate::source_refusal::{
+    absent, outside, query_failed, read_refused, refuse_outside, refused_source,
+};
 use crate::{quote_identifier, valid_local_database_path};
 
 const SOURCE_TYPE: &str = "duckdb";
@@ -80,6 +82,11 @@ impl SourceAdapter for DuckDbSource {
                         "type": "boolean",
                         "default": true,
                         "description": "Open the DuckDB file in read-only mode (default true)."
+                    },
+                    "external_files": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Let the database read other files of this machine, as a view over Parquet or CSV does (default false). Set it only for a database file you trust."
                     }
                 }
             }
@@ -593,14 +600,33 @@ pub(crate) fn open_source_connection(
             .access_mode(AccessMode::ReadOnly)
             .map_err(|_| ExecutionError::Configuration)?;
     }
-    Connection::open_with_flags(path, cfg).map_err(|_| {
+    let refused = |_: duckdb::Error| {
         let what = if std::path::Path::new(path).exists() {
             "could not be opened"
         } else {
             "is not there"
         };
         refused_source("CLY-DUCKDB-SOURCE-FILE", format!("File {path} {what}."))
-    })
+    };
+    let connection = Connection::open_with_flags(path, cfg).map_err(refused)?;
+    let external_files = config
+        .get("external_files")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !external_files {
+        // Before any other statement, so nothing in the file, such as a view, reads another file.
+        // Set on the open database and not with the open flag: what stays allowed (the file, its
+        // WAL and the spill folder) is then what the engine opened, also behind a symbolic link.
+        // The engine refuses to turn it on again. The proxy settings start from the machine's
+        // environment, and a view could copy them, password included, into the rows.
+        connection
+            .execute_batch(
+                "SET enable_external_access = false; SET http_proxy = ''; \
+                 SET http_proxy_username = ''; SET http_proxy_password = ''",
+            )
+            .map_err(refused)?;
+    }
+    Ok(connection)
 }
 
 /// Try the stream's `where` on no row, so a column or a value the engine refuses stops here.
@@ -686,6 +712,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             if let Some(missing) = absent(&connection, context.config, schema, table) {
                 return Err(missing);
             }
+            refuse_outside(&connection, schema, table)?;
             try_where(&connection, schema, table, query)?;
         }
         return Ok(outcome);
@@ -710,6 +737,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let table = query["table"]
                     .as_str()
                     .ok_or(ExecutionError::Configuration)?;
+                refuse_outside(&connection, schema, table)?;
                 let discovered = discover_table_schema(&connection, schema, table)?;
                 outcome
                     .discovered_schemas
@@ -764,6 +792,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         };
 
         let table_sql = format!("{}.{}", quote_identifier(schema), quote_identifier(table));
+        refuse_outside(&connection, schema, table)?;
         try_where(&connection, schema, table, query)
             .map_err(|error| absent(&connection, context.config, schema, table).unwrap_or(error))?;
         // Only the columns the pipeline lists are selected; none listed reads them all.
@@ -854,12 +883,14 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             None => sql,
         };
 
-        let mut stmt = connection.prepare(&sql).map_err(|_| failed())?;
+        // A function such as `glob` reaches for its files only when the read runs.
+        let not_run = |error: duckdb::Error| outside(&error, schema, table).unwrap_or_else(failed);
+        let mut stmt = connection.prepare(&sql).map_err(not_run)?;
         let mut rows = match &bound_param {
             Some(param) => stmt
                 .query(duckdb::params![param.as_str()])
-                .map_err(|_| failed())?,
-            None => stmt.query([]).map_err(|_| failed())?,
+                .map_err(not_run)?,
+            None => stmt.query([]).map_err(not_run)?,
         };
         // In duckdb-rs, column metadata is available after starting query execution.
         let statement = rows.as_ref().ok_or(ExecutionError::Response)?;
@@ -2213,5 +2244,176 @@ mod tests {
                 code
             );
         }
+    }
+
+    #[test]
+    fn a_view_reads_another_file_only_with_external_files() {
+        let csv = std::env::temp_dir().join(format!(
+            "clyote-duckdb-source-external-{}.csv",
+            std::process::id()
+        ));
+        std::fs::write(&csv, "id\n7\n").unwrap();
+        let file = csv.to_str().unwrap();
+        let setup = format!(
+            "CREATE TABLE orders (id BIGINT); INSERT INTO orders VALUES (1);
+             CREATE VIEW recent AS SELECT * FROM orders;
+             CREATE VIEW from_csv AS SELECT * FROM read_csv('{file}');
+             CREATE VIEW from_text AS SELECT content FROM read_text('{file}');
+             CREATE VIEW from_glob AS SELECT file FROM glob('{file}');"
+        );
+        let open = |name: &str| {
+            tables(
+                &format!("external-{name}"),
+                &setup,
+                json!([{ "name": name }]),
+                json!([{ "name": name }]),
+            )
+        };
+        for name in ["orders", "recent"] {
+            let (path, config, plan) = open(name);
+            for mode in [Mode::Check, Mode::Discover] {
+                assert!(try_read(&config, &plan, mode, BTreeMap::new()).is_ok());
+            }
+            let (_, records) = read(&config, &plan, Mode::Read, BTreeMap::new());
+            assert_eq!(records[&0].len(), 1, "{name}");
+            let _ = std::fs::remove_file(&path);
+        }
+        // `glob` reaches for its file only when the read runs.
+        let every = [Mode::Check, Mode::Discover, Mode::Read];
+        for (name, modes) in [
+            ("from_csv", &every[..]),
+            ("from_text", &every[..]),
+            ("from_glob", &every[2..]),
+        ] {
+            let (path, mut config, plan) = open(name);
+            for &mode in modes {
+                let Err(ExecutionError::SourceRefused(refusal)) =
+                    try_read(&config, &plan, mode, BTreeMap::new())
+                else {
+                    panic!("{name} is refused");
+                };
+                assert_eq!(refusal.code, "CLY-DUCKDB-SOURCE-EXTERNAL-FILE", "{name}");
+                assert!(refusal.detail.contains("external_files"), "{name}");
+                assert!(!refusal.detail.contains(file), "{name}");
+            }
+            config.insert("external_files".to_owned(), json!(true));
+            let (_, records) = read(&config, &plan, Mode::Read, BTreeMap::new());
+            assert_eq!(records[&0].len(), 1, "{name}");
+            let _ = std::fs::remove_file(&path);
+        }
+        let _ = std::fs::remove_file(&csv);
+    }
+
+    #[test]
+    fn a_file_reads_the_proxy_of_the_machine_only_with_external_files() {
+        const PROXY: &str = "http://user:word@proxy.example:3128";
+        if std::env::var("HTTP_PROXY").as_deref() != Ok(PROXY) {
+            // The engine takes the proxy from the environment, so the test runs again with one.
+            let (_, module) = module_path!().split_once("::").unwrap();
+            let name =
+                format!("{module}::a_file_reads_the_proxy_of_the_machine_only_with_external_files");
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name])
+                .env("HTTP_PROXY", PROXY)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{said}");
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+        let (path, mut config, _) = tables(
+            "external-proxy",
+            "CREATE TABLE orders (id BIGINT);",
+            json!([{ "name": "orders" }]),
+            json!([{ "name": "orders" }]),
+        );
+        let seen = |config: &Map<String, Value>| -> String {
+            open_source_connection(config)
+                .expect("open")
+                .query_row("SELECT current_setting('http_proxy')", [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(seen(&config), "");
+        config.insert("external_files".to_owned(), json!(true));
+        assert_eq!(seen(&config), PROXY);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn external_files_is_a_boolean_of_the_source_config() {
+        let _ = register_source();
+        let document = json!({ "api_version": "clyote/v1", "kind": "duckdb" });
+        let pipeline = |value: Value| {
+            json!({
+                "config": { "path": "source.duckdb", "external_files": value },
+                "streams": [{ "name": "orders" }],
+            })
+        };
+        assert!(compile_document(&document, &pipeline(json!(true))).is_ok());
+        assert!(compile_document(&document, &pipeline(json!("yes"))).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_database_behind_a_link_with_a_write_ahead_log_is_read() {
+        let (path, mut config, _) = tables(
+            "external-link",
+            "PRAGMA disable_checkpoint_on_shutdown; SET checkpoint_threshold = '1TB';
+             CREATE TABLE orders (id BIGINT); INSERT INTO orders VALUES (1);",
+            json!([{ "name": "orders" }]),
+            json!([{ "name": "orders" }]),
+        );
+        let log = std::path::PathBuf::from(format!("{}.wal", path.display()));
+        assert!(log.exists(), "the rows are still in the log");
+        let link = path.with_extension("link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        config.insert("path".to_owned(), json!(link.to_str().unwrap()));
+        {
+            let connection = open_source_connection(&config).expect("open");
+            let rows: i64 = connection
+                .query_row("SELECT COUNT(*) FROM main.orders", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(rows, 1);
+            // The engine does not let it be turned on again.
+            assert!(
+                connection
+                    .execute_batch("SET enable_external_access = true")
+                    .is_err()
+            );
+        }
+        for file in [link, log, path] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    #[test]
+    fn rows_that_do_not_fit_in_memory_spill_beside_the_file() {
+        let (path, config, _) = tables(
+            "external-spill",
+            "CREATE TABLE orders (id BIGINT);",
+            json!([{ "name": "orders" }]),
+            json!([{ "name": "orders" }]),
+        );
+        {
+            let connection = open_source_connection(&config).expect("open");
+            // About 300 MB of rows under a limit of 64 MB.
+            connection
+                .execute_batch(
+                    "SET memory_limit = '64MB'; SET threads = 1;
+                     CREATE TEMP TABLE big AS
+                     SELECT i, repeat(md5(i::VARCHAR), 32) AS pad FROM range(300000) t(i);",
+                )
+                .expect("the rows spill");
+            let read: i64 = connection
+                .query_row("SELECT sum(length(pad))::BIGINT FROM big", [], |row| {
+                    row.get(0)
+                })
+                .expect("the rows are read back");
+            assert_eq!(read, 300_000 * 1024);
+            assert!(std::path::Path::new(&format!("{}.tmp", path.display())).is_dir());
+        }
+        let _ = std::fs::remove_file(&path);
     }
 }

@@ -135,7 +135,7 @@ extract:
 - The list applies to every request of the source: data requests, authenticator and OAuth token
   requests, and asynchronous job requests.
 - It changes the scheme a listed host may use and nothing else. A private or loopback host still
-  needs `network.allow_hosts`, which is checked as before. Destinations and control stores (GCS,
+  needs `network.allow_hosts`. Destinations and control stores (GCS,
   BigQuery, Pub/Sub, the Iceberg REST catalog, Secret Manager) are not affected and
   stay HTTPS-only.
 
@@ -150,7 +150,7 @@ For a listed host:
 
 `clyote validate` prints this block when the `source` block lists any host, and `--json` carries it as
 `insecure_transport` (`insecure_http_hosts` and `warning`). `check`, `list streams` and
-`sample` print the same block to stderr, never to stdout, so their output stays what it was:
+`sample` print the same block to stderr, never to stdout, so stdout holds only their output:
 
 ```text
 Warning: plain HTTP is enabled (insecure_http_hosts). It is for a proof of concept, a test or a private network. Production should use HTTPS.
@@ -258,7 +258,7 @@ extract:
 - It adds roots and never turns verification off: the server's host name and the certificate's
   validity are still checked, and a certificate from an authority that is not in the file is still
   refused (`CLY-EXECUTION-HTTP-CERTIFICATE`). **No setting disables certificate verification.**
-- It works in release builds. The debug-only `CLYOTE_TEST_CA_CERT` hook stays as it was.
+- It works in release builds.
 - It is a field of the `source` block, not an environment variable, because the source client is built after
   the Pipeline is read. The `CLYOTE_PIPELINE_CONFIG_SHA256` pin covers the path, which is in the
   Pipeline, and not the content of the PEM file. Protect the file the way you protect the

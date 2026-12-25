@@ -49,7 +49,7 @@ The `clyote` executable holds the `snowflake` Cargo feature by default. A build 
 | `target_schema` | no | The schema of the stream tables and of the control table. Default `PUBLIC`. It must exist. |
 | `warehouse` | no | The warehouse the statements run on. Without it the user's default warehouse is used. |
 | `role` | no | The role of the session. Without it the user's default role is used. |
-| `user`, `private_key_secret`, `public_key_fingerprint` | one of the two | Key-pair authentication: the user, the secret reference of the PKCS#8 private key in PEM form, and the base64 SHA-256 fingerprint of the public key registered for the user. |
+| `username`, `private_key_secret`, `public_key_fingerprint` | one of the two | Key-pair authentication: the user, the secret reference of the PKCS#8 private key in PEM form, and the base64 SHA-256 fingerprint of the public key registered for the user. |
 | `oauth_token_secret` | one of the two | The secret reference of an OAuth token, instead of the key pair. |
 | `table_prefix` | no | A prefix of every stream table, joined with an underscore. No prefix by default. It cannot start with `_clyote`. Set in the `output` block of the Pipeline. |
 | `schema` | yes | The record schema; its properties are the typed columns. Set in the `output` block of the Pipeline, or taken from the stream's declared schema. |
@@ -75,7 +75,7 @@ extract:
       database: ANALYTICS
       target_schema: PUBLIC
       warehouse: COMPUTE_WH
-      user: CLYOTE_SVC
+      username: CLYOTE_SVC
       public_key_fingerprint: "<base64-sha256-spki-fingerprint>"
     secrets:
       private_key_secret: env:SNOWFLAKE_PRIVATE_KEY_PEM

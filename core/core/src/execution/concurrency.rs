@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
 };
 
 #[cfg(test)]
-use std::{collections::VecDeque, sync::atomic::AtomicBool, thread};
+use std::{collections::VecDeque, thread};
 
 pub(crate) const MAX_RUN_CONCURRENCY: usize = crate::parallel::MAX_PARALLEL;
 
@@ -278,6 +278,8 @@ pub(super) struct RunUsage {
     /// Estimated heap bytes of the parent-stream rows held now, across every worker.
     parent_bytes: AtomicUsize,
     parent_refusals: AtomicUsize,
+    /// A response was larger than any run may take.
+    oversized_response: AtomicBool,
     /// The partitions of a fan-out refused for having more than `limits.max_partitions`, before any
     /// was read, and not yet told to the sink. Zero when there is none.
     fan_out_refusal: AtomicUsize,
@@ -429,6 +431,14 @@ impl RunUsage {
     /// refusal is told once, by the stream whose fan-out it was.
     pub(super) fn take_fan_out_refusal(&self) -> Option<usize> {
         Some(self.fan_out_refusal.swap(0, Ordering::AcqRel)).filter(|partitions| *partitions > 0)
+    }
+
+    pub(super) fn note_oversized_response(&self) {
+        self.oversized_response.store(true, Ordering::Release);
+    }
+
+    pub(super) fn oversized_response(&self) -> bool {
+        self.oversized_response.load(Ordering::Acquire)
     }
 
     pub(super) fn release_parent_bytes(&self, amount: usize) {

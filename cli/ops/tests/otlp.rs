@@ -26,7 +26,7 @@ fn configured_receiver_gets_all_three_signals() {
         b"",
     );
     assert_eq!(result.status.code(), Some(2), "{result:?}");
-    receiver.assert_signals("clyote-ops", "clyote-ops.clean");
+    receiver.assert_signals("clyote-ops", "clyote.ops.clean");
 }
 
 #[test]
@@ -57,17 +57,17 @@ fn a_refused_flat_parts_exports_its_span_count_start_failure_and_event() {
         ],
     );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
-    receiver.assert_signals("clyote-ops", "clyote-ops.flat_parts");
+    receiver.assert_signals("clyote-ops", "clyote.ops.flat_parts");
     let counted = |label: (&str, &str)| {
-        receiver.metric_total("clyote-ops", "clyote-ops.commands", Some(label))
+        receiver.metric_total("clyote-ops", "clyote.ops.commands", Some(label))
     };
-    assert_eq!(counted(("operation", "clyote-ops.flat_parts")), 1);
+    assert_eq!(counted(("operation", "clyote.ops.flat_parts")), 1);
     assert_eq!(counted(("outcome", "failed")), 1);
     assert_eq!(counted(("code", "not_started")), 1);
     assert_eq!(
         receiver.metric_total(
             "clyote-ops",
-            "clyote-ops.start_failures",
+            "clyote.ops.start_failures",
             Some(("class", "other"))
         ),
         1
@@ -75,7 +75,7 @@ fn a_refused_flat_parts_exports_its_span_count_start_failure_and_event() {
     let finished = receiver
         .log_events()
         .into_iter()
-        .find(|event| event["operation"] == "clyote-ops.flat_parts")
+        .find(|event| event["operation"] == "clyote.ops.flat_parts")
         .expect("the finish event reached the collector");
     assert_eq!(finished["outcome"], "failed");
     assert_eq!(finished["code"], "not_started");
@@ -105,13 +105,13 @@ fn a_refused_attachments_inventory_exports_its_span_and_count() {
     assert!(
         receiver
             .span_names("clyote-ops")
-            .contains(&"clyote-ops.attachments.inventory".to_owned())
+            .contains(&"clyote.ops.attachments.inventory".to_owned())
     );
     assert_eq!(
         receiver.metric_total(
             "clyote-ops",
-            "clyote-ops.commands",
-            Some(("operation", "clyote-ops.attachments.inventory"))
+            "clyote.ops.commands",
+            Some(("operation", "clyote.ops.attachments.inventory"))
         ),
         1
     );
@@ -133,9 +133,9 @@ fn a_command_with_its_own_span_is_counted_once() {
     );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let commands = |label: Option<(&str, &str)>| {
-        receiver.metric_total("clyote-ops", "clyote-ops.commands", label)
+        receiver.metric_total("clyote-ops", "clyote.ops.commands", label)
     };
-    assert_eq!(commands(Some(("operation", "clyote-ops.clean"))), 1);
+    assert_eq!(commands(Some(("operation", "clyote.ops.clean"))), 1);
     assert_eq!(commands(None), 1, "one command, one count");
 }
 
@@ -146,7 +146,7 @@ fn a_command_that_only_prints_exports_no_span_or_count() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(receiver.span_names("clyote-ops").is_empty());
     assert_eq!(
-        receiver.metric_total("clyote-ops", "clyote-ops.commands", None),
+        receiver.metric_total("clyote-ops", "clyote.ops.commands", None),
         0
     );
 }

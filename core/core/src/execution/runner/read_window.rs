@@ -47,7 +47,8 @@ pub(super) struct Window<'w> {
 pub(super) enum WindowRead {
     /// Read to its last page; `split` when it was split into two windows queued in its place.
     Read { split: bool, ignored: bool },
-    /// The stream has read all it needs (a sample, a check, a schema sample).
+    /// The stream has read all it needs (a sample, a check, a schema sample), or this window is
+    /// to be read again in shorter ones (`halving`).
     Stop,
 }
 
@@ -139,8 +140,22 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let mut split = SplitCursor::default();
         let mut reset_attempts = 0usize;
         let mut records_since_reset = 0usize;
+        let mut halvable = self.halvable(window, interval);
+        if halvable.is_some() {
+            self.watch_span(index);
+        }
+        self.begin_window(window, interval);
         'pages: loop {
             crate::sources::failure::set_step("window_pages");
+            if let Some(began) = halvable
+                && self.took_a_quarter(began)
+            {
+                // Asked once: a sink that cannot drop rows now cannot at the next page either.
+                halvable = None;
+                if self.drop_to_halve(window, interval)? {
+                    return Ok(WindowRead::Stop);
+                }
+            }
             let pages_left = self.limits.pages.saturating_sub(self.usage.pages());
             if pages_left == 0 {
                 return Err(ExecutionError::Budget);
@@ -456,6 +471,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     .map_err(|_| ExecutionError::Response)?
                     .len();
                 if merged_size > self.limits.response_bytes {
+                    self.usage.note_oversized_response();
                     return Err(ExecutionError::Budget);
                 }
                 (
@@ -604,7 +620,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let memory = Arc::clone(self.usage.memory());
             // The body is already here: it is counted, not waited for.
             page_memory.push(memory.acquire_forced(response.body.len())?);
-            let (json, tree) = stream.decoder.decode_budgeted(
+            let decoded = stream.decoder.decode_budgeted(
                 &response.body,
                 // A schema sample is the first record a stream's filter keeps, so
                 // the page is read as any other is, and the run stops after it.
@@ -612,7 +628,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 expanded_limit,
                 &mut expanded_bytes,
                 &memory,
-            )?;
+            );
+            if expanded_bytes > expanded_limit {
+                self.usage.note_oversized_response();
+            }
+            let (json, tree) = decoded?;
             page_memory.push(tree);
             memory.note_page(false);
             json

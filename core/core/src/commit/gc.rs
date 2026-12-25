@@ -9,7 +9,7 @@ use super::{
     pointer_path, valid_segment,
 };
 use chrono::{DateTime, Utc};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// One object a listing of the pipeline's staging prefix returned.
@@ -23,8 +23,8 @@ pub struct StagedListing {
 }
 
 /// The listed objects nothing references: a staged part of this pipeline (exactly
-/// `staging/<pipeline>/<run>/<attempt>/<stream>/[partition_date=YYYY-MM-DD/]part-NNNNN.<avro|parquet|csv|orc|jsonl>` after any
-/// destination prefix, so another pipeline's output under a nested prefix never matches),
+/// `staging/<pipeline>/<run>/<attempt>/<stream>/[merge-NNNNN/][partition_date=YYYY-MM-DD/]part-NNNNN.<avro|parquet|csv|orc|jsonl>`
+/// after any destination prefix, so another pipeline's output under a nested prefix never matches),
 /// not in a stream view (segments included), not in the history (inline or archived), not
 /// under the active attempt, and last written before `now - min_age`. Without a commit pointer
 /// nothing is returned: with no committed record to read, nothing is known unused.
@@ -86,9 +86,6 @@ pub fn unreferenced_staging_with_history(
         .active_run
         .as_ref()
         .map(|run| (run.run_id.as_str(), run.attempt_id.as_str()));
-    // A part a migration wrote is garbage only once the migration it belongs to is complete: until
-    // the version is recorded, the part may be one that an interrupted migration will publish.
-    let mut completed: BTreeMap<u32, bool> = BTreeMap::new();
     let mut candidates: HashSet<&str> = HashSet::new();
     for object in listed {
         if object.updated_at >= cutoff
@@ -97,37 +94,11 @@ pub fn unreferenced_staging_with_history(
         {
             continue;
         }
-        if let Some(version) = super::contract_version::migrated_version(&object.path) {
-            let done = match completed.get(&version) {
-                Some(done) => *done,
-                None => {
-                    let record = history.complete(store.read(
-                        &super::output_contract_version_path(pipeline_id, version),
-                        history.timeout(timeout)?,
-                    ))?;
-                    completed.insert(version, record.is_some());
-                    record.is_some()
-                }
-            };
-            if !done {
-                continue;
-            }
-        }
         candidates.insert(object.path.as_str());
     }
-    // The history that was written before a migration names a part by the name it had, and its
-    // records are never rewritten: the part that took its place has a name that follows from it.
-    let moved = candidates
-        .iter()
-        .any(|path| super::contract_version::is_migrated_part(path));
     let strike = |candidates: &mut HashSet<&str>, objects: &[ObjectRef]| {
         for object in objects {
             candidates.remove(object.path.as_str());
-            if moved {
-                for step in &super::STEPS {
-                    candidates.remove(super::migrated_part_path(&object.path, step.to).as_str());
-                }
-            }
         }
     };
     for entry in &pointer.history {
@@ -336,7 +307,7 @@ pub fn strike_file_references<S: CommitControlPort>(
 }
 
 /// The run and attempt of a staged part of `pipeline_id`: a path that ends in exactly
-/// `staging/<pipeline>/<run>/<attempt>/<stream>/[partition_date=YYYY-MM-DD/]part-NNNNN.<avro|parquet|csv|orc|jsonl>`.
+/// `staging/<pipeline>/<run>/<attempt>/<stream>/[merge-NNNNN/][partition_date=YYYY-MM-DD/]part-NNNNN.<avro|parquet|csv|orc|jsonl>`.
 fn staged_part_attempt<'p>(path: &'p str, pipeline_id: &str) -> Option<(&'p str, &'p str)> {
     let mut segments = path.rsplit('/');
     let part = segments.next()?;
@@ -352,10 +323,6 @@ fn staged_part_attempt<'p>(path: &'p str, pipeline_id: &str) -> Option<(&'p str,
         }
         stream = segments.next()?;
     }
-    let attempt = segments.next()?;
-    let run = segments.next()?;
-    let pipeline = segments.next()?;
-    let staging = segments.next()?;
     let numbered = |text: &str, prefix: &str| {
         text.strip_prefix(prefix).is_some_and(|digits| {
             digits
@@ -363,23 +330,21 @@ fn staged_part_attempt<'p>(path: &'p str, pipeline_id: &str) -> Option<(&'p str,
                 .is_ok_and(|value| format!("{value:05}") == digits)
         })
     };
-    // A part a migration rewrote keeps its place and its number under `contract-<version>-`.
+    // A repair that merges stages each window in a folder of its own inside the stream's.
+    if numbered(stream, "merge-") {
+        stream = segments.next()?;
+    }
+    let attempt = segments.next()?;
+    let run = segments.next()?;
+    let pipeline = segments.next()?;
+    let staging = segments.next()?;
     let part_ok = part
         .strip_suffix(".avro")
         .or_else(|| part.strip_suffix(".parquet"))
         .or_else(|| part.strip_suffix(".csv"))
         .or_else(|| part.strip_suffix(".orc"))
         .or_else(|| part.strip_suffix(".jsonl"))
-        .is_some_and(|stem| {
-            let original = if super::contract_version::migrated_version(stem).is_some() {
-                stem.split_once('-')
-                    .and_then(|(_, rest)| rest.split_once('-'))
-                    .map_or(stem, |(_, base)| base)
-            } else {
-                stem
-            };
-            numbered(original, "part-")
-        });
+        .is_some_and(|stem| numbered(stem, "part-"));
     (staging == "staging"
         && pipeline == pipeline_id
         && valid_segment(run)

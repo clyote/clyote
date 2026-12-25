@@ -133,7 +133,7 @@ pipelines:
 "#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["validate", "--json"])
+        .args(["validate", "project", "--json"])
         .arg(&serve)
         .output()
         .expect("run the Clyote CLI");
@@ -166,7 +166,7 @@ fn the_compose_project_validates() {
     let serve =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/compose/project/serve.yaml");
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["validate", "--json"])
+        .args(["validate", "project", "--json"])
         .arg(&serve)
         .output()
         .expect("run the Clyote CLI");
@@ -227,7 +227,7 @@ fn the_bigquery_example_pipeline_validates_or_names_the_missing_feature() {
         &POKEAPI_PIPELINE
             .replace(
                 "  manifest: gcs\n  config:\n    bucket: replace-with-your-bucket\n    format: parquet\n",
-                "  manifest: bigquery\n  config:\n    project_id: replace-with-your-gcp-project\n    dataset_id: clyote\n    location: US\n",
+                "  manifest: bigquery\n  config:\n    project: replace-with-your-gcp-project\n    dataset: clyote\n    location: US\n",
             )
             .replace("  prefix: pokeapi/", "  table_prefix: clyote"),
     );

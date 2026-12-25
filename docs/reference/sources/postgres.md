@@ -78,7 +78,8 @@ extract:
 the certificate chain and server name; `disable` is an explicit option for
 isolated local development. Set `auth: gcp_iam` (the `postgres-iam` feature)
 to authenticate with a short-lived Application Default
-Credentials token instead of a password; the username is the IAM principal. Credentials are resolved only when an operation
+Credentials token instead of a password; the username is the IAM principal. That token is the password `host` receives, so a
+`host` that is not this machine [has to be named](#the-host-of-auth-gcp_iam) by whoever runs `clyote`. Credentials are resolved only when an operation
 connects. Mutual TLS is available: add `client_certificate` and `client_key`
 to `secrets`, each a Secret Manager version path or `env:` name
 holding the PEM certificate and private key. Both are required together, and
@@ -134,6 +135,30 @@ opening a connection. Check performs a bounded connection probe; discover uses
 the declared schemas and does not connect; read/run stream from PostgreSQL and
 publish through the existing shared fenced commit path.
 
+### The host of `auth: gcp_iam`
+
+A Pipeline somebody else wrote could name any server, so the Google login of the machine goes to
+`localhost`, `127.0.0.1`, `::1` or a host in the environment variable `CLYOTE_IDENTITY_HOSTS`. Any
+other stops with `CLY-EXECUTION-IDENTITY-HOST-REFUSED` before a token is asked for. For this source:
+
+```yaml
+extract:
+  source:
+    manifest: orders-db
+    config:
+      host: db.orders.example
+      database: orders
+      username: loader@example-project.iam
+      auth: gcp_iam
+```
+
+```sh
+export CLYOTE_IDENTITY_HOSTS=db.orders.example
+```
+
+A name without a port means port 5432; for another one write `db.orders.example:6432`. Separate
+several hosts with commas. A `.env` file and `settings.yaml` cannot set the variable.
+
 ## Column selection
 
 A stream of the Pipeline can list the columns to read, with `columns: [id, updated_at, email]` in
@@ -147,7 +172,7 @@ opened, against the schema the source document declares for the stream:
 - an empty list, a repeated name, a name that is not a plain identifier or a list over 1000 names is
   refused with `CLY-COLUMNS-INVALID`.
 
-Without `columns` the stream reads every column, as before. With it, snapshot and cursor reads
+Without `columns` the stream reads every column. With it, snapshot and cursor reads
 select only the listed columns, the declared output schema carries only them, and the record JSON
 lacks the others; the output contract (the `_clyote_*` control columns) is unchanged. In change
 capture the database still sends the whole row image of a change (PostgreSQL logical decoding, the
@@ -164,9 +189,11 @@ longer listed: new rows carry null there, under the destination's schema-drift `
 (default `keep`; see [schema drift](../schema-drift.md)). Adding a column to the list later is a
 column addition under the same policy.
 
-When the source document omits `streams` (dynamic catalog), there is no declared schema, so the
-offline check cannot see an unknown column or a missing key: the live `check` and the run find it and
-refuse with a configuration error, which has no registered code of its own.
+A name the declared schema holds and the table does not is refused when the read starts, with
+`CLY-COLUMNS-UNKNOWN`, naming the table and the column. PostgreSQL tells names apart by case, so
+`Email` is not `email`. When the source document omits `streams` (dynamic catalog), there is no
+declared schema to check offline: the live `check` and the run find an unknown column and name it in
+the same way.
 
 ## JSON and JSONB values
 

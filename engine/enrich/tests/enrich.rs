@@ -134,6 +134,33 @@ fn an_ollama_block_needs_a_model_name_and_nothing_else() {
 }
 
 #[test]
+fn an_operation_model_takes_the_names_the_provider_takes() {
+    let with = |provider: Value| {
+        edited(|c| {
+            c["enrich"].as_object_mut().unwrap().remove("audio");
+            c["enrich"]["outputs"] = json!({"memo_enrichment": {
+                "primary_key": ["survey_id", "memo_id"],
+                "operations": {"summary": {"kind": "summary", "from": "input.memo_id",
+                    "model": "library/qwen2.5:14b"}},
+            }});
+            if !provider.is_null() {
+                c["enrich"]["model"] = provider.clone();
+            }
+        })
+    };
+    let block = parse(&with(json!({"provider": "ollama", "name": "qwen2.5:7b"}))).expect("valid");
+    assert_eq!(
+        block.outputs[0].operations[0].model.as_deref(),
+        Some("library/qwen2.5:14b")
+    );
+    // The example's provider is Vertex, whose names go into the address of the request.
+    assert_eq!(
+        refused(&with(Value::Null)),
+        [("ENR-FIELD-INVALID", format!("{OPS}/summary/model"))]
+    );
+}
+
+#[test]
 fn defaults_fill_what_the_example_leaves_out() {
     let pipeline = edited(|c| {
         c["enrich"].as_object_mut().unwrap().remove("audio");
@@ -870,40 +897,6 @@ fn the_three_levels_of_limits_parse() {
 }
 
 #[test]
-fn a_removed_cap_is_refused_and_names_where_it_went() {
-    for (key, value, hint) in [
-        ("max_usd_per_run", json!(25), "budget.max_tokens"),
-        ("max_usd_per_day", json!(100), "period: day"),
-        ("max_tokens_per_run", json!(1000), "budget.max_tokens"),
-        ("max_tokens_per_day", json!(1000), "period: day"),
-        (
-            "max_calls_per_run",
-            json!(5),
-            "enrich.<stage>.limits.max_calls_per_run",
-        ),
-        (
-            "max_items_per_run",
-            json!(5),
-            "enrich.<stage>.limits.max_items_per_run",
-        ),
-    ] {
-        let pipeline = edited(|c| c["enrich"]["budget"][key] = value.clone());
-        let found = parse_enrich(enrich_of(&pipeline), &pipeline, None).unwrap_err();
-        let removed: Vec<_> = found
-            .iter()
-            .filter(|d| d.path == format!("/enrich/budget/{key}"))
-            .collect();
-        assert_eq!(removed.len(), 1, "{key}: {found:?}");
-        assert_eq!(removed[0].code, "ENR-UNKNOWN-KEY");
-        assert!(
-            removed[0].message.contains(hint),
-            "{key}: {}",
-            removed[0].message
-        );
-    }
-}
-
-#[test]
 fn a_period_needs_a_total_to_restart() {
     let pipeline = edited(|c| {
         c["enrich"]["budget"] = json!({"max_output_tokens_per_item": 100, "period": "day"});
@@ -1199,13 +1192,13 @@ fn a_skip_list_given_by_path_is_accepted() {
 fn audio_list_and_pick_read_one_file_of_the_list_column() {
     let pipeline = edited(|c| {
         c["enrich"]["audio"] = json!({
-            "list": "_clyote_files",
+            "list": "_clyote_files_json",
             "pick": {"content_type_prefix": "audio/"},
             "max_bytes": 1000,
         });
     });
     let block = parse(&pipeline).expect("a list and a pick are valid");
-    assert_eq!(block.audio.list.as_deref(), Some("_clyote_files"));
+    assert_eq!(block.audio.list.as_deref(), Some("_clyote_files_json"));
     assert_eq!(
         block
             .audio
@@ -1214,7 +1207,7 @@ fn audio_list_and_pick_read_one_file_of_the_list_column() {
             .map(|pick| pick.content_type_prefix.as_str()),
         Some("audio/")
     );
-    assert_eq!(block.audio.columns(), ["_clyote_files"]);
+    assert_eq!(block.audio.columns(), ["_clyote_files_json"]);
     // A stage without a list keeps the single-file columns and no pick.
     let plain = parse(&pipeline_of_example()).expect("the example is valid");
     assert!(plain.audio.list.is_none() && plain.audio.pick.is_none());
@@ -1229,20 +1222,20 @@ fn pipeline_of_example() -> Value {
 fn a_list_excludes_the_single_file_columns_and_goes_with_a_pick() {
     for (edit, at) in [
         (
-            json!({"list": "_clyote_files", "pick": {"content_type_prefix": "audio/"}, "path": "p"}),
+            json!({"list": "_clyote_files_json", "pick": {"content_type_prefix": "audio/"}, "path": "p"}),
             "/enrich/audio/path",
         ),
         (
-            json!({"list": "_clyote_files", "pick": {"content_type_prefix": "audio/"}, "status": "s"}),
+            json!({"list": "_clyote_files_json", "pick": {"content_type_prefix": "audio/"}, "status": "s"}),
             "/enrich/audio/status",
         ),
-        (json!({"list": "_clyote_files"}), "/enrich/audio/pick"),
+        (json!({"list": "_clyote_files_json"}), "/enrich/audio/pick"),
         (
             json!({"pick": {"content_type_prefix": "audio/"}}),
             "/enrich/audio/list",
         ),
         (
-            json!({"list": "_clyote_files", "pick": {}}),
+            json!({"list": "_clyote_files_json", "pick": {}}),
             "/enrich/audio/pick/content_type_prefix",
         ),
         (

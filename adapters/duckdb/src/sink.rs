@@ -15,10 +15,13 @@ use crate::*;
 mod repair_window;
 #[path = "sink_tables.rs"]
 mod sink_tables;
-use crate::apply::{apply_stage, ensure_output_table, payload_name};
+use crate::apply::{apply_stage, ensure_output_table};
 use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{ControlValues, RowInput, canonical_json};
 use sink_tables::{ensure_state_table, write_cursor_state};
+
+/// Leaves out the staged rows of one stream.
+const EMPTY_STAGE_OF_STREAM: &str = "DELETE FROM clyote_stage WHERE stream_index = ?";
 
 /// Page-bounded staging sink. It writes each source page to a connection-local
 /// temporary table, so extraction does not retain the full result set in RAM
@@ -71,7 +74,8 @@ pub struct StagedRun {
     evolutions: BTreeMap<String, clyote_core::commit::EvolutionProof>,
 }
 
-/// How a destination fails the commit of one repair window when a test asks it to.
+/// How a destination fails the commit of one window, of a repair or of a run that commits per
+/// window, when a test asks it to.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepairCommitFault {
@@ -79,6 +83,12 @@ pub enum RepairCommitFault {
     LoseReply,
     /// The window's transaction is rolled back, and the failure is reported.
     Rollback,
+    /// The window's transaction commits, its answer is lost and the pointer cannot be read back.
+    /// A repair window does not take it.
+    LoseReplyUnreadable,
+    /// The window's transaction is rolled back and another holder writes the pointer at the
+    /// generation the commit would have reached. A repair window does not take it.
+    TakenOver,
 }
 
 /// The fault a control store hands to its sinks: the number of window commits to let pass, and the
@@ -356,10 +366,7 @@ impl DuckDbRecordSink {
             &context,
         )?;
         transaction
-            .execute(
-                "DELETE FROM clyote_stage WHERE stream_index = ?",
-                duckdb::params![index as i64],
-            )
+            .execute(EMPTY_STAGE_OF_STREAM, duckdb::params![index as i64])
             .map_err(|_| "database_write_failed".to_owned())?;
         let state_table = ensure_state_table(&transaction, &durable, &config)?;
         write_cursor_state(
@@ -432,7 +439,12 @@ impl DuckDbRecordSink {
             checkpoint,
             now(),
         )
-        .map_err(|_| "pointer_invalid".to_owned())?;
+        .map_err(|error| match error {
+            clyote_core::commit::CommitError::AppendIdentityMismatch => {
+                "append_identity_mismatch".to_owned()
+            }
+            _ => "pointer_invalid".to_owned(),
+        })?;
         let active = pointer.active_run.as_mut().ok_or("pointer_invalid")?;
         let (active_run_id, active_attempt_id) = (active.run_id.clone(), active.attempt_id.clone());
         if !active.source_schema_observations_are_valid() {
@@ -478,9 +490,44 @@ impl DuckDbRecordSink {
         if lease_deadline <= now() {
             return Err("checkpoint_lease_expired".to_owned());
         }
-        transaction
-            .commit()
-            .map_err(|_| "database_commit_failed".to_owned())?;
+        let fault = self.repair_commit_fault();
+        let answered = if fault == Some(RepairCommitFault::Rollback) {
+            drop(transaction);
+            false
+        } else if fault == Some(RepairCommitFault::TakenOver) {
+            drop(transaction);
+            let taken = format!("UPDATE {objects} SET generation = ? WHERE path = ?");
+            connection
+                .execute(&taken, duckdb::params![next_generation, pointer_path])
+                .map_err(|_| "pointer_write_failed".to_owned())?;
+            false
+        } else {
+            transaction.commit().is_ok() && fault.is_none()
+        };
+        if !answered {
+            // A failed answer does not say whether the commit landed: the pointer does.
+            let held: Option<(i64, Vec<u8>)> =
+                if fault == Some(RepairCommitFault::LoseReplyUnreadable) {
+                    None
+                } else {
+                    connection
+                        .query_row(
+                            &format!("SELECT generation, bytes FROM {objects} WHERE path = ?"),
+                            duckdb::params![pointer_path],
+                            |row| Ok((row.get(0)?, row.get(1)?)),
+                        )
+                        .ok()
+                };
+            let row = held
+                .as_ref()
+                .map(|(held, bytes)| (u64::try_from(*held).unwrap_or(0), bytes.as_slice()));
+            clyote_core::commit::check_external_commit(row, expected_generation, &next_bytes)
+                .map_err(|error| match error {
+                    clyote_core::commit::CommitError::StoreFailure => "database_commit_failed",
+                    clyote_core::commit::CommitError::FencedOwner => "lease_lost",
+                    _ => "commit_outcome_unknown",
+                })?;
+        }
         // The stage holds only rows after this checkpoint now, so extraction
         // positions restart; the committed rows keep the earlier ones.
         self.next_ordinals.insert(index, 0);
@@ -551,6 +598,26 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
         self.checkpoint_commit.is_some() || self.repair_commit.is_some()
     }
 
+    fn discard_uncommitted(
+        &mut self,
+        stream_index: usize,
+    ) -> Result<bool, clyote_core::execution::ExecutionError> {
+        if self.checkpoint_commit.is_none() {
+            return Ok(false);
+        }
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
+        let dropped = connection
+            .execute(EMPTY_STAGE_OF_STREAM, duckdb::params![stream_index as i64])
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
+        // The rows written next take these positions: the commit reserves only what is staged.
+        self.next_ordinals.insert(stream_index, 0);
+        self.records = self.records.saturating_sub(dropped as u64);
+        Ok(true)
+    }
+
     fn repair_commits_in_destination(&self) -> bool {
         self.repair_commit.is_some()
     }
@@ -597,7 +664,16 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> Result<Option<u64>, clyote_core::execution::ExecutionError> {
         self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
-            .map_err(|_| clyote_core::execution::ExecutionError::Sink)
+            .map_err(|code| match code.as_str() {
+                "commit_outcome_unknown" => {
+                    clyote_core::execution::ExecutionError::CheckpointOutcomeUnknown
+                }
+                "append_identity_mismatch" => {
+                    clyote_core::execution::ExecutionError::CheckpointAppendIdentityMismatch
+                }
+                "lease_lost" => clyote_core::execution::ExecutionError::Lease,
+                _ => clyote_core::execution::ExecutionError::CheckpointCommit,
+            })
     }
 
     fn page(
@@ -766,14 +842,14 @@ impl StagedRun {
 
     /// Keep the completed extraction durably under `run_id`, so a publication
     /// that fails can be retried without extracting again.
-    pub fn persist_staging(
+    pub fn write_staging(
         &self,
         run_id: &str,
         destination_identity: &str,
         cursor_boundaries: &BTreeMap<String, String>,
         cursor_checkpoints: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> Result<(), String> {
-        crate::staging::persist(
+        crate::staging::write(
             &self.connection,
             run_id,
             destination_identity,
@@ -975,7 +1051,7 @@ impl StagedRun {
             {
                 return Err("empty_overwrite_rejected".to_owned());
             }
-            apply_stage(
+            let winners = apply_stage(
                 &transaction,
                 config,
                 &durable,
@@ -1007,28 +1083,18 @@ impl StagedRun {
                 table: config.table_name(stream),
                 records: published_records.max(0) as u64,
             };
-            if matches!(
-                write_mode,
-                WriteMode::AppendDeduped | WriteMode::OverwriteDeduped
-            ) {
-                deduplicated_rows = deduplicated_rows
-                    .checked_add(published.records)
-                    .ok_or("deduplication_limit_exceeded")?;
-                let stream_bytes: i64 = transaction
-                    .query_row(
-                        &format!("SELECT COALESCE(SUM(strlen(CAST({} AS VARCHAR))), 0) FROM {output_table}", payload_name()),
-                        [],
-                        |row| row.get(0),
-                    )
-                    .map_err(|_| "database_read_failed".to_owned())?;
-                deduplicated_bytes = deduplicated_bytes
-                    .checked_add(u64::try_from(stream_bytes).map_err(|_| "database_read_failed")?)
-                    .ok_or("deduplication_limit_exceeded")?;
-                if deduplicated_rows > limits.records as u64
-                    || deduplicated_bytes > limits.total_bytes as u64
-                {
-                    return Err("deduplication_limit_exceeded".to_owned());
-                }
+            // The limits of a run bound what the run brings, not what the table holds: the merge
+            // is the engine's, and the rows already there are not read into the run.
+            deduplicated_rows = deduplicated_rows
+                .checked_add(winners.rows)
+                .ok_or("deduplication_limit_exceeded")?;
+            deduplicated_bytes = deduplicated_bytes
+                .checked_add(winners.bytes)
+                .ok_or("deduplication_limit_exceeded")?;
+            if deduplicated_rows > limits.records as u64
+                || deduplicated_bytes > limits.total_bytes as u64
+            {
+                return Err("deduplication_limit_exceeded".to_owned());
             }
             external_outputs.push(ExternalCommittedOutput {
                 stream: stream.clone(),

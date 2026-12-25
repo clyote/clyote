@@ -21,7 +21,7 @@
 
 ## Size of a deduplicated table
 
-A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
+`limits.max_records` and `limits.max_total_bytes` bound what one run with `append_deduped` brings, not the table. A table that does not fit them together with the run's rows is merged one committed file at a time: files that hold a changed key are written again, and the others stay. Each such run reads the whole table, so its time grows with the table. A table with `date_partitioning` is still bound by those limits. See [Large deduplicated tables](../delivery-guarantees.md#large-deduplicated-tables).
 
 `type: azure_blob` stages a run's objects in an Azure Blob Storage container and commits them
 through the same staged protocol as the Cloud Storage destination. Its safety rests on the Blob
@@ -108,9 +108,20 @@ resolution, as the other destinations do.
 
 - The default is `https://<account>.blob.core.windows.net`, with the account in the host name.
 - A custom `endpoint` must be an `https` origin. Plain `http` is refused unless the host is a
-  loopback address and `allow_insecure_loopback` is `true`. A custom endpoint uses path-style
-  addressing: `<endpoint>/<account>/<container>/...`.
+  loopback address and `allow_insecure_loopback` is `true`.
+- A custom endpoint whose host is Azure's and names the account, `<account>.` and then one of the
+  four domains below or a name below it (`orders.blob.core.usgovcloudapi.net`,
+  `orders.z12.blob.storage.azure.net`), is used as the default is: `<endpoint>/<container>/...`.
+  Every other custom endpoint, an emulator or a gateway, is path-style:
+  `<endpoint>/<account>/<container>/...`.
 - Requests pass the same egress policy as the other HTTP-backed adapters.
+- With `workload_identity` or `managed_identity`, the login of the machine goes to these hosts only,
+  over `https` on port 443: `blob.core.windows.net`, `blob.core.usgovcloudapi.net`,
+  `blob.core.chinacloudapi.cn`, `blob.storage.azure.net` and the names below them. It also goes to a
+  loopback address, to the host of `AZURE_STORAGE_SERVICE_ENDPOINT`, and to a host named in
+  `CLYOTE_IDENTITY_HOSTS` (`host`, or `host:port`, separated by commas), which is set where `clyote`
+  runs and never by a document or a `.env`. Any other `endpoint` stops with
+  `CLY-EXECUTION-IDENTITY-HOST-REFUSED` before a token is asked for.
 
 ## Objects and the run record
 

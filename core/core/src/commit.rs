@@ -44,20 +44,12 @@ mod conflict;
 pub use conflict::ConflictStage;
 mod continuation;
 mod contract_version;
-mod moved_parts;
+mod dedup_proof;
 pub use contract_version::{
-    DataVersion, ExternalMigration, FORMER_NAME_STORE, MAX_DELETABLE_PARTS,
-    MIGRATION_IDENTITY_UNAVAILABLE, MIGRATION_REQUIRED, MIGRATION_UNSUPPORTED, ObjectMigration,
-    PartRewrite, STEPS, Step, StreamMigration, VERSION_NEWER, adopt_external_identities,
-    check_current_contract, identity_unavailable_streams, migrate_identity_document,
-    migrate_object_streams, migrated_part_path, output_contract_version_path, read_data_version,
-    record_version, require_current_contract, require_no_active_run, settle_superseded_parts,
-    step_from,
+    DataVersion, VERSION_MISSING, VERSION_NEWER, check_current_contract,
+    output_contract_version_path, read_data_version, record_version, require_current_contract,
 };
-pub use moved_parts::{
-    MovedPart, current_part, moved_part_path, moved_to, read_moved_part, verify_recorded_output,
-    verify_recorded_outputs,
-};
+pub use dedup_proof::view_deduplicated_by;
 mod cursor_state;
 pub(crate) use cursor_state::MAX_BOUNDARY_RECORD_DIGESTS;
 mod destination_secret;
@@ -165,6 +157,8 @@ pub use archive::{
 };
 pub use checkpoint::commit_checkpoint;
 #[cfg(feature = "events")]
+pub(crate) use committed_since::view_of_entry;
+#[cfg(feature = "events")]
 pub use committed_since::{
     HistoryAnchor, committed_runs_after, newest_committed_run, stream_view_before_run,
 };
@@ -181,8 +175,9 @@ pub use continuation::{
 pub use destination_secret::pending_destination_secret_version;
 pub use external::{
     BUILT_IN_TERMINAL_PREFIXES, ExpiredRun, ExternalCommittedOutput, ExternalRecovery,
-    TerminalRecordReader, advance_external_checkpoint, compare_and_swap_external_publication,
-    compare_and_swap_external_publication_with_history, is_terminal_record_prefix,
+    TerminalRecordReader, advance_external_checkpoint, check_external_commit,
+    compare_and_swap_external_publication, compare_and_swap_external_publication_with_history,
+    external_checkpoint_pointer, is_terminal_record_prefix,
 };
 pub use external_record::{
     ExternalRecordFacts, ExternalRecordRules, ExternalRunExtras, external_run_manifest,
@@ -274,8 +269,8 @@ pub use run_manifest::{
 };
 pub use schema_docs::{
     EvolutionProof, evolution_allowed, external_evolution_proof, read_schema_document,
-    read_schema_document_unverified, record_external_output_schema, record_output_contract_version,
-    record_output_schema, reset_adoption_allowed,
+    record_external_output_schema, record_output_contract_version, record_output_schema,
+    reset_adoption_allowed,
 };
 pub use validation::{
     find_stream_key, labelled_by_stream, manifest_inputs_complete, read_verified_record,

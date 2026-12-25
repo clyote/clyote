@@ -27,7 +27,10 @@ mod objects;
 pub use objects::destination_document;
 mod service_root;
 pub mod signals;
-pub use service_root::valid_api_root;
+pub use service_root::{
+    Identity, check_identity_host, check_identity_server, identity_may_go_to,
+    identity_may_go_to_server, operator_address, valid_api_root,
+};
 mod runtime;
 mod storage;
 mod store;
@@ -136,6 +139,13 @@ pub trait DestinationContract: Send + Sync {
     /// its historical field name). Adapter-managed data has no object namespace.
     fn valid_data_storage(&self, namespace: &str) -> bool {
         namespace.is_empty()
+    }
+
+    /// Whether a Pipeline with quality checks and no `commit_granularity` still commits once, at
+    /// the end of the run, on a destination that commits windows by itself. The checks judge each
+    /// commit, so a new default would change what `min_records` means.
+    fn checks_keep_one_commit(&self) -> bool {
+        false
     }
 
     /// Executable capabilities of this operation. Omission fails closed.

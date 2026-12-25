@@ -549,6 +549,86 @@ fn a_label_outside_the_taxonomy_is_invalid_output() {
 }
 
 #[test]
+fn a_repeated_label_and_other_beside_a_label_are_invalid_output() {
+    let mut block = serial(fake::only_operations(&["transcript", "visit_reason"]));
+    for operation in &mut block.outputs[0].operations {
+        if let clyote_enrich::OperationKind::Classification(c) = &mut operation.kind {
+            c.multi_label = true;
+        }
+    }
+    let refused = [(
+        "visit_reason".to_owned(),
+        "invalid_output".to_owned(),
+        false,
+    )];
+    for labels in [
+        json!(["loan_request", "loan_request"]),
+        json!(["loan_request", "other"]),
+        json!([]),
+    ] {
+        let answer = json!({"labels": labels, "confidence": 0.5, "rationale": "x"});
+        let fake = Fake::scripted(move |request, _| {
+            (request.operation == "visit_reason")
+                .then(|| Ok(fake::response_for(request, answer.clone())))
+        });
+        let outcome = run(&block, 1, &fake);
+        assert_eq!(errors_of(row(&outcome, 0)), refused, "{labels}");
+    }
+    for labels in [json!(["cabinet_issue", "loan_request"]), json!(["other"])] {
+        let answer = json!({"labels": labels, "confidence": 0.5, "rationale": "x"});
+        let fake = Fake::scripted(move |request, _| {
+            (request.operation == "visit_reason")
+                .then(|| Ok(fake::response_for(request, answer.clone())))
+        });
+        let outcome = run(&block, 1, &fake);
+        assert!(errors_of(row(&outcome, 0)).is_empty(), "{labels}");
+    }
+}
+
+#[test]
+fn a_classification_prompt_reads_the_labels_and_the_taxonomy() {
+    let block = serial(fake::only_operations(&["transcript", "visit_reason"]));
+    let template = "{{ taxonomy_name }} v{{ taxonomy_version }}, several: {{ multi_label }}, else {{ other_label }}{% for label in labels %}\n{{ label.id }}={{ label.description }} ({{ label.examples | length }}){% endfor %}";
+    let mut plans = fake::plans(&block);
+    for plan in &mut plans {
+        if plan.operation.name == "visit_reason" {
+            plan.prompt_text = Some(template.to_owned());
+        }
+    }
+    let fake = Fake::new();
+    let executor = Executor::new(
+        &block,
+        "memo_enrichment",
+        plans,
+        RunOptions::new("herbarium-memos-enriched", ENRICHED_AT),
+    )
+    .unwrap();
+    let cache = MemoryCache::new();
+    let clock = VirtualClock::new();
+    let cancel = AtomicBool::new(false);
+    let make = || fake.model();
+    let context = RunContext {
+        make_model: &make,
+        cache: &cache,
+        clock: &clock,
+        spend: None,
+        cancel: &cancel,
+    };
+    let outcome = executor.run(&items(1), &context, &mut |_| Ok(()));
+    assert!(errors_of(row(&outcome, 0)).is_empty());
+    let sent = fake.calls_of("visit_reason")[0]
+        .request
+        .system_instruction
+        .clone();
+    assert!(
+        sent.starts_with(
+            "survey-reason v2, several: False, else other\ncatalogue_question=Questions"
+        ),
+        "{sent}"
+    );
+}
+
+#[test]
 fn other_carries_its_suggestion() {
     let fake = Fake::scripted(|request, _| {
         (request.operation == "visit_reason").then(|| {

@@ -277,7 +277,7 @@ impl BatchStage {
             .count();
         // Nothing is left to ask: whatever an open job still holds is not a call of this window.
         if live.is_empty() {
-            self.save_state(&before, &state, &mut generation)?;
+            self.write_state(&before, &state, &mut generation)?;
             return Ok(Step::Ready(unaccounted(&jobs, table)));
         }
         let held_ids: Vec<&str> = jobs
@@ -339,11 +339,11 @@ impl BatchStage {
                 }
             }
         }
-        self.save_state(&before, &state, &mut generation)?;
+        self.write_state(&before, &state, &mut generation)?;
         Ok(Step::Waiting(waiting))
     }
 
-    fn save_state(
+    fn write_state(
         &self,
         before: &BatchState,
         state: &BatchState,
@@ -354,7 +354,7 @@ impl BatchStage {
         }
         *generation = self
             .store
-            .save_state(state, *generation)
+            .write_state(state, *generation)
             .map_err(store_failed)?;
         Ok(())
     }

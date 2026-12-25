@@ -265,7 +265,7 @@ fn bigquery_empty_overwrite_failure_is_durable_and_has_no_provider_effects() {
             ]});
             let pipeline_path = fixture.write("pipeline.json", &pipeline.to_string());
             let destination_path = fixture.write("destination.json", &json!({
-                "type":"bigquery", "project_id":"test-project", "dataset_id":"test_dataset", "location":"US",
+                "type":"bigquery", "project":"test-project", "dataset":"test_dataset", "location":"US",
                 "table_prefix":"clyote", "write_mode":mode, "reject_empty_overwrite":true,
                 "schema":{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}
             }).to_string());

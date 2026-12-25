@@ -1,6 +1,6 @@
 //! A `clyote enrich` stage whose `control` block names another place: what `enrich` keeps is
-//! there, nothing of it is written beside the data, and what a release before 0.4.2 left beside
-//! the data is still used, so no answer is paid for twice and a spent limit stays spent. Amazon
+//! there, nothing of it is written beside the data, and what is found beside the data is still
+//! used, so no answer is paid for twice and a spent limit stays spent. Amazon
 //! S3 is an in-memory loopback double; the PostgreSQL test needs a disposable server.
 #![cfg(feature = "s3")]
 
@@ -67,7 +67,7 @@ fn starting(s3: &FakeS3, start: &str) -> Vec<String> {
         .collect()
 }
 
-/// The record of spend a release before 0.4.2 left beside the data of the stage `id` today.
+/// A record of today's spend of the stage `id`, beside its data.
 fn spend_before(s3: &FakeS3, bucket: &str, id: &str, tokens: u64) {
     let today = chrono::Utc::now().date_naive();
     s3.put(
@@ -115,10 +115,10 @@ fn a_stage_keeps_its_records_in_the_control_bucket_and_reads_those_left_beside_t
     }
     let beside = starting(&s3, &format!("stage-one/{RECORDS}"));
     assert!(beside.is_empty(), "records beside the data: {beside:?}");
-    // A release that would look beside the data is refused: the record is of version 2.
+    // A binary that would look beside the data is refused: the record is of version 2.
     assert_eq!(location(&s3, "stage-one", "surveys-control")["version"], 2);
 
-    // Another stage, as 0.4.0 left it: the same answers and its spend beside its data.
+    // Another stage with the same answers and its spend beside its data.
     for key in &cached {
         let (_, name) = key.split_once('/').expect("a bucket and a name");
         let body = s3.get("records-one", name).expect("the entry");
@@ -204,7 +204,7 @@ fn a_stage_keeps_its_records_in_postgres() {
     assert_eq!(result["cache_hits"], 2, "{result}");
     assert_eq!(generate_calls(&fake), 2, "a paid answer is not paid again");
 
-    // The total is what the database holds and what 0.4.0 left beside the data, together.
+    // The total is what the database holds and what lies beside the data, together.
     spend_before(&s3, "stage-pg", "surveys-postgres", 2 * PAID);
     stage.max_tokens = Some(11_500);
     let pipeline = world.write_pipeline(&stage);

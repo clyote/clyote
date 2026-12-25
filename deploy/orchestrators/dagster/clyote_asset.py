@@ -6,18 +6,19 @@
 #
 # Contract notes (from `cli/extract/src/commands/run.rs` and `core/runtime/src/result.rs`):
 # - Exit `0`: JSON result is on stdout (`run_id`, `status`, `reused`, `run_record`, `outputs`,
-#   `bigquery_outputs`, `duckdb_outputs`, `error_code`, optional `idle`, `windows_remaining`).
+#   `error_code`, `<type>_outputs` of a table destination, optional `idle`, `windows_remaining`).
 # - Exit `3` or `4` when `reused: true`: the stored outcome JSON is printed on stdout.
-# - Exit `2` (refused before start), `3` (fresh run failure or `pipeline_active`), or `4`
+# - Exit `2` (refused before start), `3` (fresh run failure), or `4`
 #   (cancelled): the JSON error object (`code`, optional `run_id`) is printed on stderr alongside
 #   one-line JSON lifecycle events (`clyote_run_lifecycle`, `clyote_run_terminal`, which carry
 #   `severity` and `message` rather than `code`).
+# - Exit `75`: another run holds the pipeline (`pipeline_active`); nothing started.
 # - Exit `101`: uncaught panic on main thread (`clyote_panic` JSON line on stderr).
 #
 # Key policy (docs/operations/orchestrators.md, "Keys and retries"):
 # - The first try uses the stable key `dagster-<run_id>`. A step retry (`context.retry_number` > 0)
 #   follows a failure, which is final for its key, so it uses `dagster-<run_id>-r<n>`.
-# - `pipeline_active` (exit 3) means nothing started: wait and keep the same key.
+# - `pipeline_active` (exit 75) means nothing started: wait and keep the same key.
 # - Exit `2` and `64` mean the input must change first: the step fails without a retry.
 #
 # The job `dagster` shows that `Failure(allow_retries=False)` skips the step `RetryPolicy` with the
@@ -50,7 +51,7 @@ from dagster import (
 )
 
 # Copy deploy/orchestrators/lib/clyote_result.py beside this file (the tested classifier).
-from clyote_result import classify, next_idempotency_key, result_object
+from clyote_result import classify, next_idempotency_key, result_object, table_outputs
 
 # Clyote stops at the next checkpoint after SIGTERM; give it time to record `cancelled`.
 TERMINATION_GRACE_SECONDS = 30
@@ -189,8 +190,7 @@ def run_step(
     result = result_object(stdout) or {}
     outputs = (
         result.get("outputs")
-        or result.get("bigquery_outputs")
-        or result.get("duckdb_outputs")
+        or table_outputs(result)
         # A step that runs stages alone lists the tables under each stage.
         or [item for stage in result.get("stages", []) for item in stage.get("outputs", [])]
     )

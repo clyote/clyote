@@ -42,6 +42,18 @@ def test_a_fixture_is_classified_as_expected(path: Path) -> None:
     assert outcome.as_dict() == fixture["expected"]
 
 
+def test_the_records_of_a_table_destination_come_from_the_list_of_its_type() -> None:
+    result = {
+        "run_id": "r",
+        "status": "succeeded",
+        "reused": False,
+        "outputs": [],
+        "checkpoint_outputs": [{"records": 9}],
+        "postgres_outputs": [{"records": 2}, {"records": 3}],
+    }
+    assert clyote_result.classify(0, json.dumps(result), "").records == 5
+
+
 def test_every_kind_has_a_fixture() -> None:
     seen = {load(path)["expected"]["kind"] for path in FIXTURES}
     assert seen == KINDS

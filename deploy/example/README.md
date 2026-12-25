@@ -27,8 +27,6 @@ cargo run --locked -p clyote -- create pipeline github-issues --source github --
 cargo run --locked -p clyote -- validate pipeline "$work/pipelines-repo/pipelines/github-issues/pipeline.yaml"
 ```
 
-An earlier version of this page reported that the native pair printed a valid configuration with one selected stream; this release did not repeat it.
-
 The generated Pipeline holds a source block and a destination block. The destination block holds the placeholder bucket `example-bucket`. Replace it before any real run. See [`clyote create pipeline`](../../docs/reference/cli.md#clyote-create-pipeline) for every flag.
 
 Cloud infrastructure, identities and schedules are not part of this repository. The [deployment contract](../../docs/operations/deployment-contract.md) states what a deployment must set and what the runtime reads.

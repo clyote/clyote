@@ -4,6 +4,8 @@
 
 use std::process::{Command, Stdio};
 
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{SourceSyncMode, WriteMode, stream_label};
 use clyote_core::transform::Step;
 use clyote_runtime::exit::EXIT_SUCCESS;
 use clyote_runtime::pipeline_arg::Part;
@@ -168,6 +170,9 @@ pub(super) fn plan(
         for line in as_text(id, &shown, extraction, held, &planned) {
             console.out(&line);
         }
+        for line in protected.iter().flat_map(whole_table_lines) {
+            console.out(&line);
+        }
         if let Some(text) = kept {
             console.out(&format!("Notice: {text}"));
         }
@@ -189,6 +194,34 @@ pub(super) fn plan(
         }
     }
     EXIT_SUCCESS
+}
+
+/// One line for each stream whose every run reads the whole table it writes: `append_deduped`
+/// into files. It names no size: the plan does not read the destination.
+fn whole_table_lines(loaded: &ValidatedConfiguration) -> Vec<String> {
+    // Only a destination that writes files has this configuration.
+    let Some(destination) = loaded
+        .plan
+        .destination()
+        .filter(|to| to.compact_every_runs <= 1)
+    else {
+        return Vec::new();
+    };
+    loaded
+        .plan
+        .selected_stream_descriptors()
+        .iter()
+        .filter(|stream| {
+            stream.source_mode == SourceSyncMode::Incremental
+                && destination.write_mode_of(stream.source_index) == WriteMode::AppendDeduped
+        })
+        .map(|stream| {
+            format!(
+                "{}: each run reads the whole table to keep one row per key.",
+                stream_label(&stream.stream_key)
+            )
+        })
+        .collect()
 }
 
 /// The host the description of a stage names for its model, and what it sends there, as far as

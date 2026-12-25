@@ -18,7 +18,7 @@ use clyote_core::destinations::{
     self, ControlLocation, ControlReceiptReader, DestinationContract, DestinationFlags,
     DestinationOperation, DestinationRegistration, DestinationRuntime, DynSecrets,
     LoadedDestination, ModePair, OperationCapabilities, Prepared, RunInvocation, RunOutputs,
-    RunResult, StreamSelection,
+    RunResult, StreamSelection, check_identity_host,
 };
 use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, ExecutionError, HttpMethod, HttpPort, HttpRequest,
@@ -30,7 +30,7 @@ use clyote_core::output_contract::{
 };
 use clyote_core::sources::SourceRunContext;
 use clyote_core::{Diagnostic, ValidatedConfiguration};
-use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
 
 mod controlled;
@@ -46,7 +46,7 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "type",
     "spreadsheet_id",
     "sheet_prefix",
-    "api_root",
+    "endpoint",
     "access_token_secret",
     "control",
     "control_secret",
@@ -98,12 +98,12 @@ impl SheetsDestinationConfig {
                 .ok_or("/sheet_prefix")?
                 .to_owned(),
         };
-        let api_root = match value.get("api_root") {
+        let api_root = match value.get("endpoint") {
             None => SHEETS_API_ROOT.to_owned(),
             Some(v) => v
                 .as_str()
                 .filter(|s| clyote_core::destinations::valid_api_root(s))
-                .ok_or("/api_root")?
+                .ok_or("/endpoint")?
                 .trim_end_matches('/')
                 .to_owned(),
         };
@@ -262,7 +262,7 @@ impl DestinationContract for SheetsDestinationContract {
                     "type": { "const": "sheets" },
                     "spreadsheet_id": { "type": "string", "minLength": 1, "maxLength": 128 },
                     "sheet_prefix": { "type": "string", "maxLength": 64, "default": "" },
-                    "api_root": { "type": "string", "minLength": 1, "maxLength": 512 },
+                    "endpoint": { "type": "string", "minLength": 1, "maxLength": 512 },
                     "access_token_secret": { "type": "string", "maxLength": 512, "secret": true },
                     "control": { "type": "object" },
                     "control_secret": { "type": "string", "maxLength": 512, "secret": true },
@@ -468,7 +468,7 @@ fn send_json(
         headers,
         body,
         json_rpc_id: None,
-        transport: Default::default(),
+        transport: clyote_core::execution::HttpTransportOptions::service(),
     };
     let response = http
         .send(&request, max_response_bytes, Duration::from_secs(30))
@@ -814,123 +814,6 @@ pub fn publish_tabs(
     Ok(())
 }
 
-/// The most a response of the migration is read for.
-const MIGRATION_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
-
-/// Renames in the header row of each tab of `tabs` (`(stream, tab name)`) the cells that name a
-/// column an output contract version renamed, through `values.update` of the first row. A tab that
-/// does not exist is reported as missing, a tab that already has the new names is left as it is,
-/// and a tab with both names is refused before any cell is written.
-///
-/// # Errors
-/// `migrate_columns_conflict`, and the stable code of a failed request.
-pub fn rename_header_cells(
-    http: &mut dyn HttpPort,
-    config: &SheetsDestinationConfig,
-    bearer_token: &str,
-    tabs: &[(String, String)],
-    renames: &[(&str, &str)],
-    dry_run: bool,
-) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
-    let existing = read_tabs(http, config, bearer_token, MIGRATION_RESPONSE_BYTES)
-        .map_err(SheetsWriteError::safe_code)?;
-    let mut planned = Vec::with_capacity(tabs.len());
-    let mut rewrites: Vec<(String, Vec<Value>)> = Vec::new();
-    for (stream, tab) in tabs {
-        if !existing.contains_key(&tab.to_lowercase()) {
-            planned.push(clyote_core::destinations::TableRename {
-                stream: stream.clone(),
-                table: tab.clone(),
-                renamed: Vec::new(),
-                missing: true,
-            });
-            continue;
-        }
-        let first = read_values(
-            http,
-            "header_read",
-            config,
-            bearer_token,
-            tab,
-            Some("1:1"),
-            MIGRATION_RESPONSE_BYTES,
-        )
-        .map_err(SheetsWriteError::safe_code)?;
-        let mut row = first
-            .first()
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let mut renamed = Vec::new();
-        for (from, to) in renames {
-            let old = row.iter().position(|cell| cell.as_str() == Some(*from));
-            let new = row.iter().any(|cell| cell.as_str() == Some(*to));
-            match (old, new) {
-                (Some(_), true) => return Err("migrate_columns_conflict"),
-                (Some(index), false) => {
-                    row[index] = Value::String((*to).to_owned());
-                    renamed.push(((*from).to_owned(), (*to).to_owned()));
-                }
-                (None, _) => {}
-            }
-        }
-        if !renamed.is_empty() {
-            rewrites.push((tab.clone(), row));
-        }
-        planned.push(clyote_core::destinations::TableRename {
-            stream: stream.clone(),
-            table: tab.clone(),
-            renamed,
-            missing: false,
-        });
-    }
-    if !dry_run {
-        for (tab, row) in rewrites {
-            let url = format!(
-                "{}/spreadsheets/{}/values/{}?valueInputOption=RAW",
-                config.api_root,
-                config.spreadsheet_id,
-                quoted_range(&tab, "A1")
-            );
-            send_json(
-                http,
-                "header_rename",
-                HttpMethod::Put,
-                url,
-                bearer_token,
-                Some(&json!({ "values": [row] })),
-                MIGRATION_RESPONSE_BYTES,
-            )
-            .map_err(SheetsWriteError::safe_code)?;
-        }
-    }
-    Ok(planned)
-}
-
-/// The bearer token the migration sends: the configured secret, else Google application default
-/// credentials with the write scope.
-fn migration_token(
-    config: &SheetsDestinationConfig,
-    secrets: &mut dyn clyote_core::execution::SecretBackend,
-) -> Result<String, &'static str> {
-    if let Some(reference) = &config.access_token_secret {
-        let mut secrets = DynSecrets(secrets);
-        return clyote_core::execution::resolve_destination_secret(
-            &mut secrets,
-            reference,
-            None,
-            Duration::from_secs(10),
-        )
-        .map(|resolved| resolved.value)
-        .map_err(|_| "secret_unavailable");
-    }
-    let mut provider = GoogleAdcTokenProvider::with_scopes(&[SHEETS_WRITE_SCOPE]);
-    provider
-        .access_token(Duration::from_secs(10))
-        .map(|token| token.expose_to_authorization_header().to_owned())
-        .map_err(|_| "secret_unavailable")
-}
-
 /// Notes the refusal of a tab whose first row is not the expected header, and returns the error.
 fn layout_mismatch() -> SheetsWriteError {
     steps::note_refusal("layout_mismatch", &ExecutionError::Sink);
@@ -1029,49 +912,6 @@ impl RecordSink for BufferSink {
 pub struct SheetsDestinationRuntime;
 
 impl DestinationRuntime for SheetsDestinationRuntime {
-    /// The header cell of each tab is renamed through the Sheets API.
-    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
-        clyote_core::destinations::ContractMigration::Tables
-    }
-
-    fn rename_contract_columns(
-        &self,
-        request: clyote_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
-        let config = destination_config(request.loaded).ok_or("destination_invalid")?;
-        let token = migration_token(config, request.secrets)?;
-        // The tabs the control records name, else the tabs the pipeline's streams write.
-        let tabs: Vec<(String, String)> = if request.tables.is_empty() {
-            request
-                .loaded
-                .plan
-                .selected_stream_descriptors()
-                .iter()
-                .map(|stream| {
-                    (
-                        stream.stream_key.clone(),
-                        tab_name_for_stream(&config.sheet_prefix, &stream.stream_key),
-                    )
-                })
-                .collect()
-        } else {
-            request
-                .tables
-                .iter()
-                .map(|(stream, target)| (stream.clone(), target.table.clone()))
-                .collect()
-        };
-        let mut http = clyote_http::HttpsClient::new().map_err(|_| "http_transport_failed")?;
-        rename_header_cells(
-            &mut http,
-            config,
-            &token,
-            &tabs,
-            request.renames,
-            request.dry_run,
-        )
-    }
-
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
         let config = destination_config(invocation.loaded)
             .cloned()
@@ -1085,6 +925,16 @@ impl DestinationRuntime for SheetsDestinationRuntime {
     fn describe_outputs(&self, manifest: &RunManifest) -> RunOutputs {
         describe(manifest)
     }
+}
+
+/// Refuses to send the login of this machine to an `endpoint` it may not go to.
+fn machine_login_allowed(config: &SheetsDestinationConfig) -> Result<(), ExecutionError> {
+    check_identity_host(
+        GOOGLE_IDENTITY,
+        &config.api_root,
+        None,
+        "a token of your own in access_token_secret",
+    )
 }
 
 /// A full-refresh run with no control location: the rows go to the tabs and nothing else is
@@ -1189,6 +1039,10 @@ fn run_without_control(
             })?;
             resolved.value
         } else {
+            machine_login_allowed(&config).map_err(|error| {
+                steps::note_refusal("credential_obtain", &error);
+                RunFailure::Execution(error.code())
+            })?;
             let mut provider = GoogleAdcTokenProvider::with_scopes(&[SHEETS_WRITE_SCOPE]);
             let tok = provider
                 .access_token(Duration::from_secs(10))

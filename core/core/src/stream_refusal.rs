@@ -342,11 +342,14 @@ pub(crate) fn audit_uncompilable_streams(
             return (Vec::new(), None);
         }
         let (cause, code) = compile_cause(&error);
+        let key_path = matches!(error, execution::ExecutionError::Unsupported)
+            .then(|| execution::refused_format_path(source, index))
+            .flatten();
         ignored.push(IgnoredStream {
             kind: IgnoredKind::Stream,
             name: name_of(source, &Unit::Stream(index)),
             custom_component: String::new(),
-            path: format!("/streams/{index}"),
+            path: key_path.unwrap_or_else(|| format!("/streams/{index}")),
             code: code.to_owned(),
             cause,
         });

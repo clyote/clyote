@@ -78,8 +78,8 @@ impl DestinationConfig {
         let object = value.as_object().ok_or_else(|| invalid("/"))?;
         let allowed = [
             "type",
-            "project_id",
-            "dataset_id",
+            "project",
+            "dataset",
             "location",
             "table_prefix",
             "write_mode",
@@ -95,11 +95,11 @@ impl DestinationConfig {
         {
             return Err(invalid("/type"));
         }
-        let project_id = required_string(object, "project_id")?;
+        let project_id = required_string(object, "project")?;
         if !valid_project_id(&project_id) {
-            return Err(invalid("/project_id"));
+            return Err(invalid("/project"));
         }
-        let dataset_id = required_string(object, "dataset_id")?;
+        let dataset_id = required_string(object, "dataset")?;
         if dataset_id.len() > 1024
             || !dataset_id
                 .bytes()
@@ -109,7 +109,7 @@ impl DestinationConfig {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         {
-            return Err(invalid("/dataset_id"));
+            return Err(invalid("/dataset"));
         }
         let location = required_string(object, "location")?;
         if location.len() > 128

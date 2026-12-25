@@ -258,6 +258,19 @@ impl RecordSink for QualitySink<'_> {
         self.inner.take_checkpoint_objects(stream_index)
     }
 
+    /// Rows the run drops are not judged.
+    fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool> {
+        let dropped = self.inner.discard_uncommitted(stream_index)?;
+        if dropped {
+            self.run.discard_unit(stream_index);
+        }
+        Ok(dropped)
+    }
+
+    fn has_lost_staging(&self) -> bool {
+        self.inner.has_lost_staging()
+    }
+
     fn checkpoint_published(&mut self, stream_index: usize) {
         self.inner.checkpoint_published(stream_index);
     }

@@ -721,6 +721,11 @@ impl StorageClient for S3StorageClient {
         Ok(generation)
     }
 
+    // A read takes the whole object.
+    fn control_read_limit(&self) -> usize {
+        usize::MAX
+    }
+
     fn read_control(
         &mut self,
         bucket: &str,

@@ -514,7 +514,7 @@ fn execute_async_job_attempt<C: Clock + ?Sized>(
         let provider_job_id = match create(control, clock, timeout) {
             Ok(id) => id,
             Err(ExecutionError::AsyncJobIgnored) => {
-                persist_ignored(
+                write_ignored(
                     control,
                     clock,
                     cancellation,
@@ -564,7 +564,7 @@ fn execute_async_job_attempt<C: Clock + ?Sized>(
         ) {
             Ok(bytes) => bytes,
             Err(ExecutionError::AsyncJobIgnored) => {
-                persist_ignored(
+                write_ignored(
                     control,
                     clock,
                     cancellation,
@@ -589,7 +589,7 @@ fn execute_async_job_attempt<C: Clock + ?Sized>(
         let result = match poll(control, clock, &provider_job_id, timeout) {
             Ok(result) => result,
             Err(ExecutionError::AsyncJobIgnored) => {
-                persist_ignored(
+                write_ignored(
                     control,
                     clock,
                     cancellation,
@@ -722,7 +722,7 @@ fn execute_async_job_attempt<C: Clock + ?Sized>(
                 ) {
                     Ok(bytes) => bytes,
                     Err(ExecutionError::AsyncJobIgnored) => {
-                        persist_ignored(
+                        write_ignored(
                             control,
                             clock,
                             cancellation,
@@ -805,7 +805,7 @@ fn check_download_target(target: &str, is_id: bool) -> Result<(), ExecutionError
 /// An explicit manifest IGNORE is known to mean no data. Persist that result
 /// before acknowledging success; all ambiguous HTTP outcomes keep their state.
 #[allow(clippy::too_many_arguments)]
-fn persist_ignored<C: Clock + ?Sized>(
+fn write_ignored<C: Clock + ?Sized>(
     control: &mut dyn LeaseSupervisor,
     clock: &C,
     cancellation: Option<&dyn CancellationPort>,

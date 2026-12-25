@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const OLD: &str = "api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
-const NEW: &str = "api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.2.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
-const LATER: &str = "api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.3.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
+const NEW: &str = "api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.1\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
+const LATER: &str = "api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.2\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
 const PAIR: &str = "api_version: clyote/v1\nkind: manifest\nid: pairs\nversion: 0.1.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
 const SIDECAR: &str = "descriptor bytes of the pair";
 
@@ -51,8 +51,8 @@ fn index() -> String {
         "sources": {
             "items": {"versions": [
                 entry("0.1.0", OLD, "0.1.0"),
-                entry("0.2.0", NEW, &running()),
-                entry("0.3.0", LATER, "99.0.0"),
+                entry("0.1.1", NEW, &running()),
+                entry("0.1.2", LATER, "99.0.0"),
             ]},
             "pairs": {"versions": [{
                 "version": "0.1.0",
@@ -115,7 +115,7 @@ impl Mirror {
             thread: Some(thread),
         };
         mirror.put("/sources/index.json", 200, &index());
-        for (version, text) in [("0.1.0", OLD), ("0.2.0", NEW), ("0.3.0", LATER)] {
+        for (version, text) in [("0.1.0", OLD), ("0.1.1", NEW), ("0.1.2", LATER)] {
             mirror.put(
                 &format!("/sources/items/{version}/manifest.yaml"),
                 200,
@@ -213,12 +213,12 @@ fn without_a_version_the_newest_supported_one_is_written_to_the_bundle() {
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
     assert_eq!(
         out(&output).trim(),
-        "pulled items 0.2.0 into manifests/items/manifest.yaml"
+        "pulled items 0.1.1 into manifests/items/manifest.yaml"
     );
     assert_eq!(std::fs::read_to_string(bundle.manifest()).unwrap(), NEW);
     assert_eq!(
         mirror.requests(),
-        ["/sources/index.json", "/sources/items/0.2.0/manifest.yaml"],
+        ["/sources/index.json", "/sources/items/0.1.1/manifest.yaml"],
         "the newest version this binary supports is fetched, and no other"
     );
 }
@@ -236,7 +236,7 @@ fn a_pinned_version_is_written_and_json_reports_it() {
             "create",
             "manifest",
             "--from-registry",
-            "items@0.2.0",
+            "items@0.1.1",
             "--force",
             "--dir",
         ])
@@ -252,7 +252,7 @@ fn a_pinned_version_is_written_and_json_reports_it() {
         json!({
             "schema_version": 1,
             "id": "items",
-            "version": "0.2.0",
+            "version": "0.1.1",
             "files": [{"path": "manifests/items/manifest.yaml", "sha256": digest(NEW)}],
             "replaced": true,
             "previous_version": "0.1.0",
@@ -265,7 +265,7 @@ fn a_pinned_version_is_written_and_json_reports_it() {
 fn a_version_this_binary_does_not_support_is_refused_and_nothing_is_written() {
     let mirror = Mirror::start();
     let bundle = Bundle::new();
-    let output = pull(&mirror.url(), &bundle.0, &["items@0.3.0"]);
+    let output = pull(&mirror.url(), &bundle.0, &["items@0.1.2"]);
     refused_with(&output, "CLY-SOURCE-PULL-VERSION-UNSUPPORTED");
     assert!(err(&output).contains("99.0.0"), "{}", err(&output));
     assert!(!bundle.0.join("manifests").exists());
@@ -280,7 +280,7 @@ fn a_version_this_binary_does_not_support_is_refused_and_nothing_is_written() {
 fn a_file_that_does_not_match_the_index_is_never_written() {
     let mirror = Mirror::start();
     mirror.put(
-        "/sources/items/0.2.0/manifest.yaml",
+        "/sources/items/0.1.1/manifest.yaml",
         200,
         &format!("{NEW}# changed after it was published\n"),
     );
@@ -302,7 +302,7 @@ fn a_manifest_that_does_not_load_in_this_binary_leaves_the_bundle_as_it_was() {
         200,
         &index().replace(&digest(NEW), &digest(&unreadable)),
     );
-    mirror.put("/sources/items/0.2.0/manifest.yaml", 200, &unreadable);
+    mirror.put("/sources/items/0.1.1/manifest.yaml", 200, &unreadable);
     let bundle = Bundle::new();
     bundle.put("manifests/items/manifest.yaml", OLD);
     let output = pull(&mirror.url(), &bundle.0, &["items", "--force"]);
@@ -338,7 +338,7 @@ fn an_unknown_id_and_an_unknown_version_are_refused_with_their_own_codes() {
     let unknown = pull(&mirror.url(), &bundle.0, &["items@9.9.9"]);
     refused_with(&unknown, "CLY-SOURCE-PULL-VERSION-UNKNOWN");
     assert!(
-        err(&unknown).contains("0.1.0, 0.2.0, 0.3.0"),
+        err(&unknown).contains("0.1.0, 0.1.1, 0.1.2"),
         "{}",
         err(&unknown)
     );
@@ -359,7 +359,7 @@ fn a_manifest_in_the_bundle_is_replaced_only_with_force_and_other_files_stay() {
     let refused = pull(&mirror.url(), &bundle.0, &["items"]);
     refused_with(&refused, "CLY-SOURCE-PULL-REPLACE-REQUIRED");
     assert!(err(&refused).contains("version 0.1.0"), "{}", err(&refused));
-    assert!(err(&refused).contains("pulling 0.2.0"), "{}", err(&refused));
+    assert!(err(&refused).contains("pulling 0.1.1"), "{}", err(&refused));
     assert!(err(&refused).contains("--force"), "{}", err(&refused));
     assert_eq!(std::fs::read_to_string(bundle.manifest()).unwrap(), OLD);
 
@@ -367,7 +367,7 @@ fn a_manifest_in_the_bundle_is_replaced_only_with_force_and_other_files_stay() {
     assert_eq!(replaced.status.code(), Some(0), "{}", err(&replaced));
     assert_eq!(
         out(&replaced).trim(),
-        "replaced items 0.1.0 with 0.2.0 in manifests/items/manifest.yaml"
+        "replaced items 0.1.0 with 0.1.1 in manifests/items/manifest.yaml"
     );
     assert_eq!(std::fs::read_to_string(bundle.manifest()).unwrap(), NEW);
     assert_eq!(

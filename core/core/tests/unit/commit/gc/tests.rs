@@ -104,44 +104,56 @@ fn only_old_unreferenced_staging_outside_the_active_attempt_is_garbage() {
 }
 
 #[test]
-fn a_part_a_migration_wrote_is_garbage_only_when_the_migration_is_complete_and_nothing_names_it() {
+fn a_part_a_repair_staged_to_merge_is_garbage_only_when_nothing_names_it() {
     let mut store = MemoryStore::default();
-    let moved = |run: &str, index: usize| {
-        format!("staging/conn/{run}/attempt/stream-00000/contract-3-part-{index:05}.avro")
+    let merged = |run: &str, window: usize| {
+        format!("staging/conn/{run}/attempt/stream-00000/merge-{window:05}/part-00000.avro")
     };
-    // r1 was written before the migration and is named under its old name by the history; its
-    // migrated part has the name that follows. r2's history names the migrated part itself.
+    // The second view replaces the first, which the history still names.
     commit_for_test(
         &mut store,
-        prepared("r1", "items", WriteMode::Append, &part("r1", 0)),
+        prepared("r1", "items", WriteMode::Append, &merged("r1", 1)),
         T,
     )
     .unwrap();
     commit_for_test(
         &mut store,
-        prepared("r2", "items", WriteMode::Append, &moved("r2", 0)),
+        prepared("r2", "items", WriteMode::Overwrite, &merged("r2", 1)),
         T,
     )
     .unwrap();
+    // A run in progress.
+    claim_run(
+        &mut store,
+        "conn",
+        "r4",
+        "attempt",
+        "owner",
+        now(),
+        lease_policy(),
+        T,
+    )
+    .unwrap();
+    let dated = "staging/conn/r3/attempt/stream=orders/merge-00002/partition_date=2024-01-02/part-00000.parquet";
     let listed = [
-        listing(&moved("r1", 0), 48),
-        listing(&moved("r2", 0), 48),
-        // Named by no record: left by a run that failed, or by a migration that stopped.
-        listing(&moved("r3", 0), 48),
-        // Not a part of a migration: the number is missing.
+        listing(&merged("r1", 1), 48),
+        listing(&merged("r2", 1), 48),
+        // The window of a repair that failed before its commit.
+        listing(&merged("r3", 1), 48),
+        listing(dated, 48),
+        listing(&merged("r3", 3), 1),
+        listing(&merged("r4", 1), 48),
+        // No folder a repair writes.
         listing(
-            "staging/conn/r3/attempt/stream-00000/contract-3-part-.avro",
+            "staging/conn/r3/attempt/stream=orders/merge-1/part-00000.avro",
             48,
         ),
-        listing(
-            "staging/conn/r3/attempt/stream-00000/contract-x-part-00001.avro",
-            48,
-        ),
+        listing("staging/conn/r3/attempt/merge-00001/part-00000.avro", 48),
     ];
-    // The version is not recorded: a part may be one the migration will publish.
-    assert!(garbage(&mut store, &listed).is_empty());
-    record_version(&mut store, "conn", 3, T).unwrap();
-    assert_eq!(garbage(&mut store, &listed), [moved("r3", 0)]);
+    assert_eq!(
+        garbage(&mut store, &listed),
+        [merged("r3", 1), dated.to_owned()]
+    );
 }
 
 #[test]

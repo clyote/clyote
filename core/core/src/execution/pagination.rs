@@ -518,6 +518,12 @@ pub(super) fn next_page_url(base: &url::Url, token: &str) -> Result<url::Url> {
 }
 
 impl Pagination {
+    /// Whether a page is asked for by its number or by the records before it, which a change at
+    /// the source moves.
+    pub(super) fn counts_position(&self) -> bool {
+        matches!(self.strategy, Strategy::Increment { .. })
+    }
+
     /// The page size the manifest configures, when it names one.
     pub(super) fn configured_size(&self) -> Option<usize> {
         self.size

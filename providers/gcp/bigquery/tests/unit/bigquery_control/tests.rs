@@ -945,7 +945,7 @@ mod execution_boundary {
         .unwrap();
         std::fs::write(
             root.join("destination.yaml"),
-            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string}\n",
+            "type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string}\n",
         )
         .unwrap();
         let loaded = fixture_pipeline::load(
@@ -1063,7 +1063,7 @@ mod execution_boundary {
         .unwrap();
         std::fs::write(
             root.join("destination.yaml"),
-            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string}\n",
+            "type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string}\n",
         )
         .unwrap();
         let loaded = fixture_pipeline::load(
@@ -1285,7 +1285,7 @@ mod execution_boundary {
         .unwrap();
         std::fs::write(
             root.join("destination.yaml"),
-            "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: overwrite_deduped\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+            "type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: overwrite_deduped\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
         )
         .unwrap();
         let loaded = fixture_pipeline::load(
@@ -1485,8 +1485,8 @@ fn recovery_hook_refuses_without_effect_when_the_pointer_moved_on() {
 fn contract_destination(write_mode: &str) -> serde_json::Value {
     serde_json::json!({
         "type": "bigquery",
-        "project_id": "demo-project",
-        "dataset_id": "analytics",
+        "project": "demo-project",
+        "dataset": "analytics",
         "location": "US",
         "table_prefix": "clyote",
         "write_mode": write_mode,

@@ -21,7 +21,6 @@
 //! refused.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 use clyote_core::Diagnostic;
 use clyote_core::destinations::{
@@ -49,9 +48,6 @@ const CONTROL_DIRECTORY: &str = "control";
 const DOCUMENT_FOLDER_FIELD: &str = "document_folder";
 /// Set beside them when documents of other folders reach the same root. No document writes it.
 const SHARED_ROOT_FIELD: &str = "shared_root";
-/// The relative `path`s an earlier release was given, which its documentation and `create pipeline`
-/// used: where the state of a Pipeline whose `path` was removed still is.
-const FORMER_PATHS: [&str; 2] = ["data", "data/raw"];
 /// The file of such a store that names the folder of the documents it belongs to.
 const DOCUMENT_FOLDER_FILE: &str = ".document-folder";
 /// Object-destination fields this type does not take: Iceberg tables are published through a
@@ -136,37 +132,6 @@ pub fn claim_store(destination: &Value) -> Result<(), &'static str> {
     }
     clyote_core::errln!("{}", shared.refusal(&String::from_utf8_lossy(&kept)));
     Err(STORE_SHARED)
-}
-
-/// Whether the store at `directory` holds a commit pointer of `pipeline_id`. Nothing is created.
-fn holds_pipeline(directory: &Path, pipeline_id: &str) -> bool {
-    use clyote_core::commit::CommitControlPort as _;
-    crate::LocalObjectStore::open_existing(directory.to_path_buf()).is_ok_and(|mut store| {
-        let pointer = clyote_core::commit::pointer_path(pipeline_id);
-        matches!(store.read(&pointer, Duration::from_secs(10)), Ok(Some(_)))
-    })
-}
-
-/// The line of a run of a destination without a `path` that starts from nothing while a store an
-/// earlier release wrote beside the Pipeline holds its state. `None` for every other run.
-#[must_use]
-pub fn former_store_warning(destination: &Value, pipeline_id: &str) -> Option<String> {
-    let store = destination.get(PATH_FIELD)?.as_str()?;
-    let folder = Path::new(destination.get(DOCUMENT_FOLDER_FIELD)?.as_str()?);
-    if holds_pipeline(Path::new(store), pipeline_id) {
-        return None;
-    }
-    FORMER_PATHS.into_iter().find_map(|former| {
-        let directory = folder.join(former);
-        holds_pipeline(&directory, pipeline_id).then(|| {
-            format!(
-                "warning: {store} holds no run of Pipeline {pipeline_id}, so this run starts from \
-                 the beginning, while {directory} holds its state. To go on from that state, write \
-                 `path: {former}` in the destination.",
-                directory = directory.display(),
-            )
-        })
-    })
 }
 
 /// The folder of `document` as the file system spells it.

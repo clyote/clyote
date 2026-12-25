@@ -71,6 +71,8 @@ impl Drop for Workspace {
 struct Api {
     port: u16,
     rows: Arc<Mutex<Vec<Value>>>,
+    /// Answer `400` to a request whose `since` is this or later.
+    refused_from: Arc<Mutex<Option<String>>>,
     stop: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -82,8 +84,9 @@ impl Api {
         let port = listener.local_addr().unwrap().port();
         let rows = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
+        let refused_from = Arc::new(Mutex::new(None::<String>));
         let handle = {
-            let (rows, stop) = (rows.clone(), stop.clone());
+            let (rows, stop, refused_from) = (rows.clone(), stop.clone(), refused_from.clone());
             thread::spawn(move || {
                 while !stop.load(Ordering::SeqCst) {
                     let Ok((mut socket, _)) = listener.accept() else {
@@ -114,6 +117,17 @@ impl Api {
                         .map(|(_, rest)| rest.split('&').next().unwrap_or(""))
                         .map(|value| value.replace("%3A", ":").replace("%3a", ":"))
                         .unwrap_or_default();
+                    if refused_from
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|from| since >= *from)
+                    {
+                        let _ = socket.write_all(
+                            b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
+                        continue;
+                    }
                     let body: Vec<Value> = rows
                         .lock()
                         .unwrap()
@@ -138,6 +152,7 @@ impl Api {
         Self {
             port,
             rows,
+            refused_from,
             stop,
             handle: Some(handle),
         }
@@ -495,7 +510,7 @@ fn the_derived_pipeline_runs_after_each_committed_raw_run_and_never_after_an_idl
 
     // Offline, with the real clyote-transform validate as a child.
     let output = clyote(&transform)
-        .args(["validate", "--json"])
+        .args(["validate", "project", "--json"])
         .arg(&path)
         .output()
         .unwrap();
@@ -592,6 +607,12 @@ fn the_derived_pipeline_runs_after_a_raw_run_that_committed_by_window() {
             "start_param: since\n      end_param: until\n      step: P3650D\n      granularity: PT1S\n",
         ),
     );
+    // This test reads the commit of the window: without the word it waits until one is due.
+    let written = std::fs::read_to_string(workspace.0.join("raw/pipeline.yaml")).unwrap();
+    workspace.write(
+        "raw/pipeline.yaml",
+        &written.replacen("streams:\n", "commit_granularity: window\nstreams:\n", 1),
+    );
     derived_pipeline(&workspace, "SELECT id, name, updated_at FROM items");
     let path = project(&workspace, LIMITS);
     let mut service = Service::start(&path, &transform_binary());
@@ -627,6 +648,54 @@ fn the_derived_pipeline_runs_after_a_raw_run_that_committed_by_window() {
 }
 
 #[test]
+fn the_derived_pipeline_runs_once_after_a_raw_run_that_committed_and_failed() {
+    let workspace = Workspace::new("failed-windows");
+    let api = Api::start("updated_at");
+    raw_pipeline(&workspace, &api);
+    // Windows of 200 days from 2026-01-01: the first commits, and the API refuses the second.
+    workspace.write(
+        "../manifests/raw-source/manifest.yaml",
+        &manifest(api.port, "items", "updated_at", ITEM_SCHEMA).replace(
+            "start_param: since\n",
+            "start_param: since\n      end_param: until\n      step: P200D\n      granularity: PT1S\n",
+        ),
+    );
+    let written = std::fs::read_to_string(workspace.0.join("raw/pipeline.yaml")).unwrap();
+    workspace.write(
+        "raw/pipeline.yaml",
+        &written.replacen("streams:\n", "commit_granularity: window\nstreams:\n", 1),
+    );
+    derived_pipeline(&workspace, "SELECT id, name, updated_at FROM items");
+    let path = project(&workspace, LIMITS);
+    let mut service = Service::start(&path, &transform_binary());
+
+    api.push(item(1, "alpha", "2026-01-02T00:00:00Z"));
+    *api.refused_from.lock().unwrap() = Some("2026-06".to_owned());
+    let (status, failed) = service.run_raw("raw-1");
+    assert_eq!(status, 502, "{failed}");
+    service.wait_for("clyote_serve_after_finished", 1);
+    let rows = view_rows(
+        &workspace.raw(),
+        "derived-items--items_clean",
+        "items_clean",
+    );
+    assert_eq!(rows.len(), 1, "{rows:?}");
+
+    // The same key returns the stored failure: it ran nothing, so nothing follows it.
+    let (status, stored) = service.run_raw("raw-1");
+    assert_eq!(status, 502, "{stored}");
+    thread::sleep(Duration::from_millis(500));
+
+    let (code, events) = service.terminate();
+    assert_eq!(code, Some(0));
+    let summary = summary(&events);
+    assert_eq!(
+        summary["pipelines"]["derived-items"]["started"], 1,
+        "{summary}"
+    );
+}
+
+#[test]
 fn a_pinned_project_runs_its_stage_and_refuses_another_digest() {
     let workspace = Workspace::new("pinned");
     let api = Api::start("updated_at");
@@ -647,7 +716,7 @@ fn a_pinned_project_runs_its_stage_and_refuses_another_digest() {
 
     let path = pinned(&"0".repeat(64));
     let output = clyote(&transform)
-        .args(["validate", "--json"])
+        .args(["validate", "project", "--json"])
         .arg(&path)
         .output()
         .unwrap();
@@ -850,7 +919,7 @@ fn serve_refuses_to_start_without_transform_and_validate_warns() {
     let path = project(&workspace, LIMITS);
     let missing = workspace.0.join("no-such-transform");
     let output = clyote(&missing)
-        .args(["validate", "--json"])
+        .args(["validate", "project", "--json"])
         .arg(&path)
         .output()
         .unwrap();

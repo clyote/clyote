@@ -19,6 +19,11 @@ use serde_json::{Value, json};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
 
+/// The parts of the bundle's Pipeline, as `-s` names them.
+const EXTRACT: &str = "pipelines/items/pipeline.yaml.extract";
+const TRANSFORM: &str = "pipelines/items/pipeline.yaml.transform";
+const ENRICH: &str = "pipelines/items/pipeline.yaml.enrich";
+
 /// A bundle in a directory of the test, with the source it extracts and the model it calls.
 struct Bundle {
     dir: PathBuf,
@@ -183,7 +188,9 @@ enrich:
     /// standard error.
     fn clyote(&self, args: &[&str]) -> (Option<i32>, String, String) {
         let mut all = args.to_vec();
-        all.extend(["--pipeline", "pipelines/items/pipeline.yaml"]);
+        if !args.contains(&"-s") {
+            all.extend(["--pipeline", "pipelines/items/pipeline.yaml"]);
+        }
         self.typed(&all)
     }
 
@@ -433,6 +440,38 @@ fn run_extracts_and_transforms_and_enriches_only_when_told() {
     );
 }
 
+/// A stage table that no longer fits a run is merged one file at a time, and `run` says so.
+#[test]
+fn a_stage_table_merged_by_file_is_told_with_the_run() {
+    let row = |id: u64, name: &str| json!({"id": id, "name": name, "updated_at": format!("2026-06-0{id}T00:00:00Z")});
+    let bundle = Bundle::answering(
+        "merged",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+        vec![
+            json!([row(1, "bulbasaur"), row(2, "ivysaur")]),
+            json!([row(3, "venusaur")]),
+        ],
+    );
+    let file = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&file).expect("the Pipeline");
+    let inputs = "    inputs: [{stream: items}]\n";
+    assert!(text.contains(inputs), "{text}");
+    let limited = text.replace(inputs, &format!("{inputs}    limits: {{max_records: 2}}\n"));
+    std::fs::write(&file, limited).expect("write");
+    let (code, first, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{first} {stderr}");
+    assert!(first["stages"][0]["merged_by_file"].is_null(), "{first}");
+
+    let (code, second, stderr) = bundle.run("key-2", &[]);
+
+    assert_eq!(code, Some(0), "{second} {stderr}");
+    let merged = &second["stages"][0]["merged_by_file"];
+    assert_eq!(merged[0]["rows_read"], 2, "{second} {stderr}");
+    assert!(stderr.contains("clyote_run_merged_by_file"), "{stderr}");
+}
+
 /// The bundle's Pipeline with its transform stage only, writing its `local` destination with no
 /// `path`, so that its folders are those of the project, and its table named `table`.
 fn readable(bundle: &Bundle, table: &str) {
@@ -523,7 +562,7 @@ fn a_run_without_the_flag_names_the_enrich_stage_it_left() {
     );
     assert!(stdout.contains("items.species-notes --plan"), "{stdout}");
 
-    let (code, alone, stderr) = bundle.run("key-2", &["--step", "extract"]);
+    let (code, alone, stderr) = bundle.run("key-2", &["-s", EXTRACT]);
     assert_eq!(code, Some(0), "{alone} {stderr}");
     assert!(alone.get("stages").is_none(), "{alone}");
 }
@@ -726,7 +765,7 @@ fn a_plan_says_where_a_stage_with_a_destination_of_its_own_writes() {
 #[test]
 fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
     let bundle = Bundle::new("one", "SELECT id, name FROM items", "string", "");
-    let (code, first, stderr) = bundle.run("key-1", &["--step", "extract"]);
+    let (code, first, stderr) = bundle.run("key-1", &["-s", EXTRACT]);
     assert_eq!(code, Some(0), "{first} {stderr}");
     let requests = bundle.source.seen().len();
 
@@ -780,12 +819,12 @@ fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
 #[test]
 fn the_three_steps_with_one_key_commit_what_one_run_with_that_key_commits() {
     let bundle = Bundle::new("steps", "SELECT id, name FROM items", "string", "");
-    let (code, extracted, stderr) = bundle.run("key-1", &["--step", "extract", "--parallel", "4"]);
+    let (code, extracted, stderr) = bundle.run("key-1", &["-s", EXTRACT, "--parallel", "4"]);
     assert_eq!(code, Some(0), "{extracted} {stderr}");
     assert!(extracted.get("stages").is_none(), "{extracted}");
     let requests = bundle.source.seen().len();
 
-    let (code, transformed, stderr) = bundle.run("key-1", &["--step", "transform"]);
+    let (code, transformed, stderr) = bundle.run("key-1", &["-s", TRANSFORM]);
     assert_eq!(code, Some(0), "{transformed} {stderr}");
     assert_eq!(
         statuses(&transformed),
@@ -794,7 +833,7 @@ fn the_three_steps_with_one_key_commit_what_one_run_with_that_key_commits() {
     );
     assert_eq!(generate_calls(&bundle.model), 0);
 
-    let (code, enriched, stderr) = bundle.run("key-1", &["--step", "enrich", "--with-enrich"]);
+    let (code, enriched, stderr) = bundle.run("key-1", &["-s", ENRICH, "--with-enrich"]);
     assert_eq!(code, Some(0), "{enriched} {stderr}");
     assert_eq!(
         statuses(&enriched),
@@ -814,7 +853,7 @@ fn the_three_steps_with_one_key_commit_what_one_run_with_that_key_commits() {
     assert_eq!(bundle.source.seen().len(), requests, "{stderr}");
 
     // And a step started again repeats nothing.
-    let (code, again, stderr) = bundle.run("key-1", &["--step", "enrich", "--with-enrich"]);
+    let (code, again, stderr) = bundle.run("key-1", &["-s", ENRICH, "--with-enrich"]);
     assert_eq!(code, Some(0), "{again} {stderr}");
     assert_eq!(again["stages"][0]["reused"], true, "{again}");
     assert_eq!(generate_calls(&bundle.model), 2, "{again}");
@@ -823,14 +862,14 @@ fn the_three_steps_with_one_key_commit_what_one_run_with_that_key_commits() {
 #[test]
 fn a_step_that_cannot_run_as_asked_is_refused_before_anything_is_sent() {
     let bundle = Bundle::new("refused", "SELECT id, name FROM items", "string", "");
-    let (code, _, stderr) = bundle.clyote(&["run", "--step", "enrich"]);
+    let (code, _, stderr) = bundle.clyote(&["run", "-s", ENRICH]);
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.contains("CLY-RUN-ENRICH-NOT-ALLOWED"), "{stderr}");
     for options in [
-        &["--step", "extract", "--with-enrich"][..],
-        &["--step", "transform", "--with-enrich"][..],
-        &["--step", "transform", "--stage", "species-stage"][..],
-        &["--step", "transform", "--parallel", "4"][..],
+        &["-s", EXTRACT, "--with-enrich"][..],
+        &["-s", TRANSFORM, "--with-enrich"][..],
+        &["-s", TRANSFORM, "--stage", "species-stage"][..],
+        &["-s", TRANSFORM, "--parallel", "4"][..],
         &["--stage", "species-stage", "--parallel", "4"][..],
         &["--parallel", "0"][..],
         &["--parallel", "33"][..],
@@ -846,7 +885,7 @@ fn a_step_that_cannot_run_as_asked_is_refused_before_anything_is_sent() {
     let text = std::fs::read_to_string(&pipeline).expect("read");
     let (without, _) = text.split_once("\nenrich:\n").expect("an enrich block");
     std::fs::write(&pipeline, format!("{without}\n")).expect("write");
-    let (code, _, stderr) = bundle.clyote(&["run", "--step", "enrich", "--with-enrich"]);
+    let (code, _, stderr) = bundle.clyote(&["run", "-s", ENRICH, "--with-enrich"]);
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
         stderr.contains("This Pipeline has no enrich step. It has: extract, transform.")
@@ -1004,18 +1043,16 @@ fn the_chat_completions_stage_that_create_writes_passes_its_own_check() {
 }
 
 #[test]
-fn the_old_words_of_a_stage_answer_with_the_new_command() {
-    let bundle = Bundle::new("old", "SELECT id, name FROM items", "string", "");
-    for (old, new) in [
-        (
-            ["transform", "run"],
-            "`transform run` is now `run -s PIPELINE.STAGE`",
-        ),
-        (["enrich", "plan"], "`enrich plan` is now `run --plan`"),
+fn the_words_only_a_child_runs_are_unknown_when_typed() {
+    let bundle = Bundle::new("child-only", "SELECT id, name FROM items", "string", "");
+    for (typed, word) in [
+        (["transform", "run"], "transform"),
+        (["enrich", "plan"], "plan"),
     ] {
-        let (code, _, stderr) = bundle.clyote(&old);
+        let (code, _, stderr) = bundle.clyote(&typed);
         assert_eq!(code, Some(64), "{stderr}");
-        assert!(stderr.contains(new), "{stderr}");
+        let refused = format!("unrecognized subcommand '{word}'");
+        assert!(stderr.contains(&refused), "{stderr}");
     }
     assert!(bundle.source.seen().is_empty());
 }
@@ -1187,6 +1224,9 @@ fn a_planned_stage_is_checked_by_its_tool_in_a_folder_that_cannot_be_written() {
 
 #[path = "stages/model_key.rs"]
 mod model_key;
+#[cfg(feature = "ops")]
+#[path = "stages/newer_data.rs"]
+mod newer_data;
 #[path = "stages/query.rs"]
 mod query;
 

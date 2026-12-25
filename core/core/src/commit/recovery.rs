@@ -490,6 +490,7 @@ fn finish_failed_run_once(
         step_failure: evidence.step_failure.cloned(),
         resolved_secret_versions,
         ended_by_expiry: false,
+        committed_rows: super::external::committed_rows(&pointer),
     };
     let bytes = serde_json::to_vec(&outcome).map_err(|_| CommitError::InvalidPreparedOutput)?;
     let created = store.create_immutable(&path, bytes.clone(), history.timeout(timeout)?);
@@ -839,6 +840,7 @@ pub(crate) fn recover_expired_run_guarded_with_history(
                         ended_by_expiry: crate::destinations::retries_expired_runs(
                             &active.manifest_inputs.destination_type,
                         ),
+                        committed_rows: super::external::committed_rows(&pointer),
                     };
                     let bytes =
                         serde_json::to_vec(&outcome).map_err(|_| CommitError::InvalidManifest)?;
@@ -1006,8 +1008,7 @@ fn stored_manifest_of<S: CommitControlPort + ?Sized>(
 /// without any read. No digest of the manifest exists in the pointer or in the record, so this is a
 /// cross-check, not a proof: for a commit record, the status, the record count of the reference,
 /// and each output's stream, generation, digest, size and record count against the history entries
-/// that reference the record (when they are still inline; for a part a migration rewrote, the stream
-/// and the record count only); for a failure or cancellation, no output.
+/// that reference the record (when they are still inline); for a failure or cancellation, no output.
 /// Fields the pointer does not hold (timestamps, configuration digests, cursor boundaries, schema
 /// observations, checkpoint outputs) are not checked. Any other record is always rebuilt.
 fn agrees_with_pointer(
@@ -1056,16 +1057,9 @@ fn agrees_with_pointer(
             .all(|(output, (stream, object))| {
                 &output.stream == stream
                     && output.records == object.records
-                    // A part a migration rewrote replaced the one the run wrote, which is deleted
-                    // by then: the manifest names that one, with its own generation, digest and
-                    // size, and rebuilding the manifest would read it. The rows are the same.
-                    && (super::contract_version::names_the_part_replaced_by(
-                        &output.uri,
-                        &object.path,
-                    )
-                        || (output.generation == object.generation
-                            && output.sha256 == object.sha256
-                            && output.bytes == object.bytes))
+                    && output.generation == object.generation
+                    && output.sha256 == object.sha256
+                    && output.bytes == object.bytes
             })
 }
 

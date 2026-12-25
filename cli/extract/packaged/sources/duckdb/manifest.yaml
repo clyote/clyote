@@ -21,3 +21,7 @@ config_schema:
       type: boolean
       default: true
       description: Open the DuckDB file in read-only mode (default true).
+    external_files:
+      type: boolean
+      default: false
+      description: Let the database read other files of this machine, as a view over Parquet or CSV does (default false). Set it only for a database file you trust.

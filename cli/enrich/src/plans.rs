@@ -791,14 +791,14 @@ mod tests {
         json!({
             "survey_id": format!("conv-{memo}"),
             "memo_id": memo,
-            "_clyote_files": if list.is_empty() { Value::Null } else { json!(Value::Array(list).to_string()) },
+            "_clyote_files_json": if list.is_empty() { Value::Null } else { json!(Value::Array(list).to_string()) },
         })
     }
 
     fn listing() -> (EnrichBlock, Value) {
         block(|c| {
             c["enrich"]["audio"] = json!({
-                "list": "_clyote_files",
+                "list": "_clyote_files_json",
                 "pick": {"content_type_prefix": "audio/"},
                 "max_bytes": 2000,
             });
@@ -863,8 +863,8 @@ mod tests {
     fn a_list_column_may_hold_the_array_itself() {
         let (block, _) = listing();
         let mut row = listed_row("r-array", &[("audio/webm", "stored", 1500)]);
-        let text = row["_clyote_files"].as_str().unwrap().to_owned();
-        row["_clyote_files"] = serde_json::from_str(&text).unwrap();
+        let text = row["_clyote_files_json"].as_str().unwrap().to_owned();
+        row["_clyote_files_json"] = serde_json::from_str(&text).unwrap();
         let found = window_of(&block, &[row], &dir_with(&[])).unwrap();
         assert_eq!(found.items.len(), 1);
     }

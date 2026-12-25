@@ -465,11 +465,36 @@ impl HttpPort for DailyHttp {
     }
 }
 
+/// [`DailyHttp`] with a look at the request's day before it is answered: what the windows before
+/// it left, as another connection sees it, or a change made under the run's feet.
+struct WatchedHttp<W: FnMut(&str)> {
+    inner: DailyHttp,
+    watch: W,
+}
+
+impl<W: FnMut(&str)> HttpPort for WatchedHttp<W> {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let day = request
+            .url
+            .split("start=")
+            .nth(1)
+            .and_then(|rest| rest.split('&').next())
+            .unwrap();
+        (self.watch)(day);
+        self.inner.send(request, max_bytes, timeout)
+    }
+}
+
 /// A run that holds at most `partitions` windows.
 fn run_daily(
     loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
-    http: &mut DailyHttp,
+    http: &mut impl HttpPort,
     partitions: usize,
 ) -> Result<(RunManifest, bool), RunFailure> {
     run_postgres_with_ports(
@@ -534,7 +559,7 @@ impl Refusal {
 fn id_name(world: &World, order: &str) -> Vec<(String, String)> {
     world
         .rows(&format!(
-            "SELECT id::text, name FROM {} ORDER BY {order}",
+            "SELECT id::text AS id_text, name FROM {} ORDER BY {order}",
             world.table("clyote_items")
         ))
         .into_iter()
@@ -768,6 +793,8 @@ enum Cut {
 
 struct Relay {
     port: u16,
+    /// Commits the relay lets through before it cuts.
+    skip: Arc<AtomicUsize>,
     /// Whether the relay still cuts at the next publication `COMMIT`.
     armed: Arc<AtomicBool>,
     fired: Arc<AtomicBool>,
@@ -789,6 +816,13 @@ impl Relay {
         relay
     }
 
+    /// A relay that cuts at the commit after the first `skip` of a run.
+    fn start_at(cut: Cut, skip: usize) -> Self {
+        let relay = Self::start_with(cut, true);
+        relay.skip.store(skip, Ordering::SeqCst);
+        relay
+    }
+
     fn arm(&self) {
         self.armed.store(true, Ordering::SeqCst);
     }
@@ -804,8 +838,10 @@ impl Relay {
         let armed = Arc::new(AtomicBool::new(true));
         let fired = Arc::new(AtomicBool::new(false));
         let reachable = Arc::new(AtomicBool::new(reachable_after_cut));
+        let skip = Arc::new(AtomicUsize::new(0));
         let (armed_flag, fired_flag, reachable_flag) =
             (armed.clone(), fired.clone(), reachable.clone());
+        let skip_count = skip.clone();
         std::thread::spawn(move || {
             for client in listener.incoming() {
                 let Ok(client) = client else { return };
@@ -814,11 +850,19 @@ impl Relay {
                     continue;
                 }
                 let server = TcpStream::connect(("127.0.0.1", server_port())).unwrap();
-                relay_connection(client, server, cut, armed_flag.clone(), fired_flag.clone());
+                relay_connection(
+                    client,
+                    server,
+                    cut,
+                    armed_flag.clone(),
+                    fired_flag.clone(),
+                    skip_count.clone(),
+                );
             }
         });
         Self {
             port,
+            skip,
             armed,
             fired,
             reachable,
@@ -838,6 +882,7 @@ fn relay_connection(
     cut: Cut,
     armed: Arc<AtomicBool>,
     fired: Arc<AtomicBool>,
+    skip: Arc<AtomicUsize>,
 ) {
     // Server to client: forwarded until the relay decides the client must not hear any more.
     let silenced = Arc::new(AtomicBool::new(false));
@@ -868,8 +913,10 @@ fn relay_connection(
             }
             let chunk = &buffer[..read];
             in_publication |= find(chunk, b"SET LOCAL statement_timeout").is_some();
-            if in_publication
-                && let Some(at) = find(chunk, b"COMMIT\0")
+            let commit = find(chunk, b"COMMIT\0").filter(|_| in_publication);
+            if commit.is_some() && skip.load(Ordering::SeqCst) > 0 {
+                skip.fetch_sub(1, Ordering::SeqCst);
+            } else if let Some(at) = commit
                 && armed.swap(false, Ordering::SeqCst)
             {
                 fired.store(true, Ordering::SeqCst);
@@ -1606,6 +1653,189 @@ fn a_backfill_with_more_windows_than_the_partition_limit_finishes_over_chained_r
     );
 }
 
+/// [`windowed`] over a source that answers a window in pages of two records, with windows `step`
+/// long up to `end`, in a run that stops only at a limit it reaches.
+fn paged(world: &mut World, step: &str, end: &str) -> clyote_core::ValidatedConfiguration {
+    world.pipeline_extra = "commit_granularity: window\nlimits:\n  soft_stop: 1\n".to_owned();
+    world.load(
+        "append",
+        &cursor_properties(),
+        &["id", "name", "updated_at"],
+        true,
+    );
+    let source = world.dir.join("source.yaml");
+    let document = std::fs::read_to_string(&source)
+        .unwrap()
+        .replace("      step: P1D\n", &format!("      step: {step}\n"))
+        .replace(
+            "      end: \"2024-01-04\"\n",
+            &format!("      end: \"{end}\"\n"),
+        )
+        .replace(
+            "    schema:\n",
+            "    pagination: {type: page_number, page_param: page, page_size: 2, start_page: 1, inject_on_first_request: true}\n    schema:\n",
+        );
+    std::fs::write(&source, document).unwrap();
+    fixture_pipeline::load(
+        &source,
+        &world.dir.join("pipeline.yaml"),
+        &world.dir.join("destination.yaml"),
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"))
+}
+
+/// The records of the days the request names, two to a page.
+struct PagedHttp {
+    records: Vec<Value>,
+    /// The windows asked for, as `start end`, in order.
+    windows: Vec<String>,
+}
+
+impl HttpPort for PagedHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        _: usize,
+        _: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let param = |name: &str| {
+            request
+                .url
+                .split(['?', '&'])
+                .find_map(|part| part.strip_prefix(name))
+                .unwrap()
+                .to_owned()
+        };
+        let (start, end) = (param("start="), param("end="));
+        let page: usize = param("page=").parse().unwrap();
+        let window = format!("{start} {end}");
+        if self.windows.last() != Some(&window) {
+            self.windows.push(window);
+        }
+        let results: Vec<Value> = self
+            .records
+            .iter()
+            .filter(|record| {
+                let day = record["updated_at"].as_str().unwrap();
+                day >= start.as_str() && day <= end.as_str()
+            })
+            .skip((page - 1) * 2)
+            .take(2)
+            .cloned()
+            .collect();
+        Ok(HttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: serde_json::to_vec(&json!({ "results": results })).unwrap(),
+        })
+    }
+}
+
+/// One record for each of `days` (of January 2024), numbered from 1.
+fn on_days(days: &[u8]) -> PagedHttp {
+    PagedHttp {
+        records: days
+            .iter()
+            .zip(1..)
+            .map(|(day, id)| dated(id, &format!("row-{id}"), &format!("2024-01-0{day}")))
+            .collect(),
+        windows: Vec::new(),
+    }
+}
+
+fn rows_up_to(last: i64) -> Vec<(String, String)> {
+    (1..=last)
+        .map(|id| (id.to_string(), format!("row-{id}")))
+        .collect()
+}
+
+fn run_limited(
+    loaded: &clyote_core::ValidatedConfiguration,
+    run_id: &str,
+    http: &mut impl HttpPort,
+    limits: Limits,
+) -> RunManifest {
+    run_postgres_with_ports(
+        loaded,
+        run_id,
+        &format!("attempt-{run_id}"),
+        "owner",
+        &limits,
+        http,
+        &mut Password,
+        &mut SystemClock::default(),
+        &NotCancelled,
+        postgres_run_lease_policy(60).unwrap(),
+    )
+    .unwrap_or_else(|failure| panic!("{run_id} failed: {failure:?}"))
+    .0
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_limit_after_a_window_commit_keeps_it_and_the_next_run_finishes() {
+    // The second day has two pages: the run may make two requests, so the rows of its first page
+    // are staged, and not committed, when it reaches the limit.
+    let mut world = World::new("limit");
+    let loaded = paged(&mut world, "P1D", "2024-01-04");
+    let mut http = on_days(&[1, 2, 2, 2, 3, 4]);
+
+    let stopped = run_limited(
+        &loaded,
+        "run-1",
+        &mut http,
+        Limits {
+            requests: 2,
+            ..limits()
+        },
+    );
+    assert_eq!(stopped.status, TerminalStatus::Succeeded);
+    assert!(stopped.windows_remaining);
+    assert_eq!(id_name(&world, "id"), rows_up_to(1));
+    assert_eq!(
+        committed_cursor(&world).map(|(value, _)| value),
+        Some(json!("2024-01-01"))
+    );
+
+    let rest = run_limited(&loaded, "run-2", &mut http, limits());
+    assert_eq!(rest.status, TerminalStatus::Succeeded);
+    assert!(!rest.windows_remaining);
+    assert_eq!(id_name(&world, "id"), rows_up_to(6), "every row once");
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_window_too_large_for_the_run_is_halved_into_the_database() {
+    // The first window of four days holds eight records, a quarter of the record limit: the eight
+    // staged rows are dropped and the days are read again in shorter windows. The rows after them
+    // take the positions the dropped ones had.
+    let mut world = World::new("halve");
+    let loaded = paged(&mut world, "P4D", "2024-01-08");
+    let mut http = on_days(&[1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 7, 8]);
+
+    let manifest = run_limited(
+        &loaded,
+        "run-1",
+        &mut http,
+        Limits {
+            records: 32,
+            ..limits()
+        },
+    );
+    assert_eq!(manifest.status, TerminalStatus::Succeeded);
+    assert!(!manifest.windows_remaining);
+    assert_eq!(
+        http.windows[..2],
+        ["2024-01-01 2024-01-04", "2024-01-01 2024-01-01"]
+    );
+    assert_eq!(id_name(&world, "id"), rows_up_to(12), "every row once");
+    let ids = world.rows(&format!(
+        "SELECT CAST(COUNT(DISTINCT _clyote_raw_id) AS text) FROM {}",
+        world.table("clyote_items")
+    ));
+    assert_eq!(ids[0][0].as_deref(), Some("12"), "an id of its own each");
+}
+
 #[test]
 #[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
 fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
@@ -1652,6 +1882,245 @@ fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
         id_name(&world, "id"),
         pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3")])
     );
+}
+
+// ---- windows committed during the run --------------------------------------------------------
+
+/// The cursor of `items` as the commit pointer holds it, and how often each record at its value
+/// was published.
+fn committed_cursor(world: &World) -> Option<(Value, BTreeMap<String, u32>)> {
+    let row = admin()
+        .query_opt(
+            format!(
+                "SELECT bytes FROM {} WHERE path = $1",
+                world.table("clyote_control_objects")
+            )
+            .as_str(),
+            &[&pointer_path("items-pipeline")],
+        )
+        .unwrap()?;
+    let pointer: CommitPointer = serde_json::from_slice(&row.get::<_, Vec<u8>>(0)).unwrap();
+    pointer
+        .cursor_states
+        .get("[null,\"items\"]")
+        .map(|state| (state.value.clone(), state.boundary_records.clone()))
+}
+
+/// Four daily windows, each committed during the run.
+fn windowed(world: &mut World, mode: &str) -> clyote_core::ValidatedConfiguration {
+    world.pipeline_extra = "commit_granularity: window\n".to_owned();
+    world.load(
+        mode,
+        &cursor_properties(),
+        &["id", "name", "updated_at"],
+        true,
+    )
+}
+
+fn daily(fail_on: Option<&str>) -> DailyHttp {
+    DailyHttp {
+        days: Arc::new(Mutex::new(Vec::new())),
+        fail_on: fail_on.map(str::to_owned),
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_window_commit_moves_rows_cursor_and_pointer_together() {
+    for mode in ["append", "append_deduped"] {
+        let mut world = World::new("together");
+        let loaded = windowed(&mut world, mode);
+        let mut seen = Vec::new();
+        let manifest = {
+            let mut http = WatchedHttp {
+                inner: daily(None),
+                watch: |day: &str| {
+                    if day != "2024-01-01" {
+                        seen.push((
+                            id_name(&world, "id"),
+                            committed_cursor(&world).map(|(value, _)| value),
+                        ));
+                    }
+                },
+            };
+            run_daily(&loaded, "run-1", &mut http, 1_000).unwrap().0
+        };
+        assert_eq!(manifest.status, TerminalStatus::Succeeded, "{mode}");
+        assert_eq!(
+            seen,
+            [
+                (pairs(&[(1, "day-1")]), Some(json!("2024-01-01"))),
+                (
+                    pairs(&[(1, "day-1"), (2, "day-2")]),
+                    Some(json!("2024-01-02"))
+                ),
+                (
+                    pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3")]),
+                    Some(json!("2024-01-03"))
+                ),
+            ],
+            "{mode}"
+        );
+        assert_eq!(
+            id_name(&world, "id"),
+            pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3"), (4, "day-4")]),
+            "{mode}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_connection_killed_during_a_window_commit_keeps_the_last_one() {
+    for (cut, kept) in [
+        // The second window never committed: the first is the last one.
+        (Cut::BeforeCommit, pairs(&[(1, "day-1")])),
+        // It committed and only the answer was lost: the pointer says so, and it is kept. The
+        // staging went with the connection, so the run stops at this commit.
+        (Cut::AfterCommitSent, pairs(&[(1, "day-1"), (2, "day-2")])),
+    ] {
+        let mut world = World::new("cutwindow");
+        let relay = Relay::start_at(cut, 1);
+        world.port = relay.port;
+        let loaded = windowed(&mut world, "append");
+        let mut asked = Vec::new();
+        let failed = {
+            let mut http = WatchedHttp {
+                inner: daily(None),
+                watch: |day: &str| asked.push(day.to_owned()),
+            };
+            run_daily(&loaded, "run-1", &mut http, 1_000)
+        };
+        assert!(
+            relay.fired.load(Ordering::SeqCst),
+            "the relay never saw the COMMIT"
+        );
+        assert_eq!(run_outcome_state(&failed).0, "failed");
+        assert_eq!(id_name(&world, "id"), kept);
+        assert_eq!(asked, ["2024-01-01", "2024-01-02"]);
+
+        let (manifest, _) = run_daily(&loaded, "run-2", &mut daily(None), 1_000).unwrap();
+        assert_eq!(manifest.status, TerminalStatus::Succeeded);
+        assert_eq!(
+            id_name(&world, "id"),
+            pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3"), (4, "day-4")])
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_window_commit_whose_answer_cannot_be_read_is_unknown() {
+    let mut world = World::new("unreadwindow");
+    let relay = Relay::start_unreachable_after_cut(Cut::AfterCommitSent);
+    // The first window goes through: the cut falls on the second.
+    relay.skip.store(1, Ordering::SeqCst);
+    world.port = relay.port;
+    let loaded = windowed(&mut world, "append");
+    let failed = run_daily(&loaded, "run-1", &mut daily(None), 1_000);
+    assert!(
+        relay.fired.load(Ordering::SeqCst),
+        "the relay never saw the COMMIT"
+    );
+    assert_eq!(
+        run_outcome_state(&failed),
+        ("unknown", Some("commit_outcome_unknown"))
+    );
+    // The server finishes the transaction it was handed whatever the client does.
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1"), (2, "day-2")]));
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_failed_run_keeps_its_window_commits_and_says_so() {
+    let mut world = World::new("failedwindows");
+    let loaded = windowed(&mut world, "append");
+    let mut failing = daily(Some("2024-01-03"));
+    let failed = run_daily(&loaded, "run-1", &mut failing, 1_000);
+    assert_eq!(run_outcome_state(&failed).0, "failed");
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1"), (2, "day-2")]));
+    // The same key returns the stored record, which says what is in the table.
+    let (record, reused) = run_daily(&loaded, "run-1", &mut daily(None), 1_000).unwrap();
+    assert!(reused);
+    assert_eq!(record.status, TerminalStatus::Failed);
+    let committed: Vec<_> = record
+        .checkpoint_outputs
+        .iter()
+        .map(|rows| (rows.stream.as_str(), rows.records, rows.cursor.clone()))
+        .collect();
+    assert_eq!(
+        committed,
+        [("[null,\"items\"]", 2, Some(json!("2024-01-02")))]
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_lost_lease_stops_the_next_window_commit() {
+    let mut world = World::new("lostlease");
+    let loaded = windowed(&mut world, "append");
+    let failed = {
+        let mut http = WatchedHttp {
+            inner: daily(None),
+            watch: |day: &str| {
+                // Another holder writes the pointer while the second window is read.
+                if day == "2024-01-02" {
+                    admin()
+                        .execute(
+                            format!(
+                                "UPDATE {} SET generation = generation + 1 WHERE path = $1",
+                                world.table("clyote_control_objects")
+                            )
+                            .as_str(),
+                            &[&pointer_path("items-pipeline")],
+                        )
+                        .unwrap();
+                }
+            },
+        };
+        run_daily(&loaded, "run-1", &mut http, 1_000)
+    };
+    assert_ne!(run_outcome_state(&failed).0, "succeeded");
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1")]));
+    assert_eq!(
+        committed_cursor(&world).map(|(value, _)| value),
+        Some(json!("2024-01-01"))
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_load_killed_at_every_commit_equals_an_uninterrupted_load() {
+    let expected = {
+        let mut world = World::new("whole");
+        let loaded = windowed(&mut world, "append");
+        run_daily(&loaded, "run-1", &mut daily(None), 1_000).unwrap();
+        (id_name(&world, "id"), committed_cursor(&world))
+    };
+    for cut in [Cut::BeforeCommit, Cut::AfterCommitSent] {
+        let mut cuts = 0;
+        loop {
+            let mut world = World::new("everycommit");
+            let relay = Relay::start_at(cut, cuts);
+            world.port = relay.port;
+            let loaded = windowed(&mut world, "append");
+            let _ = run_daily(&loaded, "run-1", &mut daily(None), 1_000);
+            if !relay.fired.load(Ordering::SeqCst) {
+                break;
+            }
+            cuts += 1;
+            // The next run goes through the spent relay, from what was committed.
+            let (manifest, _) = run_daily(&loaded, "run-2", &mut daily(None), 1_000).unwrap();
+            assert_eq!(manifest.status, TerminalStatus::Succeeded, "commit {cuts}");
+            assert_eq!(
+                (id_name(&world, "id"), committed_cursor(&world)),
+                expected,
+                "commit {cuts}"
+            );
+        }
+        assert_eq!(cuts, 5, "four windows and the end of the run");
+    }
 }
 
 // ---- types -----------------------------------------------------------------------------------
@@ -2410,198 +2879,6 @@ fn a_run_recovered_after_a_lost_commit_answer_has_the_raw_ids_of_a_clean_run() {
         .unwrap_or_else(|violation| panic!("{violation}"));
 }
 
-// ---- the migration to the current output contract version -------------------------------------
-
-/// The migration of a table a run of the destination made in `mode`, faked back to the table
-/// version 2 left (the payload column under its old name; nothing else of the table differs). A
-/// deduplicating mode brings the unique key index and the ownership marker the table carries, which
-/// a table made by hand does not have. Afterwards a second migration changes nothing, and a run in
-/// the same mode takes the table.
-fn migrate_a_table_made_by_a_run(label: &str, mode: &str, deduplicating: bool) {
-    use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
-    let renames: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
-    let world = World::new(label);
-    let properties = if deduplicating {
-        cursor_properties()
-    } else {
-        plain_properties()
-    };
-    let required: Vec<&str> = if deduplicating {
-        vec!["id", "name", "updated_at"]
-    } else {
-        vec!["id", "name"]
-    };
-    let loaded = world.load(mode, &properties, &required, deduplicating);
-    let row = |id: i64, name: &str, day: &str| {
-        if deduplicating {
-            dated(id, name, day)
-        } else {
-            record(id, name)
-        }
-    };
-    run(
-        &loaded,
-        "run-1",
-        &records(vec![
-            row(1, "one", "2024-01-01"),
-            row(2, "two", "2024-01-01"),
-        ]),
-    )
-    .unwrap();
-    let table = world.table("clyote_items");
-    // The table a run of the earlier contract version left.
-    world_admin_batch(&format!(
-        "ALTER TABLE {table} RENAME COLUMN \"{PAYLOAD_COLUMN}\" TO \"{RETIRED_PAYLOAD_COLUMN}\""
-    ));
-    let indexes = || {
-        world.rows(&format!(
-            "SELECT COUNT(*)::text FROM pg_indexes WHERE schemaname = '{}' AND tablename = 'clyote_items' AND indexdef LIKE 'CREATE UNIQUE INDEX clyote_key_%'",
-            world.schema
-        ))[0][0]
-            .clone()
-    };
-    let marker = || {
-        world.rows(&format!(
-            "SELECT obj_description(to_regclass('{}'), 'pg_class')",
-            table.replace('\'', "''")
-        ))[0][0]
-            .clone()
-    };
-    let marker_before = marker();
-    assert!(
-        marker_before.is_some(),
-        "a table a run made carries its owner marker"
-    );
-    let indexes_before = indexes();
-    if deduplicating {
-        assert_eq!(
-            indexes_before.as_deref(),
-            Some("1"),
-            "the key index of the mode"
-        );
-    }
-
-    let config = world.destination_config(mode, &json!({"type": "object"}));
-    let store = PgControlStore::connect(&config, &password()).unwrap();
-    let streams = vec!["items".to_owned(), "absent".to_owned()];
-    let columns = || {
-        world
-            .rows(&format!(
-                "SELECT column_name::text FROM information_schema.columns WHERE table_schema = '{}' AND table_name = 'clyote_items' ORDER BY ordinal_position",
-                world.schema
-            ))
-            .into_iter()
-            .map(|row| row[0].clone().unwrap())
-            .collect::<Vec<_>>()
-    };
-    let before = columns();
-
-    // A dry run says what would change and changes nothing.
-    let planned = store
-        .rename_contract_columns(&config, &streams, renames, true)
-        .unwrap();
-    assert_eq!(planned[0].renamed.len(), 1);
-    assert!(planned[1].missing);
-    assert_eq!(columns(), before);
-
-    let applied = store
-        .rename_contract_columns(&config, &streams, renames, false)
-        .unwrap();
-    assert_eq!(applied[0].renamed.len(), 1);
-    // The column is in the same place under its new name, and the rows, the key index and the
-    // marker are as they were.
-    let after = columns();
-    let place = before
-        .iter()
-        .position(|name| name == RETIRED_PAYLOAD_COLUMN)
-        .unwrap();
-    assert_eq!(after[place], PAYLOAD_COLUMN);
-    assert_eq!(after.len(), before.len());
-    assert_eq!(indexes(), indexes_before);
-    assert_eq!(marker(), marker_before);
-    let kept = world.rows(&format!(
-        "SELECT COUNT(*)::text, COUNT(\"{PAYLOAD_COLUMN}\")::text FROM {table}"
-    ));
-    assert_eq!(kept[0][0].as_deref(), Some("2"));
-    assert_eq!(kept[0][1].as_deref(), Some("2"));
-
-    // The same call again finds the new names and changes nothing.
-    let again = store
-        .rename_contract_columns(&config, &streams, renames, false)
-        .unwrap();
-    assert!(again[0].renamed.is_empty());
-    assert_eq!(columns(), after);
-
-    // The next run in the same mode takes the migrated table.
-    run(
-        &loaded,
-        "run-2",
-        &records(vec![
-            row(1, "one-newer", "2024-01-02"),
-            row(3, "three", "2024-01-02"),
-        ]),
-    )
-    .unwrap();
-    let expected = if deduplicating {
-        pairs(&[(1, "one-newer"), (2, "two"), (3, "three")])
-    } else {
-        pairs(&[(1, "one"), (1, "one-newer"), (2, "two"), (3, "three")])
-    };
-    let mut found = id_name(&world, "id, name");
-    found.sort();
-    let mut expected = expected;
-    expected.sort();
-    assert_eq!(found, expected);
-    let payloads = world.rows(&format!(
-        "SELECT COUNT(*)::text FROM {table} WHERE \"{PAYLOAD_COLUMN}\" IS NULL"
-    ));
-    assert_eq!(payloads[0][0].as_deref(), Some("0"));
-}
-
-fn world_admin_batch(sql: &str) {
-    admin()
-        .batch_execute(sql)
-        .unwrap_or_else(|error| panic!("{sql}: {error}"));
-}
-
-#[test]
-#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
-fn the_migration_renames_the_payload_column_in_one_transaction_and_is_idempotent() {
-    migrate_a_table_made_by_a_run("migrate_append", "append", false);
-    migrate_a_table_made_by_a_run("migrate_dedup", "append_deduped", true);
-}
-
-#[test]
-#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
-fn a_table_with_both_column_names_is_refused_and_no_table_changes() {
-    use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
-    let renames: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
-    let world = World::new("migrate_both");
-    let config = world.destination_config("append", &json!({"type": "object"}));
-    let store = PgControlStore::connect(&config, &password()).unwrap();
-    let mut admin = admin();
-    admin
-        .batch_execute(&format!(
-            "CREATE TABLE {} (id bigint, \"{RETIRED_PAYLOAD_COLUMN}\" jsonb);
-             CREATE TABLE {} (id bigint, \"{RETIRED_PAYLOAD_COLUMN}\" jsonb, \"{PAYLOAD_COLUMN}\" jsonb);",
-            world.table("clyote_first"),
-            world.table("clyote_second"),
-        ))
-        .unwrap();
-    let refused = store.rename_contract_columns(
-        &config,
-        &["first".to_owned(), "second".to_owned()],
-        renames,
-        false,
-    );
-    assert_eq!(refused.unwrap_err(), "migrate_columns_conflict");
-    let columns = world.rows(&format!(
-        "SELECT column_name::text FROM information_schema.columns WHERE table_schema = '{}' AND table_name = 'clyote_first' ORDER BY ordinal_position",
-        world.schema
-    ));
-    assert_eq!(columns[1][0].as_deref(), Some(RETIRED_PAYLOAD_COLUMN));
-}
-
 // ---- a `control` block on this server, for a bucket ------------------------------------------
 
 /// The objects of a bucket, by name, with their generations: what the commit protocol and the
@@ -3336,7 +3613,7 @@ fn the_run_views_are_made_once_and_left_to_a_newer_release() {
         Some("clyote:run-view:v99")
     );
 
-    // An earlier release made it: it is made again. A table that has a name keeps it.
+    // A view of a lower version is made again. A table that has a name keeps it.
     client
         .batch_execute(&format!(
             "{}; DROP VIEW {1}; CREATE TABLE {1} (kept text)",

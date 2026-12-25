@@ -48,6 +48,7 @@ pub(crate) mod credentials;
 pub use credentials::credential_note;
 mod continuation;
 mod cursor;
+pub(crate) use cursor::{CURSOR_FORMAT_REFUSED, refused_format_path};
 mod cursor_boundary;
 mod database_cursor;
 pub use database_cursor::{
@@ -157,7 +158,7 @@ mod window_progress;
 #[path = "../tests/unit/execution/tests.rs"]
 mod tests;
 
-pub use crate::dedup::DeduplicationInput;
+pub use crate::dedup::{ByObjectStream, DeduplicationInput};
 pub use crate::file_download::check_download_request;
 pub use crate::secret_paths::valid_secret_reference;
 pub use crate::transform::Replacement;
@@ -217,6 +218,7 @@ pub use schema_observation::{
     SourceSchemaObservation,
 };
 
+use runner::CommitPace;
 pub use runner::{
     CursorBeyondCeiling, CursorValues, ExecutionOutcome, ExecutionReport,
     PARTITION_STATE_EVICTION_WARNING, PartitionEvictions, RepairRunReport, RepairStop,

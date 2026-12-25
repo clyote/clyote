@@ -19,6 +19,7 @@ use clyote_core::destinations::{
     DestinationFlags, DestinationOperation, DestinationRegistration, DestinationRuntime,
     DynSecrets, LoadedDestination, ModePair, OperationCapabilities, Prepared, PublishFailure,
     PublishedStream, RunInvocation, RunOutputs, RunResult, StoreAccess, StreamSelection,
+    check_identity_host,
 };
 use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, DestinationRecordSink, DestinationSecretPin,
@@ -31,7 +32,7 @@ use clyote_core::output_contract::{
 };
 use clyote_core::sources::SourceRunContext;
 use clyote_core::{Diagnostic, ValidatedConfiguration};
-use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Map, Value, json};
 
 use crate::steps;
@@ -44,7 +45,7 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "type",
     "project",
     "topic",
-    "api_root",
+    "endpoint",
     "access_token_secret",
     "batch_size",
     "ordering_key_field",
@@ -99,12 +100,12 @@ impl PubSubDestinationConfig {
             })
             .ok_or("/topic")?
             .to_owned();
-        let api_root = match value.get("api_root") {
+        let api_root = match value.get("endpoint") {
             None => PUBSUB_API_ROOT.to_owned(),
             Some(v) => v
                 .as_str()
                 .filter(|s| clyote_core::destinations::valid_api_root(s))
-                .ok_or("/api_root")?
+                .ok_or("/endpoint")?
                 .trim_end_matches('/')
                 .to_owned(),
         };
@@ -277,7 +278,7 @@ impl DestinationContract for PubSubDestinationContract {
                     "type": { "const": "pubsub" },
                     "project": { "type": "string", "minLength": 1, "maxLength": 128 },
                     "topic": { "type": "string", "minLength": 1, "maxLength": 255 },
-                    "api_root": { "type": "string", "minLength": 1, "maxLength": 512 },
+                    "endpoint": { "type": "string", "minLength": 1, "maxLength": 512 },
                     "access_token_secret": { "type": "string", "maxLength": 512, "secret": true },
                     "batch_size": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 100 },
                     "ordering_key_field": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -393,7 +394,7 @@ pub fn encode_pubsub_message(
     );
     attributes.insert(META_COLUMN.to_owned(), Value::String(ctrl.meta.clone()));
     attributes.insert(
-        "clyote_stream".to_owned(),
+        "_clyote_stream".to_owned(),
         Value::String(clyote_core::commit::stream_label(stream_key)),
     );
     let data = base64::engine::general_purpose::STANDARD.encode(ctrl.payload.as_bytes());
@@ -449,7 +450,7 @@ pub fn publish_batches(
             headers: headers.clone(),
             body: Some(body),
             json_rpc_id: None,
-            transport: Default::default(),
+            transport: clyote_core::execution::HttpTransportOptions::service(),
         };
         let resp = http
             .send(&req, max_response_bytes, Duration::from_secs(30))
@@ -582,6 +583,16 @@ impl DestinationRecordSink for ControlledSink {
     }
 }
 
+/// Refuses to send the login of this machine to an `endpoint` it may not go to.
+fn machine_login_allowed(config: &PubSubDestinationConfig) -> Result<(), ExecutionError> {
+    check_identity_host(
+        GOOGLE_IDENTITY,
+        &config.api_root,
+        None,
+        "a token of your own in access_token_secret",
+    )
+}
+
 fn topic_target_ok(target: &ExternalTableRef) -> bool {
     !target.project.is_empty() && target.dataset == "topics" && !target.table.is_empty()
 }
@@ -660,6 +671,10 @@ fn run_controlled(
             let token = match access_token {
                 Some(token) => token,
                 None => {
+                    machine_login_allowed(&config).map_err(|error| {
+                        steps::note_refusal("credential_obtain", &error);
+                        PublishFailure::Rejected(error.code())
+                    })?;
                     let mut provider = GoogleAdcTokenProvider::with_scopes(&[PUBSUB_SCOPE]);
                     provider
                         .access_token(Duration::from_secs(10))
@@ -692,11 +707,6 @@ fn run_controlled(
 pub struct PubSubDestinationRuntime;
 
 impl DestinationRuntime for PubSubDestinationRuntime {
-    /// Messages already published keep their field names; only the version is recorded.
-    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
-        clyote_core::destinations::ContractMigration::VersionOnly
-    }
-
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
         let config = destination_config(invocation.loaded)
             .cloned()
@@ -806,6 +816,10 @@ fn run_without_control(
             })?;
             resolved.value
         } else {
+            machine_login_allowed(&config).map_err(|error| {
+                steps::note_refusal("credential_obtain", &error);
+                RunFailure::Execution(error.code())
+            })?;
             let mut provider = GoogleAdcTokenProvider::with_scopes(&[PUBSUB_SCOPE]);
             let tok = provider
                 .access_token(Duration::from_secs(10))

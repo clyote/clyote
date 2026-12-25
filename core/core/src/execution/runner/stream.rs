@@ -281,6 +281,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     Err(error) => {
                         drop(reservation);
                         if let ExecutionError::HttpResponseBudget { status } = error {
+                            self.note_over_grant(max_bytes);
                             last_failure = Some(super::super::retry::status_diagnostic(
                                 status,
                                 request_attempts,
@@ -337,6 +338,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 self.before_effect()?;
                 self.remaining()?;
                 if oversized {
+                    self.note_over_grant(max_bytes);
                     return Err(ExecutionError::Budget);
                 }
                 self.report.response_bytes += response.body.len();
@@ -410,6 +412,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         }
                     }
                     if read > max_bytes {
+                        self.note_over_grant(max_bytes);
                         self.report.response_bytes += read;
                         return Err(ExecutionError::Budget);
                     }
@@ -1181,12 +1184,16 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         };
         let checkpointed = !parent && !auxiliary && self.checkpoints(stream, partition);
         let listing = self.repair_listing(parent, auxiliary);
-        let (intervals, more_windows) = self
+        let (intervals, mut more_windows) = self
             .cursor_intervals(stream, partition, &state, checkpointed, listing)
             .map_err(|error| self.refuse_fan_out(index, stream, error))?;
-        let last_end = intervals
+        let mut last_end = intervals
             .last()
             .and_then(|interval| interval.get("end_time"))
+            .cloned();
+        let first_start = intervals
+            .first()
+            .and_then(|interval| interval.get("start_time"))
             .cloned();
         let client_window = stream
             .cursor
@@ -1211,6 +1218,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             projection,
         };
         let parallel = self.parallel_windows(&window);
+        // Kept for a window too large for the run, to cut the windows again from.
+        let mut steps = first_start
+            .zip(last_end.clone())
+            .filter(|_| checkpointed)
+            .map(|(first, last)| self.open_steps(index, first, last, more_windows));
         // The end of the last window read in full: where the stream ends when the run's soft stop
         // (`limits.soft_stop`) calls for it before the windows left.
         let mut completed_end: Option<Value> = None;
@@ -1219,6 +1231,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 return Ok(false);
             }
             if checkpointed {
+                let began = self.used();
                 if self.read_window_group(
                     &window,
                     interval.clone(),
@@ -1226,10 +1239,29 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     collected,
                     self.reject_window_replay(&window),
                 )? {
-                    return Ok(true);
+                    if !self.halving_asked(index) {
+                        return Ok(true);
+                    }
+                    let (Some(cursor), Some(steps)) = (stream.cursor.as_ref(), steps.as_mut())
+                    else {
+                        return Err(ExecutionError::Configuration);
+                    };
+                    let cut = self.shorten(steps, cursor, index, &interval)?;
+                    (intervals, more_windows, last_end) =
+                        (cut.intervals, cut.more_windows, cut.last_end);
+                    // What was read after the last commit is read again.
+                    completed_end = None;
+                    continue;
                 }
                 self.checkpoint_interval(index, stream, partition, &interval)?;
                 completed_end = interval.get("end_time").cloned();
+                if let (Some(cursor), Some(steps)) = (stream.cursor.as_ref(), steps.as_mut())
+                    && !intervals.is_empty()
+                    && let Some(cut) = self.lengthen(steps, cursor, &interval, began)?
+                {
+                    (intervals, more_windows, last_end) =
+                        (cut.intervals, cut.more_windows, cut.last_end);
+                }
             } else {
                 let records_before = self.report.records;
                 match self.read_window(

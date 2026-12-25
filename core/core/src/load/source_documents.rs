@@ -273,11 +273,23 @@ pub(super) fn compile_failure_diagnostics(
         crate::insecure_http::validate_insecure_http_urls(source, pipeline, &mut found);
     }
     if found.is_empty() {
+        // The compiler says only that it does not support a value; a date format is looked for,
+        // so the key is named and the formats are listed.
+        let format_path = failed_stream
+            .filter(|_| native && matches!(error, execution::ExecutionError::Unsupported))
+            .and_then(|index| execution::refused_format_path(source, index));
+        let (path, message) = match format_path {
+            Some(path) => (path, execution::CURSOR_FORMAT_REFUSED),
+            None => (
+                compile_failure_path(source, pipeline, failed_stream, native),
+                compile_failure_message(error),
+            ),
+        };
         found.push(diagnostic(
             compile_failure_code(error),
             "source",
-            compile_failure_path(source, pipeline, failed_stream, native),
-            compile_failure_message(error),
+            path,
+            message,
         ));
     }
     found

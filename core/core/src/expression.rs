@@ -263,7 +263,7 @@ pub(crate) use clock::{Shift, parse_datetime};
 use engine_part::EnginePart;
 use syntax::DICT_METHODS;
 use syntax::{
-    comparison, default_literal, dict_literal, expression_end, get_last_step, list_literal,
+    comparison, default_literal, dict_literal, expression_end, last_step_of_get, list_literal,
     outer_parens, page_path, page_read, top_level_keyword, without_or_empty,
 };
 fn equal(a: &Value, b: &Value) -> bool {
@@ -312,7 +312,7 @@ impl Expr {
                 if !matches!(*operand, Self::Page(..)) {
                     return Err(invalid());
                 }
-                let defined = Self::IsDefined(Box::new(get_last_step(left, *operand)));
+                let defined = Self::IsDefined(Box::new(last_step_of_get(left, *operand)));
                 return Ok(Some(if op == Op::Ne {
                     Self::Not(Box::new(defined))
                 } else {

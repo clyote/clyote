@@ -265,8 +265,6 @@ pub(crate) fn read_output_object<C: GenericClient>(
 pub struct PgControlStore {
     session: SharedSession,
     objects: String,
-    /// The control table a release under the former name kept, in the same schema.
-    former_objects: String,
 }
 
 /// Why a store could not be opened: a code with no value in it.
@@ -287,7 +285,6 @@ impl PgControlStore {
         let mut session =
             Session::open(Connector::new(config, password)).map_err(|_| OpenError::Connect)?;
         let objects = qualified(&config.target_schema, CONTROL_TABLE);
-        let former_objects = former_control_table(&config.target_schema);
         let client = session.client().map_err(|_| OpenError::Connect)?;
         ensure_control_table(client, &config.target_schema, &objects)
             .map_err(|_| OpenError::ControlTable)?;
@@ -295,7 +292,6 @@ impl PgControlStore {
         Ok(Self {
             session: Arc::new(Mutex::new(session)),
             objects,
-            former_objects,
         })
     }
 
@@ -309,7 +305,6 @@ impl PgControlStore {
         let mut session =
             Session::open(Connector::new(config, password)).map_err(|_| OpenError::Connect)?;
         let objects = qualified(&config.target_schema, CONTROL_TABLE);
-        let former_objects = former_control_table(&config.target_schema);
         let client = session.client().map_err(|_| OpenError::Connect)?;
         let exists: bool = client
             .query_one("SELECT to_regclass($1::text) IS NOT NULL", &[&objects])
@@ -318,7 +313,6 @@ impl PgControlStore {
         Ok(exists.then(|| Self {
             session: Arc::new(Mutex::new(session)),
             objects,
-            former_objects,
         }))
     }
 
@@ -390,83 +384,6 @@ impl PgControlStore {
         Ok(counts)
     }
 
-    /// Renames the columns of one migration step in the table of each of `streams`, in one
-    /// transaction (a failure leaves every table as it was). A table that has the new names is
-    /// left as it is; one that has both the old and the new name is refused. A table that does not
-    /// exist is reported and left. With `dry_run` nothing is changed.
-    pub fn rename_contract_columns(
-        &self,
-        config: &DestinationConfig,
-        streams: &[String],
-        renames: &[(&str, &str)],
-        dry_run: bool,
-    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
-        let mut guard = lock(&self.session).map_err(|_| "storage_failed")?;
-        let client = guard.client().map_err(|_| "storage_failed")?;
-        let mut transaction = client.transaction().map_err(|_| "storage_failed")?;
-        let mut report = Vec::with_capacity(streams.len());
-        for stream in streams {
-            let table = config
-                .table_name(stream)
-                .map_err(|_| "destination_invalid")?;
-            let target = qualified(&config.target_schema, &table);
-            let exists: bool = transaction
-                .query_one("SELECT to_regclass($1::text) IS NOT NULL", &[&target])
-                .map_err(|_| "storage_failed")?
-                .get(0);
-            if !exists {
-                report.push(clyote_core::destinations::TableRename {
-                    stream: stream.clone(),
-                    table: target,
-                    renamed: Vec::new(),
-                    missing: true,
-                });
-                continue;
-            }
-            let columns: Vec<String> = transaction
-                .query(
-                    "SELECT column_name::text FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2",
-                    &[&config.target_schema, &table],
-                )
-                .map_err(|_| "storage_failed")?
-                .iter()
-                .map(|row| row.get(0))
-                .collect();
-            let mut renamed = Vec::new();
-            for (from, to) in renames {
-                let has_old = columns.iter().any(|column| column == from);
-                let has_new = columns.iter().any(|column| column == to);
-                if has_old && has_new {
-                    return Err("migrate_columns_conflict");
-                }
-                if has_old {
-                    if !dry_run {
-                        transaction
-                            .batch_execute(&format!(
-                                "ALTER TABLE {target} RENAME COLUMN {} TO {}",
-                                quote_ident(from),
-                                quote_ident(to)
-                            ))
-                            .map_err(|_| "storage_failed")?;
-                    }
-                    renamed.push(((*from).to_owned(), (*to).to_owned()));
-                }
-            }
-            report.push(clyote_core::destinations::TableRename {
-                stream: stream.clone(),
-                table: target,
-                renamed,
-                missing: false,
-            });
-        }
-        if dry_run {
-            transaction.rollback().map_err(|_| "storage_failed")?;
-        } else {
-            transaction.commit().map_err(|_| "storage_failed")?;
-        }
-        Ok(report)
-    }
-
     /// For a connection that only keeps control records and may have sat idle: see
     /// [`Session::check`]. A call that follows reports a server that cannot be reached.
     pub(crate) fn check_connection(&self, timeout: Duration) {
@@ -478,14 +395,6 @@ impl PgControlStore {
     pub(crate) fn session(&self) -> SharedSession {
         Arc::clone(&self.session)
     }
-}
-
-/// The control table a release under the former name kept in `schema`, qualified and quoted.
-fn former_control_table(schema: &str) -> String {
-    qualified(
-        schema,
-        &clyote_core::legacy_store::former_stored_name(CONTROL_TABLE),
-    )
 }
 
 fn ensure_control_table(
@@ -518,34 +427,6 @@ fn ensure_control_table(
 }
 
 impl CommitControlPort for PgControlStore {
-    /// Whether the control table of a release under the former name exists in the schema and holds
-    /// the commit pointer of the pipeline. Asked only when this build's table holds no control
-    /// state of the pipeline.
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        _timeout: Duration,
-    ) -> Result<bool, CommitError> {
-        let mut session = lock(&self.session)?;
-        let client = session.client()?;
-        let exists: bool = client
-            .query_one(
-                "SELECT to_regclass($1::text) IS NOT NULL",
-                &[&self.former_objects],
-            )
-            .map_err(|_| CommitError::StoreFailure)?
-            .get(0);
-        if !exists {
-            return Ok(false);
-        }
-        Ok(read_object(
-            client,
-            &self.former_objects,
-            &clyote_core::commit::pointer_path(pipeline_id),
-        )?
-        .is_some())
-    }
-
     fn read(
         &mut self,
         path: &str,

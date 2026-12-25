@@ -1,5 +1,5 @@
 //! A relative DuckDB `path` follows the Pipeline's folder, for the destination and for the source,
-//! whatever folder the command runs from. A database an earlier build made in the current folder is
+//! whatever folder the command runs from. A database in the current folder is
 //! named and not replaced by an empty one.
 #![cfg(all(feature = "duckdb", feature = "files", feature = "localfs"))]
 
@@ -139,10 +139,10 @@ fn a_relative_database_follows_the_pipelines_folder() {
     exits(&bundle.run(&elsewhere, "pipelines/back/pipeline.yaml"), 0);
     exits(&bundle.run(&root, "pipelines/back/pipeline.yaml"), 0);
 
-    // As an earlier build left it: the database in the current folder, none beside the Pipeline.
+    // The database in the current folder, none beside the Pipeline.
     let left = root.join("users.duckdb");
     std::fs::rename(&own, &left).unwrap();
-    // A command that only inspects may be the first one after an update: it says the same.
+    // A command that only inspects may come first: it says the same.
     for words in [
         &["run"][..],
         &["status"],

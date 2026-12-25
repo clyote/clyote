@@ -1,12 +1,22 @@
 //! Where the Blob service is: the public endpoint of a storage account, or a custom endpoint
-//! (an emulator or a private endpoint). A custom endpoint is path-style: the account name is the
-//! first path segment. Plain HTTP is accepted only for a loopback address, and only when the
-//! caller states that it allows it.
+//! (another Azure cloud, a zone, an emulator or a gateway). A custom endpoint is path-style, the
+//! account name the first path segment, unless its host is one of Azure's that names the account.
+//! Plain HTTP is accepted only for a loopback address, and only when the caller states that it
+//! allows it.
 use clyote_core::execution::ExecutionError;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The public Blob service host of a storage account.
 const PUBLIC_HOST_SUFFIX: &str = "blob.core.windows.net";
+
+/// The domains only Azure answers Blob Storage on: the public cloud, the government and China
+/// clouds, and the zonal names.
+pub const AZURE_BLOB_DOMAINS: &[&str] = &[
+    PUBLIC_HOST_SUFFIX,
+    "blob.core.usgovcloudapi.net",
+    "blob.core.chinacloudapi.cn",
+    "blob.storage.azure.net",
+];
 
 /// The Blob service endpoint of one storage account.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,7 +24,7 @@ pub struct BlobEndpoint {
     /// Scheme and authority, with no trailing slash, such as `https://account.blob.core.windows.net`.
     base: String,
     account: String,
-    /// `true` for a custom endpoint: the account name is then the first path segment.
+    /// `true` when the host does not name the account: it is then the first path segment.
     path_style: bool,
 }
 
@@ -34,7 +44,8 @@ impl BlobEndpoint {
         })
     }
 
-    /// A custom, path-style endpoint for `account`. The endpoint must be an origin: a scheme, a
+    /// A custom endpoint for `account`, path-style unless the host is `<account>.` followed by a
+    /// name of [`AZURE_BLOB_DOMAINS`]. The endpoint must be an origin: a scheme, a
     /// host and an optional port, with no path, query or credentials. It must be `https`, unless
     /// `allow_insecure_loopback` is set and the host is a loopback address, in which case plain
     /// `http` is accepted for that address only.
@@ -71,7 +82,7 @@ impl BlobEndpoint {
         Ok(Self {
             base: format!("{}://{host}{port}", url.scheme()),
             account: account.to_owned(),
-            path_style: true,
+            path_style: !names_account(host, account),
         })
     }
 
@@ -86,7 +97,7 @@ impl BlobEndpoint {
     }
 
     /// The encoded request path of a container (`blob` is `None`) or of one blob in it. The path
-    /// includes the account name for a custom endpoint.
+    /// includes the account name when the host does not.
     pub fn resource_path(&self, container: &str, blob: Option<&str>) -> String {
         let mut path = String::new();
         if self.path_style {
@@ -106,6 +117,20 @@ impl BlobEndpoint {
     pub fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base)
     }
+}
+
+/// Whether `host` is one of Azure's that carries `account` in its name: `<account>.` and then a
+/// domain of [`AZURE_BLOB_DOMAINS`], or a name below one, as a zone or a private link has.
+fn names_account(host: &str, account: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    host.strip_prefix(account)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|rest| {
+            AZURE_BLOB_DOMAINS.iter().any(|domain| {
+                rest.strip_suffix(domain)
+                    .is_some_and(|below| below.is_empty() || below.ends_with('.'))
+            })
+        })
 }
 
 /// Whether `name` is a storage account name: 3 to 24 lowercase ASCII letters or digits.

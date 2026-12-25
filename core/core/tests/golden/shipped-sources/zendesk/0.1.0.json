@@ -1,0 +1,130 @@
+{
+  "id": "zendesk",
+  "lowered_sha256": "c23b438fc1cb6c2aa10799206ee8badcd86f2d98be22bad53a710c8224573ce4",
+  "manifest_sha256": "7bc5d3abd694fad4c04f21a150cb12f947f11995d94fcf7c8894b217e6ea2f40",
+  "streams": [
+    {
+      "cursor_definition_sha256": "3d64908a0f84f25e83c806c018c5d6b73b8d3246f3029d31d8833794215bd734",
+      "cursor_field": "generated_timestamp",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "generated_timestamp",
+          "format": "%s",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"tickets\"]",
+        "version": 1
+      },
+      "definition_sha256": "1b441657f9fdb02b5572a9e95709781f0d419a2dd4d6fbbf98ee9cbc27282211",
+      "name": "tickets",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "eab962ddd02d27faf1888a6aaf222ba5fa951d0b5f603ecb240b1a68fbee9abc",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "3170b139e3727ce5d049465100aae12d6a794bfe80d5ca3e59d046be82948d2a",
+      "cursor_field": "updated_at",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "updated_at",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"users\"]",
+        "version": 1
+      },
+      "definition_sha256": "abb579ed61abf1ace246131db0422cc9d0aa9c9ef69774f8a6e84a930a2ded2c",
+      "name": "users",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "5afb71f39aed6fcdd6003148c74241be3011ac4d5e961315bfab85dd86efe589",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "63e74d0ef9a1d800869c498d504ca858e5d06b81ba7f6337f2d5018477d06bff",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"organizations\"]",
+        "version": 1
+      },
+      "definition_sha256": "3853609cde48bf2a0c884a36c894fbeb525573688130bc26b53bea8edb34e1dc",
+      "name": "organizations",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "f8f3b5a547c98ff4e9690ef579e9fcb924c3a2bd388e849a6b17d5676c90f782",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "b85ad3db0271b766382eeea6dba19b39bad6c0ef137e84a88f24d9298e56a9c6",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"ticket_metrics\"]",
+        "version": 1
+      },
+      "definition_sha256": "935bd3b8c6a4f98f26d5d6ff151090a0886e704f26eb5a7d3715eadb225b2699",
+      "name": "ticket_metrics",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "f4a3d51a4eef39e62bf6585ba0d1957fa250f57a9dc39921e0a80c36fee756a3",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "e8d53b6a652ffb0b38f59df1bdfad079c9280144a9f225af33c736fd75701c53",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"satisfaction_ratings\"]",
+        "version": 1
+      },
+      "definition_sha256": "93bcf73807b605a004014cbb63a0c4005b845af7262a835fcdceddb58809b1ff",
+      "name": "satisfaction_ratings",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "1a34a79f0dad7e4f7f2ad57f408e1646b7c2b058f03fca7052f6a85dd7d38141",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    }
+  ],
+  "version": "0.1.0"
+}

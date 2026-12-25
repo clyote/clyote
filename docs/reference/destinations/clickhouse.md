@@ -31,13 +31,13 @@
 
 ## Configuration
 
-- `url`: ClickHouse HTTP endpoint (`https://` required by default; `http://` is permitted only for loopback hosts when `allow_insecure_http_loopback: true`).
+- `url`: ClickHouse HTTP endpoint (`https://` required by default; `http://` is permitted only for loopback hosts when `allow_insecure_loopback: true`).
 - `database`: Target database name. It must use the `Atomic` database engine, because both overwrite modes publish with `EXCHANGE TABLES`.
 - `table_prefix`: Prefix for target, staging, and control tables (default: `clyote`).
 - `write_mode`: `overwrite`, `append`, or `overwrite_deduped` (default: `overwrite`). An incremental stream takes `append` only.
 - `user_secret` / `password_secret`: Secret references resolved through Clyote's secret port.
 - `use_json_type`: Map object/array fields to `JSON` (ClickHouse >= 24.8) instead of `String` (default: `false`).
-- `allow_insecure_http_loopback`: Allow plain HTTP only to `127.0.0.1`, `::1`, or `localhost` (default: `false`).
+- `allow_insecure_loopback`: Allow plain HTTP only to `127.0.0.1`, `::1`, or `localhost` (default: `false`).
 - `reject_empty_overwrite`: Accepted only as `true`, which is also the default. An overwrite whose stream has no rows is always refused.
 - `require_strict_lease`: Refused (`true` is unsupported). A fenced lease needs a conditional write, which ClickHouse does not have; the run lease described below is best effort.
 

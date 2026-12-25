@@ -138,7 +138,7 @@ YAML
         if [[ "$type" == gcs ]]; then
             printf '    bucket: %s\n    format: %s\n' "$bucket" "$format"
         else
-            printf '    project_id: %s\n    dataset_id: %s\n    location: %s\n' \
+            printf '    project: %s\n    dataset: %s\n    location: %s\n' \
                 "$GCP_PROJECT" "$dataset" "$GCP_LOCATION"
         fi
         cat <<YAML

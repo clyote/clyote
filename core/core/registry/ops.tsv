@@ -36,8 +36,7 @@ commit_pointer_too_large	commit	clyote-ops	The control pointer would exceed its 
 compaction_busy	flat-parts	clyote-ops	Another operation holds the compaction lease.	Wait for the active compaction to finish before retrying.
 configuration_invalid	configuration	clyote-ops	The selected configuration failed validation.	Run clyote validate against the same pipeline and fix the diagnostics.
 control_bucket_invalid	control	clyote-ops	The value of CLYOTE_CONTROL_BUCKET is not a valid Cloud Storage bucket name.	Set CLYOTE_CONTROL_BUCKET to the name of the bucket alone, with no gs:// and no path.
-control_state_invalid	control	clyote-ops	The control state could not be validated.	Check the selected control location and investigate pointer or manifest integrity.
-databricks_column_mapping_required	migrate	clyote-ops	A Databricks table has no column mapping, so Delta cannot rename its column and the migration stops before it changes any table.	Enable column mapping on each table as the output says, after checking its readers, then run clyote ops migrate again.
+control_state_invalid	control	clyote-ops	The control state could not be validated.	Check the control location, pointer and manifest integrity.
 day_too_large	flat-parts	clyote-ops	A day exceeded the compaction byte limit.	Review the day's size and increase the compaction byte limit if appropriate.
 deadline_invalid	execution	clyote-ops	The time limit of the run is shorter than 20 seconds, so it did not start.	Set limits.deadline_seconds of the Pipeline to 20 or more.
 destination_adapter_unavailable	destination	clyote-ops	This build or process has no destination of the type the pipeline names.	Check the destination type, and use a build that has it.
@@ -73,11 +72,6 @@ low_ratio_invalid	repair	clyote-ops	The --low-ratio of a repair is negative or n
 max_day_bytes_invalid	flat-parts	clyote-ops	The compaction byte limit is invalid.	Pass a positive --max-day-bytes value.
 max_runs_invalid	repair	clyote-ops	The --max-runs of a repair is outside 1 to 1000, so nothing ran.	Pass a --max-runs from 1 to 1000.
 merge_failed	flat-parts	clyote-ops	Compaction could not produce the merged Parquet file.	Check the input parts and available temporary storage before retrying.
-migrate_column_dependency	migrate	clyote-ops	Something the migration cannot make again depends on a column it renames (a view, computed column, index or check), so it stops before any table changes.	Drop what depends on the column, run clyote ops migrate again, then make it again over the new column name.
-migrate_columns_conflict	migrate	clyote-ops	A table or sheet holds both the old and the new name of a renamed column, so renaming would lose one of them and the migration stops.	Merge the two columns or drop the one you do not need, then run clyote ops migrate again.
-migrate_failed	migrate	clyote-ops	The migration stopped part-way: a part could not be rewritten, a table could not be renamed, or the version could not be recorded.	Read the cause in the output, fix it, and run clyote ops migrate again; it resumes and repeats nothing.
-migrate_scope_invalid	migrate	clyote-ops	The pipeline ID or the --timeout-seconds value of the migration is invalid.	Pass a valid pipeline file and a --timeout-seconds value from 1 to 604800.
-migrate_unavailable	migrate	clyote-ops	The migration could not open the control state or the data of the destination.	Check the destination location, credentials and access, then retry.
 name_taken	flat-parts	clyote-ops	An existing object occupies the compaction output name.	Inspect the existing object and resolve the name conflict before retrying.
 output_not_stored	flat-parts	clyote-ops	The merged Parquet output could not be verified in storage.	Check output storage permissions and availability before retrying.
 pipeline_active	pipeline	clyote-ops	The pipeline has an active lease or needs reconciliation.	Wait for the active operation or reconcile its provider state before retrying.

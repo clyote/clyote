@@ -12,8 +12,8 @@
 //! A view's objects are its segments' objects in order, then its inline objects. Readers verify
 //! every segment's path, generation, size, digest, schema version, pipeline, stream and count,
 //! and fail closed on any mismatch. A pointer holding a segment carries schema version
-//! [`POINTER_SCHEMA_VERSION_VIEW_SEGMENTS`], which older binaries refuse rather than drop the
-//! segments on their next write.
+//! [`POINTER_SCHEMA_VERSION_VIEW_SEGMENTS`], which a binary that does not know it refuses rather
+//! than drop the segments on its next write.
 use super::{
     CommitControlPort, CommitError, CommitPointer, MAX_POINTER_BYTES, ObjectRef, StreamView,
     read_verified_record, valid_digest, valid_segment,

@@ -61,6 +61,7 @@ const DIARIZATION_PROMPT: &str = " Label each segment with its speaker (`speaker
 const SUMMARY_PROMPT: &str = "Summarize the text in a short paragraph. State the topic, what was asked and how it ended. Use only what the text says.";
 const SENTIMENT_PROMPT: &str = "Judge the sentiment of the speaker in the input as positive, neutral, negative or mixed. Give a score from -1 (most negative) to 1 (most positive).";
 const CLASSIFICATION_PROMPT: &str = "Classify the input with the labels below. Use only a label id from the list. Answer `other` when no label fits and say in `other_suggestion` what label would. Give a confidence from 0 to 1 and a one-sentence rationale.";
+const MULTI_LABEL_PROMPT: &str = " Give every label that applies, each once; `other` stands alone.";
 
 /// The text an operation reads, and the row it reads it from.
 pub(crate) struct Inputs<'a> {
@@ -132,7 +133,13 @@ fn instruction(plan: &PlannedOperation, context: &Value) -> Result<String, ItemE
         }
         (OperationKind::Summary, None) => SUMMARY_PROMPT.to_owned(),
         (OperationKind::Sentiment, None) => SENTIMENT_PROMPT.to_owned(),
-        (OperationKind::Classification(_), None) => CLASSIFICATION_PROMPT.to_owned(),
+        (OperationKind::Classification(classification), None) => {
+            let mut text = CLASSIFICATION_PROMPT.to_owned();
+            if classification.multi_label {
+                text.push_str(MULTI_LABEL_PROMPT);
+            }
+            text
+        }
         // `parse` demands instructions, so this is a plan built by hand without them.
         (OperationKind::Structured { .. }, None) => {
             return Err(ItemError::permanent(CODE_INVALID_REQUEST));
@@ -196,6 +203,33 @@ pub(crate) fn render_metadata(
     metadata_of(operation, &allowed(columns, allow))
 }
 
+/// What a `prompt:` template of a classification reads beside the row: the taxonomy's name and
+/// version, whether it takes several labels, the label `other` and the labels themselves.
+fn add_taxonomy(context: &mut Value, plan: &PlannedOperation, classification: &Classification) {
+    let (name, version) = plan
+        .taxonomy_version
+        .as_deref()
+        .and_then(|identity| identity.rsplit_once('@'))
+        .unwrap_or_default();
+    let labels: Vec<Value> = plan
+        .labels
+        .iter()
+        .flatten()
+        .map(|label| {
+            json!({
+                "id": label.id,
+                "description": label.description,
+                "examples": label.examples,
+            })
+        })
+        .collect();
+    context["taxonomy_name"] = json!(name);
+    context["taxonomy_version"] = json!(version.parse::<u64>().ok());
+    context["multi_label"] = json!(classification.multi_label);
+    context["other_label"] = json!(OTHER_LABEL);
+    context["labels"] = Value::Array(labels);
+}
+
 /// Renders the instruction and the user parts of `plan` for one item.
 pub(crate) fn render_operation(
     plan: &PlannedOperation,
@@ -208,11 +242,14 @@ pub(crate) fn render_operation(
     let input = prompt_template(&operation.kind, plan.prompt_text.as_deref())
         .map(|template| Takes::by_prompt(template).of(&row))
         .unwrap_or_default();
-    let context = json!({
+    let mut context = json!({
         "input": input,
         "text": inputs.text,
         "metadata": metadata,
     });
+    if let OperationKind::Classification(classification) = &operation.kind {
+        add_taxonomy(&mut context, plan, classification);
+    }
     let mut parts = Vec::new();
     match &operation.from {
         Source::Audio => {
@@ -561,7 +598,13 @@ fn classification_columns(
                 .to_owned(),
         ]
     };
-    if !chosen.iter().all(|id| known(id)) {
+    // A label is given once, and `other`, which says that no label fits, never beside one.
+    let repeated = chosen
+        .iter()
+        .enumerate()
+        .any(|(index, id)| chosen[..index].contains(id));
+    let other_beside = chosen.len() > 1 && chosen.iter().any(|id| id == OTHER_LABEL);
+    if repeated || other_beside || !chosen.iter().all(|id| known(id)) {
         return Err(invalid());
     }
     put("", json!(chosen[0]));

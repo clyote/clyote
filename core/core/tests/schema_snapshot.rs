@@ -29,24 +29,15 @@
 //! stale permission. An entry for the working tree (`UNRELEASED`) turns into an entry for the
 //! release when that release is snapshotted.
 //!
-//! # Two lineages
-//!
-//! The releases before `FIRST_RELEASE_UNDER_THE_CURRENT_NAME` (`0.1.x`) published their schemas
-//! under the product's first name, with that name in the file names and in the `api_version` of
-//! every document. Their folders stay as history, byte for byte and with the file names they were
-//! released with, and every test of the files (`a_snapshot_is_the_files_its_digests_name`, the
-//! history test) reads them. The classifier and the `min_clyote` check read only the releases
-//! from `FIRST_RELEASE_UNDER_THE_CURRENT_NAME` on: a schema that has another file name is another
-//! schema to the classifier, and nothing in the first lineage can show what a Clyote manifest
-//! needs. The first release under the current name, `0.2.0`, has no release of its lineage before it,
-//! so the history of the current lineage starts with the release after it.
+//! With no snapshot at all there is nothing to compare with and the tests pass; the comparison
+//! starts with the first one.
 //!
 //! # Taking the snapshot of a release (the one documented step, no build needed)
 //!
 //! After release `X.Y.Z` is merged and tagged, add `golden/schema-snapshot/X.Y.Z/` with the
 //! commands of `docs/operations/release.md` ("Snapshot the schemas of the release"): a `git show`
-//! of each file of `schemas/` at the tag, `sha256sum` over them, and the `SOURCE.txt`. Older
-//! release folders stay: the `min_clyote` check reads the manifest schema of each of them.
+//! of each file of `schemas/` at the tag, `sha256sum` over them, and the `SOURCE.txt`. A snapshot
+//! stays: the `min_clyote` check reads the manifest schema of each of them.
 //!
 //! # `min_clyote`
 //!
@@ -54,9 +45,9 @@
 //! the manifest of the entry against the manifest schema of that release and fails when the
 //! schema refuses it: the manifest then uses a field the release did not know. A `min_clyote`
 //! newer than every snapshot but not newer than this workspace is not checked yet (the schema of
-//! that release is not snapshotted, and the same holds while no release of the current lineage is);
-//! one newer than this workspace names a release that does not exist, and one older than the first
-//! snapshot of the lineage fails, since nothing can show that it holds.
+//! that release is not snapshotted, and the same holds while there is no snapshot); one newer than
+//! this workspace names a release that does not exist, and one older than the first snapshot
+//! fails, since nothing can show that it holds.
 //! The schema is the whole check: a feature that only the loader of a release understands (a
 //! value the schema accepts and an older loader refused) is not seen here.
 use serde_json::{Map, Value};
@@ -85,7 +76,7 @@ struct AllowedBreaking {
     reason: &'static str,
 }
 
-/// Empty: no release since 0.1.7 broke a schema. Add an entry only on the owner's word.
+/// Empty. Add an entry only on the owner's word.
 const ALLOWED_BREAKING: &[AllowedBreaking] = &[];
 
 // ---- the summary of a schema --------------------------------------------------------------
@@ -638,17 +629,15 @@ fn workspace_release() -> (u64, u64, u64) {
     release_number(env!("CARGO_PKG_VERSION")).expect("the workspace version is x.y.z")
 }
 
-/// The first release published under the product's current name. The snapshots before it are the
-/// history of the first name.
-const FIRST_RELEASE_UNDER_THE_CURRENT_NAME: (u64, u64, u64) = (0, 2, 0);
-
 /// One snapshotted release: `(number, name, folder)`.
 type Release = ((u64, u64, u64), String, PathBuf);
 
-/// Every snapshotted release of both lineages, oldest first.
-fn all_snapshots() -> Vec<Release> {
-    let mut found: Vec<_> = std::fs::read_dir(snapshot_root())
-        .expect("core/core/tests/golden/schema-snapshot exists")
+/// Every snapshotted release under `root`, oldest first; none when the folder is not there.
+fn snapshots_in(root: &Path) -> Vec<Release> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut found: Vec<_> = entries
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.is_dir())
         .filter_map(|path| {
@@ -660,17 +649,14 @@ fn all_snapshots() -> Vec<Release> {
     found
 }
 
-/// The snapshotted releases of the current name's lineage, oldest first.
-fn releases() -> Vec<Release> {
-    all_snapshots()
-        .into_iter()
-        .filter(|(number, _, _)| *number >= FIRST_RELEASE_UNDER_THE_CURRENT_NAME)
-        .collect()
+/// The snapshots of this repository.
+fn all_snapshots() -> Vec<Release> {
+    snapshots_in(&snapshot_root())
 }
 
-/// The newest snapshot of the current name's lineage; none before the first such release is taken.
+/// The newest snapshot; none before the first one is taken.
 fn newest_release() -> Option<Release> {
-    releases().pop()
+    all_snapshots().pop()
 }
 
 /// The names of the `*.schema.json` files of a folder, sorted.
@@ -758,16 +744,11 @@ fn release_changes<'a>(history: &'a [(String, Differences)], release: &str) -> &
         .1
 }
 
-/// The differences between each snapshot and the one before it in the same lineage:
-/// `(release, differences)`. The first release of the current name has no predecessor to compare
-/// with: the release before it published other file names.
-fn changes_between_releases() -> Vec<(String, Differences)> {
-    let all = all_snapshots();
-    all.windows(2)
-        .filter(|pair| {
-            (pair[0].0 >= FIRST_RELEASE_UNDER_THE_CURRENT_NAME)
-                == (pair[1].0 >= FIRST_RELEASE_UNDER_THE_CURRENT_NAME)
-        })
+/// The differences between each snapshot of `releases` and the one before it:
+/// `(release, differences)`.
+fn changes_between(releases: &[Release]) -> Vec<(String, Differences)> {
+    releases
+        .windows(2)
         .map(|pair| {
             (
                 pair[1].1.clone(),
@@ -777,71 +758,106 @@ fn changes_between_releases() -> Vec<(String, Differences)> {
         .collect()
 }
 
+/// The history of the snapshots of this repository.
+fn changes_between_releases() -> Vec<(String, Differences)> {
+    changes_between(&all_snapshots())
+}
+
+// ---- the guards of the folders ------------------------------------------------------------------
+
+/// The name of the newest snapshot of `releases` when it is newer than `workspace`: a snapshot is
+/// taken after its release.
+fn snapshot_of_the_future(releases: &[Release], workspace: (u64, u64, u64)) -> Option<&str> {
+    let (number, name, _) = releases.last()?;
+    (*number > workspace).then_some(name.as_str())
+}
+
+/// What makes the folder of `release` another thing than what that release published: a file that
+/// has not the digest `SHA256SUMS` names, a file list that disagrees, no manifest schema, a file
+/// that is not JSON, or a `SOURCE.txt` that does not name the release and a commit.
+fn snapshot_faults(release: &str, folder: &Path) -> Vec<String> {
+    let mut faults = Vec::new();
+    let Ok(sums) = std::fs::read_to_string(folder.join("SHA256SUMS")) else {
+        return vec![format!("{release}: no SHA256SUMS")];
+    };
+    let mut listed = BTreeMap::new();
+    for line in sums.lines().filter(|line| !line.trim().is_empty()) {
+        match line.split_whitespace().collect::<Vec<_>>()[..] {
+            [digest, name] => {
+                listed.insert(name.to_owned(), digest.to_owned());
+            }
+            _ => faults.push(format!("{release}/SHA256SUMS: bad line {line:?}")),
+        }
+    }
+    let files = schema_files(folder);
+    if listed.keys().cloned().collect::<Vec<_>>() != files {
+        faults.push(format!(
+            "{release}: SHA256SUMS and the schema files of the folder differ"
+        ));
+    }
+    if !files.iter().any(|name| name == MANIFEST_SCHEMA) {
+        faults.push(format!("{release}: no {MANIFEST_SCHEMA}"));
+    }
+    for name in &files {
+        let bytes = std::fs::read(folder.join(name)).unwrap();
+        if listed
+            .get(name)
+            .is_some_and(|digest| clyote_core::digest::sha256_hex(&bytes) != *digest)
+        {
+            faults.push(format!(
+                "{release}/{name} is not the file that release published"
+            ));
+        }
+        if let Err(error) = serde_json::from_slice::<Value>(&bytes) {
+            faults.push(format!("{release}/{name}: {error}"));
+        }
+    }
+    let source = std::fs::read_to_string(folder.join("SOURCE.txt")).unwrap_or_default();
+    let mut lines = source.lines();
+    if lines.next() != Some(format!("release: {release}").as_str()) {
+        faults.push(format!("{release}/SOURCE.txt does not name the release"));
+    }
+    let commit = lines.next().and_then(|line| line.strip_prefix("commit: "));
+    if !commit.is_some_and(|commit| {
+        commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }) {
+        faults.push(format!("{release}/SOURCE.txt names no commit"));
+    }
+    faults
+}
+
+/// The schema files of the snapshot `folder` that the folder `present` does not have.
+fn gone_schemas(folder: &Path, present: &Path) -> Vec<String> {
+    let present: BTreeSet<String> = schema_files(present).into_iter().collect();
+    schema_files(folder)
+        .into_iter()
+        .filter(|file| !present.contains(file))
+        .collect()
+}
+
 // ---- the tests ----------------------------------------------------------------------------------
 
-/// The releases whose schemas are kept: a snapshot of a release that shipped is never removed,
-/// because the `min_clyote` check and the history of the classifier read it.
+/// The newest snapshot is of a release this tree has reached.
 #[test]
-fn the_snapshots_of_the_released_tags_are_kept() {
+fn the_newest_snapshot_is_not_newer_than_this_workspace() {
     let all = all_snapshots();
-    let names: Vec<String> = all.iter().map(|(_, name, _)| name.clone()).collect();
-    for expected in ["0.1.7", "0.1.8", "0.1.9", "0.1.10", "0.2.0"] {
-        assert!(
-            names.iter().any(|name| name == expected),
-            "the snapshot of release {expected} is missing: {names:?}"
-        );
-    }
-    let (newest, name, _) = all.last().expect("snapshots exist").clone();
-    assert!(
-        newest <= workspace_release(),
-        "the snapshot {name} is newer than this workspace ({}): a snapshot is taken after its release",
+    assert_eq!(
+        snapshot_of_the_future(&all, workspace_release()),
+        None,
+        "a snapshot is newer than this workspace ({}): it is taken after its release",
         env!("CARGO_PKG_VERSION")
     );
 }
 
-/// A snapshot is what its release published: every file has the digest `SHA256SUMS` names, the
-/// file lists agree, every file is JSON, and `SOURCE.txt` names the release and a commit. A copy
-/// that was edited, reformatted or checked out with other line endings fails here.
+/// A snapshot is what its release published. A copy that was edited, reformatted or checked out
+/// with other line endings fails here.
 #[test]
 fn a_snapshot_is_the_files_its_digests_name() {
-    for (_, release, folder) in all_snapshots() {
-        let sums = std::fs::read_to_string(folder.join("SHA256SUMS"))
-            .unwrap_or_else(|error| panic!("{release}/SHA256SUMS: {error}"));
-        let mut listed = BTreeMap::new();
-        for line in sums.lines().filter(|line| !line.trim().is_empty()) {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            assert_eq!(parts.len(), 2, "{release}/SHA256SUMS: bad line {line:?}");
-            listed.insert(parts[1].to_owned(), parts[0].to_owned());
-        }
-        let files = schema_files(&folder);
-        assert_eq!(
-            listed.keys().cloned().collect::<Vec<_>>(),
-            files,
-            "{release}: SHA256SUMS and the schema files of the folder differ"
-        );
-        for (name, digest) in &listed {
-            let bytes = std::fs::read(folder.join(name)).unwrap();
-            assert_eq!(
-                clyote_core::digest::sha256_hex(&bytes),
-                *digest,
-                "{release}/{name} is not the file that release published (the digest printed first is the file's)"
-            );
-            serde_json::from_slice::<Value>(&bytes)
-                .unwrap_or_else(|error| panic!("{release}/{name}: {error}"));
-        }
-        let source = std::fs::read_to_string(folder.join("SOURCE.txt"))
-            .unwrap_or_else(|error| panic!("{release}/SOURCE.txt: {error}"));
-        let mut lines = source.lines();
-        assert_eq!(lines.next(), Some(format!("release: {release}").as_str()));
-        let commit = lines
-            .next()
-            .and_then(|line| line.strip_prefix("commit: "))
-            .unwrap_or_else(|| panic!("{release}/SOURCE.txt names no commit"));
-        assert!(
-            commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
-            "{release}/SOURCE.txt: {commit:?} is not a commit"
-        );
-    }
+    let faults: Vec<String> = all_snapshots()
+        .iter()
+        .flat_map(|(_, release, folder)| snapshot_faults(release, folder))
+        .collect();
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 /// Removing a published schema breaks the editors and the users that read it: a snapshot of the
@@ -850,22 +866,17 @@ fn a_snapshot_is_the_files_its_digests_name() {
 #[test]
 fn no_snapshot_names_a_schema_that_is_gone() {
     let Some((_, name, folder)) = newest_release() else {
-        eprintln!("no release of the current name is snapshotted yet: no schema can be gone");
+        eprintln!("no release is snapshotted yet: no schema can be gone");
         return;
     };
-    let present: BTreeSet<String> = schema_files(&repository().join("schemas"))
-        .into_iter()
-        .collect();
-    let gone: Vec<String> = schema_files(&folder)
-        .into_iter()
-        .filter(|file| !present.contains(file))
-        .collect();
+    let schemas = repository().join("schemas");
+    let gone = gone_schemas(&folder, &schemas);
     assert!(
         gone.is_empty(),
         "snapshot {name} has schemas that are gone: {gone:?}. Removing a published schema breaks editors and users that read it."
     );
-    for file in &present {
-        if !folder.join(file).exists() {
+    for file in schema_files(&schemas) {
+        if !folder.join(&file).exists() {
             eprintln!(
                 "schemas/{file}: published after release {name}, snapshotted at the next release"
             );
@@ -873,14 +884,96 @@ fn no_snapshot_names_a_schema_that_is_gone() {
     }
 }
 
+/// A made-up folder of snapshots under the target directory, removed first.
+fn made_up_snapshots(tag: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("schema-snapshot-{tag}"));
+    let _ = std::fs::remove_dir_all(&root);
+    root
+}
+
+/// Writes the snapshot `release` under `root`, with the manifest schema `schema`.
+fn write_snapshot(root: &Path, release: &str, schema: &Value) -> PathBuf {
+    let folder = root.join(release);
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = schema.to_string();
+    std::fs::write(folder.join(MANIFEST_SCHEMA), &text).unwrap();
+    std::fs::write(
+        folder.join("SHA256SUMS"),
+        format!(
+            "{}  {MANIFEST_SCHEMA}\n",
+            clyote_core::digest::sha256_hex(text.as_bytes())
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("SOURCE.txt"),
+        format!("release: {release}\ncommit: {}\n", "a".repeat(40)),
+    )
+    .unwrap();
+    folder
+}
+
+#[test]
+fn snapshots_are_read_in_version_order_and_a_missing_folder_has_none() {
+    let root = made_up_snapshots("order");
+    assert!(snapshots_in(&root).is_empty());
+    assert!(changes_between(&snapshots_in(&root)).is_empty());
+    for release in ["1.10.0", "1.9.0"] {
+        write_snapshot(&root, release, &serde_json::json!({}));
+    }
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    let all = snapshots_in(&root);
+    let names: Vec<&str> = all.iter().map(|(_, name, _)| name.as_str()).collect();
+    assert_eq!(names, ["1.9.0", "1.10.0"]);
+    assert_eq!(snapshot_of_the_future(&all, (1, 10, 0)), None);
+    assert_eq!(snapshot_of_the_future(&all, (1, 9, 0)), Some("1.10.0"));
+}
+
+#[test]
+fn a_snapshot_that_is_not_what_was_published_is_found() {
+    let root = made_up_snapshots("faults");
+    let folder = write_snapshot(&root, "1.0.0", &serde_json::json!({"type": "object"}));
+    assert_eq!(snapshot_faults("1.0.0", &folder), Vec::<String>::new());
+    // Another release than the folder says.
+    assert_eq!(snapshot_faults("1.0.1", &folder).len(), 1);
+    std::fs::write(folder.join(MANIFEST_SCHEMA), "{}").unwrap();
+    assert_eq!(snapshot_faults("1.0.0", &folder).len(), 1);
+    std::fs::write(folder.join("other.schema.json"), "not JSON").unwrap();
+    let faults = snapshot_faults("1.0.0", &folder).join("\n");
+    assert!(faults.contains("differ"), "{faults}");
+    assert!(faults.contains("other.schema.json:"), "{faults}");
+    std::fs::remove_file(folder.join("SHA256SUMS")).unwrap();
+    assert_eq!(snapshot_faults("1.0.0", &folder).len(), 1);
+}
+
+#[test]
+fn a_schema_that_is_gone_and_a_release_that_broke_one_are_found() {
+    let root = made_up_snapshots("history");
+    let wide = serde_json::json!({"properties": {"a": {}, "b": {}}});
+    let narrow = serde_json::json!({"properties": {"a": {}}});
+    let first = write_snapshot(&root, "1.0.0", &wide);
+    let second = write_snapshot(&root, "1.1.0", &narrow);
+    let history = changes_between(&snapshots_in(&root));
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].0, "1.1.0");
+    assert_eq!(
+        unallowed(&history[0].0, &history[0].1),
+        [format!(
+            "schemas/{MANIFEST_SCHEMA}: #: property \"b\" removed"
+        )]
+    );
+    let present = made_up_snapshots("present");
+    std::fs::create_dir_all(&present).unwrap();
+    assert_eq!(gone_schemas(&first, &present), [MANIFEST_SCHEMA]);
+    assert!(gone_schemas(&first, &second).is_empty());
+}
+
 /// No published schema changed in a breaking way since the newest snapshotted release, unless the
 /// owner accepted the change (`ALLOWED_BREAKING`).
 #[test]
 fn no_schema_changed_in_a_breaking_way_since_the_last_release() {
     let Some((_, release, _)) = newest_release() else {
-        eprintln!(
-            "no release of the current name is snapshotted yet: nothing to compare the schemas with"
-        );
+        eprintln!("no release is snapshotted yet: nothing to compare the schemas with");
         return;
     };
     let failures = unallowed(UNRELEASED, &changes_since_last_release());
@@ -940,79 +1033,8 @@ fn every_allowed_break_is_a_real_difference_with_a_reason() {
     }
 }
 
-/// What the four snapshots of the first name say about the schemas, as a check on the data and on the reading of
-/// it: 0.1.8 changed no schema, 0.1.9 changed three, adding one decoder alternative to the
-/// manifest schema and rewording two descriptions (a description is not a difference), and 0.1.10
-/// added the format value `jsonl` to the view schema.
-#[test]
-fn the_history_of_the_schemas_from_0_1_7_to_0_1_10_is_additive() {
-    let history = changes_between_releases();
-    let of = |release: &str| release_changes(&history, release);
-    assert!(
-        of("0.1.8").is_empty(),
-        "0.1.8 published the schemas of 0.1.7 again: {:?}",
-        of("0.1.8")
-    );
-    let sums = |release: &str| {
-        std::fs::read_to_string(snapshot_root().join(release).join("SHA256SUMS")).unwrap()
-    };
-    assert_eq!(sums("0.1.7"), sums("0.1.8"));
-    let added: Vec<String> = of("0.1.9")
-        .iter()
-        .map(|(schema, change)| {
-            assert_eq!(change.kind, Kind::Additive, "{schema}: {}", change.key());
-            format!("{schema} {}", change.key())
-        })
-        .collect();
-    // The snapshots of these releases keep the file names of the product's first name.
-    let first_name = ["run", "nel"].concat();
-    assert_eq!(
-        added,
-        [format!(
-            "{first_name}-manifest.schema.json #/$defs/stream/properties/decoder/oneOf/3: subschema added"
-        )]
-    );
-    let added: Vec<String> = of("0.1.10")
-        .iter()
-        .map(|(schema, change)| {
-            assert_eq!(change.kind, Kind::Additive, "{schema}: {}", change.key());
-            format!("{schema} {}", change.what)
-        })
-        .collect();
-    assert_eq!(
-        added,
-        [format!(
-            "{first_name}-view.schema.json enum value \"jsonl\" added"
-        )]
-    );
-}
-
-/// The current lineage starts at 0.2.0, the first release under the current name: its snapshot has
-/// the current file names, it is compared with no earlier one, and the working tree and the index
-/// are checked against it from now on.
-#[test]
-fn the_current_lineage_starts_at_the_snapshot_of_0_2_0() {
-    let (number, name, folder) = releases()
-        .into_iter()
-        .next()
-        .expect("a release of the current name is snapshotted");
-    assert_eq!(number, FIRST_RELEASE_UNDER_THE_CURRENT_NAME, "{name}");
-    assert!(
-        folder.join(MANIFEST_SCHEMA).is_file(),
-        "{name} has no {MANIFEST_SCHEMA}"
-    );
-    assert!(
-        changes_between_releases()
-            .iter()
-            .all(|(release, _)| release != "0.2.0"),
-        "0.2.0 is compared with a release of the first name"
-    );
-    assert!(manifest_schemas().contains_key(&FIRST_RELEASE_UNDER_THE_CURRENT_NAME));
-}
-
 /// The real manifest schema, with a value added to an enum and with one taken away: a new value
-/// for a format is additive, a removed one is breaking, so the format value `jsonl` that a later
-/// release adds passes and its removal would not.
+/// for a format is additive and a removed one is breaking.
 #[test]
 fn a_new_value_in_a_real_enum_is_additive_and_its_removal_is_breaking() {
     let schema = working_tree()
@@ -1281,8 +1303,8 @@ fn min_clyote_failures(
         }
         let Some(schema) = schemas.get(&number) else {
             if newest.is_none_or(|newest| number > newest) {
-                // The release exists but its schema is not snapshotted yet (no release of the
-                // current name is): nothing to compare with.
+                // The release exists but its schema is not snapshotted yet: nothing to compare
+                // with.
                 continue;
             }
             failures.push(format!(
@@ -1334,7 +1356,7 @@ fn indexed_manifests() -> Vec<IndexedManifest> {
 
 /// The manifest schema of each snapshotted release.
 fn manifest_schemas() -> BTreeMap<(u64, u64, u64), Value> {
-    releases()
+    all_snapshots()
         .into_iter()
         .filter(|(_, _, folder)| folder.join(MANIFEST_SCHEMA).exists())
         .map(|(number, _, folder)| (number, read_json(&folder.join(MANIFEST_SCHEMA))))
@@ -1360,9 +1382,7 @@ fn the_index_is_checked_against_a_snapshot_and_the_newest_snapshot_accepts_every
     let entries = indexed_manifests();
     let schemas = manifest_schemas();
     if schemas.is_empty() {
-        eprintln!(
-            "no release of the current name is snapshotted yet: the index is not checked against a snapshot"
-        );
+        eprintln!("no release is snapshotted yet: the index is not checked against a snapshot");
         return;
     }
     let checked = entries
@@ -1397,12 +1417,12 @@ fn the_index_is_checked_against_a_snapshot_and_the_newest_snapshot_accepts_every
 fn a_manifest_that_uses_a_newer_field_than_its_min_clyote_is_found() {
     let old = serde_json::json!({"type": "object", "additionalProperties": false, "properties": {"a": {"type": "string"}}});
     let new = serde_json::json!({"type": "object", "additionalProperties": false, "properties": {"a": {"type": "string"}, "b": {"type": "string"}}});
-    let schemas = BTreeMap::from([((0, 1, 7), old), ((0, 1, 8), new)]);
-    let workspace = (0, 1, 9);
+    let schemas = BTreeMap::from([((1, 0, 7), old), ((1, 0, 8), new)]);
+    let workspace = (1, 0, 9);
     let entry = |minimum: &str, manifest: Value| {
         vec![(
             "items".to_owned(),
-            "0.1.0".to_owned(),
+            "1.0.0".to_owned(),
             minimum.to_owned(),
             manifest,
         )]
@@ -1412,25 +1432,25 @@ fn a_manifest_that_uses_a_newer_field_than_its_min_clyote_is_found() {
     let failures = |minimum: &str, manifest: &Value| {
         min_clyote_failures(&entry(minimum, manifest.clone()), &schemas, workspace)
     };
-    // The field `b` is new in 0.1.8: 0.1.7 is too low, 0.1.8 is right.
-    assert_eq!(failures("0.1.7", &uses_new).len(), 1);
-    assert!(failures("0.1.8", &uses_new).is_empty());
+    // The field `b` is new in 1.0.8: 1.0.7 is too low, 1.0.8 is right.
+    assert_eq!(failures("1.0.7", &uses_new).len(), 1);
+    assert!(failures("1.0.8", &uses_new).is_empty());
     // A manifest that needs nothing new may still name a higher minimum.
-    assert!(failures("0.1.8", &uses_old).is_empty());
-    assert!(failures("0.1.7", &uses_old).is_empty());
+    assert!(failures("1.0.8", &uses_old).is_empty());
+    assert!(failures("1.0.7", &uses_old).is_empty());
     // A release newer than every snapshot but not newer than the tree is not checked yet; one
     // older than the first cannot be; one newer than the tree does not exist.
-    assert!(failures("0.1.9", &uses_new).is_empty());
-    assert_eq!(failures("0.1.6", &uses_new).len(), 1);
+    assert!(failures("1.0.9", &uses_new).is_empty());
+    assert_eq!(failures("1.0.6", &uses_new).len(), 1);
     // With no snapshot at all, any release that exists is not checked yet.
     assert!(
         min_clyote_failures(
-            &entry("0.1.7", uses_new.clone()),
+            &entry("1.0.7", uses_new.clone()),
             &BTreeMap::new(),
             workspace
         )
         .is_empty()
     );
-    assert_eq!(failures("0.1.10", &uses_new).len(), 1);
+    assert_eq!(failures("1.0.10", &uses_new).len(), 1);
     assert_eq!(failures("latest", &uses_new).len(), 1);
 }

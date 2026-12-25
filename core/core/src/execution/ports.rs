@@ -40,8 +40,22 @@ pub struct HttpTransportOptions {
     /// exceeds the engine's per-attempt ceiling or what remains of the run. It is read by the
     /// engine at each send, not by the transport, so it plays no part in client selection.
     pub total_timeout: Option<Duration>,
+    /// The request goes to the service that a source or destination block points at. A client
+    /// then reaches it on a private network too, when it is this machine or a host the operator
+    /// named. Only an adapter sets it, never a document.
+    pub service_address: bool,
 }
 impl HttpTransportOptions {
+    /// The options of an adapter's request to its service: see
+    /// [`service_address`](Self::service_address).
+    #[must_use]
+    pub fn service() -> Self {
+        Self {
+            service_address: true,
+            ..Self::default()
+        }
+    }
+
     /// Whether these values are within the supported requester transport bounds.
     pub fn validate(&self) -> bool {
         [self.connect_timeout, self.read_timeout]
@@ -545,6 +559,19 @@ pub trait RecordSink {
         Ok(None)
     }
 
+    /// Drop the rows of `stream_index` this sink holds and has not committed: a run that stops
+    /// at a limit keeps only what it committed. `false` means the sink cannot, and a run whose
+    /// sink commits its own checkpoints then fails at the limit.
+    fn discard_uncommitted(&mut self, _stream_index: usize) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Whether the connection that held the staged rows is gone, although a commit landed: the
+    /// run stops at that commit.
+    fn has_lost_staging(&self) -> bool {
+        false
+    }
+
     /// The control store published the staged objects and cursor for this stream.
     fn checkpoint_published(&mut self, _stream_index: usize) {}
 
@@ -929,6 +956,19 @@ pub trait CompletingRecordSink: RecordSink {
         Err(ExecutionError::Unsupported)
     }
 
+    /// The rows of the run this sink holds for `stream_index`, when it can merge the stream's
+    /// committed view one object at a time (see [`crate::dedup::ByObjectStream`]). `None` when
+    /// it cannot.
+    fn rows_for_object_merge(&self, _stream_index: usize) -> Option<usize> {
+        None
+    }
+
+    /// Drop what a spilling sink holds of the committed view of `stream_index`, which is then
+    /// merged one object at a time. `false` when the sink cannot go on that way.
+    fn discard_spilled_committed(&mut self, _stream_index: usize) -> bool {
+        false
+    }
+
     /// Finish deduplicated output while periodically checking the run's lease,
     /// deadline, and cancellation state. Implementations that do not perform
     /// long-running compaction may use the default single checkpoint.
@@ -976,6 +1016,16 @@ pub trait DeduplicationProgress {
     /// run's work deadline. `None` when this progress holds no lease, which bounds nothing.
     fn lease_window(&mut self) -> Result<Option<Duration>> {
         Ok(None)
+    }
+
+    /// The bytes of one committed object, verified against its reference, after the same checks as
+    /// [`Self::checkpoint`]. A progress that reads no store answers `Unsupported`.
+    fn read_committed(
+        &mut self,
+        _object: &crate::commit::ObjectRef,
+        _max_bytes: usize,
+    ) -> Result<Vec<u8>> {
+        Err(ExecutionError::Unsupported)
     }
 }
 pub struct DiscardSink;
@@ -1088,8 +1138,9 @@ pub trait LeaseSupervisor: Send {
     fn before_effect(&mut self, now: DateTime<Utc>) -> Result<()>;
 
     /// Adopt the pointer generation after the destination advanced the pointer
-    /// inside its own transaction (a checkpoint commit).
-    fn adopt_pointer_generation(&mut self, _generation: u64) {}
+    /// inside its own transaction (a checkpoint commit). `holds_rows`: that commit made rows
+    /// visible.
+    fn adopt_pointer_generation(&mut self, _generation: u64, _holds_rows: bool) {}
 
     /// The commit pointer generation this holder last observed or wrote.
     fn pointer_generation(&self) -> Option<u64> {

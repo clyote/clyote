@@ -1,15 +1,16 @@
 # Binding an incremental cursor to a source
 
-Set the optional `source_identity` field on a Pipeline document to a stable,
-non-secret label for the logical source, tenant, or region that the pipeline
+Set the optional `source_identity` field under `extract` in a Pipeline document to
+a stable, non-secret label for the logical source, tenant, or region that the pipeline
 reads:
 
 ```yaml
 id: orders-prod
-source_identity: tenant-a/usw2
-streams:
-  - name: orders
-    sync_mode: incremental
+extract:
+  source_identity: tenant-a/usw2
+  streams:
+    - name: orders
+      sync_mode: incremental
 ```
 
 ## Format and secret rule
@@ -51,12 +52,12 @@ every selected stream of the pipeline.
 
 ## Changing `source_identity` and external read state
 
-- **Omitted**: leaving `source_identity` unset preserves the existing cursor
-  definition digest and checkpoint behavior.
+- **Omitted**: with `source_identity` unset, the cursor is not bound to a source
+  label.
 - **Added, changed, or removed**: if an incremental checkpoint already exists in
   the commit pointer, cursor preflight refuses the run before ordinary
-  extraction with `CLY-STATE-IDENTITY-MISMATCH`. This is the one change of a stored cursor
-  that still refuses: a change of the meaning of the cursor (its field, kind, format or
+  extraction with `CLY-STATE-IDENTITY-MISMATCH`. This is the only change of a stored cursor
+  that is refused: a change of the meaning of the cursor (its field, kind, format or
   partitions) continues from the stored value when it still reads and starts the stream again
   when it does not, with a warning. Existing state and output stay intact;
   an unbound checkpoint is never silently adopted.
@@ -69,26 +70,15 @@ every selected stream of the pipeline.
   the read state format does not carry the bound cursor identity. Use `clyote run` for
   identity-protected checkpoints.
 
-## Herbarium upgrades of the surveys group (observed 2026-11-23)
+## When a manifest changes
 
-The preflight refuses an incremental stream before extraction when either its append identity (the output
-schema and partition scope) or its cursor identity (its resolved definition) changed. Three upgrades of the
-Herbarium surveys group were run offline against the committed state of the one before them
-(`core/core/tests/stream_identity_isolation.rs`):
+The cursor identity is the meaning of the stored cursor (see
+[cursor identity](../reference/schema-drift.md#cursor-identity)), not the resolved definition: a changed
+request body, a new scope column or an edit of authentication, pagination or retries resumes from the stored
+cursor. The output identity, which is the output schema and the partition scope, is separate and decides by
+the `schema_drift` policy.
 
-| Upgrade | Stream | Result |
-| --- | --- | --- |
-| 7de99657 to 744e20c8 (identity fix) | `survey_aggregates` | Both identities changed, refused (`AppendIdentityMismatch`). The other three streams stay valid. |
-| 744e20c8 to 8245759b (scope columns) | `survey_details_query` | Both identities changed (`interval_scope` added to its definition, two typed columns declared), refused with `AppendIdentityMismatch`. A reset of its cursor alone does not clear the refusal. `survey_aggregates`, `survey_memos` and `user_details` stay valid. |
-| 8245759b to the aligned analytics bodies | `survey_aggregates` and `survey_details_query` | Both refused. Changing a request body field changes the resolved definition, so the cursor identity changes too. `survey_memos` and `user_details` stay valid. |
-
-Since 0.1.6 the cursor identity is the meaning of the stored cursor (see
-[cursor identity](../reference/schema-drift.md#cursor-identity)), not the resolved definition. The
-two cursor refusals in the second and third rows no longer happen: a changed request body, a new
-scope column or an edit of authentication, pagination or retries resumes from the stored cursor.
-The output identity of those rows is unchanged and still decides, by the `schema_drift` policy.
-
-What this means for an upgrade on an existing pipeline:
+What this means for a change on an existing pipeline:
 
 - An additive typed column is not accepted without a migration. The refusal is the same as for a changed
   column type.
@@ -104,6 +94,3 @@ What this means for an upgrade on an existing pipeline:
   - an overwrite run for that stream, which replaces its folder with the rows of one run (the history of the
     folder is lost unless it is backfilled again), or
   - a new pipeline and a new raw folder, so the old rows stay as they are.
-- Until one of these is done, or a reset that the columns allow, the deployed short-interval pipeline cannot append
-  `survey_details_query` or `survey_aggregates` after its manifest is upgraded. The other streams of
-  the pipeline keep running.

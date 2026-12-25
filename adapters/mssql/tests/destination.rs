@@ -13,7 +13,9 @@
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus, run_outcome_state};
+use clyote_core::commit::{
+    CommitPointer, RunFailure, RunManifest, TerminalStatus, run_outcome_state,
+};
 use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, SecretPort,
     SecretValue, SystemClock,
@@ -696,6 +698,8 @@ enum Cut {
 
 struct Relay {
     port: u16,
+    /// Commits the relay lets through before it cuts.
+    skip: Arc<AtomicUsize>,
     fired: Arc<AtomicBool>,
     /// While false and after the cut, the relay accepts a connection and drops it at once, so the
     /// run cannot ask the server what became of its `COMMIT`.
@@ -705,6 +709,13 @@ struct Relay {
 impl Relay {
     fn start(cut: Cut) -> Self {
         Self::start_with(cut, true)
+    }
+
+    /// A relay that cuts at the commit after the first `skip` of a run.
+    fn start_at(cut: Cut, skip: usize) -> Self {
+        let relay = Self::start_with(cut, true);
+        relay.skip.store(skip, Ordering::SeqCst);
+        relay
     }
 
     fn start_unreachable_after_cut(cut: Cut) -> Self {
@@ -717,8 +728,10 @@ impl Relay {
         let armed = Arc::new(AtomicBool::new(true));
         let fired = Arc::new(AtomicBool::new(false));
         let reachable = Arc::new(AtomicBool::new(reachable_after_cut));
+        let skip = Arc::new(AtomicUsize::new(0));
         let (armed_flag, fired_flag, reachable_flag) =
             (armed.clone(), fired.clone(), reachable.clone());
+        let skip_count = skip.clone();
         // Every connection the relay carries. A server that cannot be reached after the cut is
         // unreachable for the connections already open as well as for new ones.
         let open: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
@@ -740,11 +753,13 @@ impl Relay {
                     armed_flag.clone(),
                     fired_flag.clone(),
                     (open.clone(), reachable_flag.clone()),
+                    skip_count.clone(),
                 );
             }
         });
         Self {
             port,
+            skip,
             fired,
             reachable,
         }
@@ -766,8 +781,8 @@ fn packet(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
     Ok(packet)
 }
 
-/// True for the SQL batch that commits the publication transaction. A batch is packet type 1 with
-/// its text in UTF-16LE; no other batch of the destination holds a `COMMIT`.
+/// True for the SQL batch that commits the publication transaction, or a window's. A batch is
+/// packet type 1 with its text in UTF-16LE; no other batch of the destination holds a `COMMIT`.
 fn is_commit_batch(bytes: &[u8]) -> bool {
     let needle: Vec<u8> = "COMMIT TRANSACTION"
         .encode_utf16()
@@ -783,6 +798,7 @@ fn relay_connection(
     armed: Arc<AtomicBool>,
     fired: Arc<AtomicBool>,
     carried: (Arc<Mutex<Vec<TcpStream>>>, Arc<AtomicBool>),
+    skip: Arc<AtomicUsize>,
 ) {
     // Server to client: forwarded until the relay decides the client must not hear any more.
     let silenced = Arc::new(AtomicBool::new(false));
@@ -802,12 +818,15 @@ fn relay_connection(
             let _ = to.shutdown(Shutdown::Both);
         });
     }
-    // Client to server, one TDS packet at a time; the publication transaction is the only batch that
-    // sends `COMMIT TRANSACTION`.
+    // Client to server, one TDS packet at a time; the publication transaction and a window's are
+    // the only batches that send `COMMIT TRANSACTION`.
     let (mut from, mut to) = (client.try_clone().unwrap(), server.try_clone().unwrap());
     std::thread::spawn(move || {
         while let Ok(bytes) = packet(&mut from) {
-            if is_commit_batch(&bytes) && armed.swap(false, Ordering::SeqCst) {
+            let commit = is_commit_batch(&bytes);
+            if commit && skip.load(Ordering::SeqCst) > 0 {
+                skip.fetch_sub(1, Ordering::SeqCst);
+            } else if commit && armed.swap(false, Ordering::SeqCst) {
                 fired.store(true, Ordering::SeqCst);
                 // Before the server hears the COMMIT, no connection of the run can reach it any more.
                 if !carried.1.load(Ordering::SeqCst) {
@@ -1604,11 +1623,36 @@ impl HttpPort for DailyHttp {
     }
 }
 
+/// [`DailyHttp`] with a look at the request's day before it is answered: what the windows before
+/// it left, as another connection sees it, or a change made under the run's feet.
+struct WatchedHttp<W: FnMut(&str)> {
+    inner: DailyHttp,
+    watch: W,
+}
+
+impl<W: FnMut(&str)> HttpPort for WatchedHttp<W> {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let day = request
+            .url
+            .split("start=")
+            .nth(1)
+            .and_then(|rest| rest.split('&').next())
+            .unwrap();
+        (self.watch)(day);
+        self.inner.send(request, max_bytes, timeout)
+    }
+}
+
 /// A run that holds at most `partitions` windows.
 fn run_daily(
     loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
-    http: &mut DailyHttp,
+    http: &mut impl HttpPort,
     partitions: usize,
 ) -> RunResult {
     clyote_mssql::run(
@@ -1671,6 +1715,189 @@ fn a_backfill_with_more_windows_than_the_partition_limit_finishes_over_chained_r
     );
 }
 
+/// [`windowed`] over a source that answers a window in pages of two records, with windows `step`
+/// long up to `end`, in a run that stops only at a limit it reaches.
+fn paged(world: &mut World, step: &str, end: &str) -> clyote_core::ValidatedConfiguration {
+    world.pipeline_extra = "commit_granularity: window\nlimits:\n  soft_stop: 1\n".to_owned();
+    world.load(
+        "append",
+        &cursor_properties(),
+        &["id", "name", "updated_at"],
+        true,
+    );
+    let source = world.dir.join("source.yaml");
+    let document = std::fs::read_to_string(&source)
+        .unwrap()
+        .replace("      step: P1D\n", &format!("      step: {step}\n"))
+        .replace(
+            "      end: \"2024-01-04\"\n",
+            &format!("      end: \"{end}\"\n"),
+        )
+        .replace(
+            "    schema:\n",
+            "    pagination: {type: page_number, page_param: page, page_size: 2, start_page: 1, inject_on_first_request: true}\n    schema:\n",
+        );
+    std::fs::write(&source, document).unwrap();
+    fixture_pipeline::load(
+        &source,
+        &world.dir.join("pipeline.yaml"),
+        &world.dir.join("destination.yaml"),
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"))
+}
+
+/// The records of the days the request names, two to a page.
+struct PagedHttp {
+    records: Vec<Value>,
+    /// The windows asked for, as `start end`, in order.
+    windows: Vec<String>,
+}
+
+impl HttpPort for PagedHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        _: usize,
+        _: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let param = |name: &str| {
+            request
+                .url
+                .split(['?', '&'])
+                .find_map(|part| part.strip_prefix(name))
+                .unwrap()
+                .to_owned()
+        };
+        let (start, end) = (param("start="), param("end="));
+        let page: usize = param("page=").parse().unwrap();
+        let window = format!("{start} {end}");
+        if self.windows.last() != Some(&window) {
+            self.windows.push(window);
+        }
+        let results: Vec<Value> = self
+            .records
+            .iter()
+            .filter(|record| {
+                let day = record["updated_at"].as_str().unwrap();
+                day >= start.as_str() && day <= end.as_str()
+            })
+            .skip((page - 1) * 2)
+            .take(2)
+            .cloned()
+            .collect();
+        Ok(HttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: serde_json::to_vec(&json!({ "results": results })).unwrap(),
+        })
+    }
+}
+
+/// One record for each of `days` (of January 2024), numbered from 1.
+fn on_days(days: &[u8]) -> PagedHttp {
+    PagedHttp {
+        records: days
+            .iter()
+            .zip(1..)
+            .map(|(day, id)| dated(id, &format!("row-{id}"), &format!("2024-01-0{day}")))
+            .collect(),
+        windows: Vec::new(),
+    }
+}
+
+fn rows_up_to(last: i64) -> Vec<(String, String)> {
+    (1..=last)
+        .map(|id| (id.to_string(), format!("row-{id}")))
+        .collect()
+}
+
+fn run_limited(
+    loaded: &clyote_core::ValidatedConfiguration,
+    run_id: &str,
+    http: &mut impl HttpPort,
+    limits: Limits,
+) -> RunManifest {
+    clyote_mssql::run(
+        loaded,
+        run_id,
+        &format!("attempt-{run_id}"),
+        "owner",
+        &limits,
+        60,
+        http,
+        &mut Password,
+        &mut SystemClock::default(),
+        &NotCancelled,
+    )
+    .unwrap_or_else(|failure| panic!("{run_id} failed: {failure:?}"))
+    .0
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_limit_after_a_window_commit_keeps_it_and_the_next_run_finishes() {
+    // The second day has two pages: the run may make two requests, so the rows of its first page
+    // are staged, and not committed, when it reaches the limit.
+    let mut world = World::new("limit");
+    let loaded = paged(&mut world, "P1D", "2024-01-04");
+    let mut http = on_days(&[1, 2, 2, 2, 3, 4]);
+
+    let stopped = run_limited(
+        &loaded,
+        "run-1",
+        &mut http,
+        Limits {
+            requests: 2,
+            ..limits()
+        },
+    );
+    assert_eq!(stopped.status, TerminalStatus::Succeeded);
+    assert!(stopped.windows_remaining);
+    assert_eq!(id_name(&world, "id"), rows_up_to(1));
+    assert_eq!(
+        committed_cursor(&world).map(|(value, _)| value),
+        Some(json!("2024-01-01"))
+    );
+
+    let rest = run_limited(&loaded, "run-2", &mut http, limits());
+    assert_eq!(rest.status, TerminalStatus::Succeeded);
+    assert!(!rest.windows_remaining);
+    assert_eq!(id_name(&world, "id"), rows_up_to(6), "every row once");
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_window_too_large_for_the_run_is_halved_into_the_database() {
+    // The first window of four days holds eight records, a quarter of the record limit: the eight
+    // staged rows are dropped and the days are read again in shorter windows. The rows after them
+    // take the positions the dropped ones had.
+    let mut world = World::new("halve");
+    let loaded = paged(&mut world, "P4D", "2024-01-08");
+    let mut http = on_days(&[1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 7, 8]);
+
+    let manifest = run_limited(
+        &loaded,
+        "run-1",
+        &mut http,
+        Limits {
+            records: 32,
+            ..limits()
+        },
+    );
+    assert_eq!(manifest.status, TerminalStatus::Succeeded);
+    assert!(!manifest.windows_remaining);
+    assert_eq!(
+        http.windows[..2],
+        ["2024-01-01 2024-01-04", "2024-01-01 2024-01-01"]
+    );
+    assert_eq!(id_name(&world, "id"), rows_up_to(12), "every row once");
+    let ids = world.rows(&format!(
+        "SELECT CAST(COUNT(DISTINCT [_clyote_raw_id]) AS varchar(10)) FROM {}",
+        world.table("clyote_items")
+    ));
+    assert_eq!(ids[0][0].as_deref(), Some("12"), "an id of its own each");
+}
+
 #[test]
 #[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
 fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
@@ -1717,6 +1944,240 @@ fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
         id_name(&world, "id"),
         pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3")])
     );
+}
+
+// ---- windows committed during the run --------------------------------------------------------
+
+/// The pointer's row in the control table.
+const POINTER_ROW: &str =
+    "[path] = HASHBYTES('SHA2_256', 'pipelines/items-pipeline/commit-pointer.json')";
+
+/// The cursor of `items` as the commit pointer holds it, and how often each record at its value
+/// was published.
+fn committed_cursor(world: &World) -> Option<(Value, BTreeMap<String, u32>)> {
+    let rows = world.rows(&format!(
+        "SELECT CAST([bytes] AS varchar(max)) FROM {} WHERE {POINTER_ROW}",
+        world.table("clyote_control_objects")
+    ));
+    let pointer: CommitPointer = serde_json::from_str(rows.first()?[0].as_deref()?).unwrap();
+    pointer
+        .cursor_states
+        .get("[null,\"items\"]")
+        .map(|state| (state.value.clone(), state.boundary_records.clone()))
+}
+
+/// Four daily windows, each committed during the run.
+fn windowed(world: &mut World, mode: &str) -> clyote_core::ValidatedConfiguration {
+    world.pipeline_extra = "commit_granularity: window\n".to_owned();
+    world.load(
+        mode,
+        &cursor_properties(),
+        &["id", "name", "updated_at"],
+        true,
+    )
+}
+
+fn daily() -> DailyHttp {
+    DailyHttp {
+        days: Arc::new(Mutex::new(Vec::new())),
+        fail_on: None,
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_window_commit_moves_rows_cursor_and_pointer_together() {
+    for mode in ["append", "append_deduped"] {
+        let mut world = World::new("together");
+        let loaded = windowed(&mut world, mode);
+        let mut seen = Vec::new();
+        let manifest = {
+            let mut http = WatchedHttp {
+                inner: daily(),
+                watch: |day: &str| {
+                    if day != "2024-01-01" {
+                        seen.push((
+                            id_name(&world, "id"),
+                            committed_cursor(&world).map(|(value, _)| value),
+                        ));
+                    }
+                },
+            };
+            run_daily(&loaded, "run-1", &mut http, 1_000).unwrap().0
+        };
+        assert_eq!(manifest.status, TerminalStatus::Succeeded, "{mode}");
+        assert_eq!(
+            seen,
+            [
+                (pairs(&[(1, "day-1")]), Some(json!("2024-01-01"))),
+                (
+                    pairs(&[(1, "day-1"), (2, "day-2")]),
+                    Some(json!("2024-01-02"))
+                ),
+                (
+                    pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3")]),
+                    Some(json!("2024-01-03"))
+                ),
+            ],
+            "{mode}"
+        );
+        assert_eq!(
+            id_name(&world, "id"),
+            pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3"), (4, "day-4")]),
+            "{mode}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_connection_killed_during_a_window_commit_keeps_the_last_one() {
+    for (cut, kept) in [
+        // The second window never committed: the first is the last one.
+        (Cut::BeforeCommit, pairs(&[(1, "day-1")])),
+        // It committed and only the answer was lost: the pointer says so, and it is kept. The
+        // staging went with the connection, so the run stops at this commit.
+        (Cut::AfterCommitSent, pairs(&[(1, "day-1"), (2, "day-2")])),
+    ] {
+        let mut world = World::new("cutwindow");
+        let relay = Relay::start_at(cut, 1);
+        world.port = relay.port;
+        let loaded = windowed(&mut world, "append");
+        let mut asked = Vec::new();
+        let failed = {
+            let mut http = WatchedHttp {
+                inner: daily(),
+                watch: |day: &str| asked.push(day.to_owned()),
+            };
+            run_daily(&loaded, "run-1", &mut http, 1_000)
+        };
+        assert!(
+            relay.fired.load(Ordering::SeqCst),
+            "the relay never saw the COMMIT"
+        );
+        assert_eq!(run_outcome_state(&failed).0, "failed");
+        assert_eq!(id_name(&world, "id"), kept);
+        assert_eq!(asked, ["2024-01-01", "2024-01-02"]);
+
+        let (manifest, _) = run_daily(&loaded, "run-2", &mut daily(), 1_000).unwrap();
+        assert_eq!(manifest.status, TerminalStatus::Succeeded);
+        assert_eq!(
+            id_name(&world, "id"),
+            pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3"), (4, "day-4")])
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_window_commit_whose_answer_cannot_be_read_is_unknown() {
+    let mut world = World::new("unreadwindow");
+    let relay = Relay::start_unreachable_after_cut(Cut::AfterCommitSent);
+    // The first window goes through: the cut falls on the second.
+    relay.skip.store(1, Ordering::SeqCst);
+    world.port = relay.port;
+    let loaded = windowed(&mut world, "append");
+    let failed = run_daily(&loaded, "run-1", &mut daily(), 1_000);
+    assert!(
+        relay.fired.load(Ordering::SeqCst),
+        "the relay never saw the COMMIT"
+    );
+    assert_eq!(
+        run_outcome_state(&failed),
+        ("unknown", Some("commit_outcome_unknown"))
+    );
+    // The server finishes the transaction it was handed whatever the client does.
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1"), (2, "day-2")]));
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_failed_run_keeps_its_window_commits_and_says_so() {
+    let mut world = World::new("failedwindows");
+    let loaded = windowed(&mut world, "append");
+    let mut failing = DailyHttp {
+        fail_on: Some("2024-01-03".to_owned()),
+        ..daily()
+    };
+    let failed = run_daily(&loaded, "run-1", &mut failing, 1_000);
+    assert_eq!(run_outcome_state(&failed).0, "failed");
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1"), (2, "day-2")]));
+    // The same key returns the stored record, which says what is in the table.
+    let (record, reused) = run_daily(&loaded, "run-1", &mut daily(), 1_000).unwrap();
+    assert!(reused);
+    assert_eq!(record.status, TerminalStatus::Failed);
+    let committed: Vec<_> = record
+        .checkpoint_outputs
+        .iter()
+        .map(|rows| (rows.stream.as_str(), rows.records, rows.cursor.clone()))
+        .collect();
+    assert_eq!(
+        committed,
+        [("[null,\"items\"]", 2, Some(json!("2024-01-02")))]
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_lost_lease_stops_the_next_window_commit() {
+    let mut world = World::new("lostlease");
+    let loaded = windowed(&mut world, "append");
+    let failed = {
+        let mut http = WatchedHttp {
+            inner: daily(),
+            watch: |day: &str| {
+                // Another holder writes the pointer while the second window is read.
+                if day == "2024-01-02" {
+                    admin().run(&format!(
+                        "UPDATE {} SET [generation] = [generation] + 1 WHERE {POINTER_ROW}",
+                        world.table("clyote_control_objects")
+                    ));
+                }
+            },
+        };
+        run_daily(&loaded, "run-1", &mut http, 1_000)
+    };
+    assert_ne!(run_outcome_state(&failed).0, "succeeded");
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1")]));
+    assert_eq!(
+        committed_cursor(&world).map(|(value, _)| value),
+        Some(json!("2024-01-01"))
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_load_killed_at_every_commit_equals_an_uninterrupted_load() {
+    let expected = {
+        let mut world = World::new("whole");
+        let loaded = windowed(&mut world, "append");
+        run_daily(&loaded, "run-1", &mut daily(), 1_000).unwrap();
+        (id_name(&world, "id"), committed_cursor(&world))
+    };
+    for cut in [Cut::BeforeCommit, Cut::AfterCommitSent] {
+        let mut cuts = 0;
+        loop {
+            let mut world = World::new("everycommit");
+            let relay = Relay::start_at(cut, cuts);
+            world.port = relay.port;
+            let loaded = windowed(&mut world, "append");
+            let _ = run_daily(&loaded, "run-1", &mut daily(), 1_000);
+            if !relay.fired.load(Ordering::SeqCst) {
+                break;
+            }
+            cuts += 1;
+            // The next run goes through the spent relay, from what was committed.
+            let (manifest, _) = run_daily(&loaded, "run-2", &mut daily(), 1_000).unwrap();
+            assert_eq!(manifest.status, TerminalStatus::Succeeded, "commit {cuts}");
+            assert_eq!(
+                (id_name(&world, "id"), committed_cursor(&world)),
+                expected,
+                "commit {cuts}"
+            );
+        }
+        assert_eq!(cuts, 5, "four windows and the end of the run");
+    }
 }
 
 // ---- types -----------------------------------------------------------------------------------
@@ -2076,183 +2537,4 @@ fn conforms_to_output_contract() {
     };
     let rows = contract_rows(&world, "clyote_items");
     conformance::verify(&facts, &rows).unwrap_or_else(|violation| panic!("{violation}"));
-}
-
-// ---- the migration to the current output contract version -------------------------------------
-
-#[test]
-#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
-fn the_migration_renames_the_payload_column_and_is_idempotent() {
-    use clyote_core::destinations::{ContractRenameRequest, DestinationRuntime};
-    use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
-    let renames: &[(&str, &str)] = &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)];
-    let world = World::new("migrate");
-    let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
-    run(&loaded, "run-1", &records(vec![record(1, "one")])).unwrap();
-    // The table a run of the earlier contract version left. Its payload column has the old name
-    // and, as every JSON column of a table Clyote made, an unnamed column-level check
-    // `CHECK (ISJSON(N'[' + [col] + N']') = 1)`; SQL Server refuses to rename a column under that
-    // check (error 15336), so the old column is made the way version 2 made it, with
-    // `ALTER TABLE ... ADD` and the check inline (the definition `Column::definition` writes), the
-    // values are copied and the new column is dropped with its check. The owners table registers
-    // the layout of the table with the column names in it, so the registration is put back as well.
-    let in_database = |sql: &str| {
-        admin().run(&format!(
-            "EXEC [{}].dbo.sp_executesql N'{}'",
-            world.database,
-            sql.replace('\'', "''")
-        ));
-    };
-    let checks_of = |column: &str| {
-        world.rows(&format!(
-            "SELECT cc.name, cc.definition, CAST(cc.is_disabled AS varchar(1)), CAST(cc.is_not_trusted AS varchar(1)) \
-             FROM [{db}].sys.check_constraints cc JOIN [{db}].sys.columns c \
-               ON c.object_id = cc.parent_object_id AND c.column_id = cc.parent_column_id \
-             WHERE cc.parent_object_id = OBJECT_ID(N'[{db}].[dbo].[clyote_items]') AND c.name = N'{column}'",
-            db = world.database
-        ))
-    };
-    let new_checks = checks_of(PAYLOAD_COLUMN);
-    assert_eq!(
-        new_checks.len(),
-        1,
-        "a fresh table has one check on the payload column"
-    );
-    in_database(&format!(
-        "ALTER TABLE [dbo].[clyote_items] ADD [{RETIRED_PAYLOAD_COLUMN}] nvarchar(max) NULL CHECK (ISJSON(N'[' + [{RETIRED_PAYLOAD_COLUMN}] + N']') = 1)"
-    ));
-    in_database(&format!(
-        "UPDATE [dbo].[clyote_items] SET [{RETIRED_PAYLOAD_COLUMN}] = [{PAYLOAD_COLUMN}]"
-    ));
-    in_database(&format!(
-        "ALTER TABLE [dbo].[clyote_items] DROP CONSTRAINT [{}]",
-        new_checks[0][0].clone().unwrap().replace(']', "]]")
-    ));
-    in_database(&format!(
-        "ALTER TABLE [dbo].[clyote_items] DROP COLUMN [{PAYLOAD_COLUMN}]"
-    ));
-    in_database(&format!(
-        "UPDATE [dbo].[clyote_table_owners] SET [layout] = REPLACE([layout], N'\"{PAYLOAD_COLUMN}\"', N'\"{RETIRED_PAYLOAD_COLUMN}\"')"
-    ));
-    let registered = || {
-        world.rows(&format!(
-            "SELECT CAST(CHARINDEX(N'\"{RETIRED_PAYLOAD_COLUMN}\"', [layout]) AS varchar(10)), \
-                    CAST(CHARINDEX(N'\"{PAYLOAD_COLUMN}\"', [layout]) AS varchar(10)) \
-             FROM [{}].[dbo].[clyote_table_owners]",
-            world.database
-        ))
-    };
-    let old_checks = checks_of(RETIRED_PAYLOAD_COLUMN);
-    assert_eq!(
-        old_checks.len(),
-        1,
-        "the version 2 table has its check on the old column"
-    );
-    assert_ne!(registered()[0][0].as_deref(), Some("0"));
-    let tables = vec![
-        (
-            "items".to_owned(),
-            clyote_core::commit::ExternalTableRef {
-                project: String::new(),
-                dataset: String::new(),
-                table: "clyote_items".to_owned(),
-            },
-        ),
-        (
-            "absent".to_owned(),
-            clyote_core::commit::ExternalTableRef {
-                project: String::new(),
-                dataset: String::new(),
-                table: "clyote_absent".to_owned(),
-            },
-        ),
-    ];
-    let try_migrate = |dry_run: bool| {
-        clyote_mssql::MssqlRuntime.rename_contract_columns(ContractRenameRequest {
-            loaded: &loaded,
-            secrets: &mut Password,
-            control_database: None,
-            tables: &tables,
-            renames,
-            dry_run,
-        })
-    };
-    let migrate = |dry_run: bool| try_migrate(dry_run).unwrap();
-    let columns = || {
-        world
-            .rows(&format!(
-                "SELECT c.name FROM [{}].sys.columns c JOIN [{}].sys.tables t ON t.object_id = c.object_id WHERE t.name = N'clyote_items'",
-                world.database, world.database
-            ))
-            .into_iter()
-            .map(|row| row[0].clone().unwrap())
-            .collect::<Vec<_>>()
-    };
-
-    // A dependency Clyote does not know how to make again stops the migration before anything
-    // changes, a dry run included, and nothing is dropped.
-    in_database(&format!(
-        "ALTER TABLE [dbo].[clyote_items] ADD CONSTRAINT [ck_other] CHECK (LEN([{RETIRED_PAYLOAD_COLUMN}]) >= 0)"
-    ));
-    for dry_run in [true, false] {
-        assert_eq!(
-            try_migrate(dry_run).unwrap_err(),
-            "migrate_column_dependency"
-        );
-    }
-    assert!(columns().iter().any(|name| name == RETIRED_PAYLOAD_COLUMN));
-    let naming_old = world.rows(&format!(
-        "SELECT CAST(COUNT(*) AS varchar(10)) FROM [{db}].sys.check_constraints \
-         WHERE parent_object_id = OBJECT_ID(N'[{db}].[dbo].[clyote_items]') \
-           AND CHARINDEX(N'[{RETIRED_PAYLOAD_COLUMN}]', definition) > 0",
-        db = world.database
-    ));
-    assert_eq!(naming_old[0][0].as_deref(), Some("2"));
-    in_database("ALTER TABLE [dbo].[clyote_items] DROP CONSTRAINT [ck_other]");
-
-    let planned = migrate(true);
-    assert_eq!(planned[0].renamed.len(), 1);
-    assert!(planned[1].missing);
-    assert!(columns().iter().any(|name| name == RETIRED_PAYLOAD_COLUMN));
-
-    let applied = migrate(false);
-    assert_eq!(applied[0].renamed.len(), 1);
-    let names = columns();
-    assert!(names.iter().any(|name| name == PAYLOAD_COLUMN));
-    assert!(!names.iter().any(|name| name == RETIRED_PAYLOAD_COLUMN));
-    let kept = world.rows(&format!(
-        "SELECT CAST(COUNT(*) AS varchar(10)) FROM {}",
-        world.table("clyote_items")
-    ));
-    assert_eq!(kept[0][0].as_deref(), Some("1"));
-
-    // The table ends as one a fresh run makes: one check on the new column, enforced and
-    // validated against the rows, none on the old name, under the name it had.
-    assert!(checks_of(RETIRED_PAYLOAD_COLUMN).is_empty());
-    let checks = checks_of(PAYLOAD_COLUMN);
-    assert_eq!(checks.len(), 1);
-    assert_eq!(checks[0][0], old_checks[0][0]);
-    assert!(
-        checks[0][1]
-            .as_deref()
-            .is_some_and(|definition| definition.contains(&format!("[{PAYLOAD_COLUMN}]"))),
-        "{checks:?}"
-    );
-    assert_eq!(checks[0][2].as_deref(), Some("0"), "the check is enabled");
-    assert_eq!(checks[0][3].as_deref(), Some("0"), "the check is trusted");
-    // The registration of the table names the column as a run of this version does.
-    let registration = registered();
-    assert_eq!(registration[0][0].as_deref(), Some("0"));
-    assert_ne!(registration[0][1].as_deref(), Some("0"));
-
-    assert!(migrate(false)[0].renamed.is_empty());
-    assert_eq!(checks_of(PAYLOAD_COLUMN).len(), 1);
-
-    // The next run takes the migrated table: its layout is the registered one.
-    run(&loaded, "run-2", &records(vec![record(2, "two")])).unwrap();
-    let rows = world.rows(&format!(
-        "SELECT CAST(COUNT(*) AS varchar(10)) FROM {}",
-        world.table("clyote_items")
-    ));
-    assert_eq!(rows[0][0].as_deref(), Some("2"));
 }

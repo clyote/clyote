@@ -61,12 +61,12 @@ log_has() { grep -q -- "$1" "$STUB_LOG"; }
 log_lacks() { ! grep -q -- "$1" "$STUB_LOG"; }
 err_has() { grep -q -- "$1" "$work/err"; }
 
-check "a version exits 0" run 0 0.1.9
+check "a version exits 0" run 0 0.1.0
 check "a version prints one pinned reference" out_is "ghcr.io/clyote/clyote@$digest"
 check "the signature is checked with the release workflow identity" log_has \
   "^cosign verify ghcr.io/clyote/clyote@$digest --certificate-identity-regexp ^https://github.com/clyote/clyote/.github/workflows/release.yml@refs/tags/v --certificate-oidc-issuer https://token.actions.githubusercontent.com\$"
 
-check "there is one image: --ops is refused" run 2 --ops 0.1.9
+check "there is one image: --ops is refused" run 2 --ops 0.1.0
 check "a refused option resolves nothing" log_lacks "imagetools"
 
 : > "$STUB_LOG"
@@ -75,28 +75,28 @@ check "the image path is lower case" log_has "ghcr.io/example-org/clyote:1.2.3"
 check "the identity keeps the case of the source repository" log_has "github.com/Example-Org/Clyote-Cli/"
 
 export STUB_COSIGN_FAIL=1
-check "a failed verification exits 1" run 1 0.1.9
+check "a failed verification exits 1" run 1 0.1.0
 check "a failed verification prints nothing on standard output" out_empty
 unset STUB_COSIGN_FAIL
 
-STUB_DIGEST=not-a-digest check "a malformed digest exits 1" run 1 0.1.9
+STUB_DIGEST=not-a-digest check "a malformed digest exits 1" run 1 0.1.0
 check "a malformed digest is refused before cosign runs" log_lacks "^cosign"
 check "a malformed digest prints nothing on standard output" out_empty
 
-check "--mirror exits 0" run 0 --mirror registry.example/team/clyote 0.1.9
+check "--mirror exits 0" run 0 --mirror registry.example/team/clyote 0.1.0
 check "--mirror prints the mirror reference" out_is "registry.example/team/clyote@$digest"
 check "--mirror copies by digest" log_has \
-  "^docker buildx imagetools create --tag registry.example/team/clyote:0.1.9 ghcr.io/clyote/clyote@$digest\$"
+  "^docker buildx imagetools create --tag registry.example/team/clyote:0.1.0 ghcr.io/clyote/clyote@$digest\$"
 
-STUB_MIRROR_DIGEST=$other check "a mirror that holds another digest exits 1" run 1 --mirror registry.example/team/clyote 0.1.9
+STUB_MIRROR_DIGEST=$other check "a mirror that holds another digest exits 1" run 1 --mirror registry.example/team/clyote 0.1.0
 check "a mirror that holds another digest prints nothing" out_empty
 
 check "no version exits 2" run 2
 check "no version prints the usage" err_has "^usage:"
-check "a leading v exits 2" run 2 v0.1.9
-check "a mirror with a tag exits 2" run 2 --mirror registry.example/team/clyote:tag 0.1.9
+check "a leading v exits 2" run 2 v0.1.0
+check "a mirror with a tag exits 2" run 2 --mirror registry.example/team/clyote:tag 0.1.0
 check "a mirror with a tag prints nothing" out_empty
-check "an unknown option exits 2" run 2 --bogus 0.1.9
+check "an unknown option exits 2" run 2 --bogus 0.1.0
 check "an unknown option is named" err_has "unknown option"
 
 if [[ $failures -ne 0 ]]; then

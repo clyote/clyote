@@ -18,7 +18,7 @@ Clyote has one maintainer ([GOVERNANCE.md](GOVERNANCE.md)). Reports are handled 
 
 ## Supported versions
 
-Only the latest release is supported. A fix ships in a new release; older releases do not get backports. The first release of this repository is v0.2.0, and the versions before it, published under a former product name from another repository, are not supported.
+Only the latest release is supported. A fix ships in a new release; older releases do not get backports.
 
 ## Scope
 

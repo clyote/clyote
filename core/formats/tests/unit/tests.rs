@@ -837,6 +837,7 @@ fn configured_dedup_sink_buffers_then_stages_only_compacted_rows() {
                 cursors: BTreeMap::new(),
                 max_records: 10,
                 max_bytes: 4096,
+                by_object: Default::default(),
             })
             .unwrap();
         assert_eq!(outputs.len(), 1);
@@ -921,6 +922,7 @@ fn configured_dedup_sink_shares_one_record_budget_across_streams() {
             cursors: BTreeMap::new(),
             max_records,
             max_bytes: 4096,
+            by_object: Default::default(),
         });
         let case = format!("{stream_0:?} + {stream_1:?} within {max_records}");
         if let Some(total) = expected {
@@ -1270,6 +1272,7 @@ fn compact_through_sink(
         cursors: cursor.into_iter().map(|cursor| (0, cursor)).collect(),
         max_records: 64,
         max_bytes: 1 << 20,
+        by_object: Default::default(),
     });
     if result.is_err() {
         assert!(
@@ -2108,6 +2111,26 @@ fn a_checkpointing_sink_hands_over_each_streams_objects_once_and_finishes_with_t
                 .collect::<Vec<_>>(),
             [(0, 2, 1), (1, 0, 1)]
         );
+
+        // What no commit has published is dropped, of one stream only, and the parts written
+        // after it take new names.
+        let mut sink = new(true);
+        sink.page(0, &rows(0..3)).unwrap();
+        sink.page(1, &rows(10..11)).unwrap();
+        assert!(sink.discard_uncommitted(0).unwrap());
+        sink.page(0, &rows(3..4)).unwrap();
+        assert_eq!(
+            sink.finish()
+                .unwrap()
+                .objects
+                .iter()
+                .map(|object| (object.stream_index, object.part, object.records))
+                .collect::<Vec<_>>(),
+            [(0, 2, 1), (1, 0, 1)]
+        );
+        let mut plain = new(false);
+        plain.page(0, &rows(0..1)).unwrap();
+        assert!(!plain.discard_uncommitted(0).unwrap());
     }
     // A deduplicated view is merged once per run, so it cannot checkpoint.
     let deduped = DestinationConfig {

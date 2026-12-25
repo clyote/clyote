@@ -80,14 +80,6 @@ impl CommitControlPort for ControlHandle {
         self.store.object_namespace()
     }
 
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        timeout: Duration,
-    ) -> Result<bool, CommitError> {
-        self.store.holds_former_name_store(pipeline_id, timeout)
-    }
-
     fn keeps_records_only(&mut self) {
         self.store.keeps_records_only();
     }
@@ -120,6 +112,10 @@ impl CommitControlPort for ControlHandle {
         timeout: Duration,
     ) -> Result<(), CommitError> {
         self.store.refuse_other_data(pipeline_id, prefixes, timeout)
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.store.control_read_limit()
     }
 
     fn read(

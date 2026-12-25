@@ -153,6 +153,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 ExecutionError::DedupBufferExceeded => "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
                 ExecutionError::Protect(fault) => fault.code,
                 ExecutionError::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
+                ExecutionError::IdentityHostRefused { .. } => "CLY-EXECUTION-IDENTITY-HOST-REFUSED",
                 ExecutionError::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
                 ExecutionError::CursorUnreadable { .. } => "CLY-EXECUTION-CURSOR-UNREADABLE",
                 ExecutionError::SourceRefused(refusal) => refusal.code,
@@ -229,7 +230,6 @@ pub fn safe_commit_error(error: &crate::commit::CommitError) -> &'static str {
         CommitError::RepairOverlap => "CLY-REPAIR-OVERLAP",
         CommitError::RepairNotFound => "CLY-REPAIR-NOT-FOUND",
         CommitError::RepairRunning => "CLY-REPAIR-RUNNING",
-        CommitError::FormerNameStore => super::FORMER_NAME_STORE,
         CommitError::ControlMoved => super::CONTROL_MOVED,
         _ => "commit_failed",
     }
@@ -528,6 +528,7 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
         Err(
             error @ crate::execution::CommittedExecutionError::Execution(
                 ExecutionError::SourceOriginMismatch
+                | ExecutionError::IdentityHostRefused { .. }
                 | ExecutionError::RepairCursorMissing
                 | ExecutionError::RepairDedupMemory(_)
                 | ExecutionError::RepairDedupRead
@@ -560,7 +561,9 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
         Err(error) => {
             // The code alone does not say which stream or field.
             if let crate::execution::CommittedExecutionError::Execution(
-                inner @ ExecutionError::CursorUnreadable { .. },
+                inner @ (ExecutionError::CursorUnreadable { .. }
+                | ExecutionError::CursorNotPutBack { .. }
+                | ExecutionError::AddedValueNotScalar(_)),
             ) = &error
             {
                 eprintln!("run {run_id}: {inner}");
@@ -672,22 +675,13 @@ fn recover_before_run_guarded_with_history(
     expected: Option<(&str, &[crate::execution::DestinationSecretPin])>,
     observed: Option<crate::commit::VersionedObject>,
 ) -> Result<(), RunFailure> {
-    // Before anything is recovered or claimed: data of an older output contract version is not
+    // Before anything is recovered or claimed: data of another output contract version is not
     // written to. The version of a new destination is recorded only once recovery has accepted
     // the control store, so a store this run may not use is left exactly as it was.
-    use super::contract_version::{
-        DataVersion, MIGRATION_REQUIRED, VERSION_NEWER, read_data_version, record_version,
-    };
+    use super::contract_version::{is_new_destination, record_version};
     use crate::output_contract::CONTRACT_VERSION;
     let timeout = Duration::from_secs(10);
-    let new = match read_data_version(store, pipeline_id, timeout)? {
-        DataVersion::New => true,
-        DataVersion::Version(version) if version == CONTRACT_VERSION => false,
-        DataVersion::Version(version) if version < CONTRACT_VERSION => {
-            return Err(RunFailure::Execution(MIGRATION_REQUIRED));
-        }
-        DataVersion::Version(_) => return Err(RunFailure::Execution(VERSION_NEWER)),
-    };
+    let new = is_new_destination(store, pipeline_id, timeout)?;
     match super::recovery::recover_expired_run_guarded_with_history(
         store,
         pipeline_id,

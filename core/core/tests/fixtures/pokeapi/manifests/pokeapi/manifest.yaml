@@ -23,7 +23,8 @@ streams:
   - name: pokemon
     path: pokemon
     method: GET
-    records_path: [results]
+    records_path:
+      - results
     pagination:
       type: offset
       page_size: "{{ config.page_size }}"
@@ -32,6 +33,11 @@ streams:
     schema:
       type: object
       properties:
-        name: {type: string}
-        url: {type: string, format: uri}
-      required: [name, url]
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+      required:
+        - name
+        - url

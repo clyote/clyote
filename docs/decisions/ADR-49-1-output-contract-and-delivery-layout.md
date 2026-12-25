@@ -1,5 +1,7 @@
 # ADR-49-1: Output Contract, Manifest Scope, Control Plane, and Delivery Layout
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 - **Status**: Accepted
 
 ## Decisions

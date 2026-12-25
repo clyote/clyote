@@ -176,89 +176,6 @@ impl DestinationRuntime for MysqlRuntime {
         Ok(Some(counts))
     }
 
-    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
-        clyote_core::destinations::ContractMigration::Tables
-    }
-
-    /// `ALTER TABLE ... RENAME COLUMN` commits on its own in MySQL, so the tables are checked
-    /// first (a conflict stops before any change) and each rename is idempotent: a stopped
-    /// migration is finished by running it again.
-    fn rename_contract_columns(
-        &self,
-        request: clyote_core::destinations::ContractRenameRequest<'_>,
-    ) -> Result<Vec<clyote_core::destinations::TableRename>, &'static str> {
-        let config = Config::from_loaded(request.loaded).ok_or("destination_invalid")?;
-        let credential = resolve_destination_secret(
-            &mut DynSecrets(&mut *request.secrets),
-            &config.password_secret,
-            None,
-            IO,
-        )
-        .map_err(|_| "secret_unavailable")?;
-        let Some(control) = Control::open_existing(config.options(credential.value))
-            .map_err(|_| "destination_control_unavailable")?
-        else {
-            return Ok(Vec::new());
-        };
-        let mut db = control.db.lock().map_err(|_| "storage_failed")?;
-        let mut report = Vec::with_capacity(request.tables.len());
-        for (stream, _) in request.tables {
-            let table = crate::sink::table_name(config, stream).ok_or("destination_invalid")?;
-            if db.table(&table).map_err(|_| "storage_failed")?.is_none() {
-                report.push(clyote_core::destinations::TableRename {
-                    stream: stream.clone(),
-                    table,
-                    renamed: Vec::new(),
-                    missing: true,
-                });
-                continue;
-            }
-            let columns: Vec<String> = db
-                .query(
-                    "SELECT CAST(COLUMN_NAME AS CHAR) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
-                    (table.as_str(),),
-                    IO,
-                )
-                .map_err(|_| "storage_failed")?;
-            let mut renamed = Vec::new();
-            for (from, to) in request.renames {
-                let has_old = columns.iter().any(|column| column == from);
-                let has_new = columns.iter().any(|column| column == to);
-                if has_old && has_new {
-                    return Err("migrate_columns_conflict");
-                }
-                if has_old {
-                    renamed.push(((*from).to_owned(), (*to).to_owned()));
-                }
-            }
-            report.push(clyote_core::destinations::TableRename {
-                stream: stream.clone(),
-                table,
-                renamed,
-                missing: false,
-            });
-        }
-        if request.dry_run {
-            return Ok(report);
-        }
-        for table in &report {
-            for (from, to) in &table.renamed {
-                db.exec(
-                    &format!(
-                        "ALTER TABLE {} RENAME COLUMN {} TO {}",
-                        sql::quote(&table.table),
-                        sql::quote(from),
-                        sql::quote(to)
-                    ),
-                    (),
-                    IO,
-                )
-                .map_err(|_| "storage_failed")?;
-            }
-        }
-        Ok(report)
-    }
-
     fn describe_outputs(&self, manifest: &RunManifest) -> RunOutputs {
         let lines = if manifest.status == TerminalStatus::Succeeded {
             manifest
@@ -382,10 +299,34 @@ fn run(invocation: RunInvocation<'_>) -> RunResult {
         IO,
     )?;
     let mut publisher = store.publisher();
-    let sink = Sink::new(store.db.clone(), config, &loaded.plan, &loaded.pipeline_id)?
-        .with_window_checkpoints(
-            loaded.commit_granularity == clyote_core::CommitGranularity::Window,
-        );
+    let mut sink = Sink::new(store.db.clone(), config, &loaded.plan, &loaded.pipeline_id)?
+        .with_reconnect(options.clone());
+    // A repair commits its windows itself; a live run with `commit_granularity: window` commits
+    // each one as it goes.
+    if loaded.plan.repair().is_none()
+        && loaded.commit_granularity == clyote_core::CommitGranularity::Window
+    {
+        // A window is written under this run's identity before the run ends, so what continues
+        // the committed view is proven before the source is read.
+        let mut proofs = BTreeMap::new();
+        if let Some(pointer) = commit::read_pointer_snapshot(&mut store, &loaded.pipeline_id, IO)? {
+            for stream in loaded.plan.selected_stream_descriptors() {
+                if let Some(view) = pointer.external_streams.get(&stream.stream_key)
+                    && view.identity != identity
+                    && let Some(proof) = commit::external_evolution_proof(
+                        &mut store,
+                        &loaded.pipeline_id,
+                        &view.identity,
+                        &identity,
+                        IO,
+                    )?
+                {
+                    proofs.insert(stream.stream_key, proof);
+                }
+            }
+        }
+        sink = sink.with_window_commits(config, &loaded.pipeline_id, proofs)?;
+    }
     let result = loaded
         .plan
         .execute_or_resume_selected_streams_with_destination_pins(
@@ -638,7 +579,7 @@ fn publish(
             target,
             mode: config.mode,
             source_mode: stream.descriptor.source_mode,
-            records: stream.rows,
+            records: stream.rows + stream.checkpointed,
             evolution,
         });
     }

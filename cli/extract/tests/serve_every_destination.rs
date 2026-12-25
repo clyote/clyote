@@ -220,7 +220,7 @@ fn serve_reports_ready_for_bigquery() {
     let fake = fake_gcs::FakeGcs::start();
     let mut service = RunningServe::start(
         &workspace,
-        "destination:\n  manifest: bigquery\n  config:\n    project_id: demo-project\n    dataset_id: analytics\n    location: US\n",
+        "destination:\n  manifest: bigquery\n  config:\n    project: demo-project\n    dataset: analytics\n    location: US\n",
         "output:\n  table_prefix: clyote\n  write_mode: overwrite\n",
         &[
             ("CLYOTE_CONTROL_BUCKET", "serve-bq-control"),
@@ -313,7 +313,7 @@ fn serve_starts_for_mysql_pipeline() {
     let workspace = Workspace::new("mysql");
     let mut service = RunningServe::start(
         &workspace,
-        "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: 1\n    database: clyote_test\n    user: root\n    allow_plain_loopback: true\n  secrets:\n    password_secret: env:CLYOTE_SERVE_MYSQL_PW\n",
+        "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: 1\n    database: clyote_test\n    username: root\n    ssl_mode: disable\n  secrets:\n    password_secret: env:CLYOTE_SERVE_MYSQL_PW\n",
         "output:\n  table_prefix: clyote\n  write_mode: overwrite\n",
         &[("CLYOTE_SERVE_MYSQL_PW", "test-pw")],
     );
@@ -365,7 +365,7 @@ fn serve_reports_ready_for_live_mysql() {
     let mut service = RunningServe::start(
         &workspace,
         &format!(
-            "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: clyote_test\n    user: root\n    allow_plain_loopback: true\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n"
+            "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: clyote_test\n    username: root\n    ssl_mode: disable\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n"
         ),
         "output:\n  table_prefix: clyote\n  write_mode: overwrite\n",
         &[("CLYOTE_TEST_MYSQL_PASSWORD", &password)],

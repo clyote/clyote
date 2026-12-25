@@ -18,7 +18,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
     let destination_document = if cfg!(feature = "gcs") {
         "type: gcs\nbucket: example-bucket\nformat: avro\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {type: integer}\n"
     } else {
-        "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {type: integer}\n"
+        "type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {type: integer}\n"
     };
     let destination = fixture.write("destination.yaml", destination_document);
     let before = fixture.count();
@@ -334,7 +334,7 @@ fn a_sample_of_a_database_names_the_streams_it_read() {
     let destination_document = if cfg!(feature = "gcs") {
         "type: gcs\nbucket: example-bucket\nformat: avro\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {type: integer}\n"
     } else {
-        "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {type: integer}\n"
+        "type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  properties:\n    id: {type: integer}\n"
     };
     let destination = fixture.write("destination.yaml", destination_document);
     let loaded = load_files(&source, &pipeline, &destination).unwrap();

@@ -1,6 +1,6 @@
 # Repository layout
 
-Clyote extracts and loads, a `transform` stage transforms, and `clyote enrich` is planned for enrichment. Each command has its directory in `cli/`, the transform and enrichment libraries are in `engine/`, and the core and the shared libraries are in `core/`. Source and destination adapters belong in `adapters/`, cloud providers in `providers/`, and each source and destination type has one YAML reference in `sources/` or `destinations/`. This page records where each part of the repository lives and where parts moved from.
+Clyote extracts and loads, a `transform` stage transforms, and an `enrich` stage enriches. Each command has its directory in `cli/`, the transform and enrichment libraries are in `engine/`, and the core and the shared libraries are in `core/`. Source and destination adapters belong in `adapters/`, cloud providers in `providers/`, and each source and destination type has one YAML reference in `sources/` or `destinations/`. This page records where each part of the repository lives.
 
 ## Dependency rule
 
@@ -39,7 +39,7 @@ Cargo manifests keep their package names. The workspace members and the crate de
 - **Adapter rule.** An adapter reads or writes records. A source family or a destination runtime is an adapter, and each one lives in `adapters/`.
 - **Provider rule.** A provider supplies what a cloud account gives, such as credentials, secret resolution or a storage client. It carries no records, and it lives in `providers/`.
 - **One-YAML rule.** Every source type and every destination type has exactly one YAML reference, `sources/<type>/manifest.yaml` or `destinations/<type>/manifest.yaml`, database types included. A destination reference is a `destination_manifest`. A source reference is a native manifest (`kind: manifest`) or the document or config its adapter reads. A native manifest for one API, such as `sources/pokeapi/0.1.0/manifest.yaml`, is an instance of the `api` type and needs no type name. A versioned manifest (`api`, `pokeapi`, `gtfs-realtime`) lives in one folder per published version, `sources/<id>/<x.y.z>/manifest.yaml` (with its sidecar files, for `gtfs-realtime` the descriptor), listed with the digest of every file in `sources/index.json`; the rule then holds for the newest version ([versions](../reference/sources/README.md#versions-of-the-official-manifests)). `core/core/tests/shipped_sources.rs` and `cli/extract/tests/destination_contracts.rs` fail when a registered type has no reference, or when a reference names a type the registry lacks.
-- **Pending move.** `providers/aws/s3`, `providers/azure/blob`, `providers/gcp/bigquery` and `providers/gcp/gcs` write records, so under the adapter rule they belong in `adapters/`. They stay in `providers/` until after the release candidate.
+- **Pending move.** `providers/aws/s3`, `providers/azure/blob`, `providers/gcp/bigquery` and `providers/gcp/gcs` write records, so under the adapter rule they belong in `adapters/`. For now they are in `providers/`.
 
 ## Crate categories
 
@@ -79,7 +79,7 @@ Every name that carries the product's name is defined once, and the code reads i
 | The names of the HTTP headers the product sets and reads | `product::header` |
 | The name, title and resource URI scheme of the MCP server | `product::mcp` and the macro `resource_uri!` |
 
-Stored names stay out of these files. A `_clyote_*` column, the `_clyote` hidden area, a `clyote_*` control table, an ownership marker or a hashed identity string sits in users' data and keeps its own definition beside the code that reads it. A crate without a dependency on `clyote-core` (`clyote-gcp-auth`, `clyote-transform`, `clyote-enrich-engine` and the tools of `dev/`) keeps the few names it needs as its own constants.
+Stored names stay out of these files. A `_clyote_*` column, the `_clyote` hidden area, a `clyote_*` control table, an ownership marker or a hashed identity string sits in users' data and keeps its own definition beside the code that reads it. A crate without a dependency on `clyote-core` (`clyote-transform`, `clyote-enrich-engine` and the tools of `dev/`) keeps the few names it needs as its own constants, as `clyote-gcp-auth` keeps its loopback variable.
 
 To add a name, add it to one of the two files and use it by path. `product_names_are_defined_once` in `cli/extract/tests/architecture.rs` counts the literals that still spell these names in product source, in nine categories, and fails when a count rises above its ceiling or falls below it. A ceiling only goes down: replace a literal by its constant, then lower the ceiling to the number the test prints.
 
@@ -97,91 +97,3 @@ mod tests;
 - `include_str!`, `include_bytes!` and fixture paths resolve from the file that contains them. Fixtures under the test's directory move with it.
 - An inline `#[cfg(test)] mod tests { ... }` keeps its body in `src/`. When its children are unit-test files, one `#[path]` on the inline module names their directory, for example `#[path = "../tests/unit/tests"]`.
 - `src/` holds no `tests.rs`, no `*_tests.rs` file and no `tests/` directory. Integration tests stay in each crate's `tests/` directory.
-
-## Moves
-
-The directories of 0.3.0. Package names did not change.
-
-| Previous path | Current path |
-|---|---|
-| `clyote/core` | `core/core` |
-| `clyote/cli` | `cli/extract` |
-| `clyote/ops` | `cli/ops` |
-| `clyote/mcp` | `cli/mcp` |
-| `transform/cli` | `cli/transform` |
-| `transform/engine` | `engine/transform` |
-| `enrich/cli` | `cli/enrich` |
-| `enrich/engine` | `engine/enrich` |
-| `enrich/examples` | `cli/enrich/examples` |
-| `common/runtime` | `core/runtime` |
-| `common/destinations` | `core/destinations` |
-| `common/http` | `core/http` |
-| `common/formats` | `core/formats` |
-| `common/object-store` | `core/object-store` |
-
-## Product layout moves
-
-| Previous path | Current path |
-|---|---|
-| `crates/clyote-core` | `core/core` |
-| `crates/clyote-cli` | `cli/extract` |
-| `crates/clyote-ops` | `cli/ops` |
-| `crates/clyote-transform` | `engine/transform` |
-| `crates/clyote-transform-cli` | `cli/transform` |
-| (new) `clyote-enrich-engine` | `engine/enrich` |
-| (new) `clyote-enrich-cli` | `cli/enrich` |
-| `crates/clyote-http` | `core/http` |
-| `crates/clyote-formats` | `core/formats` |
-| `crates/clyote-runtime` | `core/runtime` |
-| `crates/clyote-gcp` | `destinations/gcp`, then split (below) |
-| `destinations/gcp` (package `clyote-gcp`, removed) | `providers/gcp/gcs` (package `clyote-gcs`): the GCS destination, object store, control store, binary transfer and attachment backup |
-| the ADC token provider, lazy runtime and loopback endpoint check of `clyote-gcp` | `providers/gcp/gcp-auth` (package `clyote-gcp-auth`) |
-| the Cloud Storage client port and its SDK implementation of `clyote-gcp` | `providers/gcp/gcs-client` (package `clyote-gcs-client`) |
-| Secret Manager and its reference syntax in `clyote-gcp` | `providers/gcp/secret-manager` (package `clyote-secret-manager`) |
-| the Pub/Sub publisher in `clyote-gcp` | `providers/gcp/pubsub` (package `clyote-pubsub`) |
-| the BigQuery modules of `clyote-gcp` | `providers/gcp/bigquery` (package `clyote-bigquery`) |
-| the Sheets source in `clyote-gcp` | `adapters/sheets` (package `clyote-sheets`) |
-| the BigLake catalog client in `clyote-gcp` | `adapters/iceberg`, module `biglake` behind the `biglake` feature |
-| `crates/clyote-duckdb` | `adapters/duckdb` |
-| `crates/clyote-iceberg` | `adapters/iceberg` |
-| `crates/clyote-local` | `adapters/local` |
-| `crates/clyote-postgres` | `adapters/postgres` |
-| `crates/clyote-view` | `adapters/clyote-view` |
-| `crates/clyote-files` | `adapters/files` |
-| `benchmarks/` | `dev/benchmarks/` |
-| `fuzz/` | `dev/fuzz/` |
-| `tools/` | `dev/tools/` |
-| `scripts/` | `dev/scripts/` |
-| `clyote.yaml` | Removed. |
-| `data/` | Removed; the DuckDB example uses `target/pokeapi.duckdb`. |
-
-There was no root `tests/` directory in the starting tree. Dated architecture records retain the paths they used when written.
-
-## Earlier moves
-
-These moves happened before the product layout.
-
-| Old | New |
-|---|---|
-| `Dockerfile` | `deploy/Dockerfile` (the build context stays the repository root: `docker build --file deploy/Dockerfile .`) |
-| `clyote.postgres.example.yaml` | `examples/postgres/{source,destination,pipeline}.yaml` |
-| `pipelines/postgres.example.yaml` | `examples/postgres/pipeline.yaml` |
-| `postman/simulations/` | Formerly moved to `sources/fleetio/simulations/`. The simulations have since been removed. |
-| `destinations/postgres/destination.yaml` | `examples/postgres/destination.yaml` |
-| `clyote.bigquery.example.yaml` | `examples/bigquery/{pipeline,destination}.yaml` |
-| `destinations/bigquery/destination.example.yaml` | `examples/bigquery/destination.yaml` |
-| (new) | `examples/pokeapi/{source,destination,pipeline}.yaml` |
-| (new) | `deploy/example/README.md` |
-| `infrastructure/terraform/**` | `clyote-deploy/gcp/**`, in the deployment repository that sits next to this one |
-| `pipelines/pokeapi.yaml` | `examples/pokeapi/pipeline.yaml` (single-file fixture under `core/core/tests/fixtures/kindless-pokeapi/`) |
-| `destinations/gcs/destination.yaml` | `examples/pokeapi/destination.yaml` |
-| `destinations/duckdb/pokeapi.yaml` | `examples/pokeapi/destination-duckdb.yaml` |
-| The Fleetio example pipelines and destinations, in the two top-level folders | Deleted with their tests. Fleetio is a source, so its example documents are not kept. |
-| `sources/fleetio/extraction-plan.json` | Deleted with the Fleetio example documents it described. |
-| `.postman/logs/postman-cli.log` | Deleted. `.postman/` is now ignored. |
-| Planning records and `reviews/**` | Moved out of the product repository. Reviews and dated audits are kept outside it. |
-| `crates/clyote-core/src/parent_batch.rs` and `parent_batch/inventory.rs` | Deleted. No `mod` declaration reached them, so they were never compiled. |
-
-The Fleetio example pipelines and destinations were removed with their tests.
-The converted Fleetio source manifest was removed on 2026-12-05 with the rest of the
-converted corpus.

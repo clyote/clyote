@@ -479,7 +479,7 @@ output:
   config:
     project: acme
     topic: events
-    api_root: http://{}/v1
+    endpoint: http://{}/v1
     ordering_key_field: name
     control:
       type: postgres
@@ -617,8 +617,6 @@ fn an_incremental_stream_keeps_its_cursor_in_postgres() {
         state["streams"].to_string().contains("2026-01-06"),
         "{state}"
     );
-    let migrated = bundle.succeeds(&["ops", "migrate", &pipeline, "--plan", "--json"]);
-    assert!(migrated.contains("version_only"), "{migrated}");
 
     // The records of the protocol are under the hidden root and the receipts of the topic under
     // their own name, as in a bucket: none has a name a `postgres` destination writes.

@@ -302,7 +302,7 @@ fn a_command_with_arguments_and_commands_below_it_lists_its_arguments() {
 }
 
 #[test]
-fn a_hidden_pipeline_option_is_listed_as_deprecated_and_left_out_of_the_help() {
+fn a_hidden_argument_is_left_out_of_the_help_and_of_help_json() {
     let command = clap::Command::new("sample")
         .arg(clap::Arg::new("name").value_name("NAME"))
         .arg(clap::Arg::new("pipeline").long("pipeline").hide(true))
@@ -316,12 +316,12 @@ fn a_hidden_pipeline_option_is_listed_as_deprecated_and_left_out_of_the_help() {
         unavailable_feature: None,
     }];
     let tree = verify_tree(&command, &annotations).expect("no drift");
-    let listed: Vec<(Option<&str>, bool)> = tree.commands[0]
+    let listed: Vec<Option<&str>> = tree.commands[0]
         .arguments
         .iter()
-        .map(|argument| (argument.long.as_deref(), argument.deprecated))
+        .map(|argument| argument.long.as_deref())
         .collect();
-    assert_eq!(listed, [(None, false), (Some("--pipeline"), true)]);
+    assert_eq!(listed, [None]);
     let text = render_text_help(&command, &[]).expect("help");
     assert!(!text.contains("--pipeline"), "{text}");
 }

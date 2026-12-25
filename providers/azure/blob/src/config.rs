@@ -1,12 +1,14 @@
 //! The settings of an `azure_blob` destination document that the shared object rules do not read,
 //! and the client they name. The container is the destination's namespace; the rest of the
 //! document is the object contract's.
+use crate::identity::AZURE_IDENTITY;
 use clyote_azure_blob_client::{
     AzureBlobClient, BlobCredential, BlobEndpoint, ManagedIdentity, WorkloadIdentity,
     valid_account_name,
 };
 use clyote_core::Diagnostic;
 use clyote_core::InsecureHttpHosts;
+use clyote_core::destinations::check_identity_host;
 use clyote_core::execution::ExecutionError;
 use clyote_http::{ClientSettings, EgressPolicy};
 use serde_json::Value;
@@ -255,7 +257,8 @@ impl AzureBlobConfig {
     /// host the endpoint names; the caller decides what that policy allows in its build.
     ///
     /// # Errors
-    /// `Configuration` for an unusable endpoint, `Secret` when the secret the authorization needs is
+    /// `Configuration` for an unusable endpoint, `IdentityHostRefused` when the login of this
+    /// machine may not go to the endpoint, `Secret` when the secret the authorization needs is
     /// missing or the identity cannot be read, and `Http` or `Configuration` when the client cannot be built.
     pub fn build_client(
         &self,
@@ -277,6 +280,19 @@ impl AzureBlobConfig {
             let hosts = InsecureHttpHosts::parse([entry.as_str()])
                 .map_err(|_| ExecutionError::Configuration)?;
             settings = settings.insecure_http_hosts(hosts);
+        }
+        if matches!(
+            self.auth,
+            AuthKind::WorkloadIdentity | AuthKind::ManagedIdentity
+        ) {
+            // Whoever runs Clyote gives this variable, so the host it names is theirs.
+            let named = std::env::var("AZURE_STORAGE_SERVICE_ENDPOINT").ok();
+            check_identity_host(
+                AZURE_IDENTITY,
+                &endpoint.url(""),
+                named.as_deref(),
+                "auth: sas or auth: shared_key",
+            )?;
         }
         let credential = self.credential(secret)?;
         AzureBlobClient::new(endpoint, credential, settings)

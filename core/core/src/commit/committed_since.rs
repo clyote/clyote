@@ -10,7 +10,67 @@ use super::{
     CommitControlPort, CommitError, CommitPointer, CommittedRun, HistoryReadContext, ObjectRef,
     WriteMode,
 };
+use serde::Deserialize;
 use std::time::Duration;
+
+/// What this module reads of a commit record.
+#[derive(Deserialize)]
+struct KeptRecord {
+    run_id: String,
+    attempt_id: String,
+    streams: Vec<KeptStream>,
+}
+
+#[derive(Deserialize)]
+struct KeptStream {
+    stream: String,
+    #[serde(default)]
+    kept_objects: Vec<ObjectRef>,
+}
+
+/// The objects an entry added to its stream's view or, for an entry that replaced the view, the
+/// whole view it left. An `append_deduped` merge by file keeps objects by reference and only its
+/// commit record names them: the history holds what the run wrote. An entry with no commit record
+/// of an object commit kept nothing.
+///
+/// # Errors
+/// The store's error when the commit record cannot be read, and
+/// [`CommitError::ManifestIntegrity`] when it is missing or is not the record of the entry: what
+/// the entry kept is then unknown, and its own objects may be a part of the view only.
+pub(crate) fn view_of_entry<S>(
+    store: &mut S,
+    pipeline_id: &str,
+    entry: &CommittedRun,
+    timeout: Duration,
+) -> Result<Vec<ObjectRef>, CommitError>
+where
+    S: CommitControlPort + ?Sized,
+{
+    let replaced = entry.mode == WriteMode::AppendDeduped && entry.repair_id.is_none();
+    let beside = format!("commits/{pipeline_id}/");
+    let record = entry
+        .prepared_record
+        .as_ref()
+        .filter(|record| replaced && record.path.starts_with(&beside));
+    let Some(record) = record else {
+        return Ok(entry.objects.clone());
+    };
+    let stored = store
+        .read(&record.path, timeout)?
+        .ok_or(CommitError::ManifestIntegrity)?;
+    let mut objects = serde_json::from_slice::<KeptRecord>(&stored.bytes)
+        .ok()
+        .filter(|read| read.run_id == entry.run_id && read.attempt_id == entry.attempt_id)
+        .and_then(|read| {
+            read.streams
+                .into_iter()
+                .find(|stream| stream.stream == entry.stream)
+        })
+        .ok_or(CommitError::ManifestIntegrity)?
+        .kept_objects;
+    objects.extend(entry.objects.iter().cloned());
+    Ok(objects)
+}
 
 /// Where a publication starts reading the history.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,12 +127,14 @@ where
 
 /// The objects a stream's view held just before the first entry of run `run_id`, oldest first. The
 /// view is rebuilt from the history the way the commit builds it: an `append` entry adds its objects
-/// to the view, and any other mode replaces it, so the walk stops at the first such entry. A stream
-/// that had no entry before the run has an empty view. The history is read from the newest entry
-/// back, so the cost grows with the entries after the run, never with the whole history.
+/// to the view, and any other mode replaces it, so the walk stops at the first such entry, which
+/// with the objects it kept is the view it left ([`view_of_entry`]). A stream that had no entry
+/// before the run has an empty view. The history is read from the newest entry back, so the cost
+/// grows with the entries after the run, never with the whole history.
 ///
 /// # Errors
-/// The store's error when an archive segment cannot be read and verified.
+/// The store's error when an archive segment cannot be read and verified, and those of
+/// [`view_of_entry`].
 pub fn stream_view_before_run<S>(
     store: &mut S,
     pipeline_id: &str,
@@ -85,7 +147,7 @@ where
     S: CommitControlPort + ?Sized,
 {
     let mut reached = false;
-    let mut groups: Vec<Vec<ObjectRef>> = Vec::new();
+    let mut entries: Vec<CommittedRun> = Vec::new();
     let mut visit = |entry: &CommittedRun| -> bool {
         if entry.run_id == run_id {
             reached = true;
@@ -94,11 +156,15 @@ where
         if !reached || entry.stream != stream {
             return false;
         }
-        groups.push(entry.objects.clone());
+        entries.push(entry.clone());
         entry.mode != WriteMode::Append
     };
     visit_newest_first(store, pipeline_id, pointer, timeout, &mut visit)?;
-    Ok(groups.into_iter().rev().flatten().collect())
+    let mut view = Vec::new();
+    for entry in entries.iter().rev() {
+        view.extend(view_of_entry(store, pipeline_id, entry, timeout)?);
+    }
+    Ok(view)
 }
 
 /// Visits the entries from the newest back, the pointer's inline window first and then the archive

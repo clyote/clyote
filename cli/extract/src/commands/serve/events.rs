@@ -16,8 +16,8 @@ use crate::commands::{config_dir, config_snapshot, log, stages};
 #[derive(clap::Args)]
 pub(crate) struct CommitEvents {
     /// Run the pipeline's transform stage when a commit of an upstream pipeline matches a rule of
-    /// this JSON file, in place of running the pipeline on request. The listener reads the
-    /// `CLYOTE_TRANSFORM_SERVE_*` variables.
+    /// this JSON file, in place of running the pipeline on request. The listener checks the same
+    /// token and header variables, `CLYOTE_SERVE_AUTH_*`.
     #[arg(long, value_name = "FILE",
           conflicts_with_all = ["serve_project", "max_active_runs", "memory_limit_bytes"])]
     rules: Option<PathBuf>,

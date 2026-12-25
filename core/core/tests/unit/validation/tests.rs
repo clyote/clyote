@@ -610,7 +610,7 @@ fn a_destination_declared_not_compiled_reports_one_diagnostic_naming_its_feature
     // rules (primary key, typed cursor) this source does not meet, are not
     // checked: the missing feature is the one diagnostic.
     let destination = json!({
-        "type":"absent-direct", "project_id":"demo", "dataset_id":"analytics",
+        "type":"absent-direct", "project":"demo", "dataset":"analytics",
         "write_mode":"append_deduped", "schema":{"type":"object"}
     });
     let errors = validate_configs(&source, &pipeline, &destination);

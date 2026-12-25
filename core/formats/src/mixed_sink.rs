@@ -123,6 +123,14 @@ impl<O: ObjectPort> MixedRecordSink<O> {
         )
     }
 
+    pub(super) fn run_rows(&self, stream_index: usize) -> usize {
+        self.deduplicating.run_rows(stream_index)
+    }
+
+    pub(super) fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.deduplicating.discard_spilled_committed(stream_index)
+    }
+
     pub(super) fn set_selected(&mut self, selected: &BTreeSet<usize>, partitioned: bool) {
         self.regular.set_selected(selected, partitioned);
         self.deduplicating.set_selected(selected);
@@ -214,11 +222,12 @@ impl<O: ObjectPort> MixedRecordSink<O> {
         let (object_store, regular_output) = (*regular).finish_with_store(Some(progress))?;
         // The regular buffers are gone. Compaction may now use the full shared budget.
         deduplicating.set_working_limit(limit)?;
-        let mut output = deduplicating
+        let (mut output, copied_rows) = deduplicating
             .with_object_store(object_store)
-            .finish(input, progress)?;
+            .finish_counting(input, progress)?;
         // The record cap is for the whole run, so it is checked over both: the regular streams
-        // stage apart from the compacted ones.
+        // stage apart from the compacted ones. Rows of a view that can be merged by object are
+        // the table's, not the run's.
         let records = regular_output
             .objects
             .iter()
@@ -226,7 +235,7 @@ impl<O: ObjectPort> MixedRecordSink<O> {
             .chain(output.objects.iter().map(|object| object.records))
             .try_fold(0_u64, u64::checked_add)
             .ok_or(ExecutionError::Budget)?;
-        if records > max_records as u64 {
+        if records.saturating_sub(copied_rows) > max_records as u64 {
             return Err(ExecutionError::Budget);
         }
         output.objects.extend(

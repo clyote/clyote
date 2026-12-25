@@ -6,7 +6,7 @@ use crate::commit::{
 };
 use std::time::{Duration, Instant};
 
-/// Older binaries reject this version rather than erase the namespace.
+/// A binary that does not know this version rejects it rather than erase the namespace.
 pub const POINTER_SCHEMA_VERSION_OBJECT_NAMESPACE: u32 = 6;
 
 pub(crate) fn check_pointer_namespace(

@@ -603,8 +603,8 @@ fn a_worker_lands_the_files_of_its_page_with_the_file_stages_own_pool() {
 
 #[test]
 fn a_stream_read_in_turn_keeps_its_parallel_downloads_exactly() {
-    // `partitions.concurrency` 1: the run lands the files of a page with the file stage's pool, as
-    // 0.1.7 did: `files.concurrency` downloads at once, no more, and all of them are of one page.
+    // `partitions.concurrency` 1: the run lands the files of a page with the file stage's pool:
+    // `files.concurrency` downloads at once, no more, and all of them are of one page.
     let (most, ran, objects) = files_in_flight(1, 3, 3);
     assert_eq!(most, 3, "{most} downloads at once with files.concurrency 3");
     assert_eq!(ran.rows.len(), 18);

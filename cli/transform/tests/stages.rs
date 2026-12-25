@@ -355,7 +355,7 @@ fn reading_the_first(from: &str) -> String {
     )
 }
 
-/// `stage` and `table` load as the output id `<stage>--<table>`, which 0.2.0 wrote, loads.
+/// `stage` and `table` load as the output id `<stage>--<table>` loads.
 #[test]
 fn an_input_of_a_stage_is_written_either_way() {
     let (_a, older) = stage_bundle(

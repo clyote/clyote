@@ -156,7 +156,7 @@ pub fn documents(
         json!({"prefix":prefix,"write_mode":"overwrite","schema":schema}),
     );
     let bigquery = (
-        json!({"manifest":"bigquery","config":{"project_id":project,"dataset_id":dataset,"location":location}}),
+        json!({"manifest":"bigquery","config":{"project":project,"dataset":dataset,"location":location}}),
         json!({"table_prefix":table_prefix,"write_mode":"overwrite","schema":schema}),
     );
     // `iam` is the BigQuery pipeline again, run with the restricted identity.

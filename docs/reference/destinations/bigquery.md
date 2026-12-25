@@ -18,7 +18,7 @@ Loads staged files into BigQuery tables with load jobs and one transaction scrip
 | `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control store. `ops clean`: no. `repartition`: no. |
-| Required settings | `project_id`, `dataset_id`, `location` |
+| Required settings | `project`, `dataset`, `location` |
 | Against a live service | A live proof ran through an operator-run smoke script. No scheduled live test runs in this repository. |
 
 ## Where the control records are
@@ -29,8 +29,8 @@ Only rows go to BigQuery. The control records (cursors, commit pointer, run reco
 destination:
   manifest: bigquery
   config:
-    project_id: my-project
-    dataset_id: analytics
+    project: my-project
+    dataset: analytics
     location: US
     control:
       type: gcs
@@ -41,5 +41,5 @@ For `postgres`, write `type: postgres` with the settings of a [control location 
 
 ## See also
 
-- [BigQuery migration](../../operations/bigquery-migration.md)
+- [BigQuery setup](../../operations/bigquery-setup.md)
 - [Delivery guarantees](../delivery-guarantees.md)

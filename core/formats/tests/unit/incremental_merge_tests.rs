@@ -1,6 +1,8 @@
 //! The incremental `append_deduped` merge: which committed objects it rewrites, what it stages, and
 //! that the view it leaves holds the winners the full merge picks.
-use crate::dedup::{IncrementalOutcome, merge_incremental_with_progress};
+use crate::dedup::{
+    IncrementalOutcome, merge_incremental_with_progress, merge_output_records_with_progress,
+};
 use crate::retained::RetainedMeter;
 use crate::{
     AvroRecordSink, BatchLimits, CsvRecordSink, JsonlRecordSink, NoopDeduplicationProgress,
@@ -88,20 +90,21 @@ fn encode(rows: &[Value]) -> Vec<u8> {
 
 fn incremental(
     committed: &[Vec<u8>],
-    new_rows: Vec<Value>,
+    mut new_rows: Vec<Value>,
     meter: &mut RetainedMeter,
 ) -> Option<crate::dedup::IncrementalMerge> {
     match merge_incremental_with_progress(
         DestinationFormat::Avro,
         &schema(),
         committed,
-        new_rows,
+        &mut new_rows,
         &key(),
         Some(&cursor()),
         MAX_RECORDS,
         MAX_BYTES,
         &mut NoopDeduplicationProgress,
         meter,
+        false,
     )
     .unwrap()
     {
@@ -123,6 +126,55 @@ fn logical(objects: &[Vec<u8>]) -> Vec<Value> {
         MAX_BYTES,
     )
     .unwrap()
+}
+
+/// A merge that runs out of room after it took rows of the run leaves every one of them, in order,
+/// so the caller can merge the view another way.
+#[test]
+fn a_refusal_for_room_keeps_the_rows_of_the_run() {
+    // The second row of key 1 beats the first before the room ends.
+    let new_rows = [1, 1, 2, 3, 4, 5, 6, 7, 8]
+        .iter()
+        .enumerate()
+        .map(|(place, id)| row(*id, &format!("{place}"), 1))
+        .collect::<Vec<_>>();
+    for incremental in [true, false] {
+        let mut left = new_rows.clone();
+        let mut meter = RetainedMeter::new(200);
+        let refused = if incremental {
+            merge_incremental_with_progress(
+                DestinationFormat::Avro,
+                &schema(),
+                &[],
+                &mut left,
+                &key(),
+                Some(&cursor()),
+                MAX_RECORDS,
+                MAX_BYTES,
+                &mut NoopDeduplicationProgress,
+                &mut meter,
+                true,
+            )
+            .err()
+        } else {
+            merge_output_records_with_progress(
+                DestinationFormat::Avro,
+                &schema(),
+                &[],
+                &mut left,
+                &key(),
+                Some(&cursor()),
+                MAX_RECORDS,
+                MAX_BYTES,
+                &mut NoopDeduplicationProgress,
+                &mut meter,
+                true,
+            )
+            .err()
+        };
+        assert_eq!(refused, Some(ExecutionError::Budget), "{incremental}");
+        assert_eq!(left, new_rows, "{incremental}");
+    }
 }
 
 #[test]
@@ -185,13 +237,14 @@ fn a_key_held_by_two_committed_objects_is_not_merged_incrementally() {
         DestinationFormat::Avro,
         &schema(),
         &committed,
-        vec![row(2, "c", 1)],
+        &mut vec![row(2, "c", 1)],
         &key(),
         Some(&cursor()),
         MAX_RECORDS,
         MAX_BYTES,
         &mut NoopDeduplicationProgress,
         &mut meter,
+        false,
     )
     .unwrap();
     assert!(
@@ -334,20 +387,21 @@ fn encode_jsonl(rows: &[Value]) -> Vec<u8> {
 fn staged(
     format: DestinationFormat,
     committed: &[Vec<u8>],
-    new_rows: Vec<Value>,
+    mut new_rows: Vec<Value>,
 ) -> (Vec<usize>, Vec<Value>) {
     let mut meter = RetainedMeter::unbounded();
     match merge_incremental_with_progress(
         format,
         &schema(),
         committed,
-        new_rows,
+        &mut new_rows,
         &key(),
         Some(&cursor()),
         MAX_RECORDS,
         MAX_BYTES,
         &mut NoopDeduplicationProgress,
         &mut meter,
+        false,
     )
     .unwrap()
     {

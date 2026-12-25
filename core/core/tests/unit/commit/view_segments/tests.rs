@@ -105,6 +105,7 @@ fn append(pointer: &CommitPointer, run: usize, parts: usize) -> CommitPointer {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         })
         .unwrap()
 }
@@ -268,7 +269,7 @@ fn a_view_past_its_inline_bound_moves_its_objects_into_a_segment_in_order() {
         .unwrap();
     assert_eq!(visible.objects, expected);
     // A pointer with segments decodes, and only at its own schema version: as version 1 or 2
-    // an older binary would read it and drop the segments.
+    // a binary without segments would read it and drop them.
     let bytes = serde_json::to_vec(&pointer).unwrap();
     assert_eq!(decode_pointer(&bytes).unwrap(), pointer);
     for older in [
@@ -319,6 +320,7 @@ fn a_large_overwrite_view_is_segmented_and_readable() {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         })
         .unwrap();
     segment_stream_views(&mut store, CONN, &mut pointer, T).unwrap();
@@ -375,6 +377,7 @@ fn an_incremental_append_carries_its_segments_and_a_dedup_run_drops_them() {
                 partition_states_evicted: 0,
                 dedup_delta: false,
                 kept_objects: Vec::new(),
+                deduplicated_by: None,
             })
             .unwrap()
     };
@@ -571,6 +574,7 @@ fn a_replacing_mode_drops_the_segments_with_the_view() {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         })
         .unwrap();
     let view = &pointer.streams["items"];

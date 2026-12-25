@@ -120,7 +120,7 @@ fn list_template(items: &[Value]) -> Option<String> {
 
 /// The key of `parameters.get('key', [])` (either quote), the one `get` with a default that
 /// stands for an optional list.
-fn get_with_empty_list(inner: &str) -> Option<&str> {
+fn key_with_empty_list(inner: &str) -> Option<&str> {
     let (key, default) = inner
         .strip_prefix("parameters.get(")?
         .strip_suffix(')')?
@@ -193,7 +193,7 @@ fn inline_named_parameters(
                 };
                 // `parameters.get('k', [])`: the bag's list, or no value at all when the bag has
                 // no such key (the default is an empty list, which sends nothing).
-                if list_ok && let Some(key) = get_with_empty_list(inner).map(str::to_owned) {
+                if list_ok && let Some(key) = key_with_empty_list(inner).map(str::to_owned) {
                     match parameters.get(&key) {
                         Some(Value::Array(items)) => {
                             if let Some(listed) = list_template(items) {

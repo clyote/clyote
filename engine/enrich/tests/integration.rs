@@ -15,8 +15,6 @@
 mod analysis;
 #[path = "batch_pending.rs"]
 mod batch_pending;
-#[path = "classify.rs"]
-mod classify;
 #[path = "columns.rs"]
 mod columns;
 #[path = "diagnostic_registry.rs"]

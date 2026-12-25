@@ -802,7 +802,7 @@ mod clickhouse_stand_in {
 fn clickhouse_bundle(port: u16) -> Bundle {
     let bundle = Bundle::new(
         &format!(
-            "  manifest: clickhouse\n  config:\n    url: http://127.0.0.1:{port}\n    database: db\n    allow_insecure_http_loopback: true\n  secrets:\n    user_secret: env:{SECRET_ENV}\n    password_secret: env:{SECRET_ENV}"
+            "  manifest: clickhouse\n  config:\n    url: http://127.0.0.1:{port}\n    database: db\n    allow_insecure_loopback: true\n  secrets:\n    user_secret: env:{SECRET_ENV}\n    password_secret: env:{SECRET_ENV}"
         ),
         "  write_mode: append\n  schema: {type: object, properties: {sensor: {type: string}, value: {type: number}}}",
         PathBuf::new(),

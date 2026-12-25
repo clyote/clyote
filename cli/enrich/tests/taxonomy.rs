@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use fake_vertex::{FakeVertex, Reply, Seen};
-use fixture::{Memo, Ops, Settings, World, parsed};
+use fixture::{Memo, ORIGIN_PIPELINE, Ops, Settings, World, parsed, view_rows};
 use responder::{MODEL_VERSION, Script};
 use serde_json::{Value, json};
 
@@ -185,7 +185,7 @@ fn propose_samples_chunks_merges_and_writes_a_valid_create_only_draft() {
     let out = world.dir("drafts");
     let out_arg = out.display().to_string();
 
-    let (code, result, stderr) = proposed(&world, &fake, &["--out-dir", &out_arg]);
+    let (code, result, stderr) = proposed(&world, &fake, &["--out", &out_arg]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "proposed", "{result}");
     assert_eq!(result["version"], 1);
@@ -223,7 +223,7 @@ fn propose_samples_chunks_merges_and_writes_a_valid_create_only_draft() {
 
     // Create-only: the same version again changes nothing and calls nobody.
     let before = std::fs::read_to_string(out.join("v1.draft.yaml")).unwrap();
-    let (code, again, stderr) = proposed(&world, &fake, &["--out-dir", &out_arg]);
+    let (code, again, stderr) = proposed(&world, &fake, &["--out", &out_arg]);
     assert_eq!(code, Some(0), "{again} {stderr}");
     assert_eq!(again["status"], "exists", "{again}");
     assert_eq!(generate_calls(&fake), chunks + 1, "no new call");
@@ -240,7 +240,7 @@ fn a_plan_says_what_a_proposal_would_send_and_calls_nobody() {
     let out = world.dir("drafts");
     let out_arg = out.display().to_string();
 
-    let (code, plan, stderr) = proposed(&world, &fake, &["--plan", "--out-dir", &out_arg]);
+    let (code, plan, stderr) = proposed(&world, &fake, &["--plan", "--out", &out_arg]);
     assert_eq!(code, Some(0), "{plan} {stderr}");
     assert_eq!(plan["status"], "plan", "{plan}");
     assert_eq!(plan["items"], MEMOS, "{plan}");
@@ -264,7 +264,7 @@ fn a_plan_says_what_a_proposal_would_send_and_calls_nobody() {
     assert!(!out.exists(), "nothing was written");
 
     // The proposal itself has written nothing before, so it is still to be made.
-    let (code, result, stderr) = proposed(&world, &fake, &["--out-dir", &out_arg]);
+    let (code, result, stderr) = proposed(&world, &fake, &["--out", &out_arg]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "proposed", "{result}");
 }
@@ -317,7 +317,7 @@ fn nothing_cached_and_no_input_text_is_refused_before_any_call() {
 
 fn draft_of(world: &Cached, fake: &FakeVertex) -> PathBuf {
     let out = world.dir("drafts");
-    let (code, result, stderr) = proposed(world, fake, &["--out-dir", &out.display().to_string()]);
+    let (code, result, stderr) = proposed(world, fake, &["--out", &out.display().to_string()]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     out.join("v1.draft.yaml")
 }
@@ -441,57 +441,92 @@ fn approve_stamps_and_writes_the_file_once_and_validate_then_accepts_it() {
     assert_eq!(next["parent_version"], 1);
 }
 
-#[test]
-fn approve_writes_the_backfill_stub_when_the_classification_reclassifies() {
-    let world = cached("tax-backfill", "reclassify");
-    let (fake, _) = proposal_fake();
-    let draft = draft_of(&world, &fake);
-    let pipeline = world.pipeline(&fake.endpoint);
-    let (code, result, stderr) = world.taxonomy(
-        &pipeline,
-        &[
-            "approve",
-            "--draft",
-            &draft.display().to_string(),
-            "--by",
-            "owner",
-        ],
+const ONE_LABEL_DRAFT: &str = "api_version: enrich/v1\nkind: taxonomy\nname: growth-topic\nversion: 1\nstatus: draft\nlabels:\n  - id: a\n    description: A.\n";
+
+/// Writes the draft of one label and approves it for `pipeline`: the id of the backfill written.
+fn approve_one_label(world: &World, pipeline: &Path) -> String {
+    let draft = world.dir.join("one.draft.yaml");
+    std::fs::write(&draft, ONE_LABEL_DRAFT).unwrap();
+    let draft = draft.display().to_string();
+    let args = [
+        "taxonomy", "approve", "--draft", &draft, "--by", "owner", "--json",
+    ];
+    let (code, result, stderr) = parsed(
+        world
+            .enrich(&args, pipeline)
+            .output()
+            .expect("run clyote enrich"),
     );
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    result["backfill"]["pipeline_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no backfill: {result}"))
+        .to_owned()
+}
+
+/// Runs the backfill `id` as it was written: every one of its `rows` rows is classified, into its
+/// own table. The requests the run sent to the model.
+fn run_backfill(world: &World, fake: &FakeVertex, id: &str, rows: usize) -> Vec<Value> {
+    let before = generate_calls(fake);
+    let stub = world.pipeline_file(id);
+    let (code, result, stderr) = world.run(&stub, "reclassify-1");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(result["items"], rows, "{result}");
+    let table = "growth_topic_v1";
+    let written = view_rows(&world.destination(), &format!("{id}--{table}"), table);
+    assert_eq!(written.len(), rows, "{written:?}");
+    for row in &written {
+        assert_eq!(row["_clyote_enrich_status"], "succeeded", "{row}");
+        assert_eq!(row["growth_topic_taxonomy_version"], "growth-topic@1");
+        assert!(row["growth_topic"].is_string(), "{row}");
+        // The texts it was read from are not stored a second time.
+        assert!(row.get("transcript").is_none(), "{row}");
+        assert!(row.get("summary").is_none(), "{row}");
+    }
+    fake.seen()
+        .iter()
+        .filter(|seen| seen.path.ends_with(":generateContent"))
+        .skip(before)
+        .map(|seen| seen.body.clone())
+        .collect()
+}
+
+#[test]
+fn approve_writes_a_backfill_that_runs_when_the_classification_reclassifies() {
+    let world = cached("tax-backfill", "reclassify");
+    let (proposer, _) = proposal_fake();
+    let draft = draft_of(&world, &proposer);
+    let (fake, _) = responder::start(Script::default());
+    let pipeline = world.pipeline(&fake.endpoint);
+    let approve = |draft: &Path| {
+        let draft = draft.display().to_string();
+        world.taxonomy(&pipeline, &["approve", "--draft", &draft, "--by", "owner"])
+    };
+    let (code, result, stderr) = approve(&draft);
     assert_eq!(code, Some(0), "{result} {stderr}");
     let id = "surveys-topic-reclassify-growth_topic-v1";
     assert_eq!(result["backfill"]["pipeline_id"], id, "{result}");
-    let manifest = world
-        .world
-        .dir
-        .join("../manifests")
-        .join(id)
-        .join("manifest.yaml");
-    assert!(world.world.dir.join(format!("{id}.yaml")).exists());
-    assert!(manifest.exists());
-    // The stub is a pipeline clyote enrich accepts, over the main table's view, with its own table.
-    let stub = world.world.dir.join(format!("{id}.yaml"));
-    let (code, report, stderr) = parsed(
-        world
-            .world
-            .enrich(&["validate", "--json"], &stub)
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(code, Some(0), "{report} {stderr}");
+
+    // The stage reads a view source as it is, so the stub does too, with no manifest of its own.
+    let stub = world.world.pipeline_file(id);
+    assert!(!world.world.dir.join("../manifests").join(id).exists());
+    let written = read_yaml(&stub);
+    assert_eq!(written["extract"]["source"]["manifest"], "origin-view");
+    let operations = &written["enrich"][id]["outputs"]["growth_topic_v1"]["operations"];
+    assert_eq!(operations["growth_topic"]["from"], "summary", "{written}");
+    assert_eq!(operations["summary"]["from"], "transcript", "{written}");
+    assert!(operations["growth_topic"].get("propose").is_none());
     let stub_text = std::fs::read_to_string(&stub).unwrap();
-    assert!(stub_text.contains("growth_topic_v1"), "{stub_text}");
-    assert!(stub_text.contains("input.summary"), "{stub_text}");
     assert!(
         stub_text.contains("\n\nextract:\n  source:\n    manifest: ")
             && stub_text.contains("\n  destination:\n")
             && stub_text.contains("\n\nenrich:\n"),
         "{stub_text}"
     );
-    let view = read_yaml(&manifest);
-    assert_eq!(
-        view["origin"]["pipeline_id"],
-        "surveys-topic--memo_enrichment"
-    );
+
+    // It runs as written. The transcripts and summaries are cached: one call a row, to classify.
+    let calls = run_backfill(&world.world, &fake, id, MEMOS);
+    assert_eq!(calls.len(), MEMOS);
 
     // A second approve cannot overwrite the stub: it is create-only.
     std::fs::write(&stub, "edited by a person\n").unwrap();
@@ -500,16 +535,7 @@ fn approve_writes_the_backfill_stub_when_the_classification_reclassifies() {
         .unwrap()
         .replace("version: 1", "version: 2");
     std::fs::write(&again, text).unwrap();
-    let (code, result, stderr) = world.taxonomy(
-        &pipeline,
-        &[
-            "approve",
-            "--draft",
-            &again.display().to_string(),
-            "--by",
-            "owner",
-        ],
-    );
+    let (code, result, stderr) = approve(&again);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(
         result["backfill"]["pipeline_id"],
@@ -519,6 +545,168 @@ fn approve_writes_the_backfill_stub_when_the_classification_reclassifies() {
         std::fs::read_to_string(&stub).unwrap(),
         "edited by a person\n"
     );
+}
+
+#[test]
+fn a_backfill_from_an_input_column_keeps_what_the_stage_sends_and_spends() {
+    let mut world = cached("tax-backfill-input", "reclassify");
+    world.settings.mode = "  mode: online\n  allow_input: [memo_id]\n";
+    world.settings.max_calls_per_run = Some(500);
+    std::fs::create_dir_all(world.dir("prompts")).unwrap();
+    std::fs::write(
+        world.dir("prompts/topic.j2"),
+        "Pick the topic of the memo.\n",
+    )
+    .unwrap();
+    let (fake, _) = responder::start(Script::default());
+    let pipeline = world.pipeline(&fake.endpoint);
+    let text = std::fs::read_to_string(&pipeline).unwrap().replace(
+        "from: summary\n",
+        "from: input.memo_id\n            prompt: prompts/topic.j2\n            metadata: \"memo {{ memo_id }}\"\n            model: example-model-2\n",
+    );
+    std::fs::write(&pipeline, text).unwrap();
+    let id = approve_one_label(&world.world, &pipeline);
+
+    let written = read_yaml(&world.world.pipeline_file(&id));
+    let stage = &written["enrich"][id.as_str()];
+    assert_eq!(stage["allow_input"], json!(["memo_id"]), "{written}");
+    assert_eq!(stage["mode"], "online", "{written}");
+    assert_eq!(stage["limits"]["max_calls_per_run"], 500, "{written}");
+    assert_eq!(stage["budget"]["max_tokens"], 1_000_000_000_u64);
+    assert_eq!(stage["model"]["name"], "example-model", "{written}");
+    let operations = &stage["outputs"]["growth_topic_v1"]["operations"];
+    assert_eq!(operations.as_object().unwrap().len(), 1, "{written}");
+    let classification = &operations["growth_topic"];
+    assert_eq!(classification["from"], "input.memo_id");
+    assert_eq!(classification["prompt"], "prompts/topic.j2");
+    assert_eq!(classification["metadata"], "memo {{ memo_id }}");
+    assert_eq!(classification["model"], "example-model-2");
+
+    let calls = run_backfill(&world.world, &fake, &id, MEMOS);
+    assert_eq!(calls.len(), MEMOS);
+    for body in &calls {
+        let sent = body.to_string();
+        assert!(sent.contains("Pick the topic of the memo."), "{sent}");
+        assert!(sent.contains("memo r"), "{sent}");
+        // `allow_input` lets the memo id through and nothing else of the row.
+        assert!(!sent.contains("conv-r"), "{sent}");
+    }
+}
+
+#[test]
+fn a_backfill_from_the_audio_runs() {
+    let world = cached("tax-backfill-audio", "reclassify");
+    let (fake, _) = responder::start(Script::default());
+    let pipeline = world.pipeline(&fake.endpoint);
+    let text = std::fs::read_to_string(&pipeline)
+        .unwrap()
+        .replace("from: summary\n", "from: audio\n");
+    std::fs::write(&pipeline, text).unwrap();
+    let id = approve_one_label(&world.world, &pipeline);
+    let calls = run_backfill(&world.world, &fake, &id, MEMOS);
+    assert_eq!(calls.len(), MEMOS);
+}
+
+#[test]
+fn a_stage_over_committed_rows_is_reclassified_by_its_own_backfill_run() {
+    let world = World::new("tax-backfill-view");
+    let memos: Vec<Memo> = (0..3).map(|i| Memo::stored(&format!("r{i}"))).collect();
+    world.publish_origin("origin-1", &memos);
+    let (fake, _) = responder::start(Script::default());
+    // The extraction that wrote those rows, with a stage that writes elsewhere.
+    let extraction = world.dir.join("origin-documents/pipeline.json");
+    let mut document: Value =
+        serde_json::from_str(&std::fs::read_to_string(extraction).unwrap()).unwrap();
+    let text = |name: &str| json!({"type": "string", "description": name});
+    document["enrich"] = json!({"topics": {
+        "input": {"stream": "survey_memos"},
+        "destination": {"manifest": "local", "config": {
+            "path": world.destination().display().to_string(), "format": "parquet"}},
+        "model": {
+            "provider": "vertex", "project": "example-project", "location": "us-central1",
+            "name": "example-model", "thinking_budget": 0, "endpoint": fake.endpoint,
+            "pricing": {"input_text": 0.30, "input_audio": 1.00, "output": 2.50},
+        },
+        "budget": {"max_tokens": 1_000_000_000_u64, "period": "day"},
+        "outputs": {"memo_topics": {
+            "primary_key": ["survey_id", "memo_id"],
+            "operations": {"growth_topic": {
+                "kind": "classification", "from": "audio",
+                "taxonomy": {"file": "taxonomies/growth-topic.yaml"},
+                "on_version_change": "reclassify",
+            }},
+            "schema": {
+                "type": "object",
+                "required": ["survey_id", "memo_id", "_clyote_enrich_status",
+                    "growth_topic_taxonomy_version"],
+                "properties": {
+                    "survey_id": text("survey"), "memo_id": text("memo"),
+                    "_clyote_enrich_status": text("status"),
+                    "growth_topic": {"type": "string", "nullable": true},
+                    "growth_topic_taxonomy_version": {"type": "string", "nullable": true},
+                },
+            },
+        }},
+    }});
+    let pipeline = world.pipeline_file(ORIGIN_PIPELINE);
+    std::fs::write(&pipeline, document.to_string()).unwrap();
+    let approve = |version: u32, description: &str| {
+        let draft = world.dir.join(format!("v{version}.draft.yaml"));
+        let text = ONE_LABEL_DRAFT
+            .replace("version: 1", &format!("version: {version}"))
+            .replace("description: A.", &format!("description: {description}"));
+        std::fs::write(&draft, text).unwrap();
+        let draft = draft.display().to_string();
+        let args = [
+            "taxonomy", "approve", "--draft", &draft, "--by", "owner", "--json",
+        ];
+        let (code, result, stderr) = parsed(
+            world
+                .enrich(&args, &pipeline)
+                .output()
+                .expect("run clyote enrich"),
+        );
+        assert_eq!(code, Some(0), "{result} {stderr}");
+        // No second Pipeline is written for rows this one committed: the run is named instead.
+        assert!(result["backfill"].is_null(), "{result}");
+        let command = result["reclassify_command"].as_str().unwrap_or("");
+        assert!(
+            command.ends_with(".topics --with-enrich --backfill growth_topic"),
+            "{result}"
+        );
+    };
+    approve(1, "A.");
+    let stub = world.pipeline_file("topics-reclassify-growth_topic-v1");
+    assert!(!stub.exists(), "{}", stub.display());
+    let (code, first, stderr) = world.run(&pipeline, "key-1");
+    assert_eq!(code, Some(0), "{first} {stderr}");
+    assert_eq!(generate_calls(&fake), 3);
+
+    approve(2, "A, again.");
+    let args = [
+        "run",
+        "--json",
+        "--backfill",
+        "growth_topic",
+        "--idempotency-key",
+        "backfill-1",
+    ];
+    let (code, again, stderr) = parsed(
+        world
+            .enrich(&args, &pipeline)
+            .output()
+            .expect("run clyote enrich"),
+    );
+    assert_eq!(code, Some(0), "{again} {stderr}");
+    assert_eq!(again["status"], "succeeded", "{again}");
+    assert_eq!(generate_calls(&fake), 6);
+    let rows = view_rows(&world.destination(), "topics--memo_topics", "memo_topics");
+    let reclassified: std::collections::BTreeSet<&str> = rows
+        .iter()
+        .filter(|row| row["growth_topic_taxonomy_version"] == "growth-topic@2")
+        .filter_map(|row| row["memo_id"].as_str())
+        .collect();
+    assert_eq!(reclassified.len(), 3, "{rows:?}");
 }
 
 /// What the proposal paid: every map and reduce call bills its input and 50 output tokens.

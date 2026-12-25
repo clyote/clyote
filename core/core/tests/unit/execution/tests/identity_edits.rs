@@ -164,7 +164,7 @@ fn assert_nothing_removed(
 /// The whole-manifest replacement of the owner's case: the API changed its authentication, its
 /// paging, its retries and its lookback, the manifest has a new version and a third stream.
 fn replacement(manifest: &mut Value) {
-    manifest["version"] = json!("0.2.0");
+    manifest["version"] = json!("0.1.1");
     manifest["headers"] = json!({"X-Client": "clyote"});
     manifest["retry"] = json!({"max_attempts": 3});
     manifest["config_schema"] = json!({
@@ -234,7 +234,7 @@ fn replacing_a_manifest_keeps_the_state_of_its_streams_and_starts_the_new_one() 
                 change.previous_version.as_str(),
                 change.current_version.as_str()
             ),
-            ("0.1.0", "0.2.0")
+            ("0.1.0", "0.1.1")
         );
         assert_ne!(change.previous_digest, change.current_digest);
         assert_eq!(change.cursor, "unchanged");
@@ -609,7 +609,7 @@ fn the_cursor_meaning_ignores_every_edit_but_what_the_stored_value_means() {
         );
         assert_eq!(before.cursor_meaning, after.cursor_meaning);
         assert_ne!(before.manifest_sha256, after.manifest_sha256);
-        assert_eq!(after.manifest_version, "0.2.0");
+        assert_eq!(after.manifest_version, "0.1.1");
     }
     // What the stored value means is in the document, and nothing else.
     let meaning = base

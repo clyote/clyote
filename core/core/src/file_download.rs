@@ -66,7 +66,7 @@ pub const CODE_SINK_UNAVAILABLE: &str = "CLY-FILES-SINK-UNAVAILABLE";
 
 /// What a record's file does when an object already exists at its key.
 ///
-/// * `size_match` (the default, and the behaviour of earlier releases). An object that has a recorded
+/// * `size_match` (the default). An object that has a recorded
 ///   digest is reused as it is. An object with no digest is read once to record one, and that read is
 ///   bounded by the stream's `max_file_bytes`: a larger object stops the run with
 ///   `CLY-FILES-EXISTING-SIZE-MISMATCH`.
@@ -920,6 +920,7 @@ fn attempt_once(
     let mut credentials_dropped = false;
     let mut hops = 0_usize;
     let options = HttpTransportOptions {
+        service_address: false,
         connect_timeout: Some(policy.timeouts.first_byte),
         read_timeout: Some(policy.timeouts.idle),
         tcp_keepalive: None,

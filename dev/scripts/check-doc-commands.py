@@ -4,16 +4,15 @@
     dev/scripts/check-doc-commands.py <path-to-clyote> [<file>...]
 
 The binary says which commands and options there are: `help --json`, and `<word> help --json` for
-each word that hands its arguments to another surface. An option it marks `deprecated`, kept for an
-earlier version, is refused too. Without files, the script reads every tracked
+each word that hands its arguments to another surface. Without files, the script reads every tracked
 Markdown file except the changelog, and the examples (shell scripts and YAML under `docs/`,
 `deploy/`, `sources/` and the `examples/` directories).
 
 A command is read from a line of a code block or script that starts with `clyote`, and from inline
-code that does. Other inline code is read for a `word --flag` of an earlier version, and the actions
-of the diagnostic registry for the same and for old command names, against the tables of
-`core/runtime/src` that answer them. Lines between `<!-- command-check: off -->` and `<!-- command-check: on -->` are
-skipped, for text that names what an earlier version had.
+code that does. Other inline code is read for a `word --flag` that was removed, and the actions of
+the diagnostic registry for the same, against the tables of `core/runtime/src` that answer them.
+Lines between `<!-- command-check: off -->` and `<!-- command-check: on -->` are skipped, for text
+that names a command the binary does not have.
 
 Exit status: 0 when every command exists, 1 with one line per command that does not, 2 on a usage
 error or a binary that does not answer.
@@ -27,13 +26,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Names that older releases installed beside `clyote`. A command is written `clyote <word> ...`.
+# Names of executables that a document does not write. A command is written `clyote <word> ...`.
 FORMER_NAMES = ("clyote-transform", "clyote-enrich", "clyote-ops", "clyote-mcp")
 ALWAYS = {"--help", "-h", "--version", "-V"}
 # The kinds `help` takes, as `clyote help pipeline`.
 KINDS = ("pipeline", "manifest", "stage", "destination")
 # The words whose commands are a surface of their own, with a `help --json` of its own.
-SURFACES = ("enrich", "mcp", "ops", "transform")
+SURFACES = ("enrich", "mcp", "ops")
 # `clyote --all-features` speaks of the build of the executable, not of running it.
 CARGO_FLAGS = {"--features", "--all-features", "--no-default-features"}
 OPERATORS = set("();<>|&")
@@ -51,17 +50,15 @@ def table(file, constant):
 
 
 def gone():
-    """The old command names, and the removed flags with the Pipeline key that replaced each."""
-    commands = {tuple(old.split()): new for old, new in table("renamed.rs", "RENAMED")}
-    flags = dict(
+    """The removed flags, with the Pipeline key that replaced each."""
+    return dict(
         table("limits.rs", "REMOVED_LIMIT_FLAGS")
         + table("resources.rs", "REMOVED_RESOURCE_FLAGS")
     )
-    return commands, flags
 
 
-def check_gone(tokens, commands, old_commands, old_flags):
-    """Why `tokens`, written without `clyote`, name a flag or command that is gone, or None."""
+def check_gone(tokens, commands, old_flags):
+    """Why `tokens`, written without `clyote`, name a flag that was removed, or None."""
     given = [token.split("=")[0] for token in tokens if token.startswith("--")]
     if not given:
         return None
@@ -71,10 +68,8 @@ def check_gone(tokens, commands, old_commands, old_flags):
             break
         words.append(token)
     path = tuple(words)
-    while path and path not in commands and path not in old_commands:
+    while path and path not in commands:
         path = path[:-1]
-    if path in old_commands and path not in commands:
-        return f"`{' '.join(path)}` is now `clyote {old_commands[path]}`"
     for flag in given:
         if flag not in old_flags:
             continue
@@ -85,8 +80,8 @@ def check_gone(tokens, commands, old_commands, old_flags):
     return None
 
 
-def registry_hints(commands, old_commands, old_flags):
-    """(place, reason, text) of each registry action that names what is gone."""
+def registry_hints(commands, old_flags):
+    """(place, reason, text) of each registry action that names a removed flag."""
     for path in sorted(REGISTRY.glob("*.tsv")):
         for number, row in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             columns = row.split("\t")
@@ -97,21 +92,16 @@ def registry_hints(commands, old_commands, old_flags):
             for flag in re.findall(r"--[a-z][a-z-]*", action):
                 if flag in old_flags and not any(flag in c.options for c in commands.values()):
                     yield place, f"`{flag}` is now `{old_flags[flag]}` in the Pipeline", action
-            for old, new in old_commands.items():
-                typed = " ".join(old)
-                if old not in commands and re.search(rf"\bclyote {typed}(?![\w-])", action):
-                    yield place, f"`clyote {typed}` is now `clyote {new}`", action
 
 
 class Command:
     def __init__(self):
         self.options = {}  # flag -> whether it takes a value
-        self.former = set()  # flags kept for an earlier version, which the documentation leaves out
         self.positionals = []
         self.refused = []  # global options the command does not take
 
 
-def add_arguments(options, positionals, arguments, former=None):
+def add_arguments(options, positionals, arguments):
     for argument in arguments:
         if "positional" in argument:
             positionals.append(argument["positional"])
@@ -120,8 +110,6 @@ def add_arguments(options, positionals, arguments, former=None):
         for key in ("long", "short"):
             if argument.get(key):
                 options[argument[key]] = takes_value
-                if former is not None and argument.get("deprecated"):
-                    former.add(argument[key])
 
 
 def ask(run):
@@ -147,10 +135,10 @@ def help_tree(binary, words, required=True):
         return None
 
 
-def is_old_name(binary, path):
-    """Whether the binary answers these words with their new name (exit code 64)."""
+def is_unknown(binary, path):
+    """Whether the binary refuses these words as an unknown subcommand (exit code 64)."""
     output = ask([binary, *path, "--help"])
-    return output.returncode == 64 and " is now " in output.stderr
+    return output.returncode == 64 and "unrecognized subcommand" in output.stderr
 
 
 def load_commands(binary):
@@ -165,9 +153,7 @@ def load_commands(binary):
             path = prefix + tuple(entry["path"])
             command = Command()
             command.options.update(options)
-            add_arguments(
-                command.options, command.positionals, entry.get("arguments", []), command.former
-            )
+            add_arguments(command.options, command.positionals, entry.get("arguments", []))
             command.refused = entry.get("refused_global_arguments", [])
             for flag in command.refused:
                 command.options.pop(flag, None)
@@ -180,15 +166,15 @@ def load_commands(binary):
     for path in forwarding:
         del commands[path]
         merge(path, help_tree(binary, path), root_options)
-    # A surface may run commands that the list of the binary leaves out, as `ops help`, or a word
-    # that is hidden as a whole. Its own list names them.
+    # A surface may run commands that the list of the binary leaves out, as `ops help`. Its own
+    # list names them.
     listed = dict(commands)
     for word in SURFACES:
         tree = help_tree(binary, [word], required=False)
         if tree is not None:
             merge((word,), tree, root_options)
     for path in [path for path in commands if path not in listed]:
-        if is_old_name(binary, path):
+        if is_unknown(binary, path):
             del commands[path]
     commands.update(listed)
     return commands, root_options
@@ -246,9 +232,6 @@ def check(tokens, commands, root_options):
                     continue
                 where = " ".join(("clyote",) + path)
                 return f"`{where}` has no option `{flag}`"
-            if complete and all(flag in command.former for command in complete):
-                where = " ".join(("clyote",) + path)
-                return f"`{flag}` of `{where}` is a former form; write the one `--help` shows"
     return None
 
 
@@ -345,17 +328,17 @@ def main(arguments):
     binary = str(Path(arguments[0]).resolve())
     commands, root_options = load_commands(binary)
     files = [Path(name).resolve() for name in arguments[1:]] or list(documentation_files())
-    old_commands, old_flags = gone()
+    old_flags = gone()
     checked = 0
     wrong = [
         f"{place}: {reason}: {text}"
-        for place, reason, text in registry_hints(commands, old_commands, old_flags)
+        for place, reason, text in registry_hints(commands, old_flags)
     ]
     for path in files:
         shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
         for number, line in commands_of(path):
             if not command_in(line):
-                reason = check_gone(words_of(line), commands, old_commands, old_flags)
+                reason = check_gone(words_of(line), commands, old_flags)
                 if reason:
                     wrong.append(f"{shown}:{number}: {reason}: {line}")
                 continue
@@ -367,7 +350,7 @@ def main(arguments):
                     continue
                 reason = f"`{program}` is written `clyote {program.removeprefix('clyote-')}`"
             else:
-                # Output such as `clyote 0.3.0` or `clyote: error` is no command.
+                # Output such as `clyote 0.1.0` or `clyote: error` is no command.
                 if tokens and (
                     re.match(r"v?\d+\.\d+|X\.Y", tokens[0])
                     or tokens[0].endswith(":")

@@ -10,7 +10,7 @@ or local destination. The `enrich` stages of a Pipeline document say what runs a
 | Command | What it does |
 | --- | --- |
 | `clyote validate` | Checks the documents, the `enrich` stages, the prompt and taxonomy files and the output table schemas. Exit code 0 or 2. |
-| `clyote run --plan` | Prints what the next run would call and cost: items, model calls, results already in the cache, input tokens, the host the rows go to, an upper bound in tokens ("about" for a `chat_completions` or `ollama` model) and the USD figure of the price list, and for each operation the model it calls and its cost line (see [The model](#the-model)). Nothing is paid and nothing is written. |
+| `clyote run --plan` | Prints what the next run would call and cost: items, model calls, results already in the cache, input tokens, the host the rows go to, an upper bound in tokens ("about" for a `chat_completions` or `ollama` model) and the USD figure of the price list, and for each operation the model it calls and its cost line (see [The model](#the-model)). The figures add up every output table of the stage; a call that two tables share is counted in each, and the run pays it once. Nothing is paid and nothing is written. |
 | `clyote run --with-enrich` | Runs the stage after the extraction, if the source has one, and commits each output table as the pipeline `<pipeline>--<table>`. `clyote run PIPELINE.STAGE` runs one stage alone; with it, `--backfill <field>[,<field>]` fills named analysis fields for the rows that lack them, from the start of the input. |
 | `clyote status PIPELINE.STAGE` | Read only. Lists the batch jobs of a stage and their phase, the holds of the installation ledger (one for each open batch job and one for each running invocation) and the tokens used in the period at each level. No model is called and nothing is written or released. See [Token limits](#token-limits). |
 | `clyote enrich eval` | Runs one operation over a small labelled set for two or more models and prints each model's agreement with the labels and its cost. It calls the models. Unverified: see [Evaluating models on a labelled set](#evaluating-models-on-a-labelled-set). |
@@ -30,7 +30,7 @@ a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another release wit
 A Pipeline holds its `clyote enrich` work as named stages under `enrich`, a map from a stage id to a stage.
 A stage names what it reads in `input`, `stream: <name>` for the rows `extract` committed, and holds the keys described below.
 `outputs.<table>.schema` is optional. Without it the table has the columns `clyote show pipeline PIPELINE.STAGE` prints, with the key
-columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `plan` and at
+columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `run --plan` and at
 the start of `run`, before any model call: a column with another type (`ENR-STREAM-SCHEMA-TYPE-MISMATCH`), a required
 column that can be null (`ENR-STREAM-SCHEMA-REQUIRED-NULLABLE`) and a column the stage does not write
 (`ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN`) are refused.
@@ -76,11 +76,6 @@ store and prefix (`pipeline: <id>` and `stream: <name>`). It writes its own tabl
 token limit, so each stage has a limit of its own, and editing a stage does not change what identifies the extraction.
 The rules of stage ids, inputs and placement are the ones of [transform stages](transform.md#stages-in-the-pipeline).
 
-**Upgrading from 0.1.7.** The stage's pipeline and each output pipeline `<stage>--<table>` hold data of output contract
-version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate <file>`, given the
-document that declares the stage, has moved them (see [Stages](../reference/output-contract.md#stages)). The run
-checks every output pipeline before its first model call, so a refusal costs no token and commits nothing.
-
 A stage can read the table a `transform` stage of the same file wrote: name the stage and the table.
 
 ```yaml
@@ -96,13 +91,14 @@ The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over su
 
 `clyote run --with-enrich`, `clyote validate pipeline`, `clyote run --plan` and the `clyote enrich taxonomy` commands take one stage as `PIPELINE.STAGE`, needed where the
 Pipeline holds more than one `clyote enrich` stage (`CLY-STAGE-REQUIRED`) and refused when it names none
-(`CLY-STAGE-NOT-FOUND`). `clyote create stage --pipeline FILE --kind enrich` adds a stage from flags: the stream,
+(`CLY-STAGE-NOT-FOUND`). `clyote create stage -s FILE --kind enrich` adds a stage from flags: the stream,
 what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYPE_PREFIX`), the taxonomy or the default
 one to propose and approve, the model and `--enrich-max-tokens`. The model is `--enrich-model PROJECT/LOCATION/NAME` for
 `vertex`; for a [local model](#enrich-with-a-local-model-experimental) it is `--enrich-provider ollama --enrich-model NAME`; for a
 [chat-completions endpoint](#chat-completions-endpoints-experimental) it is `--enrich-provider chat_completions
---enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. `clyote enrich taxonomy approve` still writes its backfill as
-three files beside the Pipeline, described below, for a Pipeline in either form.
+--enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. For a stage that
+reads a `view` or `files` source, `clyote enrich taxonomy approve` can also write its backfill as
+a Pipeline beside this one, described below.
 
 ## What a run commits, and what stops it
 
@@ -112,7 +108,7 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
 
 - Rows whose audio status (`audio.status`, `_clyote_file_status` by default) is not in `audio.status_in` are skipped
   and counted. A stream without that column has no status gate.
-- A record that lands several files (`_clyote_files`, a JSON array as text) is read with `audio.list: _clyote_files` and
+- A record that lands several files (`_clyote_files_json`, a JSON array as text) is read with `audio.list: _clyote_files_json` and
   `audio.pick.content_type_prefix`, for example `audio/`. The first element whose `content_type` starts with the
   prefix and whose `status` is in `audio.status_in` is the audio of the row. A row with no such element is skipped and
   counted as `no_file`. `list` and `pick` go together, and with them the single-file columns (`path`, `sha256`,
@@ -163,9 +159,6 @@ exit code 0, `waiting_operations`, `rows_waiting` and the commands that give the
 In both cases that first run reads every waiting row at once. Over `enrich.<stage>.limits.max_items_per_run` it
 refuses (`ENR-ITEM-LIMIT`), and the waiting run says so beforehand, with the number to set. `run --plan` counts the
 calls of that run.
-
-Rows that an earlier release wrote with an empty classification have no record: fill them once, after the approval,
-with `clyote run <pipeline>.<stage> --with-enrich --backfill <operation>`.
 
 ## Run size
 
@@ -316,8 +309,11 @@ Multiple names appear in alphabetical order separated by commas. The column is n
 a result. `_clyote_enrich_model_version` holds the first reported version in operation order.
 
 By default, an HTTPS `enrich.<stage>.model.endpoint` must use `aiplatform.googleapis.com` or
-`<region>-aiplatform.googleapis.com` on port 443. Set `enrich.<stage>.model.allow_custom_endpoint: true` to send the
-Google bearer token to a trusted HTTPS proxy. A loopback HTTP endpoint with an explicit port receives a
+`<region>-aiplatform.googleapis.com` on port 443. To send the Google bearer token to a trusted HTTPS proxy, set
+`enrich.<stage>.model.allow_custom_endpoint: true` and name the host of the proxy in `CLYOTE_IDENTITY_HOSTS` where
+`clyote` runs (`CLYOTE_IDENTITY_HOSTS=proxy.example`, or `proxy.example:8443` for another port). The document alone
+does not send it: a run then stops with `CLY-EXECUTION-IDENTITY-HOST-REFUSED` and calls no model. A host of
+`googleapis.com` and this machine need no name. A loopback HTTP endpoint with an explicit port receives a
 placeholder token. `clyote enrich` sends a `file://` audio path inline only to a loopback endpoint or with
 `allow_inline_audio: true`. The path of the audio must come from the `files` of a stream. Do not take it from a field of
 the source: the file or object that the field names is then read and sent to the model.
@@ -447,7 +443,7 @@ trial by hand with a local Ollama server; no hosted service has been run.
 
 ### One model per task
 
-A stage names one model in `enrich.<stage>.model.name`. An operation that sets `model:` uses that name instead, for generation, token counting and batch submission; an operation that sets none uses the stage's. The name is a Vertex model name of up to 128 letters, digits, `.`, `-` and `_`. The project, location, endpoint and credentials stay those of the stage, so every model of a stage must be served there. A single explicit model remains the right default for a small job: add an override only when two tasks of one stage justify two models.
+A stage names one model in `enrich.<stage>.model.name`. An operation that sets `model:` uses that name instead, for generation, token counting and batch submission; an operation that sets none uses the stage's. The name follows the rule of `model.name` for the stage's provider: with `vertex`, up to 128 letters, digits, `.`, `-` and `_`; with `ollama` or `chat_completions`, the name the endpoint takes, such as `qwen2.5:14b`, up to 128 characters without spaces. The project, location, endpoint and credentials stay those of the stage, so every model of a stage must be served there. A single explicit model remains the right default for a small job: add an override only when two tasks of one stage justify two models.
 
 The names below are examples of operator-chosen pins, not a statement about the quality or the price of any model. Check that each is offered in your project and location before a run. This recipe has not been run.
 
@@ -508,7 +504,7 @@ Pick the model for each task from your own labelled sample, not from its name. A
 }
 ```
 
-**What `plan` prints.** It prints the stage's totals, then for each operation its calls and, under them, the model it will call and its cost line, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
+**What `run --plan` prints.** It prints the stage's totals, then for each operation its calls and, under them, the model it will call and its cost line, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
 
 ```text
 Plan for <pipeline id>:
@@ -522,7 +518,7 @@ Plan for <pipeline id>:
     model and cost: gemini-2.5-flash, online <rates>; batch no price declared
 ```
 
-`plan --json` carries the same per operation as `model`, `cost`, `calls`, `cache_hits`, `input_tokens`, `audio_tokens`, `max_output_tokens` and `usd`, under `tables[].operations[]`.
+`run --plan --json` carries the same per operation as `model`, `cost`, `calls`, `cache_hits`, `input_tokens`, `audio_tokens`, `max_output_tokens` and `usd`, under `tables[].operations[]`.
 
 **Prices with two models.** `enrich.<stage>.model.pricing` is one list for the whole stage ([above](#the-model)), so the USD figures of `plan` and of the reports price every operation with the same three rates, whichever model it ran. With two models they are therefore not the cost of either. The token counts are what the model reported and are not affected. To keep the dollar figure an upper bound, put in `pricing` the highest of the rates of the models you use for each of the three prices, and take the real bill from your provider's invoice. A separate price per model is not yet a feature.
 
@@ -623,8 +619,9 @@ FROM tickets
 
 The masking is the SQL's, and a pattern misses what it does not describe: review the output table before a run, and keep
 `allow_input` to the columns the masked table holds. The two stages are separate commits, so the `clyote enrich` stage reads only
-what the `transform` stage committed. This recipe is documentation: no test runs `clyote enrich` over rows that
-a `transform` stage committed (see [Stages in the Pipeline](#stages-in-the-pipeline)).
+what the `transform` stage committed. This recipe is documentation: no test runs it. That a
+`clyote enrich` stage reads the rows a `transform` stage committed is tested in `cli/clyote/tests/stages.rs` (see
+[Stages in the Pipeline](#stages-in-the-pipeline)).
 
 ## Evaluating models on a labelled set
 
@@ -646,12 +643,13 @@ The set is a JSON Lines file, at most 10 000 lines and 16 MiB. Each line has exa
 
 The stage is used as it is; only the model changes. Each model replaces the model of the operation and of the operations
 it reads, and runs with an empty cache of its own, so each is really asked. Every call counts against the three token limits and
-its usage joins the stage's spend records, as a run's does, and `allow_input` applies to the set's input. Nothing is committed and no
+its usage joins the stage's spend records, as a run's does, and `allow_input` applies to the set's input. A stage in `mode: batch`
+is evaluated with online calls, under the same token and call limits. Nothing is committed and no
 output table is written. An operation that reads audio is refused. Exit codes: `0` a report, `2` it could not start (`ENR-EVAL-SET-INVALID`,
 `ENR-EVAL-SELECTION-INVALID`), `3` stopped by a limit or a failure (`ENR-EVAL-STOPPED`).
 
 Agreement is a count over a small set: it says nothing about items outside it, and a set that a person labelled once carries that person's
-view. **Unverified.** The command calls a model; it has been written and has not been run against one, and no test runs it.
+view. **Unverified.** The command calls a model; it has not been run against one.
 
 ## Analysis: fields cached one by one
 
@@ -710,8 +708,8 @@ cx:
 - `clyote run --plan` prints, for each analysis operation, each field's rows cached and rows missing.
 - Columns are `<op>_<property>`; arrays and objects are JSON text in `<op>_<property>_json`.
 
-The old kinds (`transcription`, `summary`, `sentiment`, `classification`, `structured`) are unchanged: their cache
-keys, columns and digests do not move, and an upgrade re-asks nothing.
+The other kinds (`transcription`, `summary`, `sentiment`, `classification`, `structured`) cache one result for each
+operation.
 
 ## Taxonomies: propose and approve
 
@@ -722,11 +720,18 @@ the pipeline has several smart classifications, and exit with `0` done, `2` refu
 documents, an invalid draft, nothing to sample, a version that is not newer) and `3` failed after the work began (the
 model or a store). `--json` prints the result as JSON; a refusal prints its diagnostics as `clyote validate` does.
 
+**What a classification answers.** A label of the taxonomy, or `other` when none fits. With `multi_label: true` it gives
+every label that applies, each once, and `other` only alone. An answer that names a label twice, `other` beside a label, or
+a label the taxonomy does not have is `invalid_output` for that row. A classification with `prompt:` sends the text of the
+template in place of the built-in instruction and the list of labels. The template reads, beside `input`, `text` and
+`metadata`: `labels` (each with `id`, `description` and `examples`), `taxonomy_name`, `taxonomy_version`, `multi_label`
+and `other_label`.
+
 ### `clyote enrich taxonomy propose`
 
 ```sh
 clyote enrich taxonomy propose cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-enriched.yaml \
-  --seed 7 --sample-size 300 --out-dir /tmp/drafts
+  --seed 7 --sample-size 300 --out /tmp/drafts
 ```
 
 1. The pipeline's input is read from the start (the pipeline's cursor neither limits nor moves). For each row the
@@ -748,7 +753,7 @@ clyote enrich taxonomy propose cli/enrich/examples/herbarium-memos/pipelines/her
    `[<prefix>/]_clyote/control/enrich/<pipeline>/taxonomies/<name>/v<N>.draft.yaml` in the destination's store, as
    `status: draft` with `proposed: {reason: initial, model, sample_digest, cost_usd, at}` and `parent_version` when an
    approved file exists. With a `control` block it is written in the place the block names. It is also written as a file to edit, beside the taxonomy file as
-   `<file name>.v<N>.draft.yaml`, or in `--out-dir` as `v<N>.draft.yaml`; a file that is there is kept. The command
+   `<file name>.v<N>.draft.yaml`, or in `--out` as `v<N>.draft.yaml`; a file that is there is kept. The command
    ends with the `approve` command for that file.
 
 `<name>` is `--name`, else the name in the approved file, else the file's name; `<N>` is `--version`, else the approved
@@ -780,13 +785,33 @@ once and an approve repeated for it changes nothing. The approved file has `stat
 `approved: {by, at}`, keeps the labels and the provenance, and is written atomically. Comments of the draft are not
 kept. Review of the file is a pull request in the configuration repository.
 
-When the classification has `on_version_change: reclassify` (or `{reclassify: since, ...}`), `approve` also writes the
-backfill pipeline stub beside the pipeline document, create-only (a file that is there is kept):
-`<pipeline>-reclassify-<operation>-v<N>.yaml`, and the view manifest it names, `manifests/<pipeline>-reclassify-<operation>-v<N>/manifest.yaml`. The stub reads the committed
-view of `<pipeline>--<table>` (a `view` source over the same destination) and runs only that classification
-over the same text (`from: input.<column>`), keyed by the input key and `<operation>_taxonomy_version`, into the table
-`<operation>_v<N>`. The main table is never rewritten. A `since:` date is recorded as a comment: the enrich stage has
-no row filter yet. The stub passes `clyote validate`; run it once with its own idempotency key.
+When the classification has `on_version_change: reclassify` (or `{reclassify: since, ...}`), the rows already written
+still have to be classified again. How that is done depends on what the stage reads.
+
+**A stage that reads the rows its own Pipeline committed** gets no backfill Pipeline: one that read those rows through
+a view would give the stage a second place to be written (`CLY-STAGE-BELONGS-IN-ORIGIN`). `approve` writes the approved
+file, prints the command that classifies the rows again (`reclassify_command` in the `--json` result) and you run it:
+
+```bash
+clyote run PIPELINE.STAGE --with-enrich --backfill <operation>
+```
+
+It reads the input from its start, does not move the cursor and writes every row of the stage's tables again, the main
+table included: a result that is cached is not paid for, and a row with none is classified. In `batch` mode, run it
+again until it commits. It reads every row in one run, so above `enrich.<stage>.limits.max_items_per_run` it refuses
+(`ENR-ITEM-LIMIT`).
+
+**A stage that reads a `view` or `files` source** also gets the backfill Pipeline stub, written beside the pipeline
+document, create-only (a file that is there is kept): `<stage>-reclassify-<operation>-v<N>.yaml`. The stub reads the
+same `source` and runs that classification over it, together with the operations it reads its text from, so
+`from: input.<column>`, `from: audio` and `from: <operation>` read what they read in the stage. It keeps every setting
+of the stage that changes what is sent or what it costs: `model`, `audio`, `mode`, `batch`, `rate`, `budget`, `limits`,
+`allow_input`, `skip`, `only`, `recency`, and `prompt`, `metadata` and `model` of each operation. A transcript or
+summary that is already in the cache is not paid again. It writes the table `<operation>_v<N>`, keyed by the input's
+primary key, with `<operation>_taxonomy_version` beside the labels; the main table is never rewritten and the other
+operations' texts are not stored again. A `since:` date is recorded as a comment: the enrich stage has no row filter
+yet. Run it once, with its own idempotency key:
+`clyote run <stage>-reclassify-<operation>-v<N>.yaml --with-enrich --idempotency-key <key>`.
 
 ## Token limits
 
@@ -802,9 +827,9 @@ ends with no usage from the provider, for example after a timeout, counts as zer
 | Per stage | `budget.max_tokens`, with an optional `period: day` or `month` (UTC) | Everything the stage spends. Without a `period` the total never restarts. `clyote validate` refuses a stage without `max_tokens` (`ENR-TOKEN-LIMIT-REQUIRED`). |
 | Per installation | `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD`, `CLYOTE_TOKEN_LEDGER` | Everything every Pipeline of the installation spends. Optional. |
 
-The per-run caps (`max_tokens_per_run`) and every USD cap are gone, because one run is not a bound and a price list is
-not a unit of account: the old keys are refused with a message that says where each one went. `enrich.<stage>.limits.max_calls_per_run`
-and `enrich.<stage>.limits.max_items_per_run` stay, as `limits`, and stop the run as before.
+There is no per-run token cap and no USD cap, because one run is not a bound and a price list is
+not a unit of account. `enrich.<stage>.limits.max_calls_per_run` and `enrich.<stage>.limits.max_items_per_run` bound one
+run, and stop it.
 
 **What a stop does.** When the stage or the installation total would be passed, the window publishes nothing, the input
 cursor stays, results already paid for stay in the cache and are not paid again, and the run ends with exit code 0,
@@ -901,8 +926,7 @@ The records are rows of the table `clyote_control_objects`, which the first use 
 can hold them beside the records of a `control` block. The user needs `SELECT`, `INSERT` and `UPDATE` on the table,
 and the right to create the schema and the table the first time.
 
-A ledger is not moved: a new address starts from zero. The records of a directory or a `gs://` ledger written by an
-earlier release are read as they are.
+A ledger is not moved: a new address starts from zero.
 
 **Reading the state.** `clyote status FILE.STAGE [--json]` prints, for one stage, the limits and the
 tokens used in the period at the stage and installation levels, the batch state (open jobs, the last poll and submit,
@@ -929,7 +953,7 @@ in the place its `control` block names (`<day>` is the UTC date of the run's sta
 
 Each object holds what the operation paid in that run, not what cached results once cost: `provider_calls`,
 `cache_hits`, `input_tokens`, `output_tokens` and `cost_usd`, the number of rows that got a result and `model`, the
-name the operation asked (records of releases before 0.4.2 have none). A
+name the operation asked (a record without it has none). A
 classification adds `classification`: the `taxonomy_version` (`name@version`) the rows were classified against, how many
 rows got a label, the rows per label (a multi-label row counts once for each label), the rows labelled `other`, the
 most frequent `other_suggestion` texts with their counts (at most 100; the item texts and the audio are never kept) and
@@ -987,19 +1011,20 @@ and `store_object`.
 
 To avoid reprocessing transcripts already analyzed by an earlier enrichment run, configure `skip` in the stage:
 
-- **Exact key to use:** the recording column of the input stream, `input_key: id` for the raw survey_memos stream (`raw/herbarium/survey_memos/`, columns `id` and `surveyId`), matched against the list's `list_key: memo_id`. Never the survey column: `surveyId` is not the recording. For the Herbarium pipelines `herbarium_growth_cause` and `herbarium_pollination_check`, the `unit_id` of an exported analysis is the Herbarium `memo_uid`, and a single survey can have multiple survey_memos.
-- **List schema:** the exported Parquet file (`analyzed_memos.parquet`) has columns `pipeline` (string), `unit_id` (string), `survey_date` (date), `survey_id` (string), and `memo_id` (string).
+- **Exact key to use:** the column of the input stream that identifies one item, such as `input_key: id` for a `survey_memos` stream with columns `id` and `surveyId`, matched against the list's `list_key: memo_id`. Never the column of a parent record: here one survey can have several memos.
+- **List schema:** a Parquet or CSV file that holds the column `list_key` names (`memo_id` here).
 - **Source type that reads the list file:**
-  - **GCS Parquet prefix (`files` source):** declare the skip list as a stream in a [`files`](../reference/sources/files.md) source (`kind: files`, `format: parquet`, `path: gs://<bucket>/<prefix>/`), select that stream with `sync_mode: full_refresh` in the pipeline's `streams:` list, and reference it with `skip.stream`. (A `view` source also works if another Clyote pipeline already committed the list.) In the production layout (one bucket, empty prefix) the list sits under `raw/skip_lists/analyzed_survey_memos/`, for example `gs://<bucket>/raw/skip_lists/analyzed_survey_memos/part-00000000.parquet`, and the `files` source reads the plain Parquet object: upload the file only, with no Clyote commit and no `_clyote/` record. See `cli/enrich/examples/herbarium-memos/manifests/survey-memos-files/manifest.yaml` and `cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml`.
+  - **GCS Parquet prefix (`files` source):** declare the skip list as a stream in a [`files`](../reference/sources/files.md) source (`kind: files`, `format: parquet`, `path: gs://<bucket>/<prefix>/`), select that stream with `sync_mode: full_refresh` in the pipeline's `extract.streams` list, and reference it with `skip.stream`. (A `view` source also works if another Clyote pipeline already committed the list.) The `files` source reads a plain Parquet object, for example `gs://<bucket>/raw/skip_lists/analyzed_survey_memos/part-00000000.parquet`: upload the file only, with no Clyote commit and no `_clyote/` record. See `cli/enrich/examples/herbarium-memos/manifests/survey-memos-files/manifest.yaml` and `cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-memo-skip.yaml`.
   - **Local CSV or Parquet file:** set `skip.path` relative to the pipeline document (no separate source stream required).
 
 ```yaml
 # With a `files` source (GCS Parquet prefix):
-streams:
-  - name: survey_memos
-    sync_mode: incremental
-  - name: memo_skip
-    sync_mode: full_refresh
+extract:
+  streams:
+    - name: survey_memos
+      sync_mode: incremental
+    - name: memo_skip
+      sync_mode: full_refresh
 enrich:
   survey-memos-enrich:
     input:

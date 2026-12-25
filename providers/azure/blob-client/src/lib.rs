@@ -22,5 +22,5 @@ mod xml;
 
 pub use client::{AzureBlobClient, BLOCK_SIZE, BLOCK_THRESHOLD};
 pub use credential::{BlobCredential, ManagedIdentity, TokenSource, WorkloadIdentity};
-pub use endpoint::{BlobEndpoint, is_loopback_host, valid_account_name};
+pub use endpoint::{AZURE_BLOB_DOMAINS, BlobEndpoint, is_loopback_host, valid_account_name};
 pub use generation::{etag_of_generation, generation_of_etag};

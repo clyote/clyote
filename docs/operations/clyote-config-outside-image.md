@@ -18,8 +18,7 @@ destination as blocks that name a manifest by id. The service fetches the Pipeli
 `_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the project whose
 `pipelines/` folder holds the Pipeline. A destination is compiled into the binary, so nothing is
 fetched for it. A
-Pipeline in the retired form, which linked Source and Destination documents, is refused. A link
-cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
+manifest id cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
 
 ## Publish a version
 
@@ -106,7 +105,7 @@ The first publication creates the schema and the two tables, so its role also ne
 
 ### Published versions and the objects you upload yourself
 
-In a bucket, a run can also be given the full address of one Pipeline object that you uploaded, as the rest of this page describes. That works as before, and `publish config` never writes or changes those objects: its versions are under `_clyote/config/published/`. To move to versions, publish the project once and replace the full address by the name and the location: `clyote run <name> --config-location=gs://<bucket>`. A version adds what the objects lack: validation before anything is written, one change for all files, a number and a digest in each report, and a way back. When the bucket root still holds an uploaded object for a pipeline you publish, the command names it.
+In a bucket, a run can also be given the full address of one Pipeline object that you uploaded, as the rest of this page describes. `publish config` never writes or changes those objects: its versions are under `_clyote/config/published/`. To move to versions, publish the project once and replace the full address by the name and the location: `clyote run <name> --config-location=gs://<bucket>`. A version adds what the objects lack: validation before anything is written, one change for all files, a number and a digest in each report, and a way back. When the bucket root still holds an uploaded object for a pipeline you publish, the command names it.
 
 ## A bundle in Cloud Storage, Amazon S3 or Azure Blob Storage
 
@@ -187,15 +186,18 @@ published object that another revision may need to fetch during a restart.
 The Pipeline `limits` block selects execution limits, and its `resources` block can set
 `batch_records`, `batch_bytes`, `record_bytes` and `parent_cache_bytes` (process memory is set with `--memory-limit-bytes`);
 explicit run or serve flags take precedence. When a destination supports window commits, a
-pipeline with one eligible incremental stream in `append` defaults to
-`commit_granularity: window`. It commits the output and cursor after each completed datetime
-window. Set `commit_granularity: run` to publish once after a successful run. Full refresh,
-overwrite, deduplicating writes, and pipelines with multiple streams default to run-level
+pipeline with one eligible incremental stream in `append` (or `append_deduped` into DuckDB,
+PostgreSQL, MySQL or SQL Server) commits while it reads, the output and cursor together, when a
+commit is due ([When a run commits](../reference/delivery-guarantees.md#when-a-run-commits));
+[with quality checks](../reference/delivery-guarantees.md#several-streams-with-window-commits) some
+of these keep one commit per run. Set `commit_granularity: window` to commit after each completed
+datetime window, or `run` to publish once after a successful run. Full refresh,
+overwrite, `overwrite_deduped`, and pipelines with multiple streams default to run-level
 commits. `files.reuse_existing` is also a Pipeline setting. Log level remains a process setting via `--log-level` or
 `CLYOTE_LOG_LEVEL`, and `--log-format json` writes structured logs as JSON lines. To read a past period again, use
 [`clyote repair`](../reference/repair.md) with `--from` and `--to`.
 
-For the Herbarium example, upload your reviewed manifest under `_clyote/config/manifests/<id>/manifest.yaml` and name `<id>` in the `source` block of the Pipeline.
+To use a manifest of your own, upload the reviewed file under `_clyote/config/manifests/<id>/manifest.yaml` and name `<id>` in the `source` block of the Pipeline.
 
 Current command-only operational settings include `--max-active-runs`,
 `--max-runs`, `--bind`, `--port`, `--idempotency-key` and `--json`. They are not yet Pipeline
@@ -227,12 +229,7 @@ A name is looked up in `pipelines/` of the current directory first, then in the 
 - A Pipeline read from a bucket cannot name a `local` destination, with or without `path`.
 - A tool of `clyote mcp` that writes takes a `local` destination without `path` only when its root is inside `--workdir`.
 
-Earlier releases used `$XDG_CONFIG_HOME/clyote`, then `~/.config/clyote`. While `~/.clyote` has no
-`config/`, Clyote still reads `config/` of that former folder and says so on stderr, with the
-command that moves it. It moves and deletes nothing by itself.
-
-The [`.env`](../reference/cli.md#secrets-from-env) of the folder is `~/.clyote/.env`. While there is
-none, the `.env` of the former folder is still read, also with a line on stderr.
+The [`.env`](../reference/cli.md#secrets-from-env) of the folder is `~/.clyote/.env`.
 
 ## GCS control objects
 
@@ -250,4 +247,4 @@ One layout applies to every process that shares a control root: Clyote, the tran
 `clyote ops`. Grant those processes object access on `_clyote/control/`, read access on
 `_clyote/location/` (object access when a `control` block is used), read access on
 `_clyote/config/` where they read configuration from the bucket, and the staging grants the run
-needs. Staged and published data keep their paths; only control records moved under `control/`.
+needs. Staged and published data are not under `control/`.

@@ -1,5 +1,6 @@
 #[cfg(feature = "http")]
 use super::checked_line;
+use super::schedule_runs;
 
 /// The first line `validate` prints for a Pipeline with the pokeapi source and `blocks`, loaded
 /// from disk as the command loads it.
@@ -114,4 +115,47 @@ fn a_serve_project_beside_manifests_alone_is_refused_with_their_settings() {
     std::fs::create_dir(wrong.join("pipelines")).unwrap();
     assert!(super::check_settings_beside(&file).is_ok());
     std::fs::remove_dir_all(wrong).unwrap();
+}
+
+/// Friday 2026-12-25 at 12:00 UTC.
+fn now() -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::from_timestamp(1_798_200_000, 0).unwrap()
+}
+
+#[test]
+fn the_next_runs_of_a_schedule_are_said_in_its_time_zone() {
+    let document = serde_json::json!({
+        "schedule": "0 9 * * 1-5",
+        "schedule_time_zone": "America/Sao_Paulo",
+    });
+    let runs = schedule_runs(&document, now()).unwrap();
+    assert_eq!(
+        runs.line().unwrap(),
+        "Next runs: 2026-12-28 09:00 (America/Sao_Paulo), 2026-12-29 09:00 (America/Sao_Paulo), \
+         2026-12-30 09:00 (America/Sao_Paulo)"
+    );
+    assert_eq!(runs.warning(), None);
+    assert_eq!(
+        runs.json(),
+        serde_json::json!({
+            "expression": "0 9 * * 1-5",
+            "time_zone": "America/Sao_Paulo",
+            "next_runs": [
+                "2026-12-28T12:00:00Z",
+                "2026-12-29T12:00:00Z",
+                "2026-12-30T12:00:00Z"
+            ],
+        })
+    );
+}
+
+#[test]
+fn a_schedule_that_never_fires_is_warned_of_and_no_schedule_says_nothing() {
+    let runs = schedule_runs(&serde_json::json!({"schedule": "0 0 31 2 *"}), now()).unwrap();
+    assert_eq!(runs.line(), None);
+    assert_eq!(
+        runs.warning().unwrap(),
+        "schedule `0 0 31 2 *` never fires: no day of the next eight years matches it."
+    );
+    assert!(schedule_runs(&serde_json::json!({}), now()).is_none());
 }

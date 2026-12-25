@@ -1,5 +1,7 @@
 # The idle run: a run with nothing new
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 Status: design note, written on 2026-11-19 before the code changes it describes. The line numbers
 cite files at commit `c5a8535d`. This note covers the idle run (cadence items 2 and 3 of
 API patterns and run cadence (archived as `api-patterns-and-cadence.md`), section 5).

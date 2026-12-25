@@ -75,7 +75,7 @@ extract:
 
 The identity of the run needs `roles/secretmanager.secretAccessor` on each secret it reads.
 
-**AWS Secrets Manager** is read by every release since 0.3.2 (the `aws-secrets` feature in a build of your own), and
+**AWS Secrets Manager** is read by the release archives and images (the `aws-secrets` feature in a build of your own), and
 has never run against the live service. The reference is `awssm:<region>/<secret>`, and the identity of the run
 needs `secretsmanager:GetSecretValue`. See
 [AWS Secrets Manager references](deployment-contract.md#aws-secrets-manager-references).
@@ -109,9 +109,6 @@ days left. With an OpenTelemetry endpoint set, all four export it, as they expor
 counted in UTC. The date is a notice only: the exit code does not change, and after it the run still tries. A 401
 then adds that the key has probably expired.
 `show pipeline` lists the dates.
-
-A Clyote older than this form refuses such a file with `CLY-SECRET-REFERENCE-INVALID`: upgrade every place that
-runs the Pipeline before you add a date.
 
 ## What an agent sees over MCP
 

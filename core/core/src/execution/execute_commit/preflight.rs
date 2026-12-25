@@ -4,12 +4,20 @@ use crate::execution::ExecutionError;
 use crate::execution::{Limits, SyncMode};
 use std::time::Duration;
 
+/// The committed view an `append_deduped` stream merges with. Empty for every other stream.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::execution) struct PreviousView {
+    pub(in crate::execution) objects: Vec<crate::commit::ObjectRef>,
+    /// The view was written under another schema than the one this run writes.
+    pub(in crate::execution) schema_changed: bool,
+}
+
 pub(in crate::execution) type StreamCommitPreflight = (
     usize,
     crate::commit::SourceSyncMode,
     Option<u64>,
     Option<crate::commit::CursorCheckpoint>,
-    Vec<crate::commit::ObjectRef>,
+    PreviousView,
     // An `append_deduped` run between compactions (`compact_every_runs`): it appends its own
     // deduplicated rows instead of merging the view.
     bool,
@@ -267,7 +275,7 @@ impl ExecutionPlan {
                         crate::commit::SourceSyncMode::FullRefresh,
                         None,
                         None,
-                        Vec::new(),
+                        PreviousView::default(),
                         false,
                     ));
                 }
@@ -307,7 +315,7 @@ impl ExecutionPlan {
                         }
                         None => None,
                     };
-                    let previous_objects = if mode == crate::commit::WriteMode::AppendDeduped
+                    let previous = if mode == crate::commit::WriteMode::AppendDeduped
                         && !crate::destinations::skips_previous_reads(&self.manifest_inputs)
                     {
                         crate::commit::resolve_stream_view_for_read(
@@ -327,13 +335,17 @@ impl ExecutionPlan {
                             )? {
                                 return Err(crate::commit::CommitError::AppendIdentityMismatch);
                             }
-                            Ok(view.objects)
+                            Ok(PreviousView {
+                                schema_changed: view.identity != *identity,
+                                objects: view.objects,
+                            })
                         })
                         .transpose()?
                         .unwrap_or_default()
                     } else {
-                        Vec::new()
+                        PreviousView::default()
                     };
+                    let previous_objects = &previous.objects;
                     // Between compactions the run appends its rows: the view then holds the
                     // compacting run's objects and one delta per run since.
                     let interval = self
@@ -352,19 +364,22 @@ impl ExecutionPlan {
                     let half_full = records.saturating_mul(2) >= limits.records as u64
                         || bytes.saturating_mul(2)
                             >= limits.total_bytes.min(crate::dedup::MAX_DEDUP_BYTES) as u64;
+                    // A delta beside files of an earlier schema would take that schema out of the
+                    // view's identity, and no later run would write those files again.
                     let appends_delta = interval > 1
+                        && !previous.schema_changed
                         && !previous_objects.is_empty()
                         && !half_full
-                        && view_runs(&previous_objects, pipeline_id) < interval as usize;
+                        && view_runs(previous_objects, pipeline_id) < interval as usize;
                     result.push((
                         index,
                         crate::commit::SourceSyncMode::Incremental,
                         preflight.pointer_generation,
                         checkpoint,
                         if appends_delta {
-                            Vec::new()
+                            PreviousView::default()
                         } else {
-                            previous_objects
+                            previous
                         },
                         appends_delta,
                     ));

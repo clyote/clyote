@@ -242,6 +242,8 @@ impl Decoder {
                     .read_to_end(&mut decoded)
                     .map_err(|_| ExecutionError::Response)?;
                 if decoded.len() > remaining {
+                    // Over the limit, for the caller to see.
+                    *expanded = max_bytes.saturating_add(1);
                     return Err(ExecutionError::Budget);
                 }
                 *expanded += decoded.len();
@@ -269,6 +271,7 @@ impl Decoder {
                         .read_to_end(&mut decoded)
                         .map_err(|_| ExecutionError::Response)?;
                     if decoded.len() > remaining_bytes {
+                        *expanded = max_bytes.saturating_add(1);
                         return Err(ExecutionError::Budget);
                     }
                     *expanded += decoded.len();

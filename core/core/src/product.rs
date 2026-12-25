@@ -93,6 +93,8 @@ pub mod telemetry {
     pub const NAMESPACE: &str = "clyote.";
     /// The event of an enrich stage that `clyote serve` will not run.
     pub const SERVE_STAGE_NOT_RUN_EVENT: &str = "clyote_serve_stage_not_run";
+    /// A tick of a schedule that `serve` holds until the run before it ends or a slot frees.
+    pub const SERVE_TICK_HELD_EVENT: &str = "clyote_serve_tick_held";
     /// The attribute of the span of a run that holds the `record_as` of its destination.
     pub const RUN_RECORD_AS: &str = "clyote.destination.record_as";
     /// The spans of `clyote remove`.
@@ -154,6 +156,8 @@ pub mod event {
     pub const RUN_RESOURCES: &str = "clyote_run_resources";
     /// The destination refuses a run that keeps one version of each record.
     pub const RUN_DEDUP_REFUSED: &str = "clyote_run_dedup_refused";
+    /// What one run read and wrote of a table it merged one file at a time.
+    pub const RUN_MERGED_BY_FILE: &str = "clyote_run_merged_by_file";
     /// A stream that does not paginate got a response that says there is more.
     pub const MORE_PAGES: &str = "clyote_more_pages";
     /// A stream's cursor cannot be read in some records, loses records or repeats them.
@@ -175,9 +179,6 @@ pub mod header {
     pub const SERVE_TOKEN: &str = "X-Clyote-Token";
     /// The same header, in the lower case an HTTP library requires of a static name.
     pub const SERVE_TOKEN_LOWER: &str = "x-clyote-token";
-    /// The header that carries the serve token of `clyote-transform serve`, unless the operator
-    /// names another.
-    pub const TRANSFORM_SERVE_TOKEN: &str = "X-Clyote-Transform-Token";
     /// The header a caller of `clyote serve` sets to make a request safe to repeat.
     pub const IDEMPOTENCY_KEY: &str = "x-clyote-idempotency-key";
     /// The header a webhook manifest reads the stream position from, by default.
@@ -185,6 +186,9 @@ pub mod header {
     /// The schema keyword of a column that `destination.record_as: flat` opened: the names,
     /// outermost first, that lead to its value in the record.
     pub const RECORD_PATH: &str = "x-clyote-path";
+    /// The schema keywords of an exact `number` column.
+    pub const DECIMAL_PRECISION: &str = "x-clyote-precision";
+    pub const DECIMAL_SCALE: &str = "x-clyote-scale";
 }
 
 /// The Model Context Protocol server's names.

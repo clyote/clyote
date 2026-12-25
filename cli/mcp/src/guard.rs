@@ -1566,8 +1566,8 @@ mod tests {
                 serde_json::json!({"bucket": "acme-lake", "url": "https://db.example"}),
             ),
             (
-                "api_root",
-                serde_json::json!({"bucket": "acme-lake", "api_root": "https://api.example"}),
+                "endpoint",
+                serde_json::json!({"bucket": "acme-lake", "endpoint": "https://api.example"}),
             ),
             (
                 "control.endpoint",
@@ -1609,7 +1609,7 @@ mod tests {
             ),
             (
                 "bigquery",
-                serde_json::json!({"project_id": "acme", "dataset_id": "sales"}),
+                serde_json::json!({"project": "acme", "dataset": "sales"}),
                 "bigquery://acme/sales",
             ),
             (
@@ -1773,7 +1773,7 @@ mod tests {
             let block = serde_json::json!({"manifest": kind, "config": config});
             destination_allowed(&workdir, &entries, workdir.root(), kind, &block).is_ok()
         };
-        let dataset = serde_json::json!({"project_id": "acme", "dataset_id": "sales"});
+        let dataset = serde_json::json!({"project": "acme", "dataset": "sales"});
         for (entry, allowed) in [
             ("bigquery://acme/sales", true),
             ("bigquery://acme", true),

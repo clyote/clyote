@@ -1,7 +1,0 @@
-release: 0.4.2
-commit: 7828a097c80eabce13322c496c0dd2cae53218eb
-Tag v0.4.2 points at this commit. No tag 0.4.1 was made.
-Taken without compiling, byte for byte:
-  for f in $(git ls-tree --name-only 7828a097c80eabce13322c496c0dd2cae53218eb schemas/ | grep '\.schema\.json$'); do git show 7828a097c80eabce13322c496c0dd2cae53218eb:$f > 0.4.2/$(basename $f); done
-  (cd 0.4.2 && sha256sum *.schema.json > SHA256SUMS)
-Never edit these files: they are what that release published.

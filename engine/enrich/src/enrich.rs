@@ -160,6 +160,7 @@ pub fn parse(
         check_reads_allowed(&mut reader, &outputs, allow);
     }
     if let Some(model) = &model {
+        check_operation_models(&mut reader, &outputs, model.provider);
         let hears = outputs.iter().any(|output| {
             output
                 .operations
@@ -386,6 +387,30 @@ fn check_reads_allowed(reader: &mut Reader, outputs: &[OutputSpec], allow: &[Str
                     ),
                     "An operation reads an input column that enrich.<stage>.allow_input does not list.",
                     format!("`input.{column}`"),
+                );
+            }
+        }
+    }
+}
+
+/// The `model` of an operation takes the names `model.name` takes for the same provider: a
+/// Vertex name goes into the address of the request, so it holds no `/` and no `:`.
+fn check_operation_models(reader: &mut Reader, outputs: &[OutputSpec], provider: Provider) {
+    if provider.is_chat() {
+        return;
+    }
+    for output in outputs {
+        for operation in &output.operations {
+            if let Some(name) = &operation.model
+                && !is_model_name(name)
+            {
+                reader.invalid(
+                    &format!(
+                        "/enrich/outputs/{}/operations/{}/model",
+                        segment(&output.table),
+                        segment(&operation.name)
+                    ),
+                    "a model name of letters, digits, dots, hyphens and underscores",
                 );
             }
         }
@@ -905,31 +930,6 @@ fn read_rate(reader: &mut Reader, value: Option<&Value>) -> RateConfig {
     rate
 }
 
-/// The caps that earlier versions of the block allowed and that no longer exist, with where each
-/// one went. Naming them says what to write instead of only that the key is unknown.
-const REMOVED_CAPS: [(&str, &str); 5] = [
-    (
-        "max_usd_per_run",
-        "USD limits were removed: set budget.max_tokens, and keep model.pricing for the USD figures of reports.",
-    ),
-    (
-        "max_usd_per_day",
-        "USD limits were removed: set budget.max_tokens with period: day, and keep model.pricing for reports.",
-    ),
-    (
-        "max_tokens_per_run",
-        "The per-run token cap was removed because one run is not a bound: set budget.max_tokens, the total of the stage across all its runs.",
-    ),
-    (
-        "max_tokens_per_day",
-        "Renamed: set budget.max_tokens with period: day.",
-    ),
-    (
-        "max_calls_per_run",
-        "Moved: set enrich.<stage>.limits.max_calls_per_run.",
-    ),
-];
-
 fn read_budget(reader: &mut Reader, value: Option<&Value>) -> Option<BudgetConfig> {
     let at = "/enrich/budget";
     let map = reader.object(value?, at)?;
@@ -939,25 +939,7 @@ fn read_budget(reader: &mut Reader, value: Option<&Value>) -> Option<BudgetConfi
         "max_tokens",
         "period",
     ];
-    for (key, message) in REMOVED_CAPS {
-        if map.contains_key(key) {
-            reader.push("ENR-UNKNOWN-KEY", &format!("{at}/{key}"), message);
-        }
-    }
-    if map.contains_key("max_items_per_run") {
-        reader.push(
-            "ENR-UNKNOWN-KEY",
-            &format!("{at}/max_items_per_run"),
-            "Moved: set enrich.<stage>.limits.max_items_per_run.",
-        );
-    }
-    let removed: Vec<&str> = REMOVED_CAPS
-        .iter()
-        .map(|(key, _)| *key)
-        .chain(["max_items_per_run"])
-        .collect();
-    let known: Vec<&str> = KEYS.iter().copied().chain(removed).collect();
-    reader.only(map, &known, at);
+    reader.only(map, &KEYS, at);
     let tokens = |reader: &mut Reader, key: &str| reader.integer(map, key, at, 1, 1 << 50);
     let period = match map.get("period").map(Value::as_str) {
         None => None,

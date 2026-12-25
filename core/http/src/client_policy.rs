@@ -4,7 +4,8 @@ use crate::egress::EgressPolicy;
 use crate::hardened::{HardenedOptions, hardened_blocking_builder};
 use crate::retirement::Retirement;
 use clyote_core::InsecureHttpHosts;
-use clyote_core::execution::{ExecutionError, HttpTransportOptions};
+use clyote_core::destinations::operator_address;
+use clyote_core::execution::{ExecutionError, HttpRequest, HttpTransportOptions};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use std::{collections::VecDeque, sync::Arc, sync::Mutex, time::Duration};
 
@@ -41,6 +42,13 @@ pub struct ClientSettings {
     pub(crate) insecure_http_hosts: InsecureHttpHosts,
     pub(crate) extra_roots: Vec<reqwest::Certificate>,
     pub(crate) extra_roots_der: Vec<CertificateDer<'static>>,
+    /// The hosts the operator named, as `CLYOTE_IDENTITY_HOSTS` lists them.
+    pub(crate) named_hosts: String,
+}
+
+/// The hosts of `CLYOTE_IDENTITY_HOSTS`.
+fn named_hosts() -> String {
+    std::env::var(clyote_core::product::env::IDENTITY_HOSTS).unwrap_or_default()
 }
 
 impl ClientSettings {
@@ -51,7 +59,15 @@ impl ClientSettings {
             insecure_http_hosts: InsecureHttpHosts::none(),
             extra_roots: Vec::new(),
             extra_roots_der: Vec::new(),
+            named_hosts: named_hosts(),
         }
+    }
+
+    /// The hosts the operator named, in place of those of the environment.
+    #[cfg(test)]
+    pub(crate) fn named_hosts(mut self, hosts: String) -> Self {
+        self.named_hosts = hosts;
+        self
     }
 
     /// Accepts plain `http://` for the listed hosts, and only for them. The egress policy still
@@ -100,6 +116,8 @@ pub(crate) struct ClientPolicies {
     /// Which destinations every built client may reach. Checked by the caller for each URL and,
     /// when strict, by the resolver for each name.
     egress: EgressPolicy,
+    /// The hosts the operator named: see [`ClientPolicies::transport_of`].
+    named_hosts: String,
     /// The client certificate every built client presents. Lock order: `clients`, then this.
     identity: Mutex<Option<reqwest::Identity>>,
     tls_identity: Mutex<Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>>,
@@ -137,6 +155,7 @@ impl ClientPolicies {
             #[cfg(test)]
             resolve: None,
             egress,
+            named_hosts: named_hosts(),
             identity: Mutex::new(None),
             tls_identity: Mutex::new(None),
             clients: Mutex::new(VecDeque::new()),
@@ -162,6 +181,7 @@ impl ClientPolicies {
             #[cfg(test)]
             resolve,
             egress: settings.egress,
+            named_hosts: settings.named_hosts,
             identity: Mutex::new(None),
             tls_identity: Mutex::new(None),
             clients: Mutex::new(VecDeque::new()),
@@ -174,6 +194,26 @@ impl ClientPolicies {
 
     pub(crate) fn egress(&self) -> &EgressPolicy {
         &self.egress
+    }
+
+    /// The options a request is sent with. An adapter's request to its service keeps
+    /// `service_address` only for this machine and for a host the operator named: what a
+    /// document alone names is judged as any other address.
+    pub(crate) fn transport_of(&self, request: &HttpRequest) -> HttpTransportOptions {
+        HttpTransportOptions {
+            service_address: request.transport.service_address
+                && operator_address(&request.url, &self.named_hosts),
+            ..request.transport
+        }
+    }
+
+    /// The egress policy of a request with these options.
+    pub(crate) fn egress_of(&self, options: &HttpTransportOptions) -> EgressPolicy {
+        if options.service_address {
+            self.egress.for_operator_address()
+        } else {
+            self.egress.clone()
+        }
     }
 
     pub(crate) fn insecure_http_hosts(&self) -> &InsecureHttpHosts {
@@ -194,6 +234,7 @@ impl ClientPolicies {
             insecure_http_hosts: InsecureHttpHosts::none(),
             resolve: Some((host, address)),
             egress: EgressPolicy::permissive(),
+            named_hosts: String::new(),
             identity: Mutex::new(None),
             tls_identity: Mutex::new(None),
             clients: Mutex::new(VecDeque::new()),
@@ -214,6 +255,7 @@ impl ClientPolicies {
             insecure_http_hosts: InsecureHttpHosts::none(),
             resolve: None,
             egress: EgressPolicy::permissive(),
+            named_hosts: String::new(),
             identity: Mutex::new(None),
             tls_identity: Mutex::new(None),
             clients: Mutex::new(VecDeque::new()),
@@ -393,14 +435,14 @@ impl ClientPolicies {
             // The client refuses `http://` itself only when no host may use it. When some may,
             // `HttpsClient` checks each URL against the list before it is sent, and redirects
             // are never followed, so a request cannot leave the host that was checked.
-            https_only: self.insecure_http_hosts.is_empty(),
+            https_only: self.insecure_http_hosts.is_empty() && !options.service_address,
             connect_timeout: Some(options.connect_timeout.unwrap_or(Duration::from_secs(10))),
             read_timeout: options.read_timeout,
             tcp_keepalive: options.tcp_keepalive,
             never_retry: false,
             root_certificate: self.root.clone(),
             client_identity: identity.cloned(),
-            egress: Some(self.egress.clone()),
+            egress: Some(self.egress_of(options)),
         })
         // A default: a request that carries its own `User-Agent` keeps it.
         .user_agent(clyote_core::product::USER_AGENT);

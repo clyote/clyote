@@ -306,7 +306,7 @@ pub fn run_derived<C: CommitControlPort + 'static>(
     // The contract version of the stage and of each output pipeline `<stage>--<table>` is read
     // before the origin is read, a query runs or a model is called. The nested run of an output
     // reaches its own check only after the producer has finished, so without this read an output
-    // still on an older version would refuse after the work was done, and after the outputs
+    // of another contract would refuse after the work was done, and after the outputs
     // before it had committed. Nothing is written.
     for pipeline_id in std::iter::once(&loaded.pipeline_id)
         .chain(stage.outputs.iter().map(|output| &output.pipeline_id))
@@ -694,7 +694,14 @@ fn finish_steps<C: CommitControlPort + 'static>(
             &spec.definition_digest(),
         )?;
         // A replacement merges nothing into the committed rows, so their size is no limit on it.
-        if matches!(key, Key::Free(_)) && replacement.is_none() {
+        // Neither is it on a table its run can merge one file at a time, where only the new rows
+        // count, and they were counted as they arrived. A date partitioned table is merged whole.
+        let merged_whole = output
+            .loaded
+            .plan
+            .destination()
+            .is_some_and(|destination| destination.date_partitioning_of(0).is_some());
+        if matches!(key, Key::Free(_)) && replacement.is_none() && merged_whole {
             let (view_records, view_bytes) = committed_view(&mut control, output)?;
             let new_rows = produced
                 .get(&output.table)

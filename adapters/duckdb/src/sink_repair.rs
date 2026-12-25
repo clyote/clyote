@@ -82,10 +82,7 @@ impl DuckDbRecordSink {
             )?;
             counts.rows_written = staged;
             transaction
-                .execute(
-                    "DELETE FROM clyote_stage WHERE stream_index = ?",
-                    duckdb::params![index as i64],
-                )
+                .execute(EMPTY_STAGE_OF_STREAM, duckdb::params![index as i64])
                 .map_err(|_| "database_write_failed".to_owned())?;
         } else if staged > 0 {
             let keys = self.primary_keys.get(&index).cloned().unwrap_or_default();
@@ -112,10 +109,7 @@ impl DuckDbRecordSink {
                 RepairDedup::WhenChanged => counts.rows_skipped_unchanged += kept_out,
             }
             transaction
-                .execute(
-                    "DELETE FROM clyote_stage WHERE stream_index = ?",
-                    duckdb::params![index as i64],
-                )
+                .execute(EMPTY_STAGE_OF_STREAM, duckdb::params![index as i64])
                 .map_err(|_| "database_write_failed".to_owned())?;
         } else {
             counts.rows_written = 0;

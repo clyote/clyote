@@ -47,8 +47,8 @@ use config::{list_config_versions, publish_config};
 pub(crate) use environment::{ChildEnvironment, command_for};
 use listing::list_pipelines;
 use maintenance::{
-    command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_migrate,
-    ops_repartition, repair,
+    command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_repartition,
+    repair,
 };
 use manifest::{create_manifest, detect_pagination, infer_schema};
 pub(crate) use output::catalog as output_schema_catalog;
@@ -217,7 +217,6 @@ impl Tool {
             | "repair"
             | "reset_state"
             | "ops_iceberg"
-            | "ops_migrate"
             | "enrich_taxonomy_propose"
             | "publish_config" => Some("plan"),
             _ => None,
@@ -410,7 +409,7 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
     let tool_name = tool.map_or("unknown", |tool| tool.name);
     // The span starts first, so a call the audit log refuses is a span, a count and an event too.
     let operation = clyote_runtime::telemetry::Operation::start(
-        "clyote-mcp.tool.call",
+        "clyote.mcp.tool.call",
         &[("tool.effect", span_effect(tool, arguments))],
     );
     // A call with an effect is recorded before it runs, and does not run when that fails. The
@@ -1352,14 +1351,6 @@ mod tests {
             "It changes the configuration of an AI client on the person's machine: the person runs it.",
         ),
         (
-            "clyote transform completions",
-            "Shell setup is performed outside MCP.",
-        ),
-        (
-            "clyote transform help",
-            "It is the help of a command that `clyote` covers with its own verbs.",
-        ),
-        (
             "clyote enrich eval",
             "It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell.",
         ),
@@ -1369,11 +1360,11 @@ mod tests {
         ),
     ];
 
-    /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich`, `clyote ops` and
+    /// The leaf commands of `clyote`, `clyote enrich`, `clyote ops` and
     /// `clyote mcp` against the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
     /// The binaries are crates of their own with no library, so the server cannot call their
-    /// `Cli::command()`. It reads the five `help --json` goldens instead. Each binary's own help
+    /// `Cli::command()`. It reads the four `help --json` goldens instead. Each binary's own help
     /// test compares its real `help --json` (the walk of its clap tree, hidden commands left out)
     /// with its golden, so a command added to a tree changes the golden, and the golden then
     /// reaches this test. The chain is a gap in a build that turns off the golden comparison
@@ -1382,7 +1373,6 @@ mod tests {
     fn every_golden_command_has_one_tool_or_an_exclusion() {
         let trees = [
             include_str!("../../extract/tests/fixtures/help/clyote-help.golden.json"),
-            include_str!("../../transform/tests/fixtures/help/transform-help.golden.json"),
             include_str!("../../enrich/tests/fixtures/help/enrich-help.golden.json"),
             include_str!("../../ops/tests/fixtures/help/clyote-ops-help.golden.json"),
             include_str!("../tests/fixtures/help/clyote-mcp-help.golden.json"),
@@ -1426,7 +1416,6 @@ mod tests {
                 let verb = path.join("_").replace('-', "_");
                 let (prefix, companion) = match binary {
                     "clyote" => ("", None),
-                    "clyote transform" => ("transform_", Some(Companion::Transform)),
                     "clyote enrich" => ("enrich_", Some(Companion::Enrich)),
                     "clyote ops" => ("ops_", Some(Companion::Ops)),
                     "clyote mcp" => ("mcp_", None),
@@ -1520,11 +1509,6 @@ mod tests {
                     continue;
                 };
                 let boolean = declared["value_type"] == "boolean";
-                if declared["deprecated"] == true {
-                    wrong.push(format!(
-                        "{option} of `{name}` is deprecated: send the position"
-                    ));
-                }
                 if boolean && joined {
                     wrong.push(format!("{option} of `{name}` takes no value"));
                 } else if !boolean && !joined && rest.next().is_none() {
@@ -1694,72 +1678,6 @@ mod tests {
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn ops_migrate_is_destructive_unless_it_is_a_plan() {
-        let tool = TOOLS
-            .iter()
-            .find(|tool| tool.name == "ops_migrate")
-            .unwrap();
-        assert_eq!(tool.companion, Some(Companion::Ops));
-        assert!(tool.class.is_destructive());
-        let arguments = |value: Value| value.as_object().unwrap().clone();
-        for destructive in [
-            json!({}),
-            json!({"plan": false}),
-            // Only the boolean `true` is a plan; the argument check refuses the text.
-            json!({"plan": "true"}),
-        ] {
-            let class = tool.class_for(&arguments(destructive));
-            assert!(class.is_destructive());
-            assert_eq!(class.effect(), "migrate");
-        }
-        let planned = arguments(json!({"plan": true}));
-        assert!(!tool.class_for(&planned).has_effect());
-        assert_eq!(span_effect(Some(tool), &planned), "none");
-        assert_eq!(span_effect(Some(tool), &arguments(json!({}))), "migrate");
-
-        let schema = input_schema(tool, true);
-        assert_eq!(schema["required"], json!(["pipeline"]));
-        assert_eq!(schema["properties"].as_object().unwrap().len(), 4);
-        for name in ["pipeline", "plan", "timeout_seconds", "confirm"] {
-            assert!(schema["properties"].get(name).is_some(), "{name}");
-        }
-        assert_eq!(schema["properties"]["plan"]["type"], "boolean");
-        assert_eq!(schema["properties"]["timeout_seconds"]["minimum"], 1);
-        assert_eq!(schema["properties"]["timeout_seconds"]["maximum"], 900);
-
-        let check = |value: Value| {
-            let arguments = value.as_object().unwrap().clone();
-            Arguments::checked(tool, &arguments)
-                .map(|_| ())
-                .map_err(|refusal| refusal.path)
-        };
-        assert_eq!(check(json!({"pipeline": "c.yaml"})), Ok(()));
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "plan": true, "timeout_seconds": 900})),
-            Ok(())
-        );
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "confirm": "c:migrate", "timeout_seconds": 1})),
-            Ok(())
-        );
-        assert_eq!(check(json!({})), Err("/arguments/pipeline".to_owned()));
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "plan": "yes"})),
-            Err("/arguments/plan".to_owned())
-        );
-        for seconds in [json!(0), json!(901), json!("5"), json!(-1), json!(1.5)] {
-            assert_eq!(
-                check(json!({"pipeline": "c.yaml", "timeout_seconds": seconds})),
-                Err("/arguments/timeout_seconds".to_owned())
-            );
-        }
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "stream": "items"})),
-            Err("/arguments/stream".to_owned())
-        );
     }
 
     #[test]
@@ -2050,7 +1968,7 @@ mod tests {
         let schema = input_schema(tool, true);
         assert_eq!(schema["required"], json!(["pipeline", "kind"]));
         assert_eq!(schema["properties"]["transform_input"]["type"], "array");
-        // Every option of the command but `--pipeline` is an argument of the same name, beside
+        // Every option of the command but `--select` is an argument of the same name, beside
         // the stage's `name`.
         for name in STAGE_OPTIONS {
             assert!(schema["properties"].get(*name).is_some(), "{name}");
@@ -2208,7 +2126,6 @@ mod tests {
             "gc",
             "history",
             "iceberg",
-            "migrate",
             "repair",
             "repartition",
             "reset",
@@ -2321,7 +2238,7 @@ mod tests {
                         assert!(words.is_empty(), "{} {given:?}: {words}", tool.name);
                     }
                     // A command that removes unless told otherwise is told to only look.
-                    let asks = ["reset", "clean", "migrate", "iceberg"];
+                    let asks = ["reset", "clean", "iceberg"];
                     if said
                         .first()
                         .is_some_and(|script| asks.iter().any(|word| script.ends_with(word)))

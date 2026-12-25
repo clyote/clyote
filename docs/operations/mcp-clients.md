@@ -48,7 +48,7 @@ All on Linux `arm64`.
 
 ### The installer, without a login
 
-On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, with no login and no model call, from a build of commit `9022b93e5` and again from a build of commit `9671b04a1`. The server only read.
+On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, with no login and no model call, from two builds of `clyote`, one after the other. The server only read.
 
 | Client and version | Written and removed, user and `--project` | Did the client reach the server? |
 |---|---|---|
@@ -61,18 +61,18 @@ On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, wi
 - A second run changed nothing and no copy of a file was left behind.
 - `remove` gave each file back as it was, byte for byte, with these exceptions: `claude` may rewrite the layout of its project file; `agy` rewrites a file written by hand in its own layout (an empty `args` goes, a final newline comes); and where there was no file before, one stays, empty of servers.
 - With the first of the two builds: an entry that differed was kept until `--force`; a variable named with `--secret-env` reached the server with Claude Code, Codex and OpenCode (with Antigravity CLI and VS Code only the written entry was checked); and without `code` on `PATH`, `install vscode` printed the entry and wrote nothing.
-- The Claude Code plugin, added from a copy of the repository at version 0.3.0, passed `claude plugin validate --strict` with no warning, installed, connected and uninstalled. It was not added from GitHub.
+- The Claude Code plugin, added from a copy of the repository, passed `claude plugin validate --strict` with no warning, installed, connected and uninstalled. It was not added from GitHub.
 
 ### The tools, with a scripted client
 
-With the build of commit `9671b04a1` and no model:
+With the second of those builds and no model:
 
 - One public API, from its OpenAPI document (a downloaded file, with `url`, `stream`, `records_path` and `primary_key`) and from its address, to exported rows with no correction by hand. Pagination was detected, the schema inferred, a `transform` stage run and its status read. The export of a Pipeline with two streams named the one it did not reach.
 - An `enrich` stage with a stand-in model and source on loopback: the plan, the typed confirmation, rows with their answers, a second run that called no model, a proposed and approved taxonomy, and the labels applied. The run needs the digest the operator approves (`--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`). The key was in no answer, log or document.
 
 ### Sessions with a model, registered by hand
 
-On 2026-12-21, with release 0.2.0 written into each client by hand.
+On 2026-12-21, with `clyote mcp` written into each client by hand.
 
 | Client and version | Connected, listed and called `explain` | Prompts and resources | Environment and directory |
 |---|---|---|---|

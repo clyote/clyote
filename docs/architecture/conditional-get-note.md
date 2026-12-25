@@ -1,5 +1,7 @@
 # Conditional requests for a stream that polls
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 Status: written, not compiled, not run. Sections 1 to 4 are the design as it was written; section 5
 says what was written and where it differs. The line numbers of sections 2 to 4 cite files at the
 head of the branch that wrote the design and have moved.

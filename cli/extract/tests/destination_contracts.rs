@@ -211,7 +211,7 @@ fn types() -> [Type; 17] {
             compiled: cfg!(feature = "mssql"),
             pairs: STANDARD,
             refuses_absent_mode_with: "",
-            checkpoint: "with_run",
+            checkpoint: "independent",
             control_columns: true,
             specification: true,
             needs_control_for_incremental: false,
@@ -221,7 +221,7 @@ fn types() -> [Type; 17] {
             compiled: cfg!(feature = "mysql"),
             pairs: STANDARD,
             refuses_absent_mode_with: "",
-            checkpoint: "with_run",
+            checkpoint: "independent",
             control_columns: true,
             specification: true,
             needs_control_for_incremental: false,
@@ -231,7 +231,7 @@ fn types() -> [Type; 17] {
             compiled: cfg!(feature = "postgres-destination"),
             pairs: STANDARD,
             refuses_absent_mode_with: "",
-            checkpoint: "with_run",
+            checkpoint: "independent",
             control_columns: true,
             specification: true,
             needs_control_for_incremental: false,
@@ -353,7 +353,7 @@ impl Fixture {
                 "auth":"shared_key","secret":"env:CONTRACT_TEST_SECRET","format":"avro",
                 "write_mode":mode,"schema":schema})
             }
-            "bigquery" => json!({"type":kind,"project_id":"contract-test","dataset_id":"test",
+            "bigquery" => json!({"type":kind,"project":"contract-test","dataset":"test",
                 "location":"US","table_prefix":"contract","write_mode":mode,"schema":schema}),
             "clickhouse" => json!({"type":kind,"url":"https://clickhouse.example:8443",
                 "database":"contract","table_prefix":"contract",
@@ -376,8 +376,8 @@ impl Fixture {
                 "username":"contract","password_secret":"env:CONTRACT_TEST_PASSWORD",
                 "ssl_mode":"disable","write_mode":mode,"schema":schema}),
             "mysql" => {
-                json!({"type":kind,"host":"localhost","database":"contract","user":"contract",
-                "password_secret":"env:CONTRACT_TEST_PASSWORD","allow_plain_loopback":false,
+                json!({"type":kind,"host":"localhost","database":"contract","username":"contract",
+                "password_secret":"env:CONTRACT_TEST_PASSWORD","ssl_mode":"verify-full",
                 "write_mode":mode,"schema":schema})
             }
             "postgres" => {

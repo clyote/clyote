@@ -71,8 +71,6 @@ The one change that still refuses a run is `source_identity`: a stored cursor th
 
 The schema and format of the append output are a different identity. They are governed by the `schema_drift` policy of the stream (the rest of this page), and a refusal there is `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, which says so.
 
-State written by 0.1.5 and earlier holds a digest of the former internal form and no cursor meaning. Clyote does not read that form: the first run of each stream on 0.1.7 treats the stored cursor as one whose meaning is not recorded, so it continues when the stored value reads under the current cursor and starts again from the configured start when it does not, and says so with the warning and the `clyote_stream_definition_changed` event described above. Its commit writes the identity in the current form. Nothing is refused.
-
 Clyote records each stream's definition (key, cursor field and cursor type) beside its committed state, at `pipelines/<pipeline_id>/definitions/<hash>.json`, and compares against it before any source request. Limits:
 
 - A stream committed by a build that did not record its definition has no key comparison. The record is written by the first run that passes the check, so the next change is compared in full.
@@ -118,7 +116,7 @@ The comparison above sees only the schema you declared. A source can start to se
 
 A commit unit ends at each checkpoint and at the end of the run. A report lists at most 64 names, each cut to 128 bytes; further occurrences are counted, not listed. Only top-level fields count, in line with "Only top-level fields are columns". The check reads the records after the source's transformations (`remove_fields`, `add_fields`, renames) and before the mapping to the destination, and it applies to the streams a source reads: a transform or enrich stage writes its own tables and has no such check. The key `additionalProperties` of the JSON Schema stays informative (it only changes the `mismatching` count of the source schema observation); it is not read as `refuse`.
 
-To learn the new field, run `clyote infer schema --pipeline <file>` and let `additive: apply` add the column on the next run.
+To learn the new field, run `clyote infer schema -s <file>` and let `additive: apply` add the column on the next run.
 
 ## What a refusal does
 

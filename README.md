@@ -61,7 +61,7 @@ Or with Homebrew: `brew install clyote/tap/clyote`. The script checks the SHA-25
 
 - **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote/releases), check it with its `.sha256` file and unpack it.
 - **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](docs/operations/release.md#verify-a-published-image) before you pin it.
-- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles every source and destination but DuckDB, which needs its C++ library, and takes a long time: an earlier, smaller build took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
+- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles every source and destination but DuckDB, which needs its C++ library, and takes a long time: a smaller build took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
 
 </details>
 
@@ -111,16 +111,20 @@ These APIs are ready to use, by their name after `--source`:
 | Source | Reads | Stability |
 |---|---|---|
 | [`github`](sources/github/README.md) | Repositories, and the issues, pull requests, commits and releases of those you name | Experimental |
+| [`google-ads`](sources/google-ads/README.md) | The account, campaigns, ad groups and ads of one Google Ads account, and daily numbers, with a service account | Experimental |
 | [`google-analytics`](sources/google-analytics/README.md) | Six daily reports of one Google Analytics 4 property, with a service account | Experimental |
 | [`hubspot`](sources/hubspot/README.md) | Contacts, companies, deals and owners | Experimental |
 | [`jira`](sources/jira/README.md) | Issues, projects, users, fields and statuses of a Jira Cloud site | Experimental |
+| [`meta-ads`](sources/meta-ads/README.md) | Campaigns, ad sets, ads, creatives and daily insights by ad of one Meta ad account | Experimental |
+| [`notion`](sources/notion/README.md) | Data source rows, pages, data sources and users of a Notion workspace | Experimental |
 | [`pokeapi`](sources/pokeapi/README.md) | The public list of Pokémon, with no account | Stable |
 | [`salesforce`](sources/salesforce/README.md) | Accounts, contacts, leads, opportunities, cases and users | Experimental |
 | [`shopify`](sources/shopify/README.md) | Orders, customers, products, variants, inventory items and locations of your store | Experimental |
 | [`slack`](sources/slack/README.md) | Channels, users and channel messages of a workspace | Experimental |
 | [`stripe`](sources/stripe/README.md) | Customers, charges, invoices, subscriptions and refunds | Experimental |
+| [`zendesk`](sources/zendesk/README.md) | Tickets, users, organizations, ticket metrics and satisfaction ratings | Experimental |
 
-Experimental means not proven against the live service, above all the signing in. More manifests are in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+Experimental means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. More manifests are in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
 ## One file, from the API to the table
 
@@ -247,7 +251,7 @@ The two index pages also say what the tests ran against:
 | Schedule it | [Cloud Run](docs/operations/cloud-run-scheduling.md), [Kubernetes](docs/operations/kubernetes.md), [Docker Compose](docs/operations/docker-compose.md), [orchestrators](docs/operations/orchestrators.md), [dbt](docs/operations/dbt.md) |
 | Watch it, and hear of a failure | [Observability](docs/operations/observability.md), [notifications](docs/operations/notify.md) |
 | Look something up | [Commands](docs/reference/cli.md), [manifest](docs/reference/clyote-manifest.md), [all pages](docs/README.md) |
-| Move from an earlier version | [Upgrading](docs/operations/upgrading.md), [changelog](CHANGELOG.md) |
+| Move to a newer version | [Upgrading](docs/operations/upgrading.md), [changelog](CHANGELOG.md) |
 
 ## Contributing
 

@@ -1,7 +1,7 @@
 {
   "id": "stripe",
-  "lowered_sha256": "91bdf716dbb4ea075ef1f10dd855ea7e850ef685e2fe18bc2ed46a0b95badac2",
-  "manifest_sha256": "aa358781fd46d9375cd69abab0351b5615f99902b06a9af04fea0f283b4f6860",
+  "lowered_sha256": "86d438b713a0761484cd1cbce99aa80e39a4e808835a81deddc0f39c18257c3b",
+  "manifest_sha256": "fd009dec053b3cf9b4291071bb3954e886acae46e6a9308e730d9d89deabcfd3",
   "streams": [
     {
       "cursor_definition_sha256": "096c9260c75f1db3618ee16de3f4ec9472a087e317294bd25b8de1b661a951de",
@@ -15,7 +15,7 @@
         "stream": "[null,\"customers\"]",
         "version": 1
       },
-      "definition_sha256": "5556726844d55e34f66c957841f0c63f4b09810b14f36a495b9888ad3e232d79",
+      "definition_sha256": "8d763fee80791e096eed6cd87d58ad0c00276e9626aca533c22cc4e36948fc32",
       "name": "customers",
       "namespace": null,
       "primary_key": [
@@ -43,7 +43,7 @@
         "stream": "[null,\"charges\"]",
         "version": 1
       },
-      "definition_sha256": "bdeb4189883690a6cf419a677edaf561528a512d5011f57193a28c4d5835f182",
+      "definition_sha256": "eafbf23d96039d743a4e03aae21be24545f24d42ddd1d1424e05a5680155ff50",
       "name": "charges",
       "namespace": null,
       "primary_key": [
@@ -71,7 +71,7 @@
         "stream": "[null,\"invoices\"]",
         "version": 1
       },
-      "definition_sha256": "13854144b56078e0980a57643c66ed24e9611140e0cf1f3a025707dd333833d9",
+      "definition_sha256": "2a98800dcb37595b2864e0a839527c968f19afe503ef43d54b7bb83bc9cf3061",
       "name": "invoices",
       "namespace": null,
       "primary_key": [
@@ -99,7 +99,7 @@
         "stream": "[null,\"subscriptions\"]",
         "version": 1
       },
-      "definition_sha256": "1153528693ecc2febb6024ae504c47a8ed5292a7f726ef37bbc4b468c05312a8",
+      "definition_sha256": "17b2efaeb67319dad50189fc07f7aaaf31b2ce47f6e7bbced415207280d2acd6",
       "name": "subscriptions",
       "namespace": null,
       "primary_key": [
@@ -127,7 +127,7 @@
         "stream": "[null,\"refunds\"]",
         "version": 1
       },
-      "definition_sha256": "9ee1c1d0178d3c4e4a47b5a42b3ef39e9fb0a2c365840adbfb036294d96ccb6e",
+      "definition_sha256": "14b03910250327b1ba58b190382e9a46afa62497f3315beaceafe12f0ac2a2fd",
       "name": "refunds",
       "namespace": null,
       "primary_key": [

@@ -1,6 +1,7 @@
 //! The built-in commit-protocol entry point: preflight the committed views,
 //! run every selected stream under one fenced lease, then commit them
 //! atomically.
+mod by_object;
 mod drift;
 mod preflight;
 mod protect_drift;
@@ -14,6 +15,9 @@ use super::{
     LeaseSupervisor, Limits, Mode, SecretPort,
 };
 use crate::sources::SourceRunContext;
+use by_object::{
+    SelectedStream, WholeMergeLimits, by_object_only, object_merges, outgrows_the_merge,
+};
 pub(super) use preflight::StreamCommitPreflight;
 use std::collections::BTreeMap;
 
@@ -376,6 +380,12 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: repair_hold.clone(),
                 deferred_metadata,
+                protection_at_first_commit: if self.selected.len() == 1 {
+                    protection_updates.clone()
+                } else {
+                    Vec::new()
+                },
+                protection_owed: false,
             };
             supervisor
                 .record_secret_versions(&BTreeMap::new(), clock.now())
@@ -421,6 +431,7 @@ impl ExecutionPlan {
                     result = Err(error);
                 }
             }
+            supervisor.record_owed_protection(clock.now());
             // A failure a retry would repeat ends the generation: the next attempt starts over.
             if result
                 .as_ref()
@@ -593,6 +604,8 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
+                protection_owed: false,
             };
             let spills = sink.spills_deduplication();
             let dedup_bytes = dedup_read_cap(
@@ -627,29 +640,75 @@ impl ExecutionPlan {
             };
             let merge_supported =
                 incremental_streams.is_empty() || sink.merge_incrementally(&incremental_streams);
-            // Refuse a view that cannot fit before any of its objects is read: the declared sizes
-            // of every stream add up, as the reads' running total does.
-            let declared_bytes = dedup_items
+            let descriptors = self.selected_stream_descriptors();
+            let selected = preflights
                 .iter()
-                .flat_map(|item| &item.4)
-                .try_fold(0_usize, |total, reference| {
-                    total.checked_add(usize::try_from(reference.bytes).ok()?)
-                });
+                .zip(&descriptors)
+                .enumerate()
+                .map(|(position, (preflight, descriptor))| SelectedStream {
+                    name: &self.selected_stream_keys[position],
+                    mode: self.destination_write_modes[position],
+                    key_paths: &descriptor.primary_key_paths,
+                    schema: destination.schema_of(preflight.0),
+                    date_partitioned: self.date_partitioning_of(preflight.0).is_some(),
+                })
+                .collect::<Vec<_>>();
             let committed_objects = merge_supported
                 .then_some(())
                 .ok_or(ExecutionError::Unsupported)
                 .and_then(|()| {
+                    object_merges(
+                        &mut supervisor,
+                        pipeline_id,
+                        &selected,
+                        &preflights,
+                        |stream_index| sink.rows_for_object_merge(stream_index),
+                        &WholeMergeLimits {
+                            max_records: limits.records,
+                            read_bytes: dedup_bytes,
+                        },
+                        |supervisor| {
+                            let remaining_work =
+                                remaining_run_work(clock, run_started_elapsed, work_budget)?;
+                            crate::commit::CommitControlPort::supervise_lease(
+                                supervisor,
+                                clock.now(),
+                                lease_policy.renewal_timeout.min(remaining_work),
+                            )
+                            .map_err(|_| ExecutionError::Lease)
+                        },
+                    )
+                })
+                .and_then(|by_object| {
+                    // A view merged only by object is not read here. Refuse the others before any
+                    // of their objects is read when they cannot fit: the declared sizes of every
+                    // stream add up, as the reads' running total does.
+                    let declared_bytes = dedup_items
+                        .iter()
+                        .filter(|item| by_object.get(&item.0).is_none_or(|by| by.whole_first))
+                        .flat_map(|item| &item.4.objects)
+                        .try_fold(0_usize, |total, reference| {
+                            total.checked_add(usize::try_from(reference.bytes).ok()?)
+                        });
                     declared_bytes
                         .filter(|total| *total <= dedup_bytes)
                         .ok_or(ExecutionError::Budget)
+                        .map(|_| by_object)
                 })
-                .and_then(|_| {
+                .and_then(|by_object| {
                     dedup_items.into_iter().try_fold(
-                        (BTreeMap::<usize, Vec<Vec<u8>>>::new(), 0_usize),
-                        |(mut objects, total_bytes), item| {
-                            let (stream_index, _, _, _, refs, _) = item;
+                        (BTreeMap::<usize, Vec<Vec<u8>>>::new(), by_object, 0_usize),
+                        |(mut objects, mut by_object, total_bytes), item| {
+                            let (stream_index, _, _, _, view, _) = item;
+                            if by_object
+                                .get(stream_index)
+                                .is_some_and(|by| !by.whole_first)
+                            {
+                                return Ok((objects, by_object, total_bytes));
+                            }
+                            let bytes_before = total_bytes;
                             let mut total_bytes = total_bytes;
-                            for reference in refs {
+                            for reference in &view.objects {
                                 if cancellation.is_cancelled() {
                                     return Err(ExecutionError::Cancelled);
                                 }
@@ -692,32 +751,49 @@ impl ExecutionPlan {
                                         work_budget,
                                         renewal_timeout: lease_policy.renewal_timeout,
                                     };
-                                    sink.spill_committed_object(
+                                    let spilled = sink.spill_committed_object(
                                         *stream_index,
                                         bytes,
                                         limits.records,
                                         max_dedup_bytes,
                                         &mut progress,
-                                    )?;
+                                    );
+                                    if let Err(error) = spilled {
+                                        // A view the spill cannot hold is merged by object: what
+                                        // was spilled of it is dropped, and it counts no more.
+                                        let fallback = by_object
+                                            .get_mut(stream_index)
+                                            .filter(|_| outgrows_the_merge(&error))
+                                            .filter(|_| {
+                                                sink.discard_spilled_committed(*stream_index)
+                                            });
+                                        let Some(by) = fallback else {
+                                            return Err(error);
+                                        };
+                                        by.whole_first = false;
+                                        total_bytes = bytes_before;
+                                        break;
+                                    }
                                 } else {
                                     objects.entry(*stream_index).or_default().push(bytes);
                                 }
                             }
-                            Ok((objects, total_bytes))
+                            Ok((objects, by_object, total_bytes))
                         },
                     )
                 })
-                .map(|(objects, _)| objects)
+                .map(|(objects, by_object, _)| (objects, by_object))
                 .map_err(|error| (Some(crate::execution::FailureStep::CommittedRead), error));
             let inputs = keys
                 .map_err(|error| (None, error))
                 .and_then(|(primary_keys, cursors)| {
-                    committed_objects.map(|committed_objects| DeduplicationInput {
+                    committed_objects.map(|(committed_objects, by_object)| DeduplicationInput {
                         committed_objects,
                         primary_keys,
                         cursors,
                         max_records: limits.records,
                         max_bytes: max_dedup_bytes,
+                        by_object,
                     })
                 });
             let finished = inputs.and_then(|input| {
@@ -729,7 +805,17 @@ impl ExecutionPlan {
                     work_budget,
                     renewal_timeout: lease_policy.renewal_timeout,
                 };
+                let by_object_only = by_object_only(&input.by_object);
                 sink.finish_deduplicated_supervised_with_metrics(input, &mut progress)
+                    .and_then(|completion| {
+                        // A stream whose committed rows the sink was not given, and that it does
+                        // not say it merged, would be replaced by the run's rows alone.
+                        by_object_only
+                            .iter()
+                            .all(|index| completion.incremental.contains_key(index))
+                            .then_some(completion)
+                            .ok_or(ExecutionError::Sink)
+                    })
                     .map_err(|error| (Some(crate::execution::FailureStep::DedupFinish), error))
             });
             // Deduplication may renew the lease while reading and compacting
@@ -762,6 +848,8 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
+                protection_owed: false,
             };
             let finished = {
                 let mut progress = RunDeduplicationProgress {
@@ -939,14 +1027,16 @@ impl ExecutionPlan {
             let _ = crate::run_progress::take();
             None
         };
+        let descriptors = self.selected_stream_descriptors();
         let mut prepared = Vec::with_capacity(preflights.len());
-        for (
-            position,
-            (stream_index, source_mode, _, prior_checkpoint, previous_refs, appends_delta),
-        ) in preflights.iter().enumerate()
+        for (position, (stream_index, source_mode, _, prior_checkpoint, previous, appends_delta)) in
+            preflights.iter().enumerate()
         {
             let kept_objects = if let Some(replaced) = incremental.get(stream_index) {
-                if replaced.iter().any(|&index| index >= previous_refs.len()) {
+                if replaced
+                    .iter()
+                    .any(|&index| index >= previous.objects.len())
+                {
                     let _ = crate::commit::finish_failed_run(
                         store,
                         pipeline_id,
@@ -965,7 +1055,8 @@ impl ExecutionPlan {
                 }
                 let replaced: std::collections::BTreeSet<usize> =
                     replaced.iter().copied().collect();
-                previous_refs
+                previous
+                    .objects
                     .iter()
                     .enumerate()
                     .filter(|(index, _)| !replaced.contains(index))
@@ -1001,7 +1092,11 @@ impl ExecutionPlan {
                         )
                 }))
                 .cloned()
-                .collect();
+                .collect::<Vec<_>>();
+            crate::dedup::note_by_object_written(
+                &self.selected_stream_keys[position],
+                stream_objects.len() as u64,
+            );
             prepared.push(crate::commit::PreparedStream {
                 source_schema_observation: outcome
                     .report
@@ -1042,6 +1137,18 @@ impl ExecutionPlan {
                     .unwrap_or(0),
                 dedup_delta: *appends_delta,
                 kept_objects,
+                // Pages an earlier attempt staged were not merged with this attempt's rows.
+                deduplicated_by: (self.destination_write_modes[position]
+                    == crate::commit::WriteMode::AppendDeduped
+                    && !*appends_delta
+                    && repair_hold.is_none()
+                    && !outcome.carried_objects.contains_key(stream_index))
+                .then(|| {
+                    crate::dedup::key_rule_digest(
+                        &descriptors[position].primary_key_paths,
+                        destination.schema_of(*stream_index),
+                    )
+                }),
             });
         }
         if prepared
@@ -1166,6 +1273,8 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
+                protection_owed: false,
             };
             let buffer_peak = (outcome.report.destination_buffer_peak_bytes > 0)
                 .then_some(outcome.report.destination_buffer_peak_bytes as u64);
@@ -1272,6 +1381,11 @@ impl ExecutionPlan {
             );
             let holder = (pipeline_id, run_id.as_str(), attempt_id.as_str());
             self.record_quality(store, holder, "committed", lease_policy.renewal_timeout);
+        } else {
+            // An idle run committed nothing, so it says nothing of the tables it read.
+            for stream in &self.selected_stream_keys {
+                crate::dedup::forget_by_object(stream);
+            }
         }
         let prior_requests = outcome.report.requests;
         let prior_bytes = outcome.report.response_bytes;

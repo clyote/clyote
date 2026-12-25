@@ -1,6 +1,6 @@
 //! A relative database `path` is read from the Pipeline's folder, as the directory of a `local`
-//! destination is. Releases before 0.3.2 read it from the current folder, so a database made that
-//! way is named before anything is read or written.
+//! destination is. A database that is found in the current folder instead is named before anything
+//! is read or written.
 use std::path::{Component, Path, PathBuf};
 
 use crate::valid_local_database_path;

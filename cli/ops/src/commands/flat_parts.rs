@@ -252,6 +252,8 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
                 fail(args.json, missing.code())
             })?;
     }
+    super::check_contract(&mut control, &loaded.pipeline_id)
+        .map_err(|code| fail(args.json, code))?;
     let mut data = clyote_gcs::GcsObjectStore::new(
         destination.bucket.clone(),
         clyote_gcs_client::GoogleStorageClient::default(),

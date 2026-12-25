@@ -28,7 +28,8 @@ pub(super) use clyote_runtime::invocation::logical_run_id;
 use clyote_runtime::invocation::{chained_run_id, runs_again};
 use clyote_runtime::result::{
     self, Console, Process, RunLogEvent, RunTerminalEvent, StreamCount, committed_attempt,
-    emit_run_log_events, emit_run_terminal_event, idle_published, run_resources_event,
+    emit_run_log_events, emit_run_terminal_event, idle_published, mark_merged_by_file,
+    run_resources_event, take_merged_by_file,
 };
 #[cfg(test)]
 use clyote_runtime::result::{run_error_value, run_lifecycle_event};
@@ -41,14 +42,6 @@ use super::{configured_pipeline_digest, valid_idempotency_key};
 use clyote_runtime::pipeline_arg::{Part, PipelineName};
 use clyote_runtime::view;
 use std::collections::BTreeMap;
-
-/// One of the three steps of a run, which `--step` runs alone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum RunStep {
-    Extract,
-    Transform,
-    Enrich,
-}
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
@@ -73,16 +66,6 @@ pub(crate) struct RunArgs {
     /// (1 to 32), in place of the Pipeline's `extract.parallel`. 1 does one at a time.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
     pub(super) parallel: Option<u32>,
-    /// Run one step alone: the extraction, or every stage of one tool over what is committed.
-    /// The enrich step calls a model, which costs money, and needs --with-enrich.
-    #[arg(
-        long,
-        value_enum,
-        value_name = "STEP",
-        conflicts_with = "stage",
-        hide = true
-    )]
-    pub(super) step: Option<RunStep>,
     /// Also run the enrich stages, which call a model and cost money.
     #[arg(long)]
     pub(super) with_enrich: bool,
@@ -96,7 +79,7 @@ pub(crate) struct RunArgs {
     /// With --all: run without asking.
     #[arg(long, requires = "all")]
     pub(super) yes: bool,
-    /// The parts `-s` or a former option named; none is the whole pipeline.
+    /// The parts `-s` or `--stage` named; none is the whole pipeline.
     #[arg(skip)]
     pub(super) parts: Vec<Part>,
     /// Say what would run and the most the enrich stages may cost. Nothing is written and no
@@ -237,7 +220,6 @@ pub(crate) fn hosted_run_args(
         resources,
         max_runs: 1,
         parallel: None,
-        step: None,
         with_enrich: false,
         stage: None,
         all: false,
@@ -604,6 +586,7 @@ pub(super) fn extract(
         let _ = clyote_core::more_pages::take();
         let _ = clyote_core::sources::warnings::take();
         let _ = clyote_core::cursor_notes::take();
+        let _ = clyote_core::dedup::take_by_object();
         let result = (|| {
             // Validation rejects a destination this build left out, so this fails closed only if
             // that guarantee is ever broken.
@@ -710,6 +693,8 @@ pub(super) fn extract(
             )
         });
         let read = clyote_core::run_progress::take_read();
+        // The tables merged one committed file at a time, of a run that committed.
+        let merged_by_file = take_merged_by_file(&run_id, &loaded.pipeline_id, &result);
         if let Some(progress) = &progress {
             super::telemetry::emit_no_progress(&run_id, &loaded.pipeline_id, progress);
             telemetry.record_no_progress(&run_trace, &loaded.pipeline_id, progress);
@@ -875,6 +860,7 @@ pub(super) fn extract(
                                 schema_undeclared: &undeclared_warnings,
                                 not_modified: &not_modified,
                                 progress: progress.as_ref(),
+                                merged_by_file: &merged_by_file,
                                 read: &read,
                                 warnings: &page_warnings,
                                 config: config.as_ref(),
@@ -894,6 +880,7 @@ pub(super) fn extract(
                     }
                     mark_not_modified(&mut value, &manifest, &not_modified);
                     mark_progress(&mut value, &manifest, progress.as_ref());
+                    mark_merged_by_file(&mut value, &merged_by_file);
                     mark_warnings(&mut value, &page_warnings);
                     mark_config(&mut value, config.as_ref());
                     mark_source_message(&mut value, &manifest, source_message.as_deref());
@@ -916,6 +903,7 @@ pub(super) fn extract(
                             schema_undeclared: &undeclared_warnings,
                             not_modified: &not_modified,
                             progress: progress.as_ref(),
+                            merged_by_file: &merged_by_file,
                             read: &read,
                             warnings: &page_warnings,
                             config: config.as_ref(),
@@ -1112,6 +1100,8 @@ struct ResultNotes<'a> {
     not_modified: &'a [String],
     /// What the run moved, when it did the work and succeeded.
     progress: Option<&'a clyote_core::run_progress::RunProgress>,
+    /// The tables merged one committed file at a time.
+    merged_by_file: &'a [clyote_core::dedup::ByObjectReport],
     /// The streams whose read ended although their response said there is more.
     warnings: &'a [String],
     /// What the run read of each stream, by stream key.
@@ -1196,6 +1186,7 @@ fn print_run_result(
         schema_undeclared,
         not_modified,
         progress,
+        merged_by_file,
         warnings,
         read,
         config,
@@ -1235,6 +1226,7 @@ fn print_run_result(
             }
             mark_not_modified(value, manifest, not_modified);
             mark_progress(value, manifest, progress);
+            mark_merged_by_file(value, merged_by_file);
             mark_warnings(value, warnings);
             mark_config(value, config);
             mark_source_message(value, manifest, source_message);
@@ -1252,6 +1244,9 @@ fn print_run_result(
     );
     // After the result, so an idle run (which prints no output lines) names the stream too.
     if !json && manifest.status == clyote_core::commit::TerminalStatus::Succeeded {
+        for table in merged_by_file {
+            console.out(&table.sentence());
+        }
         for stream in not_modified {
             console.out(&format!("Not modified at the source: {stream}"));
         }

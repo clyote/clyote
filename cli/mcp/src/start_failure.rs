@@ -1,4 +1,4 @@
-//! The closed class of a refusal to start, for the `class` label of `clyote-mcp.start_failures`.
+//! The closed class of a refusal to start, for the `class` label of `clyote.mcp.start_failures`.
 //!
 //! `start` refuses with a text that begins with its code, as `CODE: reason`. The class is a function
 //! of the code alone, so no path or text of the reason can become a label.
