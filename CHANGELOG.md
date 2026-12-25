@@ -7,6 +7,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-25
+
 ### Added
 
 - **`settings.yaml` takes `log`:** `level` and `format`, the defaults of `--log-level` and `--log-format` for `run`, `serve`, `transform run` and `enrich run` of the folder. Flags and variables win over them. See [Shared settings](docs/operations/deployment-contract.md#shared-settings-settingsyaml).

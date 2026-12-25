@@ -16,9 +16,9 @@ otel = ["dep:opentelemetry"]
 chrono.workspace = true
 jsonschema.workspace = true
 opentelemetry = { version = "0.33.0", default-features = false, features = ["trace"], optional = true }
-clyote-core = { path = "../../../core/core", version = "=0.4.2", features = ["events"] }
-clyote-gcp-auth = { path = "../gcp-auth", version = "=0.4.2" }
-clyote-http = { path = "../../../core/http", version = "=0.4.2" }
+clyote-core = { path = "../../../core/core", version = "=0.4.3", features = ["events"] }
+clyote-gcp-auth = { path = "../gcp-auth", version = "=0.4.3" }
+clyote-http = { path = "../../../core/http", version = "=0.4.3" }
 reqwest.workspace = true
 base64.workspace = true
 serde_json = { workspace = true, features = ["arbitrary_precision"] }

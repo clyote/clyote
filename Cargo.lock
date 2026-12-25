@@ -1064,7 +1064,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clyote"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1092,7 +1092,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-aws-secrets"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-azure-blob"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-azure-blob-client",
@@ -1121,7 +1121,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-azure-blob-client"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1137,7 +1137,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-bigquery"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1159,7 +1159,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-ci"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "clap",
  "hex",
@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-clickhouse"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-cloud-run-benchmark"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clap",
@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-databricks"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-destinations"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-azure-blob",
@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-duckdb"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-enrich-cli"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "arrow 59.3.3",
  "base64 0.23.1",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-enrich-engine"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "hex",
@@ -1366,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-extract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "apache-avro",
  "base64 0.23.1",
@@ -1431,7 +1431,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-files"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "apache-avro",
  "arrow 59.3.3",
@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-formats"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "apache-avro",
  "arrow-array 59.3.3",
@@ -1471,7 +1471,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-gcp-auth"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "google-cloud-auth",
  "rustls",
@@ -1481,7 +1481,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-gcs"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1508,7 +1508,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-gcs-client"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1531,7 +1531,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-http"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1557,7 +1557,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-iceberg"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1574,7 +1574,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-kafka"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1589,7 +1589,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-local"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1602,7 +1602,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-mcp"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "clap",
@@ -1621,7 +1621,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-memory-benchmark"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1651,7 +1651,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-mssql"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1671,7 +1671,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-mysql"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1687,7 +1687,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-object-store"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1699,7 +1699,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-ops"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-postgres"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-pubsub"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1778,7 +1778,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-redshift"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1795,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-reference-reconcile"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "apache-avro",
  "clap",
@@ -1805,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-runtime"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "arrow 59.3.3",
  "base64 0.23.1",
@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-s3"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1858,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-s3-client"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1875,7 +1875,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-secret-manager"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1894,7 +1894,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-sheets"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "clyote-core",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-snowflake"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1925,11 +1925,11 @@ dependencies = [
 
 [[package]]
 name = "clyote-test-fixtures"
-version = "0.4.2"
+version = "0.4.3"
 
 [[package]]
 name = "clyote-transform"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "arrow 59.3.3",
  "datafusion",
@@ -1941,7 +1941,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-transform-cli"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "arrow 59.3.3",
  "base64 0.23.1",
@@ -1976,7 +1976,7 @@ dependencies = [
 
 [[package]]
 name = "clyote-view"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "clyote-core",
  "clyote-formats",
