@@ -236,10 +236,13 @@ impl S3StorageClient {
     }
 
     /// The answer to a read of an object: `None` when the key is absent.
-    fn found(resp: Response) -> Result<Option<Response>, CommitError> {
-        let status = resp.status().as_u16();
+    fn found(response: Response) -> Result<Option<Response>, CommitError> {
+        let status = response.status().as_u16();
         if status == 404 {
-            let code = resp.text().ok().and_then(|body| parse_error_code(&body));
+            let code = response
+                .text()
+                .ok()
+                .and_then(|body| parse_error_code(&body));
             return if code.as_deref() == Some("NoSuchBucket") {
                 Err(CommitError::StoreFailure)
             } else {
@@ -247,7 +250,7 @@ impl S3StorageClient {
             };
         }
         if (200..300).contains(&status) {
-            Ok(Some(resp))
+            Ok(Some(response))
         } else {
             Err(CommitError::StoreFailure)
         }
@@ -262,7 +265,9 @@ impl S3StorageClient {
     ) -> Result<Option<(u64, String)>, CommitError> {
         match self.fetch(Method::HEAD, bucket, key, timeout)? {
             None => Ok(None),
-            Some(resp) => identity_of_headers("head_identity", key, resp.headers()).map(Some),
+            Some(response) => {
+                identity_of_headers("head_identity", key, response.headers()).map(Some)
+            }
         }
     }
 
@@ -326,12 +331,12 @@ impl S3StorageClient {
             if let Some(t) = &token {
                 query.push(("continuation-token".to_owned(), t.clone()));
             }
-            let resp =
+            let response =
                 self.send_signed(Method::GET, bucket, None, &query, &[], Vec::new(), timeout)?;
-            if !resp.status().is_success() {
+            if !response.status().is_success() {
                 return Err(CommitError::StoreFailure);
             }
-            let xml = resp.text().map_err(|_| CommitError::StoreFailure)?;
+            let xml = response.text().map_err(|_| CommitError::StoreFailure)?;
             let (items, next) = parse_list_objects_v2(&xml)?;
             for item in items {
                 let generation = generation_of_etag(&item.etag).ok_or_else(|| {
@@ -405,17 +410,17 @@ impl S3StorageClient {
                 chunk.to_vec(),
                 timeout,
             );
-            let Ok(resp) = part_resp else {
+            let Ok(response) = part_resp else {
                 self.abort_quietly(bucket, object, &upload_id, timeout);
                 return Err(ExecutionError::Http);
             };
-            if !resp.status().is_success() {
+            if !response.status().is_success() {
                 self.abort_quietly(bucket, object, &upload_id, timeout);
                 return Err(ExecutionError::Http);
             }
             // A part without an ETag cannot be completed; the upload is aborted rather than
             // completed with a guessed ETag.
-            let raw_part_etag = resp.headers().get("etag").and_then(|v| v.to_str().ok());
+            let raw_part_etag = response.headers().get("etag").and_then(|v| v.to_str().ok());
             let Some(part_etag) = raw_part_etag.and_then(quoted_etag) else {
                 log_unreadable_etag("s3", "upload_part", object, raw_part_etag);
                 self.abort_quietly(bucket, object, &upload_id, timeout);
@@ -489,7 +494,7 @@ impl S3StorageClient {
         upload_id: &str,
         timeout: Duration,
     ) -> Result<(), CommitError> {
-        let resp = self.send_signed(
+        let response = self.send_signed(
             Method::DELETE,
             bucket,
             Some(object),
@@ -498,7 +503,7 @@ impl S3StorageClient {
             Vec::new(),
             timeout,
         )?;
-        if (200..300).contains(&resp.status().as_u16()) {
+        if (200..300).contains(&response.status().as_u16()) {
             Ok(())
         } else {
             Err(CommitError::StoreFailure)
@@ -541,9 +546,10 @@ fn identity_of_result(
 }
 
 /// The first `max_bytes` of a body, or `None` when the body is longer.
-fn read_bounded(resp: &mut Response, max_bytes: usize) -> Result<Option<Vec<u8>>, CommitError> {
+fn read_bounded(response: &mut Response, max_bytes: usize) -> Result<Option<Vec<u8>>, CommitError> {
     let mut buf = Vec::new();
-    resp.by_ref()
+    response
+        .by_ref()
         .take((max_bytes as u64).saturating_add(1))
         .read_to_end(&mut buf)
         .map_err(|_| CommitError::StoreFailure)?;
@@ -602,11 +608,11 @@ fn access_denied(status: u16, body: &str) -> bool {
 /// The version and the bytes of an answer, which holds at most `max_bytes`.
 fn versioned(
     object: &str,
-    mut resp: Response,
+    mut response: Response,
     max_bytes: usize,
 ) -> Result<VersionedObject, CommitError> {
-    let (generation, _) = identity_of_headers("read_latest_bounded", object, resp.headers())?;
-    let bytes = read_bounded(&mut resp, max_bytes)?.ok_or(CommitError::StoreFailure)?;
+    let (generation, _) = identity_of_headers("read_latest_bounded", object, response.headers())?;
+    let bytes = read_bounded(&mut response, max_bytes)?.ok_or(CommitError::StoreFailure)?;
     Ok(VersionedObject { generation, bytes })
 }
 
@@ -623,7 +629,7 @@ impl StorageClient for S3StorageClient {
         timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
         self.fetch(Method::GET, bucket, object, timeout)?
-            .map(|resp| versioned(object, resp, max_bytes))
+            .map(|response| versioned(object, response, max_bytes))
             .transpose()
     }
 
@@ -634,7 +640,7 @@ impl StorageClient for S3StorageClient {
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Result<Option<VersionedObject>, ReadDenied>, CommitError> {
-        let resp = self.send_signed(
+        let response = self.send_signed(
             Method::GET,
             bucket,
             Some(object),
@@ -643,17 +649,17 @@ impl StorageClient for S3StorageClient {
             Vec::new(),
             timeout,
         )?;
-        let status = resp.status().as_u16();
+        let status = response.status().as_u16();
         if status == 403 {
-            let body = resp.text().unwrap_or_default();
+            let body = response.text().unwrap_or_default();
             return if access_denied(status, &body) {
                 Ok(Err(ReadDenied))
             } else {
                 Err(CommitError::StoreFailure)
             };
         }
-        Self::found(resp)?
-            .map(|resp| versioned(object, resp, max_bytes))
+        Self::found(response)?
+            .map(|response| versioned(object, response, max_bytes))
             .transpose()
             .map(Ok)
     }
@@ -695,7 +701,7 @@ impl StorageClient for S3StorageClient {
         if data.len() > self.config.multipart_threshold_bytes {
             return self.put_multipart(bucket, object, &data, timeout);
         }
-        let resp = self
+        let response = self
             .send_signed(
                 Method::PUT,
                 bucket,
@@ -707,11 +713,11 @@ impl StorageClient for S3StorageClient {
                 timeout,
             )
             .map_err(|_| ExecutionError::Http)?;
-        if !resp.status().is_success() {
+        if !response.status().is_success() {
             return Err(ExecutionError::Http);
         }
-        let (generation, _) =
-            identity_of_headers("put", object, resp.headers()).map_err(|_| ExecutionError::Sink)?;
+        let (generation, _) = identity_of_headers("put", object, response.headers())
+            .map_err(|_| ExecutionError::Sink)?;
         Ok(generation)
     }
 
@@ -721,11 +727,11 @@ impl StorageClient for S3StorageClient {
         object: &str,
         timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
-        let Some(resp) = self.fetch(Method::GET, bucket, object, timeout)? else {
+        let Some(response) = self.fetch(Method::GET, bucket, object, timeout)? else {
             return Ok(None);
         };
-        let (generation, _) = identity_of_headers("read_control", object, resp.headers())?;
-        let bytes = resp
+        let (generation, _) = identity_of_headers("read_control", object, response.headers())?;
+        let bytes = response
             .bytes()
             .map_err(|_| CommitError::StoreFailure)?
             .to_vec();
@@ -753,7 +759,7 @@ impl StorageClient for S3StorageClient {
             }
         };
 
-        let resp = self.send_signed(
+        let response = self.send_signed(
             Method::PUT,
             bucket,
             Some(object),
@@ -762,13 +768,13 @@ impl StorageClient for S3StorageClient {
             data.clone(),
             timeout,
         )?;
-        let status = resp.status().as_u16();
+        let status = response.status().as_u16();
         if (200..300).contains(&status) {
             let (generation, _) =
-                identity_of_headers("compare_exchange_control", object, resp.headers())?;
+                identity_of_headers("compare_exchange_control", object, response.headers())?;
             return Ok(CasResult::Written { generation });
         }
-        let body = resp.text().unwrap_or_default();
+        let body = response.text().unwrap_or_default();
         if matches!(status, 409 | 412)
             // If this conditional write was retried after an ambiguous network failure, the
             // object may already hold our exact bytes.
@@ -794,11 +800,11 @@ impl StorageClient for S3StorageClient {
         // S3 reports no SHA-256 of an object it was not asked to checksum, and an ETag is not one,
         // so the object is read and hashed as the Cloud Storage client does: its generation, its
         // length and its digest must all be the reference's.
-        let Some(mut resp) = self.fetch(Method::GET, bucket, &object.path, timeout)? else {
+        let Some(mut response) = self.fetch(Method::GET, bucket, &object.path, timeout)? else {
             return Err(CommitError::InvalidPreparedOutput);
         };
         let (generation, _) =
-            identity_of_headers("verify_output_control", &object.path, resp.headers())?;
+            identity_of_headers("verify_output_control", &object.path, response.headers())?;
         if generation != object.generation {
             return Err(CommitError::InvalidPreparedOutput);
         }
@@ -806,7 +812,7 @@ impl StorageClient for S3StorageClient {
         let mut size = 0_u64;
         let mut chunk = [0_u8; 64 * 1024];
         loop {
-            let read = resp
+            let read = response
                 .read(&mut chunk)
                 .map_err(|_| CommitError::StoreFailure)?;
             if read == 0 {
@@ -831,11 +837,11 @@ impl StorageClient for S3StorageClient {
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Vec<u8>, CommitError> {
-        let Some(mut resp) = self.fetch(Method::GET, bucket, &object.path, timeout)? else {
+        let Some(mut response) = self.fetch(Method::GET, bucket, &object.path, timeout)? else {
             return Err(CommitError::InvalidPreparedOutput);
         };
         let (generation, _) =
-            identity_of_headers("read_output_control", &object.path, resp.headers())?;
+            identity_of_headers("read_output_control", &object.path, response.headers())?;
         if generation != object.generation {
             return Err(CommitError::InvalidPreparedOutput);
         }
@@ -843,7 +849,7 @@ impl StorageClient for S3StorageClient {
             return Err(CommitError::InvalidPreparedOutput);
         }
         let bytes =
-            read_bounded(&mut resp, max_bytes)?.ok_or(CommitError::InvalidPreparedOutput)?;
+            read_bounded(&mut response, max_bytes)?.ok_or(CommitError::InvalidPreparedOutput)?;
         if u64::try_from(bytes.len()).ok() != Some(object.bytes)
             || sha256_hex(&bytes) != object.sha256
         {
@@ -911,14 +917,14 @@ impl StorageClient for S3StorageClient {
     ) -> Result<Option<Vec<u8>>, CommitError> {
         // The response's ETag is checked before any body byte is read, so the bytes belong to the
         // generation named.
-        let Some(mut resp) = self.fetch(Method::GET, bucket, object, timeout)? else {
+        let Some(mut response) = self.fetch(Method::GET, bucket, object, timeout)? else {
             return Ok(None);
         };
-        let (current, _) = identity_of_headers("read_generation", object, resp.headers())?;
+        let (current, _) = identity_of_headers("read_generation", object, response.headers())?;
         if current != generation {
             return Ok(None);
         }
-        read_bounded(&mut resp, max_bytes)?
+        read_bounded(&mut response, max_bytes)?
             .ok_or(CommitError::ViewMaterializationLimitExceeded)
             .map(Some)
     }
@@ -933,7 +939,7 @@ impl StorageClient for S3StorageClient {
         let Some(etag) = self.etag_of_generation_now(bucket, object, generation, timeout)? else {
             return Ok(false);
         };
-        let resp = self.send_signed(
+        let response = self.send_signed(
             Method::DELETE,
             bucket,
             Some(object),
@@ -942,7 +948,7 @@ impl StorageClient for S3StorageClient {
             Vec::new(),
             timeout,
         )?;
-        let status = resp.status().as_u16();
+        let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(true);
         }
@@ -969,7 +975,7 @@ impl StorageClient for S3StorageClient {
             "/{bucket}/{}",
             uri_encode(source.trim_start_matches('/'), false)
         );
-        let resp = self.send_signed(
+        let response = self.send_signed(
             Method::PUT,
             bucket,
             Some(destination),
@@ -982,9 +988,9 @@ impl StorageClient for S3StorageClient {
             Vec::new(),
             timeout,
         )?;
-        let status = resp.status().as_u16();
+        let status = response.status().as_u16();
         if (200..300).contains(&status) {
-            let body = resp.text().map_err(|_| CommitError::StoreFailure)?;
+            let body = response.text().map_err(|_| CommitError::StoreFailure)?;
             let (generation, _) =
                 identity_of_result("copy_object_create_only", destination, &body)?;
             return Ok(Some(generation));
@@ -1011,15 +1017,17 @@ impl StorageClient for S3StorageClient {
         sha256: &str,
         timeout: Duration,
     ) -> Result<Option<u64>, CommitError> {
-        let Some(mut resp) = self.fetch(Method::GET, bucket, object, timeout)? else {
+        let Some(mut response) = self.fetch(Method::GET, bucket, object, timeout)? else {
             return Ok(None);
         };
-        let (generation, _) = identity_of_headers("existing_object", object, resp.headers())?;
+        let (generation, _) = identity_of_headers("existing_object", object, response.headers())?;
         let mut hasher = Sha256::new();
         let mut total = 0u64;
         let mut buf = [0u8; 8192];
         loop {
-            let n = resp.read(&mut buf).map_err(|_| CommitError::StoreFailure)?;
+            let n = response
+                .read(&mut buf)
+                .map_err(|_| CommitError::StoreFailure)?;
             if n == 0 {
                 break;
             }
