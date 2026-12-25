@@ -1540,7 +1540,7 @@ fn hidden_parent_streams_are_written_into_the_children_that_read_them() {
 }
 
 #[test]
-fn lower_pagination_recovery_a11() {
+fn lower_pagination_recovery() {
     let mut manifest = golden(1);
     manifest["streams"][0]["pagination"] = json!({
         "type": "offset",
@@ -1784,7 +1784,7 @@ fn limit_inject_into_says_where_the_page_size_goes() {
 }
 
 #[test]
-fn lower_request_window_splitting_a12() {
+fn lower_request_window_splitting() {
     let mut manifest = golden(1);
     manifest["streams"][0]["incremental"] = json!({
         "cursor_field": "updated_at",
@@ -1814,7 +1814,7 @@ fn lower_request_window_splitting_a12() {
 }
 
 #[test]
-fn lower_query_properties_a13() {
+fn lower_query_properties() {
     let mut manifest = golden(1);
     manifest["streams"][0]["query_properties"] = json!({
         "properties": ["id", "name"],
@@ -1828,7 +1828,7 @@ fn lower_query_properties_a13() {
 }
 
 #[test]
-fn lower_query_properties_chunked_a13() {
+fn lower_query_properties_chunked() {
     let mut manifest = golden(1);
     manifest["streams"][0]["query_properties"] = json!({
         "properties": ["id", "name", "email"],
@@ -1847,7 +1847,7 @@ fn lower_query_properties_chunked_a13() {
 }
 
 #[test]
-fn lower_query_properties_from_endpoint_a13() {
+fn lower_query_properties_from_endpoint() {
     let mut manifest = golden(1);
     manifest["streams"][0]["query_properties"] = json!({
         "from_endpoint": {"path": "schema/fields", "method": "GET", "property_field_path": ["fields"]}
@@ -1860,7 +1860,7 @@ fn lower_query_properties_from_endpoint_a13() {
 }
 
 #[test]
-fn lower_dynamic_schema_a14() {
+fn lower_dynamic_schema() {
     let mut manifest = golden(1);
     manifest["streams"][0]["schema"] = json!({
         "from_endpoint": {
@@ -1897,7 +1897,7 @@ fn a_primary_key_that_repeats_a_field_or_mixes_forms_is_refused_at_its_path() {
 }
 
 #[test]
-fn lower_stream_groups_a14() {
+fn lower_stream_groups() {
     let mut manifest = golden(1);
     manifest["stream_groups"] = json!([{"name": "exclusive", "streams": ["nasa_apod"]}]);
     let ir = lower(&manifest).unwrap();
@@ -1917,7 +1917,7 @@ fn lower_stream_groups_a14() {
 }
 
 #[test]
-fn lower_conditional_streams_a14() {
+fn lower_conditional_streams() {
     let mut manifest = golden(1);
     manifest["streams"][0]["when"] = json!("{{ config.enable_users }}");
     let ir = lower(&manifest).unwrap();

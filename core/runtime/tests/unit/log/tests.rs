@@ -329,7 +329,7 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
         // have no `"message": "…"` literal and are found as a quoted literal.
         let quoted = format!("\"{name}\"");
         // `product` defines the name of this one, and the sources use the constant.
-        let constant = *name == clyote_core::product::event::RUN_DEDUP_REFUSED
+        let constant = name == clyote_core::product::event::RUN_DEDUP_REFUSED
             && texts
                 .iter()
                 .any(|text| text.contains("event::RUN_DEDUP_REFUSED"));
