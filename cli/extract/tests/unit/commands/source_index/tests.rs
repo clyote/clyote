@@ -211,13 +211,17 @@ fn the_experimental_ids_of_the_embedded_index_are_these() {
     assert_eq!(word("github"), Some("experimental"));
     assert_eq!(word("gtfs-realtime"), Some("experimental"));
     for id in [
+        "google-ads",
         "google-analytics",
         "hubspot",
         "jira",
+        "meta-ads",
+        "notion",
         "salesforce",
         "shopify",
         "slack",
         "stripe",
+        "zendesk",
     ] {
         assert_eq!(word(id), Some("experimental"), "{id}");
         assert_eq!(index.experimental_reason(id), Some(NOT_PROVEN), "{id}");

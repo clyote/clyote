@@ -14,6 +14,7 @@ Your data, state and documents stay where they are.
 - **A table that had grown too large for a run takes its next run** with nothing done by hand. That run reads the table twice, once to check that each key has one row. A table that holds a key more than once, or has `date_partitioning`, is still refused ([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
 - **The same holds for the outputs of `transform` and `enrich`:** `limits.max_records` bounds the new rows of an output, no longer its table.
 - **Such a run reads the whole table,** so its time grows with the table. Raise `limits.deadline_seconds` when a run stops with `CLY-EXECUTION-DEADLINE`.
+- **Four names are taken: `google-ads`, `meta-ads`, `notion` and `zendesk`.** These sources now come with the binary. `create manifest <name>`, and `create pipeline <name>` with `--url` or `--from-openapi`, refuse a new draft of one of these names (`CLY-MANIFEST-ID-AMBIGUOUS`): a script that does this needs another name. A manifest your project already has under one of them is still used. If its `version` is later than the packaged one, it is shown as `experimental`, as the packaged source is.
 
 ### Going back to 0.4.4
 

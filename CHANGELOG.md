@@ -14,6 +14,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **`catch_up_seconds` of a serve project entry** runs, when the process starts, the last occurrence that passed while it was down, if it is at most that old.
 - **`validate` says the next runs** of a `schedule`, warns of one that never fires, and `validate project --json` has them for each entry.
 - **A run says what it did to a table it merged file by file:** the rows and files read, the files replaced, kept and written, as a sentence, as `merged_by_file` in `run --json` and the MCP tool `run`, and as the event `clyote_run_merged_by_file`. `run --plan` says that such a table is read whole by each run.
+- **Zendesk, Notion, Meta Ads and Google Ads come with the binary.** `create pipeline --source zendesk` (or `notion`, `meta-ads`, `google-ads`) needs no download. All four are experimental: written from the public documentation and never run against the live service.
 
 ### Changed
 

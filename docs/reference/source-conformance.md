@@ -6,7 +6,7 @@ A recording holds the HTTP exchanges of a run of a source: each request and its 
 
 A recording marked hand-written was written from the public documentation of the API. No request was observed, so it shows that the manifest and the paginator agree with that documentation, not that the live API answers so. It stays unverified until `clyote sample --record <folder>` has recorded the live source.
 
-2 of 20 sources have a recording that replays.
+2 of 24 sources have a recording that replays.
 
 | Source | Transport | Recording | Exchanges | Origin | Replay |
 | --- | --- | --- | --- | --- | --- |
@@ -16,12 +16,15 @@ A recording marked hand-written was written from the public documentation of the
 | `duckdb` | not HTTP | none | - | - | not applicable |
 | `files` | not HTTP | none | - | - | not applicable |
 | `github` | HTTP | none | - | - | no recording |
+| `google-ads` | HTTP | none | - | - | no recording |
 | `google-analytics` | HTTP | none | - | - | no recording |
 | `gtfs-realtime` | HTTP | none | - | - | no recording |
 | `hubspot` | HTTP | none | - | - | no recording |
 | `jira` | HTTP | none | - | - | no recording |
+| `meta-ads` | HTTP | none | - | - | no recording |
 | `mssql` | not HTTP | none | - | - | not applicable |
 | `mysql` | not HTTP | none | - | - | not applicable |
+| `notion` | HTTP | none | - | - | no recording |
 | `pokeapi` | HTTP | `first-page` | 1 | hand-written, unverified | replays |
 | `postgres` | not HTTP | none | - | - | not applicable |
 | `salesforce` | HTTP | none | - | - | no recording |
@@ -30,3 +33,4 @@ A recording marked hand-written was written from the public documentation of the
 | `slack` | HTTP | none | - | - | no recording |
 | `stripe` | HTTP | none | - | - | no recording |
 | `view` | not HTTP | none | - | - | not applicable |
+| `zendesk` | HTTP | none | - | - | no recording |

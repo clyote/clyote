@@ -474,6 +474,14 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
             r#"repositories=["example"]"#,
         ],
         "sheets" => &["--source-value", "spreadsheet=stand-in-spreadsheet-id"],
+        "google-ads" => &[
+            "--source-value",
+            "customer_id=1234567890",
+            "--source-value",
+            "start_date=2026-01-01",
+            "--source-secret",
+            "service_account_key=env:EXAMPLE_SECRET",
+        ],
         "google-analytics" => &[
             "--source-value",
             "property_id=123456789",
@@ -491,6 +499,15 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
             "--source-secret",
             "api_token=env:EXAMPLE_SECRET",
         ],
+        "meta-ads" => &[
+            "--source-value",
+            "account_id=1234567890",
+            "--source-value",
+            "start_date=2026-01-01",
+            "--source-secret",
+            "access_token=env:EXAMPLE_SECRET",
+        ],
+        "notion" => &["--source-secret", "token=env:EXAMPLE_SECRET"],
         "salesforce" => &[
             "--source-value",
             "my_domain=example",
@@ -509,6 +526,14 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
         ],
         "slack" => &["--source-secret", "bot_token=env:EXAMPLE_SECRET"],
         "stripe" => &["--source-secret", "api_key=env:EXAMPLE_SECRET"],
+        "zendesk" => &[
+            "--source-value",
+            "subdomain=example",
+            "--source-value",
+            "client_id=example-client",
+            "--source-secret",
+            "client_secret=env:EXAMPLE_SECRET",
+        ],
         "bigquery" => &[
             "--source-value",
             "project=example-project",

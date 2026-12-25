@@ -111,14 +111,18 @@ These APIs come with the binary, and `clyote create pipeline <name> --source <id
 | Id | Reads | Sign-in | Stability |
 |---|---|---|---|
 | [`github`](../../../sources/github/README.md) | Repositories, issues, pull requests, commits, releases | none, or a token | Experimental |
+| [`google-ads`](../../../sources/google-ads/README.md) | Account, campaigns, ad groups, ads, daily numbers by campaign and ad group | service account key | Experimental |
 | [`google-analytics`](../../../sources/google-analytics/README.md) | Six daily reports of one Google Analytics 4 property | service account key | Experimental |
 | [`hubspot`](../../../sources/hubspot/README.md) | Contacts, companies, deals, owners | service key | Experimental |
 | [`jira`](../../../sources/jira/README.md) | Issues, projects, users, fields, statuses (Jira Cloud) | e-mail and API token | Experimental |
+| [`meta-ads`](../../../sources/meta-ads/README.md) | Campaigns, ad sets, ads, ad creatives, daily insights by ad | system user access token | Experimental |
+| [`notion`](../../../sources/notion/README.md) | Data source rows, pages, data sources, users | connection token | Experimental |
 | [`pokeapi`](../../../sources/pokeapi/README.md) | The public list of Pokémon | none | Stable |
 | [`salesforce`](../../../sources/salesforce/README.md) | Accounts, contacts, leads, opportunities, cases, users | OAuth client credentials | Experimental |
 | [`shopify`](../../../sources/shopify/README.md) | Orders, customers, products, variants, inventory items, locations | OAuth client credentials, or an access token | Experimental |
 | [`slack`](../../../sources/slack/README.md) | Channels, users, channel messages | bot token | Experimental |
 | [`stripe`](../../../sources/stripe/README.md) | Customers, charges, invoices, subscriptions, refunds | secret API key | Experimental |
+| [`zendesk`](../../../sources/zendesk/README.md) | Tickets, users, organizations, ticket metrics, satisfaction ratings | OAuth client credentials | Experimental |
 
 ## Versions of the official manifests
 
@@ -141,6 +145,6 @@ sources/
 
 What a published version means is pinned too: `core/core/tests/golden/shipped-sources/<id>/<version>.json` holds, for each version of the index, its streams with their sync modes, primary key, cursor field and cursor meaning, the digest of each stream's schema and of its resolved definition, and the digest of the document the loader builds from the file. `core/core/tests/shipped_source_goldens.rs` compares them with what the loader makes of the file, so a Clyote change that reads an old version differently fails the Gate and prints the value. A new version adds its file the same way: the first run of the test prints it.
 
-The versioned ids today are `api` (the reference example of the type), `github`, `google-analytics`, `hubspot`, `jira`, `pokeapi`, `salesforce`, `shopify`, `slack`, `stripe` and `gtfs-realtime`, which is an `api` source whose version holds two files: `manifest.yaml` and its `gtfs-realtime.pb` descriptor. The other folders of `sources/` are the manifests of the other source types (postgres, files and so on), which have no version of their own and are not in the index. The binary ships those of the types it reads: `list manifests` shows them (except `view`) and `create pipeline --source TYPE` copies one into the project.
+The versioned ids today are `api` (the reference example of the type), `github`, `google-ads`, `google-analytics`, `hubspot`, `jira`, `meta-ads`, `notion`, `pokeapi`, `salesforce`, `shopify`, `slack`, `stripe`, `zendesk` and `gtfs-realtime`, which is an `api` source whose version holds two files: `manifest.yaml` and its `gtfs-realtime.pb` descriptor. The other folders of `sources/` are the manifests of the other source types (postgres, files and so on), which have no version of their own and are not in the index. The binary ships those of the types it reads: `list manifests` shows them (except `view`) and `create pipeline --source TYPE` copies one into the project.
 
 `clyote list manifests` shows the versions the binary knows (`available`, and `versions` with `--json`) without a network. `clyote create manifest <id>[@<version>] --from-registry` downloads every file of one version into the project from the `main` branch of the public repository `clyote/clyote-sources` (so a new version reaches a running binary without a Clyote release; the version a binary takes by default is the newest whose `min_clyote` it meets), checks each file's SHA-256 against the index before writing any, and refuses to replace a file of the project without `--force`; see the [CLI reference](../cli.md#clyote-create-manifest---from-registry). The binary ships the newest version of each id it embeds (`sources/image-manifest-allowlist.sha256`), so a project made by `create pipeline` starts from that version.

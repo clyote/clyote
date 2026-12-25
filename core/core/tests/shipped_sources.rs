@@ -174,15 +174,19 @@ fn every_shipped_source_directory_holds_a_manifest_an_adapter_reads() {
         [
             "api",
             "github",
+            "google-ads",
             "google-analytics",
             "gtfs-realtime",
             "hubspot",
             "jira",
+            "meta-ads",
+            "notion",
             "pokeapi",
             "salesforce",
             "shopify",
             "slack",
-            "stripe"
+            "stripe",
+            "zendesk"
         ]
     );
     assert_eq!(
