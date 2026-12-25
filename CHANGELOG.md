@@ -16,6 +16,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **Databricks destination:** a run that leaves work for the next run says so, with `windows_remaining: true`, so a chain of runs goes on at once. It always said false, and each further link waited for the schedule. The number of partition states dropped is reported too.
 - **MySQL change capture:** the message of error 1236 also names another reader with the same `server_id`, where no reset of the state is needed.
 - **DuckDB destination:** a column whose name holds a control character, such as a tab, holds its values. It was null in every row.
 - **DuckDB source:** `ENUM`, lists, `STRUCT`, `MAP`, `UNION`, `INTERVAL`, `UHUGEINT` and `GEOMETRY` columns are read as their values, nested ones as JSON text. They were stored as an internal text. Discovery calls a list, a struct, a map, a union and an enum a string.

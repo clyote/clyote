@@ -335,6 +335,8 @@ pub fn run_databricks<O: ObjectPort>(
                     outputs,
                     total_records,
                     memory: context.outcome.report.memory,
+                    windows_remaining: context.outcome.report.windows_remaining,
+                    partition_states_evicted: context.outcome.report.partition_states_evicted,
                 };
                 let intent = Intent {
                     receipt: terminal,
