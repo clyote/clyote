@@ -8,6 +8,7 @@ Your data, state and documents stay where they are.
 - **Avro decimals, times and durations of a `files` source** are now text such as `123.45`. The column was text before, so the table does not change. Rows already loaded keep the old text: run `clyote reset state` for the stream and load again. With `append`, empty the table first, or the rows are there twice. A decimal of more than 38 digits or a time outside the day now stops the run.
 - **Excel dates of a workbook that counts from 1904** were read 1,462 days early and are now right. Rows already loaded keep the earlier days until the stream is reset with `clyote reset state` and loaded again.
 - **A date needs a year of four digits.** A source that writes `25-12-24` in a column of type `date`, or in a timestamp without a zone, had these days stored in the year 25. They are now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or where a `files` stream declares it. To keep the text, declare the column as a string. Rows already loaded keep the day of the year 25.
+- **`serve` without a token reads a `GET` only under `localhost` or an IP address.** A `GET /status` or `GET /webhooks` sent to another name of the machine is answered `403` (`host_refused`). Set [a token](deployment-contract.md) to call it by that name. `POST` requests and the health probes are not affected.
 
 ## From 0.4.0 to 0.4.2
 

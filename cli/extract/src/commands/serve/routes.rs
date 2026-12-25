@@ -1,5 +1,6 @@
 //! The routes of `clyote serve`: what each request is answered, independent of the socket it came
 //! on. Blocking work (a run, a status lookup, a readiness check) runs on Tokio's blocking pool.
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -464,6 +465,24 @@ fn limited_unauthorized_value(
         .map(|suppressed| unauthorized_event_value(method, path, suppressed))
 }
 
+/// Whether the value of a `Host` header is `localhost` or an IP address, with or without a port.
+fn names_this_machine(host: &str) -> bool {
+    if host.parse::<SocketAddr>().is_ok() {
+        return true;
+    }
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => name,
+        _ => host,
+    };
+    match name
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        Some(address) => address.parse::<Ipv6Addr>().is_ok(),
+        None => name.eq_ignore_ascii_case("localhost") || name.parse::<Ipv4Addr>().is_ok(),
+    }
+}
+
 async fn dispatch(
     service: &Arc<Service>,
     timers: &ConnTimers,
@@ -490,10 +509,17 @@ async fn dispatch(
         Some(auth) => (!auth.authorizes(&parts.headers)).then(Reply::unauthorized),
         // Without a token only the address says who calls, and a page open in a browser on this
         // machine reaches it too. A browser names that page in `Origin`.
-        None => parts
-            .headers
-            .contains_key(header::ORIGIN)
-            .then(|| Reply::json(403, br#"{"code":"origin_refused"}"#.as_slice())),
+        None if parts.headers.contains_key(header::ORIGIN) => {
+            Some(Reply::json(403, br#"{"code":"origin_refused"}"#.as_slice()))
+        }
+        // A `GET` may come without `Origin`, so it is answered only under `localhost` or an
+        // address. A `POST` is not held to that: a container calls its host by a name.
+        None => (get
+            && parts
+                .headers
+                .get(header::HOST)
+                .is_some_and(|host| !host.to_str().is_ok_and(names_this_machine)))
+        .then(|| Reply::json(403, br#"{"code":"host_refused"}"#.as_slice())),
     };
     if let Some(refused) = refused {
         if let Some(event) = limited_unauthorized_value(

@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Security
+
+- **`clyote serve` without a token hardens its local port:** a `GET` whose `Host` is neither `localhost` nor an IP address is now answered `403` (`host_refused`). See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+
 ### Changed
 
 - **In a serve project, a tick that finds no free slot is logged at `WARNING`,** with the entry, where it was `INFO`. For a daily entry such a tick is a day without a run. See [Several pipelines in one service](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service).

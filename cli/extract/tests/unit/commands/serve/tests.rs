@@ -134,6 +134,42 @@ fn without_a_token_a_request_from_a_web_page_starts_nothing() {
 }
 
 #[test]
+fn without_a_token_a_get_is_answered_only_under_localhost_or_an_address() {
+    let get = |host: &str| {
+        service_response(
+            &format!("GET /webhooks HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+            |_, _| panic!("a GET starts no run"),
+        )
+    };
+    // The service has no webhook, so a `GET` that gets through answers `404`.
+    for host in [
+        "localhost",
+        "localhost:8080",
+        "127.0.0.1:8080",
+        "[::1]:8080",
+        "[::1]",
+        "192.0.2.1",
+    ] {
+        let response = get(host);
+        assert!(response.starts_with("HTTP/1.1 404"), "{host}: {response}");
+    }
+    for host in ["rebind.example", "rebind.example:8080", "localhost.example"] {
+        let response = get(host);
+        assert!(response.starts_with("HTTP/1.1 403"), "{host}: {response}");
+        assert!(response.contains("host_refused"), "{response}");
+    }
+}
+
+#[test]
+fn without_a_token_a_post_is_answered_under_any_name() {
+    let response = service_response(
+        "POST /run HTTP/1.1\r\nHost: host.docker.internal:8080\r\nContent-Length: 0\r\n\r\n",
+        |_, _| (200, br#"{"status":"succeeded"}"#.to_vec()),
+    );
+    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+}
+
+#[test]
 fn service_rejects_invalid_key_without_starting_execution() {
     let response = service_response(
         "POST /run HTTP/1.1\r\nHost: localhost\r\nx-clyote-idempotency-key: bad key\r\n\r\n",
