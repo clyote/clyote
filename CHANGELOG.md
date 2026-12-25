@@ -22,7 +22,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
-- **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged.
+- **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged. `ops attachments` reads such a stream too.
 - **A hidden parent stream is no stream to select.** For a manifest with `parent_streams`, `create pipeline` wrote such a parent among the streams and then stopped with `CLY-STREAM-UNDECLARED`. It is left out, and `list streams` and `add stream` no longer offer it.
 - **A value only the selected sign-in reads is asked for by name.** With `auth.type: selective`, `create pipeline` refused a missing one as `CLY-MANIFEST-COMPONENT-UNSUPPORTED`. It is `CLY-VALUE-REQUIRED` now, with the flag that gives it: `--source-secret` for a secret.
 
