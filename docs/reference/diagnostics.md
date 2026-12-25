@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1030 codes in 118 families.
+1031 codes in 118 families.
 
 ## adapter
 
@@ -1295,6 +1295,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-RUN-BUDGET` | A declared or measured count, size, or memory use exceeds a Clyote limit, so the run or compile stops. | Raise the limit the run names, such as limits.max_pages. If none is named, check limits.max_records and --memory-limit-bytes, or do less per run. |
+| `CLY-RUN-CURSOR-NOT-SORTED` | A stream marked oldest_first listed a record older than one already read. The run warns, stops committing between pages and reads to the end. | Remove oldest_first from the stream's incremental block, or make the request ask the source to sort by the cursor field, oldest first. |
 | `CLY-RUN-ENRICH-NOT-ALLOWED` | run was given an enrich stage, or the part enrich, without --with-enrich. It calls a model, which costs money, and naming it is not consent to pay. | Add --with-enrich to run the stage, or --plan to see what it would call. |
 | `CLY-RUN-IDEMPOTENCY-KEY-INVALID` | --idempotency-key is not 1 to 128 ASCII letters, digits, `.`, `_`, `:` or `-`, so the run did not start. | Pass a key in that form, or leave it out to have one generated. |
 | `CLY-RUN-MAX-RUNS-INVALID` | --max-runs is outside 1 to 1000, so the run did not start. | Pass a --max-runs from 1 to 1000. |
