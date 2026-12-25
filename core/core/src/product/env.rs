@@ -134,17 +134,6 @@ pub const SERVE_AUTH_PREVIOUS_TOKEN: &str = "CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN";
 pub const SERVE_AUTH_PREVIOUS_TOKEN_SHA256: &str = "CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256";
 /// The name of the header that carries the bearer token of `clyote serve`.
 pub const SERVE_AUTH_HEADER: &str = "CLYOTE_SERVE_AUTH_HEADER";
-/// The bearer token of `clyote-transform serve`.
-pub const TRANSFORM_SERVE_TOKEN: &str = "CLYOTE_TRANSFORM_SERVE_TOKEN";
-/// The SHA-256 digest of the bearer token of `clyote-transform serve`.
-pub const TRANSFORM_SERVE_TOKEN_SHA256: &str = "CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256";
-/// The previous bearer token of `clyote-transform serve`.
-pub const TRANSFORM_SERVE_PREVIOUS_TOKEN: &str = "CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN";
-/// The digest of the previous bearer token of `clyote-transform serve`.
-pub const TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256: &str =
-    "CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256";
-/// The name of the header that carries the bearer token of `clyote-transform serve`.
-pub const TRANSFORM_SERVE_TOKEN_HEADER: &str = "CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER";
 /// The longest wait, in seconds, after a failed timed run.
 pub const SERVE_FAILURE_BACKOFF_MAX_SECONDS: &str = "CLYOTE_SERVE_FAILURE_BACKOFF_MAX_SECONDS";
 
@@ -227,11 +216,6 @@ pub const ALL: &[&str] = &[
     SERVE_AUTH_PREVIOUS_TOKEN,
     SERVE_AUTH_PREVIOUS_TOKEN_SHA256,
     SERVE_AUTH_HEADER,
-    TRANSFORM_SERVE_TOKEN,
-    TRANSFORM_SERVE_TOKEN_SHA256,
-    TRANSFORM_SERVE_PREVIOUS_TOKEN,
-    TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256,
-    TRANSFORM_SERVE_TOKEN_HEADER,
     SERVE_FAILURE_BACKOFF_MAX_SECONDS,
     DATABRICKS_QUIESCENT_OPERATION,
     TEST_ABORT_AT,

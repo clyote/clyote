@@ -24,19 +24,14 @@ pub const TOKEN_AND_DIGEST_CODE: &str = "CLY-SERVE-AUTH-TOKEN-AND-DIGEST";
 /// The prefix of a serve token digest: `sha256:<64 lowercase hex digits>`.
 pub const DIGEST_PREFIX: &str = "sha256:";
 
-/// The serve token variables of both services, the digest variables included. A child process
-/// never needs them.
-pub const SERVE_ENV_VARIABLES: [&str; 10] = [
+/// The serve token variables, the digest and header variables included. A child process never
+/// needs them.
+pub const SERVE_ENV_VARIABLES: [&str; 5] = [
     crate::product::env::SERVE_AUTH_TOKEN,
     crate::product::env::SERVE_AUTH_TOKEN_SHA256,
     crate::product::env::SERVE_AUTH_PREVIOUS_TOKEN,
     crate::product::env::SERVE_AUTH_PREVIOUS_TOKEN_SHA256,
     crate::product::env::SERVE_AUTH_HEADER,
-    crate::product::env::TRANSFORM_SERVE_TOKEN,
-    crate::product::env::TRANSFORM_SERVE_TOKEN_SHA256,
-    crate::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN,
-    crate::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256,
-    crate::product::env::TRANSFORM_SERVE_TOKEN_HEADER,
 ];
 
 /// Remove every serve token and header-name variable from the environment `command` will start
@@ -172,6 +167,81 @@ pub fn token_header_name(configured: Option<&str>, default: &str) -> Result<Stri
         );
     }
     Ok(name.to_ascii_lowercase())
+}
+
+/// The serve token variables as read; an unset variable is `None`.
+#[derive(Clone, Copy, Default)]
+pub struct TokenValues<'a> {
+    pub token: Option<&'a str>,
+    pub token_digest: Option<&'a str>,
+    pub previous: Option<&'a str>,
+    pub previous_digest: Option<&'a str>,
+}
+
+/// What a service that listens authenticates its callers with: `clyote serve`, with and without
+/// `--rules`.
+pub struct ServeCredentials {
+    /// The digests of the current and of the previous token, of those that are set.
+    pub digests: Vec<String>,
+    /// The lower-case name of the header that carries the raw token.
+    pub header: String,
+}
+
+impl ServeCredentials {
+    /// What `values` and the header name `header` configure, or `None` when no token or digest is
+    /// set. Each of the current and the previous slot holds a token or its SHA-256 digest, not
+    /// both. A token under 32 bytes and a malformed digest are refused.
+    pub fn from_values(
+        values: &TokenValues<'_>,
+        header: Option<&str>,
+    ) -> Result<Option<Self>, String> {
+        use crate::product::env;
+        let digests = resolve_slots(&[
+            TokenSlot {
+                token_variable: env::SERVE_AUTH_TOKEN,
+                token: values.token,
+                digest_variable: env::SERVE_AUTH_TOKEN_SHA256,
+                digest: values.token_digest,
+            },
+            TokenSlot {
+                token_variable: env::SERVE_AUTH_PREVIOUS_TOKEN,
+                token: values.previous,
+                digest_variable: env::SERVE_AUTH_PREVIOUS_TOKEN_SHA256,
+                digest: values.previous_digest,
+            },
+        ])?;
+        if digests.is_empty() {
+            return Ok(None);
+        }
+        let header = token_header_name(header, crate::product::header::SERVE_TOKEN)
+            .map_err(|message| format!("{}: {message}", env::SERVE_AUTH_HEADER))?;
+        Ok(Some(Self { digests, header }))
+    }
+
+    /// [`from_values`](Self::from_values) of the variables of this process.
+    pub fn from_env() -> Result<Option<Self>, String> {
+        use crate::product::env;
+        let read = |name: &str| match std::env::var(name) {
+            Ok(value) => Ok(Some(value)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(std::env::VarError::NotUnicode(_)) => {
+                Err(format!("{name} must contain valid UTF-8"))
+            }
+        };
+        let token = read(env::SERVE_AUTH_TOKEN)?;
+        let token_digest = read(env::SERVE_AUTH_TOKEN_SHA256)?;
+        let previous = read(env::SERVE_AUTH_PREVIOUS_TOKEN)?;
+        let previous_digest = read(env::SERVE_AUTH_PREVIOUS_TOKEN_SHA256)?;
+        Self::from_values(
+            &TokenValues {
+                token: token.as_deref(),
+                token_digest: token_digest.as_deref(),
+                previous: previous.as_deref(),
+                previous_digest: previous_digest.as_deref(),
+            },
+            read(env::SERVE_AUTH_HEADER)?.as_deref(),
+        )
+    }
 }
 
 /// Lets at most `max` events through per one-second window and counts the rest, so a flood of
@@ -517,6 +587,36 @@ mod tests {
         // The next window logs again and reports what was suppressed: 95 + 1.
         assert_eq!(limiter.admit(start + Duration::from_secs(1)), Some(96));
         assert_eq!(limiter.admit(start + Duration::from_secs(1)), Some(0));
+    }
+
+    #[test]
+    fn the_credentials_of_a_service_take_the_default_header_and_name_the_variable_they_refuse() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let values = TokenValues {
+            token: Some(token),
+            ..TokenValues::default()
+        };
+        let credentials = ServeCredentials::from_values(&values, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(credentials.header, "x-clyote-token");
+        assert_eq!(credentials.digests, [sha256_hex(token.as_bytes())]);
+        let renamed = ServeCredentials::from_values(&values, Some("X-My-Key"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(renamed.header, "x-my-key");
+        let message = ServeCredentials::from_values(&values, Some("Authorization"))
+            .err()
+            .unwrap();
+        assert!(
+            message.starts_with("CLYOTE_SERVE_AUTH_HEADER: "),
+            "{message}"
+        );
+        assert!(
+            ServeCredentials::from_values(&TokenValues::default(), Some("Authorization"))
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

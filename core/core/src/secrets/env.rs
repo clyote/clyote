@@ -16,15 +16,11 @@ const MAX_VALUE_BYTES: usize = 65_536;
 /// Variables that hold a serve bearer token or its digest. A document must never read them
 /// through `env:`: the one who writes a Pipeline, Source or Destination is not the one who holds
 /// the token.
-pub const RESERVED_VARIABLES: [&str; 8] = [
+pub const RESERVED_VARIABLES: [&str; 4] = [
     crate::product::env::SERVE_AUTH_TOKEN,
     crate::product::env::SERVE_AUTH_TOKEN_SHA256,
     crate::product::env::SERVE_AUTH_PREVIOUS_TOKEN,
     crate::product::env::SERVE_AUTH_PREVIOUS_TOKEN_SHA256,
-    crate::product::env::TRANSFORM_SERVE_TOKEN,
-    crate::product::env::TRANSFORM_SERVE_TOKEN_SHA256,
-    crate::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN,
-    crate::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256,
 ];
 
 /// Whether `text` is `env:NAME` or `env:NAME@1` with a `NAME` that holds a serve token. The

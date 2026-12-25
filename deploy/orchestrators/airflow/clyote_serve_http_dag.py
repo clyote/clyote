@@ -6,7 +6,7 @@
 # Auth & secret handling:
 # - Behind Cloud Run IAM, the Google OIDC identity token travels in `Authorization: Bearer <id_token>`
 #   and Cloud Run strips its signature before reaching the container. Therefore, send the Clyote serve
-#   token in `X-Clyote-Token` (or `CLYOTE_SERVE_AUTH_HEADER`; `clyote serve --rules` uses `X-Clyote-Transform-Token`).
+#   token in `X-Clyote-Token` (or `CLYOTE_SERVE_AUTH_HEADER`).
 # - Read the serve token (>= 32 bytes of printable ASCII, no space or newline, generated with `openssl rand -base64 32 | tr -d '\n'`)
 #   from an Airflow Connection password or Variable/Secrets backend, never hardcoded in DAG code.
 #   Write it without a trailing newline (for

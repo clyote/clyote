@@ -229,7 +229,7 @@ of the child's stderr events to its own stderr. Hosted pipelines of a serve proj
 service process and write their events themselves.
 
 **What the child exports.** The child inherits the whole environment of the service. The service
-removes only its own serve token variables (`CLYOTE_SERVE_AUTH_*` and `CLYOTE_TRANSFORM_SERVE_*`)
+removes only its own serve token variables (`CLYOTE_SERVE_AUTH_*`)
 and sets `CLYOTE_LOG_LEVEL`, `CLYOTE_TRACEPARENT` and `CLYOTE_TRACESTATE` for that child. Every
 `OTEL_EXPORTER_OTLP_*` variable and `OTEL_RESOURCE_ATTRIBUTES` therefore reaches the child, which
 exports its own spans, metrics and logs; the service does not export the lines it relays a second
