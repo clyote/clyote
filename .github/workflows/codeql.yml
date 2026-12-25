@@ -49,6 +49,13 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
+          # Keys, plain addresses and printed values of a test are its own data: most results were
+          # there, and none was a defect.
+          config: |
+            paths-ignore:
+              - '**/tests/**'
+              - '**/tests.rs'
+              - '**/*_tests.rs'
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}

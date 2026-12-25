@@ -21,7 +21,7 @@ The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow in
 
 ## CodeQL
 
-`codeql.yml` reads three languages, each without a build (`build-mode: none`): `actions` reads the workflows, `python` the Python files, and `rust` the Rust files of every package, tests included. For Rust, CodeQL still runs the build scripts and macros of the dependencies, to read what they generate. It runs on every pull request, on push to `main`, every Monday at 04:41 UTC and on demand, and its results are in the code scanning alerts of the repository. The default setup of code scanning must be off in the settings of the repository: it does not take Rust, and while it is on GitHub refuses the results of this workflow.
+`codeql.yml` reads three languages, each without a build (`build-mode: none`): `actions` reads the workflows, `python` the Python files, and `rust` the Rust files of every package. Files of tests are left out (`paths-ignore`): the keys and addresses in them are test data. For Rust, CodeQL still runs the build scripts and macros of the dependencies, to read what they generate. It runs on every pull request, on push to `main`, every Monday at 04:41 UTC and on demand, and its results are in the code scanning alerts of the repository. The default setup of code scanning must be off in the settings of the repository: it does not take Rust, and while it is on GitHub refuses the results of this workflow.
 
 ## The image
 
