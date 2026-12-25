@@ -52,3 +52,28 @@ fn raw_documents_accept_only_added_optional_properties() {
     );
     assert!(additive_schema_change(&ordered, &reordered));
 }
+
+#[test]
+fn an_opened_column_is_the_column_a_field_of_its_name_and_type_was() {
+    let field = raw(
+        json!({"id":{"type":"integer"},"customer_name":{"type":"string"}}),
+        &["id"],
+    );
+    let opened = raw(
+        json!({"id":{"type":"integer"},"customer_name":{"type":["string","null"],"x-clyote-path":["customer","name"]}}),
+        &["id"],
+    );
+    assert!(additive_schema_change(&field, &opened));
+    assert!(additive_schema_change(&opened, &field));
+    let retyped = raw(
+        json!({"id":{"type":"integer"},"customer_name":{"type":["integer","null"],"x-clyote-path":["customer","name"]}}),
+        &["id"],
+    );
+    assert!(!additive_schema_change(&field, &retyped));
+    // Without a path, a column that starts to hold null is a change, as it was.
+    let nullable = raw(
+        json!({"id":{"type":"integer"},"customer_name":{"type":["string","null"]}}),
+        &["id"],
+    );
+    assert!(!additive_schema_change(&field, &nullable));
+}

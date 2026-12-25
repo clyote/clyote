@@ -466,8 +466,40 @@ fn additive_schema_object(old: &Map<String, Value>, new: &Map<String, Value>) ->
     old_properties.iter().all(|(name, definition)| {
         new_properties
             .get(name)
-            .is_some_and(|current| without_annotations(current) == without_annotations(definition))
+            .is_some_and(|current| same_column(definition, current))
     }) && new_properties.len() >= old_properties.len()
+}
+
+/// Whether two definitions say the same column. Annotations change none. A column `record_as:
+/// flat` takes from inside an object also says where it comes from and that it holds null: beside
+/// a field of the same name and type, that changes none either.
+fn same_column(old: &Value, new: &Value) -> bool {
+    let (old, new) = (without_annotations(old), without_annotations(new));
+    if old == new {
+        return true;
+    }
+    (old.get(PATH_KEYWORD).is_some() || new.get(PATH_KEYWORD).is_some())
+        && without_origin(old) == without_origin(new)
+}
+
+/// A column without the path it is taken from, and without what says it holds null.
+fn without_origin(mut column: Value) -> Value {
+    let Some(object) = column.as_object_mut() else {
+        return column;
+    };
+    object.remove(PATH_KEYWORD);
+    object.remove("nullable");
+    if let Some(Value::Array(kinds)) = object.get_mut("type") {
+        kinds.retain(|kind| kind != "null");
+        if let [only] = kinds.as_slice() {
+            let only = only.clone();
+            object.insert("type".to_owned(), only);
+        }
+    }
+    if let Some(Value::Array(values)) = object.get_mut("enum") {
+        values.retain(|value| !value.is_null());
+    }
+    column
 }
 
 /// A JSON Schema without its annotation keywords (`title`, `description`, `examples`,
