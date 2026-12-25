@@ -726,6 +726,98 @@ pub(crate) fn default_output_schemas(
     true
 }
 
+/// One schema with the columns of all of `declared`, for streams that share one schema; `None`
+/// when they are all the same one, which is taken as it is. `Err` names a column the streams give
+/// types no one column holds. A stream with no schema (`None`) adds no column and requires none.
+pub fn shared_output_schema(declared: &[Option<&Value>]) -> Result<Option<Value>, String> {
+    if let Some(Some(first)) = declared.first()
+        && declared.iter().all(|schema| *schema == Some(*first))
+    {
+        return Ok(None);
+    }
+    let mut columns: Map<String, Value> = Map::new();
+    for schema in declared.iter().flatten() {
+        let properties = schema.get("properties").and_then(Value::as_object);
+        for (name, column) in properties.into_iter().flatten() {
+            let merged = match columns.get(name) {
+                Some(kept) => one_column(kept, column).ok_or_else(|| name.clone())?,
+                None => column.clone(),
+            };
+            columns.insert(name.clone(), merged);
+        }
+    }
+    let required_by = |schema: &Option<&Value>, name: &str| {
+        schema
+            .and_then(|schema| schema.get("required")?.as_array())
+            .is_some_and(|required| required.iter().any(|found| found == name))
+    };
+    let required: Vec<String> = columns
+        .keys()
+        .filter(|name| declared.iter().all(|schema| required_by(schema, name)))
+        .cloned()
+        .collect();
+    let mut one = serde_json::json!({"type": "object"});
+    if !required.is_empty() {
+        one["required"] = serde_json::json!(required);
+    }
+    one["properties"] = Value::Object(columns);
+    Ok(Some(one))
+}
+
+/// One column that takes the values of both: what the two say alike, with the types of both.
+/// `None` when no one column holds them: two types besides `null` (an integer is a number), or
+/// only one of the two says its type.
+fn one_column(left: &Value, right: &Value) -> Option<Value> {
+    if left == right {
+        return Some(left.clone());
+    }
+    let (mut column, right) = (left.as_object()?.clone(), right.as_object()?);
+    // An extension, such as the precision of a decimal, says how to read `format`: where the two
+    // differ in one, neither the format nor an extension is kept.
+    let extension = |key: &String| key.starts_with("x-");
+    if column
+        .keys()
+        .chain(right.keys())
+        .filter(|key| extension(key))
+        .any(|key| column.get(key) != right.get(key))
+    {
+        column.retain(|key, _| key != "format" && !extension(key));
+    }
+    let nullable = |side: &Map<String, Value>| side.get("nullable") == Some(&Value::Bool(true));
+    let either_nullable = nullable(&column) || nullable(right);
+    let (left_type, right_type) = (column.remove("type"), right.get("type"));
+    column.retain(|key, value| key != "nullable" && right.get(key) == Some(&*value));
+    let (left_type, right_type) = match (left_type, right_type) {
+        (Some(left), Some(right)) => (left, right),
+        (None, None) => return Some(Value::Object(column)),
+        _ => return None,
+    };
+    let mut kinds = std::collections::BTreeSet::new();
+    for declared in [&left_type, right_type] {
+        match declared {
+            Value::String(kind) => {
+                kinds.insert(kind.as_str());
+            }
+            Value::Array(found) => kinds.extend(found.iter().filter_map(Value::as_str)),
+            _ => return None,
+        }
+    }
+    let null = kinds.remove("null") || either_nullable;
+    if kinds.contains("number") {
+        kinds.remove("integer");
+    }
+    if kinds.len() > 1 {
+        return None;
+    }
+    let kind = match (kinds.first(), null) {
+        (Some(kind), true) => serde_json::json!([kind, "null"]),
+        (Some(kind), false) => serde_json::json!(kind),
+        (None, _) => serde_json::json!("null"),
+    };
+    column.insert("type".to_owned(), kind);
+    Some(Value::Object(column))
+}
+
 /// Whether `id` is a valid Source or Destination document id: a lowercase identifier using
 /// letters, digits, hyphens and underscores.
 pub fn valid_document_id(id: &str) -> bool {
