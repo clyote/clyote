@@ -618,6 +618,7 @@ fn a_stage_destination_refuses_record_as() {
 
 #[test]
 fn protect_on_an_inner_field_gives_the_hashed_column() {
+    crate::secrets::register_syntax(Arc::new(crate::secrets::EnvSyntax));
     let protected = crate::protect::Declared::parse(&json!({
         "protect_key": "env:PROTECT_KEY",
         "streams": [{

@@ -212,7 +212,7 @@ pub(crate) fn declared(schema: &Value) -> Result<Vec<Column>, String> {
             return Err("schema_invalid".to_owned());
         }
         let path = property
-            .get("x-clyote-path")
+            .get(clyote_core::product::header::RECORD_PATH)
             .and_then(Value::as_array)
             .into_iter()
             .flatten()

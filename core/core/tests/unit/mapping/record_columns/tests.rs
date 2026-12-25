@@ -50,10 +50,10 @@ fn a_source_field_never_replaces_the_payload() {
         "id": 7,
         "customer": null,
         "customer_name": "the source's own",
-        "clyote_record_text_0": "not the record"
+        "record_text_0": "not the record"
     });
     let text = canonical_json(&record).unwrap();
-    assert!(text.contains("\"clyote_record_text_0\":\"not the record\""));
+    assert!(text.contains("\"record_text_0\":\"not the record\""));
     let opened = opened_record(record);
     assert!(opened.get("customer_name").is_none());
     assert_eq!(canonical_json(&opened).unwrap(), text);

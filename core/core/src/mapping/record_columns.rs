@@ -123,7 +123,7 @@ pub(crate) fn record_text(record: &Value) -> Option<&str> {
 /// so that no source can send it. It holds no NUL: a destination refuses a record that does.
 fn text_field() -> &'static str {
     static NAME: OnceLock<String> = OnceLock::new();
-    NAME.get_or_init(|| format!("clyote_record_text_{}", uuid::Uuid::new_v4().simple()))
+    NAME.get_or_init(|| format!("record_text_{}", uuid::Uuid::new_v4().simple()))
 }
 
 fn schema_of<'a>(destination: &'a Value, stream: &str) -> Option<&'a Value> {

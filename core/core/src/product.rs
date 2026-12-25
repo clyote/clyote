@@ -180,6 +180,9 @@ pub mod header {
     pub const IDEMPOTENCY_KEY: &str = "x-clyote-idempotency-key";
     /// The header a webhook manifest reads the stream position from, by default.
     pub const WEBHOOK_POSITION: &str = "X-Clyote-Webhook-Position";
+    /// The schema keyword of a column that `destination.record_as: flat` opened: the names,
+    /// outermost first, that lead to its value in the record.
+    pub const RECORD_PATH: &str = "x-clyote-path";
 }
 
 /// The Model Context Protocol server's names.

@@ -5,9 +5,8 @@ use serde_json::{Map, Value};
 use std::{collections::BTreeSet, sync::Arc};
 
 const PAYLOAD_FIELD: &str = "_clyote_record_json";
-/// The schema keyword of a column that `destination.record_as: flat` opened: the names, outermost
-/// first, that lead to its value in the record. Only the loader writes it.
-pub(crate) const PATH_KEYWORD: &str = "x-clyote-path";
+/// Only the loader writes this keyword.
+pub(crate) const PATH_KEYWORD: &str = crate::product::header::RECORD_PATH;
 /// The prefix of [`MAPPING_POLICY`] that names its version. The migration between output contract
 /// versions (`commit::STEPS`) rewrites the earlier prefix to this one.
 pub const MAPPING_POLICY_PREFIX: &str = "clyote-output-mapping-v10:";
