@@ -257,7 +257,7 @@ const TOKEN_ENVIRONMENT: [&str; 7] = [
 ];
 
 /// The environment of a `clyote` child and the mask over the secret values in it.
-fn environment(cli: &Cli, policy: &Policy) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
+fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     let mut variables = Vec::new();
     let mut secrets = Vec::new();
     for name in BASE_ENVIRONMENT
@@ -321,31 +321,13 @@ fn environment(cli: &Cli, policy: &Policy) -> Result<(Vec<(OsString, OsString)>,
         }
         variables.push((OsString::from(name), value));
     }
-    // Only with `--secret-ref` is a store held to a list. It then holds, too, the references the
-    // operator gave the server itself, which its commands read. After everything passed on, so
-    // that it wins.
+    // Only with `--secret-ref` is a store held to a list, and the list is what a document may
+    // name. A command reads the operator's own passwords beside it. After everything passed on,
+    // so that it wins.
     if !cli.server.secret_ref.is_empty() {
-        let location = [&policy.location, &policy.publish_to]
-            .into_iter()
-            .flatten()
-            .filter_map(|address| match &address.location {
-                Location::Postgres(server) => server.parameters.get("password_secret").cloned(),
-                _ => None,
-            });
-        let ledger = std::env::var(product::env::TOKEN_LEDGER_SECRET)
-            .ok()
-            .map(|reference| reference.trim().to_owned());
-        let references: Vec<String> = cli
-            .server
-            .secret_ref
-            .iter()
-            .cloned()
-            .chain(location)
-            .chain(ledger)
-            .collect();
         variables.push((
             OsString::from(product::env::SECRET_REFS),
-            OsString::from(references.join("\n")),
+            OsString::from(cli.server.secret_ref.join("\n")),
         ));
     }
     // A name of a project's `.env` is taken only when it is listed, as a variable is. Last, so
@@ -567,7 +549,7 @@ fn start(cli: &Cli) -> Result<Server, String> {
     let workdir = open_workdir(cli)?;
     let policy = policy(cli, &workdir)?;
     let audit = open_audit_log(cli, &workdir, &policy)?;
-    let (environment, mask) = environment(cli, &policy)?;
+    let (environment, mask) = environment(cli)?;
     let unavailable = |reason: String| {
         refusal(
             CLYOTE_UNAVAILABLE,

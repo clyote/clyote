@@ -1137,6 +1137,20 @@ fn validate_refuses_a_secret_of_a_store_that_no_secret_ref_names() {
     );
     held.finish();
 
+    // The password of the server's own token ledger is not one a document may name.
+    let mut ledger = Session::start(
+        &dir,
+        &["--secret-ref", listed],
+        &[("CLYOTE_TOKEN_LEDGER_SECRET", named)],
+    );
+    let refused = ledger.call("validate", call.clone());
+    assert_eq!(
+        codes(&refused),
+        ["CLY-SECRET-REFERENCE-NOT-ALLOWED"],
+        "{refused}"
+    );
+    ledger.finish();
+
     let mut allowed = Session::start(&dir, &["--secret-ref", named], &[]);
     let valid = allowed.call("validate", call);
     assert_eq!(valid["isError"], false, "{valid}");

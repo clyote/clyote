@@ -54,6 +54,7 @@
 //! (`ENR-TOKEN-LEDGER-UNREACHABLE`).
 
 use clyote_core::destinations::{ControlLocation, DestinationStore, StoreAccess};
+use clyote_core::execution::SecretBackend;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -61,6 +62,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use chrono::{DateTime, Datelike, Utc};
 use clyote_core::commit::CommitControlPort;
 use clyote_enrich::{GlobalError, GlobalTokens, Level, LimitReached, Period};
+use clyote_runtime::composition;
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
@@ -370,9 +372,29 @@ impl Location {
         access: StoreAccess,
     ) -> Result<Option<DestinationStore>, String> {
         crate::documents::register();
-        let mut secrets = crate::store::secret_backend()?;
+        let environment = |name: &str| std::env::var(name).ok();
+        let mut secrets: Box<dyn SecretBackend> =
+            match of_the_operator(control.secret_reference(), environment) {
+                Some(reference) => Box::new(
+                    composition::secrets_with(reference).map_err(|_| "secret_unavailable")?,
+                ),
+                None => crate::store::secret_backend()?,
+            };
         Ok(control.find(&mut *secrets, access)?)
     }
+}
+
+/// The reference of the ledger's password that the list of `--secret-ref` need not hold: the one
+/// the environment gives, for a ledger the environment names. A ledger that `settings.yaml` names
+/// stays on the list, because a project can write that file.
+fn of_the_operator(
+    reference: Option<&str>,
+    environment: impl Fn(&str) -> Option<String>,
+) -> Option<&str> {
+    reference.filter(|reference| {
+        environment(ENV_LEDGER).is_some()
+            && environment(ENV_SECRET).is_some_and(|value| value.trim() == *reference)
+    })
 }
 
 /// The installation's total, as the environment states it.
