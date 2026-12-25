@@ -1118,7 +1118,8 @@ impl HttpPort for OtherIdentityHttp {
                 )
                 .unwrap();
             let mut pointer: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            pointer["external_streams"]["events"]["identity"]["schema"] = "0".repeat(64).into();
+            pointer["external_streams"]["[null,\"events\"]"]["identity"]["schema"] =
+                "0".repeat(64).into();
             connection
                 .execute(
                     "UPDATE clyote_control_objects SET bytes = ? WHERE path = ?",
