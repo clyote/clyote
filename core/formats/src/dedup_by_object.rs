@@ -24,12 +24,12 @@ use clyote_core::commit::{MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, ObjectRef};
 use clyote_core::dedup::{
     ByObjectReport, CursorColumn, MAX_DEDUP_BYTES, WinnerRank, grouped_count, note_by_object,
 };
+use clyote_core::digest::BodyDigest;
 use clyote_core::execution::{
     ByObjectStream, DeduplicationProgress, DestinationFormat, ExecutionError,
 };
 use clyote_core::sources::failure::note_refused_line;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -42,9 +42,10 @@ const MAX_RUN_RECORDS: u64 = 1_000_000;
 
 /// The first 16 bytes of the SHA-256 of a key.
 pub(crate) fn key_digest(key: &[u8]) -> u128 {
-    let hash = Sha256::digest(key);
+    let mut digest = BodyDigest::new();
+    digest.update(key);
     let mut first = [0_u8; 16];
-    first.copy_from_slice(&hash[..16]);
+    first.copy_from_slice(&digest.finalize_bytes()[..16]);
     u128::from_be_bytes(first)
 }
 
