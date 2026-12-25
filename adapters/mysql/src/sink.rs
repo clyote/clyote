@@ -843,11 +843,15 @@ impl RecordSink for Sink {
             .streams
             .get_mut(&stream_index)
             .ok_or(ExecutionError::Sink)?;
-        // Whatever the count says: a page that failed may have left some of its rows.
+        // Whatever the count says: a page that failed may have left some of its rows. They are
+        // deleted one by one, as at a commit, so this has the time of a commit.
         self.db
             .lock()
             .map_err(|_| ExecutionError::Sink)?
-            .text(&format!("DELETE FROM {}", quote(&stream.stage)), IO)
+            .text(
+                &format!("DELETE FROM {}", quote(&stream.stage)),
+                REPAIR_STATEMENT,
+            )
             .map_err(|_| ExecutionError::Sink)?;
         stream.rows = 0;
         Ok(true)

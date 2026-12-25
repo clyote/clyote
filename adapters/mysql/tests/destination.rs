@@ -690,7 +690,13 @@ enum Cut {
     /// opens, which happens when another connection prepares the update of the pointer. The server
     /// then finishes the commit while that connection waits for the pointer's row.
     AfterCommitHeld,
+    /// Cut nothing: keep the first statement that empties a stage from the server for longer than
+    /// a statement of the control is given.
+    SlowStageDelete,
 }
+
+/// The start of the statement that empties a stage, as it travels in a query packet.
+const STAGE_DELETE: &[u8] = b"DELETE FROM `_clyote_stage_";
 
 /// A latch the held `COMMIT` waits on. It opens once; a wait that nobody opens ends after a minute,
 /// so a broken run fails the test instead of hanging it.
@@ -837,6 +843,15 @@ fn relay_connection(
             {
                 gate.open();
             }
+            if cut == Cut::SlowStageDelete
+                && bytes
+                    .windows(STAGE_DELETE.len())
+                    .any(|window| window == STAGE_DELETE)
+                && armed.swap(false, Ordering::SeqCst)
+            {
+                fired.store(true, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_secs(11));
+            }
             let commit = handshake_done && bytes.get(4..) == Some(b"\x03COMMIT");
             if commit && skip.load(Ordering::SeqCst) > 0 {
                 skip.fetch_sub(1, Ordering::SeqCst);
@@ -865,6 +880,8 @@ fn relay_connection(
                         let _ = to.write_all(&bytes);
                         let _ = to.flush();
                     }
+                    // It arms on the statement above, which comes before any `COMMIT`.
+                    Cut::SlowStageDelete => unreachable!("no commit is cut"),
                 }
                 return;
             }
@@ -1795,6 +1812,33 @@ fn a_window_too_large_for_the_run_is_halved_into_the_database() {
         world.table("clyote_items")
     ));
     assert_eq!(ids[0][0].as_deref(), Some("12"), "an id of its own each");
+}
+
+#[test]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
+fn a_stage_that_is_slow_to_empty_has_the_time_of_a_commit() {
+    // The window is halved, and the server takes 11 seconds to drop its staged rows.
+    let mut world = World::new("slowstage");
+    let relay = Relay::start(Cut::SlowStageDelete);
+    world.port = relay.port;
+    let loaded = paged(&mut world, "P4D", "2024-01-08");
+    let mut http = on_days(&[1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 7, 8]);
+
+    let manifest = run_limited(
+        &loaded,
+        "run-1",
+        &mut http,
+        Limits {
+            records: 32,
+            ..limits()
+        },
+    );
+    assert!(
+        relay.fired.load(Ordering::SeqCst),
+        "the relay never saw the stage emptied"
+    );
+    assert_eq!(manifest.status, TerminalStatus::Succeeded);
+    assert_eq!(id_name(&world, "id"), rows_up_to(12), "every row once");
 }
 
 #[test]
