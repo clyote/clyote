@@ -46,6 +46,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         page_state: &mut PageState,
         split: &mut SplitCursor,
         reset_attempts: &mut usize,
+        auxiliary: bool,
     ) -> Result<PageFlow> {
         match error {
             // Treat a first response as empty under the manifest policy. Once pagination
@@ -59,6 +60,19 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         .response_ignored(index, status_class(status), false, 1);
                 }
                 Err(ExecutionError::IncompletePagination)
+            }
+            // A replacing repair deletes what a partition does not give again, so of the
+            // ignored answers only the ones that say there is no data may leave it empty.
+            ExecutionError::ResponseIgnored
+                if !auxiliary
+                    && self.replaces_partitions()
+                    && !matches!(self.report.last_ignored_status, Some(404 | 410)) =>
+            {
+                if let Some(status) = self.report.last_ignored_status.take() {
+                    self.sink
+                        .response_ignored(index, status_class(status), false, 1);
+                }
+                Err(ExecutionError::RepairReplaceIgnored)
             }
             ExecutionError::ResponseIgnored => {
                 if let Some(status) = self.report.last_ignored_status.take() {

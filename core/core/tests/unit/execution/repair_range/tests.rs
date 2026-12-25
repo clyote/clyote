@@ -647,6 +647,29 @@ fn a_stream_with_a_cursor_per_partition_and_no_value_that_reads_has_no_live_curs
 }
 
 #[test]
+fn replace_is_refused_when_the_saved_position_may_have_dropped_partitions() {
+    let (source, pipeline) = partitioned_source(false);
+    let plan = plan_of(&source, &pipeline);
+    // 817 partitions of one day each take 65,361 bytes of the 65,536 a state may hold.
+    let ask = |dedup: RepairDedup, partitions: usize| {
+        let state = (0..partitions)
+            .map(|n| (format!("{n:064x}"), json!("2026-05-01")))
+            .collect::<serde_json::Map<_, _>>();
+        let pointer = pointer_named(&plan, "items", Value::Object(state));
+        let mut asked = request("2026-03-01", "2026-03-04", "P1D");
+        asked.dedup = dedup;
+        plan.resolve_repair(&asked, Some(&pointer))
+    };
+    assert_eq!(
+        code_of(ask(RepairDedup::Replace, 817)),
+        RepairRefusalCode::PartitionStateFull
+    );
+    assert!(ask(RepairDedup::SkipExisting, 817).is_ok());
+    assert!(ask(RepairDedup::WhenChanged, 817).is_ok());
+    assert!(ask(RepairDedup::Replace, 800).is_ok());
+}
+
+#[test]
 fn a_stream_with_one_cursor_for_every_partition_resolves_like_a_plain_stream() {
     let (source, pipeline) = partitioned_source(true);
     let plan = plan_of(&source, &pipeline);
@@ -1111,6 +1134,7 @@ fn every_refusal_code_is_a_registered_diagnostic() {
         Code::Overlap,
         Code::BoundUnrepresentable,
         Code::CursorFormatCoarser,
+        Code::PartitionStateFull,
     ] {
         assert!(
             crate::diagnostic_registry::lookup(code.code()).is_some(),

@@ -21,6 +21,15 @@ use execution::{Clock, ExecutionError, HttpPort, RecordSink, RepairResolution, R
 use serde_json::Value;
 
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
+    /// Whether the run is a repair that replaces its period with what partitions give, so that
+    /// the rows of a partition that gives none are deleted. A count of the source deletes none.
+    pub(super) fn replaces_partitions(&self) -> bool {
+        self.repair_source_count.is_none()
+            && self.plan.repair.as_ref().is_some_and(|repair| {
+                repair.partitioned && repair.dedup == crate::commit::RepairDedup::Replace
+            })
+    }
+
     /// Where the reads of the partition with key `key` end, or why it is not read.
     ///
     /// A partition whose cursor is kept apart is repaired only as far as its own live cursor, one

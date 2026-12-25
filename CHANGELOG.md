@@ -41,6 +41,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.
 - **Google Sheets source:** a blank row at the end of a batch no longer ends the read. The rows after it were left out. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **`repair --dedup replace` on an object store** finds the rows of the period when the source's date format has no zone. They were kept, and the period was in the table twice. `repair plan --count data` gives such rows their day. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **A repair of a child stream read with `incremental_dependency`** lists the parents up to today. A parent changed after the range was left out, so with `replace` its rows of the range were deleted, and with the other `--dedup` values missing rows stayed missing. `replace` also reads every parent changed before the range. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **`repair --dedup replace`** stops, with nothing deleted, when a partition answers with an ignored error that is not a 404 or 410, and is refused when the saved position is full and may have dropped partitions. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 
 ### Security
 

@@ -161,6 +161,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 ExecutionError::RepairDedupRead => "CLY-REPAIR-DEDUP-READ",
                 ExecutionError::RepairReplaceMemory(_) => "CLY-REPAIR-REPLACE-MEMORY",
                 ExecutionError::RepairReplaceRead => "CLY-REPAIR-REPLACE-READ",
+                ExecutionError::RepairReplaceIgnored => "CLY-REPAIR-REPLACE-IGNORED",
                 ExecutionError::Mapping(mapping)
                     if mapping.code() == crate::dedup::PRIMARY_KEY_MISSING_CODE =>
                 {
@@ -532,6 +533,7 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
                 | ExecutionError::RepairDedupRead
                 | ExecutionError::RepairReplaceMemory(_)
                 | ExecutionError::RepairReplaceRead
+                | ExecutionError::RepairReplaceIgnored
                 | ExecutionError::SourceRefused(_)
                 | ExecutionError::QualityCheckFailed
                 | ExecutionError::Protect(_),

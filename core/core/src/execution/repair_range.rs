@@ -13,8 +13,8 @@ use super::cursor::{
 };
 use super::{ExecutionPlan, SyncMode};
 use crate::commit::{
-    CommitPointer, CursorIdentity, MAX_REPAIR_WINDOWS, RepairDedup, RepairKey, RepairStatus,
-    WriteMode, stream_key_of_label,
+    CommitPointer, CursorIdentity, MAX_CURSOR_STATE_BYTES, MAX_REPAIR_WINDOWS, RepairDedup,
+    RepairKey, RepairStatus, WriteMode, stream_key_of_label,
 };
 use crate::expression::Context;
 use crate::mapping::OutputIdentity;
@@ -49,6 +49,8 @@ pub enum RepairRefusalCode {
     Overlap,
     BoundUnrepresentable,
     CursorFormatCoarser,
+    /// `--dedup replace` on a stream whose saved position may have dropped partitions.
+    PartitionStateFull,
 }
 
 impl RepairRefusalCode {
@@ -77,6 +79,7 @@ impl RepairRefusalCode {
             Self::Overlap => "CLY-REPAIR-OVERLAP",
             Self::BoundUnrepresentable => "CLY-REPAIR-BOUND-UNREPRESENTABLE",
             Self::CursorFormatCoarser => "CLY-REPAIR-CURSOR-FORMAT-COARSER",
+            Self::PartitionStateFull => "CLY-REPAIR-PARTITION-STATE-FULL",
         }
     }
 }
@@ -1094,6 +1097,19 @@ impl ExecutionPlan {
             return refuse(
                 Code::IdentityMismatch,
                 "the documents give another cursor or output identity than the committed view; restore the documents the view was written with",
+            );
+        }
+        // A state over its limit drops partitions, oldest cursor first, until it fits, so one
+        // that has dropped any stands within an entry or two of the limit. A repair does not
+        // read a partition without a cursor, and `replace` would delete its rows.
+        if request.dedup == RepairDedup::Replace
+            && compiled.partitioned_state()
+            && serde_json::to_vec(&checkpoint.value)
+                .is_ok_and(|state| state.len() > MAX_CURSOR_STATE_BYTES - 256)
+        {
+            return refuse(
+                Code::PartitionStateFull,
+                "the stream has more partitions than its saved position can hold, so the repair cannot tell which ones to read again; use --dedup skip_existing or when_changed",
             );
         }
 

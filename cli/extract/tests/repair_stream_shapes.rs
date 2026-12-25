@@ -10,6 +10,9 @@
 //!    `--client-side-range`, and with it read to the present once for each partition, keeping the
 //!    rows of the range and counting the others as outside it.
 //!
+//! 3. The first shape with a parents' list that takes both bounds: a repair lists the parents again
+//!    whatever day they changed, and `replace` stops at an ignored refusal.
+//!
 //! Until now these shapes were proven only by core tests with fake sinks.
 
 use std::collections::BTreeMap;
@@ -91,10 +94,14 @@ struct SourceState {
     fail_partition: Mutex<Option<String>>,
     /// A request whose start bound is this day or later is answered with a server error.
     fail_from: Mutex<Option<String>>,
+    /// The parents the source lists: id and the day each was last updated.
+    parents: Mutex<Vec<(String, String)>>,
+    /// A request of this partition is answered with this status.
+    deny: Mutex<Option<(String, u16)>>,
 }
 
-/// The parents the child shape lists: all updated after every range the tests repair, so that a
-/// parent read from the range's first instant still names them.
+/// The parents the child shape lists at first: all updated after every range the tests of that shape
+/// repair, so that a parent read from the range's first instant still names them.
 const PARENTS: [&str; 2] = ["p1", "p2"];
 const PARENT_UPDATED_AT: &str = "2026-02-06";
 
@@ -122,13 +129,30 @@ fn serve(request: tiny_http::Request, state: &SourceState) {
     });
     let header = Header::from_bytes("Content-Type", "application/json").unwrap();
     if matches!(segments.as_slice(), ["parents"]) {
-        let parents: Vec<Value> = PARENTS
+        let parents: Vec<Value> = state
+            .parents
+            .lock()
+            .unwrap()
             .iter()
-            .filter(|_| since.is_empty() || day_of(&since) <= PARENT_UPDATED_AT)
-            .map(|id| json!({"id": id, "updated_at": PARENT_UPDATED_AT}))
+            .filter(|(_, updated_at)| {
+                (since.is_empty() || day_of(&since) <= updated_at.as_str())
+                    && (until.is_empty() || day_of(&until) >= updated_at.as_str())
+            })
+            .map(|(id, updated_at)| json!({"id": id, "updated_at": updated_at}))
             .collect();
         let body = serde_json::to_vec(&json!({ "items": parents })).unwrap();
         let _ = request.respond(Response::from_data(body).with_header(header));
+        return;
+    }
+    let denied = state
+        .deny
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|(denied, _)| *denied == partition)
+        .map(|(_, status)| *status);
+    if let Some(status) = denied {
+        let _ = request.respond(Response::from_string("refused").with_status_code(status));
         return;
     }
     let partition_down = !partition.is_empty()
@@ -177,6 +201,13 @@ impl Source {
             log: Mutex::new(Vec::new()),
             fail_partition: Mutex::new(None),
             fail_from: Mutex::new(None),
+            parents: Mutex::new(
+                PARENTS
+                    .iter()
+                    .map(|id| ((*id).to_owned(), PARENT_UPDATED_AT.to_owned()))
+                    .collect(),
+            ),
+            deny: Mutex::new(None),
         });
         let shutdown = Arc::new(AtomicBool::new(false));
         let (served, stop) = (Arc::clone(&state), Arc::clone(&shutdown));
@@ -238,6 +269,19 @@ impl Source {
             .iter()
             .filter(|seen| seen.partition == partition && seen.since == since)
             .count()
+    }
+
+    fn set_parent(&self, id: &str, updated_at: &str) {
+        for parent in self.state.parents.lock().unwrap().iter_mut() {
+            if parent.0 == id {
+                parent.1 = updated_at.to_owned();
+            }
+        }
+    }
+
+    fn deny(&self, denied: Option<(&str, u16)>) {
+        *self.state.deny.lock().unwrap() =
+            denied.map(|(partition, status)| (partition.to_owned(), status));
     }
 
     fn fail_partition(&self, partition: Option<&str>) {
@@ -534,12 +578,14 @@ enum Shape {
     Children,
     /// `items`: two list partitions, a start bound and no end bound.
     ClientSide,
+    /// `Children` with a parents' list that takes both bounds, and children that ignore a refusal.
+    ChildrenBounded,
 }
 
 impl Shape {
     fn stream(self) -> &'static str {
         match self {
-            Self::Children => "children",
+            Self::Children | Self::ChildrenBounded => "children",
             Self::ClientSide => "items",
         }
     }
@@ -604,6 +650,21 @@ streams:
         val: { type: string }
       required: [id, updated_at, val]
 "#;
+
+/// [`CHILDREN_MANIFEST`] whose parents' list takes an end bound too, and whose children ignore a
+/// refused or absent parent.
+fn bounded_manifest() -> String {
+    CHILDREN_MANIFEST
+        .replacen(
+            "      start_param: updated_since\n",
+            "      start_param: updated_since\n      end_param: updated_until\n",
+            1,
+        )
+        .replace(
+            "  - name: children\n",
+            "  - name: children\n    retry:\n      rules:\n        - action: ignore\n          http_codes:\n            - 403\n            - 404\n",
+        )
+}
 
 const CLIENT_SIDE_MANIFEST: &str = r#"api_version: clyote/v1
 kind: manifest
@@ -683,12 +744,14 @@ impl Workspace {
         fs::create_dir_all(dir.join("manifests/shape")).expect("create the manifest directory");
         fs::create_dir_all(dir.join("pipelines/shape-repair"))
             .expect("create the pipeline directory");
+        let both = "    start_date: \"2026-02-01\"\n    end_date: \"2026-02-07\"\n";
         let (manifest, config) = match shape {
-            Shape::Children => (
-                CHILDREN_MANIFEST,
-                "    start_date: \"2026-02-01\"\n    end_date: \"2026-02-07\"\n",
+            Shape::Children => (CHILDREN_MANIFEST.to_owned(), both),
+            Shape::ChildrenBounded => (bounded_manifest(), both),
+            Shape::ClientSide => (
+                CLIENT_SIDE_MANIFEST.to_owned(),
+                "    start_date: \"2026-02-01\"\n",
             ),
-            Shape::ClientSide => (CLIENT_SIDE_MANIFEST, "    start_date: \"2026-02-01\"\n"),
         };
         fs::write(
             dir.join("manifests/shape/manifest.yaml"),
@@ -1016,6 +1079,101 @@ fn local_repair_of_a_child_of_parent_records_replaces_each_window_once_for_every
 #[test]
 fn duckdb_repair_of_a_child_of_parent_records_replaces_each_window_once_for_every_partition() {
     run_children_scenario(&mut DuckDb::new());
+}
+
+// ---- Parents outside the range ----
+
+/// A repair lists the parents again: one changed after the range or before it keeps its rows, and
+/// an ignored refusal stops a `replace` instead of emptying the period.
+fn run_parents_scenario(dest: &mut dyn Dest) {
+    let label = dest.label();
+    let shape = Shape::ChildrenBounded;
+    let stream = shape.stream();
+    let api = Source::start(seeded_items(&[("p1", 1000), ("p2", 2000)]));
+    let ws = Workspace::new(dest, &api, shape);
+    let (code, live, err) = ws.live();
+    assert_eq!(code, Some(0), "{label}: live run: {live} {err}");
+    assert_eq!(
+        dest.rows(stream),
+        api.served(),
+        "{label}: the live run's rows"
+    );
+    let cursor_before = cursors(dest);
+
+    // 1. `replace`, one parent changed after the range.
+    api.set_parent("p1", "2026-02-09");
+    api.set_parent("p2", "2026-02-02");
+    api.set_day("p1", 2, &[(1021, "v2"), (1022, "v1")]);
+    let (code, after, err) =
+        ws.exec(&ws.repair_args("run", "2026-02-02", "2026-02-03", "replace", &[]));
+    assert_eq!(code, Some(0), "{label}: repair: {after} {err}");
+    assert_eq!(
+        by_day(&dest.rows(stream), 2),
+        pairs(&[(1021, "v2"), (1022, "v1"), (2021, "v1"), (2022, "v1")]),
+        "{label}: the parent changed after the range was read again"
+    );
+
+    // 2. `replace`, one parent last changed before the range.
+    api.set_parent("p1", "2026-02-01");
+    api.set_parent("p2", "2026-02-03");
+    api.set_day("p1", 3, &[(1031, "v2"), (1032, "v1")]);
+    let (code, before, err) =
+        ws.exec(&ws.repair_args("run", "2026-02-03", "2026-02-04", "replace", &[]));
+    assert_eq!(code, Some(0), "{label}: repair: {before} {err}");
+    assert_eq!(
+        by_day(&dest.rows(stream), 3),
+        pairs(&[(1031, "v2"), (1032, "v1"), (2031, "v1"), (2032, "v1")]),
+        "{label}: the parent changed before the range was read again"
+    );
+
+    // 3. `skip_existing` adds the row of a parent changed after the range.
+    api.set_parent("p1", "2026-02-09");
+    api.set_parent("p2", "2026-02-04");
+    api.set_day("p1", 4, &[(1041, "v1"), (1042, "v1"), (1043, "v1")]);
+    let (code, added, err) =
+        ws.exec(&ws.repair_args("run", "2026-02-04", "2026-02-05", "skip_existing", &[]));
+    assert_eq!(code, Some(0), "{label}: skip_existing: {added} {err}");
+    assert_eq!(added["rows"]["written"], 1, "{label}: {added}");
+
+    // 4. An ignored 403 stops a `replace` with the period as it was.
+    let rows = dest.rows(stream);
+    api.set_day("p1", 5, &[(1051, "v2")]);
+    api.deny(Some(("p2", 403)));
+    let args = ws.repair_args("run", "2026-02-05", "2026-02-06", "replace", &[]);
+    let refused = ws.exec(&args);
+    assert_ne!(refused.0, Some(0), "{label}: {}", printed(&refused));
+    assert!(
+        printed(&refused).contains("CLY-REPAIR-REPLACE-IGNORED"),
+        "{label}: {}",
+        printed(&refused)
+    );
+    assert_eq!(dest.rows(stream), rows, "{label}: no row changed");
+
+    // 5. An ignored 404 says the parent has no data, and the repair goes on.
+    api.deny(Some(("p2", 404)));
+    let (code, absent, err) = ws.exec(&args);
+    assert_eq!(code, Some(0), "{label}: repair: {absent} {err}");
+    assert_eq!(
+        by_day(&dest.rows(stream), 5),
+        pairs(&[(1051, "v2")]),
+        "{label}: the period holds what the source has"
+    );
+    assert_eq!(
+        cursors(dest),
+        cursor_before,
+        "{label}: a repair never moves a live cursor"
+    );
+}
+
+#[test]
+fn local_repair_reads_the_parents_changed_outside_its_range() {
+    run_parents_scenario(&mut Local::new());
+}
+
+#[cfg(feature = "duckdb")]
+#[test]
+fn duckdb_repair_reads_the_parents_changed_outside_its_range() {
+    run_parents_scenario(&mut DuckDb::new());
 }
 
 // ---- A stream whose API takes no end bound ----

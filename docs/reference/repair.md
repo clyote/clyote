@@ -442,9 +442,12 @@ whose partitions share one cursor are repaired through the partitions the live r
 - **The window is the unit.** A repair reads one window at a time. For each window it reads every partition the
   live run would read, one after the other in the order of their keys (the digest the live cursor state already
   uses for each partition, so two runs agree on the order whatever order the parents return their records in),
-  stages the rows of all of them, and commits them as one window, with the repair's progress, in one swap. A
-  parent that the child reads incrementally (`incremental_dependency`) is read over the range, so the partitions
-  are those of the range.
+  stages the rows of all of them, and commits them as one window, with the repair's progress, in one swap.
+- **Parents.** A parent that the child reads incrementally (`incremental_dependency`) is listed again, up to the
+  present: a parent changed after the range still holds rows of it. With `--dedup replace` it is read from its own
+  start date, otherwise from `--from`. So a replacing repair lists every parent and may need a higher
+  `limits.max_partitions` (at most 10,000) than a live run; the other `--dedup` values list the parents changed
+  since `--from`.
 - **One cursor for each partition.** A partition is read only as far as its own live cursor, one granularity on:
   the live run reads everything after that, and a repair that read it too would write those rows twice. The
   rows dated at the cursor itself are read again, so that a window that replaces its period replaces them with the
@@ -459,7 +462,17 @@ whose partitions share one cursor are repaired through the partitions the live r
   record) is read in every later window, and its rows of the earlier windows are the live run's.
 - **`replace`.** A window replaces its period once, after the rows of every partition of it are staged and
   committed, on object stores and tables alike. The period is the same for every partition, so the rows a stream's
-  partitions hold in it are replaced together and none is deleted that is not read again.
+  partitions hold in it are replaced together. Every partition with a saved position is read; a parent or partition
+  that is no longer listed loses its rows of the period, as any row the source no longer gives.
+- **Ignored answers.** With `replace`, a partition or parent that answers with an error the manifest ignores, other
+  than a 404 or a 410, stops the window with `CLY-REPAIR-REPLACE-IGNORED`, and nothing of it is committed or
+  deleted. A 404 or a 410 says there is no data, and the window goes on.
+- **Full saved position.** The saved position of a stream with a cursor for each partition holds up to 64 KiB, and
+  drops partitions beyond that (`clyote_partition_states_evicted` in the log). `replace` on such a stream is refused
+  with `CLY-REPAIR-PARTITION-STATE-FULL`, because it would delete the rows of a partition it does not know to read.
+  `skip_existing` and `when_changed` delete nothing and run; they need a primary key and, on an object store,
+  Parquet output. A stream without these cannot be repaired while its saved position is full. If a replacing repair
+  of the stream is open, abandon it first (`clyote repair --abandon`).
 - **Live cursors.** A repair never writes one: every partition's cursor, and the one of a stream with a shared
   cursor, is what the live run left.
 - **Limits.** The limits of a window (`--max-requests`, `--max-pages`, `--max-records`) count the window's
@@ -900,6 +913,8 @@ The command asks a person before every repair that writes or is ended, so `repai
 | `CLY-REPAIR-DEDUP-MEMORY` | The keys of a folder do not fit in the memory budget. The message names the folder. | Raise `--memory-limit-bytes`, or repair that folder's range with `--dedup replace`. |
 | `CLY-REPAIR-DEDUP-READ` | The committed rows of a folder could not be read for deduplication, so nothing of the window was committed. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-REPLACE-MEMORY` | `--dedup replace` on an object store: the objects that hold rows of a window's period do not fit the memory budget to be rewritten without them. Nothing was committed or deleted. | Raise `--memory-limit-bytes`, or use a shorter `--step`. |
+| `CLY-REPAIR-PARTITION-STATE-FULL` | `--dedup replace` on a stream with a cursor for each partition whose saved position is full, so it may have dropped partitions. | Use `--dedup skip_existing` or `when_changed`, with a primary key. |
+| `CLY-REPAIR-REPLACE-IGNORED` | `--dedup replace`: a partition or parent answered with an ignored error that is not a 404 or a 410. Nothing of the window was committed or deleted. | Run the repair again when the source answers, or use `--dedup skip_existing` or `when_changed`. |
 | `CLY-REPAIR-REPLACE-READ` | `--dedup replace` on an object store: the objects that hold rows of a window's period could not be read. Nothing was committed or deleted. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-CURSOR-MISSING` | A row of the window has no cursor value. | Fix the manifest's cursor field; nothing of the window was committed. |
 | `CLY-REPAIR-NOT-FOUND` | `abandon` names no repair of the pipeline. | Check the ID with `clyote list repairs`. |

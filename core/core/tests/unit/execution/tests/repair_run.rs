@@ -2783,6 +2783,10 @@ impl HttpPort for JobHttp {
 }
 
 fn job_plan() -> ExecutionPlan {
+    job_plan_with(|_| {})
+}
+
+fn job_plan_with(mutate: impl FnOnce(&mut Value)) -> ExecutionPlan {
     let (mut source, pipeline) = async_documents();
     source["streams"][0]["cursor_sync"] = json!({
         "type":"DatetimeCursor","cursor_field":"date","datetime_format":"%Y-%m-%d",
@@ -2793,7 +2797,84 @@ fn job_plan() -> ExecutionPlan {
     source["streams"][0]["reader"]["creation_request"]["request_body_json"] = json!({
         "since":"{{ stream_interval.start_time }}","until":"{{ stream_interval.end_time }}"
     });
+    mutate(&mut source);
     plan_over(source, pipeline)
+}
+
+/// [`JobHttp`], but the second job asked for is answered with `status`, which the manifest ignores.
+struct IgnoredJobHttp {
+    jobs: JobHttp,
+    asked: usize,
+    status: u16,
+}
+impl HttpPort for IgnoredJobHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse> {
+        if request.method == HttpMethod::Post {
+            self.asked += 1;
+            if self.asked == 2 {
+                return Ok(HttpResponse {
+                    status: self.status,
+                    headers: BTreeMap::new(),
+                    body: b"{}".to_vec(),
+                });
+            }
+        }
+        self.jobs.send(request, max_bytes, timeout)
+    }
+}
+
+/// A replacing repair of a job stream with two partitions, one of whose jobs the source answers
+/// with an ignored `status`: the code of the failure, and the view before and after.
+fn replace_with_an_ignored_job(
+    status: u16,
+) -> (Option<&'static str>, Vec<(String, i64)>, Vec<(String, i64)>) {
+    let mut plan = job_plan_with(|source| {
+        source["streams"][0]["reader"]["partition_by"] =
+            json!({"type":"ListPartitions","values":["a","b"],"cursor_field":"tenant"});
+        source["streams"][0]["reader"]["creation_request"]["error_rules"] = json!({
+            "type":"ErrorRules",
+            "response_rules":[{"type":"ResponseRule","http_codes":[403,404],"action":"IGNORE"}]
+        });
+    });
+    let staged = Staged::default();
+    let jobs = |variant| JobHttp {
+        created: Vec::new(),
+        variant,
+    };
+    let mut store = seeded_from(&plan, &staged, &mut jobs(0));
+    let before = view_rows(&pointer_of(&store), &staged);
+    let mut http = IgnoredJobHttp {
+        jobs: jobs(1),
+        asked: 0,
+        status,
+    };
+    let (result, _, _) = run_repair_of(
+        &mut plan, &mut store, "exports", &mut http, &staged, "a1", NOW, RANGE, true,
+    );
+    let after = view_rows(&pointer_of(&store), &staged);
+    let failure = match result {
+        Ok(_) => None,
+        Err(crate::execution::CommittedExecutionError::Execution(error)) => Some(error.code()),
+        Err(crate::execution::CommittedExecutionError::Commit(error)) => panic!("{error}"),
+    };
+    (failure, before, after)
+}
+
+#[test]
+fn a_replacing_repair_of_a_job_stream_stops_at_an_ignored_answer_that_is_not_no_data() {
+    let (failure, before, after) = replace_with_an_ignored_job(403);
+    assert_eq!(failure, Some("CLY-REPAIR-REPLACE-IGNORED"));
+    assert_eq!(after, before, "the period still holds its rows");
+    let (failure, _, _) = replace_with_an_ignored_job(404);
+    assert_eq!(
+        failure, None,
+        "a partition with no data does not stop the repair"
+    );
 }
 
 #[test]

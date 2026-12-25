@@ -15,6 +15,8 @@ Your data, state and documents stay where they are.
 - **A retry of a run whose download of an export job failed asks the provider for the address again.** After the job's time limit such a retry fails with `CLY-EXECUTION-SOURCE-JOB-CONTROL`: start a new run, which creates the job again.
 - **Google Sheets source: blank rows no longer end the read.** A blank row at the end of a batch of rows left out every row after it. Run a sheet with blank rows between its data again.
 - **`repair --dedup replace` on an object store finds the rows of the period** of a `date-time` cursor whose format in the source has no zone, such as `%Y-%m-%dT%H:%M:%S`. Such a repair added the period again and kept the earlier rows. Repair the period again with a range that differs a little, because the same range answers that it is complete: it removes both copies.
+- **A repair of a child stream (`incremental_dependency`) lists parents changed outside the range.** If you repaired such a stream with `--dedup replace`, rows of the range can be missing. Repair again with a range that differs a little: the same range answers that it is complete. A repair with `replace` now lists every parent, so it may need a higher `limits.max_partitions` (at most 10,000).
+- **`repair --dedup replace` is refused where it could not read every partition again.** A stream with more partitions than its saved position holds (`clyote_partition_states_evicted` in the log) stops with `CLY-REPAIR-PARTITION-STATE-FULL`, and a partition that answers with an ignored error other than 404 or 410 stops with `CLY-REPAIR-REPLACE-IGNORED`. Use `--dedup skip_existing` or `when_changed`, which need a primary key.
 
 ## From 0.4.0 to 0.4.2
 
