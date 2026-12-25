@@ -429,6 +429,7 @@ fn compile_source_execution_documents(
         .into_iter()
         .for_each(|error| errors.push(error));
     crate::validation::validate_source_identity(&pipeline, &mut errors);
+    crate::calendar::validate_time_zone(&pipeline, &mut errors);
     crate::interval::validate_interval_seconds(&pipeline, &mut errors);
     crate::maintenance::validate_maintenance(&pipeline, &mut errors);
     let mut protected = match crate::protect::Declared::parse(&pipeline) {

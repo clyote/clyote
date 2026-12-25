@@ -953,6 +953,11 @@
       "type": "string",
       "pattern": "^[\\t\\n\\f\\r ]*(?:\\*|0*[0-5]?[0-9](?:-0*[0-5]?[0-9])?)(?:/0*(?:[1-9]|[1-5][0-9]))?(?:,(?:\\*|0*[0-5]?[0-9](?:-0*[0-5]?[0-9])?)(?:/0*(?:[1-9]|[1-5][0-9]))?)*[\\t\\n\\f\\r ]+(?:\\*|0*(?:2[0-3]|1[0-9]|[0-9])(?:-0*(?:2[0-3]|1[0-9]|[0-9]))?)(?:/0*(?:[1-9]|1[0-9]|2[0-3]))?(?:,(?:\\*|0*(?:2[0-3]|1[0-9]|[0-9])(?:-0*(?:2[0-3]|1[0-9]|[0-9]))?)(?:/0*(?:[1-9]|1[0-9]|2[0-3]))?)*[\\t\\n\\f\\r ]+(?:\\*|0*(?:3[01]|[12][0-9]|[1-9])(?:-0*(?:3[01]|[12][0-9]|[1-9]))?)(?:/0*(?:[1-9]|[12][0-9]|3[01]))?(?:,(?:\\*|0*(?:3[01]|[12][0-9]|[1-9])(?:-0*(?:3[01]|[12][0-9]|[1-9]))?)(?:/0*(?:[1-9]|[12][0-9]|3[01]))?)*[\\t\\n\\f\\r ]+(?:\\*|0*(?:1[0-2]|[1-9])(?:-0*(?:1[0-2]|[1-9]))?)(?:/0*(?:[1-9]|1[0-2]))?(?:,(?:\\*|0*(?:1[0-2]|[1-9])(?:-0*(?:1[0-2]|[1-9]))?)(?:/0*(?:[1-9]|1[0-2]))?)*[\\t\\n\\f\\r ]+(?:\\*|0*[0-7](?:-0*[0-7])?)(?:/0*[1-7])?(?:,(?:\\*|0*[0-7](?:-0*[0-7])?)(?:/0*[1-7])?)*[\\t\\n\\f\\r ]*$"
     },
+    "schedule_time_zone": {
+      "description": "Optional IANA name of the time zone schedule is read in, such as America/Sao_Paulo or Europe/Lisbon; UTC when absent. It needs schedule and is not combined with interval_seconds. clyote validate checks the name.",
+      "type": "string",
+      "minLength": 1
+    },
     "interval_seconds": {
       "description": "Optional sub-schedule cadence in seconds. When set, must be at least 1, evenly divide the schedule's uniform period, and start at most 60 runs per scheduled request.",
       "type": "integer",

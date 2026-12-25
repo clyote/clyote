@@ -95,6 +95,7 @@ pub(super) fn load_registered_source(
             "source_identity",
             "streams",
             "schedule",
+            crate::calendar::TIME_ZONE_FIELD,
             "interval_seconds",
             "maintenance",
             "limits",
@@ -111,6 +112,7 @@ pub(super) fn load_registered_source(
     crate::validation::validate_source_identity(&pipeline, &mut errors);
     crate::execution::validate_pipeline_limits(&pipeline, &mut errors);
     crate::execution::validate_pipeline_resources(&pipeline, &mut errors);
+    crate::calendar::validate_time_zone(&pipeline, &mut errors);
     crate::interval::validate_interval_seconds(&pipeline, &mut errors);
     crate::maintenance::validate_maintenance(&pipeline, &mut errors);
     crate::quality::refuse_for_family(&pipeline, &mut errors);

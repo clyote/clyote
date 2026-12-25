@@ -1,5 +1,6 @@
 //! Sub-schedule cadence (`interval_seconds`): uniform cron period parsing, validation against
 //! the schedule period and run cap, and deadline-overlap warning helper.
+use crate::calendar::{INVALID_TIME_ZONE_CODE, TIME_ZONE_FIELD};
 use crate::diagnostics::{Diagnostic, diagnostic};
 use crate::execution::{Limits, PipelineLimits};
 use serde_json::Value;
@@ -144,6 +145,15 @@ pub fn parse_interval_config(
     let Some(raw) = pipeline.get(INTERVAL_SECONDS_FIELD) else {
         return Ok(None);
     };
+    // A time zone is read by the calendar of `schedule`; an interval repeats in real time.
+    if pipeline.get(TIME_ZONE_FIELD).is_some() {
+        return Err(diagnostic(
+            INVALID_TIME_ZONE_CODE,
+            "pipeline",
+            "/schedule_time_zone",
+            "schedule_time_zone goes with schedule alone: remove interval_seconds, or the time zone.",
+        ));
+    }
     let Some(interval) = raw.as_u64() else {
         return Err(invalid_interval_diagnostic());
     };

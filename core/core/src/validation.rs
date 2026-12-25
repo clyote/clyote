@@ -668,6 +668,7 @@ pub(crate) fn validate_configs(
             "source_identity",
             "streams",
             "schedule",
+            crate::calendar::TIME_ZONE_FIELD,
             "interval_seconds",
             "maintenance",
             "secrets",
@@ -722,9 +723,10 @@ pub(crate) fn validate_configs(
             "CLY-SCHEDULE-INVALID",
             "pipeline",
             "/schedule",
-            "An optional schedule must be a five-field numeric Unix-cron expression (minute hour day-of-month month day-of-week).",
+            crate::calendar::SCHEDULE_MESSAGE,
         ));
     }
+    crate::calendar::validate_time_zone(pipeline, &mut errors);
     crate::interval::validate_interval_seconds(pipeline, &mut errors);
     crate::maintenance::validate_maintenance(pipeline, &mut errors);
     validate_secret_references(pipeline, &mut errors);
