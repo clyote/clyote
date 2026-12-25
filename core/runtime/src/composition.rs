@@ -131,6 +131,13 @@ pub fn secrets() -> Result<Secrets, ExecutionError> {
     }
 }
 
+/// The port of [`secrets`] for a password the operator gave the process itself, such as that of
+/// its token ledger: `reference` is read whatever the list of `--secret-ref` holds. Never for a
+/// reference a document wrote.
+pub fn secrets_with(reference: &str) -> Result<Secrets, ExecutionError> {
+    secrets().map(|secrets| secrets.holding(reference))
+}
+
 /// The secret port of an operator command, built when the first secret is asked for. A command
 /// on a destination that needs none (an object store, a directory, a database file) never builds
 /// a backend, so a missing or unreadable `CLYOTE_LOCAL_SECRETS_FILE` does not fail it.
@@ -184,6 +191,14 @@ fn aws_references_absent(plan: &clyote_core::execution::ExecutionPlan) -> bool {
 }
 
 impl Secrets {
+    /// The same port, whose list, when there is one, also holds `reference`.
+    fn holding(mut self, reference: &str) -> Self {
+        if let Some(listed) = &mut self.listed {
+            listed.push(reference.to_owned());
+        }
+        self
+    }
+
     pub fn is_local(&self) -> bool {
         #[cfg(feature = "secrets")]
         if matches!(self.backend, Backend::Cloud(_)) {

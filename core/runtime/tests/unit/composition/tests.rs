@@ -286,3 +286,35 @@ fn a_listed_reference_covers_its_numbered_versions_and_no_other_secret() {
         assert!(!reference_listed(&numbered, other), "{other}");
     }
 }
+
+/// A password the operator gave the process is read beside the list, and a document that names it
+/// is refused all the same.
+#[test]
+fn the_operators_own_password_is_read_beside_the_list() {
+    register_rules();
+    let listed = "projects/local/secrets/token/versions/latest";
+    let ledger = "projects/local/secrets/ledger/versions/latest";
+    let entries = json!({
+        ledger: {"version": "projects/local/secrets/ledger/versions/1", "value": "fixture-ledger"},
+    });
+    let held = || {
+        let mut secrets = Secrets::new(Backend::Local(read(&entries).unwrap()));
+        secrets.listed = Some(vec![listed.to_owned()]);
+        secrets
+    };
+    assert!(!held().may_name(ledger));
+    assert!(matches!(
+        held().access(ledger, Duration::from_secs(1)),
+        Err(ExecutionError::Secret)
+    ));
+    assert!(
+        held()
+            .holding(ledger)
+            .access(ledger, Duration::from_secs(1))
+            .is_ok()
+    );
+    // With no list there is none to add to.
+    let mut open = Secrets::new(Backend::Local(read(&entries).unwrap()));
+    open.listed = None;
+    assert!(open.holding(ledger).listed.is_none());
+}

@@ -585,6 +585,24 @@ fn what_an_entry_sets_beyond_the_command_is_named_without_its_value() {
         "{:?}",
         outcome.lines
     );
+    // A table of variables that is not read to its end is named as a whole.
+    let unread = format!(
+        "{written}env = {{ NESTED = {{ A = \"1\" }}, LD_PRELOAD = \"/opt/madeup-library\" }}\n"
+    );
+    machine.put(path, &unread);
+    let outcome = install(&machine.host, &add(Client::Codex, true)).unwrap();
+    assert!(
+        outcome.lines.iter().any(|said| said
+            == "The entry also sets `env`, which this command does not write. Read it before you approve the server."),
+        "{:?}",
+        outcome.lines
+    );
+    machine.put(
+        path,
+        &format!(
+            "{written}cwd = \"/opt/madeup-folder\"\n\n[mcp_servers.clyote.env]\nLD_PRELOAD = \"/opt/madeup-library\"\n"
+        ),
+    );
     // An edit that replaces the command keeps both, and says so again.
     let mut replaced = add(Client::Codex, true);
     replaced.server.secret_env = vec!["API_TOKEN".to_owned()];

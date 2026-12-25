@@ -11,9 +11,9 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - **`settings.yaml` takes `log`:** `level` and `format`, the defaults of `--log-level` and `--log-format` for `run`, `serve`, `transform run` and `enrich run` of the folder. Flags and variables win over them. See [Shared settings](docs/operations/deployment-contract.md#shared-settings-settingsyaml).
 - **`settings.yaml` takes `secrets.expiry_notice_days`:** how many days before the `expires_on` of a secret the warnings start, from 0 to 365. Without it they start 14 days before, as before. See [When a key expires](docs/operations/pipeline-keys.md#when-a-key-expires).
-- **`settings.yaml` takes `resources`:** `instance_memory_bytes`, the most memory a process of the folder may use, and `dedup_spill_dir`, the folder of its spill files. The variables of the same names win over them. `serve --serve-project` takes them from the file beside its own. See [Shared settings](docs/operations/deployment-contract.md#shared-settings-settingsyaml).
+- **`settings.yaml` takes `resources`:** `instance_memory_bytes`, the most memory a process of the folder may use, and `dedup_spill_dir`, the folder of its spill files. The variables of the same names win over them. A command that the MCP server starts counts the memory of the file as 4 GiB at most on a machine with no container limit. `serve --serve-project` takes them from the file beside its own. See [Shared settings](docs/operations/deployment-contract.md#shared-settings-settingsyaml).
 - **`settings.yaml` takes `serve`:** `bind`, `port` and `max_active_runs`, the defaults of `--bind`, `--port` and `--max-active-runs`. The flags win, and a bind beyond loopback still needs a serve token. See [Shared settings](docs/operations/deployment-contract.md#shared-settings-settingsyaml).
-- **MCP: name the secrets of a store a document may read,** with `--secret-ref REFERENCE`, once for each. Once one is given, no other secret of Secret Manager, `awssm:` or the local secrets file is read, and `validate` says which one is missing (`CLY-SECRET-REFERENCE-NOT-ALLOWED`). `mcp install` writes the option into the entry. Without it nothing changes. See [Start-up options](docs/operations/mcp.md#start-up-options).
+- **MCP: name the secrets of a store a document may read,** with `--secret-ref REFERENCE`, once for each. Once one is given, a document reads no other secret of Secret Manager, `awssm:` or the local secrets file, and `validate` says which one is missing (`CLY-SECRET-REFERENCE-NOT-ALLOWED`). `mcp install` writes the option into the entry. Without it nothing changes. See [Start-up options](docs/operations/mcp.md#start-up-options).
 
 ### Changed
 
@@ -36,6 +36,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A cursor of format `%Y-%m-%dT%H:00:00.0000000%z` is read. No value in it was read before.
 - A CSV answer that starts with a byte order mark is read like one without. The mark was part of the first column's name, and the column was null.
 - A `CLYOTE_INSTANCE_MEMORY_BYTES` that is not a whole number of bytes, such as `2Gi`, now logs a WARNING that says it is not read. The limits are as before.
+- **MCP:** a tool that writes refuses a DuckDB destination whose `temp_directory` is outside `--workdir`, as it does its `path`. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **MCP:** a run into a table of any destination names its streams as `stream` arguments take them, as one into BigQuery or DuckDB does.
 - **MCP:** `run` takes `stage` or `step`, not both: a call with both is refused with `CLY-MCP-ARGUMENT-INVALID`.
 - The MCP page says where a secret can go: to the host of the `source` or the `destination` block, also for a secret of a store that the login of the server can read, which is not masked. See [Safety](docs/operations/mcp.md#safety).
@@ -49,7 +50,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **Excel in the `files` source:** dates of workbooks that count from 1904, text with a Japanese reading aid, empty shared strings and empty cells written without a reference are read right. A cell that names a shared string the workbook does not have, or a workbook of several sheets that does not say which file holds the one read, stops the run.
 - **Memory:** an Excel, Parquet or ORC file whose repeated text passes the memory limit is refused earlier, and such a Parquet file is no longer called unreadable.
 - **Local folders of a `files` source:** a run says how many links that lead outside the folder or have no target, and names that are not UTF-8, it did not read. A link with no target no longer stops the run.
-- **Templates:** `replace`, `join` and `regex_replace` refuse a text over 64 KiB before they build it, and `day_delta` refuses a day count outside the range of a date.
+- **Templates:** the methods `x.replace(...)` and `sep.join(...)` and the filter `regex_replace` refuse a text over 64 KiB before they build it, the filters `x | replace(...)` and `x | join(...)` one over 64 MiB, and `day_delta` refuses a day count outside the range of a date.
 - A cursor of format `%Y-%m-%dT%H` reads a value with a letter outside ASCII as no date, with the usual error.
 - A record with a key named `$serde_json::private::Number` keeps the object it was sent with when Clyote reads its own rows again, in parallel reads, deduplication, repartition and repairs. Before, it could become a number or stop the run.
 - **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.

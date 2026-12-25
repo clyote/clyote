@@ -18,6 +18,11 @@ const CGROUP_V1_MEMORY_LIMIT: &str = "/sys/fs/cgroup/memory/memory.limit_in_byte
 #[cfg(target_os = "linux")]
 const HOST_MEMORY_FILE: &str = "/proc/meminfo";
 
+/// The most that `settings.yaml` counts as under `clyote mcp` with no limit of the container. A
+/// transform takes a quarter of the memory for each buffer, and a quarter of this is the 1 GiB it
+/// has without the key.
+const MAX_MCP_FILE_BYTES: u64 = 4 << 30;
+
 /// The smallest and largest instance memory a limit may name (64 MiB to 1 TiB).
 const MIN_INSTANCE_BYTES: u64 = clyote_core::settings::MIN_INSTANCE_MEMORY_BYTES;
 const MAX_INSTANCE_BYTES: u64 = clyote_core::settings::MAX_INSTANCE_MEMORY_BYTES;
@@ -51,15 +56,19 @@ fn file_memory() -> Option<u64> {
 /// The memory when the variable names none. What `settings.yaml` names is the most the process may
 /// use, so the smaller of it and the limit of the container counts. A command of `clyote mcp` takes
 /// it only when it is smaller than what the command could use without it, the container's limit or
-/// else the machine's memory: an agent can write the file.
+/// else the machine's memory: an agent can write the file. With no limit of the container it also
+/// counts as [`MAX_MCP_FILE_BYTES`] at most.
 fn memory_without_variable(
     file: Option<u64>,
     container: Option<u64>,
     of_a_server: bool,
     host: Option<u64>,
 ) -> Option<u64> {
-    let file =
+    let mut file =
         file.filter(|bytes| !of_a_server || container.or(host).is_some_and(|most| *bytes < most));
+    if of_a_server && container.is_none() {
+        file = file.map(|bytes| bytes.min(MAX_MCP_FILE_BYTES));
+    }
     match (file, container) {
         (Some(file), Some(container)) => Some(file.min(container)),
         (file, container) => file.or(container),

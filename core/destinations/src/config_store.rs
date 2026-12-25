@@ -59,7 +59,7 @@ fn open_postgres(
     server: &clyote_runtime::config_location::PostgresLocation,
 ) -> Result<Box<dyn ConfigStore>, Refusal> {
     use clyote_core::execution::resolve_destination_secret;
-    use clyote_runtime::composition::LazySecrets;
+    use clyote_runtime::composition::secrets_with;
     use std::time::Duration;
 
     let invalid = |message: &str| Refusal::new(LOCATION_INVALID, message.to_owned());
@@ -71,17 +71,19 @@ fn open_postgres(
             "a postgres:// location needs ?username=NAME&password_secret=env:VARIABLE",
         ));
     };
-    let mut secrets = LazySecrets::default();
+    let unread = || {
+        Refusal::new(
+            STORE_UNAVAILABLE,
+            "a secret the config location names was not read: set the variable its `env:` \
+             reference names",
+        )
+    };
+    // The address is the operator's, never a document's, so `--secret-ref` need not list this.
+    let mut secrets = secrets_with(password_secret).map_err(|_| unread())?;
     let mut read = |reference: &str| {
         resolve_destination_secret(&mut secrets, reference, None, Duration::from_secs(10))
             .map(|secret| secret.value)
-            .map_err(|_| {
-                Refusal::new(
-                    STORE_UNAVAILABLE,
-                    "a secret the config location names was not read: set the variable its \
-                     `env:` reference names",
-                )
-            })
+            .map_err(|_| unread())
     };
     // The user may be a reference too, as a password always is.
     let username = if username.starts_with("env:") {
