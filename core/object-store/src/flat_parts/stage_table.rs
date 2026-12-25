@@ -3,8 +3,8 @@
 //!
 //! The first publication of the table decides the folder, and two things keep it: the owner marker
 //! of the folder in the control store, which the decision creates, and the publication record,
-//! which names it from the first copy on. A table that an earlier release published under its own
-//! raw path has a record that names none, and stays there.
+//! which names it from the first copy on. A table already published under its own raw path has a
+//! record that names none, and stays there.
 //!
 //! No folder of one table holds the folder of another: a stage's own folder has an owner marker
 //! too, so no table and no stream takes it.
@@ -40,8 +40,7 @@ pub struct TableRun<'a> {
 /// - the Pipeline's raw path, `data/<raw path>/<table>/`;
 /// - when a stream, a table of another stage or another owner takes that name, the stage's own
 ///   folder, `data/<raw path>/<stage>/<table>/`;
-/// - its own raw path when the stage's folder is taken too, or when an earlier release left files
-///   there.
+/// - its own raw path when the stage's folder is taken too, or when files are there already.
 ///
 /// # Errors
 /// The reason class of the publication that stays pending.

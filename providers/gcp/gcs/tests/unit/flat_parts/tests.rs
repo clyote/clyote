@@ -163,7 +163,7 @@ pub(crate) fn store() -> Store {
     GcsObjectStore::new(BUCKET.to_owned(), Shared::default())
 }
 
-/// A stream an earlier release published: its record names no area, which is `raw/`.
+/// A stream published under `raw/`: its record names no area.
 pub(crate) fn published_under_raw(store: &mut Store) {
     let record = serde_json::to_vec(&FlatPartsState::empty(CONN, KEY)).unwrap();
     assert!(matches!(
@@ -1256,7 +1256,7 @@ fn partitioned_empty_part_publishes_under_epoch_day_and_compaction_keeps_it() {
     );
 }
 
-// Where a stream is published: data/ for a new one, raw/ for one an earlier release published.
+// Where a stream is published: data/ for a new one, raw/ for one already published there.
 
 /// Every object under the destination prefix that is not the hidden area's, by its key.
 fn published_keys(store: &Store) -> Vec<String> {
@@ -1302,7 +1302,7 @@ fn a_new_stream_is_published_under_data_and_its_record_says_so() {
 }
 
 #[test]
-fn a_record_without_an_area_is_an_earlier_releases_and_stays_under_raw() {
+fn a_record_without_an_area_is_published_under_raw_and_stays_there() {
     let mut store = store();
     published_under_raw(&mut store);
     committed_once(&mut store);

@@ -209,7 +209,7 @@ fn a_recovered_download_target_is_checked_again_before_any_request() {
     let mut stored = SourceJobRecord::decode(&entry.1).unwrap();
     assert_eq!(stored.status, SourceJobStatus::Running);
     assert!(stored.download_target.is_none());
-    // A record of an earlier release holds the address.
+    // A stored record that holds the address.
     stored
         .mark_completed("https://files.example.invalid/job-1.json".to_owned())
         .unwrap();

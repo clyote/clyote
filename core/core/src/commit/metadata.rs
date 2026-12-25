@@ -18,8 +18,8 @@ use std::{collections::BTreeMap, time::Duration};
 pub const POINTER_SCHEMA_VERSION_RECORD_METADATA: u32 = 5;
 
 /// Adds `RecordReservation::loaded_at` and `RecordGeneration::published_loaded_at`, which carry
-/// `_clyote_loaded_at`. An older binary would drop them on its next write, and the next unit would
-/// then no longer be later than the last, so it refuses a pointer at this version.
+/// `_clyote_loaded_at`. A binary that does not know them would drop them on its next write, and the
+/// next unit would then no longer be later than the last, so it refuses a pointer at this version.
 pub const POINTER_SCHEMA_VERSION_LOADED_AT: u32 = 10;
 
 mod inspection;

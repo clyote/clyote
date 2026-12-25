@@ -234,8 +234,8 @@ pub const FILE_LANDING_COLUMNS: [&str; 8] = crate::mapping::file_columns::FILE_C
 /// the single-file columns above. The name is reserved so a schema column cannot take it.
 pub const FILES_COLUMN: &str = crate::mapping::file_columns::FILE_LIST_COLUMN;
 
-/// The column an earlier build wrote into the final tables of the SQL destinations. It is not
-/// part of the contract and nothing writes it: a table that has it keeps it, relaxed to nullable,
+/// A column of the final tables of the SQL destinations that is not part of the contract and that
+/// nothing writes: a table that has it keeps it, relaxed to nullable,
 /// and a reader must not depend on it. Staging may hold a position of its own under a name of its
 /// own; a final table never does.
 pub const RETIRED_ORDINAL_COLUMN: &str = "_clyote_row_ordinal";

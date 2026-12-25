@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Names that older releases installed beside `clyote`. A command is written `clyote <word> ...`.
+# Names of executables that a document does not write. A command is written `clyote <word> ...`.
 FORMER_NAMES = ("clyote-transform", "clyote-enrich", "clyote-ops", "clyote-mcp")
 ALWAYS = {"--help", "-h", "--version", "-V"}
 # The kinds `help` takes, as `clyote help pipeline`.

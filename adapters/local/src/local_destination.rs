@@ -49,8 +49,7 @@ const CONTROL_DIRECTORY: &str = "control";
 const DOCUMENT_FOLDER_FIELD: &str = "document_folder";
 /// Set beside them when documents of other folders reach the same root. No document writes it.
 const SHARED_ROOT_FIELD: &str = "shared_root";
-/// The relative `path`s an earlier release was given, which its documentation and `create pipeline`
-/// used: where the state of a Pipeline whose `path` was removed still is.
+/// The relative `path`s looked in for the state of a Pipeline whose `path` was removed.
 const FORMER_PATHS: [&str; 2] = ["data", "data/raw"];
 /// The file of such a store that names the folder of the documents it belongs to.
 const DOCUMENT_FOLDER_FILE: &str = ".document-folder";
@@ -147,8 +146,8 @@ fn holds_pipeline(directory: &Path, pipeline_id: &str) -> bool {
     })
 }
 
-/// The line of a run of a destination without a `path` that starts from nothing while a store an
-/// earlier release wrote beside the Pipeline holds its state. `None` for every other run.
+/// The line of a run of a destination without a `path` that starts from nothing while a store
+/// beside the Pipeline holds its state. `None` for every other run.
 #[must_use]
 pub fn former_store_warning(destination: &Value, pipeline_id: &str) -> Option<String> {
     let store = destination.get(PATH_FIELD)?.as_str()?;

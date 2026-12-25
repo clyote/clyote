@@ -565,7 +565,7 @@ fn state_from_0_4_6_goes_on_in_0_4_5() {
     let (outcome, sink, _) = run(&[&[(1, 1), (2, 2)], &[(3, 3)]]);
     outcome.unwrap();
     let stored = serde_json::to_value(&sink.commits[0].0).unwrap();
-    // A commit between two pages is an ordinary checkpoint: no field an earlier release lacks.
+    // A commit between two pages is an ordinary checkpoint: no field of its own.
     let mut fields: Vec<&str> = stored
         .as_object()
         .unwrap()

@@ -247,7 +247,7 @@ impl DestinationConfig {
             "write_mode": self.write_mode,
             "schema": self.schema,
         });
-        // Preserve the fingerprint of documents already used by an earlier release.
+        // The key is in the fingerprint only when set, so a document without it keeps its own.
         if self.reject_empty_overwrite == Some(true) {
             config["reject_empty_overwrite"] = Value::Bool(true);
         }

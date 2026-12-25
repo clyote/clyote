@@ -223,7 +223,7 @@ fn a_taxonomy_lock_is_written_once_under_the_pipeline_in_the_hidden_area() {
 }
 
 /// A store whose destination has a `control` block: the logical names are the declared place, and
-/// the names under `_clyote/control/` are what an earlier release left beside the data.
+/// the names under `_clyote/control/` are the records beside the data.
 mod control_place {
     use std::sync::Arc;
 

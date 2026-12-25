@@ -579,7 +579,7 @@ fn a_history_entry_names_its_repair_at_version_10_only() {
     pointer.schema_version = POINTER_SCHEMA_VERSION_REPAIRS;
     pointer.history = vec![committed(Some("x1"))];
     assert_eq!(decode(&pointer), Err(CommitError::InvalidPointer));
-    // An entry without a repair is the entry older binaries wrote, byte for byte.
+    // An entry without a repair says nothing of one.
     let plain = serde_json::to_string(&committed(None)).unwrap();
     assert!(!plain.contains("repair_id"));
 }

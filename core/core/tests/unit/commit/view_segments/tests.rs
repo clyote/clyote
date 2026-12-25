@@ -269,7 +269,7 @@ fn a_view_past_its_inline_bound_moves_its_objects_into_a_segment_in_order() {
         .unwrap();
     assert_eq!(visible.objects, expected);
     // A pointer with segments decodes, and only at its own schema version: as version 1 or 2
-    // an older binary would read it and drop the segments.
+    // a binary without segments would read it and drop them.
     let bytes = serde_json::to_vec(&pointer).unwrap();
     assert_eq!(decode_pointer(&bytes).unwrap(), pointer);
     for older in [

@@ -1706,7 +1706,7 @@ fn an_upload_and_the_check_that_follows_it_end_together_by_the_timeout_the_uploa
     );
 }
 
-/// Puts `name` into the fake store's control objects, as a store of an earlier release holds it.
+/// Puts `name` into the fake store's control objects.
 fn plant(store: &mut GcsObjectStore<FakeStorage>, name: &str) {
     store.client.control.insert(
         format!("{}/{name}", store.bucket),

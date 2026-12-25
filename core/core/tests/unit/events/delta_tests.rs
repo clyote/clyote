@@ -226,7 +226,7 @@ fn a_publication_killed_after_some_batches_resumes_and_sends_the_rest_once() {
     assert!(cursor.get("position").is_none());
     assert_eq!(
         cursor["schema_version"], CURSOR_SCHEMA_VERSION,
-        "a cursor with no position is the version earlier builds wrote"
+        "a cursor with no position has the version without one"
     );
 }
 
@@ -305,7 +305,7 @@ fn a_version_one_cursor_still_works() {
     pointer.commit(&mut control, &mut decoder, "run-1", &[("o1", table(1, 2))]);
     let mut publisher = FakePublisher::accepting();
     publish(&mut control, &mut decoder, &mut publisher, "run-1");
-    // The cursor an earlier build wrote.
+    // A cursor without a position.
     let stored = control.objects[&event_cursor_path(PIPELINE)].generation;
     control.objects.insert(
         event_cursor_path(PIPELINE),

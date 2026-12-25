@@ -135,8 +135,8 @@ pub(super) fn database_ignores(root: &Path, id: &str, path: &str) -> Vec<String>
 /// The member of `product.lock` that names the release that wrote it.
 pub(super) const RELEASE: &str = "clyote_version";
 
-/// Whether the `product.lock` `existing` was written by an earlier release for the same documents
-/// as `lock`, the one of this release. Its `schemas/` and its lock are then written again.
+/// Whether the `product.lock` `existing` was written by a lower version for the same documents
+/// as `lock`, the one of this binary. Its `schemas/` and its lock are then written again.
 pub(super) fn from_an_earlier_release(existing: &Value, lock: &Value) -> bool {
     let release = |lock: &Value| -> Option<Vec<u64>> {
         let version = lock[RELEASE].as_str()?.split(['-', '+']).next()?;
@@ -148,7 +148,7 @@ pub(super) fn from_an_earlier_release(existing: &Value, lock: &Value) -> bool {
 }
 
 /// `ids` are the pipeline folders this run creates (the pipeline and, with `--kind transform`, its `clyote-transform` one).
-/// With `upgraded`, the `schemas/` of an earlier release are replaced.
+/// With `upgraded`, the `schemas/` of a lower version are replaced.
 pub(super) fn preflight(
     root: &Path,
     files: &Files,

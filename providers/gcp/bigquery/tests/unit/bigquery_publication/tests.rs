@@ -2334,7 +2334,7 @@ fn bigquery_append_without_a_recorded_schema_document_stays_refused() {
     )
     .0
     .unwrap();
-    // A pointer written by an older Clyote has no schema document: the change is not proved.
+    // A pointer without a schema document: the change is not proved.
     store
         .client_mut()
         .control

@@ -391,7 +391,7 @@ fn removal_writes_the_pointer_back_at_version_8_and_the_repair_restores_the_inde
         pointer.schema_version,
         POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE
     );
-    // The release before the index reads it again.
+    // A check without the index accepts it again.
     assert!(pointer.schema_version_valid_through(POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE));
     assert!(decode_pointer(&serde_json::to_vec(&pointer).unwrap()).is_ok());
     let again = remove_run_index(&mut store, "conn", T, &mut history)

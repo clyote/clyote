@@ -17,7 +17,7 @@ use crate::{DESTINATION_TYPE, MSSQL_COMMIT_PREFIX};
 /// pipeline pointer in the same database transaction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MssqlCommitRecord {
-    /// Shared execution-budget observations; receipts from older builds have none.
+    /// Shared execution-budget observations; a receipt may have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_estimate: Option<clyote_core::execution::MemoryMetrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

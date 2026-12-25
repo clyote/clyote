@@ -50,8 +50,7 @@ use run_blocks::{
     RunBlock, Start, blocks_within, durable_blocks, progress_of, run_blocks, validated_start,
 };
 
-/// The cursor format without a position. A cursor that holds none is written in this format, so it is
-/// byte for byte what earlier builds wrote.
+/// The cursor format without a position. A cursor that holds none is written in this format.
 pub const CURSOR_SCHEMA_VERSION: u32 = 1;
 /// The cursor format that carries a [`ResumePosition`]. It is written only while a run is partly published.
 pub const CURSOR_SCHEMA_VERSION_POSITION: u32 = 2;
@@ -1126,7 +1125,7 @@ fn write_cursor<C: CommitControlPort + ?Sized>(
     position: Option<ResumePosition>,
     expected: Option<u64>,
 ) -> Result<u64, EventError> {
-    // Only a cursor that holds a position needs the newer format; any other stays what earlier builds wrote.
+    // Only a cursor that holds a position needs the position format.
     let schema_version = if position.is_some() {
         CURSOR_SCHEMA_VERSION_POSITION
     } else {

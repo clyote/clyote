@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Receipt {
-    /// Shared execution-budget observations; receipts from older builds have none.
+    /// Shared execution-budget observations; a receipt may have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_estimate: Option<clyote_core::execution::MemoryMetrics>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

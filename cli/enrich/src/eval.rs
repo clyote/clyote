@@ -384,7 +384,7 @@ fn table_of(block: &EnrichBlock, args: &EvalArgs) -> Result<String, Diagnostic> 
 
 fn read_set(path: &Path, base: &Path) -> Result<Vec<Labelled>, Diagnostic> {
     // A path typed on the command line is read from the current folder; the Pipeline's folder is
-    // where earlier releases read it, so it is tried next.
+    // tried next.
     let path = if path.is_absolute() || path.is_file() {
         path.to_path_buf()
     } else {

@@ -742,7 +742,7 @@ fn pointers_without_entries_keep_their_versions_and_an_entry_needs_the_newer_one
     assert_eq!(decoded.schema_version, POINTER_SCHEMA_VERSION);
     assert!(decoded.continuations.is_empty());
 
-    // An entry at a version an older binary would accept is refused: it would be dropped.
+    // An entry at a version without continuations is refused: it would be dropped.
     pointer_json["continuations"] = serde_json::json!({
         "items": {"key": "a".repeat(64), "generation_id": "run.attempt",
                   "attempts": [{"run_id": "run", "attempt_id": "attempt"}]}

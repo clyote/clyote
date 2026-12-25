@@ -221,7 +221,7 @@ pub fn raw_stream_prefix(prefix: &str, raw_path: &str, dir: &str) -> String {
         + "/"
 }
 
-/// `[<prefix>/]data/<raw_path>/<raw_name>/`, or the `raw/` folder of an earlier release: the
+/// `[<prefix>/]data/<raw_path>/<raw_name>/`, or its `raw/` folder: the
 /// folder of one stream in `area`. Under `data/` each name is spelled by
 /// [`clyote_core::raw_names::folder_name`]; a `raw_path` with a `/` is one folder inside another,
 /// which only a stage's table has ([`stage_table`]).
@@ -454,8 +454,7 @@ pub struct FlatPartsState {
     /// normal case, and then absent from the record.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub at_risk: BTreeMap<String, (u64, u64)>,
-    /// Where the stream is published. It never changes. Absent for `raw/`, so a record written by
-    /// an earlier release reads as it was.
+    /// Where the stream is published. It never changes. Absent for `raw/`.
     #[serde(default, skip_serializing_if = "Area::is_raw")]
     pub area: Area,
     /// The raw path the stream's folder lies under when it is not the target's: a stage's table

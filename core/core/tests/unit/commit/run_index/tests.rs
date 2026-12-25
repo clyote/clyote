@@ -425,7 +425,7 @@ fn a_binary_that_predates_the_index_refuses_an_indexed_pointer() {
     let pointer = pointer_of(&store);
     assert_eq!(pointer.schema_version, POINTER_SCHEMA_VERSION_RUN_INDEX);
     assert!(pointer.has_valid_schema_version());
-    // The accepted-versions check of the release before the index stops at version 8.
+    // An accepted-versions check without the index stops at version 8.
     assert!(!pointer.schema_version_valid_through(POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE));
     let mut without_field = pointer.clone();
     without_field.run_index = None;

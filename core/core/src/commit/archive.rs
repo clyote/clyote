@@ -98,7 +98,7 @@ pub fn archive_segment_path(pipeline_id: &str, sequence: u64, sha256: &str) -> S
 impl CommitPointer {
     /// Whether the version matches the pointer's state: 1 with neither an `archive_head` nor a
     /// view segment, 2 with a head and no segment, 3 with view segments (a head or not). A view
-    /// segment is safe only at 3: an older binary would drop it on its next write.
+    /// segment is safe only at 3: a binary that does not know it would drop it on its next write.
     pub fn has_valid_schema_version(&self) -> bool {
         self.schema_version_valid_through(super::POINTER_SCHEMA_VERSION_REPAIRS)
             || self.version_lost_to_index_removal().is_some()

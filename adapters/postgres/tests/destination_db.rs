@@ -3802,7 +3802,7 @@ fn the_run_views_are_made_once_and_left_to_a_newer_release() {
         Some("clyote:run-view:v99")
     );
 
-    // An earlier release made it: it is made again. A table that has a name keeps it.
+    // A view of a lower version is made again. A table that has a name keeps it.
     client
         .batch_execute(&format!(
             "{}; DROP VIEW {1}; CREATE TABLE {1} (kept text)",

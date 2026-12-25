@@ -16,7 +16,7 @@
 //! on the same destination or the same control place, or cannot be read. Without `--delete`
 //! nothing is created or written.
 //!
-//! With a `control` block, the entries in the place it names and those an earlier release left
+//! With a `control` block, the entries in the place it names and those
 //! beside the data are both listed and removed.
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};

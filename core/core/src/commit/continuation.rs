@@ -32,8 +32,8 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::time::Duration;
 
-/// Pointer schema version once an entry may be present. Older binaries refuse it instead of
-/// dropping the entry on their next write.
+/// Pointer schema version once an entry may be present. A binary that does not know it
+/// refuses it instead of dropping the entry on its next write.
 pub const POINTER_SCHEMA_VERSION_CONTINUATIONS: u32 = 4;
 pub const CONTINUATION_SCHEMA_VERSION: u32 = 1;
 /// Attempts one generation may span before it starts over.

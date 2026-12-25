@@ -794,7 +794,7 @@ pub fn object_specification(destination_type: &str) -> Value {
                 "resume_full_refresh": {"type":"boolean", "default":false, "description":"Keep each complete page of a full-refresh stream so an interrupted run (a crash, an expired lease, a transient source failure) continues after its last page instead of starting over; the pages of every attempt publish in one commit. One selected unpartitioned stream paginated by a cursor token, with write_mode append or overwrite."},
                 "resume_max_age_seconds": {"type":"integer", "minimum":60, "maximum":604800, "default":3600, "description":"With resume_full_refresh: a saved position older than this restarts the stream from its first page."},
                 "stream_schemas": {"type":"object", "additionalProperties": {"type":"object"}, "description":"A stream's own JSON Schema, by stream name; the other streams use schema."},
-                "raw_path": {"type":"string", "minLength":1, "maxLength":128, "pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$", "description":"The folder below data/ this pipeline publishes under (layout: flat_parts; below raw/ for what an earlier release published there) and, in a bucket, below raw/ for the files it lands (raw/<raw_path>/_files/). Default: the pipeline ID."}
+                "raw_path": {"type":"string", "minLength":1, "maxLength":128, "pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$", "description":"The folder below data/ this pipeline publishes under (layout: flat_parts; below raw/ for what is already published there) and, in a bucket, below raw/ for the files it lands (raw/<raw_path>/_files/). Default: the pipeline ID."}
             }
         }
     });

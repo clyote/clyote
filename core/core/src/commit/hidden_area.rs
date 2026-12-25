@@ -2,7 +2,7 @@
 //! beside the published data. A reader of committed data (an external table, a query engine, a
 //! person browsing the bucket) is pointed at the published data and never needs these names:
 //! `layout: flat_parts` publishes it under `[<prefix>/]data/<pipeline>/<table>/`, or under
-//! `[<prefix>/]raw/` for a stream that an earlier release published.
+//! `[<prefix>/]raw/` for a stream already published there.
 //!
 //! The hidden area has four reserved directories and nothing else at its root:
 //!
