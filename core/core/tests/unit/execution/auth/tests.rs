@@ -54,6 +54,8 @@ struct Http {
     clock: TestClock,
     step: i64,
     elapsed_step: u64,
+    /// The credentials the run told the transport.
+    obtained: Vec<String>,
 }
 impl Http {
     fn new(clock: &TestClock, replies: Vec<(u16, Value)>) -> Self {
@@ -73,6 +75,7 @@ impl Http {
             clock: clock.clone(),
             step: 0,
             elapsed_step: 0,
+            obtained: Vec::new(),
         }
     }
     fn authorization(&self) -> Vec<Option<&str>> {
@@ -88,6 +91,9 @@ impl Http {
     }
 }
 impl HttpPort for Http {
+    fn credential_obtained(&mut self, value: &str) {
+        self.obtained.push(value.to_owned());
+    }
     fn send(
         &mut self,
         r: &HttpRequest,

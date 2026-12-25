@@ -758,6 +758,12 @@ impl ExecutionPlan {
             .collect()
     }
 
+    /// With `record_as: json`, each stream with the key and cursor fields that no schema
+    /// declares, so its table has no column for them.
+    pub fn record_as_keys_without_column(&self) -> &[(String, Vec<String>)] {
+        self.record_columns.keys_without_column()
+    }
+
     /// The destination schema of the stream as it was before `record_as` chose its columns: the
     /// form a value arrives in is read from it, so that the record is that of `fields`.
     pub(crate) fn authored_schema_of(&self, index: usize) -> Option<&Value> {

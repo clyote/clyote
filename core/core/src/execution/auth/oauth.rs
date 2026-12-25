@@ -892,6 +892,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 .begin_rotation(&secret, timeout);
             let value =
                 begun.map_err(|error| self.rotation_failed(RotationStage::Claim, &error))?;
+            // Another run may have left a value this one did not start with.
+            self.http.credential_obtained(&value.value);
+            self.usage.secrets().hide(&value.value);
             let prepared = (|| {
                 super::super::validate_pin(&latest_version(&resource), &value.version)?;
                 if !usable(&value.value) {
@@ -1085,6 +1088,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if current == Some(new) {
             return Ok(());
         }
+        self.http.credential_obtained(new);
+        self.usage.secrets().hide(new);
         let resource = self
             .plan
             .secrets

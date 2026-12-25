@@ -2060,7 +2060,10 @@ fn a_secret_json_may_reach_a_claim_only_through_its_plain_fields() {
         compile_with(&|a| a["additional_jwt_headers"] = json!({"x-note": read("client_email")}))
             .is_err()
     );
+    // The key id is the one plain field a header takes, and only as `kid`.
+    assert!(compile_with(&|a| a["jwt_headers"] = json!({"kid": read("private_key_id")})).is_ok());
     assert!(compile_with(&|a| a["jwt_headers"] = json!({"kid": read("client_email")})).is_err());
+    assert!(compile_with(&|a| a["jwt_headers"] = json!({"typ": read("private_key_id")})).is_err());
     // The signing key is the `private_key` field and nothing else.
     for field in ["client_email", "token_uri"] {
         assert!(

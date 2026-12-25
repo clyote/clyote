@@ -56,9 +56,13 @@ impl ExecutionPlan {
         if self.quality.is_empty() && opened.is_empty() {
             return crate::sources::execute_selected(self, selected_id, context);
         }
-        super::quality_sink::execute_checked(&self.quality, opened, context, |context| {
-            crate::sources::execute_selected(self, selected_id, context)
-        })
+        super::quality_sink::execute_checked(
+            &self.quality,
+            opened,
+            &self.record_columns,
+            context,
+            |context| crate::sources::execute_selected(self, selected_id, context),
+        )
     }
 
     /// Install the checks of the selected streams: the manifest stream's `quality` block is the

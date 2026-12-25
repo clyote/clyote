@@ -1155,12 +1155,14 @@ pub fn print_run_error_with_history(
         details,
         history_error,
         &[],
+        None,
     );
 }
 
 /// [`print_run_error_with_history`] for the last run of a chain (`--max-runs`): with `json` and
 /// more than one id in `run_ids`, the error object also lists every run of the chain, so the runs
-/// before the failed one are not hidden.
+/// before the failed one are not hidden. `source_message` is the message of the retry rule that
+/// ended the run: the object carries it, and the caller prints its text line.
 #[allow(clippy::too_many_arguments)]
 pub fn print_run_error_in_chain(
     console: &mut dyn Console,
@@ -1171,6 +1173,7 @@ pub fn print_run_error_in_chain(
     details: Option<ValidationFailure>,
     history_error: Option<&HistoryReadDiagnostic>,
     run_ids: &[String],
+    source_message: Option<&str>,
 ) {
     // The text form is written from this copy: the JSON object takes the failure itself. It keeps
     // the diagnostic lines and adds the registry action of each code and the `explain` command.
@@ -1200,6 +1203,9 @@ pub fn print_run_error_in_chain(
         let mut value = run_error_value(run_id, idempotency_key, code, details, history_error);
         if run_ids.len() > 1 {
             value["run_ids"] = serde_json::json!(run_ids);
+        }
+        if let Some(message) = source_message {
+            value["source_message"] = serde_json::json!(message);
         }
         console.out(&value.to_string());
     }

@@ -1,0 +1,364 @@
+api_version: clyote/v1
+kind: manifest
+id: jira
+version: 0.1.1
+min_clyote: 0.3.1
+description: |
+  Jira Cloud: issues, projects, users, fields and statuses, through REST API version 3. Read only.
+
+  Sign-in is the e-mail of an Atlassian account and an API token of it, sent as HTTP basic. Any
+  user makes one at https://id.atlassian.com/manage-profile/security/api-tokens, and it lasts one
+  year at most: make a new one before it ends. A token with scopes needs read scopes and another
+  address: set `site` to `api.atlassian.com/ex/jira/<cloud id of the site>`. The account reads
+  what it may see in Jira; `users` also needs the global permission "Browse users and groups",
+  so leave that stream out without it.
+
+  `issues` can be read incrementally, on `updated`. `clyote create pipeline` writes it as
+  `full_refresh`: under `- name: issues` in the Pipeline, write these two lines instead:
+
+      sync_mode: incremental
+      write_mode: append_deduped
+
+  Jira reads the time of the filter in the time zone of the account and to the minute, so every
+  request asks from a day before the time it needs: a run reads the last day again, and may read
+  issues of the day before `start_date`. `updated` is written as a UTC time. `fields` holds
+  everything else of an issue as JSON, custom fields by their id: the `fields` stream names them.
+  Comments and worklogs are left out, because Jira pages them on their own. `start_date` bounds
+  a full refresh too.
+
+  A deleted issue is not returned, so an incremental load keeps its last row; a full refresh with
+  `overwrite` drops it. Issues of archived projects are not read. The other streams are read in
+  full on every run.
+
+  An `overwrite` in which a selected stream has no record at all is refused by default, so for a
+  site without, say, any issue, leave that stream out, or set `reject_empty_overwrite: false` in
+  the destination's config.
+
+  Jira can answer a wrong or expired e-mail and token with HTTP 200 and no data; the header
+  `X-Seraph-LoginReason` then says so, and the run fails as a configuration error with status
+  200. Check `email` and `api_token` when you see it.
+
+  Not covered: comments, worklogs and changelogs, boards and sprints, the content of
+  attachments, and Jira Data Center.
+
+  Written from the public documentation, without access to a site. Never run against the live
+  service. Tell us what you find. The pages read:
+  https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json
+  https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/
+  https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/
+  https://developer.atlassian.com/cloud/jira/platform/rate-limiting/
+  https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/
+  https://support.atlassian.com/jira-work-management/docs/jql-fields/
+  https://jira.atlassian.com/browse/JRACLOUD-82932
+
+  The names of the service belong to their owner and imply no endorsement.
+config_schema:
+  type: object
+  additionalProperties: false
+  required:
+    - site
+    - email
+    - api_token
+  properties:
+    site:
+      description: >-
+        The address of the site without `https://`, such as `example.atlassian.net`. For a token
+        with scopes, `api.atlassian.com/ex/jira/<cloud id>`.
+      type: string
+      maxLength: 120
+      pattern: '^([A-Za-z0-9-]+\.(atlassian\.net|jira\.com)|api\.atlassian\.com/ex/jira/[A-Za-z0-9-]+)$'
+    email:
+      description: The e-mail of the Atlassian account that made the token.
+      type: string
+      minLength: 3
+    api_token:
+      description: An API token of that account.
+      type: string
+      secret: true
+    start_date:
+      description: >-
+        Read issues updated at or after this time. It bounds a full refresh too.
+      type: string
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+      default: "1970-01-01T00:00:00Z"
+base_url: "https://{{ config.site }}/"
+auth:
+  type: basic
+  username: "{{ config.email }}"
+  password: "{{ config.api_token }}"
+headers:
+  Accept: application/json
+retry:
+  max_attempts: 5
+  max_total_wait_seconds: 300
+  backoff:
+    - from_header:
+        header: Retry-After
+        max_wait_seconds: 300
+    - exponential:
+        factor: 2
+  rules:
+    - action: fail
+      predicate: >-
+        {{ 'AUTHENTICATED_FAILED' in headers.get('x-seraph-loginreason', '')
+        or 'AUTHENTICATION_DENIED' in headers.get('x-seraph-loginreason', '') }}
+      failure_type: config_error
+    - action: retry
+      http_codes:
+        - 429
+        - 500
+        - 502
+        - 503
+        - 504
+check:
+  stream_names:
+    - projects
+streams:
+  - name: issues
+    path: rest/api/3/search/jql
+    method: GET
+    params:
+      jql: >-
+        updated >= "{{ format_datetime(str_to_datetime(stream_interval.start_time) - duration('P1D'), '%Y/%m/%d %H:%M')
+        if stream_interval.start_time >= '1970-01-02' else '1970/01/01 00:00' }}"
+        ORDER BY updated ASC
+      fields: "*all,-comment,-worklog"
+      maxResults: "100"
+    records_path:
+      - issues
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - nextPageToken
+      param: nextPageToken
+    incremental:
+      cursor_field: updated
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      read_formats:
+        - "%Y-%m-%dT%H:%M:%S.%f%z"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%dT%H:%M:%SZ"
+    transformations:
+      add_fields:
+        updated:
+          value: >-
+            {{ format_datetime(record.fields.updated, '%Y-%m-%dT%H:%M:%S.%_msZ')
+            if record.fields and record.fields.updated else none }}
+      remove_fields:
+        - expand
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        key:
+          type:
+            - string
+            - "null"
+        self:
+          type:
+            - string
+            - "null"
+        updated:
+          type:
+            - string
+            - "null"
+          format: date-time
+        fields:
+          type:
+            - object
+            - "null"
+  - name: projects
+    path: rest/api/3/project/search
+    method: GET
+    params:
+      maxResults: "100"
+    records_path:
+      - values
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      expression: "{{ response.startAt + (response['values'] | length) }}"
+      param: startAt
+      stop_condition: "{{ response.isLast }}"
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        key:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        projectTypeKey:
+          type:
+            - string
+            - "null"
+        style:
+          type:
+            - string
+            - "null"
+        simplified:
+          type:
+            - boolean
+            - "null"
+        isPrivate:
+          type:
+            - boolean
+            - "null"
+        self:
+          type:
+            - string
+            - "null"
+  - name: users
+    path: rest/api/3/users/search
+    method: GET
+    params:
+      maxResults: "100"
+    records_path: []
+    primary_key:
+      - accountId
+    # A page can be shorter than asked before the last one, so only an empty page ends the read.
+    pagination:
+      type: cursor
+      expression: "{{ (last_page_token_value or 0) + 100 }}"
+      param: startAt
+      stop_condition: "{{ last_page_size == 0 }}"
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        accountId:
+          type:
+            - string
+            - "null"
+        accountType:
+          type:
+            - string
+            - "null"
+        active:
+          type:
+            - boolean
+            - "null"
+        displayName:
+          type:
+            - string
+            - "null"
+        emailAddress:
+          type:
+            - string
+            - "null"
+        timeZone:
+          type:
+            - string
+            - "null"
+        locale:
+          type:
+            - string
+            - "null"
+        self:
+          type:
+            - string
+            - "null"
+  - name: fields
+    path: rest/api/3/field
+    method: GET
+    records_path: []
+    primary_key:
+      - id
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        key:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        custom:
+          type:
+            - boolean
+            - "null"
+        navigable:
+          type:
+            - boolean
+            - "null"
+        orderable:
+          type:
+            - boolean
+            - "null"
+        searchable:
+          type:
+            - boolean
+            - "null"
+        clauseNames:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+        schema:
+          type:
+            - object
+            - "null"
+  - name: statuses
+    path: rest/api/3/status
+    method: GET
+    records_path: []
+    primary_key:
+      - id
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        description:
+          type:
+            - string
+            - "null"
+        iconUrl:
+          type:
+            - string
+            - "null"
+        self:
+          type:
+            - string
+            - "null"
+        statusCategory:
+          type:
+            - object
+            - "null"
+questions:
+  - "How many issues of each project are in each status category?"
+  - "Which assignees have the most issues that are not done?"
+  - "How many issues were created and resolved in each week?"
+  - "What is the median time from created to resolutiondate, by issue type?"
+  - "Which open issues have not been updated for more than 30 days?"

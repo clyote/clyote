@@ -357,7 +357,7 @@ impl RepairResolution {
     pub fn replace_warning(&self) -> Option<String> {
         self.judged_before_add.then(|| {
             format!(
-                "add_fields writes the cursor `{}` after a record is judged by it, so replace can keep a row twice or remove one it does not write again; set transform_before_filtering: true on the stream",
+                "add_fields writes the cursor `{}`, and a record the source sends with that field is judged by the value it was sent with: replace can then keep a row twice or remove one it does not write again; set transform_before_filtering: true on the stream",
                 self.cursor.field
             )
         })
