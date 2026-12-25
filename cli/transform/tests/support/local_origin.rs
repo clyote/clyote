@@ -41,11 +41,51 @@ fn bundle_of(directory: &Path) -> std::path::PathBuf {
 /// Commits `rows` (objects with `reading_id` and `value`) as the next view object of the origin in
 /// `root`, with its documents written under `documents`.
 pub fn publish(documents: &Path, root: &Path, run: &str, rows: Vec<Value>) {
+    publish_origin(documents, root, run, rows, None);
+}
+
+/// [`publish`] into date folders by the `seen_at` of each row, with `transformations` declared on
+/// the source's stream: the view's identity then binds how its records were made. `label` is a
+/// column for `add_fields` to write.
+pub fn publish_partitioned(
+    documents: &Path,
+    root: &Path,
+    run: &str,
+    rows: Vec<Value>,
+    transformations: Value,
+) {
+    publish_origin(documents, root, run, rows, Some(transformations));
+}
+
+fn publish_origin(
+    documents: &Path,
+    root: &Path,
+    run: &str,
+    rows: Vec<Value>,
+    partitioned: Option<Value>,
+) {
     clyote_local::register_local().expect("the local destination registers");
-    let schema = json!({"type": "object", "properties": {
+    let mut schema = json!({"type": "object", "properties": {
         "reading_id": {"type": "string"},
         "value": {"type": "integer"},
     }, "required": ["reading_id"]});
+    if partitioned.is_some() {
+        schema["properties"]["label"] = json!({"type": "string"});
+        schema["properties"]["seen_at"] = json!({"type": "string", "format": "date-time"});
+    }
+    let mut stream = json!({
+        "name": STREAM,
+        "path": STREAM,
+        "method": "GET",
+        "records_path": ["records"],
+        "schema": schema,
+    });
+    let mut output = json!({"write_mode": "append", "schema": schema});
+    if let Some(transformations) = partitioned {
+        stream["transformations"] = transformations;
+        output["date_partitioning"] =
+            json!({"source_path": ["seen_at"], "source_type": "date-time"});
+    }
     std::fs::create_dir_all(documents).expect("create the origin documents");
     write_manifest(
         documents,
@@ -59,13 +99,7 @@ pub fn publish(documents: &Path, root: &Path, run: &str, rows: Vec<Value>) {
             "base_url": "https://api.example.com/",
             "auth": {"type": "none"},
             "check": {"stream_names": [STREAM]},
-            "streams": [{
-                "name": STREAM,
-                "path": STREAM,
-                "method": "GET",
-                "records_path": ["records"],
-                "schema": schema,
-            }],
+            "streams": [stream],
         })
         .to_string(),
     );
@@ -79,7 +113,7 @@ pub fn publish(documents: &Path, root: &Path, run: &str, rows: Vec<Value>) {
                 "config": {"path": root.display().to_string(), "format": "parquet"},
             },
             "streams": [{"name": STREAM, "sync_mode": "full_refresh"}],
-            "output": {"write_mode": "append", "schema": schema},
+            "output": output,
         })
         .to_string(),
     )

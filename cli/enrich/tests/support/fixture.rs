@@ -198,6 +198,21 @@ impl World {
     /// The origin commits `rows` as its next view object, with the real object writer and the local
     /// destination.
     pub fn publish_origin(&self, run: &str, survey_memos: &[Memo]) {
+        self.publish(run, survey_memos, None);
+    }
+
+    /// [`Self::publish_origin`] into date folders by `started_at`, with `transformations` declared
+    /// on the source's stream: the view's identity then binds how its records were made.
+    pub fn publish_partitioned_origin(
+        &self,
+        run: &str,
+        survey_memos: &[Memo],
+        transformations: Value,
+    ) {
+        self.publish(run, survey_memos, Some(transformations));
+    }
+
+    fn publish(&self, run: &str, survey_memos: &[Memo], partitioned: Option<Value>) {
         register();
         let rows: Vec<Value> = survey_memos
             .iter()
@@ -220,6 +235,19 @@ impl World {
             })
             .collect();
         let schema = origin_schema();
+        let mut stream = json!({
+            "name": "survey_memos",
+            "path": "survey_memos",
+            "method": "GET",
+            "records_path": ["records"],
+            "schema": schema,
+        });
+        let mut output = json!({"write_mode": "append", "schema": schema});
+        if let Some(transformations) = partitioned {
+            stream["transformations"] = transformations;
+            output["date_partitioning"] =
+                json!({"source_path": ["started_at"], "source_type": "date-time"});
+        }
         let dir = self.dir.join("origin-documents");
         std::fs::create_dir_all(&dir).expect("create the origin documents");
         self.write_manifest(
@@ -233,13 +261,7 @@ impl World {
                 "base_url": "https://api.example.com/",
                 "auth": {"type": "none"},
                 "check": {"stream_names": ["survey_memos"]},
-                "streams": [{
-                    "name": "survey_memos",
-                    "path": "survey_memos",
-                    "method": "GET",
-                    "records_path": ["records"],
-                    "schema": schema,
-                }],
+                "streams": [stream],
             })
             .to_string(),
         );
@@ -258,10 +280,7 @@ impl World {
                     },
                 },
                 "streams": [{"name": "survey_memos", "sync_mode": "full_refresh"}],
-                "output": {
-                    "write_mode": "append",
-                    "schema": schema,
-                },
+                "output": output,
             }),
         )];
         for (file, document) in &documents {

@@ -43,7 +43,7 @@ pub fn decode_committed_records(
     let object_budget = memory_limit
         .checked_sub(schema_workspace)
         .ok_or(ExecutionError::Budget)?;
-    let (mapper, _, _) = crate::repartition::verified_mapper(schema_document, identity, format)?;
+    let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
     let (records, _) = decode_committed_object(
         bytes,
         mapper.format_schema(),
@@ -286,8 +286,7 @@ where
 {
     let mut rows = 0_u64;
     if format != DestinationFormat::Parquet {
-        let (mapper, _, _) =
-            crate::repartition::verified_mapper(schema_document, identity, format)?;
+        let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
         decode_committed_records_batched(
             format,
             &bytes,
@@ -316,7 +315,7 @@ where
     let object_budget = memory_limit
         .checked_sub(schema_workspace)
         .ok_or(ExecutionError::Budget)?;
-    let (mapper, _, _) = crate::repartition::verified_mapper(schema_document, identity, format)?;
+    let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
     let expected = super::parquet_columns(mapper.format_schema())?.schema;
     let progress = &mut NoopDeduplicationProgress;
     let mut meter = RetainedMeter::new(object_budget);
@@ -374,7 +373,7 @@ pub fn committed_records_batch(
     identity: &OutputIdentity,
     records: &[Value],
 ) -> Result<arrow_array::RecordBatch, ExecutionError> {
-    let (mapper, _, _) = crate::repartition::verified_mapper(schema_document, identity, format)?;
+    let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
     crate::parquet_encoding::physical_records_batch(mapper.format_schema(), records)
 }
 

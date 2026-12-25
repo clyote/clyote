@@ -220,6 +220,67 @@ fn a_bound_composition_is_read_and_not_repartitioned() {
     }
 }
 
+/// What `transform`, `enrich` and `query` call reads the composition a date partitioned stream
+/// binds, and still refuses a changed wrapper.
+#[test]
+fn committed_rows_under_a_composition_are_read_and_a_changed_wrapper_is_refused() {
+    const MEMORY: usize = 16 * 1024 * 1024;
+    for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
+        let (_, mapper, _, _) = setup(format);
+        let base = policy().identity_document(&mapper);
+        let identity_of = |document: &Value| OutputIdentity {
+            schema: clyote_core::mapping::schema_document_identity(document).unwrap(),
+            format: mapper.identity().format,
+        };
+        let wrapped = |inner: &Value| {
+            json!({
+                "mapping_policy":inner["mapping_policy"].clone(),
+                "base_output":inner.clone(),
+                "composition":{"policy":"partition-record-composition-v1","declarations_sha256":"00"},
+            })
+        };
+        let document = wrapped(&base);
+        let identity = identity_of(&document);
+        let empty = crate::committed_records_batch(format, &document, &identity, &[]).unwrap();
+        assert_eq!(empty.num_rows(), 0);
+
+        let mut extra = document.clone();
+        extra["unexpected"] = json!(true);
+        let mut edited = document.clone();
+        edited["composition"]["declarations_sha256"] = json!("11");
+        let twice = wrapped(&document);
+        for (altered, identity) in [
+            (extra.clone(), identity_of(&extra)),
+            (twice.clone(), identity_of(&twice)),
+            // Another composition under the identity of the view.
+            (edited, identity.clone()),
+        ] {
+            assert!(matches!(
+                crate::committed_records_batch(format, &altered, &identity, &[]),
+                Err(ExecutionError::Unsupported)
+            ));
+            assert!(matches!(
+                crate::decode_committed_records(format, &[], &altered, &identity, 1, 1, MEMORY),
+                Err(ExecutionError::Unsupported)
+            ));
+            assert!(matches!(
+                crate::decode_committed_batches(
+                    format,
+                    Vec::new(),
+                    &altered,
+                    &identity,
+                    1,
+                    1,
+                    MEMORY,
+                    1,
+                    |_| Ok(()),
+                ),
+                Err(ExecutionError::Unsupported)
+            ));
+        }
+    }
+}
+
 fn source_bytes(
     store: &Store,
     source: &Mapper,

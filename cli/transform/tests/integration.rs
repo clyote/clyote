@@ -27,6 +27,8 @@ mod object_store_destinations;
 // `clippy::module_inception` stays quiet.
 #[path = "otlp.rs"]
 mod otlp_tests;
+#[path = "partitioned_origin.rs"]
+mod partitioned_origin;
 #[path = "stages.rs"]
 mod stages;
 #[path = "table_destinations.rs"]
