@@ -9,10 +9,8 @@
 
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
-// The loopback receiver of the one test that reads the exported telemetry; the rest of its
-// methods belong to the other files that include it.
+// The loopback receiver of the one test that reads the exported telemetry.
 #[cfg(feature = "otel-otlp")]
-#[allow(dead_code)]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]
 mod otlp;
 
