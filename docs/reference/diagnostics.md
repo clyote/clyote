@@ -450,6 +450,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DUCKDB-SELECTION-INVALID` | The DuckDB pipeline stream selection is invalid: missing, undeclared, duplicate, or bad sync_mode. | Select each declared stream once with sync_mode full_refresh or incremental. |
 | `CLY-DUCKDB-SOURCE-FILE` | The database file of a DuckDB source is not there, or DuckDB could not open it. | Check source.config.path: the file exists, is a DuckDB database and no other process holds it. |
 | `CLY-DUCKDB-SOURCE-INVALID` | The DuckDB manifest has an unknown top-level field or a kind other than duckdb. | Set kind to duckdb and include streams. |
+| `CLY-DUCKDB-SOURCE-QUERY-FAILED` | DuckDB could not run a read of a source. Its message is not shown, because it may hold data. | Run the same SELECT in DuckDB to see its message, check that no other process writes the file, then run again. |
 | `CLY-DUCKDB-SOURCE-TABLE-MISSING` | A stream of a DuckDB source names a table that the database file does not have. | Correct the table of the stream, or point source.config.path at the database that holds it. |
 | `CLY-DUCKDB-STREAM-DUPLICATE` | Two DuckDB source streams share one name. | Give each source stream a unique name. |
 | `CLY-DUCKDB-STREAM-INVALID` | A DuckDB source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
@@ -1096,6 +1097,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-PROTECT-CHANGED` | protect or protect_key changed on a stream with written rows. Only an overwrite of a view, or a run after a state reset, takes the change. | Reset the stream with clyote reset state and reload it, or write it under a new stream name. |
 | `CLY-PROTECT-CURSOR` | protect names a cursor field or a field of the streaming position, whose value is kept in the state. | Remove the field from protect, or use a cursor that holds nothing to protect. |
+| `CLY-PROTECT-FIELD-IN-TEXT` | protect names a field inside an object, and the source gives an object as text, so a run stops at the first such value. | Protect the whole column. A column whose name holds the dot is protected as written. |
 | `CLY-PROTECT-FIELD-IN-USE` | protect names a field used outside its record: by another stream, the paginator, a filter, a file, partitioning or a quality check. | Remove the field from protect, or remove the use of it that the message names. |
 | `CLY-PROTECT-FIELD-MISMATCH` | A record does not fit a protected path (another spelling or shape, a rename, or a column the table did not name), so it is not written. | Write the path in protect as the source sends it. If a column was dropped or renamed, list the stream's columns, or reset the stream. |
 | `CLY-PROTECT-FIELD-UNDECLARED` | The stream's schema declares nothing at the level of a protected field, so validate cannot check how it is spelled. | Check the spelling with clyote sample, or declare the field in the manifest. |
@@ -1164,7 +1166,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-RECORD-AS-INVALID` | destination.record_as holds a word other than json, fields and flat. | Write record_as: json, fields or flat, or remove it. |
-| `CLY-RECORD-AS-NAME-TAKEN` | With record_as: flat, two fields give one column name. Names that differ only in upper case count as one. | Leave one of the two fields out of the stream's schema, or use record_as: fields. |
+| `CLY-RECORD-AS-NAME-TAKEN` | With record_as: flat, two fields give one column name, or one gives a name Clyote keeps. Names differing only in upper case are one. | Leave the field out of the stream's schema, or use record_as: fields. |
 | `CLY-RECORD-AS-NAME-TOO-LONG` | With record_as: flat, a column name made of the names of nested fields is longer than the destination takes. | Leave the field out of the stream's schema, or use record_as: fields. |
 | `CLY-RECORD-AS-UNSUPPORTED` | The destination or the source of the pipeline does not take this record_as value. | Remove record_as, or use a value the message names. For a view source, set it in the pipeline that writes the table it reads. |
 

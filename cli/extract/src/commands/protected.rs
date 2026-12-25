@@ -23,11 +23,25 @@ pub(super) fn unrecorded(loaded: &ValidatedConfiguration) -> Option<String> {
         })
 }
 
-/// The lines of a text report: each protected stream, then the notice.
+/// The lines of a text report: each protected stream, the fields a run cannot reach, then the
+/// notice.
 pub(super) fn lines(loaded: &ValidatedConfiguration) -> Vec<String> {
-    let mut lines: Vec<String> = streams(loaded).iter().map(ProtectedStream::line).collect();
+    let mut lines = stream_lines(&streams(loaded));
     lines.extend(unrecorded(loaded).map(|notice| format!("Notice: {notice}")));
     lines
+}
+
+/// Each protected stream, then a warning for each with a field a run cannot reach.
+pub(super) fn stream_lines(streams: &[ProtectedStream]) -> Vec<String> {
+    let unreached = streams
+        .iter()
+        .filter_map(ProtectedStream::in_text_warning)
+        .map(|warning| format!("Warning: {warning}"));
+    streams
+        .iter()
+        .map(ProtectedStream::line)
+        .chain(unreached)
+        .collect()
 }
 
 /// The warnings of `validate`, one for each stream with a field its schema does not declare.

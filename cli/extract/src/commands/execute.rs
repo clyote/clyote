@@ -710,11 +710,7 @@ fn sample_summary(outcome: &Exercised) -> Vec<String> {
     } else {
         "Nothing was written. The destination was not checked."
     };
-    let mut lines: Vec<String> = outcome
-        .protected
-        .iter()
-        .map(clyote_core::protect::ProtectedStream::line)
-        .collect();
+    let mut lines = super::protected::stream_lines(&outcome.protected);
     lines.push(summary);
     lines.push(closing.to_owned());
     lines

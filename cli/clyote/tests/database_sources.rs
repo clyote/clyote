@@ -369,6 +369,22 @@ fn by_cursor(server: &mut dyn Orders) {
     assert_eq!(ids(&bundle.rows()), [1, 2, 3, 4]);
 }
 
+/// A listed column the table no longer has ends the run by its name, not as a failed request.
+#[cfg(any(feature = "mysql", feature = "mssql"))]
+fn missing_column(server: &mut dyn Orders, more: &[&str]) {
+    let table = server.table();
+    server.sql(&format!("ALTER TABLE {table} ADD note VARCHAR(20) NULL"));
+    let bundle = Bundle::create("missing-column", server, more);
+    bundle.keep_in_stream("columns", &serde_json::json!(["id", "status", "note"]));
+    server.sql(&format!("ALTER TABLE {table} DROP COLUMN note"));
+    let printed = bundle.refused(&["run", "shop"]);
+    assert!(
+        printed.contains("CLY-COLUMNS-UNKNOWN") && printed.contains("has no column note"),
+        "{printed}"
+    );
+    assert!(!printed.contains("CLY-SOURCE-HTTP"), "{printed}");
+}
+
 /// A `where` reads the rows it keeps and no other, on a first read and past the cursor. Its text
 /// is in nothing a run prints or writes, and `check` refuses a column the server does not know.
 fn filtered(server: &mut dyn Orders) {
@@ -681,7 +697,7 @@ mod mysql {
 
     use super::{
         Bundle, Column, Orders, by_cursor, by_date, changes, disposable_port, filtered, hashed_key,
-        keeps_values, operations, required, whole_tables,
+        keeps_values, missing_column, operations, required, whole_tables,
     };
     use serde_json::Value;
 
@@ -788,6 +804,21 @@ mod mysql {
     #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
     fn mysql_reads_whole_tables() {
         whole_tables(&mut Mysql::new("whole"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_names_a_missing_column() {
+        missing_column(&mut Mysql::new("missing"), &[]);
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_names_a_missing_column_in_changes() {
+        missing_column(
+            &mut Mysql::new("missing_changes"),
+            &["--source-value", "replication_method=cdc"],
+        );
     }
 
     #[test]
@@ -988,7 +1019,7 @@ mod mssql {
 
     use super::{
         Column, Orders, by_cursor, by_date, changes, disposable_port, filtered, hashed_key,
-        keeps_values, required, whole_tables,
+        keeps_values, missing_column, required, whole_tables,
     };
 
     /// A database of the test's own with Change Tracking and snapshot isolation, dropped whatever
@@ -1122,6 +1153,12 @@ mod mssql {
     #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
     fn mssql_reads_whole_tables() {
         whole_tables(&mut SqlServer::new("whole"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_names_a_missing_column() {
+        missing_column(&mut SqlServer::new("missing"), &[]);
     }
 
     #[test]

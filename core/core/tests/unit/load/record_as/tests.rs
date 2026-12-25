@@ -523,6 +523,23 @@ fn flat_refuses_two_fields_of_one_name_and_names_both() {
 }
 
 #[test]
+fn flat_refuses_an_opened_column_that_takes_a_name_clyote_writes() {
+    let (_, errors) = flat_within(
+        object(json!({
+            "_clyote": object(json!({"record_json": {"type": "string"}}))
+        })),
+        &[],
+        usize::MAX,
+    );
+    assert_eq!(
+        errors,
+        [
+            "_clyote.record_json gives column _clyote_record_json, a name Clyote keeps for its own columns. Leave the field out of the stream's schema, or use record_as: fields."
+        ]
+    );
+}
+
+#[test]
 fn flat_refuses_a_name_the_destination_cannot_hold() {
     let schema = object(json!({
         "a_top_level_field": {"type": "string"},

@@ -767,8 +767,10 @@ fn declared_protection(
         errors.extend(found);
         crate::protect::Declared::default()
     });
-    declared.flat =
-        sources::registered(source_type).is_some_and(|adapter| adapter.nested_values_are_text());
+    if let Some(adapter) = sources::registered(source_type) {
+        declared.flat = adapter.nested_values_are_text();
+        declared.text_objects = adapter.gives_objects_as_text();
+    }
     declared
 }
 

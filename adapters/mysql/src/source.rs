@@ -926,9 +926,24 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             None => query_sql,
         };
 
-        let rows: Vec<Row> = runtime
-            .block_on(connection.exec(&query_sql, params))
-            .map_err(|_| ExecutionError::Http)?;
+        let read: mysql_async::Result<Vec<Row>> =
+            runtime.block_on(connection.exec(&query_sql, params));
+        let rows: Vec<Row> = read.map_err(|error| {
+            // 1054: a column the statement names is none of the table's.
+            let unknown =
+                matches!(&error, mysql_async::Error::Server(server) if server.code == 1054);
+            selected_columns
+                .as_deref()
+                .filter(|_| unknown)
+                .and_then(|listed| {
+                    let mut session = crate::cdc::ConnSession {
+                        runtime: &runtime,
+                        connection: &mut connection,
+                    };
+                    crate::cdc::missing_column(&mut session, database, table, listed)
+                })
+                .unwrap_or(ExecutionError::Http)
+        })?;
         if let Some(row) = rows.first() {
             context.sink.columns(
                 selected.source_index,

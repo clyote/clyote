@@ -592,6 +592,181 @@ fn dates_far_from_today_are_kept_or_named() {
     }
 }
 
+/// `record_as: json` and `flat` through a whole run each: the columns they write, and one record
+/// text under both. This destination has no `append_deduped`.
+#[test]
+#[ignore = "needs a disposable ClickHouse server in CLYOTE_TEST_CLICKHOUSE_URL"]
+fn record_as_json_and_flat_are_written_into_clickhouse() {
+    let (url, server, client) = live_server();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
+    let records = vec![
+        json!({"id": 1, "customer": {"name": "Ana", "address": {"city": "Recife"}}}),
+        json!({"id": 2, "customer": null}),
+    ];
+    let project = std::env::temp_dir().join(format!(
+        "clyote-clickhouse-record-as-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(project.join("manifests/orders-api")).unwrap();
+    std::fs::create_dir_all(project.join("pipelines")).unwrap();
+    std::fs::write(
+        project.join("manifests/orders-api/manifest.yaml"),
+        format!(
+            "api_version: clyote/v1
+kind: manifest
+id: orders-api
+version: 0.1.0
+base_url: {SOURCE_HOST}api/
+check: {{stream_names: [orders]}}
+streams:
+  - name: orders
+    path: orders
+    primary_key: [id]
+    records_path: [results]
+    schema:
+      type: object
+      properties:
+        id: {{type: integer}}
+        customer:
+          type: [object, \"null\"]
+          properties:
+            name: {{type: string}}
+            address: {{type: object, properties: {{city: {{type: string}}}}}}
+"
+        ),
+    )
+    .unwrap();
+
+    let mut live = LiveHttp {
+        records: Vec::new(),
+        server,
+    };
+    let [json_table, flat_table] = ["json", "flat"].map(|word| {
+        let prefix = format!("clyote_it_{word}_{}", std::process::id());
+        let pipeline = project.join(format!("pipelines/{word}.yaml"));
+        std::fs::write(
+            &pipeline,
+            format!(
+                "api_version: clyote/v1
+kind: pipeline
+id: orders-{word}
+extract:
+  source:
+    manifest: orders-api
+  destination:
+    manifest: clickhouse
+    record_as: {word}
+    config:
+      url: {url}
+      database: default
+      allow_insecure_http_loopback: true
+    secrets:
+      user_secret: env:CLYOTE_TEST_CLICKHOUSE_USER
+      password_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+  output:
+    write_mode: overwrite_deduped
+    table_prefix: {prefix}
+"
+            ),
+        )
+        .unwrap();
+        let loaded = clyote_core::load_pipeline(&pipeline, clyote_core::LoadScope::All, None)
+            .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+        live.records = records.clone();
+        let (manifest, _) = ClickHouseRuntime
+            .run(
+                RunInvocation {
+                    loaded: &loaded,
+                    run_id: "run-1",
+                    attempt_id: "attempt-1",
+                    owner: "owner",
+                    limits: &limits(),
+                    deadline_seconds: 60,
+                    instance: None,
+                    control_bucket: "",
+                    control_database: None,
+                    http: &mut live,
+                    secrets: &mut NoPassword,
+                    clock: &mut SteppingClock::from_seconds(1_780_000_000),
+                    cancellation: &NotCancelled,
+                },
+                None,
+            )
+            .unwrap_or_else(|failure| panic!("{word}: the run failed: {failure:?}"));
+        (prefix, manifest.external_outputs[0].target.table.clone())
+    });
+    std::fs::remove_dir_all(&project).unwrap();
+
+    let [(json_columns, json_rows), (flat_columns, flat_rows)] =
+        [json_table, flat_table].map(|(prefix, table)| {
+            let columns: Vec<String> = client
+                .query_json_rows(
+                    &mut live.server,
+                    &format!(
+                        "SELECT name FROM system.columns WHERE database = 'default' AND table = '{table}' FORMAT JSONEachRow"
+                    ),
+                    &BTreeMap::new(),
+                )
+                .unwrap()
+                .iter()
+                .filter_map(|row| row["name"].as_str().map(str::to_owned))
+                .collect();
+            let rows = client
+                .query_json_rows(
+                    &mut live.server,
+                    &format!(
+                        "SELECT * FROM default.{} ORDER BY id FORMAT JSONEachRow",
+                        quote_identifier(&table)
+                    ),
+                    &BTreeMap::new(),
+                )
+                .unwrap();
+            for table in [
+                format!("default.{}", quote_identifier(&table)),
+                format!("default.`{prefix}_control`"),
+                format!("default.`{prefix}_lease_log`"),
+            ] {
+                client
+                    .execute_sql(
+                        &mut live.server,
+                        &format!("DROP TABLE IF EXISTS {table}"),
+                        &BTreeMap::new(),
+                        None,
+                    )
+                    .unwrap();
+            }
+            (columns, rows)
+        });
+
+    assert!(
+        !json_columns.iter().any(|name| name.starts_with("customer")),
+        "{json_columns:?}"
+    );
+    assert!(
+        !flat_columns.iter().any(|name| name == "customer"),
+        "{flat_columns:?}"
+    );
+    let column = |rows: &[Value], name: &str| -> Vec<Value> {
+        rows.iter().map(|row| row[name].clone()).collect()
+    };
+    assert_eq!(
+        column(&flat_rows, "customer_name"),
+        [json!("Ana"), Value::Null]
+    );
+    assert_eq!(
+        column(&flat_rows, "customer_address_city"),
+        [json!("Recife"), Value::Null]
+    );
+    let text = column(&json_rows, "_clyote_record_json");
+    assert_eq!(text.len(), 2, "{json_rows:?}");
+    assert!(text.iter().all(Value::is_string), "{json_rows:?}");
+    assert_eq!(column(&flat_rows, "_clyote_record_json"), text);
+}
+
 #[test]
 fn the_encoded_row_and_its_batch_carry_the_contract_values() {
     use chrono::DateTime;

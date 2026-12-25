@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use super::{SelectedSourceStream, SourceStreamDefinition};
 use crate::Diagnostic;
 use crate::diagnostic;
-use crate::execution::ExecutionError;
+use crate::execution::{ExecutionError, SourceRefusal};
 use crate::output_contract::COLUMN_PREFIX;
 
 /// The stream field of a pipeline that lists the columns to read.
@@ -27,7 +27,7 @@ pub const MAX_COLUMNS: usize = 1_000;
 pub const MAX_COLUMN_NAME_BYTES: usize = 128;
 
 const CODE_INVALID: &str = "CLY-COLUMNS-INVALID";
-const CODE_UNKNOWN: &str = "CLY-COLUMNS-UNKNOWN";
+pub(crate) const CODE_UNKNOWN: &str = "CLY-COLUMNS-UNKNOWN";
 const CODE_KEY_OMITTED: &str = "CLY-COLUMNS-KEY-OMITTED";
 
 /// The columns a pipeline stream entry lists, or `None` when it has no `columns`.
@@ -222,6 +222,19 @@ pub fn from_plan(query_plan: &Value) -> Result<Option<Vec<String>>, ExecutionErr
             .ok_or(ExecutionError::Configuration),
         Some(_) => Err(ExecutionError::Configuration),
     }
+}
+
+/// The refusal that names the first of `wanted` that is none of the columns `held` by `table`,
+/// for a read its server refused; `None` when it holds them all. Names compare without case.
+#[must_use]
+pub fn refuse_missing(wanted: &[String], held: &[String], table: &str) -> Option<ExecutionError> {
+    let column = wanted
+        .iter()
+        .find(|column| !held.iter().any(|held| held.eq_ignore_ascii_case(column)))?;
+    Some(ExecutionError::SourceRefused(SourceRefusal {
+        code: CODE_UNKNOWN,
+        detail: format!("Table {table} has no column {column}."),
+    }))
 }
 
 /// The select list of a read: every column quoted by `quote` and joined, or `*` for a stream that

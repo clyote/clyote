@@ -540,7 +540,7 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
             ),
         ) => {
             if let crate::execution::CommittedExecutionError::Execution(
-                inner @ ExecutionError::RepairDedupMemory(_),
+                inner @ (ExecutionError::RepairDedupMemory(_) | ExecutionError::Protect(_)),
             ) = &error
             {
                 eprintln!("run {run_id}: {inner}");

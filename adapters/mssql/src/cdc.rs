@@ -15,6 +15,7 @@ use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{DiscoveredStream, ExecutionError, ExecutionOutcome, SyncMode};
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
+use clyote_core::sources::columns::refuse_missing;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
     SourceStreamDefinition, TableSample,
@@ -535,6 +536,26 @@ pub(crate) fn execute_cdc(
     }
 }
 
+/// The refusal that names a column of `listed` that the table does not have, for a read the
+/// server refused; `None` when it has them all, or when its columns cannot be asked.
+pub(crate) fn missing_column(
+    session: &mut dyn TrackingSession,
+    schema: &str,
+    table: &str,
+    listed: &[String],
+) -> Option<ExecutionError> {
+    let held = session
+        .names(
+            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS \
+             WHERE TABLE_SCHEMA = @P1 AND TABLE_NAME = @P2",
+            schema,
+            table,
+        )
+        .ok()
+        .filter(|held| !held.is_empty())?;
+    refuse_missing(listed, &held, &format!("{schema}.{table}"))
+}
+
 fn read_tracked_streams(
     session: &mut dyn TrackingSession,
     context: &mut SourceRunContext<'_>,
@@ -571,7 +592,17 @@ fn read_tracked_streams(
         // The columns the pipeline lists for the stream: the snapshot and the changed rows select
         // only them, and what a change read returns beyond them is dropped.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
-        let read = session.describe(&describe_sql(selected_columns.as_deref(), &table_sql)?)?;
+        let describe = describe_sql(selected_columns.as_deref(), &table_sql)?;
+        let read =
+            session
+                .describe(&describe)
+                .map_err(|error| match (error, &selected_columns) {
+                    (ExecutionError::Http, Some(listed)) => {
+                        missing_column(session, schema, table, listed)
+                            .unwrap_or(ExecutionError::Http)
+                    }
+                    (error, _) => error,
+                })?;
         let snapshot_select = select_sql(selected_columns.as_deref(), None, &read)?;
         let changed_select = select_sql(selected_columns.as_deref(), Some("t"), &read)?;
         let mut sample = TableSample::of(context.mode, context.limits);

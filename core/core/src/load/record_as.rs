@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use crate::diagnostics::{Diagnostic, ValidationFailure, diagnostic, dynamic_message};
 use crate::documents::{RECORD_AS_FIELD, pointer_segment, shared_output_schema};
 use crate::mapping::{PATH_KEYWORD, non_null_types};
+use crate::output_contract::is_reserved_column;
 
 const CODE_INVALID: &str = "CLY-RECORD-AS-INVALID";
 const CODE_UNSUPPORTED: &str = "CLY-RECORD-AS-UNSUPPORTED";
@@ -428,6 +429,20 @@ fn open_schema(
         if inner {
             if let Some(&name) = path.first() {
                 opened.insert(name);
+            }
+            // Asked here: not every destination looks at the names of its schema's columns.
+            if is_reserved_column(&column.to_lowercase()) {
+                push(
+                    errors,
+                    CODE_NAME_TAKEN,
+                    dynamic_message(
+                        format!(
+                            "{} gives column {column}, a name Clyote keeps for its own columns. Leave the field out of the stream's schema, or use record_as: fields.",
+                            path.join(".")
+                        ),
+                        "A field gives a name Clyote keeps for its own columns. Leave it out of the stream's schema, or use record_as: fields.",
+                    ),
+                );
             }
             if column.len() > limit {
                 push(

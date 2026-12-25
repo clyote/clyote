@@ -53,6 +53,7 @@ pub const CODE_CHANGED: &str = "CLY-PROTECT-CHANGED";
 pub const CODE_KEY_CHANGED: &str = "CLY-PROTECT-KEY-CHANGED";
 pub const CODE_FIELD_UNSEEN: &str = "CLY-PROTECT-FIELD-UNSEEN";
 pub const CODE_FIELD_UNDECLARED: &str = "CLY-PROTECT-FIELD-UNDECLARED";
+pub const CODE_FIELD_IN_TEXT: &str = "CLY-PROTECT-FIELD-IN-TEXT";
 pub const CODE_RECORDING: &str = "CLY-PROTECT-RECORDING";
 
 const KEY_CHECK_ROUNDS: u32 = 100_000;
@@ -74,6 +75,8 @@ pub(crate) struct Field {
     /// The stream's schema declares nothing at the field's level, so only a run checks its
     /// spelling.
     pub(crate) undeclared: bool,
+    /// The path names a field inside an object, and the source gives the object as text.
+    pub(crate) in_text: bool,
 }
 
 impl Field {
@@ -85,6 +88,7 @@ impl Field {
             source,
             action,
             undeclared: false,
+            in_text: false,
         }
     }
 }

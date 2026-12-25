@@ -7,6 +7,7 @@
 //! - `clyote status` on a committed run;
 //! - `clyote reset state` (refused on mismatching confirmation, committed on exact confirmation,
 //!   followed by a fresh incremental replay from the start cursor);
+//! - `record_as: json` and `flat` with `append_deduped`;
 //! - two concurrent `clyote run` processes on one pipeline (one commits, the other is refused);
 //! - a run killed between staging and the commit pointer write, followed by recovery on the next
 //!   run (committed view intact) and staging garbage collection of the killed attempt's leftover;
@@ -1277,6 +1278,144 @@ fn run_full_proof<S, F>(
         row_pairs(&rows_after_gc),
         vec![(10, "v2".into()), (11, "v2".into())]
     );
+
+    record_as_proof(
+        label,
+        destination_yaml,
+        envs,
+        &workspace,
+        &source,
+        &mut make_store,
+    );
+}
+
+/// `record_as: json` and `flat` with `append_deduped`: the columns each writes into the store,
+/// and one record text under both.
+fn record_as_proof<S, F>(
+    label: &str,
+    destination_yaml: &str,
+    envs: &[(&str, &str)],
+    workspace: &Workspace,
+    source: &LocalHttpSource,
+    make_store: &mut F,
+) where
+    S: ProofStore + 'static,
+    F: FnMut(&str) -> S,
+{
+    let authority = &source.authority;
+    workspace.write(
+        "manifests/proof-orders/manifest.yaml",
+        &format!(
+            r#"api_version: clyote/v1
+kind: manifest
+id: proof-orders
+version: 0.1.0
+base_url: http://{authority}/api/v2/
+auth:
+  type: none
+streams:
+  - name: items
+    path: items
+    method: GET
+    primary_key: [id]
+    records_path: [results]
+    incremental:
+      cursor_field: updated_at
+      format: "%Y-%m-%d"
+      start: "2026-01-01"
+      start_param: updated_since
+      inject_into: request_parameter
+    schema:
+      type: object
+      properties:
+        id: {{ type: integer }}
+        updated_at: {{ type: string, format: date }}
+        customer:
+          type: [object, "null"]
+          properties:
+            name: {{ type: string }}
+            address: {{ type: object, properties: {{ city: {{ type: string }} }} }}
+"#
+        ),
+    );
+    source.set_rows(vec![
+        json!({"id": 1, "updated_at": "2026-01-02", "customer": {"name": "Ana", "address": {"city": "Recife"}}}),
+        json!({"id": 2, "updated_at": "2026-01-03", "customer": null}),
+    ]);
+    let [json_rows, flat_rows] = ["json", "flat"].map(|word| {
+        let pipeline_id = format!("{label}-record-as-{word}");
+        let prefix = format!("record-as-{word}");
+        let destination = destination_yaml.replacen(
+            "destination:\n",
+            &format!("destination:\n  record_as: {word}\n"),
+            1,
+        );
+        let pipeline = workspace.write(
+            &format!("pipelines/{pipeline_id}.yaml"),
+            &format!(
+                "api_version: clyote/v1
+kind: pipeline
+id: {pipeline_id}
+source:
+  manifest: proof-orders
+  network:
+    insecure_http_hosts: [\"{authority}\"]
+{destination}streams:
+  - name: items
+    sync_mode: incremental
+output:
+  prefix: {prefix}
+  write_mode: append_deduped
+"
+            ),
+        );
+        let (out, res) = run_sync(
+            workspace,
+            &[
+                "run",
+                "--json",
+                "--idempotency-key",
+                &prefix,
+                "--pipeline",
+                pipeline.to_str().unwrap(),
+            ],
+            envs,
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{word}: {res} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let mut store = make_store(&prefix);
+        let (_, mut rows) = read_committed_rows(&mut store, &pipeline_id);
+        rows.sort_by_key(|row| row["id"].as_i64());
+        assert_eq!(rows.len(), 2, "{word}: {rows:?}");
+        assert!(
+            rows.iter().all(|row| row.get("customer").is_none()),
+            "{word}: {rows:?}"
+        );
+        rows
+    });
+    assert!(
+        json_rows
+            .iter()
+            .all(|row| row.get("customer_name").is_none()),
+        "{json_rows:?}"
+    );
+    assert_eq!(flat_rows[0]["customer_name"], "Ana", "{flat_rows:?}");
+    assert_eq!(
+        flat_rows[0]["customer_address_city"], "Recife",
+        "{flat_rows:?}"
+    );
+    assert!(flat_rows[1]["customer_name"].is_null(), "{flat_rows:?}");
+    for (json_row, flat_row) in json_rows.iter().zip(&flat_rows) {
+        assert!(json_row["_clyote_record_json"].is_string(), "{json_row}");
+        assert_eq!(
+            json_row["_clyote_record_json"],
+            flat_row["_clyote_record_json"]
+        );
+    }
 }
 
 #[path = "object_store_emulators/bucket_config.rs"]
