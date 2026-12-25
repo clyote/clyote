@@ -416,7 +416,15 @@ pub const SOURCE_BLOCK_FIELDS: &[&str] =
     &["manifest", "config", "secrets", "network", "budget_group"];
 
 /// Fields the `destination` block of a Pipeline document may hold.
-pub const DESTINATION_BLOCK_FIELDS: &[&str] = &["manifest", "config", "secrets"];
+pub const DESTINATION_BLOCK_FIELDS: &[&str] = &["manifest", "config", "secrets", RECORD_AS_FIELD];
+
+/// Fields the `destination` block of a stage may hold: a stage declares the columns of its own
+/// tables, so it takes no `record_as`.
+const STAGE_DESTINATION_BLOCK_FIELDS: &[&str] = &["manifest", "config", "secrets"];
+
+/// The field of the `destination` block, and of the merged destination, that says how a record
+/// becomes columns. It is no value of the destination: the loader takes it off.
+pub(crate) const RECORD_AS_FIELD: &str = "record_as";
 
 /// Names no value of `destination.config` or `destination.secrets` may take: the merged destination
 /// writes the adapter under `type`, and an envelope name would be dropped from it.
@@ -557,7 +565,12 @@ fn check_block(
 /// and the names of its values. With the manifest it names, when it names one.
 pub(crate) fn check_destination_block(holder: &Value) -> (Option<String>, Vec<Diagnostic>) {
     let mut errors = Vec::new();
-    let manifest = check_block(holder, "destination", DESTINATION_BLOCK_FIELDS, &mut errors);
+    let manifest = check_block(
+        holder,
+        "destination",
+        STAGE_DESTINATION_BLOCK_FIELDS,
+        &mut errors,
+    );
     if let Some(destination) = holder.get("destination").filter(|value| value.is_object()) {
         check_destination_values(destination, &mut errors);
     }
@@ -574,6 +587,7 @@ fn check_destination_values(destination: &Value, errors: &mut Vec<Diagnostic>) {
         for key in values.keys() {
             let owned = PIPELINE_OWNED_DESTINATION_FIELDS.contains(&key.as_str())
                 || key == "streams"
+                || key == RECORD_AS_FIELD
                 || DESTINATION_RESERVED_VALUES.contains(&key.as_str());
             let repeated = map == "secrets"
                 && destination
@@ -604,7 +618,8 @@ fn check_destination_values(destination: &Value, errors: &mut Vec<Diagnostic>) {
 ///   `source.budget_group`;
 /// - the merged destination is `{type: <adapter>}` plus `destination.config` plus
 ///   `destination.secrets` (each secret at its own name), plus `output`, `stream_schemas` and
-///   `stream_overrides`.
+///   `stream_overrides`, plus `destination.record_as` when it says another word than `fields`:
+///   the default written out gives the same value as no key.
 ///
 /// `destination_type` is the adapter the destination manifest names (its `connector`).
 pub(crate) fn merge_pipeline_blocks(pipeline: &Value, destination_type: &str) -> MergedDocuments {
@@ -624,6 +639,13 @@ pub(crate) fn merge_pipeline_blocks(pipeline: &Value, destination_type: &str) ->
         for (key, value) in values {
             destination.insert(key.clone(), value.clone());
         }
+    }
+    if let Some(word) = pipeline
+        .get("destination")
+        .and_then(|block| block.get(RECORD_AS_FIELD))
+        .filter(|word| word.as_str() != Some("fields"))
+    {
+        destination.insert(RECORD_AS_FIELD.to_owned(), word.clone());
     }
     MergedDocuments {
         pipeline: merged_pipeline(pipeline, &source),

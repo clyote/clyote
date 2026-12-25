@@ -54,8 +54,14 @@ fn declared_support(destination_type: &str) -> Option<Value> {
 }
 
 /// Check one policy value written at `path`: the keys and values are those of the vocabulary, and
-/// every key it names is a value the destination type honours.
-fn check(value: &Value, path: &str, support: Option<&Value>) -> Result<(), ValidationFailure> {
+/// every key it names is a value the destination type honours. With `keys_only`, only the keys of
+/// a record have columns (`record_as: json`), so there is nothing `undeclared` could check.
+fn check(
+    value: &Value,
+    path: &str,
+    support: Option<&Value>,
+    keys_only: bool,
+) -> Result<(), ValidationFailure> {
     DriftPolicy::overlay(DriftPolicy::default(), value).map_err(|error| {
         invalid(
             format!("{path}/{}", error.key)
@@ -85,6 +91,14 @@ fn check(value: &Value, path: &str, support: Option<&Value>) -> Result<(), Valid
     // from, and refuses a value that asks for the check.
     if let Some(requested) = value.get("undeclared").and_then(Value::as_str) {
         debug_assert!(UNDECLARED_VALUES.contains(&requested));
+        if requested != "ignore" && keys_only {
+            return Err(ValidationFailure(vec![diagnostic(
+                CODE_POLICY_UNSUPPORTED,
+                "pipeline",
+                format!("{path}/undeclared"),
+                "With record_as: json no field but the keys has a column, so undeclared cannot check them. Remove undeclared.",
+            )]));
+        }
         let typed = support
             .and_then(|support| support.get("typed_columns"))
             .and_then(Value::as_bool)
@@ -113,6 +127,7 @@ pub(super) fn bind(
     pipeline: &Value,
     destination_type: &str,
     settings: &DriftSettings,
+    keys_only: bool,
 ) -> Result<(), ValidationFailure> {
     let support = declared_support(destination_type);
     // What a pipeline that names no policy gets: the engine default where the destination
@@ -135,7 +150,7 @@ pub(super) fn bind(
         ..DriftPolicies::default()
     };
     if let Some(value) = &settings.pipeline {
-        check(value, "/output/schema_drift", support.as_ref())?;
+        check(value, "/output/schema_drift", support.as_ref(), keys_only)?;
         policies.pipeline = DriftPolicy::overlay(base, value)
             .map_err(|error| invalid(format!("/output/schema_drift/{}", error.key)))?;
     }
@@ -153,6 +168,7 @@ pub(super) fn bind(
             value,
             &format!("/streams/{position}/schema_drift"),
             support.as_ref(),
+            keys_only,
         )?;
         let policy = DriftPolicy::overlay(policies.pipeline, value)
             .map_err(|error| invalid(format!("/streams/{position}/schema_drift/{}", error.key)))?;

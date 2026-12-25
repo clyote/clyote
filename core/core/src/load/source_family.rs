@@ -245,6 +245,7 @@ pub(super) fn load_registered_source(
         destination_settings::parse_destination(&destination_bytes, destination_path)?;
     // The drift policy is the pipeline's, not the destination's: no adapter reads or hashes it.
     let drift_settings = super::schema_drift::take(&mut destination);
+    let record_as_word = super::record_as::take(&mut destination);
     let destination_bytes =
         if drift_settings.is_empty() && !destination_settings::keeps_resolved(&destination) {
             destination_bytes
@@ -285,6 +286,41 @@ pub(super) fn load_registered_source(
         errors.extend(protected.shared_drops(&destination, false, &declared));
     }
     let destination_bytes = if protected.rewrite_destination(&mut destination, false) {
+        serde_json::to_vec(&destination).expect("a JSON value serializes")
+    } else {
+        destination_bytes
+    };
+    // After the schemas of the source are in: `record_as` chooses the columns of what is written.
+    let streams = if record_as_word.is_some() {
+        source_plan
+            .selected_streams
+            .iter()
+            .map(|selected| {
+                let stream = &source_plan.streams[selected.source_index];
+                super::record_as::Stream::new(
+                    &stream.name,
+                    stream.json_schema.clone(),
+                    &stream.primary_key,
+                    stream.cursor_field.as_deref(),
+                    &protected,
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let (record_as, recast) = super::record_as::apply(
+        &mut destination,
+        record_as_word,
+        &super::record_as::Selection {
+            source_type: &source_type,
+            stage: derived,
+            // A family writes every stream with one schema.
+            per_stream: false,
+            streams,
+        },
+    )?;
+    let destination_bytes = if recast {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     } else {
         destination_bytes
@@ -442,10 +478,15 @@ pub(super) fn load_registered_source(
         );
     }
     if !errors.is_empty() {
+        super::record_as::nested_places(&mut errors, &effective_destination);
         return Err(ValidationFailure(errors));
     }
     let (mapper, output_identity, destination_config, external_destination, object_destination) =
-        super::object_destination::load_destination(&destination_type, &effective_destination)?;
+        super::object_destination::load_destination(&destination_type, &effective_destination)
+            .map_err(|mut failure| {
+                super::record_as::nested_places(&mut failure.0, &effective_destination);
+                failure
+            })?;
     // A stage on a table destination reads its input into memory and writes none of it. Its input
     // run still follows the object run's protocol, in the destination's control store, so the plan
     // carries the settings of a sink that holds nothing: no bucket, no prefix, an open schema.
@@ -586,6 +627,7 @@ pub(super) fn load_registered_source(
         &pipeline,
         &destination_type,
         &drift_settings,
+        record_as == super::record_as::RecordAs::Json,
     )?;
     let source_sha256 = sha256(&source_bytes);
     let pipeline_sha256 = sha256(&pipeline_bytes);
