@@ -33,7 +33,7 @@ pub(crate) const FIELDS: &[&str] = &[
     "target_schema",
     "warehouse",
     "role",
-    "user",
+    "username",
     "private_key_secret",
     "public_key_fingerprint",
     "oauth_token_secret",
@@ -137,7 +137,7 @@ impl Connection {
         };
         let oauth = secret("oauth_token_secret", "/oauth_token_secret")?;
         let private_key = secret("private_key_secret", "/private_key_secret")?;
-        let user = field("user", "/user")?;
+        let user = field("username", "/username")?;
         let fingerprint = field("public_key_fingerprint", "/public_key_fingerprint")?;
         let credential = match (oauth, user, private_key, fingerprint) {
             (Some(secret), None, None, None) => Credential::OAuth { secret },
@@ -378,7 +378,7 @@ impl DestinationContract for SnowflakeContract {
                     "target_schema": {"type": "string", "default": "PUBLIC"},
                     "warehouse": {"type": "string"},
                     "role": {"type": "string"},
-                    "user": {"type": "string"},
+                    "username": {"type": "string"},
                     "private_key_secret": {"type": "string", "secret": true, "maxLength": 512},
                     "public_key_fingerprint": {"type": "string"},
                     "oauth_token_secret": {"type": "string", "secret": true, "maxLength": 512},

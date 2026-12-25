@@ -79,7 +79,7 @@ fn history_provider_recovery_checks_running_errors_claims_and_contradictory_resu
 {
     for delayed in [false, true] {
         for case in 0..6 {
-            let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({"type":"bigquery","project_id":"demo-project","dataset_id":"analytics","location":"US","table_prefix":"clyote","write_mode":"overwrite","schema":{"type":"object","properties":{"id":{"type":"integer"}}}})).unwrap();
+            let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({"type":"bigquery","project":"demo-project","dataset":"analytics","location":"US","table_prefix":"clyote","write_mode":"overwrite","schema":{"type":"object","properties":{"id":{"type":"integer"}}}})).unwrap();
             let mut store = GcsObjectStore::new("example-bucket".into(), FakeStorage::default());
             let created = chrono::Utc::now();
             let policy = bigquery_run_lease_policy(60).unwrap();

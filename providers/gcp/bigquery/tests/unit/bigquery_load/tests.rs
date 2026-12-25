@@ -7,8 +7,8 @@ use std::collections::VecDeque;
 fn config() -> crate::bigquery_planner::DestinationConfig {
     crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -202,8 +202,8 @@ fn each_batch_loads_through_its_own_object_and_job_with_continuing_row_ordinals(
 fn insert_all_batches_continue_the_row_ordinals_and_never_repeat_an_insert_id() {
     let insert_all = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",

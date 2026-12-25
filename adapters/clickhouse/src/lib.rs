@@ -34,7 +34,7 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "schema",
     "user_secret",
     "password_secret",
-    "allow_insecure_http_loopback",
+    "allow_insecure_loopback",
     "reject_empty_overwrite",
     "use_json_type",
     "require_strict_lease",

@@ -23,7 +23,7 @@ pub struct DestinationConfig {
     pub schema: Value,
     pub user_secret: String,
     pub password_secret: String,
-    pub allow_insecure_http_loopback: bool,
+    pub allow_insecure_loopback: bool,
     pub use_json_type: bool,
 }
 
@@ -42,18 +42,17 @@ impl DestinationConfig {
             return Err("/require_strict_lease".to_owned());
         }
 
-        let allow_insecure_http_loopback = match object.get("allow_insecure_http_loopback") {
+        let allow_insecure_loopback = match object.get("allow_insecure_loopback") {
             None => false,
             Some(Value::Bool(v)) => *v,
-            Some(_) => return Err("/allow_insecure_http_loopback".to_owned()),
+            Some(_) => return Err("/allow_insecure_loopback".to_owned()),
         };
 
         let url_str = object
             .get("url")
             .and_then(Value::as_str)
             .ok_or_else(|| "/url".to_owned())?;
-        validate_clickhouse_url(url_str, allow_insecure_http_loopback)
-            .map_err(|_| "/url".to_owned())?;
+        validate_clickhouse_url(url_str, allow_insecure_loopback).map_err(|_| "/url".to_owned())?;
 
         let database = object
             .get("database")
@@ -121,7 +120,7 @@ impl DestinationConfig {
             schema,
             user_secret: user_secret.to_owned(),
             password_secret: password_secret.to_owned(),
-            allow_insecure_http_loopback,
+            allow_insecure_loopback,
             use_json_type,
         })
     }

@@ -180,7 +180,7 @@ fn a_stage_writes_its_own_mysql_table_and_a_replay_adds_no_row() {
         "mysql",
         &|_| {
             format!(
-                "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: {database}\n    user: root\n    allow_plain_loopback: true\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n"
+                "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {port}\n    database: {database}\n    username: root\n    ssl_mode: disable\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n"
             )
         },
         "mysql_outputs",

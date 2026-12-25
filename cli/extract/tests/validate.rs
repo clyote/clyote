@@ -263,7 +263,7 @@ fn bigquery_project_validates_and_run_serve_require_control_bucket_before_cloud_
     dir.write("pipeline.yaml", PIPELINE.as_bytes());
     dir.write(
         "bigquery.yaml",
-        b"type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema: {type: object, properties: {id: {type: integer}}}\n",
+        b"type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema: {type: object, properties: {id: {type: integer}}}\n",
     );
     let project = dir.write(
         "clyote.yaml",

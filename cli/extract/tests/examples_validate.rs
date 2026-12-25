@@ -227,7 +227,7 @@ fn the_bigquery_example_pipeline_validates_or_names_the_missing_feature() {
         &POKEAPI_PIPELINE
             .replace(
                 "  manifest: gcs\n  config:\n    bucket: replace-with-your-bucket\n    format: parquet\n",
-                "  manifest: bigquery\n  config:\n    project_id: replace-with-your-gcp-project\n    dataset_id: clyote\n    location: US\n",
+                "  manifest: bigquery\n  config:\n    project: replace-with-your-gcp-project\n    dataset: clyote\n    location: US\n",
             )
             .replace("  prefix: pokeapi/", "  table_prefix: clyote"),
     );

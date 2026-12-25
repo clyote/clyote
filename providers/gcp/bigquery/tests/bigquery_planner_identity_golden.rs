@@ -13,8 +13,8 @@ const OWNER: &str = "0123456789abcdef0123456789abcdef";
 fn document() -> Value {
     json!({
         "type": "bigquery",
-        "project_id": "clyote-test-1",
-        "dataset_id": "analytics",
+        "project": "clyote-test-1",
+        "dataset": "analytics",
         "location": "US",
         "table_prefix": "api",
         "write_mode": "append",

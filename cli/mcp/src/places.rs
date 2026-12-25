@@ -184,7 +184,7 @@ fn location_values(
     let part = |name: &str| text(name).filter(|value| !value.is_empty() && !value.contains('/'));
     match kind {
         "bigquery" => {
-            let (project, dataset) = (part("project_id")?, part("dataset_id")?);
+            let (project, dataset) = (part("project")?, part("dataset")?);
             return Some(vec![format!("bigquery://{project}/{dataset}")]);
         }
         "azure_blob" => {

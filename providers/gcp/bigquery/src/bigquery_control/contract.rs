@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 const DESTINATION_FIELDS: &[&str] = &[
     "type",
-    "project_id",
-    "dataset_id",
+    "project",
+    "dataset",
     "location",
     "table_prefix",
     "schema",
@@ -172,11 +172,11 @@ impl DestinationContract for BigQueryDestinationContract {
             "connection_specification": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["type", "project_id", "dataset_id", "location", "write_mode", "schema"],
+                "required": ["type", "project", "dataset", "location", "write_mode", "schema"],
                 "properties": {
                     "type": {"type":"string", "const":"bigquery"},
-                    "project_id": {"type":"string", "pattern":"^[a-z][a-z0-9-]{4,28}[a-z0-9]$", "minLength":6, "maxLength":30},
-                    "dataset_id": {"type":"string", "pattern":"^[A-Za-z_][A-Za-z0-9_]*$", "minLength":1, "maxLength":1024},
+                    "project": {"type":"string", "pattern":"^[a-z][a-z0-9-]{4,28}[a-z0-9]$", "minLength":6, "maxLength":30},
+                    "dataset": {"type":"string", "pattern":"^[A-Za-z_][A-Za-z0-9_]*$", "minLength":1, "maxLength":1024},
                     "location": {"type":"string", "minLength":1, "maxLength":128},
                     "table_prefix": {"type":"string", "pattern":"^[A-Za-z0-9_-]{1,991}$", "minLength":1, "maxLength":991, "default":"clyote", "description":"Prefix of the table names; each name ends in a digest of the pipeline and the stream."},
                     "write_mode": {"type":"string"},

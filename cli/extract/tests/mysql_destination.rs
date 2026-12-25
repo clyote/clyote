@@ -205,7 +205,7 @@ fn run(workspace: &Workspace, source_port: u16, mysql_port: u16, database: &str)
     let destination = workspace.write(
         "destination.yaml",
         &format!(
-            "type: mysql\nhost: 127.0.0.1\nport: {mysql_port}\ndatabase: {database}\nuser: root\npassword_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\nallow_plain_loopback: true\ntable_prefix: clyote\nwrite_mode: overwrite\nschema: {{type: object, properties: {{id: {{type: integer}}, name: {{type: string}}, joined: {{type: string, format: date-time}}, score: {{type: [number, \"null\"]}}}}, required: [id, name]}}\n"
+            "type: mysql\nhost: 127.0.0.1\nport: {mysql_port}\ndatabase: {database}\nusername: root\npassword_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\nssl_mode: disable\ntable_prefix: clyote\nwrite_mode: overwrite\nschema: {{type: object, properties: {{id: {{type: integer}}, name: {{type: string}}, joined: {{type: string, format: date-time}}, score: {{type: [number, \"null\"]}}}}, required: [id, name]}}\n"
         ),
     );
     let args = document_args::expand(&[
@@ -360,7 +360,7 @@ fn the_binary_writes_record_as_json_and_flat_into_mysql() {
         workspace.pipeline(
             &api.source(),
             &format!(
-                "    manifest: mysql\n    record_as: {word}\n    config:\n      host: 127.0.0.1\n      port: {port}\n      database: {}\n      user: root\n      allow_plain_loopback: true\n    secrets:\n      password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n",
+                "    manifest: mysql\n    record_as: {word}\n    config:\n      host: 127.0.0.1\n      port: {port}\n      database: {}\n      username: root\n      ssl_mode: disable\n    secrets:\n      password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n",
                 database.name
             ),
             "incremental",

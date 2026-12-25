@@ -16,7 +16,7 @@
 | `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `mysql` job of the Gate, against a MySQL 8.4 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
-| Required settings | `host`, `database`, `user`, `password_secret` |
+| Required settings | `host`, `database`, `username`, `password_secret` |
 | Against a live service | Run against a real MySQL 8.4 server in this repository's tests. Not run against a managed service. |
 
 
@@ -42,15 +42,15 @@ The `destination` block of the Pipeline holds the server, the target and what is
 | `host` | yes | Server host name or address. |
 | `port` | no | Server port. Default 3306. |
 | `database` | yes | Database that holds the stream tables and the control table, at most 64 characters. In MySQL a database is also a schema. It must exist. |
-| `user` | yes | Account the destination connects as. |
+| `username` | yes | Account the destination connects as. |
 | `password_secret` | yes | Secret reference of the account's password. The password is never a field of a document, a log line or a diagnostic. The resolved version is recorded with the run. |
-| `allow_plain_loopback` | no | `true` allows a connection without TLS, and only to a numeric loopback address. Default `false`. |
+| `ssl_mode` | no | `verify-full` (default) requires TLS and checks the server certificate and host name. `disable` connects without TLS and is accepted only for a numeric loopback address. |
 | `table_prefix` | no | Default `clyote`. At most 64 characters, not starting with `_clyote_`. |
 | `write_mode` | no | `append`, `overwrite`, `append_deduped` or `overwrite_deduped`. Default `overwrite`. |
 | `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records, so an empty answer does not replace the table with nothing. Nothing of the run is written. Append modes are unchanged. Default `true`. Set `false` to allow an empty replacement. |
 | `schema` | yes | The record schema; see [Types](#types). |
 
-TLS is required unless `allow_plain_loopback` is set, and the connection uses rustls with the
+TLS is required unless `ssl_mode` is `disable`, and the connection uses rustls with the
 aws-lc-rs provider. The plain loopback connection is what the tests here ran; a TLS connection to a
 real server has not been run against this destination.
 

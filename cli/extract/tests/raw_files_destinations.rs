@@ -135,7 +135,7 @@ const GCS: &str =
 const LOCAL: &str =
     "destination:\n  manifest: local\n  config:\n    path: {dir}/out\n    format: parquet\n";
 #[cfg(feature = "bigquery")]
-const BIGQUERY: &str = "destination:\n  manifest: bigquery\n  config:\n    project_id: example-project\n    dataset_id: example\n    location: US\n";
+const BIGQUERY: &str = "destination:\n  manifest: bigquery\n  config:\n    project: example-project\n    dataset: example\n    location: US\n";
 #[cfg(feature = "duckdb")]
 const DUCKDB: &str =
     "destination:\n  manifest: duckdb\n  config:\n    path: {dir}/never-opened.duckdb\n";

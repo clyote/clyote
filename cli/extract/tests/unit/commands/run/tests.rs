@@ -1104,7 +1104,7 @@ fn bigquery_cli_composes_source_cursor_publication_and_terminal_manifest() {
     );
     let destination = fixture.write(
             "destination.yaml",
-            "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+            "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
         );
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let mut invalid_control = Store::default();
@@ -1278,7 +1278,7 @@ fn bigquery_load_jobs_stage_rows_from_the_control_bucket_without_streaming_inser
     );
     let destination = fixture.write(
         "destination.yaml",
-        "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nstaging_method: load_job\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+        "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nstaging_method: load_job\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
     );
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let invalid = fixture.write(
@@ -1396,7 +1396,7 @@ fn bigquery_cli_recovers_expired_intent_after_query_success_evidence_write_fails
     );
     let destination = fixture.write(
             "destination.yaml",
-            "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+            "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
         );
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let initial_time = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
@@ -1522,7 +1522,7 @@ fn bigquery_cli_recovers_cancelled_intent_without_resubmitting_provider_job() {
         );
     let destination = fixture.write(
             "destination.yaml",
-            "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+            "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
         );
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let initial_time = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
@@ -1658,7 +1658,7 @@ fn bigquery_incremental_fixture_in_project(
     );
     let destination = fixture.write(
             "destination.yaml",
-            &format!("type: bigquery\nproject_id: {project_id}\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {{type: integer}}\n    date: {{type: string, format: date}}\n"),
+            &format!("type: bigquery\nproject: {project_id}\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id, date]\n  properties:\n    id: {{type: integer}}\n    date: {{type: string, format: date}}\n"),
         );
     load_files(&source, &pipeline, &destination).unwrap()
 }
@@ -4471,7 +4471,7 @@ fn a_bigquery_backfill_longer_than_one_run_finishes_over_runs_that_each_succeed(
     };
     let destination = fixture.write(
         "destination.yaml",
-        "type: bigquery\nproject_id: test-project\ndataset_id: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
+        "type: bigquery\nproject: test-project\ndataset: test_dataset\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n",
     );
     let checkpointed = pipeline("checkpoint.yaml", "commit_granularity: window\n");
     let per_run = pipeline("run.yaml", "");

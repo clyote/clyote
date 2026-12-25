@@ -220,7 +220,7 @@ fn bigquery_selected_without_its_feature_fails_validation_before_any_effect() {
     assert_destination_not_compiled(
         "bigquery",
         "bigquery",
-        "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema: {type: object}\n",
+        "type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: append\nschema: {type: object}\n",
     );
 }
 
@@ -240,7 +240,7 @@ fn mysql_selected_without_its_feature_fails_validation_before_any_effect() {
     assert_destination_not_compiled(
         "mysql",
         "mysql",
-        "type: mysql\nhost: db.example.test\ndatabase: analytics\nuser: loader\npassword_secret: env:EXAMPLE_PASSWORD\nwrite_mode: append\nschema: {type: object}\n",
+        "type: mysql\nhost: db.example.test\ndatabase: analytics\nusername: loader\npassword_secret: env:EXAMPLE_PASSWORD\nwrite_mode: append\nschema: {type: object}\n",
     );
 }
 

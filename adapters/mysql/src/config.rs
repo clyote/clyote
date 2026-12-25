@@ -11,9 +11,9 @@ pub(crate) const FIELDS: &[&str] = &[
     "host",
     "port",
     "database",
-    "user",
+    "username",
     "password_secret",
-    "allow_plain_loopback",
+    "ssl_mode",
     "table_prefix",
     "write_mode",
     "schema",
@@ -62,16 +62,20 @@ impl Config {
         let database = string("database")
             .filter(|name| sql::valid_identifier(name))
             .ok_or("/database")?;
-        let user = string("user")
+        let user = string("username")
             .filter(|user| !user.contains('\0'))
-            .ok_or("/user")?;
+            .ok_or("/username")?;
         let password_secret = string("password_secret")
             .filter(|s| s.len() <= 512 && clyote_core::secrets::reference_is_valid(s))
             .ok_or("/password_secret")?;
-        let plain = boolean(value, "allow_plain_loopback").ok_or("/allow_plain_loopback")?;
-        if plain && !host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
-            return Err("/allow_plain_loopback");
-        }
+        // The words of the source. An open connection goes to a numeric loopback address only.
+        let plain = match value.get("ssl_mode").map(Value::as_str) {
+            None | Some(Some("verify-full")) => false,
+            Some(Some("disable")) if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) => {
+                true
+            }
+            Some(_) => return Err("/ssl_mode"),
+        };
         let prefix = match value.get("table_prefix") {
             None => "clyote",
             Some(_) => string("table_prefix")
@@ -243,10 +247,6 @@ pub(crate) fn tls_options() -> mysql_async::SslOpts {
     mysql_async::SslOpts::default()
 }
 
-fn boolean(value: &Value, key: &str) -> Option<bool> {
-    value.get(key).map_or(Some(false), Value::as_bool)
-}
-
 fn capabilities() -> destinations::OperationCapabilities {
     destinations::OperationCapabilities {
         mode_pairs: destinations::STANDARD_MODE_PAIRS,
@@ -289,15 +289,15 @@ impl DestinationContract for Contract {
         Some(capabilities().constrain_specification(json!({
             "connection_specification": {
                 "type": "object", "additionalProperties": false,
-                "required": ["type", "host", "database", "user", "password_secret", "schema"],
+                "required": ["type", "host", "database", "username", "password_secret", "schema"],
                 "properties": {
                     "type": {"const": "mysql"},
                     "host": {"type": "string"},
                     "port": {"type": "integer", "minimum": 1, "maximum": 65535, "default": 3306},
                     "database": {"type": "string"},
-                    "user": {"type": "string"},
+                    "username": {"type": "string"},
                     "password_secret": {"type": "string", "secret": true, "maxLength": 512},
-                    "allow_plain_loopback": {"type": "boolean", "default": false},
+                    "ssl_mode": {"type": "string", "enum": ["verify-full", "disable"], "default": "verify-full", "description": "verify-full requires TLS and checks the server certificate and host name. disable is accepted only for a numeric loopback address."},
                     "table_prefix": {"type": "string", "default": "clyote"},
                     "write_mode": {"type": "string"},
                     "schema": {"type": "object"},

@@ -301,6 +301,23 @@ mod run_path {
     }
 
     #[test]
+    fn a_key_pair_names_its_user_as_username() {
+        let mut document = json!({
+            "type": "snowflake", "account": "myorg-myaccount", "database": "D",
+            "username": "LOADER", "private_key_secret": "env:KEY",
+            "public_key_fingerprint": "fingerprint", "schema": {"type": "object"}
+        });
+        assert_eq!(check_destination_document(&document, IO), Ok(()));
+        let user = document
+            .as_object_mut()
+            .unwrap()
+            .remove("username")
+            .unwrap();
+        document["user"] = user;
+        assert!(check_destination_document(&document, IO).is_err());
+    }
+
+    #[test]
     fn the_namespace_is_part_of_the_table_and_two_streams_never_share_one() {
         assert_eq!(target_name("", "[\"sales\",\"orders\"]"), "sales_orders");
         assert_eq!(target_name("", "[\"ops\",\"orders\"]"), "ops_orders");
