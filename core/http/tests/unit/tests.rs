@@ -2,6 +2,8 @@
 mod certificate_tests;
 #[path = "tests/policy_tests.rs"]
 mod policy_tests;
+#[path = "tests/service_address_tests.rs"]
+mod service_address_tests;
 #[path = "tests/transport_fault_tests.rs"]
 mod transport_fault_tests;
 use super::*;

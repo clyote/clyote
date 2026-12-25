@@ -93,6 +93,18 @@ pub fn identity_may_go_to(identity: Identity, url: &str, named: &str) -> bool {
         })
 }
 
+/// Whether the operator chose the address of `url`, so that a client may reach it on a private
+/// network: this machine, or over https a host that `named` lists, as [`identity_may_go_to`]
+/// reads it.
+#[must_use]
+pub fn operator_address(url: &str, named: &str) -> bool {
+    let no_provider = Identity {
+        name: "",
+        domains: &[],
+    };
+    identity_may_go_to(no_provider, url, named)
+}
+
 /// [`identity_may_go_to`] for a server that is reached by host and port and not by an address, as
 /// a database is: this machine itself, or a host that `named` lists, as `host` (the service's
 /// `default_port`) or `host:port`, an IPv6 address before a port in brackets. The provider's
@@ -202,7 +214,9 @@ fn refusal(identity: Identity, host: &str, instead: &'static str) -> ExecutionEr
 
 #[cfg(test)]
 mod tests {
-    use super::{Identity, identity_may_go_to, identity_may_go_to_server, valid_api_root};
+    use super::{
+        Identity, identity_may_go_to, identity_may_go_to_server, operator_address, valid_api_root,
+    };
 
     /// An invented provider: the rule reads the values it is given.
     const LOGIN: Identity = Identity {
@@ -250,6 +264,25 @@ mod tests {
             ("not an address", "not an address"),
         ] {
             assert!(!identity_may_go_to(LOGIN, url, named), "{url} {named}");
+        }
+    }
+
+    #[test]
+    fn the_operator_chose_this_machine_and_the_hosts_named_and_no_other() {
+        for (url, named) in [
+            ("http://127.0.0.1:8080/v1", ""),
+            ("https://localhost/v1", ""),
+            ("https://gateway.example/v1", "gateway.example"),
+        ] {
+            assert!(operator_address(url, named), "{url} {named}");
+        }
+        for (url, named) in [
+            ("https://gateway.example/v1", ""),
+            ("https://api.login.example/v1", ""),
+            ("http://gateway.example/v1", "gateway.example"),
+            ("https://gateway.example:8443/", "gateway.example"),
+        ] {
+            assert!(!operator_address(url, named), "{url} {named}");
         }
     }
 

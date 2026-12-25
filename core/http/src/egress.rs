@@ -204,6 +204,15 @@ impl EgressPolicy {
         }
     }
 
+    /// This policy for a request to an address the operator chose, which the caller has checked:
+    /// a strict policy then refuses only what [`EgressPolicy::metadata_refused`] does.
+    pub(crate) fn for_operator_address(&self) -> Self {
+        match self.mode {
+            Mode::Strict { .. } => Self::metadata_refused(),
+            _ => self.clone(),
+        }
+    }
+
     /// Checks nothing.
     pub fn permissive() -> Self {
         Self {

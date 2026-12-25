@@ -40,8 +40,22 @@ pub struct HttpTransportOptions {
     /// exceeds the engine's per-attempt ceiling or what remains of the run. It is read by the
     /// engine at each send, not by the transport, so it plays no part in client selection.
     pub total_timeout: Option<Duration>,
+    /// The request goes to the service that a source or destination block points at. A client
+    /// then reaches it on a private network too, when it is this machine or a host the operator
+    /// named. Only an adapter sets it, never a document.
+    pub service_address: bool,
 }
 impl HttpTransportOptions {
+    /// The options of an adapter's request to its service: see
+    /// [`service_address`](Self::service_address).
+    #[must_use]
+    pub fn service() -> Self {
+        Self {
+            service_address: true,
+            ..Self::default()
+        }
+    }
+
     /// Whether these values are within the supported requester transport bounds.
     pub fn validate(&self) -> bool {
         [self.connect_timeout, self.read_timeout]

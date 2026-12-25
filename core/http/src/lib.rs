@@ -100,14 +100,16 @@ impl HttpsClient {
     ) -> Result<OpenResponse, ExecutionError> {
         let started = std::time::Instant::now();
         let url = safe_url(&request.url)?;
+        let transport = self.policies.transport_of(request);
         // The scheme check comes first and is the only place plain HTTP is allowed. The egress
         // policy is checked next and unchanged: a listed host still needs `network.allow_hosts`
-        // to be a private or loopback one.
-        if !self.policies.insecure_http_hosts().permits(&url) {
+        // to be a private or loopback one. An adapter's request to a service the operator chose
+        // is the exception to both: it is plain HTTP on this machine only.
+        if !transport.service_address && !self.policies.insecure_http_hosts().permits(&url) {
             return Err(ExecutionError::InsecureHttpRefused);
         }
         self.policies
-            .egress()
+            .egress_of(&transport)
             .check_url(&url)
             .map_err(|_| ExecutionError::egress_refused(&url))?;
         if timeout.is_zero() || max_bytes == 0 {
@@ -120,8 +122,8 @@ impl HttpsClient {
             HttpMethod::Delete => reqwest::Method::DELETE,
             HttpMethod::Head => reqwest::Method::HEAD,
         };
-        let client = self.policies.client(&request.transport)?;
-        let timer = if request.transport.read_timeout.is_some() {
+        let client = self.policies.client(&transport)?;
+        let timer = if transport.read_timeout.is_some() {
             Some(self.policies.read_timer()?)
         } else {
             None

@@ -31,6 +31,10 @@ impl HttpPort for RecordingHttp {
         _: usize,
         _: Duration,
     ) -> Result<HttpResponse, ExecutionError> {
+        assert!(
+            request.transport.service_address,
+            "the request says it goes to the service"
+        );
         let body: Value = request
             .body
             .as_deref()

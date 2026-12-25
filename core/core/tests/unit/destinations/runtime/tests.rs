@@ -8,6 +8,7 @@ use super::*;
 use crate::execution::{HttpMethod, NeverCancelled, SystemClock};
 
 const CUSTOM: HttpTransportOptions = HttpTransportOptions {
+    service_address: false,
     connect_timeout: Some(Duration::from_secs(1)),
     read_timeout: None,
     tcp_keepalive: None,

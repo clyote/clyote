@@ -73,6 +73,7 @@ impl HttpPort for RecordingPort {
 
 fn options(connect: u64, read: u64, keepalive: bool) -> HttpTransportOptions {
     HttpTransportOptions {
+        service_address: false,
         connect_timeout: Some(Duration::from_secs(connect)),
         read_timeout: Some(Duration::from_secs(read)),
         tcp_keepalive: Some(keepalive),
@@ -469,6 +470,7 @@ fn dynamic_schema_requester_preserves_its_own_policy() {
     assert_eq!(
         http.seen[0].transport,
         HttpTransportOptions {
+            service_address: false,
             connect_timeout: None,
             read_timeout: Some(Duration::from_secs(7)),
             tcp_keepalive: Some(false),
@@ -729,6 +731,7 @@ fn omitted_controls_and_fractional_seconds_reach_the_port() {
     assert_eq!(
         http.seen[0].transport,
         HttpTransportOptions {
+            service_address: false,
             connect_timeout: Some(Duration::from_millis(1500)),
             read_timeout: Some(Duration::from_millis(125)),
             tcp_keepalive: Some(false),

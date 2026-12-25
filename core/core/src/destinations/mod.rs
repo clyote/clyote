@@ -29,7 +29,7 @@ mod service_root;
 pub mod signals;
 pub use service_root::{
     Identity, check_identity_host, check_identity_server, identity_may_go_to,
-    identity_may_go_to_server, valid_api_root,
+    identity_may_go_to_server, operator_address, valid_api_root,
 };
 mod runtime;
 mod storage;

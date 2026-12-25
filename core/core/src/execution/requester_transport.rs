@@ -31,6 +31,7 @@ pub(crate) fn parse(object: &Map<String, Value>) -> Result<HttpTransportOptions>
         .map(|value| value.as_bool().ok_or(ExecutionError::Configuration))
         .transpose()?;
     Ok(HttpTransportOptions {
+        service_address: false,
         connect_timeout: seconds(object, "connect_timeout_in_seconds")?,
         read_timeout: seconds(object, "read_timeout_in_seconds")?,
         tcp_keepalive,

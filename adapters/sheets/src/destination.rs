@@ -468,7 +468,7 @@ fn send_json(
         headers,
         body,
         json_rpc_id: None,
-        transport: Default::default(),
+        transport: clyote_core::execution::HttpTransportOptions::service(),
     };
     let response = http
         .send(&request, max_response_bytes, Duration::from_secs(30))

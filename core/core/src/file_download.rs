@@ -920,6 +920,7 @@ fn attempt_once(
     let mut credentials_dropped = false;
     let mut hops = 0_usize;
     let options = HttpTransportOptions {
+        service_address: false,
         connect_timeout: Some(policy.timeouts.first_byte),
         read_timeout: Some(policy.timeouts.idle),
         tcp_keepalive: None,

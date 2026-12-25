@@ -686,7 +686,7 @@ fn send_request(
         headers,
         body: encoded_body,
         json_rpc_id: None,
-        transport: Default::default(),
+        transport: clyote_core::execution::HttpTransportOptions::service(),
     };
     let timeout = Duration::from_secs(30);
     let resp = context
@@ -1501,6 +1501,7 @@ mod tests {
                 request.headers.get("Authorization").map(String::as_str),
                 Some("Bearer ya29.test-token")
             );
+            assert!(request.transport.service_address);
             self.calls.push((request.method, request.url.clone()));
             let payload = if request.url.contains("/tables/orders") {
                 json!({

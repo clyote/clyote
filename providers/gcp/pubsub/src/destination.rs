@@ -450,7 +450,7 @@ pub fn publish_batches(
             headers: headers.clone(),
             body: Some(body),
             json_rpc_id: None,
-            transport: Default::default(),
+            transport: clyote_core::execution::HttpTransportOptions::service(),
         };
         let resp = http
             .send(&req, max_response_bytes, Duration::from_secs(30))
