@@ -7,6 +7,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-26
+
 ### Added
 
 - **`record_as` of a destination says how a record becomes columns:** `json` keeps only the key and cursor columns beside the whole record, `fields` (the default, and what runs today) gives one column for each field, and `flat` gives one column for each field inside the declared objects, such as `customer_name`. The record kept in `_clyote_record_json` and the row id are the same with each. `create pipeline` takes `--record-as` and asks for it at a terminal, `validate` says what `flat` opens, `show destination --json` shows the values and the name limit, and the MCP tool `create_pipeline` takes it. See [How a record becomes columns](docs/reference/record-as.md).

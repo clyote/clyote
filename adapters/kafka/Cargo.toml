@@ -11,7 +11,7 @@ description = "The Kafka-compatible topic destination: one message per record, p
 [dependencies]
 chrono.workspace = true
 jsonschema.workspace = true
-clyote-core = { path = "../../core/core", version = "=0.4.3" }
+clyote-core = { path = "../../core/core", version = "=0.4.4" }
 # The client: the Kafka wire protocol over tokio, in Rust. No default features, because the default
 # set turns on the lz4 and zstd compression codecs, which wrap C libraries. `transport-tls` is the
 # rustls transport; the gzip and snappy codecs are Rust. rskafka 0.6.0 declares its `rustls` and
