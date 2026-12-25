@@ -369,7 +369,7 @@ fn forget_the_rule(store: &mut Store, run: &str) {
 }
 
 #[test]
-fn a_table_of_0_4_4_is_proven_by_reading_and_then_by_record() {
+fn a_table_with_no_record_of_its_keys_is_proven_by_reading_and_then_by_record() {
     let project = project("unproven", "parquet", "append_deduped");
     let mut store = Store::new("unproven");
     let seed = commit(

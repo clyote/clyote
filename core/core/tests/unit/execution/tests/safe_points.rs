@@ -561,7 +561,7 @@ fn an_incrementing_cursor_commits_between_pages() {
 }
 
 #[test]
-fn state_from_0_4_6_goes_on_in_0_4_5() {
+fn a_commit_between_pages_stores_an_ordinary_checkpoint() {
     let (outcome, sink, _) = run(&[&[(1, 1), (2, 2)], &[(3, 3)]]);
     outcome.unwrap();
     let stored = serde_json::to_value(&sink.commits[0].0).unwrap();

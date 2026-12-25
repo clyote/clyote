@@ -74,7 +74,7 @@ fn refusals(staged: &Staged) -> Vec<(&'static str, &'static str, String)> {
 }
 
 #[test]
-fn without_the_key_the_destination_bytes_and_the_identity_are_those_of_0_4_3() {
+fn without_the_key_the_destination_bytes_and_the_identity_do_not_change() {
     let loaded = Staged::new("without", &pipeline("", SCHEMA))
         .load()
         .unwrap();
