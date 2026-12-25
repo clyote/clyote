@@ -392,13 +392,13 @@ fn session(
 
 /// The frame of one `SELECT`, parsed as [`crate::dialect`] reads it: names and types are resolved,
 /// and nothing is optimized or run.
-async fn frame(ctx: &SessionContext, sql: &str) -> DfResult<DataFrame> {
+async fn frame(context: &SessionContext, sql: &str) -> DfResult<DataFrame> {
     let mut statements = crate::dialect::parse(sql)?;
     let (Some(statement), true) = (statements.pop_front(), statements.is_empty()) else {
         return Err(DataFusionError::Plan("expected one statement".to_owned()));
     };
-    let plan = ctx.state().statement_to_plan(statement).await?;
-    ctx.execute_logical_plan(plan).await
+    let plan = context.state().statement_to_plan(statement).await?;
+    context.execute_logical_plan(plan).await
 }
 
 /// The query thread: plans the SQL, then sends the result schema and each result batch. A send

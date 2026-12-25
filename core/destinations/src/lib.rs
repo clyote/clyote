@@ -379,7 +379,10 @@ mod tool_store_tests {
     use clyote_core::destinations::{StoreAccess, StoreRefusal, StoreRequest, runtime};
 
     /// Whether the kind says it opens a store, and what opening one answers when it says no.
-    #[allow(dead_code)]
+    #[cfg_attr(
+        not(any(feature = "bigquery", feature = "databricks", feature = "mssql")),
+        allow(dead_code)
+    )]
     fn refuses(kind: &str) -> bool {
         super::register().unwrap();
         let runtime = runtime(kind).expect("the kind has a runtime in this build");
@@ -399,7 +402,15 @@ mod tool_store_tests {
             )
     }
 
-    #[allow(dead_code)]
+    #[cfg_attr(
+        not(any(
+            feature = "gcs",
+            feature = "localfs",
+            feature = "s3",
+            feature = "azure"
+        )),
+        allow(dead_code)
+    )]
     fn opens(kind: &str) -> bool {
         super::register().unwrap();
         runtime(kind).is_some_and(|runtime| runtime.opens_store())

@@ -217,8 +217,8 @@ impl<O: ObjectPort> MixedRecordSink<O> {
         let mut output = deduplicating
             .with_object_store(object_store)
             .finish(input, progress)?;
-        // The compactor's budget previously covered every selected stream.
-        // Keep that same whole-run cap when regular streams stage separately.
+        // The record cap is for the whole run, so it is checked over both: the regular streams
+        // stage apart from the compacted ones.
         let records = regular_output
             .objects
             .iter()

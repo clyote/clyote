@@ -24,8 +24,9 @@ pub(crate) mod component {
     pub const LOCAL: &str = "local";
 }
 
-/// The steps of a run, a check and the opening of a store. A runtime uses the ones it has.
-#[allow(dead_code)] // Each runtime uses the steps it has.
+/// The steps of a run, a check and the opening of a store. A runtime uses the ones it has: the
+/// Azure Blob Storage and local directory runtimes name every step between them.
+#[cfg_attr(not(all(feature = "azure", feature = "localfs")), allow(dead_code))]
 pub(crate) mod step {
     /// The destination document could not be read or its settings were refused.
     pub const CONFIG: &str = "config";

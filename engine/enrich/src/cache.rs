@@ -131,22 +131,6 @@ impl MemoryCache {
     pub fn is_empty(&self) -> bool {
         self.entries().is_empty()
     }
-
-    /// The keys held, in order.
-    pub fn keys(&self) -> Vec<CacheKey> {
-        self.entries().keys().cloned().collect()
-    }
-
-    /// A copy of the cache's content, to seed another cache.
-    pub fn snapshot(&self) -> BTreeMap<CacheKey, CachedResult> {
-        self.entries().clone()
-    }
-
-    pub fn from_snapshot(entries: BTreeMap<CacheKey, CachedResult>) -> Self {
-        Self {
-            entries: Mutex::new(entries),
-        }
-    }
 }
 
 impl ResultCache for MemoryCache {

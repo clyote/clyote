@@ -89,7 +89,7 @@ impl Shared<'_, '_> {
         }
         self.tpm.settle(
             actual.map_or(0, |a| a.tokens) as i64 - charged as i64,
-            self.ctx.clock,
+            self.context.clock,
         );
         self.with(|state| {
             state.spend.settle(estimate, actual);
@@ -108,7 +108,7 @@ impl Shared<'_, '_> {
     }
 
     fn record_charge(&self, charge: Option<Charge>) -> bool {
-        match self.ctx.spend.zip(charge) {
+        match self.context.spend.zip(charge) {
             Some((recorder, charge)) => match recorder.record(charge) {
                 Ok(()) => true,
                 Err(error) => {
@@ -135,7 +135,7 @@ impl Shared<'_, '_> {
             .as_ref()
             .is_some_and(|b| b.max_input_tokens_per_item.is_some());
         if needs_count && !self.stopped() {
-            self.rpm.acquire(1, self.ctx.clock);
+            self.rpm.acquire(1, self.context.clock);
             self.with(|state| state.stats.count_token_calls += 1);
             match model.count_tokens(request) {
                 Ok(count) => return Some(count),
@@ -160,7 +160,7 @@ impl Shared<'_, '_> {
         sink: &Sink<'_>,
     ) -> Option<OpOutcome> {
         let exec = self.exec;
-        let clock = self.ctx.clock;
+        let clock = self.context.clock;
         let max_attempts = exec.block.rate.max_attempts.max(1);
         let mut attempts = 0u32;
         let mut recitations = 0u32;
@@ -186,19 +186,19 @@ impl Shared<'_, '_> {
                     self.with(|state| state.consecutive_failures = 0);
                     let accepted = sink.accept(&response);
                     let entries = if accepted.is_ok() {
-                        sink.entries(self.ctx.cache, &response)
+                        sink.entries(self.context.cache, &response)
                     } else {
                         Ok(Vec::new())
                     };
                     let persisted = match entries {
-                        Ok(entries) => match self.ctx.spend {
+                        Ok(entries) => match self.context.spend {
                             Some(recorder) => recorder.record_with_results(
                                 response.charge(),
-                                self.ctx.cache,
+                                self.context.cache,
                                 &entries,
                             ),
                             None => self
-                                .ctx
+                                .context
                                 .cache
                                 .put_many(&entries)
                                 .map_err(|error| StopReason::Cache(error.0)),
