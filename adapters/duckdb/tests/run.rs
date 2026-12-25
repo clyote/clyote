@@ -2927,7 +2927,7 @@ fn protection_is_recorded_at_the_first_commit() {
         clyote_core::commit::read_stream_definition(
             control,
             "events-pipeline",
-            "events",
+            "[null,\"events\"]",
             Duration::from_secs(1),
         )
         .unwrap()
