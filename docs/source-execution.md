@@ -120,7 +120,10 @@ is not a child and has no partition routers, with a stepped datetime cursor, on
 a destination that takes checkpoints: DuckDB, or GCS with `write_mode: append`;
 on GCS its output may be date partitioned, and each checkpoint then publishes the
 open part of every date the window touched) commits each
-datetime window as it is read: its rows and its cursor together. BigQuery,
+datetime window as it is read: its rows and its cursor together. `often`, or no
+`commit_granularity`, commits when a commit is due, and a stream marked
+`oldest_first` may commit between two pages, with no `step`
+([When a run commits](reference/delivery-guarantees.md#when-a-run-commits)). BigQuery,
 PostgreSQL, MySQL, SQL Server, Snowflake and Redshift accept the setting too, but
 commit the windows a run read only with the run
 (a run that fails keeps none of them, as without it); they gain the backfill over

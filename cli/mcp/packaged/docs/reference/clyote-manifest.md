@@ -987,6 +987,32 @@ partitions:
     scope: stream
 ```
 
+### A source that lists the oldest records first
+
+`incremental.oldest_first: true` says that the pages of the stream hold the records from the oldest
+cursor value to the newest. A run can then commit between two pages, without a `step`
+([When a run commits](delivery-guarantees.md#when-a-run-commits)). Write it only when the API promises
+that order, and ask for it in the request where the API takes a sort parameter. A manifest that uses it
+says `min_clyote: 0.4.6`.
+
+```yaml
+params:
+  sort: updated_at
+  direction: asc
+incremental:
+  cursor_field: updated_at
+  format: "%Y-%m-%dT%H:%M:%SZ"
+  start: "{{ config.since }}"
+  start_param: since
+  oldest_first: true
+```
+
+It applies to a `datetime` or `incrementing_count` cursor of a stream with no partitions. It is refused
+with a `sync_token` cursor, which has no order, and with `is_data_feed`, which says the opposite order.
+The run checks the order and stops committing between pages when it does not hold
+(`CLY-RUN-CURSOR-NOT-SORTED`). With page-number or offset paging a record changed during a read can
+move to a later page and shift the ones after it, so one can be missed: `validate` and the run say so.
+
 ### The cursor ceiling (`incremental.beyond`)
 
 A datetime cursor does not move past the earlier of `incremental.end` and the instant the run

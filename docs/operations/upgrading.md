@@ -1,5 +1,19 @@
 # Upgrading
 
+## From 0.4.5 to 0.4.6
+
+Your data, state and documents stay where they are.
+
+- **Without `commit_granularity`, a window is no longer committed on its own.** A single incremental `append` stream commits when a commit is due ([When a run commits](../reference/delivery-guarantees.md#when-a-run-commits)), so a short run commits once. Set `commit_granularity: window` to keep a commit after every window. A Pipeline with quality checks keeps it without the key.
+- **A run also stops early for requests, pages and records,** as it did for its deadline: from `limits.soft_stop` of the limit it ends with `windows_remaining: true`. Set `soft_stop: 1` to read to the limit.
+- **A run that reaches a limit after a commit succeeds,** with `windows_remaining: true` and exit code 0, where it failed. An alert on the failure no longer sees it: watch `windows_remaining`, or run with `--max-runs`.
+- **New, both optional:** `commit_granularity: often` of a Pipeline and `incremental.oldest_first` of a manifest.
+
+### Going back to 0.4.5
+
+- **Take `commit_granularity: often` out of every Pipeline and `oldest_first` out of every manifest first.** 0.4.5 refuses both.
+- The cursor and the committed output are read as before.
+
 ## From 0.4.4 to 0.4.5
 
 Your data, state and documents stay where they are.

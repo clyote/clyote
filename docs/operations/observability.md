@@ -779,8 +779,9 @@ log, and carry no row, no key and no object name.
 
 ### Soft stop
 
-A run that has used the share of its deadline `limits.soft_stop` names (0.8 by default) opens no new
-request window of a stream that reads datetime windows. The run keeps the windows it read in full, ends the
+A run that has used the share of its deadline, requests, pages or records `limits.soft_stop` names
+(0.8 by default) opens no new request window of a stream that reads datetime windows. The event and
+the counter below speak of the deadline: a stop for requests, pages or records writes none. The run keeps the windows it read in full, ends the
 stream at the end of the last of them and succeeds with `windows_remaining: true`; the next run
 continues from there. One event and one counter say that it happened, once per stream that stopped.
 
@@ -922,8 +923,10 @@ says it only with its `Link` header.
 
 A run says once for each stream what its cursor values showed, never a value: `unreadable`
 (records whose cursor value is missing, null or in a form `incremental.read_formats` does not name),
-`finer_than_granularity` (records can fall between two request windows) or `coarser_format` (the
-cursor is sent coarser than the records hold, so `append` writes records again).
+`finer_than_granularity` (records can fall between two request windows), `coarser_format` (the
+cursor is sent coarser than the records hold, so `append` writes records again), `counted_pages`
+(`oldest_first` with page or offset paging) or `not_sorted` (a stream marked `oldest_first` listed an
+older record after a newer one, `CLY-RUN-CURSOR-NOT-SORTED`).
 
 | Event | Severity | Fields |
 | --- | --- | --- |
