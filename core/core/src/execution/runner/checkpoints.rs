@@ -310,6 +310,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             supervisor.adopt_pointer_generation(generation);
         }
+        // A commit takes every row read before it, so any row of the run is committed now.
+        if generation.is_some() && self.report.records > 0 {
+            crate::run_progress::note_committed_rows();
+        }
         if generation.is_some() {
             self.keep_committed(
                 index,

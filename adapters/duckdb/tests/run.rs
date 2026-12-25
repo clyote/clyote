@@ -426,6 +426,126 @@ fn committed_cursor(control: &mut clyote_duckdb::DuckDbControlStore) -> Option<S
         .and_then(|state| state.value.as_str().map(str::to_owned))
 }
 
+/// The records of the days the request names, two to a page, as `{"id":…,"updated_at":…}`.
+struct PagedHttp {
+    /// The day of January 2024 of each record, numbered from 1.
+    days: &'static [u32],
+    /// The windows asked for, as `start end`, in order.
+    windows: Vec<String>,
+}
+
+impl HttpPort for PagedHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        _: usize,
+        _: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let param = |name: &str| {
+            request
+                .url
+                .split(['?', '&'])
+                .find_map(|part| part.strip_prefix(name))
+                .unwrap()
+                .to_owned()
+        };
+        let (start, end) = (param("start="), param("end="));
+        let page: usize = param("page=").parse().unwrap();
+        let window = format!("{start} {end}");
+        if self.windows.last() != Some(&window) {
+            self.windows.push(window);
+        }
+        let results: Vec<serde_json::Value> = self
+            .days
+            .iter()
+            .zip(1..)
+            .map(|(day, id): (_, u32)| (format!("2024-01-0{day}"), id))
+            .filter(|(day, _)| *day >= start && *day <= end)
+            .skip((page - 1) * 2)
+            .take(2)
+            .map(|(day, id)| serde_json::json!({"id": id, "updated_at": day}))
+            .collect();
+        Ok(HttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: serde_json::to_vec(&serde_json::json!({ "results": results })).unwrap(),
+        })
+    }
+}
+
+#[test]
+fn a_halved_window_gives_every_row_of_duckdb_an_id_of_its_own() {
+    // The first window of four days holds eight records, a quarter of the record limit: the eight
+    // staged rows are dropped and the days are read again in shorter windows. The rows after them
+    // take the positions the dropped ones had.
+    let workspace = Workspace::new("halve");
+    let database = workspace.dir.join("output.duckdb");
+    load_incremental(
+        &workspace,
+        &database,
+        "commit_granularity: window\nlimits:\n  soft_stop: 1\n",
+        "incremental",
+    )
+    .unwrap();
+    let source = workspace.dir.join("events-source.yaml");
+    let document = INCREMENTAL_SOURCE
+        .replace("step: P1D", "step: P4D")
+        .replace("end: \"2024-01-04\"", "end: \"2024-01-08\"")
+        .replace(
+            "    schema:\n",
+            "    pagination: {type: page_number, page_param: page, page_size: 2, start_page: 1, inject_on_first_request: true}\n    schema:\n",
+        );
+    std::fs::write(&source, document).unwrap();
+    let loaded = fixture_pipeline::load(
+        &source,
+        &workspace.dir.join("events-pipeline.yaml"),
+        &workspace.dir.join("events-destination.yaml"),
+    )
+    .unwrap();
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut http = PagedHttp {
+        days: &[1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 7, 8],
+        windows: Vec::new(),
+    };
+
+    let (manifest, _) = clyote_duckdb::run_duckdb_with_ports(
+        &loaded,
+        "run-1",
+        "attempt-1",
+        "owner",
+        &Limits {
+            records: 32,
+            ..limits()
+        },
+        &mut control,
+        &mut http,
+        &mut NoSecrets,
+        &mut clyote_core::execution::SystemClock::default(),
+        &NotCancelled,
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(manifest.status, TerminalStatus::Succeeded);
+    assert!(!manifest.windows_remaining);
+    assert_eq!(
+        http.windows[..2],
+        ["2024-01-01 2024-01-04", "2024-01-01 2024-01-01"]
+    );
+    assert_eq!(event_ids(&control), (1..=12).collect::<Vec<_>>());
+    let distinct: i64 = control
+        .connection()
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(DISTINCT _clyote_raw_id) FROM clyote_events",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(distinct, 12);
+}
+
 #[test]
 fn checkpoint_commits_keep_finished_intervals_when_a_later_interval_fails() {
     let workspace = Workspace::new("checkpoint");

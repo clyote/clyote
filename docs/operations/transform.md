@@ -521,6 +521,10 @@ pipelines:
   pipeline that committed a new generation: a Clyote run that wrote rows, to any destination, or a transform run that is not idle; never
   a run that read nothing new, an idle run or a reused one. Its idempotency key is `after:<run ID of that run>`, so two
   processes that saw one commit derive one run ID, and the lease refuses the second.
+  A Clyote run that committed rows while it read and then failed starts it too, once, under
+  `after:<run ID of that run>:failed`: a later attempt of the same run ID that succeeds is followed under the key above.
+  A failed run that committed no row starts none. The record of the follow-up has no field for its trigger: the key
+  is what names the run it follows, and the follow-up's own run ID is derived from the key.
 - **One at a time, coalesced.** A follow-up that finds the pipeline running, or no slot free, is held: one per
   pipeline, the latest commit's (`coalesced` in the counts, `clyote_serve_after_coalesced` in the log). It starts
   as soon as a run of the process ends, so many commits during one derived run give one follow-up run, which reads
