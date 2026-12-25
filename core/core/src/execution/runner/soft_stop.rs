@@ -7,15 +7,19 @@ use super::super as execution;
 use super::Runner;
 use super::read_window::Window;
 use execution::cursor::{CursorKind, parse_cursor_datetime};
-use execution::{Clock, HttpPort, Mode, RecordSink, Result};
+use execution::{Clock, HttpPort, Mode, RecordSink, Result, SyncMode};
 use serde_json::Value;
 
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
     /// Whether a soft stop may end the windows of this stream: an unpartitioned stream with a
-    /// stepped datetime cursor that the run extracts (a parent and a data feed read differently), in a pipeline whose `limits.soft_stop` is below 1.
+    /// stepped datetime cursor that the run extracts (a parent and a data feed read differently),
+    /// in a pipeline whose `limits.soft_stop` is below 1. Only an incremental one: a full refresh
+    /// has no cursor for the next run to go on from, and an overwrite would put the windows read
+    /// so far over the whole table.
     fn soft_stop_applies(&self, window: &Window<'_>) -> bool {
         self.plan.soft_stop < 1.0
             && matches!(self.mode, Mode::Extract)
+            && self.selects_incremental(window.index)
             && !window.parent
             && !window.auxiliary
             && !window.schema_sample
@@ -23,6 +27,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             && window.partition.is_empty()
             && window.stream.cursor.as_ref().is_some_and(|cursor| {
                 cursor.kind == CursorKind::Datetime && cursor.step.is_some() && !cursor.data_feed
+            })
+    }
+
+    /// Whether the run reads stream `index` from its cursor on, not whole.
+    fn selects_incremental(&self, index: usize) -> bool {
+        self.plan
+            .selected
+            .iter()
+            .position(|selected| *selected == index)
+            .is_some_and(|position| {
+                self.plan.selected_modes.get(position) == Some(&SyncMode::Incremental)
             })
     }
 

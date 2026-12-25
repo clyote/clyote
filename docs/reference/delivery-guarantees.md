@@ -490,9 +490,10 @@ the middle of a backfill used to fail and commit nothing, and the next run start
 cursor with the same budget; now it commits the windows it read. A child stream of an incremental
 parent also soft stops: between two parent windows, and between two partitions of the window it is
 reading, where it commits the partitions it read in full and the next run reads only the rest of the
-window (see [partial parent windows](../operations/observability.md#partial-parent-windows)). Other
-streams without datetime windows (full refresh, partitions of a list, sync tokens) are not affected
-and still fail at the deadline. `clyote run --max-runs`
+window (see [partial parent windows](../operations/observability.md#partial-parent-windows)). A
+full refresh, whose stream may read datetime windows too, and streams without them (partitions of a
+list, sync tokens) are not affected and still fail at the deadline, with the table as it was. Test
+`a_full_refresh_is_read_whole_or_fails`. `clyote run --max-runs`
 chains the runs. Event `clyote_run_soft_stop`, counter `clyote.run.soft_stop`; see
 [observability](../operations/observability.md#soft-stop). Tests
 `a_run_at_its_soft_stop_ends_the_stream_after_the_last_window_it_read_in_full` and

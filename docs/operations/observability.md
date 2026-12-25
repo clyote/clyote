@@ -780,7 +780,7 @@ log, and carry no row, no key and no object name.
 ### Soft stop
 
 A run that has used the share of its deadline, requests, pages or records `limits.soft_stop` names
-(0.8 by default) opens no new request window of a stream that reads datetime windows. The event and
+(0.8 by default) opens no new request window of an incremental stream that reads datetime windows. The event and
 the counter below speak of the deadline: a stop for requests, pages or records writes none. The run keeps the windows it read in full, ends the
 stream at the end of the last of them and succeeds with `windows_remaining: true`; the next run
 continues from there. One event and one counter say that it happened, once per stream that stopped.

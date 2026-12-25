@@ -64,6 +64,10 @@ impl RecordSink for Reporting {
 
 /// A stream of one-day windows from 1 to 6 September, one record dated in each.
 fn soft_stop_plan(limits: Option<Value>) -> ExecutionPlan {
+    plan_in_mode("incremental", limits)
+}
+
+fn plan_in_mode(sync_mode: &str, limits: Option<Value>) -> ExecutionPlan {
     let (mut source, mut pipeline) = documents();
     source["streams"][0]["schema_source"]["schema"]["properties"]["date"] =
         json!({"type":"string"});
@@ -74,7 +78,7 @@ fn soft_stop_plan(limits: Option<Value>) -> ExecutionPlan {
         "start_time_option":{"type":"RequestOption","inject_into":"request_parameter","field_name":"start"},
         "end_time_option":{"type":"RequestOption","inject_into":"request_parameter","field_name":"end"}
     });
-    pipeline["streams"][0]["sync_mode"] = json!("incremental");
+    pipeline["streams"][0]["sync_mode"] = json!(sync_mode);
     let mut plan = compile(&source, &pipeline).unwrap();
     plan.set_cursor_identity(crate::commit::CursorIdentity {
         manifest_version: "test".into(),
@@ -180,6 +184,25 @@ fn a_soft_stop_of_one_reads_on_until_the_deadline_as_before() {
     let (result, sink, requests) = run_for(&plan, false, 30);
     assert!(result.is_err(), "the deadline ends the run");
     assert!(requests >= 3, "{requests}");
+    assert!(sink.stopped.is_empty());
+    assert!(sink.remaining.is_empty());
+}
+
+#[test]
+fn a_full_refresh_is_read_whole_or_fails() {
+    let plan = plan_in_mode("full_refresh", None);
+    // 15 s a window: the soft stop (80 s) is passed with windows left, and all are read.
+    let (result, sink, requests) = run_for(&plan, false, 15);
+    let outcome = result.expect("the deadline is not reached");
+    assert_eq!(requests, 6);
+    assert_eq!(sink.ids, [1, 2, 3, 4, 5, 6]);
+    assert!(!outcome.report.windows_remaining);
+    assert!(sink.stopped.is_empty());
+    assert!(sink.remaining.is_empty());
+
+    // 30 s a window: the deadline comes first. A part of the table never ends as a success.
+    let (result, sink, _) = run_for(&plan, false, 30);
+    assert!(result.is_err(), "the deadline ends the run");
     assert!(sink.stopped.is_empty());
     assert!(sink.remaining.is_empty());
 }
