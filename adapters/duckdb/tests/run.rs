@@ -2594,3 +2594,95 @@ fn the_winner_of_each_key_follows_the_shared_parity_fixture() {
         mismatches.join("\n")
     );
 }
+
+struct ProtectKey(&'static str);
+
+impl SecretPort for ProtectKey {
+    fn access(&mut self, resource: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
+        Ok(SecretValue {
+            version: resource.to_owned(),
+            value: self.0.to_owned(),
+        })
+    }
+}
+
+#[test]
+fn protection_is_recorded_at_the_first_commit() {
+    clyote_duckdb::register().unwrap();
+    let workspace = Workspace::new("protect-first-commit");
+    let database = workspace.dir.join("out.duckdb");
+    let source = workspace.dir.join("events-source.yaml");
+    let pipeline = workspace.dir.join("events-pipeline.yaml");
+    let destination = workspace.dir.join("events-destination.yaml");
+    let updated_at = "        updated_at: {type: string, format: date}\n";
+    std::fs::write(
+        &source,
+        INCREMENTAL_SOURCE.replace(
+            updated_at,
+            &format!("{updated_at}        email: {{type: string}}\n"),
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &pipeline,
+        "id: events-pipeline\ncommit_granularity: window\noutput:\n  protect_key: projects/1/secrets/protect-key/versions/1\nstreams:\n  - name: events\n    sync_mode: incremental\n    protect:\n      email: hash\nconfig: {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &destination,
+        format!(
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: append_deduped\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    updated_at: {{type: string, format: date}}\n    email: {{type: string}}\n  required: [id, updated_at]\n",
+            database.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
+        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let failing = |control: &mut clyote_duckdb::DuckDbControlStore,
+                   run_id: &str,
+                   key: &'static str,
+                   day: &str| {
+        let mut http = daily(&requests, false);
+        http.fail_on = Some(day.to_owned());
+        let outcome = clyote_duckdb::run_duckdb_with_ports(
+            &loaded,
+            run_id,
+            &format!("attempt-{run_id}"),
+            "owner",
+            &limits(),
+            control,
+            &mut http,
+            &mut ProtectKey(key),
+            &mut clyote_core::execution::SystemClock::default(),
+            &NotCancelled,
+            clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        );
+        assert!(!outcome.is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded));
+        clyote_core::commit::read_stream_definition(
+            control,
+            "events-pipeline",
+            "events",
+            Duration::from_secs(1),
+        )
+        .unwrap()
+        .expect("a protected stream has a record")
+        .1
+    };
+    let first = "protect-first-commit-first-key-0123456789";
+    let second = "protect-first-commit-second-key-012345678";
+    let written = failing(&mut control, "run-1", first, "2024-01-03");
+    let first_check = written.protect_key_check.clone();
+    assert!(first_check.is_some() && written.pending.is_none());
+
+    // Stopped before any commit: the record still says what the committed rows hold.
+    let stopped = failing(&mut control, "run-2", second, "2024-01-02");
+    assert_eq!(stopped.protect_key_check, first_check);
+    assert!(stopped.pending.is_some());
+
+    // Stopped after a commit: rows under the new key are visible, and the record says so.
+    let committed = failing(&mut control, "run-3", second, "2024-01-04");
+    assert_ne!(committed.protect_key_check, first_check);
+    assert!(committed.pending.is_none());
+}

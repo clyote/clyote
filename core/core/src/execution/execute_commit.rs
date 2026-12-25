@@ -380,6 +380,11 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: repair_hold.clone(),
                 deferred_metadata,
+                protection_at_first_commit: if self.selected.len() == 1 {
+                    protection_updates.clone()
+                } else {
+                    Vec::new()
+                },
             };
             supervisor
                 .record_secret_versions(&BTreeMap::new(), clock.now())
@@ -597,6 +602,7 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
             };
             let spills = sink.spills_deduplication();
             let dedup_bytes = dedup_read_cap(
@@ -839,6 +845,7 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
             };
             let finished = {
                 let mut progress = RunDeduplicationProgress {
@@ -1262,6 +1269,7 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
             };
             let buffer_peak = (outcome.report.destination_buffer_peak_bytes > 0)
                 .then_some(outcome.report.destination_buffer_peak_bytes as u64);

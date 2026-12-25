@@ -452,6 +452,11 @@ impl ExecutionPlan {
             checkpoints_published: false,
             repair: repair_hold,
             deferred_metadata: BTreeMap::new(),
+            protection_at_first_commit: if self.selected.len() == 1 {
+                protection_updates.clone()
+            } else {
+                Vec::new()
+            },
         };
         control
             .record_secret_versions(&BTreeMap::new(), clock.now())
