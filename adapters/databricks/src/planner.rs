@@ -222,7 +222,7 @@ pub(crate) fn columns(schema: &Value, variant: bool) -> Result<Vec<Column>, &'st
     }
     let fields = schema["properties"]
         .as_object()
-        .filter(|fields| !fields.is_empty() && fields.len() <= MAX_COLUMNS)
+        .filter(|fields| fields.len() <= MAX_COLUMNS)
         .ok_or("CLY-DATABRICKS-RECORD-SCHEMA")?;
     let required: BTreeSet<&str> = schema["required"]
         .as_array()

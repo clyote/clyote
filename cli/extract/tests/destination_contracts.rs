@@ -522,6 +522,32 @@ fn compiled_native_specs_validate_independent_configuration_fixtures() {
     }
 }
 
+/// `record_as: json` gives a stream without a key or cursor a schema without properties. Every
+/// compiled destination that writes a table takes it, so that a new adapter is checked too.
+#[test]
+fn every_table_destination_takes_a_schema_without_fields() {
+    register_destinations().unwrap();
+    let fixture = Fixture::new();
+    for kind in compiled_types() {
+        let id = kind.id;
+        let manifest = clyote_core::destinations::catalog_entry(id)
+            .unwrap()
+            .manifest;
+        if manifest["record_as"]["values"] == json!(["fields"]) {
+            continue;
+        }
+        let mut destination = fixture.destination(id, "append");
+        destination["schema"] = json!({"type": "object", "properties": {}});
+        let registered = clyote_core::destinations::registered(id).unwrap();
+        let refusals = registered.contract.validate(&destination, &[]);
+        assert!(refusals.is_empty(), "{id}: {refusals:?}");
+        assert!(
+            registered.contract.load(&destination).is_ok(),
+            "{id}: {destination}"
+        );
+    }
+}
+
 /// Five supported native pairs and the three unsupported mode pairs, for every compiled type.
 /// This intentionally does not calculate expectations using supports_pair().
 #[test]

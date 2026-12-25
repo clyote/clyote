@@ -158,6 +158,9 @@ fn decimal_of(canonical: &str) -> Option<(u8, u8)> {
 pub(crate) struct Column {
     pub(crate) name: String,
     pub(crate) kind: Kind,
+    /// The names that lead to the value in the record of a column `record_as: flat` opened;
+    /// empty for a column that takes the field of its own name.
+    pub(crate) path: Vec<String>,
 }
 
 impl Column {
@@ -167,7 +170,16 @@ impl Column {
 
     /// The value of this column in a staged row: a cast of the record's own JSON text.
     pub(crate) fn stage_expression(&self) -> String {
-        let path = sql_literal(&format!("$.{}", quoted_path_part(&self.name)));
+        let field = if self.path.is_empty() {
+            quoted_path_part(&self.name)
+        } else {
+            self.path
+                .iter()
+                .map(|part| quoted_path_part(part))
+                .collect::<Vec<_>>()
+                .join(".")
+        };
+        let path = sql_literal(&format!("$.{field}"));
         match self.kind {
             Kind::Json => format!(
                 "CASE WHEN json_type(json_extract(clyote_stage.data, '{path}')) = 'NULL' THEN NULL ELSE json_extract(clyote_stage.data, '{path}') END"
@@ -199,9 +211,17 @@ pub(crate) fn declared(schema: &Value) -> Result<Vec<Column>, String> {
         {
             return Err("schema_invalid".to_owned());
         }
+        let path = property
+            .get("x-clyote-path")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|part| part.as_str().map(str::to_owned))
+            .collect();
         columns.push(Column {
             name: name.clone(),
             kind: Kind::from_schema(property)?,
+            path,
         });
     }
     Ok(columns)
@@ -214,6 +234,7 @@ pub(crate) fn contract() -> Vec<Column> {
         .map(|column| Column {
             name: column.name.to_owned(),
             kind: Kind::of_contract(column),
+            path: Vec::new(),
         })
         .collect()
 }
