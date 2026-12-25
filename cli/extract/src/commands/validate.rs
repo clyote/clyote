@@ -1009,8 +1009,12 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
                 format!("after each committed run of {after}")
             }
         };
+        let catch_up = entry
+            .catch_up
+            .map(|window| format!(", catch up {}s", window.as_secs()))
+            .unwrap_or_default();
         clyote_runtime::outln!(
-            "Pipeline {}: {when}, class {}{group}{runner}",
+            "Pipeline {}: {when}{catch_up}, class {}{group}{runner}",
             entry.pipeline_id(),
             entry.class
         );

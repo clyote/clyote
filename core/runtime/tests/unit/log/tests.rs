@@ -37,7 +37,7 @@ const RUN_SCOPED_EVENTS: [&str; 27] = [
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
-const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
+const PROCESS_SCOPED_EVENTS: [(&str, &str); 43] = [
     (
         "clyote_notify_not_delivered",
         "describes a `notify` notice sent after a command ended, or the test of `check --notify`; it names the pipeline and, when one run is meant, that run",
@@ -110,6 +110,10 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
     (
         "clyote_serve_after_coalesced",
         "describes commits merged into one held follow-up run, not a run",
+    ),
+    (
+        "clyote_serve_tick_held",
+        "describes a tick of a serve project held until a slot frees, before its run exists",
     ),
     (
         "clyote_serve_transform_exited",
@@ -212,7 +216,7 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
 /// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING` and `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are
 /// process-scoped.
-const EMIT_SITES: usize = 64;
+const EMIT_SITES: usize = 65;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {

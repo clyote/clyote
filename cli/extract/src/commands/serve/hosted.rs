@@ -800,6 +800,7 @@ fn build(args: &ServeArgs, project: &ServeProject, parts: Parts<'_>) -> (Arc<Hos
                 Trigger::After(after) => HostedPipeline::chained(id, class, after.clone()),
             }
             .with_transform(entry.is_transform())
+            .with_catch_up(entry.catch_up)
         })
         .collect();
     let metrics = Arc::clone(parts.telemetry);

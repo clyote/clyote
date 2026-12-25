@@ -46,6 +46,8 @@ const DEFAULT_SHUTDOWN_SECONDS: u64 = 9;
 const MAX_SHUTDOWN_SECONDS: u64 = 3_600;
 /// The most runs one process may hold at once.
 const MAX_CONCURRENT_RUNS: u64 = 64;
+/// The oldest occurrence an entry may catch up with: a week.
+const MAX_CATCH_UP_SECONDS: u64 = 604_800;
 /// The most pipelines one project may list.
 const MAX_PIPELINES: usize = 256;
 /// The largest serve project file read.
@@ -56,7 +58,14 @@ const MAX_CLASS_NAME_BYTES: usize = 64;
 const TOP_LEVEL_FIELDS: [&str; 5] = ["api_version", "kind", "limits", "classes", "pipelines"];
 const LIMIT_FIELDS: [&str; 3] = ["max_concurrent_runs", "memory_bytes", "shutdown_seconds"];
 const CLASS_FIELDS: [&str; 1] = ["max_concurrent_runs"];
-const ENTRY_FIELDS: [&str; 5] = ["pipeline", "class", "sha256", "after", "stage"];
+const ENTRY_FIELDS: [&str; 6] = [
+    "pipeline",
+    "class",
+    "sha256",
+    "after",
+    "stage",
+    "catch_up_seconds",
+];
 /// The most `after` links from an entry to a pipeline with its own timer.
 pub(crate) const MAX_CHAIN_DEPTH: usize = 3;
 /// The largest Pipeline document read to tell a `clyote-transform` pipeline from a Clyote one.
@@ -111,6 +120,8 @@ pub(crate) struct ProjectEntry {
     pub(crate) sha256: Option<String>,
     pub(crate) runner: EntryRunner,
     pub(crate) trigger: Trigger,
+    /// How old the last occurrence may be to still run when the process starts.
+    pub(crate) catch_up: Option<Duration>,
 }
 
 impl ProjectEntry {
@@ -234,6 +245,7 @@ pub(crate) fn read(
                 sha256: listed.sha256,
                 runner,
                 trigger,
+                catch_up: listed.catch_up,
             }),
             Err(mut failure) => errors.append(&mut failure.0),
         }
@@ -349,6 +361,7 @@ struct ListedEntry {
     after: Option<String>,
     /// A stage of the Pipeline to run in place of its extraction.
     stage: Option<String>,
+    catch_up: Option<Duration>,
 }
 
 type Listed = Vec<ListedEntry>;
@@ -465,12 +478,24 @@ fn parse(
             }
             Some(_) => return Err(shape(format!("{at}/stage"))),
         };
+        let catch_up_at = format!("{at}/catch_up_seconds");
+        let catch_up = positive(
+            entry.get("catch_up_seconds"),
+            &catch_up_at,
+            MAX_CATCH_UP_SECONDS,
+        )?
+        .map(Duration::from_secs);
+        // An entry that runs after another has no occurrence to catch up with.
+        if catch_up.is_some() && after.is_some() {
+            return Err(shape(catch_up_at));
+        }
         listed.push(ListedEntry {
             pipeline: base.join(pipeline),
             class,
             sha256,
             after,
             stage,
+            catch_up,
         });
     }
     Ok((limits, classes, listed))
@@ -771,6 +796,7 @@ pub(crate) fn report(project: &ServeProject, now: DateTime<Utc>) -> Value {
                 "schedule": calendar.map(Calendar::expression),
                 "schedule_time_zone": calendar.map(Calendar::time_zone),
                 "next_runs": next_runs,
+                "catch_up_seconds": entry.catch_up.map(|window| window.as_secs()),
                 "after": after,
                 "budget_group": entry.budget_group(),
                 "pipeline_sha256": entry.pipeline_sha256(),

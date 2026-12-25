@@ -92,6 +92,11 @@ const DOCUMENTED_ELSEWHERE: &[(&str, &str, &str)] = &[
         "described with the `after` trigger of a serve project",
     ),
     (
+        "clyote_serve_tick_held",
+        "docs/operations/cloud-run-scheduling.md",
+        "described with the timers of a serve project",
+    ),
+    (
         "clyote_serve_interval_skipped",
         "docs/operations/cloud-run-scheduling.md",
         "described with the interval loop of a service",
