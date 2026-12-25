@@ -559,7 +559,7 @@ impl Refusal {
 fn id_name(world: &World, order: &str) -> Vec<(String, String)> {
     world
         .rows(&format!(
-            "SELECT id::text, name FROM {} ORDER BY {order}",
+            "SELECT id::text AS id_text, name FROM {} ORDER BY {order}",
             world.table("clyote_items")
         ))
         .into_iter()
