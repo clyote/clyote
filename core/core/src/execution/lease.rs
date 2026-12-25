@@ -36,11 +36,13 @@ pub struct DestinationRunControl<'a, S> {
     /// context (`true` is a refresh). Empty once reserved, and for a run that reserved before
     /// reading its source.
     pub(super) deferred_metadata: BTreeMap<String, bool>,
-    /// The `protect` records to write as soon as the run's first commit lands, by stream: from
-    /// then on rows written under them are visible whatever becomes of the run. Until then the
-    /// record written before the read stands. One that cannot be written stays here for the next
-    /// commit and for the end of the read.
+    /// The `protect` records to write as soon as the run's first commit that holds rows lands, by
+    /// stream: from then on rows written under them are visible whatever becomes of the run.
+    /// Until then the record written before the read stands. One that cannot be written stays here
+    /// for the next commit and for the end of the read.
     pub(super) protection_at_first_commit: Vec<(String, crate::schema_drift::StreamDefinition)>,
+    /// A commit that held rows landed: the records above are due.
+    pub(super) protection_owed: bool,
 }
 
 impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
@@ -182,7 +184,7 @@ impl<S: crate::commit::CommitControlPort> DestinationRunControl<'_, S> {
     /// Once the read ends, however it ended: write the record a landed commit could not, while
     /// the run still holds its lease.
     pub(super) fn record_owed_protection(&mut self, now: DateTime<Utc>) {
-        if self.checkpoints_published
+        if self.protection_owed
             && !self.protection_at_first_commit.is_empty()
             && self
                 .verify_ownership(now, self.policy.renewal_timeout)
@@ -227,6 +229,7 @@ impl<S: crate::commit::CommitControlPort> DestinationRunControl<'_, S> {
             repair: None,
             deferred_metadata: BTreeMap::new(),
             protection_at_first_commit: Vec::new(),
+            protection_owed: false,
         })
     }
 
@@ -353,10 +356,10 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
         Some(self.run_id)
     }
 
-    fn adopt_pointer_generation(&mut self, generation: u64) {
+    fn adopt_pointer_generation(&mut self, generation: u64, holds_rows: bool) {
         self.generation = generation;
-        if !self.protection_at_first_commit.is_empty() {
-            self.checkpoints_published = true;
+        if holds_rows && !self.protection_at_first_commit.is_empty() {
+            self.protection_owed = true;
             self.record_committed_protection();
         }
     }

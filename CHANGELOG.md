@@ -23,7 +23,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - **PostgreSQL, MySQL and SQL Server commit during the run,** rows, cursor and pointer in one transaction, instead of publishing all of them at the end. It is the default for an incremental `append` or `append_deduped` stream with a stepped datetime cursor; `commit_granularity: run` publishes once. See [From 0.4.5 to 0.4.6](docs/operations/upgrading.md#from-045-to-046).
 - **`append_deduped` into DuckDB commits during the run by default,** as `append` does.
-- **The `protect` record of a run is written at its first commit,** not only after its last.
+- **The `protect` record of a run is written at its first commit that holds rows,** not only after its last.
 - **A commit is made when one is due, not after every window,** for a Pipeline with no `commit_granularity` and no quality checks. `window` keeps a commit after every window. See [When a run commits](docs/reference/delivery-guarantees.md#when-a-run-commits) and [From 0.4.5 to 0.4.6](docs/operations/upgrading.md#from-045-to-046).
 - **A serve project starts the pipelines `after:` a run that committed rows and then failed,** once, under the key `after:<run ID>:failed`.
 - **A request window too large for a run is read again in shorter ones.** When one window has used a quarter of the run's requests, pages or records, the run goes back to its last commit and shortens the step to fit the records it read, down to one day. The step grows back where windows use little. It applies to streams whose request sends both ends of the window, one stream to a run, into a directory, a bucket, DuckDB, PostgreSQL, MySQL or SQL Server.

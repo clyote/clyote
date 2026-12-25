@@ -2905,8 +2905,9 @@ fn protection_is_recorded_at_the_first_commit() {
     let failing = |control: &mut clyote_duckdb::DuckDbControlStore,
                    run_id: &str,
                    key: &'static str,
-                   day: &str| {
-        let mut http = daily(&requests, false);
+                   day: &str,
+                   empty: bool| {
+        let mut http = daily(&requests, empty);
         http.fail_on = Some(day.to_owned());
         let outcome = clyote_duckdb::run_duckdb_with_ports(
             &loaded,
@@ -2934,17 +2935,27 @@ fn protection_is_recorded_at_the_first_commit() {
     };
     let first = "protect-first-commit-first-key-0123456789";
     let second = "protect-first-commit-second-key-012345678";
-    let written = failing(&mut control, "run-1", first, "2024-01-03");
+    let written = failing(&mut control, "run-1", first, "2024-01-03", false);
     let first_check = written.protect_key_check.clone();
     assert!(first_check.is_some() && written.pending.is_none());
 
     // Stopped before any commit: the record still says what the committed rows hold.
-    let stopped = failing(&mut control, "run-2", second, "2024-01-02");
+    let stopped = failing(&mut control, "run-2", second, "2024-01-02", false);
     assert_eq!(stopped.protect_key_check, first_check);
     assert!(stopped.pending.is_some());
 
+    // Stopped after a commit that moved the cursor over an empty window: still no row under the
+    // new key.
+    let quiet = failing(&mut control, "run-empty", second, "2024-01-04", true);
+    assert_eq!(
+        committed_cursor(&mut control).as_deref(),
+        Some("2024-01-03")
+    );
+    assert_eq!(quiet.protect_key_check, first_check);
+    assert!(quiet.pending.is_some());
+
     // Stopped after a commit: rows under the new key are visible, and the record says so.
-    let committed = failing(&mut control, "run-3", second, "2024-01-04");
+    let committed = failing(&mut control, "run-3", second, "2024-01-04", false);
     assert_ne!(committed.protect_key_check, first_check);
     assert!(committed.pending.is_none());
 }

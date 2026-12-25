@@ -426,7 +426,7 @@ where
             clock,
             remaining(wall_started, budget, timeout)?,
         )?;
-        control.adopt_pointer_generation(begun.pointer_generation);
+        control.adopt_pointer_generation(begun.pointer_generation, false);
         adopted_identity = Some(identity.clone());
         let bound_plan = std::sync::Arc::new(plan.clone());
         begun.handle.bind_maintenance_plan(bound_plan.clone())?;
@@ -526,7 +526,7 @@ where
                             left,
                         )
                     {
-                        control.adopt_pointer_generation(generation);
+                        control.adopt_pointer_generation(generation, false);
                     }
                 }
             }

@@ -310,7 +310,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if let (Some(generation), Some(supervisor)) =
             (generation, self.lease_supervisor.as_deref_mut())
         {
-            supervisor.adopt_pointer_generation(generation);
+            supervisor.adopt_pointer_generation(generation, self.report.records > 0);
         }
         // A commit takes every row read before it, so any row of the run is committed now.
         if generation.is_some() && self.report.records > 0 {

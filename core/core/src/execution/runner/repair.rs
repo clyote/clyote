@@ -605,7 +605,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if let (Some(generation), Some(supervisor)) =
             (committed.generation, self.lease_supervisor.as_deref_mut())
         {
-            supervisor.adopt_pointer_generation(generation);
+            supervisor.adopt_pointer_generation(generation, committed.counts.rows_written > 0);
         }
         self.stop_without_staging()?;
         Ok(committed)
@@ -708,7 +708,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             #[cfg(feature = "otel")]
             crate::telemetry::repair_commit(carried.windows, carried.counts.rows_written);
             if let Some(supervisor) = self.lease_supervisor.as_deref_mut() {
-                supervisor.adopt_pointer_generation(generation);
+                supervisor.adopt_pointer_generation(generation, wrote_objects);
             }
             if wrote_objects {
                 self.publish_view_after_checkpoint(index);

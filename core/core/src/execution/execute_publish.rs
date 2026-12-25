@@ -457,6 +457,7 @@ impl ExecutionPlan {
             } else {
                 Vec::new()
             },
+            protection_owed: false,
         };
         control
             .record_secret_versions(&BTreeMap::new(), clock.now())
