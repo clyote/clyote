@@ -1,5 +1,7 @@
 # Multi-pipeline hosting (`runnel serve --serve-project`)
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 `runnel serve --serve-project <serve.yaml>` hosts multiple Pipeline documents inside one long-lived process (for example on a VM, Kubernetes pod, or always-on Cloud Run service). Each pipeline runs on its own timer or immediately after another pipeline commits, while pipelines in the same `budget_group` share one in-process request-budget window.
 
 Without `--serve-project`, `runnel serve --pipeline <path>` runs in single-pipeline mode using child processes and external scheduler triggers.

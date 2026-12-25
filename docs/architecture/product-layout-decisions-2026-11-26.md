@@ -1,6 +1,8 @@
 # Product layout and configuration boundaries
 
-This page summarizes the structural rules that the repository layout, configuration loader, and architecture tests enforce today. For the full directory map and crate dependency graph, see [Repository layout](repository-layout.md).
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
+This page summarizes the structural rules that the repository layout, configuration loader, and architecture tests enforced on that date. For the full directory map and crate dependency graph, see [Repository layout](repository-layout.md).
 
 ## D1. Product code lives in its product directory
 

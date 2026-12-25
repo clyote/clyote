@@ -1,5 +1,7 @@
 # Checkpoints for partitioned streams (2026-11-23)
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 ## Status
 
 `commit_granularity: window` supports date-partitioned append on GCS for one

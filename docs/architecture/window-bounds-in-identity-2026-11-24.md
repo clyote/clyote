@@ -1,5 +1,7 @@
 # Window bounds in the output identity (2026-11-24)
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 Question: should a window stream's `start_date` and `end_date` leave the identity composition, so a backfill and
 its live continuation share one output identity and one view?
 

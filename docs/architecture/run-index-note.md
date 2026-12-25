@@ -1,5 +1,7 @@
 # A bounded claim walk: the run index
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 Status: built on 2026-11-20 (options E and A), and the collection of superseded index objects
 (the archive writer deletes the generation two back, `runnel-ops history index --collect` the
 rest) built the same day; section 7 records what was built and how it differs from this note. The design below is kept as written on 2026-11-19. It covers the run index (cadence

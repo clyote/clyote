@@ -1,5 +1,7 @@
 # Runnel Enrich `analysis` operation (2026-11-21)
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 Runnel Enrich's model calls ask for a JSON answer in four places: `summary`, `sentiment`, the call part of
 `classification`, and `structured`. This note measures how much of that is shared, then fixes one
 base for all of them: a call whose answer is a JSON schema, with built-in fields as presets.
