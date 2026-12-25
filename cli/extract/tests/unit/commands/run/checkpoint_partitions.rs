@@ -175,7 +175,7 @@ fn healthy() -> DailyRecords {
 fn a_partitioned_backfill_checkpoints_each_window_and_resumes_after_a_failed_window() {
     let fixture = FixtureDir::new();
     for format in ["avro", "parquet"] {
-        let loaded = backfill(&fixture, &format!("dated-{format}"), format, true, "");
+        let loaded = backfill(&fixture, &format!("dated-{format}"), format, true, "window");
         assert_eq!(
             loaded.commit_granularity,
             clyote_core::CommitGranularity::Window
@@ -380,7 +380,7 @@ fn a_resumed_window_keeps_new_occurrences_at_the_committed_timestamp() {
     }
 
     let fixture = FixtureDir::new();
-    let loaded = backfill(&fixture, "late-records", "avro", true, "");
+    let loaded = backfill(&fixture, "late-records", "avro", true, "window");
     let store = Store::default();
     let mut control = store.clone();
     let mut failing = DailyRecords {
@@ -407,7 +407,7 @@ fn a_resumed_window_keeps_new_occurrences_at_the_committed_timestamp() {
 }
 
 #[test]
-fn default_checkpoints_publish_completed_windows_not_individual_pages() {
+fn window_checkpoints_publish_completed_windows_not_individual_pages() {
     #[derive(Default)]
     struct PaginatedWindows(Vec<(String, bool)>);
 
@@ -457,7 +457,7 @@ fn default_checkpoints_publish_completed_windows_not_individual_pages() {
     let source = fixture.write("paged-source.json", &source.to_string());
     let pipeline = fixture.write(
         "paged-pipeline.yaml",
-        "id: synthetic\nstreams: [{name: items, sync_mode: incremental}]\n",
+        "id: synthetic\ncommit_granularity: window\nstreams: [{name: items, sync_mode: incremental}]\n",
     );
     let destination = fixture.write(
         "paged-destination.yaml",
@@ -490,6 +490,29 @@ fn default_checkpoints_publish_completed_windows_not_individual_pages() {
     let view = committed(&mut control, &store, "parquet");
     assert_eq!(view.ids, [11, 12]);
     assert_eq!(view.cursor.as_deref(), Some("2024-01-01"));
+}
+
+/// Without `commit_granularity` a commit waits until one is due: a run of a few rows commits
+/// once, at its end.
+#[test]
+fn a_short_run_makes_one_commit() {
+    let fixture = FixtureDir::new();
+    let loaded = backfill(&fixture, "short", "avro", true, "");
+    assert_eq!(
+        loaded.commit_granularity,
+        clyote_core::CommitGranularity::Window
+    );
+    let store = Store::default();
+    let mut control = store.clone();
+    let (manifest, _) =
+        run_backfill(&loaded, &store, &mut control, "run-1", &mut healthy()).unwrap();
+    assert_eq!(manifest.status, TerminalStatus::Succeeded);
+    assert!(manifest.checkpoint_outputs.is_empty());
+    let finished = committed(&mut control, &store, "avro");
+    assert_eq!(
+        (finished.ids, finished.cursor, finished.idle),
+        (vec![1, 2, 3, 4], Some("2024-01-04".to_owned()), true)
+    );
 }
 
 /// With explicit `commit_granularity: run` a partitioned backfill publishes nothing before its end,
