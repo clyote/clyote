@@ -25,9 +25,6 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **MCP:** a run into a table of any destination names its streams as `stream` arguments take them, as one into BigQuery or DuckDB does.
 - **MCP:** `run` takes `stage` or `step`, not both: a call with both is refused with `CLY-MCP-ARGUMENT-INVALID`.
 - The MCP page says where a secret can go: to the host of the `source` or the `destination` block, also for a secret of a store that the login of the server can read, which is not masked. See [Safety](docs/operations/mcp.md#safety).
-
-### Fixed
-
 - **SQL Server and PostgreSQL change capture:** a source that is behind the saved position, after a restore for example, stops the run with `CLY-EXECUTION-SOURCE-CURSOR-INVALID`. Before, the run went on and could leave changes out. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **ClickHouse destination:** the batch of a streaming source is confirmed once its rows are published, and a run that leaves work for the next run says so, with `windows_remaining: true`. Before, the chain ended after one batch and a webhook sender was asked to send again rows that were stored. When one stream of a run is published and a later one fails, the batch is not confirmed, and the rows of the first may arrive twice.
 - **Databricks destination:** a run that leaves work for the next run says so, with `windows_remaining: true`, so a chain of runs goes on at once. It always said false, and each further link waited for the schedule. The number of partition states dropped is reported too.
@@ -45,9 +42,9 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Security
 
-- **`protect` follows names joined with dots.** A source can send `address.street`, or the first names of a longer path such as `a.b` of `a.b.c`, as one key: the field under it is hashed or dropped, and such a key in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
-- **The download address of an export job is no longer written to the control records.** A retry of the run asks the provider for it again, and a retry after the job's time limit fails where the stored address was tried before. [Erase it](docs/operations/personal-data.md#erase-it) says how to remove what earlier releases wrote.
-- **SQL views of the runs:** the functions the views call are written by the run whenever it makes a view, also when a function of that name is already in the schema. A role that does not own such a function is told so, and the run goes on. Give Clyote a schema in which only its role can create objects. See [Tables](docs/reference/destinations/postgres.md#tables).
+- **Hardens `protect` for names joined with dots.** A key such as `address.street`, or `a.b` of the path `a.b.c`, is the field it names, and one in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
+- **Hardens the records of export jobs.** A retry of the run asks the provider for the download address again, and fails after the job's time limit. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **Hardens the SQL views of the runs.** The functions the views call are written with every view that a run makes. A role that does not own such a function is told so, and the run goes on. Give Clyote a schema in which only its role can create objects. See [Tables](docs/reference/destinations/postgres.md#tables).
 
 ## [0.4.2] - 2026-12-25
 

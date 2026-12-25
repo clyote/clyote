@@ -12,7 +12,7 @@ Your data, state and documents stay where they are.
 - **An incremental stream of a DuckDB source stops when its cursor column holds a NULL**, with `CLY-SOURCE-CURSOR-NULL`, as the other database sources do. Such rows were never read, so they are not in your table. Fill the column, read a view that fills it with `COALESCE`, or use `full_refresh`.
 - **DuckDB source: some types are now refused.** A selected column of the type `TIME WITH TIME ZONE` or `TIME_NS`, or with a `UHUGEINT` inside another type, stops the run with `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED`. A time with a zone was read without its offset. Leave the column out with `columns`, or read a view with `CAST(<column> AS VARCHAR)`.
 - **SQL Server and PostgreSQL change capture stop when the source is behind the saved position,** with `CLY-EXECUTION-SOURCE-CURSOR-INVALID`, after a restore of the database for example. Such a run went on and could leave changes out. Reset the state of the stream with `clyote reset state` to take a new snapshot.
-- **A download address of an export job is not kept.** A retry of a run whose download failed polls the job again for the address. After the job's time limit such a retry fails with `CLY-EXECUTION-SOURCE-JOB-CONTROL`, where an earlier release tried the address it had stored: start a new run, which creates the job again.
+- **A retry of a run whose download of an export job failed asks the provider for the address again.** After the job's time limit such a retry fails with `CLY-EXECUTION-SOURCE-JOB-CONTROL`: start a new run, which creates the job again.
 
 ## From 0.4.0 to 0.4.2
 
