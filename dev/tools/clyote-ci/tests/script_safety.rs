@@ -1073,6 +1073,7 @@ fn later_postgres_test_cannot_be_missing_without_failing_the_gate() {
 fn local_container_gates_refuse_before_docker_or_cargo() {
     for script in [
         "test-postgres-local.sh",
+        "test-postgres-tls.sh",
         "memory-cgroup-gate.sh",
         "measure-postgres-hosted.sh",
     ] {

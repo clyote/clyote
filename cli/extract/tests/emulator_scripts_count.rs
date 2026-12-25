@@ -25,6 +25,7 @@ fn every_emulator_and_server_script_counts_what_it_ran() {
         "dev/scripts/test-gcs-emulator.sh",
         "dev/scripts/test-s3-emulator.sh",
         "dev/scripts/test-azure-emulator.sh",
+        "dev/scripts/test-postgres-tls.sh",
     ] {
         assert!(
             read(script).contains("dev/scripts/count-executed-tests.sh"),
@@ -53,9 +54,10 @@ fn every_emulator_and_server_script_counts_what_it_ran() {
     );
 }
 
-/// The scripts that start no service and run the ignored tests of a server the caller provides.
-const SERVER_SCRIPTS: [&str; 4] = [
+/// The scripts that run the ignored tests of a database server or a broker.
+const SERVER_SCRIPTS: [&str; 5] = [
     "dev/scripts/test-postgres-local.sh",
+    "dev/scripts/test-postgres-tls.sh",
     "dev/scripts/test-mysql-local.sh",
     "dev/scripts/test-mssql-local.sh",
     "dev/scripts/test-kafka-local.sh",
@@ -68,6 +70,7 @@ const SERVER_TEST_FILES: &[&str] = &[
     "adapters/postgres/tests/unit/tests.rs",
     "adapters/postgres/tests/unit/tests/json_contract.rs",
     "adapters/postgres/tests/unit/tests/publication.rs",
+    "adapters/postgres/tests/unit/connect_tests.rs",
     "adapters/postgres/src/cdc.rs",
     "cli/extract/tests/postgres_destination.rs",
     "adapters/mysql/tests/destination.rs",

@@ -22,12 +22,15 @@ serde.workspace = true
 postgres = { version = "0.19.12", features = ["with-chrono-0_4", "with-uuid-1"] }
 chrono.workspace = true
 # TLS on the workspace rustls and its aws-lc-rs provider; the verifier is the one reqwest uses.
-tokio-postgres-rustls = "0.14"
+tokio-rustls = { version = "0.26", default-features = false }
+tokio.workspace = true
 rustls.workspace = true
 rustls-platform-verifier = "0.7"
 rustls-pki-types = "1"
 fallible-iterator = "0.2.0"
 uuid.workspace = true
+# The hash of the server certificate that SCRAM binds to the TLS channel.
+sha2.workspace = true
 # Used by the destination only: canonical schema text, and the validation of the record schema a
 # pipeline declares. Digests come from the core's one owner of them.
 serde_json_canonicalizer = { workspace = true, optional = true }
@@ -37,7 +40,6 @@ jsonschema = { workspace = true, optional = true }
 clyote-formats = { path = "../../core/formats" }
 # The bucket a `control` block of this server serves, in the proof of what may be cleaned there.
 clyote-object-store = { path = "../../core/object-store" }
-sha2.workspace = true
 hex.workspace = true
 
 [lints]

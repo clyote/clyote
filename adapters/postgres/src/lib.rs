@@ -44,6 +44,7 @@ mod connect;
 pub mod destination;
 mod document_fields;
 mod json;
+mod tls;
 mod where_rules;
 
 use connect::{connect_client, parse_client_auth};
