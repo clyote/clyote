@@ -79,10 +79,10 @@ const PEAK_RATIO: f64 = 1.25;
 const PEAK_CEILING_BYTES: usize = 80 * 1024 * 1024;
 
 const PROJECTION: &str = "SELECT id, upper(name) AS name_upper, updated_at, status, \
-    amount * 2 AS amount_dobro, CAST(length(description) AS BIGINT) AS description_len \
+    amount * 2 AS amount_twice, CAST(length(description) AS BIGINT) AS description_len \
     FROM items WHERE id IS NOT NULL";
-const AGGREGATION: &str = "SELECT coalesce(category, 'sem-categoria') AS category, \
-    CAST(count(*) AS BIGINT) AS itens, sum(amount) AS amount_total FROM items GROUP BY 1";
+const AGGREGATION: &str = "SELECT coalesce(category, 'uncategorized') AS category, \
+    CAST(count(*) AS BIGINT) AS tally, sum(amount) AS amount_total FROM items GROUP BY 1";
 
 // ---------------------------------------------------------------------------
 // Counting allocator
@@ -177,7 +177,7 @@ const DERIVED_ID: &str = "memory-derived";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 const WORDS: [&str; 10] = [
-    "alfa", "bravo", "charlie", "delta", "eco", "foxtrote", "golfe", "hotel", "india", "julieta",
+    "alfa", "bravo", "charlie", "delta", "elk", "flamingo", "grape", "hotel", "india", "juliett",
 ];
 
 /// One row of the audit's load source (`fase-5/fixtures/carga.py`): 12 fields, about 365 bytes of
@@ -193,7 +193,7 @@ fn item(id: usize) -> Value {
         "quantity": i % 97,
         "active": i.is_multiple_of(3),
         "category": format!("cat-{:02}", i % 50),
-        "owner": format!("usuario-{:04}@exemplo.invalid", i % 1000),
+        "owner": format!("account-{:04}@example.invalid", i % 1000),
         "reference": format!(
             "{:016x}{:08x}",
             i.wrapping_mul(2_654_435_761),
@@ -422,14 +422,14 @@ impl World {
                         "schema": {"type": "object", "properties": {
                             "id": {"type": "integer"}, "name_upper": {"type": "string"},
                             "updated_at": {"type": "string"}, "status": {"type": "string"},
-                            "amount_dobro": {"type": "number"},
+                            "amount_twice": {"type": "number"},
                             "description_len": {"type": "integer"}
                         }, "required": ["id"]}
                     },
-                    "items_por_categoria": {
-                        "sql": "transform/items_por_categoria.sql", "primary_key": ["category"],
+                    "items_in_categories": {
+                        "sql": "transform/items_in_categories.sql", "primary_key": ["category"],
                         "schema": {"type": "object", "properties": {
-                            "category": {"type": "string"}, "itens": {"type": "integer"},
+                            "category": {"type": "string"}, "tally": {"type": "integer"},
                             "amount_total": {"type": "number"}
                         }, "required": ["category"]}
                     }
@@ -438,7 +438,7 @@ impl World {
         });
         write(&dir.join("pipeline.json"), &pipeline.to_string());
         write(&dir.join("transform/items_clean.sql"), PROJECTION);
-        write(&dir.join("transform/items_por_categoria.sql"), AGGREGATION);
+        write(&dir.join("transform/items_in_categories.sql"), AGGREGATION);
         dir.join("pipeline.json")
     }
 
@@ -488,7 +488,7 @@ fn measure(rows: usize) -> usize {
     let (code, printed, peak) = transform_run(&pipeline);
     assert_eq!(code, 0, "{rows} rows: the run failed: {printed}");
     assert_eq!(world.output_rows("items_clean"), rows as u64);
-    assert_eq!(world.output_rows("items_por_categoria"), 50);
+    assert_eq!(world.output_rows("items_in_categories"), 50);
     let _ = std::fs::remove_dir_all(&world.dir);
     peak
 }
