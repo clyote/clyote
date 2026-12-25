@@ -40,6 +40,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A record with a key named `$serde_json::private::Number` keeps the object it was sent with when Clyote reads its own rows again, in parallel reads, deduplication, repartition and repairs. Before, it could become a number or stop the run.
 - **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.
 - **Google Sheets source:** a blank row at the end of a batch no longer ends the read. The rows after it were left out. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **`repair --dedup replace` on an object store** finds the rows of the period when the source's date format has no zone. They were kept, and the period was in the table twice. `repair plan --count data` gives such rows their day. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 
 ### Security
 

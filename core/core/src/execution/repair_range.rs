@@ -208,6 +208,9 @@ pub struct RepairResolution {
     pub run_id: Option<String>,
     cursor: Cursor,
     span: CursorStep,
+    /// The stream's output declares the cursor column `date-time`, so what the destination stores
+    /// is the instant in its own form and not the text the source sent.
+    cursor_is_datetime_column: bool,
 }
 
 impl RepairResolution {
@@ -338,13 +341,44 @@ impl RepairResolution {
         end: DateTime<Utc>,
     ) -> Option<RecordVerdict> {
         let at = parse_cursor_datetime(&self.cursor, value).ok()?;
-        Some(if begin <= at && at < end {
+        Some(self.verdict(at, begin, end))
+    }
+
+    /// [`Self::judge`] for a cursor value as the destination stores it.
+    pub(super) fn judge_stored(
+        &self,
+        value: &Value,
+        begin: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Option<RecordVerdict> {
+        self.stored_instant(value)
+            .map(|at| self.verdict(at, begin, end))
+    }
+
+    /// The instant of a stored cursor value. A text column holds what the source sent, which only
+    /// the cursor's formats read; a `date-time` column is also read in its own form.
+    fn stored_instant(&self, value: &Value) -> Option<DateTime<Utc>> {
+        parse_cursor_datetime(&self.cursor, value).ok().or_else(|| {
+            value
+                .as_str()
+                .filter(|_| self.cursor_is_datetime_column)
+                .and_then(crate::time::parse_instant)
+        })
+    }
+
+    fn verdict(
+        &self,
+        at: DateTime<Utc>,
+        begin: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> RecordVerdict {
+        if begin <= at && at < end {
             RecordVerdict::Keep
         } else if self.from <= at && at < self.to {
             RecordVerdict::Elsewhere
         } else {
             RecordVerdict::Outside
-        })
+        }
     }
 }
 
@@ -426,7 +460,8 @@ pub fn count_view_by_data(
         decode(&committed, &mut |rows: &[Value]| {
             for row in rows {
                 let day = super::runner::repair_dedup::value_at_output_path(row, &cursor_path)
-                    .and_then(|value| resolution.parse_cursor_day(&value));
+                    .and_then(|value| resolution.stored_instant(&value))
+                    .map(|at| at.date_naive());
                 match day {
                     Some(day) => {
                         let entry = counts.days.entry(day).or_default();
@@ -1134,6 +1169,9 @@ impl ExecutionPlan {
             .and_then(|position| self.destination_write_modes.get(position))
             .copied()
             .unwrap_or(WriteMode::Append);
+        let cursor_is_datetime_column = self.mapper_of(stream_index).is_some_and(|mapper| {
+            mapper.format_schema()["properties"][cursor.field.as_str()]["format"] == "date-time"
+        });
         RepairResolution {
             stream_index,
             stream,
@@ -1154,6 +1192,7 @@ impl ExecutionPlan {
             run_id: None,
             cursor,
             span,
+            cursor_is_datetime_column,
         }
     }
 

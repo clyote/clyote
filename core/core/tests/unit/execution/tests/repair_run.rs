@@ -330,12 +330,9 @@ impl RecordSink for RepairSink {
                     let value = row.entry(name.clone()).or_insert(Value::Null);
                     if column["format"] == "date-time"
                         && let Some(text) = value.as_str()
-                        && let Ok(at) = chrono::DateTime::parse_from_rfc3339(text)
+                        && let Some(stored) = crate::time::stored_instant(text)
                     {
-                        *value = Value::String(
-                            at.with_timezone(&Utc)
-                                .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
-                        );
+                        *value = Value::String(stored);
                     }
                 }
             }
@@ -1192,6 +1189,23 @@ fn seeded_parquet(
     shared: &SharedStaged,
     initial_rows: Vec<Value>,
 ) -> DedupStore {
+    seeded_parquet_to(
+        plan,
+        staged,
+        shared,
+        initial_rows,
+        json!({"id": 999, "date": "2026-09-10", "val": "tail"}),
+    )
+}
+
+/// [`seeded_parquet`] with the row of the last day, which holds the live cursor, as `tail` writes it.
+fn seeded_parquet_to(
+    plan: &ExecutionPlan,
+    staged: &Staged,
+    shared: &SharedStaged,
+    initial_rows: Vec<Value>,
+    tail: Value,
+) -> DedupStore {
     let mut store = DedupStore {
         inner: CommitStore::default(),
         staged: shared.clone(),
@@ -1202,10 +1216,7 @@ fn seeded_parquet(
         (200, json!({"items": []})),
         (200, json!({"items": []})),
         (200, json!({"items": []})),
-        (
-            200,
-            json!({"items": [{"id": 999, "date": "2026-09-10", "val": "tail"}]}),
-        ),
+        (200, json!({ "items": [tail] })),
     ]);
     plan.execute_and_commit_selected_streams(
         &mut store,
@@ -1439,6 +1450,127 @@ fn repair_over_storage_like_view(
         panic!("expected a repair run");
     };
     committed.outcome.report.repair.unwrap().counts
+}
+
+/// A `date-time` cursor column that the source writes without a zone and storage returns as a UTC
+/// instant: the replaced period holds each row once, and the count by data dates every row.
+#[test]
+fn a_replacing_repair_finds_the_rows_of_a_cursor_written_without_a_zone() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": ["integer", "null"]},
+            "date": {"type": "string", "format": "date-time"},
+            "val": {"type": "string"}
+        }
+    });
+    let mut plan = parquet_plan_over(
+        |source| {
+            let cursor = &mut source["streams"][0]["cursor_sync"];
+            cursor["datetime_format"] = json!("%Y-%m-%dT%H:%M:%S");
+            cursor["cursor_granularity"] = json!("PT1S");
+            cursor["start_datetime"] = json!("2026-09-01T00:00:00");
+            cursor["end_datetime"] = json!("2026-09-10T00:00:00");
+        },
+        schema.clone(),
+    );
+    let staged = Staged::default();
+    let shared = SharedStaged::default();
+    let row = |id: i64, day: u32, val: &str| json!({"id": id, "date": format!("2026-09-{day:02}T10:00:00"), "val": val});
+    let mut store = seeded_parquet_to(
+        &plan,
+        &staged,
+        &shared,
+        vec![row(1, 3, "old"), row(2, 4, "old")],
+        json!({"id": 999, "date": "2026-09-10T00:00:00", "val": "tail"}),
+    );
+    let pointer = pointer_of(&store.inner);
+    let resolution = plan
+        .resolve_repair(
+            &RepairRequest {
+                pipeline_id: "test",
+                stream: "items",
+                from: "2026-09-03",
+                to: "2026-09-05",
+                step: "P2D",
+                dedup: RepairDedup::Replace,
+                allow_before_start_date: false,
+                destination_supported: true,
+                now: parse_datetime(NOW).unwrap(),
+            },
+            Some(&pointer),
+        )
+        .unwrap();
+    let run_id = resolution.run_id.clone().unwrap();
+    plan.set_repair(resolution.clone());
+    let mut http = Http::new(vec![(
+        200,
+        json!({"items": [row(1, 3, "new"), row(2, 4, "new")]}),
+    )]);
+    let RepairRunOutcome::Ran(committed) = plan
+        .execute_repair_and_commit(
+            &mut store,
+            "test",
+            "a1".into(),
+            "repair-worker",
+            policy(),
+            &NeverCancelled,
+            &mut http,
+            &mut Secrets::default(),
+            &mut clock_at(NOW),
+            RepairSink::new(&run_id, "a1", &staged)
+                .with_shared(&shared)
+                .reading_like_storage(&schema),
+            &Limits::default(),
+            &BTreeMap::new(),
+            &[],
+        )
+        .unwrap()
+    else {
+        panic!("expected a repair run");
+    };
+    assert_eq!(
+        committed.outcome.report.repair.unwrap().counts.rows_removed,
+        2
+    );
+
+    let after = pointer_of(&store.inner);
+    let mut held = rows_of(&after, &staged, false)
+        .iter()
+        .map(|row| {
+            (
+                row["id"].as_i64().unwrap(),
+                row["val"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+    held.sort();
+    assert_eq!(
+        held,
+        [
+            (1, "new".to_owned()),
+            (2, "new".to_owned()),
+            (999, "tail".to_owned())
+        ]
+    );
+
+    let mut reader = RepairSink::new("count", "count", &staged).reading_like_storage(&schema);
+    let counts = crate::execution::count_view_by_data(
+        &mut store,
+        "test",
+        &resolution,
+        &after,
+        DestinationFormat::Parquet,
+        Duration::from_secs(30),
+        &mut |object: &crate::execution::CommittedObject<'_>,
+              on_rows: &mut dyn FnMut(&[Value]) -> Result<()>| {
+            reader.visit_committed_rows(object, on_rows)
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(counts.undated.rows, 0, "every stored row has a day");
+    assert_eq!(counts.days.values().map(|day| day.rows).sum::<u64>(), 3);
 }
 
 #[test]

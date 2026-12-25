@@ -1141,6 +1141,85 @@ fn a_window_keeps_its_records_leaves_the_range_ones_to_other_windows_and_counts_
     assert_eq!(resolution.judge(&json!(20260305), begin, end), None);
 }
 
+/// A plan whose output holds the cursor column `date` as `column` declares it.
+fn plan_with_cursor_column(cursor: Value, column: Value) -> ExecutionPlan {
+    let (source, pipeline) = with_cursor(cursor);
+    let schema = json!({"type":"object","properties":{"id":{"type":"integer"},"date":column}});
+    let mapper = crate::mapping::Mapper::compile(&schema, "parquet").unwrap();
+    let mut destination = destination(DestinationFormat::Parquet, WriteMode::Append);
+    destination.schema = schema;
+    let mut plan =
+        compile_with_mapper(&source, &pipeline, Some(mapper), Some(destination)).unwrap();
+    plan.set_cursor_identity(CursorIdentity {
+        manifest_version: "0.1.0".into(),
+        manifest_sha256: "a".repeat(64),
+        cursor_definition_sha256: "b".repeat(64),
+        cursor_meaning: None,
+    });
+    plan
+}
+
+/// The repair of the first two days of March over a column declared as `column`, with a cursor
+/// written in `format`.
+fn resolve_over_column(format: &str, granularity: &str, column: Value) -> RepairResolution {
+    let plan = plan_with_cursor_column(cursor(format, "P1D", granularity), column);
+    let live = write_cursor_datetime(&plan.streams[0].cursor.clone().unwrap(), at("2026-05-01"));
+    let pointer = pointer(&plan, &live);
+    plan.resolve_repair(&request("2026-03-01", "2026-03-03", "P1D"), Some(&pointer))
+        .unwrap()
+}
+
+#[test]
+fn a_date_time_column_is_judged_as_it_is_stored_whatever_the_cursor_writes() {
+    let second = "PT1S";
+    let micro = "PT0.000001S";
+    for (format, granularity) in [
+        ("%Y-%m-%dT%H:%M:%SZ", second),
+        ("%Y-%m-%dT%H:%M:%S.%fZ", micro),
+        ("%Y-%m-%dT%H:%M:%S%z", second),
+        ("%Y-%m-%dT%H:%M:%S.%f%z", micro),
+        ("%Y-%m-%dT%H:%M:%S", second),
+        ("%Y-%m-%dT%H:%M:%S.%f", micro),
+        ("%Y-%m-%d %H:%M:%S", second),
+        ("%Y-%m-%d %H:%M:%S.%f", micro),
+        ("%Y-%m-%dT%H:%M:%S+0000", second),
+        ("%Y-%m-%dT%H:%M:%S+00:00", second),
+        ("%Y-%m-%dT%H:00:00.0000000%z", "PT1H"),
+    ] {
+        let resolution = resolve_over_column(
+            format,
+            granularity,
+            json!({"type":"string","format":"date-time"}),
+        );
+        let stored = json!("2026-03-01T10:20:30Z");
+        let judged = |begin: &str, end: &str| resolution.judge_stored(&stored, at(begin), at(end));
+        assert_eq!(
+            judged("2026-03-01", "2026-03-02"),
+            Some(RecordVerdict::Keep),
+            "{format}"
+        );
+        assert_eq!(
+            judged("2026-03-02", "2026-03-03"),
+            Some(RecordVerdict::Elsewhere),
+            "{format}"
+        );
+    }
+}
+
+#[test]
+fn a_text_column_is_read_only_in_the_formats_of_the_cursor() {
+    let resolution = resolve_over_column("%Y-%m-%dT%H:%M:%S", "PT1S", json!({"type":"string"}));
+    let (begin, end) = (at("2026-03-01"), at("2026-03-02"));
+    assert_eq!(
+        resolution.judge_stored(&json!("2026-03-01T10:20:30Z"), begin, end),
+        None
+    );
+    assert_eq!(
+        resolution.judge_stored(&json!("2026-03-01T10:20:30"), begin, end),
+        Some(RecordVerdict::Keep)
+    );
+}
+
 fn fractional_read_cursor() -> Value {
     let mut cursor = hour_cursor();
     cursor["cursor_datetime_formats"] = json!(["%Y-%m-%dT%H:%M:%S.%fZ"]);
