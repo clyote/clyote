@@ -73,6 +73,9 @@ fn read(
     if settings.log_format().is_some() {
         sources.value("log.format", settings::FILE);
     }
+    if settings.expiry_notice_days().is_some() {
+        sources.value("secrets.expiry_notice_days", settings::FILE);
+    }
     let endpoints = [
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",

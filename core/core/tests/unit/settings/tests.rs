@@ -21,6 +21,8 @@ enrich:
 log:
   level: warn
   format: json
+secrets:
+  expiry_notice_days: 30
 ";
 
 const HEAD: &str = "api_version: clyote/v1\nkind: settings\n";
@@ -79,6 +81,7 @@ fn every_key_is_read() {
     assert_eq!(settings.token_variable("CLYOTE_CONTROL_BUCKET"), None);
     assert_eq!(settings.log_level(), Some("warn"));
     assert_eq!(settings.log_format(), Some("json"));
+    assert_eq!(settings.expiry_notice_days(), Some(30));
     // A file with no default at all is a file of settings too.
     assert!(parse(HEAD).unwrap().control().is_none());
 }
@@ -370,6 +373,28 @@ fn a_log_word_that_is_not_one_and_a_key_the_block_does_not_know_are_refused() {
     assert_eq!(
         codes(&format!("{HEAD}log: warn\n")),
         [("CLY-SETTINGS-INVALID", "/log".to_owned())]
+    );
+}
+
+#[test]
+fn expiry_notice_days_is_a_number_of_days_up_to_a_year() {
+    let block = |value: &str| format!("{HEAD}secrets:\n  expiry_notice_days: {value}\n");
+    for value in ["0", "365"] {
+        assert!(parse(&block(value)).is_ok(), "{value}");
+    }
+    for value in ["366", "-1", "1.5", "\"30\""] {
+        assert_eq!(
+            codes(&block(value)),
+            [(
+                "CLY-SETTINGS-INVALID",
+                "/secrets/expiry_notice_days".to_owned()
+            )],
+            "{value}"
+        );
+    }
+    assert_eq!(
+        codes(&format!("{HEAD}secrets:\n  backend: env\n")),
+        [("CLY-DOCUMENT-UNKNOWN-FIELD", "/secrets/backend".to_owned())]
     );
 }
 

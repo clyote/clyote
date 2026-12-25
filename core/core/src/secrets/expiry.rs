@@ -15,7 +15,7 @@ use crate::diagnostics::{Diagnostic, diagnostic};
 use crate::product::env::TEST_TODAY;
 use crate::transform::Tool;
 
-/// The notice starts this many days before the date.
+/// The notice starts this many days before the date, where no `settings.yaml` says another number.
 pub const NOTICE_DAYS: i64 = 14;
 
 const FROM: &str = "from";
@@ -43,11 +43,11 @@ impl Expiring {
     }
 
     /// What a person reads: `api_key expires in 9 days`. `None` while the date is farther than
-    /// [`NOTICE_DAYS`].
+    /// `ahead` days.
     #[must_use]
-    pub fn notice(&self, today: NaiveDate) -> Option<String> {
+    pub fn notice(&self, today: NaiveDate, ahead: i64) -> Option<String> {
         let left = self.days_left(today);
-        if left > NOTICE_DAYS {
+        if left > ahead {
             return None;
         }
         let secret = match self.owner.as_str() {

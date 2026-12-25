@@ -220,6 +220,8 @@ enrich:
 log:
   level: warn
   format: json
+secrets:
+  expiry_notice_days: 30
 ```
 
 A value is taken from the first of these that gives it: a flag, the environment, the Pipeline, `settings.yaml`, the built-in default. The file holds references to secrets, never a value, and a key it does not know is refused. A file that is wrong stops every Pipeline of the folder; `validate` refuses its manifests with it, and `publish config` publishes nothing. `clyote validate pipeline <name>` prints the file and says which file gave each value that is not a default; `--json` has the same under `settings`. The shape is [`clyote-settings.schema.json`](../../schemas/clyote-settings.schema.json).
@@ -232,6 +234,7 @@ A value is taken from the first of these that gives it: a flag, the environment,
 | `enrich.token_limit`, `token_limit_period`, `token_ledger` | `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, when the variable is not set. `token_ledger` takes every address the variable takes; the user, password, schema and TLS mode of a `postgres://` ledger stay in [their variables](enrich.md#where-the-ledger-lives). |
 | `log.level` | `CLYOTE_LOG_LEVEL`: `error`, `warn`, `info` or `debug`, for `clyote run` with its stages, `clyote serve`, `transform run` and `enrich run`. `--log-level`, `--quiet` and the level and quiet variables win over it (also `CLYOTE_TRANSFORM_*` and `CLYOTE_ENRICH_*`). At a terminal it does not turn the steps into log lines. |
 | `log.format` | `--log-format`, for the same commands: `auto`, `human` or `json`. The flag wins over it, and with `--json` it is not read. `serve NAME --rules FILE` takes the level and not the format. |
+| `secrets.expiry_notice_days` | The 14 days before the `expires_on` of a secret from which commands [warn](pipeline-keys.md#when-a-key-expires): a whole number from 0 to 365. A command that the MCP server starts takes it too. |
 
 `log` is taken once the command knows its Pipeline: what it says before that follows the flags and the variables. A command that the MCP server starts takes neither key. `serve --serve-project FILE` takes `log` from the `settings.yaml` beside `FILE`, when there is one, not from those of its Pipelines.
 

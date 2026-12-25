@@ -204,6 +204,19 @@
           "enum": ["auto", "human", "json"]
         }
       }
+    },
+    "secrets": {
+      "description": "About the secrets the Pipelines of the folder name. It holds none.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expiry_notice_days": {
+          "description": "How many days before the expires_on of a secret the warnings start; 14 when left out.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365
+        }
+      }
     }
   }
 }

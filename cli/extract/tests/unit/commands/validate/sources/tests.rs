@@ -94,3 +94,17 @@ fn the_log_of_the_file_and_of_the_environment_is_said() {
     .json();
     assert_eq!(report["values"]["log.level"], "environment");
 }
+
+#[test]
+fn the_notice_days_of_the_file_are_said() {
+    let settings = Settings::parse(
+        b"api_version: clyote/v1\nkind: settings\nsecrets:\n  expiry_notice_days: 30\n",
+        Path::new("/work/settings.yaml"),
+    )
+    .unwrap();
+    let report = read(&settings, &json!({}), "orders.yaml", |_| None).json();
+    assert_eq!(
+        report["values"],
+        json!({"secrets.expiry_notice_days": "settings.yaml"})
+    );
+}

@@ -1,6 +1,6 @@
 //! The optional `settings.yaml` of a configuration folder: beside `pipelines/` and `manifests/`,
 //! the defaults its Pipelines share for `control`, `telemetry`, `notify`, the token limit of
-//! enrich and the `log` of a process. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
+//! enrich, the `log` of a process and the notice of `secrets` that expire. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
 //! default only.
 //!
 //! The file holds names of secrets, never a value, and a key it does not know is refused. No
@@ -29,7 +29,7 @@ pub const KIND: &str = "settings";
 /// The name diagnostics give the document.
 const DOCUMENT: &str = "settings";
 
-const TOP_FIELDS: [&str; 8] = [
+const TOP_FIELDS: [&str; 9] = [
     "api_version",
     "kind",
     CONTROL_FIELD,
@@ -38,7 +38,9 @@ const TOP_FIELDS: [&str; 8] = [
     crate::notify::KEY_FIELD,
     "enrich",
     "log",
+    "secrets",
 ];
+const SECRETS_FIELDS: [&str; 1] = ["expiry_notice_days"];
 const LOG_FIELDS: [&str; 2] = ["level", "format"];
 const TELEMETRY_FIELDS: [&str; 2] = ["endpoint", "headers_secret"];
 const ENRICH_FIELDS: [&str; 3] = ["token_limit", "token_limit_period", "token_ledger"];
@@ -89,6 +91,7 @@ pub struct Settings {
     token_ledger: Option<String>,
     log_level: Option<String>,
     log_format: Option<String>,
+    expiry_notice_days: Option<u16>,
 }
 
 /// Whether the `control` of `settings.yaml` is the default of a destination of this type: one
@@ -364,6 +367,7 @@ impl Settings {
         let notify = notify_of(&value, &mut errors);
         let (token_limit, token_limit_period, token_ledger) = enrich_of(document, &mut errors);
         let (log_level, log_format) = log_of(document, &mut errors);
+        let expiry_notice_days = secrets_of(document, &mut errors);
         if !errors.is_empty() {
             return Err(ValidationFailure(errors));
         }
@@ -379,6 +383,7 @@ impl Settings {
             token_ledger,
             log_level,
             log_format,
+            expiry_notice_days,
         })
     }
 
@@ -441,6 +446,12 @@ impl Settings {
     #[must_use]
     pub fn log_format(&self) -> Option<&str> {
         self.log_format.as_deref()
+    }
+
+    /// How many days before the `expires_on` of a secret the notice starts.
+    #[must_use]
+    pub fn expiry_notice_days(&self) -> Option<u16> {
+        self.expiry_notice_days
     }
 
     /// Give the merged values of a destination the `control` of the file, when its type takes
@@ -725,6 +736,22 @@ fn log_of(
         errors,
     );
     (level, format)
+}
+
+fn secrets_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Option<u16> {
+    let secrets = section(document, "secrets", &SECRETS_FIELDS, errors)?;
+    let value = secrets.get("expiry_notice_days")?;
+    let days = value
+        .as_u64()
+        .and_then(|days| u16::try_from(days).ok())
+        .filter(|days| *days <= 365);
+    if days.is_none() {
+        errors.push(invalid(
+            "/secrets/expiry_notice_days",
+            "expiry_notice_days is a whole number of days, from 0 to 365.",
+        ));
+    }
+    days
 }
 
 type TokenLimit = (Option<u64>, Option<String>, Option<String>);
