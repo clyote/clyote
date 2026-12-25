@@ -33,7 +33,7 @@ The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes eac
 | --- | --- | --- |
 | `project` | Yes | The project that owns the topic. |
 | `topic` | Yes | The topic name. |
-| `api_root` | No | Another root for the Pub/Sub REST API (HTTPS, or loopback for tests). Without `access_token_secret`, the Application Default Credentials go only to `https` hosts of `googleapis.com`, to loopback, and to a host named in [`CLYOTE_IDENTITY_HOSTS`](../../operations/deployment-contract.md#environment-variables); any other root stops the run with `CLY-EXECUTION-IDENTITY-HOST-REFUSED`. |
+| `endpoint` | No | Another root for the Pub/Sub REST API (HTTPS, or loopback for tests). Without `access_token_secret`, the Application Default Credentials go only to `https` hosts of `googleapis.com`, to loopback, and to a host named in [`CLYOTE_IDENTITY_HOSTS`](../../operations/deployment-contract.md#environment-variables); any other root stops the run with `CLY-EXECUTION-IDENTITY-HOST-REFUSED`. |
 | `access_token_secret` | No | A secret reference to an OAuth bearer token. Without it, Application Default Credentials are used. |
 | `batch_size` | No | The largest number of messages in one `topics:publish` request (default 100, at most 1000). |
 | `ordering_key_field` | No | A record field whose value becomes the message's ordering key. |

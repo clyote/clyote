@@ -33,7 +33,7 @@ config_schema:
       minLength: 1
       maxLength: 255
       description: Target Google Cloud Pub/Sub topic name.
-    api_root:
+    endpoint:
       type: string
       minLength: 1
       maxLength: 512

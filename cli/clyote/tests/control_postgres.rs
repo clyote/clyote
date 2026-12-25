@@ -479,7 +479,7 @@ output:
   config:
     project: acme
     topic: events
-    api_root: http://{}/v1
+    endpoint: http://{}/v1
     ordering_key_field: name
     control:
       type: postgres

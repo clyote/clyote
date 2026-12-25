@@ -628,7 +628,7 @@ fn an_api_root_that_only_looks_like_a_loopback_host_is_refused() {
         serde_json::json!({
             "type": "sheets",
             "spreadsheet_id": "sheet_1",
-            "api_root": root,
+            "endpoint": root,
         })
     };
     for root in [
@@ -638,7 +638,7 @@ fn an_api_root_that_only_looks_like_a_loopback_host_is_refused() {
     ] {
         assert_eq!(
             clyote_sheets::destination::SheetsDestinationConfig::parse(&document(root)).err(),
-            Some("/api_root"),
+            Some("/endpoint"),
             "{root}"
         );
     }

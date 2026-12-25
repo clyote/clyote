@@ -1,4 +1,4 @@
-//! The `api_root` setting of a destination that talks to a web service: where the service is, and
+//! The `endpoint` setting of a destination that talks to a web service: where the service is, and
 //! which hosts the login of this machine may be sent to.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -8,7 +8,7 @@ use url::{Host, Url};
 use crate::execution::ExecutionError;
 use crate::product::env;
 
-/// The longest `api_root` a destination document may carry.
+/// The longest `endpoint` a destination document may carry.
 const MAX_API_ROOT_BYTES: usize = 512;
 
 /// Whether `raw` is an acceptable service root: `https://` to a host, or plain `http://` to the

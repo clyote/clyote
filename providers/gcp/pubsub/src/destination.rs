@@ -45,7 +45,7 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "type",
     "project",
     "topic",
-    "api_root",
+    "endpoint",
     "access_token_secret",
     "batch_size",
     "ordering_key_field",
@@ -100,12 +100,12 @@ impl PubSubDestinationConfig {
             })
             .ok_or("/topic")?
             .to_owned();
-        let api_root = match value.get("api_root") {
+        let api_root = match value.get("endpoint") {
             None => PUBSUB_API_ROOT.to_owned(),
             Some(v) => v
                 .as_str()
                 .filter(|s| clyote_core::destinations::valid_api_root(s))
-                .ok_or("/api_root")?
+                .ok_or("/endpoint")?
                 .trim_end_matches('/')
                 .to_owned(),
         };
@@ -278,7 +278,7 @@ impl DestinationContract for PubSubDestinationContract {
                     "type": { "const": "pubsub" },
                     "project": { "type": "string", "minLength": 1, "maxLength": 128 },
                     "topic": { "type": "string", "minLength": 1, "maxLength": 255 },
-                    "api_root": { "type": "string", "minLength": 1, "maxLength": 512 },
+                    "endpoint": { "type": "string", "minLength": 1, "maxLength": 512 },
                     "access_token_secret": { "type": "string", "maxLength": 512, "secret": true },
                     "batch_size": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 100 },
                     "ordering_key_field": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -583,7 +583,7 @@ impl DestinationRecordSink for ControlledSink {
     }
 }
 
-/// Refuses to send the login of this machine to an `api_root` it may not go to.
+/// Refuses to send the login of this machine to an `endpoint` it may not go to.
 fn machine_login_allowed(config: &PubSubDestinationConfig) -> Result<(), ExecutionError> {
     check_identity_host(
         GOOGLE_IDENTITY,

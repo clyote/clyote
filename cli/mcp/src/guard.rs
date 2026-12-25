@@ -1566,8 +1566,8 @@ mod tests {
                 serde_json::json!({"bucket": "acme-lake", "url": "https://db.example"}),
             ),
             (
-                "api_root",
-                serde_json::json!({"bucket": "acme-lake", "api_root": "https://api.example"}),
+                "endpoint",
+                serde_json::json!({"bucket": "acme-lake", "endpoint": "https://api.example"}),
             ),
             (
                 "control.endpoint",
