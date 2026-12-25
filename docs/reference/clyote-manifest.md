@@ -1225,7 +1225,7 @@ it; the string `decoder: xml` is `{type: xml, namespaces: refuse}`.
 | `strip` | Drops the prefix from every element and attribute name, and does not read `xmlns` and `xmlns:prefix` attributes. It does not check that a prefix is declared. | `Item` with `{"@id": "1"}` |
 | `keep` | Keeps every name as written, and reads the declarations as the attributes `@xmlns` and `@xmlns:prefix`. | `t:Item` with `{"@xmlns:t": "urn:x", "@t:id": "1"}` |
 
-A manifest without `namespaces` behaves as it did before the field existed.
+A manifest without `namespaces` refuses prefixed names and `xmlns` attributes.
 
 **A collision after `strip` is refused, never merged.** When dropping prefixes makes two names
 equal, the body fails with `CLY-EXECUTION-XML-NAME-COLLISION` (the hint names `namespaces: keep`).

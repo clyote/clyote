@@ -612,7 +612,8 @@ the scheduler identity GCS, Secret Manager, or runtime service-account access.
 
 ## Measured: a 60-second cadence on Cloud Run
 
-Measured on 2026-11-20 in a development project in `us-central1`, with the Orbital Herbarium source. Only the `survey_details` stream was selected, with
+Measured on 2026-11-20 in a development project in `us-central1`, with a REST source that is not in this
+repository. One stream was selected, which starts an export job at the provider, with
 `lookback_window: PT5M`, `requests_per_minute: 60`, `limits.deadline_seconds: 120` and an append GCS
 destination.
 
@@ -666,33 +667,29 @@ Measured details:
   child fetches its own token), a job creation, one or two status polls at the fixed five-second poll
   interval, and one results page (`pages: 1`). The five-second poll interval sets the floor of the 8.2-second
   run. No `429` was seen.
-- **Records.** Every run landed the same 66 surveys: 19 objects, 1,254 rows, 66 distinct
-  `surveyId` values, and none new after the first run. The export jobs API returns data only up to
-  its data availability date (`GET /api/v2/exports/surveys/details/jobs/availability`). That date
-  was about 14 hours behind the clock during the test. The stream's cursor, the latest
-  `surveyStart`, stayed before `start_date`, so each run read the whole window from `start_date`
-  again.
+- **Records.** Every run landed the same 66 records: 19 objects, 1,254 rows, 66 distinct IDs, and none
+  new after the first run. The provider's export holds data only up to the date it says is available,
+  which was about 14 hours behind the clock during the test. The latest value of the stream's cursor
+  stayed before `start_date`, so each run read the whole window from `start_date` again.
 
 What blocked a 60-second cadence was the source, not the platform. Cold start happened once. CPU
 throttling between requests did not matter, because a run spends its time waiting for the provider. Token
 refresh adds one request per run, and the rate limit was never reached. Two provider properties block it.
-A details job can take longer than the cadence, which skips scheduler ticks. And the jobs API lags by
+An export job can take longer than the cadence, which skips scheduler ticks. And the export lags by
 hours, so runs every minute re-read the same window and append duplicates. Schedule a pipeline that
-reads the Herbarium export jobs API hourly or daily. Fresher Herbarium data needs another endpoint.
+reads an export of this kind hourly or daily.
 
 The loop costs more for the same cadence. Its request stays open between runs, about 253 of every 300
 seconds, so its instance is billed while the loop waits. This trial also kept a minimum instance. The
 scheduler mode is billed only while a run is active.
 
-## Measured: the synchronous survey stream at 60 and 30 seconds
+## Measured: synchronous paginated streams at 60 and 30 seconds
 
-Measured on 2026-11-20 in a development project in `us-central1`, with the Orbital Herbarium source and
-the short-interval group of Orbital Herbarium pipelines (`survey_details_query`,
-`survey_memos`, `user_details`, `survey_aggregates`, `requests_per_minute: 60`,
-`query_lookback_window: PT10M`, GCS destination with `layout: flat_parts`). The service had 256 MiB,
-1 vCPU, concurrency 1 and maximum instances 1, on the no-LTO test image. The evening runs were in a
-quiet period of the organization, so volumes are low. The service shared its OAuth client with another
-extractor, and no run saw a `429`.
+Measured on 2026-11-20 in a development project in `us-central1`, with a REST source that is not in this
+repository: four streams in short-interval Pipelines (`requests_per_minute: 60`, a lookback of ten minutes,
+GCS destination with `layout: flat_parts`). The service had 256 MiB, 1 vCPU, concurrency 1 and maximum
+instances 1, on the no-LTO test image. The runs were in a quiet period of the account, so volumes are low.
+Another client used the same credential, and no run saw a `429`.
 
 | | Scheduler every minute | `interval_seconds: 60` | `interval_seconds: 30` |
 | --- | --- | --- | --- |
@@ -702,41 +699,33 @@ extractor, and no run saw a `429`.
 | Gap between starts p50 / max | 60 s / 66 s | 60 s / 81 s | 30 s / 43 s |
 | Skipped or overlapping | 0 | 0 | 0 |
 | Failed runs, `429`, warnings | 0 | 0 | 0 |
-| Rows of the details stream per run | 6 to 25 | 17 to 24 | 14 to 25 |
+| Rows of the busiest stream per run | 6 to 25 | 17 to 24 | 14 to 25 |
 
 Measured details:
 
 - **A run is short.** A run of the four streams takes 3 to 7 seconds, and a first run on an empty
   pipeline about 10 seconds. A 30-second start grid therefore leaves more than 20 seconds of slack
-  and no start was skipped. A run holds one request for the details stream and one to three for each of
-  the others, plus one per recorded survey that ended ten minutes ago.
+  and no start was skipped. A run holds one request for the busiest stream and one to three for each of
+  the others, plus one for each parent record that a child stream reads.
 - **Every run writes.** The lookback reads the last ten minutes again, so each run lands a part file in
-  the current `dt=` partition even when no survey is new. Of the rows read per run about one
-  survey in twenty is new (0.9 new surveys per run at this hour, 5.3 a minute in the
-  afternoon). Deduplicate on `surveyId`, for example with a `ROW_NUMBER()` over
+  the current `dt=` partition even when no record is new. Of the rows read per run about one
+  in twenty was new. Deduplicate on the record ID, for example with a `ROW_NUMBER()` over
   `_clyote_extracted_at`.
 - **Resources.** Memory stayed at about half of the 256 MiB instance or less (the 99th-percentile
   utilization bucket began at 0.51) and CPU under 0.1.
-- **Layout.** With `layout: flat_parts`, `prefix: herbarium` and `raw_path: herbarium`, data lands as
-  `herbarium/data/herbarium/surveys/dt=YYYY-MM-DD/part-NNNNNNNN.parquet` (the stream's `raw_name` is
-  `surveys`; an unpartitioned stream has no `dt=` folder), one part file per run, and the control
-  records (staging, commits, pipelines, manifests, raw owners) under `herbarium/_clyote/`. This trial
+- **Layout.** With `layout: flat_parts`, data lands as
+  `<prefix>/data/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-NNNNNNNN.parquet` (an unpartitioned stream has no
+  `dt=` folder), one part file per run, and the control records under `<prefix>/_clyote/`. This trial
   used a prefix; a persistent deployment uses none, see
   [Persistent layout: one bucket, no prefix](#persistent-layout-one-bucket-no-prefix). A BigQuery
   external table with hive partitioning over the stream's folder read the landed rows and
-  distinct surveys in about 1.7 seconds, and a view that keeps the newest row of each
-  `surveyId` (`ROW_NUMBER()` over `_clyote_extracted_at`) answered in about 1.9 seconds.
-- **Survey shape.** Across about 1,000 surveys read in one afternoon and evening, 1 percent
-  were still open (no `surveyEnd`) when read. Of the ended ones, the survey duration had a
-  p50 of 1 to 4 minutes, a p95 of 14 to 27 minutes and a maximum of 7.1 hours. One window crossed
-  00:00 UTC, and 1 of its 18 ended surveys started on the previous UTC day (6 percent, a small
-  sample); the afternoon and evening windows had none because none crossed midnight. A `dt=` partition by
-  `surveyStart` therefore receives late rows for the previous day for a few hours after midnight.
-- **Start dates.** A first run needs a `start_date` and an `ended_surveys_start_date` in the past
-  and close to the first run. A start date in the future is refused by the provider with `400`, and one
-  an hour back makes the survey_memos catch-up (one request a survey, paced by
-  `requests_per_minute`) outlast `deadline_seconds`, so the run fails with `error.kind: deadline` and
-  commits nothing.
+  distinct IDs in about 1.7 seconds, and a view that keeps the newest row of each
+  ID (`ROW_NUMBER()` over `_clyote_extracted_at`) answered in about 1.9 seconds.
+- **Late rows.** A `dt=` partition by the start time of a record receives rows of the previous day for a
+  few hours after midnight, because a record can end after the day it started on.
+- **Start dates.** A first run needs a `start_date` close to the first run: a child stream that makes one
+  request for each parent record, paced by `requests_per_minute`, outlasts `deadline_seconds` over a long
+  window, so the run fails with `error.kind: deadline` and commits nothing.
 
 What blocks a 30-second cadence is cost, not the platform. A request that holds ten runs stays open for
 the whole five minutes, so the instance bills as active all the time (about 64 USD a month at list
@@ -746,11 +735,10 @@ synchronous stream) do not limit it, and a cold start happens once, because the 
 
 ## Measured: an hourly group of 192 lists, scale to zero
 
-Measured on 2026-11-21 in a development project in `us-central1`, with the Orbital Herbarium source and the
-hourly group of Orbital Herbarium pipelines: 192 streams (every list the OAuth client may
-read, except the four short-interval streams, the 12 lists that answer `403` and the per-survey
-`surveys`), `requests_per_minute: 20`, reference lists replaced on each run (`write_mode:
-overwrite`), `survey_details` appended by `dt=`, `limits.deadline_seconds: 1700`, and the
+Measured on 2026-11-21 in a development project in `us-central1`, with the same source and an hourly
+group of 192 list streams (every list the credential may read, except the four short-interval streams
+and 12 lists that answer `403`), `requests_per_minute: 20`, reference lists replaced on each run
+(`write_mode: overwrite`), one stream appended by `dt=`, `limits.deadline_seconds: 1700`, and the
 destination at the root of the bucket with no prefix.
 
 The service had 1 vCPU, 1 GiB, concurrency 1, minimum instances 0, maximum instances 1, a first-generation
@@ -764,21 +752,21 @@ the pipeline documents were baked into it.
 
 - **A full pass.** `POST /run` answered `200` after 1,324 seconds (22 minutes) on the first pass and 1,327
   seconds on the second, each with `status: succeeded` and 99 committed outputs: 85 streams with rows
-  (survey details land in 15 `dt=` folders) holding 4,040 rows in 944 KB of Parquet. The other 107
+  (the appended stream lands in 15 `dt=` folders) holding 4,040 rows in 944 KB of Parquet. The other 107
   lists answered `200` with no rows, wrote no file and cost one request each. Clyote logs no request
   count; from the manifest the pass makes about 435 requests (192 first pages, about 25 more pages of the
-  long lists, one for each of the 99 queues for `queue_members` and for `queue_outcomeCodes`, one for each of
-  the 6 data tables, and the analytics job's create, polls and result pages), which is what 20 a minute
+  long lists, one for each of 99 parent records in each of two child streams, one for each of
+  6 data tables, and the create, polls and result pages of one asynchronous job), which is what 20 a minute
   allows in 22 minutes. No `429` was seen.
 - **The scheduled tick.** The Scheduler's own delivery at 22:00:00 UTC reached the service within a second
   and `POST /run` answered `200` after 1,355 seconds (22.6 minutes), with no retry. The two-hour lookback of
-  `survey_details` read the last surveys again, so its table went from 135 to 207 rows with the
-  same 135 distinct `surveyId` values; the reference tables kept their row counts (209 users, 99 queues)
+  the appended stream read the last records again, so its table went from 135 to 207 rows with the
+  same 135 distinct IDs; the reference tables kept their row counts
   because each run replaces them.
 - **Where the time goes.** Nearly all of it is waiting for the request window, not the provider: the two
-  per-queue streams alone are 198 of the requests, about ten minutes. A faster pass needs a larger share of
-  the client's 300 a minute, or those two streams in a group of their own.
-- **Layout.** With no prefix, the control records (`_clyote/control/pipelines/herbarium-hourly/`, commits, manifests,
+  child streams alone are 198 of the requests, about ten minutes. A faster pass needs a larger share of
+  the credential's 300 a minute, or those two streams in a group of their own.
+- **Layout.** With no prefix, the control records (`_clyote/control/pipelines/<pipeline id>/`, commits, manifests,
   staging, the raw owners) and the data folders sit at the bucket's root, and the short-interval service writes to
   the same root (see "Persistent layout: one bucket, no prefix" below).
   The two pipelines tell their folders apart by raw name: a raw owner marker names the pipeline that
@@ -787,8 +775,8 @@ the pipeline documents were baked into it.
   the 85 folders with rows was created; each read back its committed row count exactly. A table over a folder with no
   file cannot infer a schema, so a list that starts to return rows needs its table then.
 - **Deadline.** The pass used 78 percent of `deadline_seconds: 1700`. A run that outlasts the deadline fails
-  with `error.kind: deadline` and commits nothing, so a larger organization needs more than this group's
-  one request: split the two per-queue streams, or raise the request budget.
+  with `error.kind: deadline` and commits nothing, so a larger account needs more than this group's
+  one request: split the two child streams, or raise the request budget.
 ## Shared settings
 
 Jobs and Services that read their bundle from a bucket can share defaults in [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml): upload it as `_clyote/config/settings.yaml`, beside `_clyote/config/pipelines/`. Grant the runtime identity read access to the object. For a `control` bucket the file names, grant it what the control records need there. `telemetry.headers_secret` and `notify` references are resolved as those of the Pipeline are.
@@ -800,7 +788,7 @@ A persistent deployment, in development as in production, keeps every source in 
 under a partitioned stream) and the control records at `_clyote/` in the bucket's root. Sources are told
 apart by `raw_path`, and pipelines by their ID: each pipeline keeps its commit pointer at
 `_clyote/control/pipelines/<pipeline id>/`, and each raw folder has one owner marker,
-`_clyote/control/owners/<raw_path>/<raw_name>.json`. Two pipelines can share `data/herbarium/` without
+`_clyote/control/owners/<raw_path>/<raw_name>.json`. Two pipelines can share one `data/<raw_path>/` folder without
 colliding as long as no two of them write the same `raw_name`; a run that finds another pipeline's
 marker is refused (`raw_folder_owned`).
 
@@ -809,13 +797,9 @@ pipeline from a prefixed layout to this one:
 
 1. Change the destination, validate it with `clyote validate`, and bake it into the image.
 2. Expect a clean start. The new location has no commit pointer, so the pipeline reads from its
-   `start_date`, not from the old cursor. Set `start_date` about three hours back for the Herbarium
-   short-interval group, and `ended_surveys_start_date` only a few minutes before the first run:
-   the survey_memos stream makes one request for every survey that ended in that window, at
-   `requests_per_minute`, and a first run that has more than a run's worth (about 20 at 30 a minute and
-   a 55 second deadline) stops on the deadline and commits nothing, so the next run meets the same
-   window. Measured on 2026-11-21: with a window of 25 to 40 minutes the first run failed with
-   `error_code: execution_failed` and `http_error.stop_reason: deadline` (read it with `clyote status`).
+   `start_date`, not from the old cursor. Set `start_date` close to now where a child stream makes one
+   request for each parent record: a first run that has more requests than its deadline allows stops on the
+   deadline and commits nothing, so the next run meets the same window.
 3. Test the new image on a tagged revision with `--no-traffic`, a destination that has a throwaway
    `prefix` (for example `_<name>-test`) in the same bucket and a lower `requests_per_minute`, then move
    the traffic and keep the previous revision for rollback. Leave the Scheduler job as it is.

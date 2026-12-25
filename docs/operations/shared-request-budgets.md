@@ -1,7 +1,7 @@
 # Shared request budgets (`budget_group`)
 
-Some providers give one allowance to a credential, not to a pipeline. Orbital Herbarium, for
-example, allows an OAuth client 300 requests a minute across all of its tokens. A source's
+Some providers give one allowance to a credential, not to a pipeline: an OAuth client, for
+example, may be allowed 300 requests a minute across all of its tokens. A source's
 `api_budget` in the manifest (`max_requests` with `window_seconds`, or `policies` such as
 `type: moving_window`) caps one run. Two pipelines that use the same credential each assume the
 whole limit unless they share it.
@@ -68,7 +68,7 @@ pipelines inside the serve process, so pipelines whose sources name one group sh
 
 For those, set each process's limit by hand, in the `api_budget` of its manifest, so that the shares
 add up to less than the provider's allowance. The limit is a number: it cannot read a value of the
-Pipeline. For example, two Herbarium services on one client that another extractor also uses at up to
+Pipeline. For example, two services on one client that another extractor also uses at up to
 120 requests a minute can take 80 each, 280 a minute in all.
 
 ## Metrics
@@ -86,6 +86,6 @@ most 32 group names; later ones report as `other`.
 
 ## Example
 
-Two Orbital Herbarium Pipelines, one for the dimension lists and one for the short-interval
-surveys, both name `budget_group: herbarium-main`, and their manifests allow 30 requests a minute.
+Two Pipelines of one provider, one for the reference lists and one for a short-interval
+stream, both name `budget_group: crm-main`, and their manifests allow 30 requests a minute.
 In one process their runs draw from one 30-a-minute window. Deployed as two Cloud Run services they hold 30 each, 60 a minute together.

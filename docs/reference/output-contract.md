@@ -412,8 +412,7 @@ A change of the contract stays compatible or ships a supported migration; see
 
 An Iceberg table keeps a column's field id for its life, and the catalog path of this release
 evolves a schema only by appending columns. The contract gives `_clyote_metadata_json` the id
-`1000000004`, `_clyote_record_json` the id `1000000005` and `_clyote_loaded_at` the id `1000000006`, and
-leaves `1000000003` unused for good, because an id that was given up is never handed out again. A
+`1000000004`, `_clyote_record_json` the id `1000000005` and `_clyote_loaded_at` the id `1000000006`. A
 table made under another contract version is refused with `CLY-ICEBERG-PUBLICATION-SCHEMA-CHANGE`
 rather than evolved. Publish the stream to a new table.
 
@@ -438,8 +437,8 @@ destination. This is what the contract guarantees for them today, and the test t
   version as an extractor destination does: `pipelines/<id>/output-contract/v<N>.json` in the control
   store, and the `clyote.output_contract_version` key in the footer of a Parquet or Avro part. The
   same two tests assert both.
-* **The refusal.** A stage run against a destination whose pipelines hold data of another contract
-  (an earlier version, or data and no version record) stops before it reads the input, calls a model
+* **The refusal.** A stage run against a destination whose pipelines hold data and no record of
+  version 3 stops before it reads the input, calls a model
   or writes anything, with `CLY-CONTRACT-VERSION-MISSING`, and the destination is left as it was.
   Held by `transform_run_refuses_a_destination_of_another_contract_and_writes_nothing` and
   `enrich_run_refuses_a_destination_of_another_contract_and_writes_nothing`. The stage's pipeline and every output
