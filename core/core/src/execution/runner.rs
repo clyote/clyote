@@ -671,7 +671,7 @@ impl ExecutionPlan {
                 && requested_streams.is_none()
                 && !self.check_availability
             {
-                return Ok((ExecutionOutcome::default(), false));
+                return Ok(ExecutionOutcome::default());
             }
             self.check_transport_support(http, indices)?;
             // Streams that cannot run as independent workers (a parent read first, a dynamic schema
