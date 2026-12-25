@@ -1166,7 +1166,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-RECORD-AS-INVALID` | destination.record_as holds a word other than json, fields and flat. | Write record_as: json, fields or flat, or remove it. |
-| `CLY-RECORD-AS-NAME-TAKEN` | With record_as: flat, two fields give one column name. Names that differ only in upper case count as one. | Leave one of the two fields out of the stream's schema, or use record_as: fields. |
+| `CLY-RECORD-AS-NAME-TAKEN` | With record_as: flat, two fields give one column name, or one gives a name Clyote keeps. Names differing only in upper case are one. | Leave the field out of the stream's schema, or use record_as: fields. |
 | `CLY-RECORD-AS-NAME-TOO-LONG` | With record_as: flat, a column name made of the names of nested fields is longer than the destination takes. | Leave the field out of the stream's schema, or use record_as: fields. |
 | `CLY-RECORD-AS-UNSUPPORTED` | The destination or the source of the pipeline does not take this record_as value. | Remove record_as, or use a value the message names. For a view source, set it in the pipeline that writes the table it reads. |
 

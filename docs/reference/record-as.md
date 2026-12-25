@@ -63,7 +63,7 @@ The columns come from the schema of the stream, not from the records.
 
 ### Names
 
-A name is never shortened and never changed. `clyote validate` refuses two fields that give one column name, such as `customer.id` and `customer_id`, also when only upper case differs, and names both. It also refuses a name longer than the destination takes. Leave one of the fields out of the schema of the stream, or use `record_as: fields`. A field left out of the schema is still in `_clyote_record_json`.
+A name is never shortened and never changed. `clyote validate` refuses two fields that give one column name, such as `customer.id` and `customer_id`, also when only upper case differs, and names both. It also refuses a name longer than the destination takes, and an opened column whose name starts with `_clyote_`, which Clyote keeps for its own columns. Leave one of the fields out of the schema of the stream, or use `record_as: fields`. A field left out of the schema is still in `_clyote_record_json`.
 
 | Destination | Longest opened column name, in bytes |
 | --- | --- |
@@ -85,7 +85,7 @@ A name is never shortened and never changed. `clyote validate` refuses two field
 | `json` or `flat` with `kafka`, `pubsub` or `devnull`: a message holds the whole record | `CLY-RECORD-AS-UNSUPPORTED` |
 | `json` or `flat` with a `view` source: the table it reads has its columns already. Set `record_as` in the Pipeline that writes it | `CLY-RECORD-AS-UNSUPPORTED` |
 | `flat` with a `files` source: it gives an object as text, so there is nothing to open. `fields` and `json` work | `CLY-RECORD-AS-UNSUPPORTED` |
-| Two fields that give one column name | `CLY-RECORD-AS-NAME-TAKEN` |
+| Two fields that give one column name, or an opened field that gives a `_clyote_` name | `CLY-RECORD-AS-NAME-TAKEN` |
 | A column name longer than the destination takes | `CLY-RECORD-AS-NAME-TOO-LONG` |
 | `json` when the streams of a destination with one schema give a key column types that one column cannot hold | `CLY-DESTINATION-SCHEMA-INCOMPATIBLE` |
 | `json` with `schema_drift.undeclared: warn` or `refuse`: only the keys have columns | `CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED` |
