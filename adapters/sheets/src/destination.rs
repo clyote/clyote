@@ -438,9 +438,9 @@ pub fn tab_name_for_stream(sheet_prefix: &str, stream_key: &str) -> String {
 }
 
 /// What the spreadsheet says about one existing tab.
-struct TabProperties {
+pub(crate) struct TabProperties {
     sheet_id: i64,
-    rows: u64,
+    pub(crate) rows: u64,
     columns: u64,
 }
 
@@ -486,8 +486,7 @@ fn send_json(
     })
 }
 
-/// Read the id and grid size of every tab, keyed by the lowercase title: the service refuses two
-/// tabs whose titles differ only in case, so a title is matched without regard to case.
+/// Read the id and grid size of every tab.
 fn read_tabs(
     http: &mut dyn HttpPort,
     cfg: &SheetsDestinationConfig,
@@ -507,6 +506,12 @@ fn read_tabs(
         None,
         max_response_bytes,
     )?;
+    tab_properties(&document).ok_or(SheetsWriteError::Transport)
+}
+
+/// The tabs of a `spreadsheets.get` answer, keyed by the lowercase title: the service refuses two
+/// tabs whose titles differ only in case, so a title is matched without regard to case.
+pub(crate) fn tab_properties(document: &Value) -> Option<BTreeMap<String, TabProperties>> {
     let mut tabs = BTreeMap::new();
     for sheet in document
         .get("sheets")
@@ -515,14 +520,9 @@ fn read_tabs(
         .unwrap_or(&[])
     {
         let properties = &sheet["properties"];
-        let title = properties["title"]
-            .as_str()
-            .ok_or(SheetsWriteError::Transport)?;
+        let title = properties["title"].as_str()?;
         // The service omits a zero-valued field, and the first tab of a spreadsheet has id 0.
-        let sheet_id = properties
-            .get("sheetId")
-            .map_or(Some(0), Value::as_i64)
-            .ok_or(SheetsWriteError::Transport)?;
+        let sheet_id = properties.get("sheetId").map_or(Some(0), Value::as_i64)?;
         let grid = &properties["gridProperties"];
         tabs.insert(
             title.to_lowercase(),
@@ -533,7 +533,7 @@ fn read_tabs(
             },
         );
     }
-    Ok(tabs)
+    Some(tabs)
 }
 
 /// One literal cell. An empty string is an empty cell; a string is never read as a formula.

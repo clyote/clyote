@@ -78,6 +78,11 @@ fn ok(body: Value) -> HttpResponse {
     }
 }
 
+/// The answer that says how many rows the grid of one tab has.
+fn grid(tab: &str, rows: u64) -> HttpResponse {
+    ok(json!({"sheets": [{"properties": {"title": tab, "gridProperties": {"rowCount": rows}}}]}))
+}
+
 fn status(code: u16) -> HttpResponse {
     HttpResponse {
         status: code,
@@ -218,6 +223,7 @@ fn reads_batches_with_the_header_checked_and_the_range_encoded() {
     let run = drive(
         &plan,
         vec![
+            grid("Orders", 5),
             ok(json!({"values": [["id", "name"]]})),
             ok(json!({"values": [["1", "a"], ["2", "b"]]})),
             ok(json!({"values": [["3", "c"]]})),
@@ -231,10 +237,15 @@ fn reads_batches_with_the_header_checked_and_the_range_encoded() {
         vec![2, 1]
     );
     assert_eq!(run.pages[0][0], json!({"id": "1", "name": "a"}));
-    assert_eq!(run.requests.len(), 3);
-    assert!(run.requests[0].0.contains("%27Orders%27%21A1%3AB1"));
-    assert!(run.requests[1].0.contains("%27Orders%27%21A2%3AB3"));
-    assert!(run.requests[2].0.contains("%27Orders%27%21A4%3AB5"));
+    assert_eq!(run.requests.len(), 4);
+    assert!(
+        run.requests[0]
+            .0
+            .ends_with("?fields=sheets.properties%28title%2CgridProperties.rowCount%29")
+    );
+    assert!(run.requests[1].0.contains("%27Orders%27%21A1%3AB1"));
+    assert!(run.requests[2].0.contains("%27Orders%27%21A2%3AB3"));
+    assert!(run.requests[3].0.contains("%27Orders%27%21A4%3AB5"));
     assert!(
         run.requests
             .iter()
@@ -248,6 +259,7 @@ fn short_rows_are_null_and_blank_rows_are_skipped() {
     let run = drive(
         &plan,
         vec![
+            grid("Orders", 4),
             ok(json!({"values": [["id", "name"]]})),
             ok(json!({"values": [["1"], ["2", "b"], []]})),
         ],
@@ -263,18 +275,91 @@ fn short_rows_are_null_and_blank_rows_are_skipped() {
 }
 
 #[test]
-fn a_header_that_differs_from_the_declaration_fails_before_any_data() {
-    let plan = compiled("Orders", &["id", "name"], 10);
-    let run = drive(&plan, vec![ok(json!({"values": [["id", "title"]]}))]);
+fn a_blank_row_at_the_end_of_a_batch_does_not_end_the_read() {
+    let plan = compiled("Orders", &["id"], 2);
+    let run = drive(
+        &plan,
+        vec![
+            grid("orders", 5),
+            ok(json!({"values": [["id"]]})),
+            ok(json!({"values": [["a"]]})),
+            ok(json!({"values": [["b"]]})),
+        ],
+    );
+    assert_eq!(run.result.unwrap().report.records, 2);
+    assert_eq!(
+        run.pages,
+        vec![vec![json!({"id": "a"})], vec![json!({"id": "b"})]]
+    );
+}
+
+#[test]
+fn a_gap_of_several_batches_is_read_over_with_a_wider_range() {
+    let plan = compiled("Orders", &["id"], 2);
+    let run = drive(
+        &plan,
+        vec![
+            grid("Orders", 9),
+            ok(json!({"values": [["id"]]})),
+            ok(json!({"values": [["a"]]})),
+            ok(json!({})),
+            ok(json!({"values": [[], [], [], ["b"]]})),
+        ],
+    );
+    assert_eq!(run.result.unwrap().report.records, 2);
+    assert!(run.requests[3].0.contains("%21A4%3AA5"));
+    assert!(run.requests[4].0.contains("%21A6%3AA9"));
+}
+
+#[test]
+fn no_range_past_the_last_row_of_the_grid_is_asked_for() {
+    let plan = compiled("Orders", &["id"], 2);
+    let full = drive(
+        &plan,
+        vec![
+            grid("Orders", 3),
+            ok(json!({"values": [["id"]]})),
+            ok(json!({"values": [["a"], ["b"]]})),
+        ],
+    );
+    assert_eq!(full.result.unwrap().report.records, 2);
+    assert_eq!(full.requests.len(), 3);
+
+    let header_only = drive(
+        &plan,
+        vec![grid("Orders", 1), ok(json!({"values": [["id"]]}))],
+    );
+    assert_eq!(header_only.result.unwrap().report.records, 0);
+    assert_eq!(header_only.requests.len(), 2);
+}
+
+#[test]
+fn a_tab_the_spreadsheet_does_not_have_is_a_configuration_failure() {
+    let plan = compiled("Orders", &["id"], 10);
+    let run = drive(&plan, vec![grid("Customers", 10)]);
     assert!(matches!(run.result, Err(ExecutionError::Configuration)));
     assert_eq!(run.requests.len(), 1);
+}
+
+#[test]
+fn a_header_that_differs_from_the_declaration_fails_before_any_data() {
+    let plan = compiled("Orders", &["id", "name"], 10);
+    let run = drive(
+        &plan,
+        vec![grid("Orders", 4), ok(json!({"values": [["id", "title"]]}))],
+    );
+    assert!(matches!(run.result, Err(ExecutionError::Configuration)));
+    assert_eq!(run.requests.len(), 2);
     assert!(run.pages.is_empty());
 }
 
 #[test]
 fn an_empty_tab_yields_no_records() {
     let plan = compiled("Orders", &["id"], 10);
-    let run = drive(&plan, vec![ok(json!({"range": "Orders!A1:A1"}))]);
+    let run = drive(
+        &plan,
+        vec![grid("Orders", 1000), ok(json!({"range": "Orders!A1:A1"}))],
+    );
     let outcome = run.result.unwrap();
     assert_eq!(outcome.report.records, 0);
     assert!(run.pages.is_empty());
@@ -289,11 +374,16 @@ fn throttling_waits_for_retry_after_and_then_succeeds() {
         .insert("retry-after".to_owned(), "3".to_owned());
     let run = drive(
         &plan,
-        vec![throttled, ok(json!({"values": [["id"]]})), ok(json!({}))],
+        vec![
+            throttled,
+            grid("Orders", 2),
+            ok(json!({"values": [["id"]]})),
+            ok(json!({})),
+        ],
     );
     run.result.unwrap();
     assert_eq!(run.slept, vec![Duration::from_secs(3)]);
-    assert_eq!(run.requests.len(), 3);
+    assert_eq!(run.requests.len(), 4);
 }
 
 #[test]
@@ -325,9 +415,9 @@ fn server_errors_back_off_exponentially_and_then_fail() {
 #[test]
 fn tab_names_with_quotes_are_escaped_in_the_range() {
     let plan = compiled("Tab's", &["a"], 10);
-    let run = drive(&plan, vec![ok(json!({}))]);
+    let run = drive(&plan, vec![grid("Tab's", 10), ok(json!({}))]);
     run.result.unwrap();
-    assert!(run.requests[0].0.contains("%27Tab%27%27s%27%21A1%3AA1"));
+    assert!(run.requests[1].0.contains("%27Tab%27%27s%27%21A1%3AA1"));
 }
 
 #[test]

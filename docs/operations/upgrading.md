@@ -13,6 +13,7 @@ Your data, state and documents stay where they are.
 - **DuckDB source: some types are now refused.** A selected column of the type `TIME WITH TIME ZONE` or `TIME_NS`, or with a `UHUGEINT` inside another type, stops the run with `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED`. A time with a zone was read without its offset. Leave the column out with `columns`, or read a view with `CAST(<column> AS VARCHAR)`.
 - **SQL Server and PostgreSQL change capture stop when the source is behind the saved position,** with `CLY-EXECUTION-SOURCE-CURSOR-INVALID`, after a restore of the database for example. Such a run went on and could leave changes out. Reset the state of the stream with `clyote reset state` to take a new snapshot.
 - **A retry of a run whose download of an export job failed asks the provider for the address again.** After the job's time limit such a retry fails with `CLY-EXECUTION-SOURCE-JOB-CONTROL`: start a new run, which creates the job again.
+- **Google Sheets source: blank rows no longer end the read.** A blank row at the end of a batch of rows left out every row after it. Run a sheet with blank rows between its data again.
 
 ## From 0.4.0 to 0.4.2
 
