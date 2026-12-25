@@ -20,12 +20,13 @@
 use super::super::repair_dedup::{MAX_DEDUP_OBJECT_BYTES, value_at_output_path};
 use super::{Carried, MergeProgress, Runner};
 use crate::commit::ObjectRef;
+use crate::date_partitioning::DatePartitionPolicy;
 use crate::execution::{
     self as execution, Clock, CommittedObject, DeduplicationProgress, ExecutionError, HttpPort,
     MemoryBudget, RecordSink, RecordVerdict, RepairResolution, Result,
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -49,7 +50,7 @@ struct Period<'a> {
     end: DateTime<Utc>,
     cursor_path: Vec<String>,
     /// The destination's `partition_date=` folders are days of the cursor, so a folder outside the
-    /// window holds no row of the period and is not read.
+    /// window holds no row of the period and is not read (see [`folders_are_days_of`]).
     folders_by_cursor: bool,
 }
 
@@ -76,6 +77,21 @@ pub(super) fn day_outside(day: NaiveDate, begin: DateTime<Utc>, end: DateTime<Ut
     };
     let stop = start + chrono::Duration::days(1);
     stop <= begin || end <= start
+}
+
+/// Whether `policy` files every row under the day of its cursor: it reads that field and refuses a
+/// value it cannot read. One that falls back (`fallback_invalid`) files such a row under the day it
+/// was extracted, which says nothing of its cursor, so every folder has to be read.
+fn folders_are_days_of(
+    policy: &DatePartitionPolicy,
+    cursor_field: &str,
+    extracted_at: DateTime<Utc>,
+) -> bool {
+    let unreadable = Value::Object(Map::from_iter([(cursor_field.to_owned(), Value::Null)]));
+    policy.source_path() == [cursor_field]
+        && policy
+            .partition_with_extracted_at(&unreadable, extracted_at)
+            .is_err()
 }
 
 /// Split `rows` into how many lie in the period and the rows that do not, which are what a
@@ -406,7 +422,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             cursor_path: vec![cursor_field.clone()],
             folders_by_cursor: plan
                 .date_partitioning_of(index)
-                .is_some_and(|policy| policy.source_path() == [cursor_field]),
+                .is_some_and(|policy| folders_are_days_of(policy, &cursor_field, begin)),
         };
         let label = crate::commit::stream_label(stream_key);
         let memory = self.usage.memory().clone();

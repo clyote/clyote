@@ -14,6 +14,9 @@
 //!    whatever day they changed and whatever their bounds say of the clock, and `replace` stops at
 //!    an ignored refusal.
 //!
+//! 4. The second shape without its partitions on a date-partitioned `local` destination: `replace`
+//!    holds each row once also where a row lies in the folder of another day.
+//!
 //! Until now these shapes were proven only by core tests with fake sinks.
 
 use std::collections::BTreeMap;
@@ -422,6 +425,50 @@ impl Local {
         fs::create_dir_all(&dir).expect("create the destination directory");
         Self { dir }
     }
+
+    /// The paths of the objects the stream's view lists, those of its segments first.
+    fn view_paths(&mut self, stream: &str) -> Vec<String> {
+        let objects = local_objects(&self.dir);
+        let pointer = self.pointer();
+        let view = &pointer["streams"][stream_key(stream).as_str()];
+        let mut listed: Vec<Value> = Vec::new();
+        for segment in view["segments"].as_array().into_iter().flatten() {
+            let path = segment["path"].as_str().unwrap_or("");
+            let (_, body) = objects
+                .get(path)
+                .unwrap_or_else(|| panic!("the view segment {path} is missing"));
+            let document: Value = serde_json::from_slice(body).expect("a view segment is JSON");
+            listed.extend(document["objects"].as_array().cloned().unwrap_or_default());
+        }
+        listed.extend(view["objects"].as_array().cloned().unwrap_or_default());
+        listed
+            .iter()
+            .map(|object| object["path"].as_str().unwrap_or("").to_owned())
+            .collect()
+    }
+
+    /// Overwrites the bytes of the object `name` with zeros of the same length, so that a read of
+    /// it fails. Returns its file and what the file held.
+    fn damage(&self, name: &str) -> (PathBuf, Vec<u8>) {
+        for entry in fs::read_dir(self.dir.join("objects"))
+            .expect("the objects")
+            .flatten()
+        {
+            let Ok(bytes) = fs::read(entry.path()) else {
+                continue;
+            };
+            let Some((found, _, body)) = parse_local_object(&bytes) else {
+                continue;
+            };
+            if found == name {
+                let mut damaged = bytes.clone();
+                damaged[bytes.len() - body.len()..].fill(0);
+                fs::write(entry.path(), damaged).expect("damage the object");
+                return (entry.path(), bytes);
+            }
+        }
+        panic!("local: no object {name}");
+    }
 }
 
 impl Drop for Local {
@@ -447,22 +494,10 @@ impl Dest for Local {
     }
 
     fn rows(&mut self, stream: &str) -> Vec<Row> {
+        let paths = self.view_paths(stream);
         let objects = local_objects(&self.dir);
-        let pointer = self.pointer();
-        let view = &pointer["streams"][stream_key(stream).as_str()];
-        let mut listed: Vec<Value> = Vec::new();
-        for segment in view["segments"].as_array().into_iter().flatten() {
-            let path = segment["path"].as_str().unwrap_or("");
-            let (_, body) = objects
-                .get(path)
-                .unwrap_or_else(|| panic!("the view segment {path} is missing"));
-            let document: Value = serde_json::from_slice(body).expect("a view segment is JSON");
-            listed.extend(document["objects"].as_array().cloned().unwrap_or_default());
-        }
-        listed.extend(view["objects"].as_array().cloned().unwrap_or_default());
         let mut rows: Vec<Row> = Vec::new();
-        for object in &listed {
-            let path = object["path"].as_str().unwrap_or("");
+        for path in &paths {
             let (_, body) = objects
                 .get(path)
                 .unwrap_or_else(|| panic!("the view object {path} is missing"));
@@ -1474,4 +1509,123 @@ fn local_repair_without_an_end_bound_is_refused_and_with_client_side_range_reads
 fn duckdb_repair_without_an_end_bound_is_refused_and_with_client_side_range_reads_each_partition_once()
  {
     run_client_side_scenario(&mut DuckDb::new());
+}
+
+// ---- A date-partitioned destination ----
+
+fn without_a_zone(n: u32) -> String {
+    format!("{}T00:00:00", day(n))
+}
+
+/// Seconds since 1970 of midnight UTC on the day.
+fn epoch_seconds(n: u32) -> String {
+    (1_769_904_000 + 86_400 * i64::from(n - 1)).to_string()
+}
+
+fn with_a_zone(n: u32) -> String {
+    format!("{}T00:00:00Z", day(n))
+}
+
+/// One live run into a `local` destination partitioned by the day of the cursor: two rows on each
+/// of six days, their dates written by `stamp` in the cursor's `format`, and an API that takes no
+/// end bound.
+fn dated(
+    dest: &mut Local,
+    format: &str,
+    stamp: fn(u32) -> String,
+    fallback_invalid: bool,
+) -> (Source, Workspace, Vec<Row>) {
+    let items = seeded_items(&[("", 1000)])
+        .into_iter()
+        .map(|mut item| {
+            item.day = stamp(item.day[8..].parse().expect("a seeded day"));
+            item
+        })
+        .collect();
+    let api = Source::start(items);
+    let ws = Workspace::new(dest, &api, Shape::ClientSide);
+    let manifest = CLIENT_SIDE_MANIFEST
+        .replacen(
+            "    partitions:\n      values: [a, b]\n      param: region\n      inject_into: request_parameter\n",
+            "",
+            1,
+        )
+        .replacen(
+            "format: \"%Y-%m-%d\"",
+            &format!("format: \"{format}\""),
+            1,
+        )
+        .replace("@BASE@", &api.base_url);
+    fs::write(ws.dir.join("manifests/shape/manifest.yaml"), manifest).expect("write the manifest");
+    // The pipeline ends inside its `output` block, so the policy goes at its end.
+    let pipeline = fs::read_to_string(ws.dir.join(PIPELINE_FILE))
+        .expect("read the pipeline")
+        .replacen("\"2026-02-01\"", &format!("\"{}\"", stamp(1)), 1)
+        + &format!(
+            "  date_partitioning:\n    source_path:\n      - updated_at\n    source_type: date-time\n    fallback_invalid: {fallback_invalid}\n"
+        );
+    fs::write(ws.dir.join(PIPELINE_FILE), pipeline).expect("write the pipeline");
+    let (code, live, err) = ws.live();
+    assert_eq!(code, Some(0), "live run: {live} {err}");
+    let seeded = dest.rows("items");
+    assert_eq!(seeded, api.served(), "the live run's rows");
+    (api, ws, seeded)
+}
+
+/// Replaces the third and fourth day: the four rows the destination held for them are removed.
+fn replace_two_days(ws: &Workspace) {
+    let (code, repair, err) = ws.exec(&ws.repair_args(
+        "run",
+        "2026-02-03",
+        "2026-02-05",
+        "replace",
+        &["--client-side-range"],
+    ));
+    assert_eq!(code, Some(0), "repair: {repair} {err}");
+    assert_eq!(repair["rows"]["removed"], 4, "{repair}");
+}
+
+/// The partitioner cannot read the cursor, so every row is filed under the day it was extracted,
+/// which is outside the range.
+fn replace_finds_rows_filed_under_the_day_of_their_extraction(
+    format: &str,
+    stamp: fn(u32) -> String,
+) {
+    let mut dest = Local::new();
+    let (_api, ws, seeded) = dated(&mut dest, format, stamp, true);
+    let paths = dest.view_paths("items");
+    assert!(
+        paths
+            .iter()
+            .all(|path| !path.contains("partition_date=2026-02")),
+        "{format}: {paths:?}"
+    );
+    replace_two_days(&ws);
+    assert_eq!(dest.rows("items"), seeded, "{format}: each row once");
+}
+
+#[test]
+fn local_replace_holds_each_row_once_when_a_cursor_without_a_zone_falls_back() {
+    replace_finds_rows_filed_under_the_day_of_their_extraction("%Y-%m-%dT%H:%M:%S", without_a_zone);
+}
+
+#[test]
+fn local_replace_holds_each_row_once_when_a_cursor_in_epoch_seconds_falls_back() {
+    replace_finds_rows_filed_under_the_day_of_their_extraction("%s", epoch_seconds);
+}
+
+#[test]
+fn local_replace_reads_no_folder_outside_the_range_when_the_policy_does_not_fall_back() {
+    let mut dest = Local::new();
+    let (_api, ws, seeded) = dated(&mut dest, "%Y-%m-%dT%H:%M:%SZ", with_a_zone, false);
+    let outside = dest
+        .view_paths("items")
+        .into_iter()
+        .find(|path| path.contains("partition_date=2026-02-01"))
+        .expect("an object of the first day");
+    // A repair that read this object would fail.
+    let (file, held) = dest.damage(&outside);
+    replace_two_days(&ws);
+    fs::write(file, held).expect("put the object back");
+    assert_eq!(dest.rows("items"), seeded, "each row once");
 }

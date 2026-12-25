@@ -216,7 +216,9 @@ How `--count metadata` reads the view:
 
 - A day comes from the one `partition_date=YYYY-MM-DD` segment in the path of each committed object. For a stream whose
   date partitioning reads its day from another field than the cursor, the days are partition days, and the plan says so
-  with `count.partition_is_cursor: false` and the warning `partition_day_is_not_cursor_day`.
+  with `count.partition_is_cursor: false` and the warning `partition_day_is_not_cursor_day`. With
+  `fallback_invalid: true`, a row whose value cannot be read as a date is counted on the day it was extracted;
+  `--count data` counts it on the day of its cursor.
 - A stream that is not date-partitioned has no day in its paths. `days` still lists the days of the range, each with
   `null` objects, rows and flag, `totals` holds the whole stream's committed objects and rows, `median_rows`, `gaps` and
   the three fields about the first day and the start date are `null` or empty, and the warning `not_date_partitioned`
@@ -315,7 +317,10 @@ manifest declares it, in the same folder of the destination.
 - The folder is the `dt=` day the row is written to, for a date-partitioned stream, or the whole stream
   otherwise. A key that exists only in another day is not found, and the row is written. This happens when the
   partition column is not the cursor field and its value changed, or when the row has no partition value and
-  falls back to the day of the repair's own extraction.
+  falls back to the day of the repair's own extraction. With `fallback_invalid: true`, a row whose value cannot be
+  read as a date (null, a date-time without a zone, epoch seconds) lies in the folder of the day it was extracted.
+  `skip_existing` and `when_changed` look only in the folder of the day they write to, so they do not find a row an
+  earlier day left, and write it again.
 - Content, for `when_changed`, is a SHA-256 over the stream's own columns. Clyote's columns (`_clyote_…`) are
   left out, because they differ between any two extractions. A changed row is written as a second version of its
   key. A reader that wants one row per key ranks the versions, for example by the cursor field, and by
@@ -359,7 +364,8 @@ before what replaces it is committed:
    read. An object that holds only rows of the period is superseded. An object that also holds rows of other
    periods is rewritten, under the schema it was written with, without the period's rows, and the original is
    superseded. A `dt=` folder of the stream's date partitioning is read only when it can hold rows of the period:
-   a folder outside the range is not read when the partition day is the cursor's day.
+   a folder outside the range is not read when the partition day is the cursor's day and the policy does not have
+   `fallback_invalid: true`.
 2. **Record.** The objects the commit will remove from the view are written to the repair's record,
    `pipelines/<pipeline id>/repair-superseded.json` in the destination's control location, before the commit.
 3. **Commit.** One write of the commit pointer swaps the view: it gains the window's parts and the rewrites, and it
@@ -393,7 +399,9 @@ What a failure leaves behind:
 - A row of the period the destination holds without a cursor value is kept: it cannot be told to belong to the
   period.
 - A stream whose `dt=` folders come from another field than the cursor prunes no folder: every object of the view
-  is read.
+  is read. So does a stream whose date partitioning has `fallback_invalid: true`: a row whose value cannot be read
+  as a date (a date-time without a zone, epoch seconds) lies in the folder of the day it was extracted. A repair of
+  such a stream takes longer the larger its view, inside the run's deadline.
 - The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.
