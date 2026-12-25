@@ -177,4 +177,14 @@ impl<S: crate::commit::CommitControlPort> DeduplicationProgress
         let remaining = remaining_run_work(self.clock, self.run_started_elapsed, self.work_budget)?;
         Ok(Some(window.min(remaining)))
     }
+
+    fn read_committed(
+        &mut self,
+        object: &crate::commit::ObjectRef,
+        max_bytes: usize,
+    ) -> std::result::Result<Vec<u8>, ExecutionError> {
+        let timeout = self.bounded_timeout(self.renewal_timeout)?;
+        crate::commit::CommitControlPort::read_output(self.supervisor, object, max_bytes, timeout)
+            .map_err(|_| ExecutionError::Sink)
+    }
 }

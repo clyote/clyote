@@ -718,6 +718,7 @@ impl ExecutionPlan {
                         cursors,
                         max_records: limits.records,
                         max_bytes: max_dedup_bytes,
+                        by_object: Default::default(),
                     })
                 });
             let finished = inputs.and_then(|input| {

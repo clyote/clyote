@@ -977,6 +977,16 @@ pub trait DeduplicationProgress {
     fn lease_window(&mut self) -> Result<Option<Duration>> {
         Ok(None)
     }
+
+    /// The bytes of one committed object, verified against its reference, after the same checks as
+    /// [`Self::checkpoint`]. A progress that reads no store answers `Unsupported`.
+    fn read_committed(
+        &mut self,
+        _object: &crate::commit::ObjectRef,
+        _max_bytes: usize,
+    ) -> Result<Vec<u8>> {
+        Err(ExecutionError::Unsupported)
+    }
 }
 pub struct DiscardSink;
 impl RecordSink for DiscardSink {

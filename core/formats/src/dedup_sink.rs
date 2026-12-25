@@ -30,6 +30,14 @@ impl DeduplicationProgress for SharedDeduplicationProgress<'_> {
     fn bound_write_timeout(&mut self, requested: Duration) -> Result<Duration, ExecutionError> {
         self.0.borrow_mut().bound_write_timeout(requested)
     }
+
+    fn read_committed(
+        &mut self,
+        object: &clyote_core::commit::ObjectRef,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, ExecutionError> {
+        self.0.borrow_mut().read_committed(object, max_bytes)
+    }
 }
 
 struct SupervisedObjectPort<'a, O> {

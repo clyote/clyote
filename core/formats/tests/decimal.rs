@@ -436,6 +436,7 @@ fn deduplicated_decimal_column_survives_compaction() {
                 cursors: BTreeMap::new(),
                 max_records: 100,
                 max_bytes: 1024 * 1024,
+                by_object: Default::default(),
             })
             .unwrap();
         assert_eq!(outputs.len(), 1);

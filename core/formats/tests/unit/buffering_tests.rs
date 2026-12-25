@@ -151,6 +151,7 @@ fn mixed_modes_share_one_store_and_route_only_the_deduplicated_stream_by_date() 
                     cursors: BTreeMap::new(),
                     max_records: 100,
                     max_bytes: 65536,
+                    by_object: Default::default(),
                 },
                 &mut NoopDeduplicationProgress,
             )
@@ -322,6 +323,7 @@ fn a_stream_can_disable_the_default_partition_rule_and_use_overwrite() {
                 cursors: BTreeMap::new(),
                 max_records: 10,
                 max_bytes: 65536,
+                by_object: Default::default(),
             },
             &mut NoopDeduplicationProgress,
         )
@@ -403,6 +405,7 @@ fn mixed_compaction_uses_one_record_budget_for_all_staged_streams() {
             cursors: BTreeMap::new(),
             max_records: 2,
             max_bytes: 65536,
+            by_object: Default::default(),
         },
         &mut NoopDeduplicationProgress,
     );
@@ -447,6 +450,7 @@ fn mixed_final_flush_checks_cancellation_before_writing() {
             cursors: BTreeMap::new(),
             max_records: 10,
             max_bytes: 65536,
+            by_object: Default::default(),
         },
         &mut Cancel,
     );
@@ -487,6 +491,7 @@ fn mixed_compaction_failure_does_not_return_a_partial_completion() {
             cursors: BTreeMap::new(),
             max_records: 10,
             max_bytes: 65536,
+            by_object: Default::default(),
         },
         &mut NoopDeduplicationProgress,
     );
@@ -534,6 +539,7 @@ fn a_cursor_timestamp_without_an_offset_is_refused_by_stream_and_field() {
             )]),
             max_records: 10,
             max_bytes: 65536,
+            by_object: Default::default(),
         },
         &mut NoopDeduplicationProgress,
     );
@@ -728,6 +734,7 @@ fn deduplicated_consuming_finish_preserves_format_buffer_peak_and_override() {
                     cursors: BTreeMap::new(),
                     max_records: 100,
                     max_bytes: 65536,
+                    by_object: Default::default(),
                 },
                 &mut NoopDeduplicationProgress,
             )
@@ -753,6 +760,7 @@ fn dedup_input(max_records: usize, committed: Vec<Vec<u8>>) -> DeduplicationInpu
         cursors: BTreeMap::new(),
         max_records,
         max_bytes: 16 * 1024 * 1024,
+        by_object: Default::default(),
     }
 }
 
@@ -1218,6 +1226,7 @@ fn a_mixed_sink_reuses_the_committed_objects_of_its_deduplicated_stream() {
                 cursors: BTreeMap::new(),
                 max_records: 100,
                 max_bytes: 16 * 1024 * 1024,
+                by_object: Default::default(),
             },
             &mut NoopDeduplicationProgress,
         )
@@ -1282,6 +1291,7 @@ mod repair_window_merge {
             )]),
             max_records: 1_000,
             max_bytes: 16 * 1024 * 1024,
+            by_object: Default::default(),
         }
     }
 

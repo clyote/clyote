@@ -606,6 +606,7 @@ fn mixed_codec_views_repartition_and_compact() {
                 cursors: BTreeMap::new(),
                 max_records: 100,
                 max_bytes: 1024 * 1024,
+                by_object: Default::default(),
             })
             .unwrap();
         assert_eq!(outputs.len(), 1);

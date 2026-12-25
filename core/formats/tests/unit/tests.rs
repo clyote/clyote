@@ -837,6 +837,7 @@ fn configured_dedup_sink_buffers_then_stages_only_compacted_rows() {
                 cursors: BTreeMap::new(),
                 max_records: 10,
                 max_bytes: 4096,
+                by_object: Default::default(),
             })
             .unwrap();
         assert_eq!(outputs.len(), 1);
@@ -921,6 +922,7 @@ fn configured_dedup_sink_shares_one_record_budget_across_streams() {
             cursors: BTreeMap::new(),
             max_records,
             max_bytes: 4096,
+            by_object: Default::default(),
         });
         let case = format!("{stream_0:?} + {stream_1:?} within {max_records}");
         if let Some(total) = expected {
@@ -1270,6 +1272,7 @@ fn compact_through_sink(
         cursors: cursor.into_iter().map(|cursor| (0, cursor)).collect(),
         max_records: 64,
         max_bytes: 1 << 20,
+        by_object: Default::default(),
     });
     if result.is_err() {
         assert!(

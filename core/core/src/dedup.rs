@@ -186,6 +186,27 @@ pub struct DeduplicationInput {
     pub cursors: BTreeMap<usize, CursorColumn>,
     pub max_records: usize,
     pub max_bytes: usize,
+    /// Streams whose view may be merged one object at a time, read through the run's progress.
+    pub by_object: BTreeMap<usize, ByObjectStream>,
+}
+
+/// A committed view that may be merged one object at a time: the run then holds only its own rows,
+/// an object that holds none of their keys stays in the view by reference, and each other object
+/// is written again without the rows the run replaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ByObjectStream {
+    /// The stream's key, which names the table in a refusal.
+    pub name: String,
+    /// The view, in order. A sink answers with the places here of the objects it wrote again.
+    pub objects: Vec<crate::commit::ObjectRef>,
+    /// The last commit of the view left one row for each key. Without it the keys are read and
+    /// checked first.
+    pub proven: bool,
+    /// The view was written under another schema, so every object is written again.
+    pub schema_changed: bool,
+    /// The committed rows were given to the sink too: it merges the view whole, and by object only
+    /// when the whole merge does not fit before any of its parts is staged.
+    pub whole_first: bool,
 }
 
 /// The cursor a selected source stream declares through `cursor_sync`,
