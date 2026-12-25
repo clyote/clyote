@@ -461,7 +461,7 @@ fn write(
 fn rows_by_key(rule: &Rule<'_>, reads: &mut Reads, objects: &[ObjectRef]) -> BTreeMap<u64, Value> {
     let mut rows = BTreeMap::new();
     for object in objects {
-        let bytes = reads.0[&object.path].clone();
+        let bytes = bytes::Bytes::from(reads.0[&object.path].clone());
         visit_object(
             rule,
             &bytes,
