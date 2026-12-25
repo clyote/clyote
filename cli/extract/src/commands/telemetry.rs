@@ -800,7 +800,7 @@ impl Telemetry {
         if let Some(context) = &trace.context {
             use opentelemetry::trace::TraceContextExt;
             context.span().set_attribute(opentelemetry::KeyValue::new(
-                "clyote.destination.record_as",
+                clyote_core::product::telemetry::RUN_RECORD_AS,
                 loaded.plan.record_as(),
             ));
         }

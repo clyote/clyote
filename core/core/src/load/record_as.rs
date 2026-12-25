@@ -437,10 +437,10 @@ fn open_schema(
                     CODE_NAME_TAKEN,
                     dynamic_message(
                         format!(
-                            "{} gives column {column}, a name Clyote keeps for its own columns. Leave the field out of the stream's schema, or use record_as: fields.",
+                            "{} gives column {column}, a reserved name. Leave the field out of the stream's schema, or use record_as: fields.",
                             path.join(".")
                         ),
-                        "A field gives a name Clyote keeps for its own columns. Leave it out of the stream's schema, or use record_as: fields.",
+                        "A field gives a reserved column name. Leave it out of the stream's schema, or use record_as: fields.",
                     ),
                 );
             }

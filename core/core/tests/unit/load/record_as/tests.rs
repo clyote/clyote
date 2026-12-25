@@ -534,7 +534,7 @@ fn flat_refuses_an_opened_column_that_takes_a_name_clyote_writes() {
     assert_eq!(
         errors,
         [
-            "_clyote.record_json gives column _clyote_record_json, a name Clyote keeps for its own columns. Leave the field out of the stream's schema, or use record_as: fields."
+            "_clyote.record_json gives column _clyote_record_json, a reserved name. Leave the field out of the stream's schema, or use record_as: fields."
         ]
     );
 }

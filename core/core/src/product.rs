@@ -93,6 +93,8 @@ pub mod telemetry {
     pub const NAMESPACE: &str = "clyote.";
     /// The event of an enrich stage that `clyote serve` will not run.
     pub const SERVE_STAGE_NOT_RUN_EVENT: &str = "clyote_serve_stage_not_run";
+    /// The attribute of the span of a run that holds the `record_as` of its destination.
+    pub const RUN_RECORD_AS: &str = "clyote.destination.record_as";
     /// The spans of `clyote remove`.
     pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
     pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";

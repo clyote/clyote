@@ -294,12 +294,11 @@ fn finish_failed_run_with_evidence(
 ) -> Result<u64, CommitError> {
     // A `protect` refusal is stored as `execution_failed`, which every release reads. The
     // invocation reports the code itself.
-    let safe_error_code = safe_error_code.map(|code| {
-        if code.starts_with("CLY-PROTECT-") {
+    let safe_error_code = safe_error_code.map(|code| match code {
+        crate::protect::CODE_FIELD_MISMATCH | crate::protect::CODE_KEY_INVALID => {
             "execution_failed"
-        } else {
-            code
         }
+        code => code,
     });
     if evidence.http_error.is_some_and(|error| {
         !error.is_valid()

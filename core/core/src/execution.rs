@@ -131,6 +131,7 @@ mod runner;
 mod safe_url;
 mod schema_fixes;
 pub(crate) use schema_fixes::{dedupe_required, dedupe_types as dedupe_schema_types};
+mod run_secrets;
 mod secret_refs;
 mod source_message;
 pub use source_message::{SourceMessage, source_message_note};

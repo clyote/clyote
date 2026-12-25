@@ -287,7 +287,7 @@ pub(super) struct RunUsage {
     /// What the run's file landing has started and stored, and its memory reservation.
     files: super::file_stage::FileRunState,
     /// What a retry rule's message must not show.
-    secrets: super::source_message::RunSecrets,
+    secrets: super::run_secrets::RunSecrets,
 }
 
 impl RunUsage {
@@ -307,7 +307,7 @@ impl RunUsage {
         &self.files
     }
 
-    pub(super) fn secrets(&self) -> &super::source_message::RunSecrets {
+    pub(super) fn secrets(&self) -> &super::run_secrets::RunSecrets {
         &self.secrets
     }
 

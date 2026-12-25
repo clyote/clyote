@@ -1352,9 +1352,9 @@ fn no_index_entry_names_a_min_clyote_older_than_its_manifest_needs() {
 }
 
 /// The check above can fail on this index: at least one entry names a release whose schema is
-/// snapshotted, and the newest snapshot accepts every manifest of the index (the manifests are
-/// written for the tree, so a refusal by the newest snapshot would be a loader change, not a
-/// `min_clyote` one).
+/// snapshotted, and the newest snapshot accepts every manifest of the index that does not ask for
+/// a later release (the manifests are written for the tree, so a refusal by the newest snapshot
+/// would be a loader change, not a `min_clyote` one).
 #[test]
 fn the_index_is_checked_against_a_snapshot_and_the_newest_snapshot_accepts_every_entry() {
     let entries = indexed_manifests();
@@ -1376,8 +1376,10 @@ fn the_index_is_checked_against_a_snapshot_and_the_newest_snapshot_accepts_every
         "no entry of the index names a release with a snapshot, so min_clyote is not checked"
     );
     let newest = *schemas.keys().next_back().expect("a snapshot");
+    // An entry that asks for a release not snapshotted yet is checked once that release is.
     let as_newest: Vec<IndexedManifest> = entries
         .into_iter()
+        .filter(|(_, _, minimum, _)| release_number(minimum).is_none_or(|n| n <= newest))
         .map(|(id, version, _, manifest)| {
             (
                 id,
