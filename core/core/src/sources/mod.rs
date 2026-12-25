@@ -572,6 +572,12 @@ pub(crate) fn registered(source_type: &str) -> Option<SharedSourceAdapter> {
         .cloned()
 }
 
+/// Whether the source gives an object as the text of it, which `record_as: flat` cannot open.
+#[must_use]
+pub fn gives_objects_as_text(source_type: &str) -> bool {
+    registered(source_type).is_some_and(|adapter| adapter.gives_objects_as_text())
+}
+
 pub(crate) fn compile_source_document(
     source_type: &str,
     source_document: &Value,

@@ -131,10 +131,7 @@ pub(super) fn apply(
             "A view source reads a table whose columns are already chosen. Set record_as in the pipeline that writes it.",
         ));
     }
-    if record_as == RecordAs::Flat
-        && crate::sources::registered(selection.source_type)
-            .is_some_and(|adapter| adapter.gives_objects_as_text())
-    {
+    if record_as == RecordAs::Flat && crate::sources::gives_objects_as_text(selection.source_type) {
         return Err(refuse(
             CODE_UNSUPPORTED,
             "This source gives an object as text, so flat has nothing to open. Use record_as: fields or json.",

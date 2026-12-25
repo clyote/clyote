@@ -250,7 +250,7 @@ pub(super) fn record_as(
     destination: &str,
     source_kind: &str,
 ) -> Result<Option<String>, Vec<Problem>> {
-    // A view reads a table whose columns are chosen, and a files source gives an object as text,
+    // A view reads a table whose columns are chosen, and some sources give an object as text,
     // which `flat` cannot open: the load would refuse the answer after every question.
     let entry = clyote_core::destinations::catalog_entry(destination);
     let offered: Vec<&str> = entry
@@ -259,7 +259,11 @@ pub(super) fn record_as(
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter(|word| source_kind != "files" || *word != "flat")
+        .filter(|word| {
+            *word != "flat"
+                || (source_kind != "files"
+                    && !clyote_core::sources::gives_objects_as_text(source_kind))
+        })
         .collect();
     if source_kind == VIEW_KIND || offered.len() < 2 {
         return Ok(None);
