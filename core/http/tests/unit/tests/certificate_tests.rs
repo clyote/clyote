@@ -1,5 +1,5 @@
-//! A certificate the client does not accept (matrix row H48): an unknown issuer, an expired
-//! certificate and a wrong host name. Each is a handshake failure the core must not retry.
+//! A certificate the client does not accept: an unknown issuer, an expired certificate and a
+//! wrong host name. Each is a handshake failure the core must not retry.
 use super::transport_fault_tests::get;
 use super::*;
 use rcgen::{CertificateParams, KeyPair, date_time_ymd};
@@ -68,10 +68,10 @@ fn certificate(names: &[&str], valid: Option<(Date, Date)>) -> (rcgen::Certifica
     (params.self_signed(&key).unwrap(), key)
 }
 
-/// D-03: a certificate the client does not accept cannot recover by waiting, so it is its own
+/// A certificate the client does not accept cannot recover by waiting, so it is its own
 /// error and the core does not retry it.
 #[test]
-fn h48_a_certificate_the_client_rejects_is_not_a_retryable_transport_failure() {
+fn a_certificate_the_client_rejects_is_not_a_retryable_transport_failure() {
     let _serial = serial();
     let (trusted, _) = certificate(&["localhost"], None);
     let (unknown_issuer, unknown_key) = certificate(&["localhost"], None);
