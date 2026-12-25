@@ -2155,6 +2155,41 @@ fn an_oauth_profile_assertion_posts_a_signed_jwt_and_then_sends_the_access_token
 }
 
 #[test]
+fn an_oauth_profile_assertion_is_signed_with_the_time_of_its_own_exchange() {
+    let (source, pipeline) = sa_documents(&assertion_oauth());
+    let plan = compile(&paged(source), &pipeline).unwrap();
+    let clock = TestClock::default();
+    let token = || {
+        (
+            200,
+            json!({"access_token":"CANARY-ACCESS","expires_in":3600}),
+        )
+    };
+    let mut http = Http::new(
+        &clock,
+        vec![token(), page(1), token(), (200, json!({"items":[]}))],
+    );
+    // Each request takes an hour: the second exchange is far past the 600 seconds of the
+    // first assertion.
+    http.step = 3600;
+    let secrets = Secrets(BTreeMap::from([(
+        SA_PATH.into(),
+        service_account(RSA_PKCS8),
+    )]));
+    run(&plan, &mut http, &clock, secrets).unwrap();
+    let key = decoding_key(Algorithm::RS256, RSA_PKCS8);
+    let signed: Vec<(i64, i64)> = [0, 2]
+        .into_iter()
+        .map(|index| {
+            let claims = verify(&http.form_of(index)[1].1, &key, Algorithm::RS256).1;
+            let seconds = |name: &str| claims[name].as_i64().unwrap() - BASE;
+            (seconds("iat"), seconds("exp"))
+        })
+        .collect();
+    assert_eq!(signed, [(0, 600), (7200, 7800)]);
+}
+
+#[test]
 fn an_oauth_profile_assertion_needs_a_jwt_and_takes_no_client_credentials() {
     let compile_with = |change: &dyn Fn(&mut Value)| {
         let mut auth = assertion_oauth();
