@@ -131,10 +131,13 @@ The repository holds no secret for any step below.
 3. Run the memory gate once on a hosted runner and read its result, so a failing gate does not first appear on a release tag.
 4. Confirm that both base-image digests name image indexes with `linux/amd64` and `linux/arm64` (see the check below). A single-platform digest fails one of the two native builds.
 5. In a fork or a new repository that adopts the workflow, run `vX.Y.Z-rc.1` there first: the registry, the package visibility, the environment `release` and the OIDC permission are settings of each repository, and a dry run cannot prove them (see [Dry run](#dry-run)).
-6. Pin the BuildKit builder image. The `build` job runs `docker buildx create --driver docker-container`, which pulls `moby/buildkit` by tag. Read its digest and pass it with `--driver-opt image=` once the maintainers have chosen the version.
-7. Create the environment `release` (Settings, Environments) and, when a human should approve a release, add a required reviewer to it. The `publish` and `release` jobs name this environment and wait for that approval. No job before them writes to the registry.
-8. Once: create the public repository `clyote/homebrew-tap` and copy [`deploy/homebrew/update-formula.yml`](../../deploy/homebrew/update-formula.yml) to its `.github/workflows/`. It copies `clyote.rb` of the latest release into `Formula/` daily with the tap's own token; after a release, `gh workflow run update-formula.yml --repo clyote/homebrew-tap` does it at once.
-9. Decide the version policy text (semantic versioning); this page does not state one.
+6. Create the environment `release` (Settings, Environments) and, when a human should approve a release, add a required reviewer to it. The `publish` and `release` jobs name this environment and wait for that approval. No job before them writes to the registry.
+7. Once: create the public repository `clyote/homebrew-tap` and copy [`deploy/homebrew/update-formula.yml`](../../deploy/homebrew/update-formula.yml) to its `.github/workflows/`. It copies `clyote.rb` of the latest release into `Formula/` daily with the tap's own token; after a release, `gh workflow run update-formula.yml --repo clyote/homebrew-tap` does it at once.
+8. Decide the version policy text (semantic versioning); this page does not state one.
+
+## Build images
+
+The `build` job pulls two images that never become part of a release image: BuildKit (`moby/buildkit`), which runs the build, and the SBOM generator (`docker/buildkit-syft-scanner`). `release.yml` names both as `name:tag@sha256:<digest>`, each an image index with `linux/amd64` and `linux/arm64`, and `release_workflow.rs` refuses a builder or a generator without a digest. Dependabot does not read them. To move one, read the digest of the new tag with `docker buildx imagetools inspect <image>:<tag> --format '{{json .Manifest.Digest}}'`, change the tag and the digest together, and check the change with a [dry run](#dry-run).
 
 ## Base images
 

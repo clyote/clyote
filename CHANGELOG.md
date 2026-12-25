@@ -42,6 +42,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Security
 
+- **Hardens how a release is built.** The BuildKit image that builds the release images, and the one that writes their SBOM, are named by digest. See [Build images](docs/operations/release.md#build-images).
 - **Hardens `protect` for names joined with dots.** A key such as `address.street`, or `a.b` of the path `a.b.c`, is the field it names, and one in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
 - **Hardens the records of export jobs.** A retry of the run asks the provider for the download address again, and fails after the job's time limit. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **Hardens the SQL views of the runs.** The functions the views call are written with every view that a run makes. A role that does not own such a function is told so, and the run goes on. Give Clyote a schema in which only its role can create objects. See [Tables](docs/reference/destinations/postgres.md#tables).
