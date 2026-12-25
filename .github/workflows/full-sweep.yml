@@ -357,7 +357,7 @@ jobs:
           dev/scripts/count-executed-tests.sh 'Streaming kill between staging and commit' target/ci/sweep/streaming-kill.log 2
       - name: Write-mode suite, resume after a crash
         run: |
-          cargo test --locked -p clyote-extract --test write_modes -- --ignored full_local full_duckdb --nocapture 2>&1 | tee target/ci/sweep/write-modes.log
+          cargo test --locked -p clyote-extract --features duckdb --test write_modes -- --ignored full_local full_duckdb --nocapture 2>&1 | tee target/ci/sweep/write-modes.log
           # 3 = full_local_resumes_after_a_crash of cli/extract/tests/write_modes/local.rs (one thread for each pair and format waits for the lease together), and full_local_ and full_duckdb_a_load_killed_at_every_commit_equals_an_uninterrupted_load (killed.rs).
           dev/scripts/count-executed-tests.sh 'Write-mode suite (resume after a crash)' target/ci/sweep/write-modes.log 3
       - name: Retain the full profile logs
