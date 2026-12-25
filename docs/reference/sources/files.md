@@ -245,6 +245,22 @@ a column name that appears twice stops the run, with the line, and nothing is co
 that `columns` leaves out is no problem. A row with fewer cells has null in the missing ones, and the run
 says once for each stream how many there were. Empty lines are skipped.
 
+### Avro columns
+
+An Avro object says the type of each column. A `decimal`, a time and a duration are read as text that holds
+the value exactly, also inside records, arrays, maps and unions:
+
+| Avro type | Text | Example |
+| --- | --- | --- |
+| `decimal` (bytes or fixed) | every digit, with the scale of the schema | `123.45`, `-0.05`, `100.00` |
+| `big-decimal` | the number as written; a very large or very small one with an exponent | `123.45` |
+| `time-millis`, `time-micros` | the time of day | `01:00:00`, `01:00:00.250` |
+| `duration` | ISO 8601, months, days and milliseconds kept apart | `P1M2DT3.004S`, zero is `PT0S` |
+
+A decimal of more than 38 digits, a time outside the day or a type that is not read stops the run with
+`CLY-FILES-OBJECT-UNREADABLE`, which names the column; a column that `columns` leaves out is not read, so it
+stops nothing. To calculate with a decimal, declare it `type: number`; it then keeps 15 to 17 digits.
+
 ### Worksheet columns
 
 An `xlsx` worksheet takes its columns from its first row that holds a value. A later row that holds

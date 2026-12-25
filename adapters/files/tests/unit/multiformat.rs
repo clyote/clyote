@@ -1457,3 +1457,130 @@ fn short_csv_rows_are_null_and_warned_once_for_each_stream() {
         ]
     );
 }
+
+/// An object with one record of `schema`, an Avro record, holding `values`.
+fn avro_object(schema: &str, values: Vec<(&str, apache_avro::types::Value)>) -> Vec<u8> {
+    let schema = AvroSchema::parse_str(schema).unwrap();
+    let mut writer = AvroWriter::new(&schema, Vec::new()).unwrap();
+    let mut record = apache_avro::types::Record::new(&schema).unwrap();
+    for (name, value) in values {
+        record.put(name, value);
+    }
+    writer.append_value(record).unwrap();
+    writer.into_inner().unwrap()
+}
+
+#[test]
+fn avro_decimals_times_and_durations_are_their_exact_text() {
+    use apache_avro::types::Value as Avro;
+    use apache_avro::{Days, Decimal, Duration as AvroDuration, Millis, Months};
+
+    let schema = r#"
+    {"type": "record", "name": "order", "namespace": "shop", "fields": [
+        {"name": "amount", "type": {"type": "bytes", "logicalType": "decimal", "precision": 10, "scale": 2}},
+        {"name": "fee", "type": {"type": "fixed", "name": "money", "size": 32, "logicalType": "decimal", "precision": 10, "scale": 2}},
+        {"name": "refund", "type": ["null", {"type": "bytes", "logicalType": "decimal", "precision": 10, "scale": 2}]},
+        {"name": "total", "type": {"type": "bytes", "logicalType": "decimal", "precision": 38, "scale": 2}},
+        {"name": "rate", "type": {"type": "bytes", "logicalType": "big-decimal"}},
+        {"name": "first", "type": {"type": "record", "name": "line", "fields": [
+            {"name": "price", "type": {"type": "bytes", "logicalType": "decimal", "precision": 10, "scale": 2}}
+        ]}},
+        {"name": "second", "type": "line"},
+        {"name": "opens", "type": {"type": "int", "logicalType": "time-millis"}},
+        {"name": "closes", "type": {"type": "long", "logicalType": "time-micros"}},
+        {"name": "span", "type": {"type": "fixed", "name": "span", "size": 12, "logicalType": "duration"}},
+        {"name": "none", "type": {"type": "fixed", "name": "empty", "size": 12, "logicalType": "duration"}}
+    ]}"#;
+    let decimal = |bytes: Vec<u8>| Avro::Decimal(Decimal::new(bytes).unwrap());
+    let line = |price: Vec<u8>| Avro::Record(vec![("price".to_owned(), decimal(price))]);
+    let duration = |months, days, millis| {
+        Avro::Duration(AvroDuration::new(
+            Months::new(months),
+            Days::new(days),
+            Millis::new(millis),
+        ))
+    };
+    let total = 12_345_678_901_234_567_890_123_456_789_012_345_678_i128;
+    let bytes = avro_object(
+        schema,
+        vec![
+            ("amount", decimal(vec![0x30, 0x39])),
+            ("fee", decimal(vec![0xFB])),
+            (
+                "refund",
+                Avro::Union(1, Box::new(decimal(vec![0x27, 0x10]))),
+            ),
+            ("total", decimal(total.to_be_bytes().to_vec())),
+            ("rate", Avro::BigDecimal("123.45".parse().unwrap())),
+            ("first", line(vec![0x00, 0x96])),
+            ("second", line(vec![0xFF, 0x6A])),
+            ("opens", Avro::TimeMillis(3_600_000)),
+            ("closes", Avro::TimeMicros(3_600_250_000)),
+            ("span", duration(1, 2, 3_004)),
+            ("none", duration(0, 0, 0)),
+        ],
+    );
+    let records =
+        read_bytes(crate::format::Format::Avro, bytes.clone(), None, 16 << 20).expect("records");
+    assert_eq!(
+        records,
+        [json!({
+            "amount": "123.45",
+            "fee": "-0.05",
+            "refund": "100.00",
+            "total": "123456789012345678901234567890123456.78",
+            "rate": "123.45",
+            "first": "{\"price\":\"1.50\"}",
+            "second": "{\"price\":\"-1.50\"}",
+            "opens": "01:00:00",
+            "closes": "01:00:00.250",
+            "span": "P1M2DT3.004S",
+            "none": "PT0S",
+        })]
+    );
+    let typed = read_bytes(
+        crate::format::Format::Avro,
+        bytes,
+        Some(&[("amount", crate::columns::ColumnType::Number)]),
+        16 << 20,
+    )
+    .expect("a declared number");
+    assert_eq!(typed, [json!({"amount": 123.45})]);
+}
+
+#[test]
+fn an_avro_value_that_cannot_be_read_stops_only_a_stream_that_reads_it() {
+    use apache_avro::types::Value as Avro;
+
+    let schema = r#"
+    {"type": "record", "name": "order", "fields": [
+        {"name": "id", "type": "long"},
+        {"name": "amount", "type": {"type": "bytes", "logicalType": "decimal", "precision": 50, "scale": 0}}
+    ]}"#;
+    let wide = 10_i128.pow(38).to_be_bytes().to_vec();
+    let bytes = avro_object(
+        schema,
+        vec![
+            ("id", Avro::Long(1)),
+            (
+                "amount",
+                Avro::Decimal(apache_avro::Decimal::new(wide).unwrap()),
+            ),
+        ],
+    );
+    assert_eq!(
+        read_bytes(crate::format::Format::Avro, bytes.clone(), None, 16 << 20),
+        Err(DecodeError::Damaged(
+            "column amount holds a decimal of more than 38 digits".to_owned()
+        ))
+    );
+    assert_eq!(
+        read_bytes(
+            crate::format::Format::Avro,
+            bytes,
+            Some(&[("id", crate::columns::ColumnType::Integer)]),
+            16 << 20,
+        ),
+        Ok(vec![json!({"id": 1})])
+    );
+}
