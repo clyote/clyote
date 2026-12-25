@@ -135,6 +135,17 @@
               "sha256": "d32be55e3088dd25d3102f6c3d579c4372067f607e5bf5da4fb94fa630155089"
             }
           ]
+        },
+        {
+          "version": "0.1.1",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "jira/0.1.1/manifest.yaml",
+              "sha256": "ead2f19045737c91856958ad02a4e1a584019aaaa5332c08583eda95cdc0bb7e"
+            }
+          ]
         }
       ]
     },
