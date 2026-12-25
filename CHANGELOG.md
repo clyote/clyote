@@ -11,6 +11,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - **`settings.yaml` takes `log`:** `level` and `format`, the defaults of `--log-level` and `--log-format` for `run`, `serve`, `transform run` and `enrich run` of the folder. Flags and variables win over them. See [Shared settings](docs/operations/deployment-contract.md#shared-settings-settingsyaml).
 - **`settings.yaml` takes `secrets.expiry_notice_days`:** how many days before the `expires_on` of a secret the warnings start, from 0 to 365. Without it they start 14 days before, as before. See [When a key expires](docs/operations/pipeline-keys.md#when-a-key-expires).
+- **`settings.yaml` takes `resources`:** `instance_memory_bytes`, the most memory a process of the folder may use, and `dedup_spill_dir`, the folder of its spill files. The variables of the same names win over them. `serve --serve-project` takes them from the file beside its own. See [Shared settings](docs/operations/deployment-contract.md#shared-settings-settingsyaml).
 - **MCP: name the secrets of a store a document may read,** with `--secret-ref REFERENCE`, once for each. Once one is given, no other secret of Secret Manager, `awssm:` or the local secrets file is read, and `validate` says which one is missing (`CLY-SECRET-REFERENCE-NOT-ALLOWED`). `mcp install` writes the option into the entry. Without it nothing changes. See [Start-up options](docs/operations/mcp.md#start-up-options).
 
 ### Changed

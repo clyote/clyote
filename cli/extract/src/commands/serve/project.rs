@@ -201,7 +201,13 @@ fn shape(path: impl Into<String>) -> ValidationFailure {
 pub(crate) fn settings_beside(
     file: &Path,
 ) -> Result<Option<clyote_core::settings::Settings>, ValidationFailure> {
-    clyote_core::settings::of_folder(file.parent().unwrap_or(Path::new(".")))
+    let folder = std::path::absolute(file)
+        .ok()
+        .and_then(|file| file.parent().map(Path::to_path_buf));
+    match folder {
+        Some(folder) => clyote_core::settings::of_folder(&folder),
+        None => Ok(None),
+    }
 }
 
 /// Read and check the serve project at `path`, loading each listed document with `load` and

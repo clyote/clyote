@@ -833,6 +833,9 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         refuse(&failure, json);
         return EXIT_NOT_STARTED;
     }
+    // As `serve` does: the file beside the serve project sizes the process.
+    let beside = super::serve::project::settings_beside(path);
+    clyote_core::settings::pin_process(beside.as_ref().ok().cloned().flatten());
     let resources = super::resources::ResourceArgs::default();
     let load = |pipeline: &Path| load_pipeline(Some(pipeline));
     let project = match super::serve::project::read(path, &load, &resources) {
@@ -849,6 +852,11 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
             return EXIT_NOT_STARTED;
         }
     };
+    // A file that is in the folder of no listed Pipeline: no load has said what is wrong with it.
+    if let Err(failure) = beside {
+        refuse(&failure, json);
+        return EXIT_NOT_STARTED;
+    }
     for entry in &project.entries {
         if !entry.is_transform() {
             super::expiry::warn(Some(&entry.pipeline));

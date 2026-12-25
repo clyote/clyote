@@ -19,11 +19,12 @@ const CGROUP_V1_MEMORY_LIMIT: &str = "/sys/fs/cgroup/memory/memory.limit_in_byte
 const HOST_MEMORY_FILE: &str = "/proc/meminfo";
 
 /// The smallest and largest instance memory a limit may name (64 MiB to 1 TiB).
-const MIN_INSTANCE_BYTES: u64 = 64 * clyote_core::execution::MIB;
-const MAX_INSTANCE_BYTES: u64 = 1024 * clyote_core::execution::MIB * 1024;
+const MIN_INSTANCE_BYTES: u64 = clyote_core::settings::MIN_INSTANCE_MEMORY_BYTES;
+const MAX_INSTANCE_BYTES: u64 = clyote_core::settings::MAX_INSTANCE_MEMORY_BYTES;
 
 /// The memory and CPUs of the instance this process runs in, or `None` when no limit is known.
-/// A usable environment override takes precedence over Linux cgroup discovery.
+/// A usable environment override takes precedence over `resources.instance_memory_bytes` of
+/// `settings.yaml` and over Linux cgroup discovery.
 pub fn instance_limits() -> Option<InstanceLimits> {
     let memory_bytes = std::env::var(INSTANCE_MEMORY_ENV)
         .ok()
@@ -31,16 +32,56 @@ pub fn instance_limits() -> Option<InstanceLimits> {
             warn_unread_memory(&text);
             parse_environment_memory(&text)
         })
-        .or_else(cgroup_memory_limit)?;
+        .or_else(|| {
+            memory_without_variable(
+                file_memory(),
+                cgroup_memory_limit(),
+                crate::cli::started_by_mcp(),
+                host_memory(),
+            )
+        })?;
     let cpus = std::thread::available_parallelism().map_or(1, |cpus| cpus.get() as u32);
     Some(InstanceLimits { memory_bytes, cpus })
 }
 
+fn file_memory() -> Option<u64> {
+    clyote_core::settings::of_process()?.instance_memory_bytes()
+}
+
+/// The memory when the variable names none. What `settings.yaml` names is the most the process may
+/// use, so the smaller of it and the limit of the container counts. A command of `clyote mcp` takes
+/// it only when it is smaller than what the command could use without it, the container's limit or
+/// else the machine's memory: an agent can write the file.
+fn memory_without_variable(
+    file: Option<u64>,
+    container: Option<u64>,
+    of_a_server: bool,
+    host: Option<u64>,
+) -> Option<u64> {
+    let file =
+        file.filter(|bytes| !of_a_server || container.or(host).is_some_and(|most| *bytes < most));
+    match (file, container) {
+        (Some(file), Some(container)) => Some(file.min(container)),
+        (file, container) => file.or(container),
+    }
+}
+
+/// The memory of the machine, where it can be read.
+#[cfg(target_os = "linux")]
+fn host_memory() -> Option<u64> {
+    std::fs::read_to_string(HOST_MEMORY_FILE)
+        .ok()
+        .and_then(|text| parse_mem_total(&text))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn host_memory() -> Option<u64> {
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn cgroup_memory_limit() -> Option<u64> {
-    let host = std::fs::read_to_string(HOST_MEMORY_FILE)
-        .ok()
-        .and_then(|text| parse_mem_total(&text));
+    let host = host_memory();
     [CGROUP_V2_MEMORY_MAX, CGROUP_V1_MEMORY_LIMIT]
         .into_iter()
         .find_map(|path| parse_cgroup_limit(&std::fs::read_to_string(path).ok()?, host))
@@ -80,6 +121,12 @@ fn warn_unread_memory(text: &str) {
         return;
     }
     SAID.call_once(|| {
+        let words = match file_memory() {
+            Some(_) => {
+                format!("{words} `resources.instance_memory_bytes` of settings.yaml applies too.")
+            }
+            None => words,
+        };
         let event = serde_json::json!({"severity": "WARNING", "message": words});
         if crate::view::for_logs() {
             eprintln!("{}", crate::view::log_line(&event));
@@ -175,17 +222,46 @@ const DEDUP_SPILL_DIR_ENV: &str = clyote_core::product::env::DEDUP_SPILL_DIR;
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 const DEDUP_SPILL_MAX_BYTES_ENV: &str = clyote_core::product::env::DEDUP_SPILL_MAX_BYTES;
 
-/// The dedup spill the environment names, or `None` when it names none.
+/// The dedup spill the environment or `settings.yaml` names, or `None` when neither does.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 pub fn dedup_spill() -> Option<clyote_formats::DedupSpill> {
     dedup_spill_with(
-        std::env::var_os(DEDUP_SPILL_DIR_ENV),
+        named_spill_dir(std::env::var_os(DEDUP_SPILL_DIR_ENV), file_spill_dir()),
         std::env::var_os(DEDUP_SPILL_MAX_BYTES_ENV),
         instance_limits(),
     )
 }
 
-/// The dedup spill of a run whose environment names no directory: the system's temporary
+/// The directory the variable names, else the one of `settings.yaml`.
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
+fn named_spill_dir(
+    variable: Option<std::ffi::OsString>,
+    file: Option<std::path::PathBuf>,
+) -> Option<std::ffi::OsString> {
+    variable
+        .filter(|dir| !dir.is_empty())
+        .or_else(|| file.map(std::path::PathBuf::into_os_string))
+}
+
+/// `resources.dedup_spill_dir` of `settings.yaml`. A command of `clyote mcp` does not take it: it
+/// would be a write outside the working directory, to a place a file an agent can write names.
+fn file_spill_dir() -> Option<std::path::PathBuf> {
+    if crate::cli::started_by_mcp() {
+        return None;
+    }
+    clyote_core::settings::of_process()?
+        .dedup_spill_dir()
+        .map(std::path::Path::to_path_buf)
+}
+
+/// Whether the spill directory of this process is the one `settings.yaml` names, so that what is
+/// said of it names the file and not the variable.
+pub(crate) fn spill_named_by_settings() -> bool {
+    std::env::var_os(clyote_core::product::env::DEDUP_SPILL_DIR).is_none_or(|dir| dir.is_empty())
+        && file_spill_dir().is_some()
+}
+
+/// The dedup spill of a run that names no directory: the system's temporary
 /// directory, with the default cap. `None` when that directory cannot be written, and the merge
 /// then stays in memory.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]

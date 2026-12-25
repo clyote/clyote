@@ -217,6 +217,24 @@
           "maximum": 365
         }
       }
+    },
+    "resources": {
+      "description": "What the process of a command that runs a Pipeline of the folder may use. The variables of the same names win over it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "instance_memory_bytes": {
+          "description": "The most memory the process may use, in bytes, as CLYOTE_INSTANCE_MEMORY_BYTES; with a smaller limit of the container, that one counts.",
+          "type": "integer",
+          "minimum": 67108864,
+          "maximum": 1099511627776
+        },
+        "dedup_spill_dir": {
+          "description": "The absolute path of the folder spill files go to, as CLYOTE_DEDUP_SPILL_DIR. A command of the MCP server does not take it.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   }
 }

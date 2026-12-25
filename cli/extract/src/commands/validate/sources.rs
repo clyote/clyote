@@ -76,6 +76,24 @@ fn read(
     if settings.expiry_notice_days().is_some() {
         sources.value("secrets.expiry_notice_days", settings::FILE);
     }
+    for (label, variable, in_file) in [
+        (
+            "resources.instance_memory_bytes",
+            env::INSTANCE_MEMORY_BYTES,
+            settings.instance_memory_bytes().is_some(),
+        ),
+        (
+            "resources.dedup_spill_dir",
+            env::DEDUP_SPILL_DIR,
+            settings.dedup_spill_dir().is_some(),
+        ),
+    ] {
+        if environment(variable).is_some() {
+            sources.value(label, ENVIRONMENT);
+        } else if in_file {
+            sources.value(label, settings::FILE);
+        }
+    }
     let endpoints = [
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",

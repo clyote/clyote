@@ -23,7 +23,7 @@ Your data, state and documents stay where they are.
 
 ### Going back to 0.4.2
 
-- **Take `log` and `secrets` out of `settings.yaml` first.** 0.4.2 refuses a file with a key it does not know, and with it every Pipeline of the folder.
+- **Take `log`, `secrets` and `resources` out of `settings.yaml` first.** 0.4.2 refuses a file with a key it does not know, and with it every Pipeline of the folder.
 - **Let 0.4.3 finish a run it left unfinished.** The receipt of a Databricks run holds a field 0.4.2 does not write.
 
 ## From 0.4.0 to 0.4.2

@@ -1,6 +1,6 @@
 //! The optional `settings.yaml` of a configuration folder: beside `pipelines/` and `manifests/`,
 //! the defaults its Pipelines share for `control`, `telemetry`, `notify`, the token limit of
-//! enrich, the `log` of a process and the notice of `secrets` that expire. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
+//! enrich, the `log` and the `resources` of a process and the notice of `secrets` that expire. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
 //! default only.
 //!
 //! The file holds names of secrets, never a value, and a key it does not know is refused. No
@@ -29,7 +29,7 @@ pub const KIND: &str = "settings";
 /// The name diagnostics give the document.
 const DOCUMENT: &str = "settings";
 
-const TOP_FIELDS: [&str; 9] = [
+const TOP_FIELDS: [&str; 10] = [
     "api_version",
     "kind",
     CONTROL_FIELD,
@@ -39,7 +39,9 @@ const TOP_FIELDS: [&str; 9] = [
     "enrich",
     "log",
     "secrets",
+    "resources",
 ];
+const RESOURCES_FIELDS: [&str; 2] = ["instance_memory_bytes", "dedup_spill_dir"];
 const SECRETS_FIELDS: [&str; 1] = ["expiry_notice_days"];
 const LOG_FIELDS: [&str; 2] = ["level", "format"];
 const TELEMETRY_FIELDS: [&str; 2] = ["endpoint", "headers_secret"];
@@ -69,6 +71,11 @@ pub const CONTROL_SETTINGS: [(&str, Kind); 19] = [
     ("statement_timeout_seconds", Kind::Number),
 ];
 
+/// The smallest and the largest memory an instance may be given, here and by its variable
+/// (64 MiB to 1 TiB).
+pub const MIN_INSTANCE_MEMORY_BYTES: u64 = 64 << 20;
+pub const MAX_INSTANCE_MEMORY_BYTES: u64 = 1 << 40;
+
 /// What the value of a setting of a `control` block is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -92,6 +99,8 @@ pub struct Settings {
     log_level: Option<String>,
     log_format: Option<String>,
     expiry_notice_days: Option<u16>,
+    instance_memory_bytes: Option<u64>,
+    dedup_spill_dir: Option<PathBuf>,
 }
 
 /// Whether the `control` of `settings.yaml` is the default of a destination of this type: one
@@ -331,6 +340,24 @@ pub fn noted() -> Option<Settings> {
     NOTED.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
+static PINNED: RwLock<Option<Option<Settings>>> = RwLock::new(None);
+
+/// Fix the file that says what the whole process takes: a serve project takes it from beside its
+/// own, whatever Pipeline is loaded later. `None` is that there is no file there.
+pub fn pin_process(settings: Option<Settings>) {
+    *PINNED.write().unwrap_or_else(PoisonError::into_inner) = Some(settings);
+}
+
+/// The settings [`pin_process`] fixed, else those [`noted`].
+#[must_use]
+pub fn of_process() -> Option<Settings> {
+    let pinned = PINNED
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    pinned.unwrap_or_else(noted)
+}
+
 impl Settings {
     /// Read the document `bytes` of the file at `path`.
     ///
@@ -368,6 +395,7 @@ impl Settings {
         let (token_limit, token_limit_period, token_ledger) = enrich_of(document, &mut errors);
         let (log_level, log_format) = log_of(document, &mut errors);
         let expiry_notice_days = secrets_of(document, &mut errors);
+        let (instance_memory_bytes, dedup_spill_dir) = resources_of(document, &mut errors);
         if !errors.is_empty() {
             return Err(ValidationFailure(errors));
         }
@@ -384,6 +412,8 @@ impl Settings {
             log_level,
             log_format,
             expiry_notice_days,
+            instance_memory_bytes,
+            dedup_spill_dir,
         })
     }
 
@@ -452,6 +482,18 @@ impl Settings {
     #[must_use]
     pub fn expiry_notice_days(&self) -> Option<u16> {
         self.expiry_notice_days
+    }
+
+    /// The most memory the process may use, in bytes.
+    #[must_use]
+    pub fn instance_memory_bytes(&self) -> Option<u64> {
+        self.instance_memory_bytes
+    }
+
+    /// The folder of this machine that spill files go to.
+    #[must_use]
+    pub fn dedup_spill_dir(&self) -> Option<&Path> {
+        self.dedup_spill_dir.as_deref()
     }
 
     /// Give the merged values of a destination the `control` of the file, when its type takes
@@ -752,6 +794,41 @@ fn secrets_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Op
         ));
     }
     days
+}
+
+fn resources_of(
+    document: &Map<String, Value>,
+    errors: &mut Vec<Diagnostic>,
+) -> (Option<u64>, Option<PathBuf>) {
+    let Some(resources) = section(document, "resources", &RESOURCES_FIELDS, errors) else {
+        return (None, None);
+    };
+    let memory = resources.get("instance_memory_bytes").and_then(|value| {
+        let bytes = value.as_u64().filter(|bytes| {
+            (MIN_INSTANCE_MEMORY_BYTES..=MAX_INSTANCE_MEMORY_BYTES).contains(bytes)
+        });
+        if bytes.is_none() {
+            errors.push(invalid(
+                "/resources/instance_memory_bytes",
+                "instance_memory_bytes is a number of bytes, from 67108864 (64 MiB) to 1099511627776 (1 TiB).",
+            ));
+        }
+        bytes
+    });
+    let spill = resources.get("dedup_spill_dir").and_then(|value| {
+        let folder = value
+            .as_str()
+            .map(Path::new)
+            .filter(|path| path.is_absolute());
+        if folder.is_none() {
+            errors.push(invalid(
+                "/resources/dedup_spill_dir",
+                "dedup_spill_dir is the absolute path of a folder of this machine.",
+            ));
+        }
+        folder.map(Path::to_path_buf)
+    });
+    (memory, spill)
 }
 
 type TokenLimit = (Option<u64>, Option<String>, Option<String>);

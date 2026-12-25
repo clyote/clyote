@@ -23,6 +23,8 @@ log:
   format: json
 secrets:
   expiry_notice_days: 30
+resources:
+  instance_memory_bytes: 2147483648
 ";
 
 const HEAD: &str = "api_version: clyote/v1\nkind: settings\n";
@@ -82,6 +84,8 @@ fn every_key_is_read() {
     assert_eq!(settings.log_level(), Some("warn"));
     assert_eq!(settings.log_format(), Some("json"));
     assert_eq!(settings.expiry_notice_days(), Some(30));
+    assert_eq!(settings.instance_memory_bytes(), Some(2_147_483_648));
+    assert_eq!(settings.dedup_spill_dir(), None);
     // A file with no default at all is a file of settings too.
     assert!(parse(HEAD).unwrap().control().is_none());
 }
@@ -395,6 +399,48 @@ fn expiry_notice_days_is_a_number_of_days_up_to_a_year() {
     assert_eq!(
         codes(&format!("{HEAD}secrets:\n  backend: env\n")),
         [("CLY-DOCUMENT-UNKNOWN-FIELD", "/secrets/backend".to_owned())]
+    );
+}
+
+#[test]
+fn resources_take_a_memory_in_range_and_an_absolute_folder() {
+    let block = |lines: &str| format!("{HEAD}resources:\n{lines}");
+    let folder = std::env::temp_dir().join("spill");
+    let settings = parse(&block(&format!(
+        "  dedup_spill_dir: {}\n",
+        folder.display()
+    )))
+    .unwrap();
+    assert_eq!(settings.dedup_spill_dir(), Some(folder.as_path()));
+    for bytes in ["67108864", "1099511627776"] {
+        assert!(parse(&block(&format!("  instance_memory_bytes: {bytes}\n"))).is_ok());
+    }
+    for bytes in ["67108863", "1099511627777", "2Gi"] {
+        assert_eq!(
+            codes(&block(&format!("  instance_memory_bytes: {bytes}\n"))),
+            [(
+                "CLY-SETTINGS-INVALID",
+                "/resources/instance_memory_bytes".to_owned()
+            )],
+            "{bytes}"
+        );
+    }
+    for folder in ["spill", "./spill", "7"] {
+        assert_eq!(
+            codes(&block(&format!("  dedup_spill_dir: {folder}\n"))),
+            [(
+                "CLY-SETTINGS-INVALID",
+                "/resources/dedup_spill_dir".to_owned()
+            )],
+            "{folder}"
+        );
+    }
+    assert_eq!(
+        codes(&block("  memory_limit_bytes: 1\n")),
+        [(
+            "CLY-DOCUMENT-UNKNOWN-FIELD",
+            "/resources/memory_limit_bytes".to_owned()
+        )]
     );
 }
 

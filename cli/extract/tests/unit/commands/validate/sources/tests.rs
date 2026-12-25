@@ -108,3 +108,23 @@ fn the_notice_days_of_the_file_are_said() {
         json!({"secrets.expiry_notice_days": "settings.yaml"})
     );
 }
+
+#[test]
+fn the_resources_of_the_file_and_of_the_environment_are_said() {
+    let settings = Settings::parse(
+        b"api_version: clyote/v1\nkind: settings\nresources:\n  instance_memory_bytes: 2147483648\n",
+        Path::new("/work/settings.yaml"),
+    )
+    .unwrap();
+    let report = read(&settings, &json!({}), "orders.yaml", |variable| {
+        (variable == "CLYOTE_DEDUP_SPILL_DIR").then(|| "/mnt/spill".to_owned())
+    })
+    .json();
+    assert_eq!(
+        report["values"],
+        json!({
+            "resources.instance_memory_bytes": "settings.yaml",
+            "resources.dedup_spill_dir": "environment",
+        })
+    );
+}
