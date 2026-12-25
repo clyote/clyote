@@ -1,5 +1,5 @@
 //! The backfill pipeline stub that `clyote enrich taxonomy approve` writes for a classification whose
-//! `on_version_change` is `reclassify`.
+//! `on_version_change` is `reclassify`, when its stage reads a `view` or `files` source.
 //!
 //! The stub is a one-shot pipeline, `<stage>-reclassify-<operation>-v<N>`, that reads **the input of
 //! the stage** and runs that classification over it, with the operations it reads its text from, so
@@ -11,9 +11,10 @@
 //! by the input's primary key, with `<operation>_taxonomy_version` beside the labels, so the main table
 //! is never rewritten and the texts of the other operations are not stored a second time.
 //!
-//! The source of the stub is the stage's: the same `source` block when the stage reads a `view` or
-//! `files` source as it is, else a `clyote-view` manifest of the stream the stage reads, written in the
-//! `manifests` directory of the bundle. Both documents are written create-only.
+//! The source of the stub is the stage's own `source` block, and the document is written
+//! create-only. A stage that reads the rows its own Pipeline committed has no such stub: a Pipeline
+//! reading them through a view is refused (`CLY-STAGE-BELONGS-IN-ORIGIN`), and `clyote run
+//! PIPELINE.STAGE --with-enrich --backfill <operation>` classifies them again.
 //!
 //! The stub is built as a value and checked with the engine's own parser, so what is written is a
 //! stage `clyote enrich validate` accepts.
@@ -26,14 +27,11 @@ use super::approve::written_destination;
 use crate::types::never_null;
 use crate::validate::{Valid, pipeline_value};
 
-/// The documents of the stub.
+/// The document of the stub.
 pub(crate) struct Stub {
     pub pipeline_id: String,
     /// The Pipeline document, to write as `<pipeline_id>.yaml` beside the pipeline.
     pub pipeline: String,
-    /// The view manifest, to write as `manifests/<pipeline_id>/manifest.yaml` of the bundle, when
-    /// the stub does not read the `source` block of the Pipeline.
-    pub manifest: Option<String>,
 }
 
 /// The keys of a stage that the stub writes anew or does not take: the rest is copied as written.
@@ -95,33 +93,13 @@ fn streams_read(valid: &Valid, root: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// The `clyote-view` manifest of the stream the stage reads, from the view the stage itself is
-/// loaded with. A directory is named absolutely: the manifest lies in another folder.
-fn view_manifest(valid: &Valid) -> Result<String, Diagnostic> {
-    let mut view: Value = serde_json::from_slice(&valid.loaded.source_bytes)
-        .map_err(|_| problem("the view of the stage's input does not read"))?;
-    if let Some(path) = view.pointer_mut("/origin/path")
-        && let Some(written) = path.as_str()
-    {
-        let absolute = std::path::absolute(written)
-            .map_err(|e| problem(format!("the working directory: {}", e.kind())))?;
-        *path = json!(absolute.display().to_string());
-    }
-    let entries = ["api_version", "kind", "origin", "streams"]
-        .into_iter()
-        .filter_map(|key| Some((key.to_owned(), YamlNode::of(view.get(key)?))))
-        .collect();
-    Ok(YamlNode::Map(entries).emit())
-}
-
 /// The stub for `target` once `taxonomy` is approved. `written` is the Pipeline document as the
-/// person wrote it, and `in_place` says that the stage reads its `source` as it is.
+/// person wrote it, whose stage reads its `source` as it is.
 pub(crate) fn stub(
     valid: &Valid,
     target: &Target<'_>,
     taxonomy: &Taxonomy,
     written: &Value,
-    in_place: bool,
 ) -> Result<Stub, Diagnostic> {
     let pipeline = pipeline_value(&valid.loaded);
     let operation = target.operation;
@@ -158,20 +136,11 @@ pub(crate) fn stub(
     }
 
     let root = written.get("extract").unwrap_or(written);
-    let (source, manifest, streams) = if in_place {
-        let source = root
-            .get("source")
-            .cloned()
-            .ok_or_else(|| problem("the pipeline has no source block"))?;
-        (source, None, streams_read(valid, root))
-    } else {
-        let streams = vec![json!({"name": relation, "sync_mode": "incremental"})];
-        (
-            json!({"manifest": id}),
-            Some(view_manifest(valid)?),
-            streams,
-        )
-    };
+    let source = root
+        .get("source")
+        .cloned()
+        .ok_or_else(|| problem("the pipeline has no source block"))?;
+    let streams = streams_read(valid, root);
 
     // The columns of the other operations: they are asked for, and not stored again.
     let read_from: Vec<String> = spec
@@ -306,7 +275,6 @@ pub(crate) fn stub(
     Ok(Stub {
         pipeline_id: id,
         pipeline: pipeline_text,
-        manifest,
     })
 }
 

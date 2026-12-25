@@ -292,7 +292,7 @@
         "taxonomy",
         "approve"
       ],
-      "about": "Check an edited draft, stamp it approved and write the approved taxonomy file. With `on_version_change: reclassify` also write the backfill pipeline stub. Exit codes: 0 done, 2 refused (the draft is invalid, or the file in the repository is as new or newer), 3 a file could not be written",
+      "about": "Check an edited draft, stamp it approved and write the approved taxonomy file. With `on_version_change: reclassify` also write the backfill pipeline stub of a stage that reads a view or files source, else name the `--backfill` run. Exit codes: 0 done, 2 refused (the draft is invalid, or the file in the repository is as new or newer), 3 a file could not be written",
       "takes_documents": [
         "pipeline:reads"
       ],

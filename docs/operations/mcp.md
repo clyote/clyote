@@ -318,7 +318,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `reset_state` | `output` is the text the command printed: the pointer generation of the reset and what it cleared, or what `plan` says would be. | real result and a recorded one |
 | `ops_iceberg` | `output` is text, one line for each table, and is absent when there is none. The command is given no `--json`. | recorded result |
 | `enrich_taxonomy_propose` | `name`, `version`, `store_object`, `status` and, for a new draft, `calls`, `labels`, `sample` and `cost_usd`. For a plan, `status` `plan`, `host`, `model`, `calls`, `items` (the texts that would be sent) and `estimated_usd`, or `cost_unknown`; `approximate` (the calls and the cost are estimates) and `ceiling`, the stage's token limit as in the plan of `run`. | recorded result |
-| `enrich_taxonomy_approve` | `status`, `name`, `version`, `approved_by`, `approved_at`, `file` and `backfill`. | recorded result |
+| `enrich_taxonomy_approve` | `status`, `name`, `version`, `approved_by`, `approved_at`, `file`, `backfill` and `reclassify_command`. | recorded result |
 | `enrich_taxonomy_drift` | `status`, `event`, `window`, `threshold`, `classified`, `other` and `other_rate`. | recorded result |
 | `ops_attachments_inventory` | `pointer_generation`, `rows`, `inventory_complete` and `parents` with their items. | recorded result |
 | `ops_attachments_sync` | `attempt`, `copied`, `reused`, `pending_items`, `parent_gaps` and `backup_complete`. | recorded result |

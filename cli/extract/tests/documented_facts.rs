@@ -145,7 +145,7 @@ fn the_stage_pages_describe_what_a_stage_writes() {
     assert!(section.contains("`status` and `stages`"), "{section}");
     assert!(!section.contains("`manifest`,"), "{section}");
     let enrich = read("docs/operations/enrich.md");
-    // `approve` writes the backfill pipeline and its manifest.
+    // `approve` writes the backfill of a stage that reads a view or files source.
     assert!(enrich.contains("a Pipeline beside this one, described below"));
     assert!(!enrich.contains("three files, described below"));
 }

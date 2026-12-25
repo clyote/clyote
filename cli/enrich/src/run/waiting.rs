@@ -545,6 +545,20 @@ pub(crate) fn approve_command(
     )
 }
 
+/// The command that classifies the rows of a stage again with a taxonomy approved since, for a
+/// stage that no backfill Pipeline is written for.
+pub(crate) fn backfill_command(
+    pipeline: Option<&std::path::Path>,
+    stage: &str,
+    operation: &str,
+) -> String {
+    format!(
+        "{CLI} run {} --with-enrich --backfill {}",
+        documents_named(shown(pipeline).as_deref(), Some(stage)),
+        quoted(operation)
+    )
+}
+
 /// The commands that give each waiting classification its labels.
 pub(crate) fn next_steps(
     pipeline: Option<&std::path::Path>,
