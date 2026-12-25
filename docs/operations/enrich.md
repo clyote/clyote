@@ -910,7 +910,8 @@ to `[<prefix>/]_clyote/control/enrich/<pipeline>/stats/dt=<day>/<table>/<operati
 in the place its `control` block names (`<day>` is the UTC date of the run's start). These records describe committed rows and feed the drift check.
 
 Each object holds what the operation paid in that run, not what cached results once cost: `provider_calls`,
-`cache_hits`, `input_tokens`, `output_tokens` and `cost_usd`, and the number of rows that got a result. A
+`cache_hits`, `input_tokens`, `output_tokens` and `cost_usd`, the number of rows that got a result and `model`, the
+name the operation asked (records of releases before 0.4.2 have none). A
 classification adds `classification`: the `taxonomy_version` (`name@version`) the rows were classified against, how many
 rows got a label, the rows per label (a multi-label row counts once for each label), the rows labelled `other`, the
 most frequent `other_suggestion` texts with their counts (at most 100; the item texts and the audio are never kept) and

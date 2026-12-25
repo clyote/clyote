@@ -619,14 +619,18 @@ impl EnrichProducer {
             if visited {
                 for (operation, counts) in output.operations.iter().zip(counts) {
                     let paid = stats.get(&operation.name).copied().unwrap_or_default();
-                    self.stats.put(OperationRunStats::of_batches(
-                        &table,
-                        operation,
-                        &self.run_id,
-                        &at,
-                        &paid,
-                        counts,
-                    ));
+                    let model = operation.model_name(&self.block.model).to_owned();
+                    self.stats.put(OperationRunStats {
+                        model: Some(model),
+                        ..OperationRunStats::of_batches(
+                            &table,
+                            operation,
+                            &self.run_id,
+                            &at,
+                            &paid,
+                            counts,
+                        )
+                    });
                 }
             }
             Ok(batches)
