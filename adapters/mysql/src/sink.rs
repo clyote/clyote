@@ -4,7 +4,7 @@ use crate::refusal;
 use crate::sql::{self, Column, quote};
 use clyote_core::commit::{
     CommitError, CommitPointer, CursorCheckpoint, EvolutionProof, ExternalCommittedOutput,
-    ExternalTableRef, SourceSyncMode, WriteMode,
+    ExternalTableRef, SourceSyncMode, WriteMode, check_external_commit,
 };
 use clyote_core::destinations::is_deduplicated;
 use clyote_core::execution::{
@@ -63,6 +63,8 @@ struct WindowCommits {
 /// one held a record.
 struct Landed {
     context: Option<RecordContext>,
+    /// The pointer the transaction wrote.
+    bytes: Vec<u8>,
 }
 
 /// The longest one statement of a commit in the middle of a run may run.
@@ -331,7 +333,7 @@ impl Sink {
                 &mut db,
                 &path,
                 *generation,
-                next_bytes,
+                next_bytes.clone(),
                 REPAIR_STATEMENT,
             )? != 1
             {
@@ -347,7 +349,10 @@ impl Sink {
                 )?,
                 _ => None,
             };
-            Ok(Some(Landed { context }))
+            Ok(Some(Landed {
+                context,
+                bytes: next_bytes,
+            }))
         })();
         let landed = match result {
             Ok(Some(landed)) => landed,
@@ -362,11 +367,9 @@ impl Sink {
             if error != CommitError::OutcomeUnknown {
                 return Err(error);
             }
-            match pointer_reached(&mut db, &path, expected + 1) {
-                Ok(true) => {}
-                Ok(false) => return Err(STORAGE),
-                Err(_) => return Err(CommitError::OutcomeUnknown),
-            }
+            let row = read_pointer_row(&mut db, &path).map_err(|_| CommitError::OutcomeUnknown)?;
+            let row = row.as_ref().map(|(held, bytes)| (*held, bytes.as_slice()));
+            check_external_commit(row, expected, &landed.bytes)?;
         }
         Ok(Some(landed))
     }
@@ -750,18 +753,18 @@ impl Sink {
     }
 }
 
-/// Whether the pointer holds `generation`, read under its row's lock: a commit the server is
-/// still finishing for a lost connection holds that lock, so this waits for it. An error when the
+/// The pointer's generation and bytes, read under its row's lock: a commit the server is still
+/// finishing for a lost connection holds that lock, so this waits for it. An error when the
 /// pointer could not be read.
-fn pointer_reached(db: &mut Session, path: &str, generation: u64) -> Result<bool> {
+fn read_pointer_row(db: &mut Session, path: &str) -> Result<Option<(u64, Vec<u8>)>> {
     db.text("START TRANSACTION", IO)?;
-    let held: Result<Vec<u64>> = db.query(
-        &format!("SELECT generation FROM {OBJECTS} WHERE path = ? FOR UPDATE"),
+    let held: Result<Vec<(u64, Vec<u8>)>> = db.query(
+        &format!("SELECT generation, bytes FROM {OBJECTS} WHERE path = ? FOR UPDATE"),
         (path,),
         IO,
     );
     let _ = db.text("ROLLBACK", IO);
-    Ok(held? == [generation])
+    Ok(held?.pop())
 }
 
 /// A contract cell as the JSON value its column's kind takes.
@@ -884,6 +887,7 @@ impl RecordSink for Sink {
                 CommitError::AppendIdentityMismatch => {
                     ExecutionError::CheckpointAppendIdentityMismatch
                 }
+                CommitError::FencedOwner => ExecutionError::Lease,
                 _ => {
                     refusal::note("database_commit_failed");
                     ExecutionError::CheckpointCommit
@@ -903,9 +907,12 @@ impl RecordSink for Sink {
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> std::result::Result<clyote_core::execution::RepairWindowCommitted, ExecutionError> {
         self.commit_repair(stream_index, window, expected_generation, now)
-            .map_err(|_| {
-                refusal::note("database_commit_failed");
-                ExecutionError::CheckpointCommit
+            .map_err(|error| match error {
+                CommitError::FencedOwner => ExecutionError::Lease,
+                _ => {
+                    refusal::note("database_commit_failed");
+                    ExecutionError::CheckpointCommit
+                }
             })
     }
 

@@ -1037,6 +1037,7 @@ fn a_lost_answer_of_a_window_commit_is_read_back_from_the_pointer() {
         ("window-landed", RepairCommitFault::LoseReply),
         ("window-not-landed", RepairCommitFault::Rollback),
         ("window-unread", RepairCommitFault::LoseReplyUnreadable),
+        ("window-taken-over", RepairCommitFault::TakenOver),
     ] {
         let workspace = Workspace::new(name);
         let database = workspace.dir.join("out.duckdb");
@@ -1060,6 +1061,16 @@ fn a_lost_answer_of_a_window_commit_is_read_back_from_the_pointer() {
         };
         let outcome = run_events(&loaded, &mut control, "run-1", &mut http);
         match fault {
+            RepairCommitFault::TakenOver => {
+                assert!(
+                    !outcome
+                        .is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded)
+                );
+                // The generation alone would pass for the run's own commit: the run would ask
+                // for the third day.
+                assert_eq!(*http.requests.lock().unwrap(), ["2024-01-01", "2024-01-02"]);
+                assert_eq!(event_ids(&control), [1]);
+            }
             RepairCommitFault::LoseReply => {
                 assert_eq!(outcome.unwrap().0.status, TerminalStatus::Succeeded);
                 assert_eq!(event_ids(&control), [1, 2, 3, 4]);

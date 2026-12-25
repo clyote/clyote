@@ -262,6 +262,30 @@ pub fn advance_external_checkpoint(
     Ok(())
 }
 
+/// What a destination that keeps the pointer in its own tables makes of the row it reads after
+/// the answer to a commit was lost: `before` is the generation the commit replaced, `bytes` is
+/// what it wrote, and `row` is the generation and bytes the pointer holds now. As for an object
+/// store, the bytes say whether the commit landed: another writer reaches the same generation.
+///
+/// # Errors
+/// [`CommitError::StoreFailure`] when the row is still at `before`: the commit did not land.
+/// [`CommitError::FencedOwner`] when other bytes are at the generation the commit would have
+/// written: another holder wrote the pointer. [`CommitError::OutcomeUnknown`] otherwise.
+pub fn check_external_commit(
+    row: Option<(u64, &[u8])>,
+    before: u64,
+    bytes: &[u8],
+) -> Result<(), CommitError> {
+    match row {
+        Some((_, held)) if held == bytes => Ok(()),
+        Some((generation, _)) if generation == before => Err(CommitError::StoreFailure),
+        Some((generation, _)) if generation == before.saturating_add(1) => {
+            Err(CommitError::FencedOwner)
+        }
+        _ => Err(CommitError::OutcomeUnknown),
+    }
+}
+
 /// What the run holding the lease committed into a destination's own tables: the rows of each
 /// stream and the cursor committed with them. A repair moves no live cursor, so it lists none.
 pub(super) fn committed_rows(pointer: &CommitPointer) -> Vec<ManifestOutput> {

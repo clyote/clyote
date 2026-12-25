@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 use clyote_core::commit::{
     CommitError, CommitPointer, CursorCheckpoint, EvolutionProof, ExternalCommittedOutput,
-    ExternalTableRef, SourceSyncMode, VersionedObject, WriteMode,
+    ExternalTableRef, SourceSyncMode, VersionedObject, WriteMode, check_external_commit,
 };
 use clyote_core::execution::{
     DestinationBufferMetrics, DestinationRecordSink, ExecutionError, RecordSink,
@@ -578,7 +578,7 @@ fn commit_unit(
         let CasResult::Written { generation } = tx.compare_and_swap(
             &path,
             Some(current.generation),
-            next_bytes,
+            next_bytes.clone(),
             REPAIR_STATEMENT,
         )?
         else {
@@ -601,11 +601,13 @@ fn commit_unit(
             .batch("COMMIT TRANSACTION;", REPAIR_STATEMENT)
             .is_err()
         {
-            match tx.read(&path, REPAIR_STATEMENT) {
-                Ok(Some(held)) if held.generation == generation => {}
-                Ok(_) => return Err(CommitError::StoreFailure),
-                Err(_) => return Err(CommitError::OutcomeUnknown),
-            }
+            let held = tx
+                .read(&path, REPAIR_STATEMENT)
+                .map_err(|_| CommitError::OutcomeUnknown)?;
+            let row = held
+                .as_ref()
+                .map(|held| (held.generation, held.bytes.as_slice()));
+            check_external_commit(row, current.generation, &next_bytes)?;
         }
         Ok(Some(Landed {
             generation,
@@ -702,6 +704,7 @@ impl RecordSink for Staging {
                 CommitError::AppendIdentityMismatch => {
                     ExecutionError::CheckpointAppendIdentityMismatch
                 }
+                CommitError::FencedOwner => ExecutionError::Lease,
                 _ => {
                     refusal::note("database_commit_failed");
                     ExecutionError::CheckpointCommit
@@ -721,9 +724,12 @@ impl RecordSink for Staging {
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> SinkResult<clyote_core::execution::RepairWindowCommitted> {
         self.commit_repair(stream_index, window, expected_generation, now)
-            .map_err(|_| {
-                refusal::note("database_commit_failed");
-                ExecutionError::CheckpointCommit
+            .map_err(|error| match error {
+                CommitError::FencedOwner => ExecutionError::Lease,
+                _ => {
+                    refusal::note("database_commit_failed");
+                    ExecutionError::CheckpointCommit
+                }
             })
     }
 

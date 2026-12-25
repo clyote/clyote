@@ -86,6 +86,9 @@ pub enum RepairCommitFault {
     /// The window's transaction commits, its answer is lost and the pointer cannot be read back.
     /// A repair window does not take it.
     LoseReplyUnreadable,
+    /// The window's transaction is rolled back and another holder writes the pointer at the
+    /// generation the commit would have reached. A repair window does not take it.
+    TakenOver,
 }
 
 /// The fault a control store hands to its sinks: the number of window commits to let pass, and the
@@ -491,27 +494,39 @@ impl DuckDbRecordSink {
         let answered = if fault == Some(RepairCommitFault::Rollback) {
             drop(transaction);
             false
+        } else if fault == Some(RepairCommitFault::TakenOver) {
+            drop(transaction);
+            let taken = format!("UPDATE {objects} SET generation = ? WHERE path = ?");
+            connection
+                .execute(&taken, duckdb::params![next_generation, pointer_path])
+                .map_err(|_| "pointer_write_failed".to_owned())?;
+            false
         } else {
             transaction.commit().is_ok() && fault.is_none()
         };
         if !answered {
             // A failed answer does not say whether the commit landed: the pointer does.
-            let held: Option<i64> = if fault == Some(RepairCommitFault::LoseReplyUnreadable) {
-                None
-            } else {
-                connection
-                    .query_row(
-                        &format!("SELECT generation FROM {objects} WHERE path = ?"),
-                        duckdb::params![pointer_path],
-                        |row| row.get(0),
-                    )
-                    .ok()
-            };
-            match held {
-                Some(held) if held == next_generation => {}
-                Some(_) => return Err("database_commit_failed".to_owned()),
-                None => return Err("commit_outcome_unknown".to_owned()),
-            }
+            let held: Option<(i64, Vec<u8>)> =
+                if fault == Some(RepairCommitFault::LoseReplyUnreadable) {
+                    None
+                } else {
+                    connection
+                        .query_row(
+                            &format!("SELECT generation, bytes FROM {objects} WHERE path = ?"),
+                            duckdb::params![pointer_path],
+                            |row| Ok((row.get(0)?, row.get(1)?)),
+                        )
+                        .ok()
+                };
+            let row = held
+                .as_ref()
+                .map(|(held, bytes)| (u64::try_from(*held).unwrap_or(0), bytes.as_slice()));
+            clyote_core::commit::check_external_commit(row, expected_generation, &next_bytes)
+                .map_err(|error| match error {
+                    clyote_core::commit::CommitError::StoreFailure => "database_commit_failed",
+                    clyote_core::commit::CommitError::FencedOwner => "lease_lost",
+                    _ => "commit_outcome_unknown",
+                })?;
         }
         // The stage holds only rows after this checkpoint now, so extraction
         // positions restart; the committed rows keep the earlier ones.
@@ -656,6 +671,7 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
                 "append_identity_mismatch" => {
                     clyote_core::execution::ExecutionError::CheckpointAppendIdentityMismatch
                 }
+                "lease_lost" => clyote_core::execution::ExecutionError::Lease,
                 _ => clyote_core::execution::ExecutionError::CheckpointCommit,
             })
     }

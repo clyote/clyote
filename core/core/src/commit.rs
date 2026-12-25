@@ -185,9 +185,9 @@ pub use continuation::{
 pub use destination_secret::pending_destination_secret_version;
 pub use external::{
     BUILT_IN_TERMINAL_PREFIXES, ExpiredRun, ExternalCommittedOutput, ExternalRecovery,
-    TerminalRecordReader, advance_external_checkpoint, compare_and_swap_external_publication,
-    compare_and_swap_external_publication_with_history, external_checkpoint_pointer,
-    is_terminal_record_prefix,
+    TerminalRecordReader, advance_external_checkpoint, check_external_commit,
+    compare_and_swap_external_publication, compare_and_swap_external_publication_with_history,
+    external_checkpoint_pointer, is_terminal_record_prefix,
 };
 pub use external_record::{
     ExternalRecordFacts, ExternalRecordRules, ExternalRunExtras, external_run_manifest,

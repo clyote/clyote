@@ -296,7 +296,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 self.sink
                     .checkpoint(index, &checkpoint, expected)
                     .map_err(|error| match error {
-                        ExecutionError::CheckpointCommit
+                        ExecutionError::Lease
+                        | ExecutionError::CheckpointCommit
                         | ExecutionError::CheckpointOutcomeUnknown
                         | ExecutionError::CheckpointAppendIdentityMismatch => error,
                         _ => ExecutionError::Sink,

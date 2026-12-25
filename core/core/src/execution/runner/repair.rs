@@ -595,8 +595,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .sink
             .commit_repair_window(index, &window, expected, &|| clock.now())
             .map_err(|error| match error {
-                // A failed check of the window's rows is the run's own failure, not a commit's.
-                ExecutionError::QualityCheckFailed => error,
+                // A failed check of the window's rows is the run's own failure, not a commit's,
+                // and another holder's write is the lease's.
+                ExecutionError::QualityCheckFailed | ExecutionError::Lease => error,
                 _ => ExecutionError::CheckpointCommit,
             })?;
         #[cfg(feature = "otel")]
