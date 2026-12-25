@@ -2,7 +2,7 @@
 #[cfg(feature = "gcs")]
 use super::repartition_refusal::Refusal;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE, Exit};
-use clyote_runtime::pipeline_arg::{self, PipelineName, Refused, Takes};
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Takes};
 use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
