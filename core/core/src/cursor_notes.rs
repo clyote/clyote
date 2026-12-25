@@ -2,6 +2,9 @@
 //! loses records or repeats them. Stream and field names and counts only, never a value.
 use std::cell::RefCell;
 
+/// The code of [`CursorNoteKind::NotSorted`].
+const NOT_SORTED_CODE: &str = "CLY-RUN-CURSOR-NOT-SORTED";
+
 /// One warning about the cursor of one stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorNote {
@@ -69,7 +72,7 @@ impl CursorNote {
                 "Stream {stream}: oldest_first on `{field}` with page or offset paging: a record changed during a read can shift pages and be missed."
             ),
             CursorNoteKind::NotSorted => format!(
-                "Stream {stream}: `{field}` is not oldest first: remove oldest_first from the manifest (CLY-RUN-CURSOR-NOT-SORTED)."
+                "Stream {stream}: `{field}` is not oldest first: remove oldest_first from the manifest ({NOT_SORTED_CODE})."
             ),
         }
     }

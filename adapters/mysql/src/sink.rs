@@ -756,7 +756,7 @@ impl Sink {
 fn pointer_reached(db: &mut Session, path: &str, generation: u64) -> Result<bool> {
     db.text("START TRANSACTION", IO)?;
     let held: Result<Vec<u64>> = db.query(
-        "SELECT generation FROM clyote_control_objects WHERE path = ? FOR UPDATE",
+        &format!("SELECT generation FROM {OBJECTS} WHERE path = ? FOR UPDATE"),
         (path,),
         IO,
     );

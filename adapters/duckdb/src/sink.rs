@@ -20,6 +20,9 @@ use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{ControlValues, RowInput, canonical_json};
 use sink_tables::{ensure_state_table, write_cursor_state};
 
+/// Leaves out the staged rows of one stream.
+const EMPTY_STAGE_OF_STREAM: &str = "DELETE FROM clyote_stage WHERE stream_index = ?";
+
 /// Page-bounded staging sink. It writes each source page to a connection-local
 /// temporary table, so extraction does not retain the full result set in RAM
 /// and a failed source run drops its staging data with the connection.
@@ -360,10 +363,7 @@ impl DuckDbRecordSink {
             &context,
         )?;
         transaction
-            .execute(
-                "DELETE FROM clyote_stage WHERE stream_index = ?",
-                duckdb::params![index as i64],
-            )
+            .execute(EMPTY_STAGE_OF_STREAM, duckdb::params![index as i64])
             .map_err(|_| "database_write_failed".to_owned())?;
         let state_table = ensure_state_table(&transaction, &durable, &config)?;
         write_cursor_state(
@@ -595,10 +595,7 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
             .lock()
             .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
         let dropped = connection
-            .execute(
-                "DELETE FROM clyote_stage WHERE stream_index = ?",
-                duckdb::params![stream_index as i64],
-            )
+            .execute(EMPTY_STAGE_OF_STREAM, duckdb::params![stream_index as i64])
             .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
         // The rows written next take these positions: the commit reserves only what is staged.
         self.next_ordinals.insert(stream_index, 0);
