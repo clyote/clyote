@@ -246,7 +246,12 @@ fn avro_cell(
             take(bytes, at, 8)?;
             Ok(())
         }
-        Schema::String => {
+        // The writer stores a decimal as bytes, never as a fixed.
+        Schema::String
+        | Schema::Decimal(apache_avro::schema::DecimalSchema {
+            inner: apache_avro::schema::InnerDecimalSchema::Bytes,
+            ..
+        }) => {
             avro_bytes(bytes, at)?;
             Ok(())
         }

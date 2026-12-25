@@ -48,6 +48,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **An Avro table with a decimal column is read back.** `query`, `transform`, `enrich` and `ops export` refused its files with `CLY-QUERY-READ-FAILED` or `CLY-EXECUTION-UNSUPPORTED`; the load itself was right, and the files need no change.
 - **A file destination still reads after a column leaves or changes type.** `query`, `transform`, `enrich`, `ops export` and an incremental `append_deduped` run failed on the files written before a field left the schema, or changed to a wider type the drift policy applied: `CLY-QUERY-READ-FAILED` or `CLY-EXECUTION-UNSUPPORTED`. In all five formats a removed column is now left out and a widened one is given in its new type. See [Support by destination](docs/reference/schema-drift.md#support-by-destination).
 - **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged. `ops attachments` reads such a stream too.
 - **A hidden parent stream is no stream to select.** For a manifest with `parent_streams`, `create pipeline` wrote such a parent among the streams and then stopped with `CLY-STREAM-UNDECLARED`. It is left out, and `list streams` and `add stream` no longer offer it.
