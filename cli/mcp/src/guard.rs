@@ -1396,15 +1396,18 @@ pub(crate) fn names_a_store(text: &str) -> bool {
         && (text.starts_with("awssm:")
             || matches!(
                 text.split('/').collect::<Vec<_>>().as_slice(),
-                ["projects", _, "secrets", _, "versions", _]
+                ["projects", project, "secrets", secret, "versions", version]
+                    if ![project, secret, version].iter().any(|part| part.is_empty())
             ))
 }
 
 /// The first reference of a store in `value` that `listed` does not hold.
 fn unlisted_reference<'a>(value: &'a Value, listed: &[String]) -> Option<&'a str> {
     match value {
+        // A reference is never a template, such as the path of a request can be.
         Value::String(text) => {
-            (names_a_store(text) && !reference_listed(listed, text)).then_some(text.as_str())
+            (names_a_store(text) && !text.contains("{{") && !reference_listed(listed, text))
+                .then_some(text.as_str())
         }
         Value::Array(items) => items
             .iter()
@@ -1463,6 +1466,19 @@ fn listed_secrets(server: &Server, admitted: &Admitted) -> Result<(), Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_template_or_a_path_with_an_empty_part_is_no_reference() {
+        let path = "projects/{{ config.project }}/secrets/{{ config.name }}/versions/latest";
+        let document = serde_json::json!({"streams": [{"path": path}]});
+        assert_eq!(unlisted_reference(&document, &[]), None);
+        assert!(!names_a_store("projects//secrets/s/versions/1"));
+        assert!(!names_a_store("projects/p/secrets//versions/1"));
+        assert!(!names_a_store("projects/p/secrets/s/versions/"));
+        let reference = "projects/p/secrets/s/versions/1";
+        let document = serde_json::json!({"password_secret": reference});
+        assert_eq!(unlisted_reference(&document, &[]), Some(reference));
+    }
 
     #[test]
     fn a_list_entry_allows_the_place_it_names_and_the_places_below_it() {
