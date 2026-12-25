@@ -7,7 +7,7 @@ use super::{
     Clock, ExecutionError, HttpPort, Mode, PartitionEvictions, RecordSink, Result, Stream, SyncMode,
 };
 use crate::expression::{Context, Template, parse_datetime};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Timelike, Utc};
 use serde_json::{Map, Value};
 
 #[derive(Clone)]
@@ -802,6 +802,14 @@ pub(super) fn parse_one(format: &str, value: &Value) -> Option<DateTime<Utc>> {
                 })
                 .map(|value| value.and_utc()),
             "%Y-%m-%dT%H:%M:%S%z" | "%Y-%m-%dT%H:%M:%S.%f%z" | "%Y-%m-%dT%H:00:00.0000000%z" => {
+                // chrono reads no time without its minute, so the hourly form is read in full
+                // and taken only as a whole hour.
+                let hourly = format == "%Y-%m-%dT%H:00:00.0000000%z";
+                let spec = if hourly {
+                    "%Y-%m-%dT%H:%M:%S%.f%z".to_owned()
+                } else {
+                    format.replace(".%f", "%.f")
+                };
                 value
                     .as_str()
                     .and_then(|raw| {
@@ -809,7 +817,13 @@ pub(super) fn parse_one(format: &str, value: &Value) -> Option<DateTime<Utc>> {
                         let raw = raw
                             .strip_suffix('Z')
                             .map_or_else(|| raw.to_owned(), |rest| format!("{rest}+0000"));
-                        DateTime::parse_from_str(&raw, &format.replace(".%f", "%.f")).ok()
+                        DateTime::parse_from_str(&raw, &spec).ok()
+                    })
+                    .filter(|value| {
+                        !hourly
+                            || (value.minute() == 0
+                                && value.second() == 0
+                                && value.nanosecond() == 0)
                     })
                     .map(|value| value.with_timezone(&Utc))
             }
