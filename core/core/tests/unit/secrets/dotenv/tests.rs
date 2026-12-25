@@ -147,7 +147,10 @@ fn identity_hosts_child() {
         Some("gateway.example")
     );
     let checked = crate::destinations::check_identity_host(
-        crate::destinations::Identity::Google,
+        crate::destinations::Identity {
+            name: "Example",
+            domains: &["login.example"],
+        },
         "https://gateway.example/v1",
         None,
         "a token of your own",

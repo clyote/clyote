@@ -172,7 +172,8 @@ fn check_enrich_block(id: &str, block: &Value, argument: &str) -> Result<(), Ref
         Some(_) => Err(endpoint_refused(
             argument,
             &format!(
-                "`enrich.{id}.model.endpoint` is not Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com. A `vertex` stage sends there only with `model.allow_custom_endpoint` and the host in CLYOTE_IDENTITY_HOSTS."
+                "`enrich.{id}.model.endpoint` is not Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com. A `vertex` stage sends there only with `model.allow_custom_endpoint` and the host in {}.",
+                clyote_core::product::env::IDENTITY_HOSTS
             ),
         )),
     }

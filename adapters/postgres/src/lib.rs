@@ -150,7 +150,7 @@ fn check_login_host(config: &serde_json::Map<String, Value>) -> Result<(), Execu
         .ok_or(ExecutionError::Configuration)?;
     let port = number(config.get("port"), 5432)? as u16;
     clyote_core::destinations::check_identity_server(
-        clyote_core::destinations::Identity::Google,
+        clyote_gcp_auth::GOOGLE_IDENTITY,
         host,
         port,
         5432,

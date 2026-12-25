@@ -1467,6 +1467,7 @@ dependencies = [
 name = "clyote-gcp-auth"
 version = "0.1.0"
 dependencies = [
+ "clyote-core",
  "google-cloud-auth",
  "rustls",
  "tokio",

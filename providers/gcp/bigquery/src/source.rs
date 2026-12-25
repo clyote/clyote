@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
-use clyote_core::destinations::{Identity, check_identity_host, valid_api_root};
+use clyote_core::destinations::{check_identity_host, valid_api_root};
 use clyote_core::execution::{
     CursorColumn, ExecutionError, ExecutionOutcome, HttpMethod, HttpRequest, HttpResponse, Mode,
     SyncMode, check_cursor_column, check_cursor_nulls, parse_cursor_time,
@@ -21,7 +21,7 @@ use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
     SourceRunContext, SourceStreamDefinition, TableSample,
 };
-use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
 
 use crate::bigquery_rest::BIGQUERY_API_ROOT;
@@ -628,7 +628,7 @@ fn resolve_bearer_token(
         return Ok((secret.value, pins));
     }
     check_identity_host(
-        Identity::Google,
+        GOOGLE_IDENTITY,
         api_root,
         None,
         "a token of your own in access_token",

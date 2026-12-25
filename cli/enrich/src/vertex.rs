@@ -2,12 +2,12 @@
 //! port and its request, response, usage, pricing and error types live in `clyote-enrich-engine`.
 
 use base64::Engine as _;
-use clyote_core::destinations::{Identity, check_identity_host};
+use clyote_core::destinations::check_identity_host;
 use clyote_enrich::{
     Charge, Model, ModelError, ModelErrorKind, ModelPart, ModelRequest, ModelResponse, Pricing,
     TokenCount, Usage,
 };
-use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
+use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
 use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -214,7 +214,7 @@ impl<A: GoogleTokenPort> VertexModel<A> {
             return Err(transport());
         }
         // `model.endpoint` alone never sends the login of this machine to a host.
-        check_identity_host(Identity::Google, &url, None, "no endpoint")
+        check_identity_host(GOOGLE_IDENTITY, &url, None, "no endpoint")
             .map_err(|_| ModelError::new(ModelErrorKind::Auth))?;
         let token = self
             .auth

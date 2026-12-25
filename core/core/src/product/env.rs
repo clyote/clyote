@@ -70,8 +70,8 @@ pub const DOTENV_NAMES: &str = "CLYOTE_DOTENV_NAMES";
 pub const SECRET_REFS: &str = "CLYOTE_SECRET_REFS";
 /// The address of the sources index `create manifest --from-registry` reads.
 pub const SOURCES_URL: &str = "CLYOTE_SOURCES_URL";
-/// The hosts of your own that may get the Google or Azure login of this machine, as `host` or
-/// `host:port`, separated by commas. Read from the environment alone, so that whoever writes a
+/// The hosts of your own that may get the login of a cloud provider that this machine has, as
+/// `host` or `host:port`, separated by commas. Read from the environment alone, so that whoever writes a
 /// document cannot widen it.
 pub const IDENTITY_HOSTS: &str = "CLYOTE_IDENTITY_HOSTS";
 

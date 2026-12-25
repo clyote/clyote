@@ -52,33 +52,14 @@ fn is_loopback(host: Option<Host<&str>>) -> bool {
     }
 }
 
-/// A provider whose login a machine can have of itself, with no token in any document.
+/// A provider whose login a machine can have of itself, with no token in any document. The crate
+/// of each provider holds its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Identity {
-    Google,
-    Azure,
-}
-
-impl Identity {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Google => "Google",
-            Self::Azure => "Azure",
-        }
-    }
-
+pub struct Identity {
+    /// The name a refusal gives the provider.
+    pub name: &'static str,
     /// The domains only the provider answers on: each one, and every name below it.
-    const fn domains(self) -> &'static [&'static str] {
-        match self {
-            Self::Google => &["googleapis.com"],
-            Self::Azure => &[
-                "blob.core.windows.net",
-                "blob.core.usgovcloudapi.net",
-                "blob.core.chinacloudapi.cn",
-                "blob.storage.azure.net",
-            ],
-        }
-    }
+    pub domains: &'static [&'static str],
 }
 
 /// Whether the login of this machine for `identity` may be sent to `url`: this machine itself, the
@@ -100,7 +81,7 @@ pub fn identity_may_go_to(identity: Identity, url: &str, named: &str) -> bool {
     };
     let of_provider = port == 443
         && matches!(url.host(), Some(Host::Domain(_)))
-        && identity.domains().iter().any(|domain| {
+        && identity.domains.iter().any(|domain| {
             host.strip_suffix(*domain)
                 .is_some_and(|below| below.is_empty() || below.ends_with('.'))
         });
@@ -211,7 +192,7 @@ pub fn check_identity_server(
 fn refusal(identity: Identity, host: &str, instead: &'static str) -> ExecutionError {
     let error = ExecutionError::IdentityHostRefused {
         host: host.chars().take(260).collect(),
-        provider: identity.name(),
+        provider: identity.name,
         instead,
     };
     // A run's outcome carries the code alone; the terminal line also says what to do.
@@ -223,127 +204,52 @@ fn refusal(identity: Identity, host: &str, instead: &'static str) -> ExecutionEr
 mod tests {
     use super::{Identity, identity_may_go_to, identity_may_go_to_server, valid_api_root};
 
+    /// An invented provider: the rule reads the values it is given.
+    const LOGIN: Identity = Identity {
+        name: "Example",
+        domains: &["login.example", "files.example.net"],
+    };
+
     #[test]
     fn a_machine_login_goes_to_the_provider_this_machine_or_a_named_host() {
-        for (identity, url, named) in [
+        for (url, named) in [
+            ("https://login.example", ""),
+            ("https://api.login.example/v2", ""),
+            ("https://API.Login.Example./v1", ""),
+            ("https://api.login.example:443/v4", ""),
+            ("https://orders.z12.files.example.net/raw", ""),
+            ("http://127.0.0.1:8080/v1", ""),
+            ("http://localhost:8085", ""),
+            ("https://[::1]:10000/orders", ""),
+            ("https://gateway.example/v1", "gateway.example"),
             (
-                Identity::Google,
-                "https://bigquery.googleapis.com/bigquery/v2",
-                "",
-            ),
-            (Identity::Google, "https://googleapis.com", ""),
-            (Identity::Google, "https://PubSub.GoogleAPIs.com./v1", ""),
-            (Identity::Google, "https://sheets.googleapis.com:443/v4", ""),
-            (
-                Identity::Google,
-                "https://bigquery.p.googleapis.com/bigquery/v2",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.blob.core.windows.net/raw",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.blob.core.usgovcloudapi.net/raw",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.blob.core.chinacloudapi.cn/raw",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.z12.blob.storage.azure.net/raw",
-                "",
-            ),
-            (Identity::Google, "http://127.0.0.1:8080/v1", ""),
-            (Identity::Google, "http://localhost:8085", ""),
-            (Identity::Azure, "https://[::1]:10000/orders", ""),
-            (
-                Identity::Google,
-                "https://gateway.example/v1",
-                "gateway.example",
-            ),
-            (
-                Identity::Google,
                 "https://gateway.example/v1",
                 "other.example, Gateway.Example",
             ),
-            (
-                Identity::Azure,
-                "https://gateway.example:8443/",
-                "gateway.example:8443",
-            ),
-            (
-                Identity::Azure,
-                "https://gateway.example/",
-                "gateway.example:443",
-            ),
+            ("https://gateway.example:8443/", "gateway.example:8443"),
+            ("https://gateway.example/", "gateway.example:443"),
         ] {
-            assert!(identity_may_go_to(identity, url, named), "{url} {named}");
+            assert!(identity_may_go_to(LOGIN, url, named), "{url} {named}");
         }
     }
 
     #[test]
     fn a_machine_login_goes_to_no_other_host() {
-        for (identity, url, named) in [
-            (Identity::Google, "https://gateway.example/v1", ""),
-            (
-                Identity::Google,
-                "https://googleapis.com.other.example/v1",
-                "",
-            ),
-            (Identity::Google, "https://xgoogleapis.com/v1", ""),
-            (
-                Identity::Google,
-                "https://googleapis.com@other.example/v1",
-                "",
-            ),
-            (Identity::Google, "https://service.run.app/v1", ""),
-            (
-                Identity::Google,
-                "https://bigquery.googleapis.com:8443/v2",
-                "",
-            ),
-            (Identity::Google, "http://bigquery.googleapis.com/v2", ""),
-            (
-                Identity::Google,
-                "https://orders.blob.core.windows.net/raw",
-                "",
-            ),
-            (Identity::Azure, "https://bigquery.googleapis.com/v2", ""),
-            (
-                Identity::Azure,
-                "https://orders.dfs.core.windows.net/raw",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.web.core.windows.net/raw",
-                "",
-            ),
-            (Identity::Google, "http://127.0.0.2/v1", ""),
-            (
-                Identity::Google,
-                "https://gateway.example:8443/",
-                "gateway.example",
-            ),
-            (
-                Identity::Google,
-                "http://gateway.example/",
-                "gateway.example",
-            ),
-            (
-                Identity::Google,
-                "https://api.gateway.example/",
-                "gateway.example",
-            ),
-            (Identity::Google, "not an address", "not an address"),
+        for (url, named) in [
+            ("https://gateway.example/v1", ""),
+            ("https://login.example.other.example/v1", ""),
+            ("https://xlogin.example/v1", ""),
+            ("https://login.example@other.example/v1", ""),
+            ("https://web.example.net/raw", ""),
+            ("https://api.login.example:8443/v2", ""),
+            ("http://api.login.example/v2", ""),
+            ("http://127.0.0.2/v1", ""),
+            ("https://gateway.example:8443/", "gateway.example"),
+            ("http://gateway.example/", "gateway.example"),
+            ("https://api.gateway.example/", "gateway.example"),
+            ("not an address", "not an address"),
         ] {
-            assert!(!identity_may_go_to(identity, url, named), "{url} {named}");
+            assert!(!identity_may_go_to(LOGIN, url, named), "{url} {named}");
         }
     }
 
@@ -376,7 +282,7 @@ mod tests {
             ("db.orders.example", 6432, "db.orders.example"),
             ("db.orders.example", 5432, "db.orders.example:443"),
             ("replica.db.orders.example", 5432, "db.orders.example"),
-            ("sqladmin.googleapis.com", 5432, ""),
+            ("db.login.example", 5432, ""),
             ("127.0.0.2", 5432, ""),
             ("localhost.orders.example", 5432, ""),
             ("/var/run/postgresql", 5432, ""),

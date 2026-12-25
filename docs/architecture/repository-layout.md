@@ -79,7 +79,7 @@ Every name that carries the product's name is defined once, and the code reads i
 | The names of the HTTP headers the product sets and reads | `product::header` |
 | The name, title and resource URI scheme of the MCP server | `product::mcp` and the macro `resource_uri!` |
 
-Stored names stay out of these files. A `_clyote_*` column, the `_clyote` hidden area, a `clyote_*` control table, an ownership marker or a hashed identity string sits in users' data and keeps its own definition beside the code that reads it. A crate without a dependency on `clyote-core` (`clyote-gcp-auth`, `clyote-transform`, `clyote-enrich-engine` and the tools of `dev/`) keeps the few names it needs as its own constants.
+Stored names stay out of these files. A `_clyote_*` column, the `_clyote` hidden area, a `clyote_*` control table, an ownership marker or a hashed identity string sits in users' data and keeps its own definition beside the code that reads it. A crate without a dependency on `clyote-core` (`clyote-transform`, `clyote-enrich-engine` and the tools of `dev/`) keeps the few names it needs as its own constants, as `clyote-gcp-auth` keeps its loopback variable.
 
 To add a name, add it to one of the two files and use it by path. `product_names_are_defined_once` in `cli/extract/tests/architecture.rs` counts the literals that still spell these names in product source, in nine categories, and fails when a count rises above its ceiling or falls below it. A ceiling only goes down: replace a literal by its constant, then lower the ceiling to the number the test prints.
 

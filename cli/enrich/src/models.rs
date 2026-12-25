@@ -3,13 +3,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use clyote_core::destinations::{Identity, check_identity_host};
+use clyote_core::destinations::check_identity_host;
 use clyote_core::execution::ExecutionError;
+use clyote_core::product::env::IDENTITY_HOSTS;
 use clyote_enrich::{
     Diagnostic, EnrichBlock, Model, ModelError, ModelErrorKind, ModelRequest, ModelResponse,
     Pricing, Provider, TokenCount,
 };
-use clyote_gcp_auth::{BigQueryAccessToken, GoogleAuthError, GoogleTokenPort};
+use clyote_gcp_auth::{BigQueryAccessToken, GOOGLE_IDENTITY, GoogleAuthError, GoogleTokenPort};
 use reqwest::header::HeaderValue;
 
 use crate::batch::port::BatchPort;
@@ -77,11 +78,11 @@ pub(crate) fn refused_host(block: &EnrichBlock) -> Option<Diagnostic> {
         return None;
     }
     let endpoint = block.model.endpoint.as_deref()?;
-    let refused = check_identity_host(Identity::Google, endpoint, None, "no endpoint").err()?;
+    let refused = check_identity_host(GOOGLE_IDENTITY, endpoint, None, "no endpoint").err()?;
     let detail = match &refused {
-        ExecutionError::IdentityHostRefused { host, .. } => format!(
-            "{host} gets this machine's Google login only with CLYOTE_IDENTITY_HOSTS={host}"
-        ),
+        ExecutionError::IdentityHostRefused { host, .. } => {
+            format!("{host} gets this machine's Google login only with {IDENTITY_HOSTS}={host}")
+        }
         other => other.to_string(),
     };
     Some(
