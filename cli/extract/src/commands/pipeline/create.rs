@@ -150,6 +150,10 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
+    /// Said when the project's manifest is used in place of the packaged one of its id.
+    project_manifest: Option<String>,
+    /// Said when the source is an experimental one.
+    experimental: Option<String>,
     /// What the command's own choices will do that a person may not want.
     warnings: Vec<String>,
     /// The destination holds rows only, and the Pipeline has no `control` block.
@@ -173,6 +177,16 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                 });
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
+                }
+                if let Some(notice) = &done.project_manifest {
+                    report["project_manifest_notice"] = json!(notice);
+                }
+                if let Some(notice) = &done.experimental {
+                    report["experimental_source"] = json!({
+                        "source_id": done.source,
+                        "stability": "experimental",
+                        "notice": notice,
+                    });
                 }
                 if let Some(document) = &done.planned {
                     report["plan"] = json!(true);
@@ -553,9 +567,9 @@ fn create(
         }
     }
 
-    // The source: a manifest of the bundle, a shipped one, or one drafted now. A local manifest
-    // under a shipped id that is no published version of it would make the id mean two things, so it
-    // is refused until one is renamed.
+    // The source: a manifest of the bundle, a shipped one, or one drafted now. The bundle's own
+    // manifest wins over the packaged one of its id. Under the id of a source type, a manifest of
+    // another kind would make the id mean two things, so it is refused until one is renamed.
     let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
     asked |= chosen_at_terminal;
     let mut to_fill = Vec::new();
@@ -596,13 +610,13 @@ fn create(
                 type_not_compiled,
             )
         })?;
-    if manifest.shadows_shipped {
+    if manifest.shadows_shipped && source::source_type(&manifest.id).is_some() {
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
             "/extract/source",
             format!(
-                "The id {} names a manifest under manifests/ that is no published version of the one this binary ships; rename one of them.",
+                "manifests/{}/manifest.yaml is not of the kind of the source type of that id; rename it.",
                 manifest.id
             ),
         )]);
@@ -1154,6 +1168,14 @@ fn create(
         .filter(|_| manifest.path.is_none())
         .into_iter()
         .collect();
+    let project_manifest = manifest.shadows_shipped.then(|| {
+        format!(
+            "manifests/{}/manifest.yaml of this project is used, not the version packaged in {}.",
+            manifest.id,
+            clyote_core::product::binary::CLI
+        )
+    });
+    let experimental = source::experimental_notice(&manifest.id, &sha256_hex(&manifest.bytes));
     // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
     let warnings = destination_side
         .as_ref()
@@ -1188,6 +1210,8 @@ fn create(
         changes,
         by_column: !args.cursor.is_empty(),
         notes,
+        project_manifest,
+        experimental,
         warnings,
         planned,
         to_fill,

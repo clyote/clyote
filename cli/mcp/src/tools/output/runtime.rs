@@ -220,6 +220,14 @@ fn validate() -> Value {
                 }),
                 &["destination_type", "stability", "notice"],
             ),
+            "experimental_source": object(
+                json!({
+                    "source_id": string(),
+                    "stability": string(),
+                    "notice": string()
+                }),
+                &["source_id", "stability", "notice"],
+            ),
             "warnings": {"type": "array", "items": string()}
         }),
         &["source_type", "selected_streams", "ignored_streams"],

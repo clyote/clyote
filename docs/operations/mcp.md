@@ -297,7 +297,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `create_manifest` | No `output`: `manifest` (YAML text) and `report` (`status`, `id`, and `streams`, `auth`, `secrets`, or `gaps` from OpenAPI); with `write`, also `written` or `would_write`. With `from_registry`, `output`: `id`, `version`, `files`, `replaced`, `previous_version`, `unchanged`, and `plan` when it was asked for. | real result and a recorded one |
 | `create_stage` | `pipeline`, `stage`, `files` and `warning`. With `plan`: also `plan` and `content`, the lines that would be added, and nothing is written. | real result and a recorded one |
 | `list_pipelines` | `pipelines`: each with `id`, `source`, `destination`, `streams`, `path`, `problem`. | real result and a recorded one |
-| `list_manifests` | `sources`: each with `id`, `version`, `kind`, `origin`, `path`, `shadows_shipped`, `versions`. | real result and a recorded one |
+| `list_manifests` | `sources`: each with `id`, `version`, `kind`, `origin`, `path`, `shadows_shipped`, `versions`, `stability`. | real result and a recorded one |
 | `list_destinations` | `destinations`: each with `id`, `destination_type`, `available`, `stability`. | real result and a recorded one |
 | `list_streams` | `streams`: each stream with `name`, `namespace`, `json_schema`, `supported_sync_modes`, `source_mode`, `primary_key`, `cursor_field`. | real result and a recorded one |
 | `list_runs` | `pointer_generation`, `active_run`, `runs` (each `run_id`, `state`, `started_at`, `finished_at`, `rows`, `error_code`, `exit_code`), `more`. | recorded result |

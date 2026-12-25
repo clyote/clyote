@@ -8,6 +8,7 @@
     "kind": "manifest",
     "origin": "local",
     "path": "manifests/tickets/manifest.yaml",
+    "stability": null,
     "streams": [
       {
         "name": "tickets",

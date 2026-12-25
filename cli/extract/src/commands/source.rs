@@ -34,6 +34,16 @@ impl SourceManifest {
         clyote_core::parse_config_yaml(&self.bytes).ok()
     }
 
+    /// `experimental` or `stable`, of the id this manifest is a version of: a shipped manifest, or
+    /// a local file with the bytes of a published version. `None` for a source type and for a
+    /// manifest of the project's own.
+    pub(crate) fn stability(&self, index: &Index) -> Option<&'static str> {
+        if self.path.is_some() && !is_published(index, &self.id, &sha256_hex(&self.bytes)) {
+            return None;
+        }
+        index.stability(&self.id)
+    }
+
     fn version(&self) -> Option<String> {
         self.document()?
             .get("version")
@@ -216,6 +226,29 @@ fn is_published(index: &Index, id: &str, digest: &str) -> bool {
     })
 }
 
+/// The notice of an experimental source, for the manifest of digest `sha256` under `id`; `None`
+/// when `id` is not experimental or the digest is no published version of it.
+pub(crate) fn experimental_notice(id: &str, sha256: &str) -> Option<String> {
+    let index = Index::embedded();
+    let reason = index.experimental_reason(id)?;
+    is_published(&index, id, sha256).then(|| format!("source {id} is experimental: {reason}"))
+}
+
+/// The ids of `manifests`, as the guided question names them: an experimental one with the word.
+pub(crate) fn named_with_stability(manifests: &[SourceManifest]) -> Vec<String> {
+    let index = Index::embedded();
+    manifests
+        .iter()
+        .map(|manifest| {
+            if manifest.stability(&index) == Some("experimental") {
+                format!("{} (Experimental)", manifest.id)
+            } else {
+                manifest.id.clone()
+            }
+        })
+        .collect()
+}
+
 /// Every source manifest of the bundle and every shipped one, sorted by id. A local manifest under
 /// a shipped id is listed once, as local; see [`shadows`] for when it shadows the shipped one.
 pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
@@ -338,6 +371,7 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                     "path": source.path,
                     "shadows_shipped": source.shadows_shipped,
                     "versions": versions,
+                    "stability": source.stability(&index),
                 })
             })
             .collect();
@@ -372,11 +406,20 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                 } else {
                     available.join(",")
                 },
+                source.stability(&index).unwrap_or("-").to_owned(),
             ]
         })
         .collect();
     for line in table::listing(
-        &["ID", "VERSION", "KIND", "ORIGIN", "PATH", "AVAILABLE"],
+        &[
+            "ID",
+            "VERSION",
+            "KIND",
+            "ORIGIN",
+            "PATH",
+            "AVAILABLE",
+            "STABILITY",
+        ],
         rows,
         table::at_terminal(),
     ) {
@@ -603,6 +646,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     let values = values_of(&schema, Role::Source);
     let streams = streams_of(&document);
     let questions = clyote_core::native_manifest::questions(&document);
+    let stability = manifest.stability(&Index::embedded());
     if json {
         let mut described = json!({
             "schema_version": 1,
@@ -612,6 +656,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
             "kind": manifest.kind(),
             "origin": manifest.origin(),
             "path": manifest.path,
+            "stability": stability,
             "streams": streams,
             "values": values.iter().map(|value| value.to_json()).collect::<Vec<_>>(),
         });
@@ -634,6 +679,9 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
             None => "shipped".to_owned(),
         }
     );
+    if let Some(word) = stability {
+        outln!("stability: {word}");
+    }
     outln!("\nstreams:");
     for stream in &streams {
         let list = |key: &str| {

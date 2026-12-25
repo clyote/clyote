@@ -7,6 +7,14 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- **The word Experimental beside a source.** `list manifests` has a new last column `STABILITY` and `--json` a `stability` field, `show manifest` says it, the guided question of `create pipeline` writes it beside the id, and `create pipeline` and `validate` print a notice (`experimental_source` with `--json`). `github` and `gtfs-realtime` are experimental.
+
+### Changed
+
+- **A manifest of your project wins over the packaged one of its id.** `create pipeline` uses it and says so (`project_manifest_notice` with `--json`), where it refused it with `CLY-MANIFEST-ID-AMBIGUOUS`: a newer version from `create manifest --from-registry` now works. The refusal stays under the id of a source type, for a manifest of another `kind`.
+
 ### Fixed
 
 - **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged.

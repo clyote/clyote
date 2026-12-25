@@ -132,7 +132,7 @@ impl Undelivered {
 }
 
 /// Refuses, before the API is read, the id of a manifest this binary ships: a new manifest under it
-/// would make the id mean two things, and `create pipeline` would refuse it.
+/// would make the id mean two things, and `create pipeline` would use it in place of the shipped one.
 pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
     if crate::commands::source::shipped(id).is_none() {
         return Ok(());

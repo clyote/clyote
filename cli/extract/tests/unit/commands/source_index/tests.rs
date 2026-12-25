@@ -178,3 +178,38 @@ fn a_version_lists_each_of_its_files_with_the_name_it_has_in_a_bundle() {
     assert_eq!(files[1].path, "items/0.1.0/items.pb");
     assert_eq!(files[1].sha256, DIGEST);
 }
+
+#[test]
+fn an_id_is_stable_unless_its_index_says_experimental() {
+    let plain = Index::parse(&index_of(&[entry("0.1.0", "0.1.0")])).unwrap();
+    assert_eq!(plain.stability("items"), Some("stable"));
+    assert_eq!(plain.experimental_reason("items"), None);
+    assert_eq!(plain.stability("nothing"), None);
+    let of = |source: serde_json::Value| {
+        let document = json!({"schema_version": 1, "sources": {"items": source}});
+        Index::parse(&serde_json::to_vec(&document).unwrap()).unwrap()
+    };
+    let versions = [entry("0.1.0", "0.1.0")];
+    let unproven = of(json!({"stability": "experimental", "versions": versions}));
+    assert_eq!(unproven.stability("items"), Some("experimental"));
+    assert_eq!(unproven.experimental_reason("items"), Some(NOT_PROVEN));
+    let said = of(json!({
+        "stability": "experimental",
+        "experimental_reason": "no run is recorded.",
+        "versions": versions,
+    }));
+    assert_eq!(
+        said.experimental_reason("items"),
+        Some("no run is recorded.")
+    );
+}
+
+#[test]
+fn the_experimental_ids_of_the_embedded_index_are_these() {
+    let index = Index::embedded();
+    let word = |id: &str| index.stability(id);
+    assert_eq!(word("github"), Some("experimental"));
+    assert_eq!(word("gtfs-realtime"), Some("experimental"));
+    assert_eq!(word("pokeapi"), Some("stable"));
+    assert_eq!(word("api"), Some("stable"));
+}

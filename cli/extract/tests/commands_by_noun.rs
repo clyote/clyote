@@ -145,12 +145,12 @@ fn listed(local: &[&'static str]) -> Vec<&'static str> {
 }
 
 /// The row of the shipped `github` manifest, which no bundle of these tests changes.
-const GITHUB_ROW: &str = "github\t0.1.0\tmanifest\tshipped\t-\t0.1.0\n";
+const GITHUB_ROW: &str = "github\t0.1.0\tmanifest\tshipped\t-\t0.1.0\texperimental\n";
 
 /// The same for `--json`.
 fn github_json() -> Value {
     json!({"id": "github", "version": "0.1.0", "kind": "manifest",
-    "origin": "shipped", "path": null, "shadows_shipped": false,
+    "origin": "shipped", "path": null, "shadows_shipped": false, "stability": "experimental",
     "versions": [
         {"version": "0.1.0", "min_clyote": "0.3.1", "date": "2026-12-22", "supported": true}
     ]})
@@ -159,12 +159,12 @@ fn github_json() -> Value {
 /// The text of `list manifests`: the header, `rows` for the manifests it names, the row of
 /// `github`, and a row of a shipped source type for every other id.
 fn listing(rows: &[(&str, &str)], local: &[&'static str]) -> String {
-    let mut text = "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\n".to_owned();
+    let mut text = "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\tSTABILITY\n".to_owned();
     for id in listed(local) {
         match rows.iter().find(|(known, _)| *known == id) {
             Some((_, row)) => text.push_str(row),
             None if id == "github" => text.push_str(GITHUB_ROW),
-            None => text.push_str(&format!("{id}\t-\t{id}\tshipped\t-\t-\n")),
+            None => text.push_str(&format!("{id}\t-\t{id}\tshipped\t-\t-\t-\n")),
         }
     }
     text
@@ -181,7 +181,8 @@ fn sources_json(rows: &[(&str, Value)], local: &[&'static str]) -> Value {
                         return github_json();
                     }
                     json!({"id": id, "version": null, "kind": id, "origin": "shipped",
-                           "path": null, "shadows_shipped": false, "versions": []})
+                           "path": null, "shadows_shipped": false, "versions": [],
+                           "stability": null})
                 },
                 |(_, row)| row.clone(),
             )
@@ -199,7 +200,7 @@ fn source_list_text_and_json() {
         listing(
             &[(
                 "pokeapi",
-                "pokeapi\t0.1.1\tmanifest\tshipped\t-\t0.1.0,0.1.1\n"
+                "pokeapi\t0.1.1\tmanifest\tshipped\t-\t0.1.0,0.1.1\tstable\n"
             )],
             &[]
         )
@@ -207,7 +208,7 @@ fn source_list_text_and_json() {
     let output = clyote(&empty.0, &["--json", "list", "manifests"]);
     let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
         "origin": "shipped", "path": null, "shadows_shipped": false,
-        "versions": pokeapi_versions()});
+        "versions": pokeapi_versions(), "stability": "stable"});
     assert_eq!(
         json_of(&output),
         json!({"schema_version": 1, "sources": sources_json(&[("pokeapi", pokeapi)], &[])})
@@ -221,11 +222,11 @@ fn source_list_text_and_json() {
             &[
                 (
                     "pokeapi",
-                    "pokeapi\t0.1.1\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0,0.1.1\n"
+                    "pokeapi\t0.1.1\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0,0.1.1\t-\n"
                 ),
                 (
                     "tickets",
-                    "tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\n"
+                    "tickets\t0.2.0\tmanifest\tlocal\tmanifests/tickets/manifest.yaml\t-\t-\n"
                 ),
             ],
             &["tickets"]
@@ -234,10 +235,10 @@ fn source_list_text_and_json() {
     let output = clyote(&bundle.0, &["--json", "list", "manifests"]);
     let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
         "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": true,
-        "versions": pokeapi_versions()});
+        "versions": pokeapi_versions(), "stability": null});
     let tickets = json!({"id": "tickets", "version": "0.2.0", "kind": "manifest",
         "origin": "local", "path": "manifests/tickets/manifest.yaml", "shadows_shipped": false,
-        "versions": []});
+        "versions": [], "stability": null});
     let rows = [("pokeapi", pokeapi), ("tickets", tickets)];
     assert_eq!(
         json_of(&output),
@@ -256,7 +257,7 @@ fn a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
     let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
     let pokeapi = json!({"id": "pokeapi", "version": "0.1.1", "kind": "manifest",
         "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
-        "versions": pokeapi_versions()});
+        "versions": pokeapi_versions(), "stability": "stable"});
     assert_eq!(
         json_of(&output)["sources"],
         sources_json(&[("pokeapi", pokeapi)], &[])
@@ -274,7 +275,7 @@ fn a_local_copy_of_an_earlier_published_version_does_not_shadow() {
     let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
     let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
         "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
-        "versions": pokeapi_versions()});
+        "versions": pokeapi_versions(), "stability": "stable"});
     assert_eq!(
         json_of(&output)["sources"],
         sources_json(&[("pokeapi", pokeapi)], &[])
@@ -319,6 +320,7 @@ fn source_describe_json_names_the_values_the_schema_asks_for() {
             "kind": "manifest",
             "origin": "local",
             "path": "manifests/tickets/manifest.yaml",
+            "stability": null,
             "streams": [{"name": "tickets", "namespace": null,
                          "sync_modes": ["full_refresh", "incremental"],
                          "primary_key": ["id"], "cursor_field": "updated_at",

@@ -17,7 +17,8 @@
             "date": "2026-12-18",
             "supported": true
           }
-        ]
+        ],
+        "stability": null
       },
       {
         "id": "tickets",
@@ -26,7 +27,8 @@
         "origin": "local",
         "path": "manifests/tickets/manifest.yaml",
         "shadows_shipped": false,
-        "versions": []
+        "versions": [],
+        "stability": null
       }
     ]
   }

@@ -460,24 +460,101 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
 }
 
 #[test]
-fn a_local_manifest_with_the_id_of_a_shipped_one_and_other_bytes_is_ambiguous() {
-    let workspace = Workspace::new();
+fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
+    let notice = "manifests/pokeapi/manifest.yaml of this project is used, not the version packaged in clyote.";
     let shipped = include_str!("../../../sources/pokeapi/0.1.1/manifest.yaml");
-    workspace.manifest("pokeapi", &format!("{shipped}# edited locally\n"));
-    let text = refused(&workspace.run_local(&["--yes"]));
-    assert!(text.contains("CLY-MANIFEST-ID-AMBIGUOUS"), "{text}");
-    // The shipped bytes under the same id are the same manifest: a second create reuses them.
-    workspace.manifest("pokeapi", shipped);
-    success(&workspace.run_local(&["--yes"]));
+    // A newer version than the packaged one, as `create manifest --from-registry` leaves it.
+    let newer = shipped.replacen("version: 0.1.1", "version: 0.1.2", 1);
+    assert_ne!(newer, shipped);
+    let workspace = Workspace::new();
+    workspace.manifest("pokeapi", &newer);
+    let created = workspace.run_local(&["--yes"]);
+    success(&created);
+    let said = String::from_utf8_lossy(&created.stdout);
+    assert!(said.contains(&format!("Notice: {notice}")), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(workspace.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
+        newer
+    );
+    success(&validate(
+        &workspace.repo().join("pipelines/pokemon/pipeline.yaml"),
+    ));
+    // With `--json` the notice is a field of the one document, not a line beside it.
+    let other = Workspace::new();
+    other.manifest("pokeapi", &format!("{shipped}# edited locally\n"));
+    let created = other.run_local(&["--yes", "--json"]);
+    success(&created);
+    let report: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert_eq!(report["project_manifest_notice"], notice);
+    // The shipped bytes under the same id are the same manifest: nothing is said of them.
+    let same = Workspace::new();
+    same.manifest("pokeapi", shipped);
+    let created = same.run_local(&["--yes"]);
+    success(&created);
+    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
     // So is the version an earlier release shipped, and the project keeps it.
     let older = Workspace::new();
     let earlier = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
     older.manifest("pokeapi", earlier);
-    success(&older.run_local(&["--yes"]));
+    let created = older.run_local(&["--yes"]);
+    success(&created);
+    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
     assert_eq!(
         std::fs::read_to_string(older.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
         earlier
     );
+}
+
+#[cfg(feature = "files")]
+#[test]
+fn a_local_manifest_of_another_kind_under_the_id_of_a_source_type_is_ambiguous() {
+    let workspace = Workspace::new();
+    workspace.manifest("files", TICKETS);
+    let text = refused(&workspace.create(&["orders", "--source", "files", "--yes"]));
+    assert!(text.contains("CLY-MANIFEST-ID-AMBIGUOUS"), "{text}");
+}
+
+#[test]
+fn an_experimental_source_is_named_by_create_and_validate() {
+    let notice =
+        "source github is experimental: no run of it against the live service is recorded.";
+    let flags = [
+        "--source",
+        "github",
+        "--source-value",
+        "owner=example",
+        "--source-value",
+        r#"repositories=["example"]"#,
+        "--yes",
+    ];
+    let workspace = Workspace::new();
+    let mut arguments = vec!["issues"];
+    arguments.extend(flags);
+    let created = workspace.create(&arguments);
+    success(&created);
+    let said = String::from_utf8_lossy(&created.stdout);
+    assert!(said.contains(&format!("Notice: {notice}")), "{said}");
+    let pipeline = workspace.repo().join("pipelines/issues/pipeline.yaml");
+    let checked = validate(&pipeline);
+    success(&checked);
+    let said = String::from_utf8_lossy(&checked.stdout);
+    assert!(said.contains(&format!("Notice: {notice}")), "{said}");
+    let checked = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "--json", "--pipeline"])
+        .arg(&pipeline)
+        .output()
+        .unwrap();
+    success(&checked);
+    let report: Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(report["experimental_source"]["source_id"], "github");
+    assert_eq!(report["experimental_source"]["stability"], "experimental");
+    assert_eq!(report["experimental_source"]["notice"], notice);
+    arguments[0] = "again";
+    arguments.push("--json");
+    let created = workspace.create(&arguments);
+    success(&created);
+    let report: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert_eq!(report["experimental_source"]["notice"], notice);
 }
 
 #[test]

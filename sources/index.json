@@ -28,6 +28,8 @@
       ]
     },
     "github": {
+      "stability": "experimental",
+      "experimental_reason": "no run of it against the live service is recorded.",
       "versions": [
         {
           "version": "0.1.0",
@@ -43,6 +45,7 @@
       ]
     },
     "gtfs-realtime": {
+      "stability": "experimental",
       "versions": [
         {
           "version": "0.1.0",
