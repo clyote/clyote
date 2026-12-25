@@ -256,10 +256,18 @@ impl RepairResolution {
         // window that replaces its period would delete it. One unit of the request format stands
         // in: a shorter span is cut off when the end is written.
         if months == 0 && span.is_zero() {
-            match format_unit(&self.cursor.format) {
+            // The cursor holds a fraction of a second in chrono's spelling, and `format_unit`
+            // reads the configured one.
+            let format = self
+                .cursor
+                .format
+                .replace("%3f", "%_ms")
+                .replace("%6f", "%f");
+            match format_unit(&format) {
                 Some(FormatUnit::Months(unit)) => months = unit,
                 Some(FormatUnit::Micros(unit)) => span = Duration::microseconds(unit),
-                None => {}
+                // No time a record holds is finer.
+                None => span = Duration::microseconds(1),
             }
         }
         live.checked_add_months(Months::new(months))

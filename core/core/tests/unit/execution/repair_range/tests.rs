@@ -590,6 +590,25 @@ fn the_reads_of_a_partition_end_one_granularity_after_its_cursor_or_at_the_range
     assert_eq!(resolved.read_limit(at("2026-03-01")), at("2026-03-02"));
     assert_eq!(resolved.read_limit(at("2026-03-02")), at("2026-03-03"));
     assert_eq!(resolved.read_limit(at("2026-05-01")), at("2026-03-04"));
+    // A fraction of a second has its unit too.
+    for (format, unit) in [
+        ("%Y-%m-%dT%H:%M:%S.%_msZ", Duration::milliseconds(1)),
+        ("%Y-%m-%dT%H:%M:%S.%fZ", Duration::microseconds(1)),
+    ] {
+        let fraction = plan_without_granularity(format, "P1D");
+        let resolved = fraction
+            .resolve_repair(
+                &request("2026-03-01", "2026-03-04", "P1D"),
+                Some(&pointer_of_fraction(&fraction)),
+            )
+            .unwrap();
+        let live = at("2026-03-02T10:00:05Z");
+        assert_eq!(resolved.read_limit(live), live + unit, "{format}");
+    }
+}
+
+fn pointer_of_fraction(plan: &ExecutionPlan) -> CommitPointer {
+    pointer(plan, "2026-05-01T00:00:00.000000Z")
 }
 
 fn plan_with_hour_cursor() -> ExecutionPlan {

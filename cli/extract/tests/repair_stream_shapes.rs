@@ -48,6 +48,16 @@ fn day(n: u32) -> String {
     format!("2026-02-{n:02}")
 }
 
+/// The day of the month of a seeded day.
+fn day_number(day: &str) -> u32 {
+    day[8..10].parse().expect("a seeded day")
+}
+
+/// Midnight UTC on the day, in milliseconds.
+fn milliseconds(n: u32) -> String {
+    format!("{}T00:00:00.000Z", day(n))
+}
+
 /// The day of a bound: the source compares days.
 fn day_of(bound: &str) -> &str {
     bound.get(..10).unwrap_or(bound)
@@ -178,8 +188,8 @@ fn serve(request: tiny_http::Request, state: &SourceState) {
         .iter()
         .filter(|item| {
             item.partition == partition
-                && (since.is_empty() || item.day.as_str() >= day_of(&since))
-                && (until.is_empty() || item.day.as_str() <= day_of(&until))
+                && (since.is_empty() || day_of(&item.day) >= day_of(&since))
+                && (until.is_empty() || day_of(&item.day) <= day_of(&until))
         })
         .map(|item| json!({"id": item.id, "updated_at": item.day, "val": item.val}))
         .collect();
@@ -628,6 +638,8 @@ enum Shape {
     ChildrenClock,
     /// `Children` with a granularity of zero: a window's end is the next window's start.
     ChildrenNoGranularity,
+    /// `ChildrenNoGranularity`, the children's cursor in milliseconds.
+    ChildrenFraction,
 }
 
 impl Shape {
@@ -636,7 +648,8 @@ impl Shape {
             Self::Children
             | Self::ChildrenBounded
             | Self::ChildrenClock
-            | Self::ChildrenNoGranularity => "children",
+            | Self::ChildrenNoGranularity
+            | Self::ChildrenFraction => "children",
             Self::ClientSide => "items",
         }
     }
@@ -728,6 +741,18 @@ fn clock_manifest() -> String {
     )
 }
 
+/// The children's cursor in milliseconds, with no granularity. It reads a bare day too, which is
+/// how the bounds are written.
+fn fraction_manifest() -> String {
+    CHILDREN_MANIFEST
+        .replacen(
+            "format: \"%Y-%m-%d\"\n      start: \"{{ config.start_date }}\"\n      end:",
+            "format: \"%Y-%m-%dT%H:%M:%S.%_msZ\"\n      read_formats:\n        - \"%Y-%m-%d\"\n      start: \"{{ config.start_date }}\"\n      end:",
+            1,
+        )
+        .replacen("granularity: P1D", "granularity: PT0S", 1)
+}
+
 const CLIENT_SIDE_MANIFEST: &str = r#"api_version: clyote/v1
 kind: manifest
 id: shape
@@ -815,6 +840,7 @@ impl Workspace {
                 CHILDREN_MANIFEST.replacen("granularity: P1D", "granularity: PT0S", 1),
                 both,
             ),
+            Shape::ChildrenFraction => (fraction_manifest(), both),
             Shape::ClientSide => (
                 CLIENT_SIDE_MANIFEST.to_owned(),
                 "    start_date: \"2026-02-01\"\n",
@@ -1379,15 +1405,17 @@ on_both!(
 
 /// With no granularity, a partition's reads must still hold the rows on its own cursor: `p2`
 /// stands inside the range and `p3` exactly at its start, while `p1` is ahead of both.
-fn replace_keeps_the_rows_on_a_cursor_with_no_granularity(dest: &mut dyn Dest) {
+fn replaces_the_rows_on_each_cursor(dest: &mut dyn Dest, shape: Shape, stamp: fn(u32) -> String) {
     let label = dest.label();
-    let shape = Shape::ChildrenNoGranularity;
     let mut items = seeded_items(&[("p1", 1000), ("p2", 2000), ("p3", 3000)]);
     items.retain(|item| match item.partition.as_str() {
         "p2" => item.day <= day(4),
         "p3" => item.day <= day(3),
         _ => true,
     });
+    for item in &mut items {
+        item.day = stamp(day_number(&item.day));
+    }
     let api = Source::start(items);
     api.set_parents(&[
         ("p1", PARENT_UPDATED_AT),
@@ -1409,10 +1437,24 @@ fn replace_keeps_the_rows_on_a_cursor_with_no_granularity(dest: &mut dyn Dest) {
     );
 }
 
+fn replace_keeps_the_rows_on_a_cursor_with_no_granularity(dest: &mut dyn Dest) {
+    replaces_the_rows_on_each_cursor(dest, Shape::ChildrenNoGranularity, day);
+}
+
+/// The same where the cursor's format has a fraction of a second.
+fn replace_keeps_the_rows_on_a_cursor_in_milliseconds(dest: &mut dyn Dest) {
+    replaces_the_rows_on_each_cursor(dest, Shape::ChildrenFraction, milliseconds);
+}
+
 on_both!(
     replace_keeps_the_rows_on_a_cursor_with_no_granularity,
     local_replace_keeps_the_rows_on_a_cursor_with_no_granularity,
     duckdb_replace_keeps_the_rows_on_a_cursor_with_no_granularity
+);
+on_both!(
+    replace_keeps_the_rows_on_a_cursor_in_milliseconds,
+    local_replace_keeps_the_rows_on_a_cursor_in_milliseconds,
+    duckdb_replace_keeps_the_rows_on_a_cursor_in_milliseconds
 );
 
 // ---- A stream whose API takes no end bound ----
@@ -1585,7 +1627,7 @@ fn dated(
     let items = seeded_items(&[("", 1000)])
         .into_iter()
         .map(|mut item| {
-            item.day = stamp(item.day[8..].parse().expect("a seeded day"));
+            item.day = stamp(day_number(&item.day));
             item
         })
         .collect();
