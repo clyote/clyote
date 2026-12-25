@@ -908,7 +908,7 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `done_through` | string | Every window ending at or before this instant is committed. |
 | `windows` | object | `committed_this_run`, `committed_total`, `total` and `remaining`. |
 | `rows` | object | This run's `written`, `skipped_existing`, `skipped_unchanged`, `outside_range`, `existing_without_key` and `removed` (the rows of a replaced period that the source no longer returned and the window's commit removed from the view; `0` unless `dedup` is `replace`). |
-| `checkpoint_outputs` | array | The objects this run committed, as `clyote run --json` lists them. |
+| `checkpoint_outputs` | array | What this run committed window by window, as `clyote run --json` lists it: objects, or for a database table that a failed run wrote, the rows of each stream. |
 | `run_record` | string or null | The URI of the run record. |
 | `publication_warnings` | array | As for `clyote run --json`. |
 | `warnings` | array | What the runs warned about, such as partitions a `replace` does not read again. Absent when there is nothing to say. |

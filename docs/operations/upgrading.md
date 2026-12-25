@@ -1,5 +1,20 @@
 # Upgrading
 
+## From 0.4.5 to 0.4.6
+
+Your data, state and documents stay where they are.
+
+- **PostgreSQL, MySQL and SQL Server commit during the run.** An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits each window: its rows, the cursor and the pointer in one transaction. It is the default for a Pipeline with one selected stream and no quality checks, and `commit_granularity: window` now does the same where it used to publish the windows with the run. A short run looks the same. A long one shows its rows earlier, and a run that fails keeps the windows it committed. The history of runs has no new entries.
+- **The cursor of such a stream ends at the last window read,** not at the greatest record. Use a lookback for a source that indexes records late.
+- **DuckDB commits each window of an `append_deduped` stream by default too,** as it did for `append`.
+- **A Pipeline with quality checks keeps what it did:** one commit per run into PostgreSQL, MySQL and SQL Server and for `append_deduped`, one per window where that was the default already. A Pipeline that writes `commit_granularity: window` judges each window, and into the three databases now keeps the windows before a failed one.
+- **The run record of a failed run lists what it committed** into a database: `checkpoint_outputs` with `stream`, `records` and `cursor`, and no `uri`.
+- **To keep one commit at the end,** write `commit_granularity: run`.
+
+### Going back to 0.4.5
+
+- **Tables, cursors and the pointer are as before.** 0.4.5 goes on from the last commit.
+
 ## From 0.4.4 to 0.4.5
 
 Your data, state and documents stay where they are.

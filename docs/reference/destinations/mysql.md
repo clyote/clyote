@@ -262,12 +262,14 @@ The destination creates tables and adds columns and never drops anything. It ret
 * **A large overwrite is one transaction.** `DELETE` of every row keeps the old rows in the undo
   log until the commit; a very large table needs the disk and the time for that.
 * **`path` is bounded.** A control path over 512 characters is refused by the server.
-* **Checkpoints publish with the run.** Independent window checkpoints are not published: the run
-  publishes once. With `commit_granularity: window` the run reads as many datetime windows as its
-  `limits.partitions` hold, publishes them with the cursor at the end of the last, and the terminal
-  record keeps the flag that windows remain for the next run, so a backfill of more windows than
-  `max_partitions` is read over chained runs. A run that stops part way does not keep its earlier
-  windows.
+* **Window commits.** An incremental `append` or `append_deduped` stream with a stepped datetime
+  cursor commits each window in one InnoDB transaction with its cursor and the pointer: by default
+  for a Pipeline with one selected stream and no quality checks, and with
+  `commit_granularity: window`. A table change is committed by MySQL before that transaction, as
+  before the final one. A run that stops part way keeps its earlier windows; when the connection is
+  lost the run stops, and the next one goes on from the pointer. A run reads as many datetime
+  windows as its `limits.partitions` hold, and its record says that windows remain.
+  `commit_granularity: run` publishes once, at the end.
 
 ## Refusals
 
