@@ -40,15 +40,6 @@ const WRITE_ALLOWED: &[(&str, &str, &str)] = &[
     ("release.yml", "release", "contents"),
 ];
 
-/// Jobs whose checkout leaves the token in the git configuration, because a later step of the job
-/// runs `git fetch`: `(workflow file, job id)`. Every other checkout says
-/// `persist-credentials: false`.
-const KEEPS_CREDENTIALS: &[(&str, &str)] = &[
-    ("full-sweep.yml", "package-tests"),
-    ("gate.yml", "feature-group"),
-    ("gate.yml", "gate-test"),
-];
-
 /// Violations the existing workflows have: `(file, job, rule, reason)`. An empty job means the
 /// workflow itself. Remove an entry once its violation is fixed; the test fails while it is stale.
 const KNOWN_GAPS: &[(&str, &str, &str, &str)] = &[];
@@ -274,15 +265,13 @@ fn check_uses(file: &str, job: &str, uses: &Value, found: &mut Vec<Violation>) {
     ));
 }
 
-/// A checkout does not leave the token behind for the later steps of its job.
+/// A checkout does not leave the token behind for the later steps of its job. A step that runs
+/// `git fetch` needs none: the repository is public.
 fn check_checkout(file: &str, job: &str, step: &Value, found: &mut Vec<Violation>) {
     let checkout = step["uses"]
         .as_str()
         .is_some_and(|uses| uses.starts_with("actions/checkout@"));
-    let keeps = KEEPS_CREDENTIALS
-        .iter()
-        .any(|(f, j)| *f == file && *j == job);
-    if checkout && !keeps && step["with"]["persist-credentials"].as_bool() != Some(false) {
+    if checkout && step["with"]["persist-credentials"].as_bool() != Some(false) {
         found.push(Violation::new(
             file,
             job,

@@ -159,6 +159,20 @@ pipelines:
     );
 }
 
+/// The project of the Compose example, as the `clyote` service mounts it.
+#[cfg(all(feature = "files", feature = "postgres-destination"))]
+#[test]
+fn the_compose_project_validates() {
+    let serve =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/compose/project/serve.yaml");
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "--json"])
+        .arg(&serve)
+        .output()
+        .expect("run the Clyote CLI");
+    assert_valid(&output);
+}
+
 #[test]
 fn the_postgres_example_pipeline_validates_or_names_the_missing_feature() {
     let dir = FixtureDir::new();

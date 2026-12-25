@@ -221,8 +221,10 @@ jobs:
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
           IMAGE="$REGISTRY/${IMAGE_REPOSITORY}"
-          docker run --rm --platform "linux/$ARCH" --entrypoint /usr/bin/stat \
-            "$IMAGE:$VERSION-$ARCH" -c %s /usr/local/bin/clyote > "binary-size-$ARCH.txt"
+          container=$(docker create "$IMAGE:$VERSION-$ARCH")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/usr/local/bin/clyote" "$RUNNER_TEMP/clyote-size"
+          stat -c %s "$RUNNER_TEMP/clyote-size" > "binary-size-$ARCH.txt"
           grep -Eq '^[0-9]+$' "binary-size-$ARCH.txt"
           cat "binary-size-$ARCH.txt"
       - name: Package the shipped binaries and notices
@@ -237,10 +239,6 @@ jobs:
           for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "package/$file"; done
           cmp LICENSE package/LICENSE
           cmp NOTICE package/NOTICE
-          docker run --rm --entrypoint /bin/sh "$IMAGE" -ec '
-            cd /usr/share/doc/clyote
-            for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do test -s "$file"; done
-          '
           grep -q '^DuckDB ' package/THIRD_PARTY_NOTICES
           while read -r package_name binary _; do
             case "$package_name" in ''|'#'*) continue ;; esac
@@ -256,8 +254,14 @@ jobs:
             (cd assets && sha256sum "${archive#assets/}" > "${archive#assets/}.sha256")
           done < deploy/release-binaries.txt
           if [[ "$ARCH" == amd64 ]]; then cp package/{LICENSE,NOTICE,THIRD_PARTY_NOTICES} assets/; fi
+      - name: Run the image as it is shipped
+        # The image has no shell: the same checks as below run on the runner, with each command in a
+        # container of the image through its own entrypoint.
+        run: |
+          set -euo pipefail
+          dev/scripts/check-release-image.sh "$REGISTRY/${IMAGE_REPOSITORY}:${RELEASE_TAG#v}-$ARCH"
       - name: Run the archive in the oldest systems the installation page names
-        # glibc 2.34 (AlmaLinux 9), Ubuntu 22.04, Debian 12 and the image itself, with no network.
+        # glibc 2.34 (AlmaLinux 9), Ubuntu 22.04 and Debian 12, with no network.
         # A run needs the system's certificate authorities, which the bare Ubuntu and Debian images
         # leave out and an installed system has: the runner's are mounted.
         run: |
@@ -268,8 +272,7 @@ jobs:
           for image in \
             almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047 \
             ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f \
-            debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6 \
-            "$REGISTRY/${IMAGE_REPOSITORY}:$VERSION-$ARCH"; do
+            debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6; do
             echo "== $image"
             docker run --rm --network none --volume "$PWD/dev/scripts:/scripts:ro" \
               --volume /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro \

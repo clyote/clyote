@@ -1,0 +1,160 @@
+name: Compose
+# deploy/compose runs as docs/operations/docker-compose.md says, from the image this commit builds:
+# PostgreSQL and `clyote serve`, then Grafana over the views of the runs. Nothing is published.
+on:
+  push:
+    # Branches only: a path filter does not hold a tag back.
+    branches:
+      - '**'
+    paths:
+      - deploy/Dockerfile
+      - deploy/build-binaries.sh
+      - deploy/build-duckdb.sh
+      - deploy/dependency-skeleton.py
+      - deploy/compose/**
+      - adapters/postgres/src/destination/**
+      - dev/scripts/check-release-image.sh
+      - dev/scripts/check-release-run.sh
+      - dev/scripts/scan-image.sh
+      - .github/workflows/compose.yml
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash
+permissions:
+  contents: read
+concurrency:
+  group: compose-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build the image of this commit
+        run: docker build --file deploy/Dockerfile --target runtime --tag clyote:ci .
+      - name: Run the image as it is shipped
+        run: dev/scripts/check-release-image.sh clyote:ci
+      - name: Scan the whole image
+        run: dev/scripts/scan-image.sh clyote:ci
+      - name: Build an image with a shell on top of it
+        # The lines of docs/operations/release-image.md.
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            'FROM clyote:ci' \
+            'USER root' \
+            'COPY --from=busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d /bin/busybox /bin/busybox' \
+            'RUN ["/bin/busybox", "--install", "-s", "/bin"]' \
+            'USER clyote' \
+            | docker build --tag clyote:shell -
+          docker run --rm --network none --entrypoint /bin/sh clyote:shell -c 'clyote --version && test "$(id -u)" = 65532'
+      - name: Start PostgreSQL and Clyote
+        working-directory: deploy/compose
+        run: |
+          set -euo pipefail
+          for name in POSTGRES_PASSWORD GRAFANA_DB_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+            printf '%s=%s\n' "$name" "$(openssl rand -hex 24)"
+          done > .env
+          echo 'CLYOTE_IMAGE=clyote:ci' >> .env
+          docker compose up --detach
+      - name: Wait for the rows, then add a file
+        working-directory: deploy/compose
+        run: |
+          set -euo pipefail
+          sql() { docker compose exec -T postgres psql -X -U clyote -d clyote -tAc "$1"; }
+          # The first run starts at the next full minute.
+          wait_for() {
+            for _ in $(seq 60); do
+              if [ "$(sql "$1" 2>/dev/null || true)" = "$2" ]; then return 0; fi
+              sleep 5
+            done
+            echo "timed out: '$1' did not give $2" >&2
+            return 1
+          }
+          wait_for 'SELECT count(*) FROM clyote_orders' 3
+          printf '%s\n' \
+            'id,status,amount,updated_at' \
+            '3,paid,42.50,2026-12-04T09:00:00Z' \
+            '4,open,7.25,2026-12-04T09:05:00Z' \
+            > project/data/more-orders.csv
+          wait_for 'SELECT count(*) FROM clyote_orders' 4
+          wait_for 'SELECT status FROM clyote_orders WHERE id = 3' paid
+      - name: Stand in for the views, while the code has none
+        working-directory: deploy/compose
+        # A build whose PostgreSQL destination does not make `clyote_control_runs` and `clyote_control_run_streams`
+        # gets two empty views with the columns the dashboard reads. It proves the rest of the
+        # Grafana profile, not the dashboard over real runs. Remove this step once the views exist.
+        run: |
+          set -euo pipefail
+          if grep -rqs run_streams ../../adapters/postgres/src; then exit 0; fi
+          echo '::warning::this build makes no run views: Grafana is checked against empty stand-ins'
+          docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U clyote -d clyote <<'SQL'
+          CREATE VIEW clyote_control_runs AS SELECT NULL::text AS pipeline_id, NULL::text AS run_id,
+            NULL::text AS kind, NULL::text AS state, NULL::timestamptz AS finished_at,
+            NULL::numeric AS seconds, NULL::bigint AS records, NULL::text AS error_code,
+            NULL::text AS failed_step, NULL::timestamptz AS recorded_at WHERE false;
+          CREATE VIEW clyote_control_run_streams AS SELECT NULL::text AS pipeline_id, NULL::text AS stream,
+            NULL::text AS write_mode, NULL::bigint AS records, NULL::text AS table_name,
+            NULL::timestamptz AS finished_at, NULL::timestamptz AS recorded_at WHERE false;
+          SQL
+      - name: Start Grafana
+        working-directory: deploy/compose
+        run: |
+          set -euo pipefail
+          docker compose --profile grafana up --detach
+          for _ in $(seq 60); do
+            if curl --silent --fail http://127.0.0.1:3000/api/health > /dev/null; then exit 0; fi
+            sleep 5
+          done
+          echo 'Grafana did not answer' >&2
+          exit 1
+      - name: Read every panel of the dashboard through Grafana
+        working-directory: deploy/compose
+        run: |
+          set -euo pipefail
+          password="$(sed -n 's/^GRAFANA_ADMIN_PASSWORD=//p' .env)"
+          api() { curl --silent --show-error --fail-with-body --user "admin:$password" "http://127.0.0.1:3000$1" "${@:2}"; }
+          api /api/datasources/uid/clyote-postgres/health | jq -e '.status == "OK"'
+          api /api/dashboards/uid/clyote-runs | jq -e '.dashboard.title == "Clyote runs"'
+          real=false
+          if grep -rqs run_streams ../../adapters/postgres/src; then real=true; fi
+          jq -r '.panels[].id' grafana/runs.json | while read -r id; do
+            body="$(jq -c --argjson id "$id" '.panels[] | select(.id == $id) | .targets[0]
+              | {from: "now-24h", to: "now", queries: [{refId, datasource, rawSql, rawQuery, format}]}' grafana/runs.json)"
+            answer="$(api /api/ds/query --header 'Content-Type: application/json' --data "$body")"
+            jq -e '.results.A.status == 200 and (.results.A.error == null)' <<< "$answer" > /dev/null
+            values="$(jq '[.results.A.frames[].data.values[0] // [] | length] | add // 0' <<< "$answer")"
+            echo "panel $id: $values values"
+            if [ "$real" = true ] && [ "$values" = 0 ]; then
+              echo "panel $id is empty" >&2
+              exit 1
+            fi
+          done
+      - name: The role of Grafana reads the views only
+        working-directory: deploy/compose
+        run: |
+          set -euo pipefail
+          password="$(sed -n 's/^GRAFANA_DB_PASSWORD=//p' .env)"
+          reader() {
+            docker compose exec -T -e PGPASSWORD="$password" postgres \
+              psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U clyote_reader -d clyote -tAc "$1"
+          }
+          reader 'SELECT count(*) FROM clyote_control_runs'
+          reader 'SELECT count(*) FROM clyote_control_run_streams'
+          for statement in \
+            'SELECT count(*) FROM clyote_orders' \
+            'SELECT count(*) FROM clyote_control_objects' \
+            'CREATE TABLE clyote_reader_probe (id integer)'; do
+            if reader "$statement"; then
+              echo "clyote_reader ran: $statement" >&2
+              exit 1
+            fi
+          done
+      - name: Show the logs
+        if: failure()
+        working-directory: deploy/compose
+        run: docker compose --profile grafana logs --no-color --tail 200

@@ -1136,7 +1136,7 @@ fn the_memory_gate_pulls_only_the_pinned_images_by_digest() {
     }
     assert!(pulled[0].contains("rust:"), "{pulled:?}");
     assert!(
-        pulled[1].contains("debian:bookworm-slim@sha256:"),
+        pulled[1].contains("debian:trixie-slim@sha256:"),
         "{pulled:?}"
     );
     assert!(
@@ -1171,7 +1171,7 @@ fn the_memory_gate_workflow_pulls_the_pinned_image_before_it_starts_a_container(
         "pull comes after the first docker run"
     );
     assert!(
-        !workflow.contains("debian:bookworm-slim"),
+        !workflow.contains("debian:trixie-slim"),
         "the workflow names the runtime image only through the gate script"
     );
 }

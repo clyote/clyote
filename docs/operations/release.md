@@ -19,8 +19,8 @@ A security fix or a wrong result may have to refuse something that worked, even 
 ## Release procedure
 
 1. Move `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and leave a new empty `## [Unreleased]` above it. The section must not be empty.
-2. Set `version = "X.Y.Z"` (or `"X.Y.Z-rc.N"` for a candidate) in the `[workspace.package]` table of `Cargo.toml`, put the same number in every `version = "=X.Y.Z"` of a dependency between the crates (`git ls-files '*Cargo.toml' | xargs sed -i 's/version = "=OLD"/version = "=X.Y.Z"/g'`; `packaging.rs` fails when one differs), put it in `cli/mcp/agent/.claude-plugin/plugin.json` too (a test of `clyote-mcp` fails when it differs), and let `Cargo.lock` follow. A candidate's section in `CHANGELOG.md` is then `## [X.Y.Z-rc.N]`.
-3. Run the toolchain and pin tests: `cargo test -p clyote-extract --test integration -- toolchain_agreement:: dockerfile_pins:: workflow_policy:: packaging::` and `cargo test -p clyote-extract --test release_workflow`.
+2. Set `version = "X.Y.Z"` (or `"X.Y.Z-rc.N"` for a candidate) in the `[workspace.package]` table of `Cargo.toml`, put the same number in every `version = "=X.Y.Z"` of a dependency between the crates (`git ls-files '*Cargo.toml' | xargs sed -i 's/version = "=OLD"/version = "=X.Y.Z"/g'`; `packaging.rs` fails when one differs), put it in `cli/mcp/agent/.claude-plugin/plugin.json` too (a test of `clyote-mcp` fails when it differs) and in the image of the `clyote` service of `deploy/compose/compose.yaml` (`release_image.rs` fails when it differs), and let `Cargo.lock` follow. A candidate's section in `CHANGELOG.md` is then `## [X.Y.Z-rc.N]`.
+3. Run the toolchain and pin tests: `cargo test -p clyote-extract --test integration -- toolchain_agreement:: dockerfile_pins:: workflow_policy:: packaging:: release_image::` and `cargo test -p clyote-extract --test release_workflow`.
 4. Optionally run the [release sweep](release-sweep.md) by hand on the commit to tag. The tag workflow does not call it.
 5. Start the workflow by hand first (Actions, Release, Run workflow). A manual run is always a dry run, see [Dry run](#dry-run). Then push `vX.Y.Z-rc.1` when you want a candidate first. That run publishes a GitHub pre-release and a signed image tagged `X.Y.Z-rc.1`, and nothing under a floating tag. Before the tag, take the executable of the dry run, add it with `clyote mcp install` to a real Claude Code and a real Codex in an empty home directory, and compare the tools each one shows with what the server lists, with and without `--allow-effects`. A client can leave a tool out without an error: 0.3.0 to 0.3.2 were released with four tools that Claude Code did not show.
 6. Push `vX.Y.Z` from the commit that passed the dry run (and the Gate). The tag then publishes the files of that dry run and builds nothing, see [Promoting a dry run](#promoting-a-dry-run).
@@ -82,7 +82,7 @@ For a pushed tag the `promote` job looks for a successful manual run of this wor
 | `require-gate` | For a tag push, the checks `gate`, `feature-matrix`, `postgres`, `mysql`, `mssql` and `repair-emulators` of the Gate workflow (`gate.yml`) concluded `success` on the tagged commit. The job reads them with the workflow token (`checks: read`) and names each check that is missing, still running or not successful. `gcs-emulator` has no `continue-on-error` and fails the Gate workflow when it fails, but it is not in this list and is not read here. A manual dry run passes without a query. |
 | `promote` | For a tag push, names a successful dry run of the same commit that still holds every artifact, or none. See [Promoting a dry run](#promoting-a-dry-run). |
 | `memory-gate` | The hosted cgroup gate at 512 MiB and 1 GiB passes, the same workflow as `.github/workflows/memory-gate.yml` (NFR-9). It runs beside the builds, and nothing is published before it passes. |
-| `build` | On native amd64 and arm64 runners: the runtime image of `deploy/Dockerfile`, checked in the local image store and written as an OCI archive with an SBOM and provenance; the Linux archive; the binary size. Fails when the executable needs a glibc above 2.34. Publishes nothing. |
+| `build` | On native amd64 and arm64 runners: the runtime image of `deploy/Dockerfile`, checked in the local image store (the image as shipped runs a Pipeline, with no network) and written as an OCI archive with an SBOM and provenance; the Linux archive; the binary size. Fails when the executable needs a glibc above 2.34. Publishes nothing. |
 | `macos` | On the macOS runner: the `darwin-arm64` archive, built with `deploy/build-binaries.sh`, installed with `install.sh` and with the Homebrew formula from a loopback server. Records what macOS does with a downloaded executable. |
 | `assemble` | Rehearses the publication against a local registry, writes the sha256 list of every artifact and attests it and the archives (`id-token: write`, `attestations: write`). |
 | `publish` | In the environment `release`. Checks the attestation and every digest, pushes the two images of the OCI archives and joins them into one image index `<image>:<version>`. The index digest is signed keylessly with cosign, and the job fails unless `cosign verify` accepts the signature for this workflow and the GitHub OIDC issuer. The SBOM is extracted and must be non-empty JSON. |
@@ -136,20 +136,23 @@ The repository holds no secret for any step below.
 
 ## Base images
 
-NFR-10 requires each release's base images to be pinned by digest. The production `deploy/Dockerfile` has two external base images. Each `FROM` line names the readable tag, then the digest, in the form `name:tag@sha256:<digest>`. Docker builds from the digest; the tag stays readable for people and for Dependabot.
+NFR-10 requires each release's base images to be pinned by digest. The production `deploy/Dockerfile` has three external base images. Each `FROM` line names the readable tag, then the digest, in the form `name:tag@sha256:<digest>`. Docker builds from the digest; the tag stays readable for people and for Dependabot.
 
 | Stage | Reference | Digest read |
 |---|---|---|
 | `builder` (the toolchain image, default of `GATE_TOOLCHAIN_IMAGE`) | `rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730` | 2026-11-12 |
-| `base` (default of `GATE_RUNTIME_IMAGE`) | `debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c` | 2026-12-23 |
+| `system` (default of `GATE_RUNTIME_IMAGE`): where `libgcc_s` and `tini` come from | `debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979` | 2026-12-25 |
+| `rootfs`: the runtime | `gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b` | 2026-12-25 |
 
-The digests were read from the local image store, which records the digest a tag resolved to when the image was pulled. Both were later read from the registry with `podman manifest inspect docker.io/library/<name>@sha256:<digest>`: each is an OCI image index that lists `linux/amd64` and `linux/arm64`, so the check below passes for both. Repeat it whenever a digest changes.
+The runtime has no shell, so the memory gate measures the executables in the Debian image of the same release, with the same glibc. `system` and `rootfs` must name the same Debian release.
+
+The `builder` digest was read from the local image store, which records the digest a tag resolved to when the image was pulled, and later from the registry; the other two were read from their registries. Each is an image index that lists `linux/amd64` and `linux/arm64`, so the check below passes for all three. Repeat it whenever a digest changes.
 
 ### Update a base image
 
 1. Read the new digest with `docker buildx imagetools inspect <tag> --format '{{json .Manifest.Digest}}'`.
-2. Edit three places for that image: the `FROM` line in `deploy/Dockerfile`, the digest date in this table, and the matching default in `dev/scripts/memory-cgroup-gate.sh`.
-3. Run `cargo test -p clyote-extract --test integration dockerfile_pins::`. The test fails when a `FROM` names an external image without a digest, when a digest is not 64 lowercase hex digits, or when the gate defaults differ from the Dockerfile's references.
+2. Edit the `FROM` line in `deploy/Dockerfile` and the digest date in this table. For `builder` and `system`, edit the matching default in `dev/scripts/memory-cgroup-gate.sh` too.
+3. Run `cargo test -p clyote-extract --test integration dockerfile_pins::`. The test fails when a `FROM` names an external image without a digest, when a digest is not 64 lowercase hex digits, when the gate defaults differ from the Dockerfile's references, or when `rootfs` is not the distroless image of the Debian release of `system`.
 4. When a tag is raised, change the digest with it; a tag change that keeps the old digest pins the old image.
 
 The test checks the shape of the digest, not its value. It cannot tell whether a digest is correct or still exists in the registry.
@@ -160,12 +163,13 @@ Each digest must name an image index that lists `linux/amd64` and `linux/arm64`.
 
 ```
 docker buildx imagetools inspect rust:1.98.1-slim-bookworm
-docker buildx imagetools inspect debian:bookworm-slim
+docker buildx imagetools inspect debian:trixie-slim
+docker buildx imagetools inspect gcr.io/distroless/base-nossl-debian13:nonroot
 ```
 
 Inspect the pinned digest itself, for example `docker buildx imagetools inspect rust@sha256:<digest>`, to check the exact artifact rather than whatever the tag points to today. `crane manifest` gives the same answer. The repository's tests do not run this check.
 
 ### Known gaps
 
-- The runtime stage installs `ca-certificates`, `passwd` and `tini` with `apt-get` without version pins. A digest fixes the base image only, so two builds from the same digest can install different package versions. Pinning the apt packages is not done yet.
-- `dev/scripts/memory-cgroup-gate.sh` uses the two pinned references by default, so the gate measures the image the product ships. Setting `GATE_TOOLCHAIN_IMAGE` or `GATE_RUNTIME_IMAGE` overrides them for that run only. Only `memory-cgroup-gate.sh pull` pulls an image, and the workflow calls it before the cgroup-version check; `run` refuses when the runtime image is missing. The cgroup-version check starts a container from the pinned runtime image.
+- The `system` stage installs `tini` with `apt-get` without a version pin. A digest fixes the base image only, so two builds from the same digest can install different versions of it. `libgcc_s` comes with the pinned image.
+- `dev/scripts/memory-cgroup-gate.sh` uses the references of `builder` and `system` by default, so the gate measures what the product ships on the Debian release it ships. Setting `GATE_TOOLCHAIN_IMAGE` or `GATE_RUNTIME_IMAGE` overrides them for that run only. Only `memory-cgroup-gate.sh pull` pulls an image, and the workflow calls it before the cgroup-version check; `run` refuses when the runtime image is missing. The cgroup-version check starts a container from the pinned gate image.
