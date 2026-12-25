@@ -9,6 +9,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Added
 
+- **Stripe, HubSpot, Salesforce and Jira come with the binary.** `create pipeline --source stripe` (or `hubspot`, `salesforce`, `jira`) needs no download. All four are experimental: written from the public documentation and never run against the live service. Jira reads a Jira Cloud site.
 - **The word Experimental beside a source.** `list manifests` has a new last column `STABILITY` and `--json` a `stability` field, `show manifest` says it, the guided question of `create pipeline` writes it beside the id, and `create pipeline` and `validate` print a notice (`experimental_source` with `--json`). `github` and `gtfs-realtime` are experimental, and so is a later version of them pulled from the registry.
 - **The `error_message` of a manifest's retry rule is shown** with the error that ends the run, as `Source message:` and in `source_message` with `--json`. It may read fields of the response. Secrets are masked and it is at most 300 characters. See [The message of a rule](docs/reference/clyote-manifest.md#the-message-of-a-rule).
 - **`auth.type: oauth2_jwt_bearer` in a manifest.** An access token is asked with a JWT signed by the private key of a secret, the way a service account signs in. A manifest that uses it says `min_clyote: 0.4.4`. See [A signed JWT for an access token](docs/reference/clyote-manifest.md#a-signed-jwt-for-an-access-token-oauth2_jwt_bearer).
@@ -16,6 +17,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Changed
 
 - **A manifest of your project wins over the packaged one of its id.** `create pipeline` uses it and says so (`project_manifest_notice` with `--json`), where it refused it with `CLY-MANIFEST-ID-AMBIGUOUS`: a newer version from `create manifest --from-registry` now works. The refusal stays under the id of a source type, for a manifest of another `kind`.
+- **The names `hubspot`, `jira`, `salesforce` and `stripe` are taken.** `create manifest <name>`, and `create pipeline <name>` with `--url` or `--from-openapi`, refuse a new draft of one of these names (`CLY-MANIFEST-ID-AMBIGUOUS`), as they refuse `github` and `pokeapi`. A script that does this needs another name. A manifest your project already has under one of them is still used.
 
 ### Fixed
 

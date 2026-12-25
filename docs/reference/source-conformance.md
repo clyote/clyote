@@ -6,7 +6,7 @@ A recording holds the HTTP exchanges of a run of a source: each request and its 
 
 A recording marked hand-written was written from the public documentation of the API. No request was observed, so it shows that the manifest and the paginator agree with that documentation, not that the live API answers so. It stays unverified until `clyote sample --record <folder>` has recorded the live source.
 
-2 of 13 sources have a recording that replays.
+2 of 17 sources have a recording that replays.
 
 | Source | Transport | Recording | Exchanges | Origin | Replay |
 | --- | --- | --- | --- | --- | --- |
@@ -17,9 +17,13 @@ A recording marked hand-written was written from the public documentation of the
 | `files` | not HTTP | none | - | - | not applicable |
 | `github` | HTTP | none | - | - | no recording |
 | `gtfs-realtime` | HTTP | none | - | - | no recording |
+| `hubspot` | HTTP | none | - | - | no recording |
+| `jira` | HTTP | none | - | - | no recording |
 | `mssql` | not HTTP | none | - | - | not applicable |
 | `mysql` | not HTTP | none | - | - | not applicable |
 | `pokeapi` | HTTP | `first-page` | 1 | hand-written, unverified | replays |
 | `postgres` | not HTTP | none | - | - | not applicable |
+| `salesforce` | HTTP | none | - | - | no recording |
 | `sheets` | not HTTP | none | - | - | not applicable |
+| `stripe` | HTTP | none | - | - | no recording |
 | `view` | not HTTP | none | - | - | not applicable |

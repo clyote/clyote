@@ -44,6 +44,9 @@ fn sample_config(id: &str) -> Value {
     match id {
         "api" => json!({"page_size": 100}),
         "github" => json!({"owner": "rust-lang", "repositories": ["log"]}),
+        "hubspot" | "stripe" => json!({}),
+        "jira" => json!({"site": "example.atlassian.net", "email": "reader@example.com"}),
+        "salesforce" => json!({"my_domain": "example", "client_id": "example-client"}),
         "pokeapi" => json!({"page_size": 200}),
         "gtfs-realtime" => json!({
             "vehicle_positions_url": "https://feeds.example.com/vehicle-positions",
@@ -53,6 +56,18 @@ fn sample_config(id: &str) -> Value {
         other => panic!(
             "sources/{other} has no sample config in shipped_source_goldens.rs: add the settings its config_schema requires"
         ),
+    }
+}
+
+/// The settings a source takes as a secret, each with a reference nothing reads: loading a
+/// Pipeline resolves no secret.
+fn sample_secrets(id: &str) -> &'static [&'static str] {
+    match id {
+        "hubspot" => &["access_token"],
+        "jira" => &["api_token"],
+        "salesforce" => &["client_secret"],
+        "stripe" => &["api_key"],
+        _ => &[],
     }
 }
 
@@ -130,12 +145,16 @@ fn project(id: &str, version: &str, files: &[String], manifest: &Value) -> PathB
             json!({"name": stream["name"], "sync_mode": mode})
         })
         .collect();
+    let mut source = json!({"manifest": id, "config": sample_config(id)});
+    for name in sample_secrets(id) {
+        source["secrets"][*name] = json!("env:EXAMPLE_SECRET");
+    }
     let pipeline = dir.join("pipelines/pipeline.json");
     std::fs::write(
         &pipeline,
         serde_json::to_vec_pretty(&json!({
             "api_version": "clyote/v1", "kind": "pipeline", "id": "golden",
-            "source": {"manifest": id, "config": sample_config(id)},
+            "source": source,
             "destination": {
                 "manifest": "gcs", "config": {"bucket": "example-bucket", "format": "parquet"}
             },

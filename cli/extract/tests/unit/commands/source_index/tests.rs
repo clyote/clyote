@@ -210,6 +210,10 @@ fn the_experimental_ids_of_the_embedded_index_are_these() {
     let word = |id: &str| index.stability(id);
     assert_eq!(word("github"), Some("experimental"));
     assert_eq!(word("gtfs-realtime"), Some("experimental"));
+    for id in ["hubspot", "jira", "salesforce", "stripe"] {
+        assert_eq!(word(id), Some("experimental"), "{id}");
+        assert_eq!(index.experimental_reason(id), Some(NOT_PROVEN), "{id}");
+    }
     assert_eq!(word("pokeapi"), Some("stable"));
     assert_eq!(word("api"), Some("stable"));
 }
