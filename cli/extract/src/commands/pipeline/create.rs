@@ -1175,7 +1175,7 @@ fn create(
             clyote_core::product::binary::CLI
         )
     });
-    let experimental = source::experimental_notice(&manifest.id, &sha256_hex(&manifest.bytes));
+    let experimental = source::experimental_notice(&manifest.id, &manifest.bytes);
     // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
     let warnings = destination_side
         .as_ref()

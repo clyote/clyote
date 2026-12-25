@@ -40,7 +40,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. | the manifest and its pin in `product.lock` |
 | `clyote remove stage <name> --pipeline P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
 | `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the project, in folders or written as one file: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
-| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the project. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one, `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list), and `stability`, `stable` or `experimental`. With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`), and `stability`. A source type has no `stability` (`-`, `null` with `--json`), and nor does a local manifest that has the bytes of no published version the binary knows. The versions come from the index this binary embeds; the command sends no request. The shipped ones are `github`, `pokeapi` and one manifest for each database, file and spreadsheet source type the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one; under the id of a source type it is yours to edit and shadows only when its `kind` differs. | nothing |
+| `clyote list manifests [--dir DIR]` | Every source manifest: the ones this binary ships and the ones under `manifests/` of the project. Columns `id`, `version`, `kind`, `origin` (`shipped` or `local`), `path` for a local one, `available`, the published versions of the id that `create manifest --from-registry` can download (`-` for a manifest the index does not list), and `stability`, `stable` or `experimental`. With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`), and `stability`. A source type has no `stability` (`-`, `null` with `--json`), and nor does a local manifest that has the bytes of no published version the binary knows, with one exception: a manifest whose `id` is experimental and whose `version` is later than every one the binary knows, as `--from-registry` writes it after a release, keeps `experimental`. The versions come from the index this binary embeds; the command sends no request. The shipped ones are `github`, `pokeapi` and one manifest for each database, file and spreadsheet source type the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under a shipped id with bytes of no published version of it is marked as shadowing the shipped one; under the id of a source type it is yours to edit and shadows only when its `kind` differs. | nothing |
 | `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
 | `clyote list streams [pipeline]` | The streams the source of a pipeline offers, with their schemas and sync modes: a table at a terminal, and one line of JSON elsewhere or with `--json`. It reads the source. | nothing |
 | `clyote list runs [pipeline] [--limit N]` | The newest runs of a pipeline. | nothing |
@@ -400,7 +400,7 @@ What the command checks, before any file is written:
   destination this build does not compile is refused with `CLY-TYPE-NOT-COMPILED`, which names the
   Cargo feature that provides it.
 - **An experimental source is named.** When the source is a published version of an experimental
-  manifest, the command prints `Notice: source <id> is experimental:` and what is not proven of it,
+  manifest, or a later version of one than the binary knows, the command prints `Notice: source <id> is experimental:` and what is not proven of it,
   and `--json` adds `experimental_source` with `source_id`, `stability` and `notice`.
 - **Streams resolve.** A `--stream` that names no stream, a sync mode the stream does not offer, or the
   same stream twice exits 2 with `CLY-PIPELINE-STREAM-INVALID`. A manifest that declares
@@ -782,7 +782,8 @@ the first instead of running twice. The key has 1 to 128 ASCII letters, digits, 
 or with `--verbose`, the digests of the Pipeline, its source and its destination. When the destination type is
 declared `experimental` in its manifest, it then prints one line that starts with `Notice:` and names
 the destination page, and `--json` adds an `experimental_destination` block with the same sentence.
-A source that is a published version of an experimental manifest has a `Notice:` line of its own,
+A source that is a published version of an experimental manifest, or a later version of one, has a
+`Notice:` line of its own,
 and `--json` adds an `experimental_source` block. A notice does not change the exit status: a
 Pipeline that is valid stays valid.
 

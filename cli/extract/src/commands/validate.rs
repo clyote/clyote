@@ -25,7 +25,7 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination type is declared `experimental`: a notice, not a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_destination: Option<serde_json::Value>,
-    /// Present only when the source is a published version of an experimental manifest.
+    /// Present only when the source is a published or later version of an experimental manifest.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_source: Option<serde_json::Value>,
     /// Present only when `extract.parallel` asks for more than the run reads or writes at once.
@@ -126,7 +126,7 @@ fn experimental_source(
     loaded: &clyote_core::ValidatedConfiguration,
 ) -> Option<(String, String)> {
     let id = document["source"]["manifest"].as_str()?;
-    let notice = super::source::experimental_notice(id, &loaded.report.source_sha256)?;
+    let notice = super::source::experimental_notice(id, &loaded.source_bytes)?;
     Some((id.to_owned(), notice))
 }
 

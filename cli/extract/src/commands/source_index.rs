@@ -253,6 +253,13 @@ impl Index {
         })
     }
 
+    /// Whether `version` is later than every version of `id` listed here.
+    pub(crate) fn is_newer(&self, id: &str, version: Version) -> bool {
+        self.versions(id)
+            .last()
+            .is_some_and(|newest| newest.number < version)
+    }
+
     /// What is not proven of `id`, when it is experimental.
     pub(crate) fn experimental_reason(&self, id: &str) -> Option<&str> {
         self.experimental.get(id).map(String::as_str)

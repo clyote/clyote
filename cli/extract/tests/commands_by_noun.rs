@@ -265,6 +265,48 @@ fn a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
 }
 
 #[test]
+fn a_later_version_of_an_experimental_id_keeps_the_word_and_no_other_edit_does() {
+    let github = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/github/0.1.0/manifest.yaml"),
+    )
+    .unwrap();
+    let later = |text: &str, version: &str| {
+        let line = format!("\nversion: {version}\n");
+        assert!(text.contains(&line));
+        text.replacen(&line, "\nversion: 9.0.0\n", 1)
+    };
+    let stability = |id: &str, manifest: &str| {
+        let scratch = Scratch::new("later");
+        write(
+            &scratch.0,
+            &format!("manifests/{id}/manifest.yaml"),
+            manifest,
+        );
+        let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
+        let listed = json_of(&output);
+        listed["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|source| source["id"] == id)
+            .unwrap()["stability"]
+            .clone()
+    };
+    assert_eq!(
+        stability("github", &later(&github, "0.1.0")),
+        "experimental"
+    );
+    assert_eq!(
+        stability("github", &format!("{github}# edited locally\n")),
+        Value::Null
+    );
+    assert_eq!(
+        stability("pokeapi", &later(&shipped_pokeapi(), "0.1.1")),
+        Value::Null
+    );
+}
+
+#[test]
 fn a_local_copy_of_an_earlier_published_version_does_not_shadow() {
     let scratch = Scratch::new("earlier");
     let earlier = std::fs::read_to_string(
