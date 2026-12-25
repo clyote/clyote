@@ -143,6 +143,8 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
     };
     super::super::panic_hook::set_pipeline(&loaded.pipeline_id);
     let mut runs = 0u32;
+    // What the runs of this call warned about, each once.
+    let mut warnings: Vec<String> = Vec::new();
     loop {
         let pointer = match store.as_mut() {
             Some(store) => match read_pointer_snapshot(store, &loaded.pipeline_id, READ_TIMEOUT) {
@@ -263,6 +265,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
                     after: before.as_ref(),
                     ..base
                 },
+                &warnings,
             );
             return EXIT_SUCCESS;
         }
@@ -281,6 +284,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         let _ = clyote_core::sources::failure::take_failure();
         let _ = clyote_core::sources::failure::take_refused_host();
         let _ = clyote_core::sources::failure::take_refused_source();
+        let _ = clyote_core::sources::warnings::take();
         let result = {
             let owner = format!("local-{attempt_id}");
             runtime.run(
@@ -305,6 +309,16 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         let step_failure = clyote_core::sources::failure::take_failure();
         let refused_host = clyote_core::sources::failure::take_refused_host();
         let refused_source = clyote_core::sources::failure::take_refused_source();
+        // What the run warned about: an event for a log, a `Warning:` line for a person.
+        let said = clyote_core::sources::warnings::take();
+        if !clyote_runtime::view::for_steps() {
+            super::super::telemetry::emit_read_warnings(&run_id, &loaded.pipeline_id, &[], &said);
+        }
+        for warning in &said {
+            if !warnings.contains(warning) {
+                warnings.push(warning.clone());
+            }
+        }
         let (state, error_code) = clyote_core::commit::run_outcome_state(&result);
         let step_failure = result::is_failure_state(state).then(|| {
             step_failure.unwrap_or_else(|| clyote_core::sources::failure::unrecorded(error_code))
@@ -407,7 +421,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         };
         if more {
             if !json {
-                print(console, false, &report);
+                print(console, false, &report, &said);
             }
             // A run that stepped aside for a live run is followed by one that waits for it: until
             // the live run has started, or one deadline of this repair at most.
@@ -426,7 +440,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
             }
             continue;
         }
-        print(console, json, &report);
+        print(console, json, &report, if json { &warnings } else { &said });
         return match &result {
             Ok((manifest, _)) => {
                 let state = match manifest.status {
@@ -466,12 +480,19 @@ fn log_event<'a>(
 }
 
 /// Print one invocation's outcome as text, or as the one JSON document.
-fn print(console: &mut dyn Console, json: bool, outcome: &Outcome<'_>) {
+fn print(console: &mut dyn Console, json: bool, outcome: &Outcome<'_>, warnings: &[String]) {
     if json {
-        console.out(&outcome.value().to_string());
+        let mut value = outcome.value();
+        if !warnings.is_empty() {
+            value["warnings"] = serde_json::json!(warnings);
+        }
+        console.out(&value.to_string());
     } else {
         for line in outcome.lines() {
             console.out(&line);
+        }
+        for warning in warnings {
+            console.err(&format!("Warning: {warning}"));
         }
     }
 }

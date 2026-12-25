@@ -463,14 +463,18 @@ whose partitions share one cursor are repaired through the partitions the live r
   record) is read in every later window, and its rows of the earlier windows are the live run's.
 - **`replace`.** A window replaces its period once, after the rows of every partition of it are staged and
   committed, on object stores and tables alike. The period is the same for every partition, so the rows a stream's
-  partitions hold in it are replaced together. Every partition with a saved position is read; a parent or partition
-  that is no longer listed loses its rows of the period, as any row the source no longer gives.
+  partitions hold in it are replaced together. A parent or partition that is no longer listed loses its rows of the
+  period, as any row the source no longer gives. A listed partition with no saved position is not read: the next
+  run reads it, and rows of the period that a run loaded for it are deleted. The repair warns of both, with the
+  numbers, before the first window.
 - **Ignored answers.** With `replace`, a partition or parent that answers with an error the manifest ignores, other
   than a 404 or a 410, stops the window with `CLY-REPAIR-REPLACE-IGNORED`, and nothing of it is committed or
   deleted. A 404 or a 410 says there is no data, and the window goes on.
 - **Full saved position.** The saved position of a stream with a cursor for each partition holds up to 64 KiB, and
   drops partitions beyond that (`clyote_partition_states_evicted` in the log). `replace` on such a stream is refused
   with `CLY-REPAIR-PARTITION-STATE-FULL`, because it would delete the rows of a partition it does not know to read.
+  A position that was full and has shrunk since is not recognised, as with `partition_retry`: if the log ever
+  showed `clyote_partition_states_evicted` for the stream, do not use `replace`.
   `skip_existing` and `when_changed` delete nothing and run; they need a primary key and, on an object store,
   Parquet output. A stream without these cannot be repaired while its saved position is full. If a replacing repair
   of the stream is open, abandon it first (`clyote repair --abandon`).
@@ -853,6 +857,7 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `checkpoint_outputs` | array | The objects this run committed, as `clyote run --json` lists them. |
 | `run_record` | string or null | The URI of the run record. |
 | `publication_warnings` | array | As for `clyote run --json`. |
+| `warnings` | array | What the runs warned about, such as partitions a `replace` does not read again. Absent when there is nothing to say. |
 | `run_arguments` | object or null | The same arguments again, when windows remain; `null` when the repair is complete. |
 | `runs` | integer | With `--max-runs`, the runs this invocation made. |
 

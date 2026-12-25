@@ -61,6 +61,64 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .map(|live| resolution.read_limit(live))
     }
 
+    /// Warns, before the first window of a replacing repair, about the partitions whose rows of
+    /// the period it cannot put back: saved ones that are no longer listed, and listed ones with
+    /// no saved position. `listed` holds the keys of the listed partitions, sorted.
+    fn note_unread_partitions(
+        &self,
+        stream: &Stream,
+        index: usize,
+        resolution: &RepairResolution,
+        listed: &[(String, usize)],
+    ) {
+        let Some(cursor) = &stream.cursor else {
+            return;
+        };
+        let none = serde_json::Map::new();
+        let saved = self
+            .cursor_states
+            .get(&index)
+            .and_then(Value::as_object)
+            .unwrap_or(&none);
+        let (owed, window) = (
+            self.owed_state_key_of(index),
+            self.window_state_key_of(index),
+        );
+        let gone = saved
+            .iter()
+            .filter(|(key, value)| {
+                key.len() == 64
+                    && **key != owed
+                    && **key != window
+                    && !execution::cursor::is_parent_state_key(
+                        stream.partition.as_ref(),
+                        key,
+                        &self.plan.available_stream_keys,
+                    )
+                    && listed
+                        .binary_search_by(|(other, _)| other.cmp(key))
+                        .is_err()
+                    && parse_cursor_datetime(cursor, value)
+                        .is_ok_and(|live| resolution.read_limit(live) > resolution.from)
+            })
+            .count();
+        let unsaved = listed
+            .iter()
+            .filter(|(key, _)| !saved.contains_key(key))
+            .count();
+        let name = crate::commit::stream_label(&resolution.stream);
+        if gone > 0 {
+            crate::sources::warnings::note(format!(
+                "repair of {name}: {gone} partition(s) with a saved position are no longer listed; their rows of the period are deleted and not read again"
+            ));
+        }
+        if unsaved > 0 {
+            crate::sources::warnings::note(format!(
+                "repair of {name}: {unsaved} listed partition(s) have no saved position and are not read; the next run reads them, and rows of the period that a run loaded for them are deleted"
+            ));
+        }
+    }
+
     /// Read the range through every partition of `product`, one window after the other, and end
     /// the repair when the last window is committed. A run that stops between two windows ends
     /// there: the next run resumes at the first window the entry has not committed.
@@ -84,6 +142,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
         keys.sort_unstable();
         keys.dedup_by(|later, earlier| later.0 == earlier.0);
+        if self.replaces_partitions() && stream.partitioned_state() {
+            self.note_unread_partitions(stream, index, &resolution, &keys);
+        }
         let mut order = Vec::with_capacity(keys.len());
         for (key, ordinal) in keys {
             match self.repair_partition_limit(stream, index, &resolution, &key) {

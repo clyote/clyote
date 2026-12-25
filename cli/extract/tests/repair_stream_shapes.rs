@@ -272,6 +272,14 @@ impl Source {
             .count()
     }
 
+    /// Replace the parents the source lists.
+    fn set_parents(&self, parents: &[(&str, &str)]) {
+        *self.state.parents.lock().unwrap() = parents
+            .iter()
+            .map(|(id, updated_at)| ((*id).to_owned(), (*updated_at).to_owned()))
+            .collect();
+    }
+
     fn set_parent(&self, id: &str, updated_at: &str) {
         for parent in self.state.parents.lock().unwrap().iter_mut() {
             if parent.0 == id {
@@ -1246,6 +1254,35 @@ on_both!(
     replace_reads_a_parent_older_than_the_clock_start,
     local_replace_reads_a_parent_older_than_the_clock_start,
     duckdb_replace_reads_a_parent_older_than_the_clock_start
+);
+
+/// `p2` is gone and `p3` is new: a `replace` says that it cannot put their rows back.
+fn replace_says_what_it_does_not_read_again(dest: &mut dyn Dest) {
+    let label = dest.label();
+    let stream = Shape::ChildrenBounded.stream();
+    let family = family(dest, Shape::ChildrenBounded, PARENT_UPDATED_AT);
+    family
+        .api
+        .set_parents(&[("p1", PARENT_UPDATED_AT), ("p3", PARENT_UPDATED_AT)]);
+    let repair = repair_day(dest, &family, 3, "replace");
+    let warnings = repair["warnings"].to_string();
+    for said in [
+        "1 partition(s) with a saved position are no longer listed",
+        "1 listed partition(s) have no saved position",
+    ] {
+        assert!(warnings.contains(said), "{label}: {said}: {repair}");
+    }
+    assert_eq!(
+        by_day(&dest.rows(stream), 3),
+        pairs(&[(1031, "v1"), (1032, "v1")]),
+        "{label}: the rows of the parent that is gone are deleted"
+    );
+}
+
+on_both!(
+    replace_says_what_it_does_not_read_again,
+    local_replace_says_what_it_does_not_read_again,
+    duckdb_replace_says_what_it_does_not_read_again
 );
 
 fn replace_stops_at_an_ignored_403(dest: &mut dyn Dest) {
