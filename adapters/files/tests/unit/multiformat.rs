@@ -759,6 +759,41 @@ fn local_listing_reports_each_file_once_through_aliases_and_cycles() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+// Linux only: not every file system takes a name that is not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn local_listing_says_what_it_leaves_out() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+    let root = local_test_root("left-out");
+    let data = root.join("in");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("a.csv"), b"id\n1\n").unwrap();
+    std::fs::write(root.join("outside.csv"), b"id\n2\n").unwrap();
+    symlink(root.join("outside.csv"), data.join("b.csv")).unwrap();
+    symlink(root.join("gone.csv"), data.join("c.csv")).unwrap();
+    std::fs::write(data.join(OsStr::from_bytes(b"d\xff.csv")), b"id\n3\n").unwrap();
+    let _ = clyote_core::sources::warnings::take();
+
+    let prefix = format!("{}/", data.display());
+    let listed = LocalDirectorySourceStore::new()
+        .list(&prefix, 100, Duration::from_secs(5))
+        .expect("list");
+
+    let paths: Vec<_> = listed.iter().map(|object| object.path.clone()).collect();
+    assert_eq!(paths, vec![format!("{prefix}a.csv")]);
+    assert_eq!(
+        clyote_core::sources::warnings::take(),
+        vec![format!(
+            "3 entries of file://{prefix} were not read: 1 link that leads outside the folder, \
+             1 link with no target and 1 name that is not UTF-8."
+        )]
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg(unix)]
 #[test]
 fn local_rewrite_with_the_same_length_and_modification_time_is_a_new_generation() {

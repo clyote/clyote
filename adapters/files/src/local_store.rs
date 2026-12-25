@@ -1,9 +1,10 @@
 //! Local filesystem [`SourceObjectStore`] for `file:///` stream prefixes.
 //!
-//! Walks regular files under the stream's directory prefix and refuses symbolic links that leave
-//! the root directory. Every directory and every file is visited once by its resolved path, so a
-//! symbolic link to a directory or file inside the root adds no second listing and a link to a
-//! parent directory cannot make the walk loop.
+//! Walks regular files under the stream's directory prefix. Symbolic links that leave the root
+//! directory or have no target, and files whose names are not UTF-8, are left out of the listing,
+//! and the listing notes one warning with how many there were. Every directory and every file is
+//! visited once by its resolved path, so a symbolic link to a directory or file inside the root
+//! adds no second listing and a link to a parent directory cannot make the walk loop.
 //!
 //! A file's generation is derived from its byte length, its modification time and, where the
 //! platform reports them, its status-change time and file identity. A writer can restore a
@@ -58,6 +59,9 @@ impl SourceObjectStore for LocalDirectorySourceStore {
             &mut visited,
             &mut results,
         )?;
+        if let Some(warning) = visited.left_out.warning(prefix) {
+            clyote_core::sources::warnings::note(warning);
+        }
         Ok(results)
     }
 
@@ -102,11 +106,63 @@ impl SourceObjectStore for LocalDirectorySourceStore {
     }
 }
 
-/// Resolved paths already walked or listed in one listing.
+/// What one listing has walked or listed, by resolved path, and what it left out.
 #[derive(Default)]
 struct Visited {
     directories: HashSet<PathBuf>,
     files: HashSet<PathBuf>,
+    left_out: LeftOut,
+}
+
+/// The entries of one folder that a listing does not read.
+#[derive(Default)]
+struct LeftOut {
+    outside: usize,
+    no_target: usize,
+    not_utf8: usize,
+}
+
+impl LeftOut {
+    /// Counts and no names: a name that is left out can hold any byte.
+    fn warning(&self, prefix: &str) -> Option<String> {
+        let kinds = [
+            (
+                self.outside,
+                "link that leads outside the folder",
+                "links that lead outside the folder",
+            ),
+            (
+                self.no_target,
+                "link with no target",
+                "links with no target",
+            ),
+            (
+                self.not_utf8,
+                "name that is not UTF-8",
+                "names that are not UTF-8",
+            ),
+        ];
+        let mut parts: Vec<String> = kinds
+            .iter()
+            .filter(|(count, _, _)| *count > 0)
+            .map(|&(count, one, more)| format!("{count} {}", if count == 1 { one } else { more }))
+            .collect();
+        let last = parts.pop()?;
+        let reasons = if parts.is_empty() {
+            last
+        } else {
+            format!("{} and {last}", parts.join(", "))
+        };
+        let total = self.outside + self.no_target + self.not_utf8;
+        let (entries, were) = if total == 1 {
+            ("entry", "was")
+        } else {
+            ("entries", "were")
+        };
+        Some(format!(
+            "{total} {entries} of file://{prefix} {were} not read: {reasons}."
+        ))
+    }
 }
 
 fn walk_dir(
@@ -126,10 +182,19 @@ fn walk_dir(
     paths.sort();
     for entry_path in paths {
         let sym_meta = fs::symlink_metadata(&entry_path).map_err(|_| CommitError::StoreFailure)?;
-        let resolved = entry_path
-            .canonicalize()
-            .map_err(|_| CommitError::StoreFailure)?;
+        let resolved = match entry_path.canonicalize() {
+            Ok(path) => path,
+            Err(error)
+                if sym_meta.file_type().is_symlink()
+                    && error.kind() == std::io::ErrorKind::NotFound =>
+            {
+                visited.left_out.no_target += 1;
+                continue;
+            }
+            Err(_) => return Err(CommitError::StoreFailure),
+        };
         if !resolved.starts_with(canonical_root) {
+            visited.left_out.outside += 1;
             continue;
         }
         if sym_meta.file_type().is_dir() || (sym_meta.file_type().is_symlink() && resolved.is_dir())
@@ -142,15 +207,19 @@ fn walk_dir(
             if !visited.files.insert(resolved.clone()) {
                 continue;
             }
+            let rel = resolved
+                .strip_prefix(canonical_root)
+                .map_err(|_| CommitError::StoreFailure)?;
+            let Some(rel) = rel.to_str() else {
+                visited.left_out.not_utf8 += 1;
+                continue;
+            };
             if out.len() >= limit {
                 return Err(CommitError::StagingLimitExceeded);
             }
             let meta = fs::metadata(&resolved).map_err(|_| CommitError::StoreFailure)?;
-            let rel = resolved
-                .strip_prefix(canonical_root)
-                .map_err(|_| CommitError::StoreFailure)?;
             let normalized_prefix = prefix.trim_end_matches('/');
-            let logical_path = format!("{normalized_prefix}/{}", rel.to_string_lossy());
+            let logical_path = format!("{normalized_prefix}/{rel}");
             let updated_at = meta
                 .modified()
                 .ok()

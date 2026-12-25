@@ -340,7 +340,8 @@ every listed name in memory.
   rewrite. A change of permissions or a rename also counts as one, so such a file is read again
   (at-least-once). A file that changes while a run reads it is skipped by that run and read by the
   next. A file reached through several names (a symbolic link to a file or directory inside the
-  prefix) is listed once, under its resolved path.
+  prefix) is listed once, under its resolved path. A link that leads outside the prefix or has no
+  target, and a file whose name is not UTF-8, is not read, and the run says how many there were.
 - **Deleted object.** Not detected. Rows an earlier run read from it stay in every output table. Delete
   or correct them in the output by writing the keys again from new objects.
 - **Half-written object.** An object store makes an object visible only once its upload completes, so a
