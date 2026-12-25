@@ -929,3 +929,192 @@ fn operation_specification_preserves_a_valid_open_adapter_schema() {
         "{spec}"
     );
 }
+
+/// Every destination that writes a run's rows takes them from `execute_selected_checked`, where
+/// `record_as: flat` opens them: an adapter that runs a source otherwise would write nulls.
+#[test]
+fn no_adapter_writes_the_rows_of_an_unchecked_execution() {
+    fn rust_files(directory: &std::path::Path, files: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                rust_files(&path, files);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    let adapters = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+    let mut files = Vec::new();
+    for entry in fs::read_dir(adapters).unwrap() {
+        let sources = entry.unwrap().path().join("src");
+        if sources.is_dir() {
+            rust_files(&sources, &mut files);
+        }
+    }
+    assert!(!files.is_empty());
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("execute_selected("), "{}", file.display());
+    }
+}
+
+#[cfg(feature = "postgres")]
+mod opened_columns {
+    use super::*;
+    use clyote_core::execution::{
+        ExecutionError, ExecutionOutcome, HttpPort, HttpRequest, HttpResponse, Limits, Mode,
+        RecordSink, SecretBackend, SecretValue, SystemClock,
+    };
+    use clyote_core::sources::{RecordShape, SourceAdapter, SourceRunContext};
+    use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+    /// A source that hands one row over as a page and once more as an owned page.
+    struct Rows;
+
+    impl SourceAdapter for Rows {
+        fn source_type(&self) -> &'static str {
+            "recordasrows"
+        }
+
+        fn record_shape(&self) -> RecordShape {
+            RecordShape::Document
+        }
+
+        fn execute(
+            &self,
+            mut context: SourceRunContext<'_>,
+        ) -> Result<ExecutionOutcome, ExecutionError> {
+            let row = json!({"id": 1, "customer": {"name": "Ana"}});
+            context.sink.page(0, std::slice::from_ref(&row))?;
+            context.sink.owned_page(0, vec![row])?;
+            Ok(ExecutionOutcome::new())
+        }
+    }
+
+    /// The rows the destination's side receives.
+    #[derive(Default)]
+    struct Received(Vec<Value>);
+
+    impl RecordSink for Received {
+        fn page(&mut self, _: usize, records: &[Value]) -> Result<(), ExecutionError> {
+            self.0.extend_from_slice(records);
+            Ok(())
+        }
+    }
+
+    struct Offline;
+
+    impl HttpPort for Offline {
+        fn send(
+            &mut self,
+            _: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            Err(ExecutionError::Unsupported)
+        }
+    }
+
+    impl SecretBackend for Offline {
+        fn access(&mut self, _: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
+            Err(ExecutionError::Unsupported)
+        }
+    }
+
+    /// Whether the destination is a table that takes each column from the row by its name, or an
+    /// object store that reads the column by its path, the column `flat` opened has its value.
+    #[test]
+    fn every_table_destination_receives_opened_values() {
+        register_destinations().unwrap();
+        clyote_core::sources::register(Arc::new(Rows)).unwrap();
+        let schema = json!({"type":"object","required":["id"],"properties":{
+            "id":{"type":"integer"},
+            "customer":{"type":["object","null"],"properties":{"name":{"type":"string"}}}
+        }});
+        let fixture = Fixture::new();
+        fixture.write(
+            "source.json",
+            &json!({"kind":"postgres","streams":[{"name":"orders","schema":"public",
+                "table":"orders","primary_key":["id"],"json_schema":schema}]}),
+        );
+        fixture.write(
+            "pipeline.json",
+            &json!({"id":"contract-test",
+                "streams":[{"name":"orders","sync_mode":"full_refresh"}],
+                "config":{"host":"example.invalid","database":"contract","username":"reader"},
+                "secrets":{"password":"env:CONTRACT_TEST_PASSWORD"}}),
+        );
+        let mut proved = 0;
+        for kind in compiled_types() {
+            let id = kind.id;
+            let manifest = clyote_core::destinations::catalog_entry(id)
+                .unwrap()
+                .manifest;
+            if !manifest["record_as"]["values"]
+                .as_array()
+                .is_some_and(|values| values.iter().any(|value| value == "flat"))
+            {
+                continue;
+            }
+            fixture.write(
+                "project.json",
+                &json!({"api_version":"clyote/v1",
+                    "source":{"id":"contract-source","type":"postgres","manifest":"source.json"},
+                    "pipeline":"pipeline.json",
+                    "destination":{"type":id,"config":"destination.json"}}),
+            );
+            let mut destination = fixture.destination(id, "append");
+            destination["schema"] = schema.clone();
+            destination["record_as"] = json!("flat");
+            fixture.write("destination.json", &destination);
+            let arguments = project_args::triple(&fixture.0.join("project.json"));
+            let loaded = clyote_core::load_pipeline(
+                std::path::Path::new(arguments.last().unwrap()),
+                clyote_core::LoadScope::All,
+                None,
+            )
+            .unwrap_or_else(|failure| panic!("{id}: {:?}", failure.0));
+            let plan = &loaded.plan;
+
+            let mut received = Received::default();
+            let limits = Limits::default();
+            let pins = BTreeMap::new();
+            let mut clock = SystemClock::default();
+            plan.execute_selected_checked(
+                "recordasrows",
+                SourceRunContext {
+                    config: plan.source_config(),
+                    secret_references: plan.secret_references(),
+                    selected_streams: plan.selected_stream_descriptors(),
+                    adapter_plan: plan.source_adapter_plan(),
+                    committed_cursor_states: BTreeMap::new(),
+                    limits: &limits,
+                    mode: Mode::Extract,
+                    allow_incremental: false,
+                    pins: &pins,
+                    http: &mut Offline,
+                    secrets: &mut Offline,
+                    clock: &mut clock,
+                    sink: clyote_core::protect::SourceSink::new(&mut received, plan.protection()),
+                    lease_supervisor: None,
+                    cancellation: None,
+                },
+            )
+            .unwrap_or_else(|error| panic!("{id}: {error:?}"));
+
+            assert_eq!(received.0.len(), 2, "{id}");
+            for row in &received.0 {
+                let written = match plan.mapper_of(0) {
+                    Some(mapper) => mapper
+                        .map_record_with_metadata(0, 0, row, chrono::Utc::now(), &["id"])
+                        .unwrap_or_else(|error| panic!("{id}: {error:?}")),
+                    None => row.clone(),
+                };
+                assert_eq!(written["customer_name"], "Ana", "{id}: {written}");
+            }
+            proved += 1;
+        }
+        assert!(proved > 0);
+    }
+}
