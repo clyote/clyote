@@ -281,6 +281,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     Err(error) => {
                         drop(reservation);
                         if let ExecutionError::HttpResponseBudget { status } = error {
+                            self.note_over_grant(max_bytes);
                             last_failure = Some(super::super::retry::status_diagnostic(
                                 status,
                                 request_attempts,
@@ -337,6 +338,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 self.before_effect()?;
                 self.remaining()?;
                 if oversized {
+                    self.note_over_grant(max_bytes);
                     return Err(ExecutionError::Budget);
                 }
                 self.report.response_bytes += response.body.len();
@@ -410,6 +412,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         }
                     }
                     if read > max_bytes {
+                        self.note_over_grant(max_bytes);
                         self.report.response_bytes += read;
                         return Err(ExecutionError::Budget);
                     }

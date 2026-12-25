@@ -175,6 +175,9 @@ pub(super) fn bounded_send<H: HttpPort + ?Sized, C: Clock + ?Sized>(
                 Ok(response) => Some(response),
                 Err(error) => {
                     if let ExecutionError::HttpResponseBudget { status } = error {
+                        if request_limit >= max_bytes {
+                            usage.note_oversized_response();
+                        }
                         last_failure = Some(crate::execution::retry::status_diagnostic(
                             status,
                             retries as u32 + 1,

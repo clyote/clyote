@@ -513,7 +513,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         index: usize,
         error: ExecutionError,
     ) -> Result<()> {
-        if !is_backfill_limit(&error) || !self.can_stop_after_a_commit(index)? {
+        if !is_backfill_limit(&error)
+            || self.never_fits(&error)
+            || !self.can_stop_after_a_commit(index)?
+        {
             return Err(error);
         }
         let Some(kept) = self
@@ -528,6 +531,23 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         self.report.discard_checkpoint_tail = kept.control;
         self.leave_windows(index);
         Ok(())
+    }
+
+    /// Whether `error` is a response or a page that no run could hold, not a limit of this run.
+    fn never_fits(&self, error: &ExecutionError) -> bool {
+        matches!(error.primary_error(), ExecutionError::Budget)
+            && (self.usage.oversized_response()
+                || self.usage.memory().metrics().rejections > 0
+                || self.usage.parent_refusals() > 0)
+    }
+
+    /// Note a response over its grant of `granted` bytes. One granted the whole of
+    /// `limits.max_response_bytes` fits in no run; a smaller grant was what `max_total_bytes`
+    /// had left.
+    pub(super) fn note_over_grant(&self, granted: usize) {
+        if granted >= self.limits.response_bytes {
+            self.usage.note_oversized_response();
+        }
     }
 
     /// Whether stream `index` may end at its last commit: one that moved its cursor, and a sink

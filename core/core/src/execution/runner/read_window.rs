@@ -471,6 +471,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     .map_err(|_| ExecutionError::Response)?
                     .len();
                 if merged_size > self.limits.response_bytes {
+                    self.usage.note_oversized_response();
                     return Err(ExecutionError::Budget);
                 }
                 (
@@ -619,7 +620,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let memory = Arc::clone(self.usage.memory());
             // The body is already here: it is counted, not waited for.
             page_memory.push(memory.acquire_forced(response.body.len())?);
-            let (json, tree) = stream.decoder.decode_budgeted(
+            let decoded = stream.decoder.decode_budgeted(
                 &response.body,
                 // A schema sample is the first record a stream's filter keeps, so
                 // the page is read as any other is, and the run stops after it.
@@ -627,7 +628,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 expanded_limit,
                 &mut expanded_bytes,
                 &memory,
-            )?;
+            );
+            if expanded_bytes > expanded_limit {
+                self.usage.note_oversized_response();
+            }
+            let (json, tree) = decoded?;
             page_memory.push(tree);
             memory.note_page(false);
             json

@@ -403,3 +403,49 @@ fn rows_read_again_take_the_positions_of_the_ones_left_out() {
         "{error:?}"
     );
 }
+
+/// `Daily`, whose answers are over the response limit after the first `.1` requests.
+struct TooLarge(Daily, usize);
+
+impl HttpPort for TooLarge {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        attempt: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse> {
+        if self.0.asked.len() >= self.1 {
+            return Err(ExecutionError::HttpResponseBudget { status: 200 });
+        }
+        self.0.send(request, attempt, timeout)
+    }
+}
+
+#[test]
+fn a_response_no_run_can_hold_fails_after_a_commit() {
+    // Each window of two days is a page of its two records and an empty one.
+    let mut source = TooLarge(
+        Daily {
+            records: vec![1; 6],
+            asked: Vec::new(),
+        },
+        2,
+    );
+    let mut sink = Committing::default();
+    let result = daily("P2D", 6).execute_with_cursor_state(
+        &mut source,
+        &mut Secrets::default(),
+        &mut Time::default(),
+        &mut sink,
+        &limits(),
+        Mode::Extract,
+        &BTreeMap::new(),
+        BTreeMap::new(),
+        true,
+        None,
+        None,
+    );
+    assert_eq!(sink.commits.len(), 1);
+    let error = result.err().expect("no run could read it");
+    assert_eq!(error.primary_error(), &ExecutionError::Budget);
+}

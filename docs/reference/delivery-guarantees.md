@@ -413,7 +413,9 @@ or records, a run commits at the next safe point and ends the stream there, with
 `windows_remaining: true`. A run that reaches the limit itself with a commit behind it leaves out what
 it read since that commit and succeeds in the same way. Finished windows with no rows count as one:
 the run succeeds and writes only their cursor, once, so the empty years before an account began are not
-asked for again. With neither it fails, with the same code as before. Going back needs one selected
+asked for again. With neither it fails, with the same code as before. A response over
+`limits.max_response_bytes`, or a page the memory limit cannot hold, is no limit a later run gets past:
+it fails the run at once, commits or not. Going back needs one selected
 stream and, when rows were read since, a destination that can leave them out: a directory, a bucket,
 DuckDB, PostgreSQL, MySQL or SQL Server. `clyote run` then says `More to read: the next run goes on from here.`
 
