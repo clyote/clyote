@@ -450,6 +450,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DUCKDB-SELECTION-INVALID` | The DuckDB pipeline stream selection is invalid: missing, undeclared, duplicate, or bad sync_mode. | Select each declared stream once with sync_mode full_refresh or incremental. |
 | `CLY-DUCKDB-SOURCE-FILE` | The database file of a DuckDB source is not there, or DuckDB could not open it. | Check source.config.path: the file exists, is a DuckDB database and no other process holds it. |
 | `CLY-DUCKDB-SOURCE-INVALID` | The DuckDB manifest has an unknown top-level field or a kind other than duckdb. | Set kind to duckdb and include streams. |
+| `CLY-DUCKDB-SOURCE-QUERY-FAILED` | DuckDB could not run a read of a source. Its message is not shown, because it may hold data. | Run the same SELECT in DuckDB to see its message, check that no other process writes the file, then run again. |
 | `CLY-DUCKDB-SOURCE-TABLE-MISSING` | A stream of a DuckDB source names a table that the database file does not have. | Correct the table of the stream, or point source.config.path at the database that holds it. |
 | `CLY-DUCKDB-STREAM-DUPLICATE` | Two DuckDB source streams share one name. | Give each source stream a unique name. |
 | `CLY-DUCKDB-STREAM-INVALID` | A DuckDB source stream has a missing, mistyped, or unknown field. | Give each stream a valid name and only allowed fields. |
