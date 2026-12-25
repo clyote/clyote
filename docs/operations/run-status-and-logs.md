@@ -24,7 +24,7 @@ its lease deadline, or the pointer-reachable terminal state and deterministic
 run record URI after completion. If the deadline is in the past, the run is pending
 recovery; status still does not perform that recovery. Recovery ends such a run
 `failed` with `execution_failed`: its instance was killed (SIGKILL, out of memory)
-before the run ended. On GCS and DuckDB that outcome also records
+before the run ended. On every destination but BigQuery that outcome also records
 `ended_by_expiry`, and a later invocation of the same Run ID (the same
 idempotency key, or a scheduler retry) runs it again as a new attempt instead of
 returning the failure; its outcome then replaces that run record. After three
@@ -349,7 +349,7 @@ commit, the release of an idle run and expiry, and a release that runs while the
 store from a failing process and would skip the expiry count. Expiry is the recovery path.
 On GCS the lease lasts 90 seconds, and on DuckDB the run deadline plus 60 seconds, each
 with 2 seconds of tolerated clock skew. After that, recovery records the run `failed` with
-`execution_failed`. On those three destinations it also records `ended_by_expiry`, so the same
+`execution_failed`. On every destination but BigQuery it also records `ended_by_expiry`, so the same
 Run ID runs again, up to three attempts (see [Run status](#run-status-and-cloud-run-logs)).
 A commit that completed before the panic keeps its committed outcome, and `clyote status` shows it.
 
