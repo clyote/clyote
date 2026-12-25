@@ -9,6 +9,8 @@
 mod document_args;
 #[path = "support/notify_harness.rs"]
 mod notify_harness;
+#[path = "support/record_as.rs"]
+mod record_as;
 
 use std::{
     io::{Read, Write},
@@ -349,4 +351,75 @@ fn the_binary_tells_a_failure_and_the_recovery_after_it_with_postgres() {
         .variables
         .push(("CLYOTE_TEST_PG_PASSWORD", password()));
     notify_harness::tells_one_failure_and_one_recovery(&workspace);
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn the_binary_writes_record_as_json_and_flat_into_postgres() {
+    let pg_port = server_port();
+    let workspace = record_as::Workspace::new("postgres");
+    let api = record_as::Api::start(&workspace);
+    let payloads = ["json", "flat"].map(|word| {
+        let schema = Schema {
+            name: format!("e2e_{}", uuid::Uuid::new_v4().simple()),
+            port: pg_port,
+        };
+        workspace.pipeline(
+            &api.source(),
+            &format!(
+                "    manifest: postgres\n    record_as: {word}\n    config:\n      host: 127.0.0.1\n      port: {pg_port}\n      database: clyote_test\n      username: clyote_test\n      ssl_mode: disable\n      target_schema: {}\n    secrets:\n      password_secret: env:CLYOTE_TEST_PG_PASSWORD\n",
+                schema.name
+            ),
+            "incremental",
+            "    write_mode: append_deduped\n    table_prefix: clyote\n",
+        );
+        let output = workspace.run_with(word, "CLYOTE_TEST_PG_PASSWORD", &password());
+        assert!(output.status.success(), "{word}: {}", rendered(&output));
+
+        let mut client = connect(pg_port).unwrap();
+        let columns: Vec<String> = client
+            .query(
+                "SELECT column_name::text FROM information_schema.columns WHERE table_schema::text = $1 AND table_name::text = 'clyote_orders'",
+                &[&schema.name],
+            )
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert!(!columns.iter().any(|name| name == "customer"), "{columns:?}");
+        assert_eq!(
+            columns.iter().any(|name| name == "customer_name"),
+            word == "flat",
+            "{columns:?}"
+        );
+        if word == "flat" {
+            let cities: Vec<Option<String>> = client
+                .query(
+                    &format!(
+                        "SELECT customer_address_city FROM \"{}\".\"clyote_orders\" ORDER BY id",
+                        schema.name
+                    ),
+                    &[],
+                )
+                .unwrap()
+                .iter()
+                .map(|row| row.get(0))
+                .collect();
+            assert_eq!(cities, [Some("Recife".to_owned()), None]);
+        }
+        client
+            .query(
+                &format!(
+                    "SELECT _clyote_record_json::text FROM \"{}\".\"clyote_orders\" ORDER BY id",
+                    schema.name
+                ),
+                &[],
+            )
+            .unwrap()
+            .iter()
+            .map(|row| row.get::<_, String>(0))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(payloads[0].len(), 2);
+    assert_eq!(payloads[0], payloads[1]);
 }

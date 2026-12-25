@@ -245,6 +245,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             cursor_candidates: std::mem::take(&mut self.cursor_candidates),
             discovered_schemas: std::mem::take(&mut self.discovered_schemas),
             mapped_record_ordinals: std::mem::take(&mut self.mapped_record_ordinals),
+            opened_memory: None,
             record_contexts: std::mem::take(&mut self.record_contexts),
             resolved_partition_keys: std::mem::take(&mut self.resolved_partition_keys),
             tokens: self.tokens.clone(),
@@ -316,6 +317,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     cursor_candidates: BTreeMap::new(),
                     discovered_schemas: BTreeMap::new(),
                     mapped_record_ordinals: BTreeMap::new(),
+                    opened_memory: None,
                     record_contexts: Default::default(),
                     resolved_partition_keys: BTreeMap::new(),
                     tokens: tokens.clone(),
@@ -389,12 +391,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         replayed_records += received - records.len();
                         coordinator.before_effect()?;
                         coordinator.remaining()?;
-                        super::write_sink_page(
+                        let written = super::write_sink_page(
                             coordinator.sink,
                             &coordinator.plan.streams[page_index],
                             page_index,
                             records,
-                        )
+                        );
+                        coordinator.opened_memory = None;
+                        written
                     }
                     Event::Complete(mut output) => {
                         unmerged_reports

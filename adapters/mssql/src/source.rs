@@ -57,6 +57,11 @@ impl SourceAdapter for MssqlSource {
         clyote_core::sources::RecordShape::Table
     }
 
+    /// SQL Server keeps JSON in character columns, read as text.
+    fn gives_objects_as_text(&self) -> bool {
+        true
+    }
+
     fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
         Some(crate::where_rules::RULES)
     }

@@ -106,6 +106,10 @@ mod raw_files_destinations;
 mod raw_files_orphans;
 #[path = "raw_files_run.rs"]
 mod raw_files_run;
+#[path = "record_as_duckdb.rs"]
+mod record_as_duckdb;
+#[path = "record_as_local.rs"]
+mod record_as_local;
 #[path = "release_image.rs"]
 mod release_image;
 #[path = "removed_location_flags.rs"]

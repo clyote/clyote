@@ -775,6 +775,16 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 crate::mapping::take_as_sent(record);
             }
             execution::file_stage::attach_columns(&mut records, file_columns);
+            // `record_as: flat`: a table takes each column from the record by its name.
+            self.opened_memory = None;
+            if let Some(columns) = self.plan.record_columns_of(index) {
+                let grown = columns
+                    .open_all(&mut records)
+                    .map_err(|_| ExecutionError::Response)?;
+                if grown > 0 {
+                    self.opened_memory = Some(self.usage.memory().acquire_forced(grown)?);
+                }
+            }
             return Ok(records);
         };
         // The stream's primary key and cursor rank deduplicated rows: never nulled.
@@ -946,7 +956,11 @@ pub(super) fn column_schema<'a>(
 ) -> Option<&'a Value> {
     plan.mapper_of(window.index)
         .filter(|_| !window.parent)
-        .and_then(crate::mapping::Mapper::declared_schema)
+        // Before `record_as`: a transformation reads the same types with each of its values.
+        .and_then(|mapper| {
+            plan.authored_schema_of(window.index)
+                .or_else(|| mapper.declared_schema())
+        })
         .or(window.stream.schema_document.as_deref())
 }
 

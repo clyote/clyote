@@ -135,7 +135,7 @@ destination_tests=(
 for test in "${destination_tests[@]}"; do
   check destination "$test" cargo test --locked -p clyote-mysql --test destination "$test" -- --ignored --exact --nocapture
 done
-for test in the_binary_writes_a_loopback_source_into_mysql_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
+for test in the_binary_writes_a_loopback_source_into_mysql_twice the_binary_names_the_refusal_of_a_table_it_does_not_own the_binary_writes_record_as_json_and_flat_into_mysql; do
   check end-to-end "$test" cargo test --locked -p clyote-extract --no-default-features --features http,mysql --test mysql_destination "$test" -- --ignored --exact --nocapture
 done
 # cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a

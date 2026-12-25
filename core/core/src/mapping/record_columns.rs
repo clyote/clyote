@@ -1,0 +1,163 @@
+//! What `destination.record_as` asks of the records of a run. The loader rewrites the schemas; a run
+//! needs two things of that step: the columns `flat` fills from inside an object, for a destination
+//! that takes each column from the record by its name, and the schema as it was before, which still
+//! says the form a value arrives in.
+use std::{collections::BTreeMap, sync::OnceLock};
+
+use serde_json::{Map, Value};
+
+use super::{PATH_KEYWORD, lossless_json};
+
+/// One stream written otherwise than with `fields`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct StreamColumns {
+    /// The stream's destination schema before `record_as` chose its columns.
+    authored: Option<Value>,
+    /// The columns `flat` takes from inside an object, each with the names that lead to its value.
+    opened: Vec<(String, Vec<String>)>,
+}
+
+/// The streams of a run written otherwise than with `fields`, by source index. Empty for the rest.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RecordColumns(BTreeMap<usize, StreamColumns>);
+
+impl RecordColumns {
+    /// From the destination as it was before `record_as` and as it was written by it. `names` holds
+    /// the name of each stream of the source, by source index.
+    pub(crate) fn new(names: &[Option<String>], authored: &Value, written: &Value) -> Self {
+        Self(
+            names
+                .iter()
+                .enumerate()
+                .filter_map(|(index, name)| {
+                    let name = name.as_deref()?;
+                    let columns = StreamColumns {
+                        authored: schema_of(authored, name).cloned(),
+                        opened: schema_of(written, name).map(opened).unwrap_or_default(),
+                    };
+                    Some((index, columns))
+                })
+                .collect(),
+        )
+    }
+
+    pub(crate) fn of(&self, index: usize) -> Option<&StreamColumns> {
+        self.0.get(&index)
+    }
+
+    /// The streams with a column to open that `keep` takes.
+    pub(crate) fn opened_where(&self, keep: impl Fn(usize) -> bool) -> Self {
+        Self(
+            self.0
+                .iter()
+                .filter(|(index, columns)| !columns.opened.is_empty() && keep(**index))
+                .map(|(index, columns)| (*index, columns.clone()))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl StreamColumns {
+    pub(crate) fn authored(&self) -> Option<&Value> {
+        self.authored.as_ref()
+    }
+
+    /// Add the opened columns to each record, and keep the text it had before them, which
+    /// [`record_text`] gives back: the payload does not change. Returns the bytes the records grew
+    /// by.
+    pub(crate) fn open_all(&self, records: &mut [Value]) -> Result<usize, serde_json::Error> {
+        if self.opened.is_empty() {
+            return Ok(0);
+        }
+        let mut grown = 0_usize;
+        for record in records {
+            grown = grown.saturating_add(self.open(record)?);
+        }
+        Ok(grown)
+    }
+
+    fn open(&self, record: &mut Value) -> Result<usize, serde_json::Error> {
+        let text = lossless_json(record)?;
+        let Some(object) = record.as_object_mut() else {
+            return Ok(0);
+        };
+        // Every value is read before any column is written: a column may take the name of a field.
+        let values: Vec<Option<Value>> = self
+            .opened
+            .iter()
+            .map(|(_, path)| value_at(object, path).cloned())
+            .collect();
+        let mut grown = text.len();
+        for ((name, _), value) in self.opened.iter().zip(values) {
+            match value {
+                Some(value) => {
+                    grown = grown
+                        .saturating_add(name.len())
+                        .saturating_add(crate::execution::retained_value_bytes(&value));
+                    object.insert(name.clone(), value);
+                }
+                // A field of the source with this name is not the column: the payload keeps it.
+                None => {
+                    object.remove(name);
+                }
+            }
+        }
+        object.insert(text_field().to_owned(), Value::String(text));
+        Ok(grown)
+    }
+}
+
+/// The names that lead to the value of a column `flat` opened, as its schema says them.
+pub(crate) fn column_path(column: &Value) -> Option<Vec<String>> {
+    let parts = column.get(PATH_KEYWORD)?.as_array()?;
+    Some(
+        parts
+            .iter()
+            .filter_map(|part| part.as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+/// The value at `path` inside the objects of `record`.
+pub(crate) fn value_at<'a>(record: &'a Map<String, Value>, path: &[String]) -> Option<&'a Value> {
+    let (first, rest) = path.split_first()?;
+    rest.iter()
+        .try_fold(record.get(first)?, |value, name| value.get(name.as_str()))
+}
+
+/// The text a record had before its columns were opened, when they were.
+pub(crate) fn record_text(record: &Value) -> Option<&str> {
+    record.get(text_field())?.as_str()
+}
+
+/// The field of an opened record that keeps its text. Its name is drawn when the process starts,
+/// so that no source can send it. It holds no NUL: a destination refuses a record that does.
+fn text_field() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| format!("record_text_{}", uuid::Uuid::new_v4().simple()))
+}
+
+fn schema_of<'a>(destination: &'a Value, stream: &str) -> Option<&'a Value> {
+    destination
+        .get("stream_schemas")
+        .and_then(|schemas| schemas.get(stream))
+        .or_else(|| destination.get("schema"))
+}
+
+fn opened(schema: &Value) -> Vec<(String, Vec<String>)> {
+    schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, column)| Some((name.clone(), column_path(column)?)))
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/mapping/record_columns/tests.rs"]
+mod tests;

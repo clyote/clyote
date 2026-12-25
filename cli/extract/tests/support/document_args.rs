@@ -224,6 +224,10 @@ fn pipeline_document(
             "type" => {
                 destination_block.insert("manifest".into(), value.clone());
             }
+            // A key of the destination block itself.
+            "record_as" => {
+                destination_block.insert(field.to_owned(), value.clone());
+            }
             field if OUTPUT_FIELDS.contains(&field) => {
                 output.insert(field.to_owned(), value.clone());
             }

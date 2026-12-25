@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Fixed
+
+- **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged.
+
 ## [0.4.3] - 2026-12-25
 
 ### Added

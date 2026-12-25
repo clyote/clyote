@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1022 codes in 117 families.
+1026 codes in 118 families.
 
 ## adapter
 
@@ -389,7 +389,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-RAW-PATH-INVALID` | The output raw_path is not one path segment of letters, digits, dots, underscores or hyphens starting with a letter or a digit. | Set output.raw_path to a name such as orders, or remove it to use the pipeline ID. |
 | `CLY-DESTINATION-REGISTRATION-FAILED` | Destination type registration failed at startup. | Check the compiled features and retry. |
 | `CLY-DESTINATION-RESUME-INVALID` | A resume_full_refresh or resume_max_age_seconds setting does not fit the write mode or the selected streams. | Correct the resume setting the message names, and use resume_full_refresh only with full-refresh streams. |
-| `CLY-DESTINATION-SCHEMA-INCOMPATIBLE` | The output schema gives a column a type that no value of the manifest's schema for the stream can have. | Give the column a type the manifest's schema allows, or remove the schema to write the stream with the manifest's. |
+| `CLY-DESTINATION-SCHEMA-INCOMPATIBLE` | A column type no value of the manifest's schema can have, or, with record_as: json, streams that give a key column types one column cannot hold. | Give the column a type the manifest's schema allows, or remove the schema. Select streams with unlike key types in separate pipelines. |
 | `CLY-DESTINATION-SCHEMA-INVALID` | Destination schema must be a valid self-contained JSON Schema; remote references are not loaded. | Make the destination schema a valid JSON Schema that holds every definition it uses, with no remote references. |
 | `CLY-DESTINATION-SCHEMA-REQUIRED` | A selected stream has no schema: neither the source nor the pipeline declares one. | Declare output.schema, or the stream's schema, in the Pipeline document. |
 | `CLY-DESTINATION-STORE-SHARED` | The directory of a local destination without path holds the state of a Pipeline of this id in another folder. | Write path, with a directory of its own; if the folder was renamed, delete the file the line above names. |
@@ -1159,6 +1159,15 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-READ-SOURCE-IDENTITY-UNSUPPORTED` | clyote sample --all cannot bind the state it is given, or the state it prints, to source_identity. | Use clyote run for a pipeline that sets source_identity, or omit source_identity for a read. |
 
+## record
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-RECORD-AS-INVALID` | destination.record_as holds a word other than json, fields and flat. | Write record_as: json, fields or flat, or remove it. |
+| `CLY-RECORD-AS-NAME-TAKEN` | With record_as: flat, two fields give one column name. Names that differ only in upper case count as one. | Leave one of the two fields out of the stream's schema, or use record_as: fields. |
+| `CLY-RECORD-AS-NAME-TOO-LONG` | With record_as: flat, a column name made of the names of nested fields is longer than the destination takes. | Leave the field out of the stream's schema, or use record_as: fields. |
+| `CLY-RECORD-AS-UNSUPPORTED` | The destination or the source of the pipeline does not take this record_as value. | Remove record_as, or use a value the message names. For a view source, set it in the pipeline that writes the table it reads. |
+
 ## recording
 
 | Code | Meaning | Action |
@@ -1309,7 +1318,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SCHEMA-DRIFT-ADDITIVE` | A stream's schema has a new nullable field (experimental). The run adds the column, or refuses when schema_drift.additive is refuse. | Leave schema_drift.additive at apply, or set refuse and reset the stream with clyote reset state. |
 | `CLY-SCHEMA-DRIFT-BREAKING` | A stream's schema changed a type in a lossy way, added a required field, or changed the key or cursor (experimental). The run is refused before any write. | Run clyote reset state for the stream as a refresh, or write it under a new stream name. |
 | `CLY-SCHEMA-DRIFT-POLICY-INVALID` | A schema_drift value is not a mapping of additive, removal, widening (apply, keep or refuse as each allows) and undeclared (ignore, warn or refuse). | Use only those keys and values in the output block and in an item of streams. |
-| `CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED` | A schema_drift value asks for a behaviour the destination type does not support. | Remove the value or choose one the destination supports; docs/reference/schema-drift.md lists them. |
+| `CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED` | A schema_drift value the destination type does not support, or an undeclared check with record_as: json, which gives only the keys a column. | Remove the value or choose one the destination supports; docs/reference/schema-drift.md lists them. |
 | `CLY-SCHEMA-DRIFT-REMOVAL` | A stream's schema no longer declares a field of the committed output (experimental). The column stays and gets null, or the run is refused. | Declare the field again, keep schema_drift.removal at keep, or reset the stream with clyote reset state. |
 | `CLY-SCHEMA-DRIFT-UNDECLARED` | A commit unit's records carry a top-level field the schema does not declare and schema_drift.undeclared is refuse (experimental): no commit, cursor not moved. | Declare the field in the stream's schema (clyote infer schema reads it from a sample), or set schema_drift.undeclared to warn or ignore. |
 | `CLY-SCHEMA-DRIFT-WIDENING` | A stream's field changed to a type that holds every earlier value (experimental). Refused unless schema_drift.widening is apply and the destination allows it. | Set schema_drift.widening to apply, declare the old type again, or reset the stream with clyote reset state. |

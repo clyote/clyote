@@ -160,6 +160,37 @@
         }
       }
     },
+    "record_as": {
+      "type": "object",
+      "description": "What the destination type takes for destination.record_as, and how long a column name it takes.",
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "values": {
+          "type": "array",
+          "description": "The words of record_as the destination takes. A destination that writes no table takes only fields.",
+          "minItems": 1,
+          "uniqueItems": true,
+          "contains": {
+            "const": "fields"
+          },
+          "items": {
+            "enum": [
+              "json",
+              "fields",
+              "flat"
+            ]
+          }
+        },
+        "column_name_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The longest column name the destination takes, in bytes. record_as: flat refuses a longer one before anything is written. A destination with no limit leaves it out."
+        }
+      }
+    },
     "config_schema": {
       "$ref": "#/$defs/config_schema"
     }

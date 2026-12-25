@@ -270,6 +270,8 @@ pub struct ExecutionPlan {
     pub(super) destination_identity: Option<crate::mapping::OutputIdentity>,
     /// What the pipeline does about a change of a stream's schema, and each stream's own policy.
     pub(super) schema_drift: crate::schema_drift::DriftPolicies,
+    /// The streams `record_as` writes otherwise than with `fields`.
+    pub(super) record_columns: crate::mapping::RecordColumns,
     pub(super) stream_outputs: BTreeMap<usize, (Mapper, crate::mapping::OutputIdentity)>,
     pub(super) destination_write_modes: Vec<crate::commit::WriteMode>,
     /// Resolved `concurrency_level`; the executor enforces this pool.
@@ -472,6 +474,7 @@ impl ExecutionPlan {
             destination,
             destination_identity,
             schema_drift: crate::schema_drift::DriftPolicies::default(),
+            record_columns: crate::mapping::RecordColumns::default(),
             stream_outputs: BTreeMap::new(),
             destination_write_modes,
             concurrency_level: 1,
@@ -716,6 +719,22 @@ impl ExecutionPlan {
 
     pub(crate) fn set_schema_drift(&mut self, policies: crate::schema_drift::DriftPolicies) {
         self.schema_drift = policies;
+    }
+
+    pub(crate) fn set_record_columns(&mut self, columns: crate::mapping::RecordColumns) {
+        self.record_columns = columns;
+    }
+
+    /// What `record_as` asks of the records of the stream at source index `index`, when it is
+    /// written otherwise than with `fields`.
+    pub(crate) fn record_columns_of(&self, index: usize) -> Option<&crate::mapping::StreamColumns> {
+        self.record_columns.of(index)
+    }
+
+    /// The destination schema of the stream as it was before `record_as` chose its columns: the
+    /// form a value arrives in is read from it, so that the record is that of `fields`.
+    pub(crate) fn authored_schema_of(&self, index: usize) -> Option<&Value> {
+        self.record_columns_of(index)?.authored()
     }
 
     /// Whether the run compares a stream's schema with the committed one: not when the

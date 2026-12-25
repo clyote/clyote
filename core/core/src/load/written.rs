@@ -130,6 +130,10 @@ impl Written {
                 diagnostic.document = "pipeline";
                 diagnostic.path = "/destination/manifest".to_owned();
             }
+            ("destination", "record_as") => {
+                diagnostic.document = "pipeline";
+                diagnostic.path = "/destination/record_as".to_owned();
+            }
             ("destination", field) if crate::documents::OUTPUT_FIELDS.contains(&field) => {
                 diagnostic.document = "pipeline";
                 diagnostic.path = format!("/output{}", diagnostic.path);

@@ -33,6 +33,9 @@ pub(in crate::execution) struct Runner<'a, 'lease, 'cancel, H: ?Sized, C: ?Sized
     /// Deterministic extraction positions are scoped to their source stream;
     /// worker completion order must not affect generated record metadata.
     pub(in crate::execution) mapped_record_ordinals: BTreeMap<usize, usize>,
+    /// What the columns `record_as: flat` added to the last page take of the run's memory budget,
+    /// held until the next page is opened.
+    pub(in crate::execution) opened_memory: Option<crate::execution::MemoryPermit>,
     /// The record context the control store gave for each stream (by stream key), with the pointer
     /// generation it was read at. It holds while the lease supervisor reports that generation: a
     /// renewal or checkpoint commit moves it, and the context is read again.

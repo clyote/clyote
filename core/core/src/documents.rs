@@ -416,7 +416,15 @@ pub const SOURCE_BLOCK_FIELDS: &[&str] =
     &["manifest", "config", "secrets", "network", "budget_group"];
 
 /// Fields the `destination` block of a Pipeline document may hold.
-pub const DESTINATION_BLOCK_FIELDS: &[&str] = &["manifest", "config", "secrets"];
+pub const DESTINATION_BLOCK_FIELDS: &[&str] = &["manifest", "config", "secrets", RECORD_AS_FIELD];
+
+/// Fields the `destination` block of a stage may hold: a stage declares the columns of its own
+/// tables, so it takes no `record_as`.
+const STAGE_DESTINATION_BLOCK_FIELDS: &[&str] = &["manifest", "config", "secrets"];
+
+/// The field of the `destination` block, and of the merged destination, that says how a record
+/// becomes columns. It is no value of the destination: the loader takes it off.
+pub(crate) const RECORD_AS_FIELD: &str = "record_as";
 
 /// Names no value of `destination.config` or `destination.secrets` may take: the merged destination
 /// writes the adapter under `type`, and an envelope name would be dropped from it.
@@ -557,7 +565,12 @@ fn check_block(
 /// and the names of its values. With the manifest it names, when it names one.
 pub(crate) fn check_destination_block(holder: &Value) -> (Option<String>, Vec<Diagnostic>) {
     let mut errors = Vec::new();
-    let manifest = check_block(holder, "destination", DESTINATION_BLOCK_FIELDS, &mut errors);
+    let manifest = check_block(
+        holder,
+        "destination",
+        STAGE_DESTINATION_BLOCK_FIELDS,
+        &mut errors,
+    );
     if let Some(destination) = holder.get("destination").filter(|value| value.is_object()) {
         check_destination_values(destination, &mut errors);
     }
@@ -580,12 +593,14 @@ fn check_destination_values(destination: &Value, errors: &mut Vec<Diagnostic>) {
                     .get("config")
                     .and_then(Value::as_object)
                     .is_some_and(|config| config.contains_key(key));
-            if owned || repeated {
+            if owned || repeated || key == RECORD_AS_FIELD {
                 errors.push(diagnostic(
                     "CLY-DOCUMENT-FIELD-MISPLACED",
                     "pipeline",
                     format!("/destination/{map}/{}", pointer_segment(key)),
-                    if repeated {
+                    if key == RECORD_AS_FIELD {
+                        "record_as is not a destination value: write it in the extraction's destination block, outside config and secrets."
+                    } else if repeated {
                         "A destination value is written once: in config, or in secrets when it is a secret."
                     } else {
                         "This name belongs to the Pipeline (its output block and streams) or to the document envelope, not to a destination value."
@@ -604,7 +619,8 @@ fn check_destination_values(destination: &Value, errors: &mut Vec<Diagnostic>) {
 ///   `source.budget_group`;
 /// - the merged destination is `{type: <adapter>}` plus `destination.config` plus
 ///   `destination.secrets` (each secret at its own name), plus `output`, `stream_schemas` and
-///   `stream_overrides`.
+///   `stream_overrides`, plus `destination.record_as` when it says another word than `fields`:
+///   the default written out gives the same value as no key.
 ///
 /// `destination_type` is the adapter the destination manifest names (its `connector`).
 pub(crate) fn merge_pipeline_blocks(pipeline: &Value, destination_type: &str) -> MergedDocuments {
@@ -624,6 +640,13 @@ pub(crate) fn merge_pipeline_blocks(pipeline: &Value, destination_type: &str) ->
         for (key, value) in values {
             destination.insert(key.clone(), value.clone());
         }
+    }
+    if let Some(word) = pipeline
+        .get("destination")
+        .and_then(|block| block.get(RECORD_AS_FIELD))
+        .filter(|word| word.as_str() != Some("fields"))
+    {
+        destination.insert(RECORD_AS_FIELD.to_owned(), word.clone());
     }
     MergedDocuments {
         pipeline: merged_pipeline(pipeline, &source),
@@ -724,6 +747,98 @@ pub(crate) fn default_output_schemas(
     schemas.extend(entries);
     object.insert("schema".to_owned(), first);
     true
+}
+
+/// One schema with the columns of all of `declared`, for streams that share one schema; `None`
+/// when they are all the same one, which is taken as it is. `Err` names a column the streams give
+/// types no one column holds. A stream with no schema (`None`) adds no column and requires none.
+pub fn shared_output_schema(declared: &[Option<&Value>]) -> Result<Option<Value>, String> {
+    if let Some(Some(first)) = declared.first()
+        && declared.iter().all(|schema| *schema == Some(*first))
+    {
+        return Ok(None);
+    }
+    let mut columns: Map<String, Value> = Map::new();
+    for schema in declared.iter().flatten() {
+        let properties = schema.get("properties").and_then(Value::as_object);
+        for (name, column) in properties.into_iter().flatten() {
+            let merged = match columns.get(name) {
+                Some(kept) => one_column(kept, column).ok_or_else(|| name.clone())?,
+                None => column.clone(),
+            };
+            columns.insert(name.clone(), merged);
+        }
+    }
+    let required_by = |schema: &Option<&Value>, name: &str| {
+        schema
+            .and_then(|schema| schema.get("required")?.as_array())
+            .is_some_and(|required| required.iter().any(|found| found == name))
+    };
+    let required: Vec<String> = columns
+        .keys()
+        .filter(|name| declared.iter().all(|schema| required_by(schema, name)))
+        .cloned()
+        .collect();
+    let mut one = serde_json::json!({"type": "object"});
+    if !required.is_empty() {
+        one["required"] = serde_json::json!(required);
+    }
+    one["properties"] = Value::Object(columns);
+    Ok(Some(one))
+}
+
+/// One column that takes the values of both: what the two say alike, with the types of both.
+/// `None` when no one column holds them: two types besides `null` (an integer is a number), or
+/// only one of the two says its type.
+fn one_column(left: &Value, right: &Value) -> Option<Value> {
+    if left == right {
+        return Some(left.clone());
+    }
+    let (mut column, right) = (left.as_object()?.clone(), right.as_object()?);
+    // An extension, such as the precision of a decimal, says how to read `format`: where the two
+    // differ in one, neither the format nor an extension is kept.
+    let extension = |key: &String| key.starts_with("x-");
+    if column
+        .keys()
+        .chain(right.keys())
+        .filter(|key| extension(key))
+        .any(|key| column.get(key) != right.get(key))
+    {
+        column.retain(|key, _| key != "format" && !extension(key));
+    }
+    let nullable = |side: &Map<String, Value>| side.get("nullable") == Some(&Value::Bool(true));
+    let either_nullable = nullable(&column) || nullable(right);
+    let (left_type, right_type) = (column.remove("type"), right.get("type"));
+    column.retain(|key, value| key != "nullable" && right.get(key) == Some(&*value));
+    let (left_type, right_type) = match (left_type, right_type) {
+        (Some(left), Some(right)) => (left, right),
+        (None, None) => return Some(Value::Object(column)),
+        _ => return None,
+    };
+    let mut kinds = std::collections::BTreeSet::new();
+    for declared in [&left_type, right_type] {
+        match declared {
+            Value::String(kind) => {
+                kinds.insert(kind.as_str());
+            }
+            Value::Array(found) => kinds.extend(found.iter().filter_map(Value::as_str)),
+            _ => return None,
+        }
+    }
+    let null = kinds.remove("null") || either_nullable;
+    if kinds.contains("number") {
+        kinds.remove("integer");
+    }
+    if kinds.len() > 1 {
+        return None;
+    }
+    let kind = match (kinds.first(), null) {
+        (Some(kind), true) => serde_json::json!([kind, "null"]),
+        (Some(kind), false) => serde_json::json!(kind),
+        (None, _) => serde_json::json!("null"),
+    };
+    column.insert("type".to_owned(), kind);
+    Some(Value::Object(column))
 }
 
 /// Whether `id` is a valid Source or Destination document id: a lowercase identifier using

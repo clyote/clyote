@@ -13,11 +13,16 @@ impl crate::sources::SourceAdapter for ExecutionPlan {
 
     fn value_forms(&self, stream_index: usize) -> ValueForms {
         match self.mapper_of(stream_index) {
-            Some(mapper) => mapper.value_forms(
-                self.date_partitioning_of(stream_index)
+            Some(mapper) => {
+                let partition_column = self
+                    .date_partitioning_of(stream_index)
                     .and_then(|policy| policy.source_path().first())
-                    .map(String::as_str),
-            ),
+                    .map(String::as_str);
+                match self.authored_schema_of(stream_index) {
+                    Some(schema) => ValueForms::of(Some(schema), partition_column),
+                    None => mapper.value_forms(partition_column),
+                }
+            }
             None if self.destination_identity.is_none() => ValueForms {
                 numbers: NumberColumns::All,
                 ..ValueForms::default()
