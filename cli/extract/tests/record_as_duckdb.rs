@@ -44,6 +44,32 @@ fn text(value: &str) -> Option<String> {
 }
 
 #[test]
+fn a_sample_shows_the_opened_columns_and_no_kept_text() {
+    let workspace = Workspace::new("duckdb-sample");
+    let api = Api::start(&workspace);
+    workspace.pipeline(
+        &api.source(),
+        &format!(
+            "    manifest: duckdb\n{}    config:\n      path: {}\n",
+            record_as_line("flat"),
+            workspace.0.join("sample.duckdb").display()
+        ),
+        "incremental",
+        "    write_mode: append\n",
+    );
+    for command in [
+        &["sample", "--show", "2"][..],
+        &["sample", "--show", "2", "--json"],
+    ] {
+        let output = workspace.clyote(command);
+        let said = rendered(&output);
+        assert!(output.status.success(), "{said}");
+        assert!(said.contains("customer_address_city"), "{said}");
+        assert!(!said.contains("record_text_"), "{said}");
+    }
+}
+
+#[test]
 fn each_value_writes_its_table_and_the_same_payload() {
     let workspace = Workspace::new("duckdb");
     let api = Api::start(&workspace);

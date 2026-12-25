@@ -784,6 +784,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 if grown > 0 {
                     self.opened_memory = Some(self.usage.memory().acquire_forced(grown)?);
                 }
+                // A sample writes no payload: the record is shown with its columns alone.
+                if matches!(self.mode, Mode::Sample { .. }) {
+                    records
+                        .iter_mut()
+                        .for_each(crate::mapping::drop_record_text);
+                }
             }
             return Ok(records);
         };

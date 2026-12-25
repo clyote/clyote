@@ -21,7 +21,7 @@ pub mod record_metadata;
 mod stream_mode;
 pub mod value_forms;
 pub(crate) use lossless::{lossless_json, lossless_json_entries, write_lossless_json};
-pub(crate) use record_columns::{RecordColumns, StreamColumns, record_text};
+pub(crate) use record_columns::{RecordColumns, StreamColumns, drop_record_text, record_text};
 
 /// The field a record carries from the normalization to the mapper when the normalization
 /// converted a value: the record's text as the source sent it, which is what the raw payload
