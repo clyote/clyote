@@ -553,6 +553,17 @@ pub fn run_result_value_with(
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
 ) -> Value {
     let object = |output: &clyote_core::commit::ManifestOutput| {
+        // Rows of a database table: there is no object to name.
+        if output.uri.is_empty() {
+            let mut rows = serde_json::json!({
+                "stream": output.stream,
+                "records": output.records,
+            });
+            if let Some(cursor) = &output.cursor {
+                rows["cursor"] = cursor.clone();
+            }
+            return rows;
+        }
         serde_json::json!({
             "stream": output.stream,
             "uri": output.uri,

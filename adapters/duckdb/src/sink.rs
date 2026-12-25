@@ -71,7 +71,8 @@ pub struct StagedRun {
     evolutions: BTreeMap<String, clyote_core::commit::EvolutionProof>,
 }
 
-/// How a destination fails the commit of one repair window when a test asks it to.
+/// How a destination fails the commit of one window, of a repair or of a run that commits per
+/// window, when a test asks it to.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepairCommitFault {
@@ -79,6 +80,9 @@ pub enum RepairCommitFault {
     LoseReply,
     /// The window's transaction is rolled back, and the failure is reported.
     Rollback,
+    /// The window's transaction commits, its answer is lost and the pointer cannot be read back.
+    /// A repair window does not take it.
+    LoseReplyUnreadable,
 }
 
 /// The fault a control store hands to its sinks: the number of window commits to let pass, and the
@@ -432,7 +436,12 @@ impl DuckDbRecordSink {
             checkpoint,
             now(),
         )
-        .map_err(|_| "pointer_invalid".to_owned())?;
+        .map_err(|error| match error {
+            clyote_core::commit::CommitError::AppendIdentityMismatch => {
+                "append_identity_mismatch".to_owned()
+            }
+            _ => "pointer_invalid".to_owned(),
+        })?;
         let active = pointer.active_run.as_mut().ok_or("pointer_invalid")?;
         let (active_run_id, active_attempt_id) = (active.run_id.clone(), active.attempt_id.clone());
         if !active.source_schema_observations_are_valid() {
@@ -478,9 +487,32 @@ impl DuckDbRecordSink {
         if lease_deadline <= now() {
             return Err("checkpoint_lease_expired".to_owned());
         }
-        transaction
-            .commit()
-            .map_err(|_| "database_commit_failed".to_owned())?;
+        let fault = self.repair_commit_fault();
+        let answered = if fault == Some(RepairCommitFault::Rollback) {
+            drop(transaction);
+            false
+        } else {
+            transaction.commit().is_ok() && fault.is_none()
+        };
+        if !answered {
+            // A failed answer does not say whether the commit landed: the pointer does.
+            let held: Option<i64> = if fault == Some(RepairCommitFault::LoseReplyUnreadable) {
+                None
+            } else {
+                connection
+                    .query_row(
+                        &format!("SELECT generation FROM {objects} WHERE path = ?"),
+                        duckdb::params![pointer_path],
+                        |row| row.get(0),
+                    )
+                    .ok()
+            };
+            match held {
+                Some(held) if held == next_generation => {}
+                Some(_) => return Err("database_commit_failed".to_owned()),
+                None => return Err("commit_outcome_unknown".to_owned()),
+            }
+        }
         // The stage holds only rows after this checkpoint now, so extraction
         // positions restart; the committed rows keep the earlier ones.
         self.next_ordinals.insert(index, 0);
@@ -597,7 +629,15 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> Result<Option<u64>, clyote_core::execution::ExecutionError> {
         self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
-            .map_err(|_| clyote_core::execution::ExecutionError::Sink)
+            .map_err(|code| match code.as_str() {
+                "commit_outcome_unknown" => {
+                    clyote_core::execution::ExecutionError::CheckpointOutcomeUnknown
+                }
+                "append_identity_mismatch" => {
+                    clyote_core::execution::ExecutionError::CheckpointAppendIdentityMismatch
+                }
+                _ => clyote_core::execution::ExecutionError::Sink,
+            })
     }
 
     fn page(

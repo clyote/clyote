@@ -208,6 +208,7 @@ fn recovery_rejects_a_preexisting_outcome_that_disagrees_with_active_run_metadat
         step_failure: None,
         resolved_secret_versions: BTreeMap::new(),
         ended_by_expiry: false,
+        committed_rows: Vec::new(),
     };
     store
         .create_immutable(

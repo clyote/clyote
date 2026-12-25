@@ -188,9 +188,10 @@ impl DuckDbControlStore {
             .map(|sink| sink.with_repair_fault(self.repair_fault.clone()))
     }
 
-    /// Make the sinks of this store fail the commit of one repair window, for tests of what a run
-    /// leaves behind: the window commit that comes after `after_commits` others fails as `fault`
-    /// says, and the commits after it are not touched.
+    /// Make the sinks of this store fail the commit of one window (of a repair, or of a run that
+    /// commits per window), for tests of what a run leaves behind: the window commit that comes
+    /// after `after_commits` others fails as `fault` says, and the commits after it are not
+    /// touched.
     #[doc(hidden)]
     pub fn inject_repair_commit_fault(&self, after_commits: usize, fault: RepairCommitFault) {
         *self

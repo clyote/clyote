@@ -138,6 +138,13 @@ pub trait DestinationContract: Send + Sync {
         namespace.is_empty()
     }
 
+    /// Whether a Pipeline with quality checks and no `commit_granularity` still commits once, at
+    /// the end of the run, on a destination that commits windows by itself. The checks judge each
+    /// commit, so a new default would change what `min_records` means.
+    fn checks_keep_one_commit(&self) -> bool {
+        false
+    }
+
     /// Executable capabilities of this operation. Omission fails closed.
     fn capabilities(&self, _operation: DestinationOperation) -> Option<OperationCapabilities> {
         None

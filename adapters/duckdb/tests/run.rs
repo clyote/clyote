@@ -736,11 +736,28 @@ fn a_partition_limit_that_only_rereads_the_last_window_stops_before_any_request(
 }
 
 #[test]
-fn a_stream_without_checkpoints_still_fails_before_reading_windows_it_cannot_hold() {
-    let workspace = Workspace::new("run-backfill");
+fn an_append_deduped_stepped_stream_commits_each_window_by_default() {
+    let workspace = Workspace::new("default-window");
     let database = workspace.dir.join("out.duckdb");
     let loaded = load_incremental(&workspace, &database, "", "incremental")
         .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    assert_eq!(
+        loaded.commit_granularity,
+        clyote_core::CommitGranularity::Window
+    );
+}
+
+#[test]
+fn a_stream_without_checkpoints_still_fails_before_reading_windows_it_cannot_hold() {
+    let workspace = Workspace::new("run-backfill");
+    let database = workspace.dir.join("out.duckdb");
+    let loaded = load_incremental(
+        &workspace,
+        &database,
+        "commit_granularity: run\n",
+        "incremental",
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
     let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let outcome = run_events_within(
@@ -787,8 +804,13 @@ fn an_empty_window_checkpoints_its_end_when_its_request_carried_the_end() {
 fn run_granularity_commits_nothing_when_a_later_interval_fails() {
     let workspace = Workspace::new("run-granularity");
     let database = workspace.dir.join("out.duckdb");
-    let loaded = load_incremental(&workspace, &database, "", "incremental")
-        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let loaded = load_incremental(
+        &workspace,
+        &database,
+        "commit_granularity: run\n",
+        "incremental",
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
     let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let mut failing = DailyHttp {
         requests: Arc::new(std::sync::Mutex::new(Vec::new())),
@@ -886,6 +908,138 @@ fn a_failed_checkpoint_transaction_leaves_no_rows_and_no_cursor() {
         "the output table and its rows must have rolled back"
     );
     assert_eq!(committed_cursor(&mut control), None);
+}
+
+#[test]
+fn a_lost_answer_of_a_window_commit_is_read_back_from_the_pointer() {
+    use clyote_duckdb::RepairCommitFault;
+    for (name, fault) in [
+        ("window-landed", RepairCommitFault::LoseReply),
+        ("window-not-landed", RepairCommitFault::Rollback),
+        ("window-unread", RepairCommitFault::LoseReplyUnreadable),
+    ] {
+        let workspace = Workspace::new(name);
+        let database = workspace.dir.join("out.duckdb");
+        let loaded = load_incremental(
+            &workspace,
+            &database,
+            "commit_granularity: window\n",
+            "incremental",
+        )
+        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+        let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+        // The second window's commit takes the fault.
+        control.inject_repair_commit_fault(1, fault);
+        let mut http = DailyHttp {
+            requests: Arc::new(std::sync::Mutex::new(Vec::new())),
+            fail_on: None,
+            ahead_days: 0,
+            tamper_on: None,
+            empty: false,
+            only_on: None,
+        };
+        let outcome = run_events(&loaded, &mut control, "run-1", &mut http);
+        match fault {
+            RepairCommitFault::LoseReply => {
+                assert_eq!(outcome.unwrap().0.status, TerminalStatus::Succeeded);
+                assert_eq!(event_ids(&control), [1, 2, 3, 4]);
+            }
+            RepairCommitFault::Rollback => {
+                assert!(
+                    !outcome
+                        .is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded)
+                );
+                assert_eq!(event_ids(&control), [1]);
+                assert_eq!(
+                    committed_cursor(&mut control).as_deref(),
+                    Some("2024-01-01")
+                );
+            }
+            RepairCommitFault::LoseReplyUnreadable => {
+                let failure = outcome.expect_err("an unread commit is not a result");
+                assert_eq!(failure.safe_code(), "commit_outcome_unknown");
+                assert_eq!(event_ids(&control), [1, 2]);
+            }
+        }
+    }
+}
+
+/// Gives the committed view another identity before the second window is answered.
+struct OtherIdentityHttp {
+    inner: DailyHttp,
+    connection: clyote_duckdb::SharedConnection,
+}
+
+impl HttpPort for OtherIdentityHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        if request.url.contains("start=2024-01-02") {
+            let path = "pipelines/events-pipeline/commit-pointer.json";
+            let connection = self.connection.lock().unwrap();
+            let bytes: Vec<u8> = connection
+                .query_row(
+                    "SELECT bytes FROM clyote_control_objects WHERE path = ?",
+                    duckdb::params![path],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut pointer: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            pointer["external_streams"]["events"]["identity"]["schema"] = "0".repeat(64).into();
+            connection
+                .execute(
+                    "UPDATE clyote_control_objects SET bytes = ? WHERE path = ?",
+                    duckdb::params![serde_json::to_vec(&pointer).unwrap(), path],
+                )
+                .unwrap();
+        }
+        self.inner.send(request, max_bytes, timeout)
+    }
+}
+
+#[test]
+fn a_window_commit_under_another_identity_keeps_the_mismatch_code() {
+    let workspace = Workspace::new("window-identity");
+    let database = workspace.dir.join("out.duckdb");
+    let loaded = load_incremental(
+        &workspace,
+        &database,
+        "commit_granularity: window\n",
+        "incremental",
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut http = OtherIdentityHttp {
+        inner: DailyHttp {
+            requests: Arc::new(std::sync::Mutex::new(Vec::new())),
+            fail_on: None,
+            ahead_days: 0,
+            tamper_on: None,
+            empty: false,
+            only_on: None,
+        },
+        connection: control.connection(),
+    };
+    let (manifest, _) = clyote_duckdb::run_duckdb_with_ports(
+        &loaded,
+        "run-1",
+        "attempt-run-1",
+        "owner",
+        &limits(),
+        &mut control,
+        &mut http,
+        &mut NoSecrets,
+        &mut clyote_core::execution::SystemClock::default(),
+        &NotCancelled,
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest.status, TerminalStatus::Failed);
+    assert_eq!(manifest.safe_error_code.as_deref(), Some("commit_failed"));
+    assert_eq!(event_ids(&control), [1]);
 }
 
 #[test]
@@ -2571,4 +2725,96 @@ fn the_winner_of_each_key_follows_the_shared_parity_fixture() {
         "rows that remain differ from the fixture's winners:\n{}",
         mismatches.join("\n")
     );
+}
+
+struct ProtectKey(&'static str);
+
+impl SecretPort for ProtectKey {
+    fn access(&mut self, resource: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
+        Ok(SecretValue {
+            version: resource.to_owned(),
+            value: self.0.to_owned(),
+        })
+    }
+}
+
+#[test]
+fn protection_is_recorded_at_the_first_commit() {
+    clyote_duckdb::register().unwrap();
+    let workspace = Workspace::new("protect-first-commit");
+    let database = workspace.dir.join("out.duckdb");
+    let source = workspace.dir.join("events-source.yaml");
+    let pipeline = workspace.dir.join("events-pipeline.yaml");
+    let destination = workspace.dir.join("events-destination.yaml");
+    let updated_at = "        updated_at: {type: string, format: date}\n";
+    std::fs::write(
+        &source,
+        INCREMENTAL_SOURCE.replace(
+            updated_at,
+            &format!("{updated_at}        email: {{type: string}}\n"),
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &pipeline,
+        "id: events-pipeline\ncommit_granularity: window\noutput:\n  protect_key: projects/1/secrets/protect-key/versions/1\nstreams:\n  - name: events\n    sync_mode: incremental\n    protect:\n      email: hash\nconfig: {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &destination,
+        format!(
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: append_deduped\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    updated_at: {{type: string, format: date}}\n    email: {{type: string}}\n  required: [id, updated_at]\n",
+            database.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
+        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let failing = |control: &mut clyote_duckdb::DuckDbControlStore,
+                   run_id: &str,
+                   key: &'static str,
+                   day: &str| {
+        let mut http = daily(&requests, false);
+        http.fail_on = Some(day.to_owned());
+        let outcome = clyote_duckdb::run_duckdb_with_ports(
+            &loaded,
+            run_id,
+            &format!("attempt-{run_id}"),
+            "owner",
+            &limits(),
+            control,
+            &mut http,
+            &mut ProtectKey(key),
+            &mut clyote_core::execution::SystemClock::default(),
+            &NotCancelled,
+            clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
+        );
+        assert!(!outcome.is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded));
+        clyote_core::commit::read_stream_definition(
+            control,
+            "events-pipeline",
+            "events",
+            Duration::from_secs(1),
+        )
+        .unwrap()
+        .expect("a protected stream has a record")
+        .1
+    };
+    let first = "protect-first-commit-first-key-0123456789";
+    let second = "protect-first-commit-second-key-012345678";
+    let written = failing(&mut control, "run-1", first, "2024-01-03");
+    let first_check = written.protect_key_check.clone();
+    assert!(first_check.is_some() && written.pending.is_none());
+
+    // Stopped before any commit: the record still says what the committed rows hold.
+    let stopped = failing(&mut control, "run-2", second, "2024-01-02");
+    assert_eq!(stopped.protect_key_check, first_check);
+    assert!(stopped.pending.is_some());
+
+    // Stopped after a commit: rows under the new key are visible, and the record says so.
+    let committed = failing(&mut control, "run-3", second, "2024-01-04");
+    assert_ne!(committed.protect_key_check, first_check);
+    assert!(committed.pending.is_none());
 }

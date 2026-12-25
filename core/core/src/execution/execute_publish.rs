@@ -452,6 +452,11 @@ impl ExecutionPlan {
             checkpoints_published: false,
             repair: repair_hold,
             deferred_metadata: BTreeMap::new(),
+            protection_at_first_commit: if self.selected.len() == 1 {
+                protection_updates.clone()
+            } else {
+                Vec::new()
+            },
         };
         control
             .record_secret_versions(&BTreeMap::new(), clock.now())
@@ -491,9 +496,20 @@ impl ExecutionPlan {
                 result
             }
         };
+        control.record_owed_protection(clock.now());
         let mut outcome = match execution_result {
             Ok(outcome) => outcome,
             Err(error) => {
+                // A window commit that could not be read back is recorded as nothing: the next
+                // run reads the pointer first.
+                if matches!(
+                    error.primary_error(),
+                    ExecutionError::CheckpointOutcomeUnknown
+                ) {
+                    return Err(CommittedExecutionError::Commit(
+                        crate::commit::CommitError::OutcomeUnknown,
+                    ));
+                }
                 let (status, safe_code) = match error.primary_error() {
                     ExecutionError::Cancelled => {
                         (crate::commit::TerminalStatus::Cancelled, "cancelled")
@@ -534,6 +550,9 @@ impl ExecutionPlan {
                             mapping.run_code().unwrap_or("execution_failed"),
                         )
                     }
+                    ExecutionError::CheckpointAppendIdentityMismatch => {
+                        (crate::commit::TerminalStatus::Failed, "commit_failed")
+                    }
                     _ => (crate::commit::TerminalStatus::Failed, "execution_failed"),
                 };
                 control
@@ -544,6 +563,15 @@ impl ExecutionPlan {
                         error.source_http_diagnostic().cloned(),
                     )
                     .map_err(CommittedExecutionError::Commit)?;
+                // The same error the final publication reports for it.
+                if matches!(
+                    error.primary_error(),
+                    ExecutionError::CheckpointAppendIdentityMismatch
+                ) {
+                    return Err(CommittedExecutionError::Commit(
+                        crate::commit::CommitError::AppendIdentityMismatch,
+                    ));
+                }
                 return Err(CommittedExecutionError::Execution(error));
             }
         };

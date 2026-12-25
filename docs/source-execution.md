@@ -117,11 +117,12 @@ such substreams on one pipeline can still fill it. Clyote keeps one cursor for e
 
 A pipeline with `commit_granularity: window` (one incremental stream that
 is not a child and has no partition routers, with a stepped datetime cursor, on
-a destination that takes checkpoints: DuckDB, or GCS with `write_mode: append`;
+a destination that takes checkpoints: DuckDB, PostgreSQL, MySQL, SQL Server, or
+GCS with `write_mode: append`;
 on GCS its output may be date partitioned, and each checkpoint then publishes the
 open part of every date the window touched) commits each
 datetime window as it is read: its rows and its cursor together. BigQuery,
-PostgreSQL, MySQL, SQL Server, Snowflake and Redshift accept the setting too, but
+Snowflake and Redshift accept the setting too, but
 commit the windows a run read only with the run
 (a run that fails keeps none of them, as without it); they gain the backfill over
 several runs described below, and, as for the others, its cursor becomes the
