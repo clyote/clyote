@@ -185,7 +185,7 @@ impl Winners {
         record: &Value,
         position: usize,
     ) -> Result<Met, ExecutionError> {
-        let key = primary_key_bytes(record, rule.primary_key, &rule.columns)?;
+        let key = committed_key(rule, record)?;
         let rank = WinnerRank::of(record, rule.cursor, false, position)?;
         let Some(at) = self.find(rule, &key)? else {
             return Ok(Met::Stays);
@@ -278,6 +278,15 @@ fn stopped(error: ExecutionError, stream: &ByObjectStream, read: usize) -> Execu
         ));
     }
     error
+}
+
+/// The key of a committed row. One written under an earlier type of a key column is refused: it
+/// would not meet the same key in the run's rows, and the table would hold that key twice.
+fn committed_key(rule: &Rule<'_>, record: &Value) -> Result<Vec<u8>, ExecutionError> {
+    if !rule.columns.holds_key(record, rule.primary_key) {
+        return Err(ExecutionError::Unsupported);
+    }
+    primary_key_bytes(record, rule.primary_key, &rule.columns)
 }
 
 /// The bytes of one committed object, charged to `meter`.
@@ -380,7 +389,7 @@ pub(crate) fn require_one_row_per_key(
         let bytes = read_object(reference, meter, progress)
             .map_err(|error| stopped(error, stream, read))?;
         visit_object(rule, &bytes, meter, progress, &mut |_, record| {
-            let key = primary_key_bytes(&record, rule.primary_key, &rule.columns)?;
+            let key = committed_key(rule, &record)?;
             WinnerRank::of(&record, rule.cursor, false, position)?;
             position += 1;
             digests.push((rule.digest)(&key));

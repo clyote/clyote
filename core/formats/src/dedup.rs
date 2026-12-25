@@ -30,6 +30,31 @@ impl KeyColumns {
     }
 }
 
+impl KeyColumns {
+    /// Whether each key column of `record` holds a value of the column's type. A row written under
+    /// an earlier type of a column does not, and its key bytes are not those of the same key now.
+    pub(crate) fn holds_key(&self, record: &Value, primary_key: &[Vec<String>]) -> bool {
+        primary_key.iter().all(|path| {
+            let [column] = path.as_slice() else {
+                return true;
+            };
+            let Some(kind) = self.0.get(column) else {
+                return true;
+            };
+            value_at_output_path(record, path)
+                .filter(|value| !value.is_null())
+                .is_none_or(|value| match kind {
+                    DataType::Utf8 => value.is_string(),
+                    DataType::Boolean => value.is_boolean(),
+                    DataType::Int64 | DataType::Float64 | DataType::Decimal128(_, _) => {
+                        value.is_number()
+                    }
+                    _ => stored_key_value(&value, kind).is_some(),
+                })
+        })
+    }
+}
+
 /// What makes the key of a row: the paths of its parts, and the stored types of the columns.
 struct KeyRule<'a> {
     paths: &'a [Vec<String>],

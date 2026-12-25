@@ -149,6 +149,25 @@ fn a_key_in_two_objects_is_found_among_colliding_digests() {
     assert_eq!(refused, Err(ExecutionError::Budget));
 }
 
+/// An object kept from before a key column was widened holds the key in its old type.
+#[test]
+fn a_key_of_an_earlier_type_is_not_one_the_column_holds() {
+    let schema = json!({"type": "object", "properties": {
+        "id": {"type": "string"},
+        "at": {"type": "string", "format": "date-time"},
+    }});
+    let columns = KeyColumns::of(&schema);
+    let key = [vec!["id".to_owned()], vec!["at".to_owned()]];
+    let now = json!({"id": "5", "at": "2026-01-01T00:00:00Z"});
+    assert!(columns.holds_key(&now, &key));
+    for earlier in [
+        json!({"id": 5, "at": "2026-01-01T00:00:00Z"}),
+        json!({"id": "5", "at": "2026-01-01"}),
+    ] {
+        assert!(!columns.holds_key(&earlier, &key), "{earlier}");
+    }
+}
+
 fn rule<'a>(
     format: DestinationFormat,
     schema: &'a Value,
