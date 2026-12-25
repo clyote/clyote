@@ -237,7 +237,7 @@ mod api {
                 &api.source(),
                 &local(&workspace, word, "store"),
                 "incremental",
-                &format!("{APPEND}  limits:\n    max_retries: 0\n"),
+                &format!("{APPEND}  commit_granularity: window\n  limits:\n    max_retries: 0\n"),
             );
             workspace.run(attempt)
         };
