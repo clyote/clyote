@@ -319,10 +319,30 @@ impl HostedPipeline {
         else {
             return (tick, true);
         };
-        let latest = self
+        let mut latest = self
             .latest_tick(now)
             .map_or(tick, |latest| latest.max(tick));
+        if latest > tick && latest + self.jitter_of(latest) > now {
+            // Its own time is still to come: the loop waits for it next.
+            latest = self
+                .latest_tick(latest.saturating_sub(Duration::from_nanos(1)))
+                .map_or(tick, |before| before.max(tick));
+        }
         (latest, now.saturating_sub(latest) <= window)
+    }
+
+    /// The tick the loop waits for at `now`, after the one at `tick`. Ticks whose time has passed
+    /// are left out.
+    fn upcoming(&self, tick: Duration, now: Duration) -> Option<Duration> {
+        let waits = |next: &Duration| *next + self.jitter_of(*next) >= now;
+        self.following(tick)
+            .filter(waits)
+            .or_else(|| {
+                self.latest_tick(now)
+                    .filter(|latest| *latest > tick)
+                    .filter(waits)
+            })
+            .or_else(|| self.next_tick(now))
     }
 
     /// The time of the next run of a timed pipeline, as RFC 3339 UTC.
@@ -874,11 +894,7 @@ impl Host {
             if runs && let Some(event) = self.fire(pipeline, tick) {
                 log::emit(&event);
             }
-            upcoming = pipeline.following(tick);
-            let now = self.clock.now();
-            if upcoming.is_some_and(|next| next + pipeline.jitter_of(next) < now) {
-                upcoming = pipeline.next_tick(now);
-            }
+            upcoming = pipeline.upcoming(tick, self.clock.now());
         }
     }
 

@@ -1215,3 +1215,40 @@ fn a_clock_that_jumps_a_week_forward_starts_one_run() {
     }
     rig.stop();
 }
+
+#[test]
+fn a_loop_that_wakes_just_before_a_run_is_due_still_runs_it() {
+    let quick = Behavior::Succeed(Duration::ZERO);
+    let ids = ["caught-up", "as-before"];
+    let rig = started_rig(
+        vec![
+            scheduled("caught-up", "*/5 * * * *").with_catch_up(Some(Duration::from_secs(60))),
+            scheduled("as-before", "*/5 * * * *"),
+        ],
+        ids.into_iter().map(|id| (id.to_owned(), quick)).collect(),
+        &[],
+        4,
+    );
+    for id in ids {
+        assert!(
+            pipeline_jitter(id, 300) > Duration::from_millis(100),
+            "{id}"
+        );
+    }
+    // From 08:00:00 to 08:10:00: the run of 08:10 starts a moment later, after its jitter.
+    rig.clock.advance(Duration::from_secs(600));
+    rig.settle();
+    rig.run_for(10);
+    assert_eq!(
+        rig.runner.keys("caught-up"),
+        ["interval:2027-01-15T08:10:00Z"]
+    );
+    assert_eq!(
+        rig.runner.keys("as-before"),
+        [
+            "interval:2027-01-15T08:00:00Z",
+            "interval:2027-01-15T08:10:00Z"
+        ]
+    );
+    rig.stop();
+}
