@@ -16,6 +16,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **SQL Server and PostgreSQL change capture:** a source that is behind the saved position, after a restore for example, stops the run with `CLY-EXECUTION-SOURCE-CURSOR-INVALID`. Before, the run went on and could leave changes out. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **Databricks destination:** a run that leaves work for the next run says so, with `windows_remaining: true`, so a chain of runs goes on at once. It always said false, and each further link waited for the schedule. The number of partition states dropped is reported too.
 - **MySQL change capture:** the message of error 1236 also names another reader with the same `server_id`, where no reset of the state is needed.
 - **DuckDB destination:** a column whose name holds a control character, such as a tab, holds its values. It was null in every row.
