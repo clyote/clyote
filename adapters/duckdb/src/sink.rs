@@ -656,7 +656,7 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
                 "append_identity_mismatch" => {
                     clyote_core::execution::ExecutionError::CheckpointAppendIdentityMismatch
                 }
-                _ => clyote_core::execution::ExecutionError::Sink,
+                _ => clyote_core::execution::ExecutionError::CheckpointCommit,
             })
     }
 

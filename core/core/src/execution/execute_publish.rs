@@ -550,7 +550,8 @@ impl ExecutionPlan {
                             mapping.run_code().unwrap_or("execution_failed"),
                         )
                     }
-                    ExecutionError::CheckpointAppendIdentityMismatch => {
+                    ExecutionError::CheckpointCommit
+                    | ExecutionError::CheckpointAppendIdentityMismatch => {
                         (crate::commit::TerminalStatus::Failed, "commit_failed")
                     }
                     _ => (crate::commit::TerminalStatus::Failed, "execution_failed"),

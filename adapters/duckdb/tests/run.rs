@@ -1065,10 +1065,9 @@ fn a_lost_answer_of_a_window_commit_is_read_back_from_the_pointer() {
                 assert_eq!(event_ids(&control), [1, 2, 3, 4]);
             }
             RepairCommitFault::Rollback => {
-                assert!(
-                    !outcome
-                        .is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded)
-                );
+                let (manifest, _) = outcome.expect("a failed commit is recorded");
+                assert_eq!(manifest.status, TerminalStatus::Failed);
+                assert_eq!(manifest.safe_error_code.as_deref(), Some("commit_failed"));
                 assert_eq!(event_ids(&control), [1]);
                 assert_eq!(
                     committed_cursor(&mut control).as_deref(),
