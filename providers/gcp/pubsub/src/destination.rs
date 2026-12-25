@@ -586,6 +586,14 @@ fn topic_target_ok(target: &ExternalTableRef) -> bool {
     !target.project.is_empty() && target.dataset == "topics" && !target.table.is_empty()
 }
 
+fn target_of(config: &PubSubDestinationConfig) -> ExternalTableRef {
+    ExternalTableRef {
+        project: config.project.clone(),
+        dataset: "topics".to_owned(),
+        table: config.topic.clone(),
+    }
+}
+
 /// A run whose cursor and receipts are kept in the declared control location. The topic is written
 /// first and the pointer second, so a pointer write that fails leaves the batches published and the
 /// cursor where it was: the retry publishes them again.
@@ -638,6 +646,10 @@ fn run_controlled(
         identity,
         schema: config.schema.as_ref(),
         pins,
+        append_targets: selected
+            .iter()
+            .map(|s| (s.stream_key.clone(), target_of(&config)))
+            .collect(),
     };
     destinations::run_under_control(
         &mut store,
@@ -666,11 +678,7 @@ fn run_controlled(
                     .map_err(|_| PublishFailure::Rejected("destination_write_failed"))?;
                 published.push(PublishedStream {
                     stream_key: stream.stream_key.clone(),
-                    target: ExternalTableRef {
-                        project: config.project.clone(),
-                        dataset: "topics".to_owned(),
-                        table: config.topic.clone(),
-                    },
+                    target: target_of(&config),
                     mode: config.mode,
                     source_mode: stream.source_mode,
                     records: count as u64,
@@ -823,11 +831,7 @@ fn run_without_control(
             external_outputs.push(ExternalCommittedOutput {
                 stream: s.stream_key.clone(),
                 identity: identity.clone(),
-                target: ExternalTableRef {
-                    project: config.project.clone(),
-                    dataset: "topics".to_owned(),
-                    table: config.topic.clone(),
-                },
+                target: target_of(&config),
                 mode: config.mode,
                 source_mode: s.source_mode,
                 records: count as u64,

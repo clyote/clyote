@@ -87,6 +87,8 @@ The topic is written first and the pointer second. The pointer carries the curso
 
 A run that finds a cursor reads the source from it. A run with no new records moves no cursor. A cursor written for another cursor field or kind is refused with `cursor_identity_mismatch`, because reading with it would skip or repeat a range.
 
+With a `control` location, a stream keeps appending to the topic of its first committed rows. A document that names another one (`project` or `topic`) is refused before the source is read and before anything is sent, with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, in a message that names the stream and both targets. Put the former setting back, or run `clyote reset state <pipeline>.<stream>`: the next run then reads that stream from the start and writes it to the new target.
+
 ### A control location in PostgreSQL
 
 **Experimental.** It has run against a disposable PostgreSQL server in the tests, with a stand-in for the source and the topic. It has not been run against a managed server.

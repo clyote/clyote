@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use clyote_core::commit::{ExternalTableRef, RunFailure};
+use clyote_core::commit::{ExternalTableRef, RunFailure, WriteMode};
 use clyote_core::destinations::{
     self, ControlLocation, ControlledDestination, DynSecrets, LoadedDestination, PublishFailure,
     PublishedStream, RunInvocation, RunResult, StoreAccess,
@@ -79,6 +79,14 @@ pub(super) fn tab_target_ok(target: &ExternalTableRef) -> bool {
     !target.dataset.is_empty() && !target.table.is_empty()
 }
 
+fn target_of(config: &SheetsDestinationConfig, stream_key: &str) -> ExternalTableRef {
+    ExternalTableRef {
+        project: String::new(),
+        dataset: config.spreadsheet_id.clone(),
+        table: tab_name_for_stream(&config.sheet_prefix, stream_key),
+    }
+}
+
 /// A run whose cursor and receipts are kept in the declared control location. The tabs are written
 /// first and the pointer second, so a pointer write that fails leaves the rows in the tab and the
 /// cursor where it was: the retry appends them again.
@@ -138,6 +146,11 @@ pub(super) fn run_controlled(
         identity,
         schema: config.schema.as_ref(),
         pins,
+        append_targets: selected
+            .iter()
+            .filter(|_| config.mode == WriteMode::Append)
+            .map(|s| (s.stream_key.clone(), target_of(&config, &s.stream_key)))
+            .collect(),
     };
     destinations::run_under_control(
         &mut store,
@@ -183,11 +196,7 @@ pub(super) fn run_controlled(
                 .zip(&tabs)
                 .map(|(stream, tab)| PublishedStream {
                     stream_key: stream.stream_key.clone(),
-                    target: ExternalTableRef {
-                        project: String::new(),
-                        dataset: config.spreadsheet_id.clone(),
-                        table: tab.tab_name.clone(),
-                    },
+                    target: target_of(&config, &stream.stream_key),
                     mode: config.mode,
                     source_mode: stream.source_mode,
                     records: tab.rows.len() as u64,

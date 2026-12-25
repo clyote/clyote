@@ -8,7 +8,7 @@
 //! The bounds never go through `config`. The runner receives them as the explicit interval of each
 //! window, so the stream keeps the output identity of the live stream.
 use super::cursor::{
-    Cursor, CursorKind, CursorStep, FormatUnit, format_unit, parse_cursor_datetime,
+    Cursor, CursorKind, CursorStep, FormatUnit, format_unit, parse_cursor_datetime, write_at,
     write_cursor_datetime,
 };
 use super::{ExecutionPlan, SyncMode};
@@ -18,7 +18,7 @@ use crate::commit::{
 };
 use crate::expression::Context;
 use crate::mapping::OutputIdentity;
-use chrono::{DateTime, Duration, Months, NaiveDate, Utc};
+use chrono::{DateTime, Duration, FixedOffset, Months, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration as StdDuration;
@@ -251,8 +251,27 @@ impl RepairResolution {
     /// run committed for it inside the range, so a window that replaces its period replaces them
     /// all.
     pub fn read_limit(&self, live: DateTime<Utc>) -> DateTime<Utc> {
-        live.checked_add_months(Months::new(self.cursor.granularity_months))
-            .and_then(|at| at.checked_add_signed(self.cursor.granularity))
+        let (mut months, mut span) = (self.cursor.granularity_months, self.cursor.granularity);
+        // The limit is excluded, so with no granularity the row at `live` would not be read, and a
+        // window that replaces its period would delete it. One unit of the request format stands
+        // in: a shorter span is cut off when the end is written.
+        if months == 0 && span.is_zero() {
+            // The cursor holds a fraction of a second in chrono's spelling, and `format_unit`
+            // reads the configured one.
+            let format = self
+                .cursor
+                .format
+                .replace("%3f", "%_ms")
+                .replace("%6f", "%f");
+            match format_unit(&format) {
+                Some(FormatUnit::Months(unit)) => months = unit,
+                Some(FormatUnit::Micros(unit)) => span = Duration::microseconds(unit),
+                // No time a record holds is finer.
+                None => span = Duration::microseconds(1),
+            }
+        }
+        live.checked_add_months(Months::new(months))
+            .and_then(|at| at.checked_add_signed(span))
             .map_or(self.to, |at| at.min(self.to))
     }
 
@@ -324,6 +343,16 @@ impl RepairResolution {
     /// The stream's cursor field name.
     pub fn cursor_field(&self) -> &str {
         &self.cursor.field
+    }
+
+    /// `at` as a record could hold it, one value for each format the cursor reads records in.
+    /// `None` when one of them cannot be written.
+    pub(super) fn in_read_formats(&self, at: DateTime<FixedOffset>) -> Option<Vec<Value>> {
+        self.cursor
+            .input_formats
+            .iter()
+            .map(|format| write_at(format, at).map(Value::String))
+            .collect()
     }
 
     /// The UTC day of a cursor value in the cursor's formats, or `None` if it cannot be parsed.

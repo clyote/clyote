@@ -7,7 +7,7 @@ use super::{
     Clock, ExecutionError, HttpPort, Mode, PartitionEvictions, RecordSink, Result, Stream, SyncMode,
 };
 use crate::expression::{Context, Template, parse_datetime};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Timelike, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Timelike, Utc};
 use serde_json::{Map, Value};
 
 #[derive(Clone)]
@@ -708,11 +708,22 @@ pub(super) fn coarser_than_a_second(format: &str) -> Option<&'static str> {
 
 /// A date written in `format`, as the cursor writes it into a request.
 fn write_with(format: &str, at: DateTime<Utc>) -> Option<String> {
+    write_at(format, at.fixed_offset())
+}
+
+/// `at` written in `format`: at its own offset where the format writes one, and in UTC elsewhere,
+/// where a literal `Z` or `+00:00` of the format says so.
+pub(super) fn write_at(format: &str, at: DateTime<FixedOffset>) -> Option<String> {
     use std::fmt::Write;
     if format == "%ms" {
         return Some(at.timestamp_millis().to_string());
     }
     let chrono_format = format.replace("%_ms", "%3f").replace("%f", "%6f");
+    let at = if chrono_format.contains("%z") {
+        at
+    } else {
+        at.to_utc().fixed_offset()
+    };
     let mut text = String::new();
     write!(text, "{}", at.format(&chrono_format)).ok()?;
     Some(text)

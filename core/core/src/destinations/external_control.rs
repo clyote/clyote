@@ -667,6 +667,10 @@ pub struct ControlledDestination<'a> {
     pub schema: Option<&'a Value>,
     /// Secret versions to pin on the run.
     pub pins: Vec<DestinationSecretPin>,
+    /// Where the write will append each stream, by stream key: the value the write then reports for
+    /// it. A stream that replaces its target, or whose target is known only once the source is
+    /// read, has no entry.
+    pub append_targets: BTreeMap<String, ExternalTableRef>,
 }
 
 /// What the adapter sees when the source has ended and the rows are to be written.
@@ -713,6 +717,42 @@ pub fn controlled_lease_policy(run_deadline_seconds: u64) -> Result<LeasePolicy,
         Duration::from_secs(run_deadline_seconds),
         IO,
     )
+}
+
+/// Refuses an append to another target than the one the stream's rows are in, before the source is
+/// asked. The publication makes the same comparison, but only after the write, and a run it fails
+/// moves no cursor: every later run would send the same rows again.
+fn refuse_other_targets(
+    pointer: &CommitPointer,
+    pipeline_id: &str,
+    append_targets: &BTreeMap<String, ExternalTableRef>,
+) -> Result<(), CommitError> {
+    let moved = append_targets.iter().find_map(|(stream, target)| {
+        let previous = pointer.external_streams.get(stream)?;
+        (previous.target != *target).then_some((stream, &previous.target, target))
+    });
+    let Some((stream, former, target)) = moved else {
+        return Ok(());
+    };
+    let error = CommitError::AppendIdentityMismatch;
+    let named = |target: &ExternalTableRef| {
+        [&target.project, &target.dataset, &target.table]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("/")
+    };
+    let name = commit::stream_label(stream);
+    crate::sources::failure::note_commit_failure("destination", "compare_target", &error);
+    crate::sources::failure::note_refused_line(format!(
+        "{}: stream {name} was appended to {} and the destination now names {}; put the former setting back, or run `{} reset state {pipeline_id}.{name}` to start the stream again in the new target",
+        error.code(),
+        named(former),
+        named(target),
+        crate::product::NAME,
+    ));
+    Err(error)
 }
 
 /// Run the selected streams of a pipeline under the shared commit protocol, with the control
@@ -772,6 +812,9 @@ where
         Some(PriorRun::Active) => return Err(RunFailure::Execution("pipeline_active")),
     }
     commit::recover_before_run_with_history(store, &loaded.pipeline_id, expired, &mut history)?;
+    if let Some(pointer) = commit::read_pointer_snapshot(store, &loaded.pipeline_id, IO)? {
+        refuse_other_targets(&pointer, &loaded.pipeline_id, &destination.append_targets)?;
+    }
     if let Some(schema) = destination.schema {
         commit::record_external_output_schema(
             store,
@@ -1220,6 +1263,48 @@ mod tests {
             named,
             scope(serde_json::json!({"database": "state", "target_schema": "public"}))
         );
+    }
+
+    #[test]
+    fn an_append_to_another_target_is_refused_and_a_stream_with_no_record_goes_on() {
+        let target = |table: &str| ExternalTableRef {
+            project: String::new(),
+            dataset: "sheet_1".to_owned(),
+            table: table.to_owned(),
+        };
+        let orders = commit::stream_key(None, "orders");
+        let pointer = CommitPointer {
+            external_streams: BTreeMap::from([(
+                orders.clone(),
+                commit::ExternalStreamView {
+                    identity: OutputIdentity {
+                        schema: "a".repeat(64),
+                        format: "b".repeat(64),
+                    },
+                    target: target("orders"),
+                },
+            )]),
+            ..CommitPointer::default()
+        };
+        let targets = BTreeMap::from([
+            (orders.clone(), target("orders")),
+            (commit::stream_key(None, "customers"), target("customers")),
+        ]);
+        assert!(refuse_other_targets(&pointer, "sales", &targets).is_ok());
+        let _ = crate::sources::failure::take_refused_source();
+        let moved = BTreeMap::from([(orders, target("copy_orders"))]);
+        assert!(matches!(
+            refuse_other_targets(&pointer, "sales", &moved),
+            Err(CommitError::AppendIdentityMismatch)
+        ));
+        let line = crate::sources::failure::take_refused_source().expect("the refusal is noted");
+        for said in [
+            "stream orders was appended to sheet_1/orders",
+            "now names sheet_1/copy_orders",
+            "reset state sales.orders",
+        ] {
+            assert!(line.contains(said), "{said}: {line}");
+        }
     }
 
     #[test]

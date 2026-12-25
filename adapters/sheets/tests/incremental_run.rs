@@ -170,6 +170,56 @@ fn a_resumed_run_reads_from_the_cursor_the_first_run_committed() {
     assert_ne!(first_ids, second_ids, "the second run wrote its own row");
 }
 
+/// After rows were appended to a tab, a document that names another tab is refused before the
+/// source or the spreadsheet is asked; the former document goes on.
+#[test]
+fn an_append_to_another_tab_is_refused_before_the_source_is_read() {
+    let (documents, control, loaded) = setup("sheets-moved");
+    let first = go(
+        &loaded,
+        "run-1",
+        "attempt-1",
+        FIRST,
+        vec![record(1, "2024-01-02")],
+        accepting(),
+    );
+    succeeded(first.result);
+
+    let mut document: Value = serde_json::from_str(&destination(&control)).unwrap();
+    document["sheet_prefix"] = json!("copy_");
+    let moved = documents.load(&document.to_string(), true);
+    let _ = clyote_core::sources::failure::take_failure();
+    let _ = clyote_core::sources::failure::take_refused_source();
+    let refused = go(
+        &moved,
+        "run-2",
+        "attempt-2",
+        LATER,
+        vec![record(2, "2024-01-03")],
+        accepting(),
+    );
+    assert_eq!(failure_code(&refused.result), "commit_failed");
+    let line = clyote_core::sources::failure::take_refused_source().expect("the refusal is noted");
+    assert!(
+        line.contains("CLY-COMMIT-APPEND-IDENTITY-MISMATCH"),
+        "{line}"
+    );
+    assert!(line.contains("copy_items"), "{line}");
+    assert!(refused.http.source_urls.lock().unwrap().is_empty());
+    assert!(refused.http.destination_requests.lock().unwrap().is_empty());
+
+    let again = go(
+        &loaded,
+        "run-3",
+        "attempt-3",
+        LATER,
+        vec![record(2, "2024-01-03")],
+        accepting(),
+    );
+    assert_eq!(again.writes().concat().len(), 1);
+    succeeded(again.result);
+}
+
 /// A write whose answer never arrived fails the run and moves no cursor: the next run asks the
 /// source for the same range and writes the same rows again.
 #[test]

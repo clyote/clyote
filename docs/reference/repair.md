@@ -216,7 +216,9 @@ How `--count metadata` reads the view:
 
 - A day comes from the one `partition_date=YYYY-MM-DD` segment in the path of each committed object. For a stream whose
   date partitioning reads its day from another field than the cursor, the days are partition days, and the plan says so
-  with `count.partition_is_cursor: false` and the warning `partition_day_is_not_cursor_day`.
+  with `count.partition_is_cursor: false` and the warning `partition_day_is_not_cursor_day`. With
+  `fallback_invalid: true`, a row whose value cannot be read as a date is counted on the day it was extracted;
+  `--count data` counts it on the day of its cursor.
 - A stream that is not date-partitioned has no day in its paths. `days` still lists the days of the range, each with
   `null` objects, rows and flag, `totals` holds the whole stream's committed objects and rows, `median_rows`, `gaps` and
   the three fields about the first day and the start date are `null` or empty, and the warning `not_date_partitioned`
@@ -315,7 +317,10 @@ manifest declares it, in the same folder of the destination.
 - The folder is the `dt=` day the row is written to, for a date-partitioned stream, or the whole stream
   otherwise. A key that exists only in another day is not found, and the row is written. This happens when the
   partition column is not the cursor field and its value changed, or when the row has no partition value and
-  falls back to the day of the repair's own extraction.
+  falls back to the day of the repair's own extraction. With `fallback_invalid: true`, a row whose value cannot be
+  read as a date (null, a date-time without a zone, epoch seconds) lies in the folder of the day it was extracted.
+  `skip_existing` and `when_changed` look only in the folder of the day they write to, so they do not find a row an
+  earlier day left, and write it again.
 - Content, for `when_changed`, is a SHA-256 over the stream's own columns. Clyote's columns (`_clyote_…`) are
   left out, because they differ between any two extractions. A changed row is written as a second version of its
   key. A reader that wants one row per key ranks the versions, for example by the cursor field, and by
@@ -393,7 +398,14 @@ What a failure leaves behind:
 - A row of the period the destination holds without a cursor value is kept: it cannot be told to belong to the
   period.
 - A stream whose `dt=` folders come from another field than the cursor prunes no folder: every object of the view
-  is read.
+  is read. So does a stream whose `add_fields` writes the cursor's field, with or without `fallback_invalid`: the
+  partitioning reads the row before the transformations, so a row can lie in another day than its cursor's.
+- With `fallback_invalid: true`, a row whose value the date partitioning cannot read lies in the folder of the day
+  it was extracted. So every object is read when the partitioning cannot read one of the forms of the cursor
+  (`incremental.format` and each of `read_formats`), such as a date-time without a zone, epoch seconds or
+  milliseconds, or a date alone under `source_type: date-time`. A row with no value, or with one that is no date,
+  is kept wherever it lies, as above.
+- A repair that reads every object of the view takes longer the larger the view, inside the run's deadline.
 - The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.
@@ -447,16 +459,19 @@ whose partitions share one cursor are repaired through the partitions the live r
   parent changed after the range still holds rows of it. A start date that reads the clock is read as at `--from`,
   so that the list still holds the parents of rows loaded then. A parent that the child reads incrementally
   (`incremental_dependency`) is listed from its own start date with `--dedup replace`, and from `--from` with the
-  other values. With `partitions.resolve.scope: stream` this reads the children of parents that a fixed `end`
+  other values. A source that adds children without changing their parent therefore needs `--dedup replace`: the
+  other values do not list a parent last changed before `--from`. With `partitions.resolve.scope: stream` this reads the children of parents that a fixed `end`
   leaves out of a live run. This is so for every `--dedup` value, so a repair of an old period can list more
   parents, or more windows of a parent, than a live run does and need a higher `limits.max_partitions`. The refusal
   gives the number.
 - **One cursor for each partition.** A partition is read only as far as its own live cursor, one granularity on:
   the live run reads everything after that, and a repair that read it too would write those rows twice. The
   rows dated at the cursor itself are read again, so that a window that replaces its period replaces them with the
-  rest. The live cursor of the stream, for `--to` and for `CLY-REPAIR-TO-AHEAD-OF-CURSOR`, is the greatest of the
-  partitions' cursors. A partition the live run has not read yet (it has no cursor) is left to the live run, and the
-  plan counts it as skipped.
+  rest. A stream whose granularity is zero (`PT0S`) is read one unit of the cursor's format past the cursor: a
+  second for `%Y-%m-%dT%H:%M:%SZ`, a millisecond for `%Y-%m-%dT%H:%M:%S.%_msZ`, a day for `%Y-%m-%d`. The live
+  cursor of the stream, for `--to` and for `CLY-REPAIR-TO-AHEAD-OF-CURSOR`, is the greatest of the partitions'
+  cursors. A partition the live run has not read yet (it has no cursor) is left to the live run, and the plan
+  counts it as skipped.
 - **One cursor for all of them** (`partitions.resolve.scope: stream`, `global_substream_cursor`). The one cursor
   bounds every partition, and each partition is read through every window of the range.
 - **Resume.** The entry holds one position, `done_through`, as for any stream: the end of the last committed window.

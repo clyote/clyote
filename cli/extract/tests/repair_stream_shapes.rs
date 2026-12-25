@@ -14,6 +14,9 @@
 //!    whatever day they changed and whatever their bounds say of the clock, and `replace` stops at
 //!    an ignored refusal.
 //!
+//! 4. The second shape without its partitions on a date-partitioned `local` destination: `replace`
+//!    holds each row once also where a row lies in the folder of another day.
+//!
 //! Until now these shapes were proven only by core tests with fake sinks.
 
 use std::collections::BTreeMap;
@@ -43,6 +46,16 @@ type Row = (i64, String, String);
 
 fn day(n: u32) -> String {
     format!("2026-02-{n:02}")
+}
+
+/// The day of the month of a seeded day.
+fn day_number(day: &str) -> u32 {
+    day[8..10].parse().expect("a seeded day")
+}
+
+/// Midnight UTC on the day, in milliseconds.
+fn milliseconds(n: u32) -> String {
+    format!("{}T00:00:00.000Z", day(n))
 }
 
 /// The day of a bound: the source compares days.
@@ -175,8 +188,8 @@ fn serve(request: tiny_http::Request, state: &SourceState) {
         .iter()
         .filter(|item| {
             item.partition == partition
-                && (since.is_empty() || item.day.as_str() >= day_of(&since))
-                && (until.is_empty() || item.day.as_str() <= day_of(&until))
+                && (since.is_empty() || day_of(&item.day) >= day_of(&since))
+                && (until.is_empty() || day_of(&item.day) <= day_of(&until))
         })
         .map(|item| json!({"id": item.id, "updated_at": item.day, "val": item.val}))
         .collect();
@@ -422,6 +435,50 @@ impl Local {
         fs::create_dir_all(&dir).expect("create the destination directory");
         Self { dir }
     }
+
+    /// The paths of the objects the stream's view lists, those of its segments first.
+    fn view_paths(&mut self, stream: &str) -> Vec<String> {
+        let objects = local_objects(&self.dir);
+        let pointer = self.pointer();
+        let view = &pointer["streams"][stream_key(stream).as_str()];
+        let mut listed: Vec<Value> = Vec::new();
+        for segment in view["segments"].as_array().into_iter().flatten() {
+            let path = segment["path"].as_str().unwrap_or("");
+            let (_, body) = objects
+                .get(path)
+                .unwrap_or_else(|| panic!("the view segment {path} is missing"));
+            let document: Value = serde_json::from_slice(body).expect("a view segment is JSON");
+            listed.extend(document["objects"].as_array().cloned().unwrap_or_default());
+        }
+        listed.extend(view["objects"].as_array().cloned().unwrap_or_default());
+        listed
+            .iter()
+            .map(|object| object["path"].as_str().unwrap_or("").to_owned())
+            .collect()
+    }
+
+    /// Overwrites the bytes of the object `name` with zeros of the same length, so that a read of
+    /// it fails. Returns its file and what the file held.
+    fn damage(&self, name: &str) -> (PathBuf, Vec<u8>) {
+        for entry in fs::read_dir(self.dir.join("objects"))
+            .expect("the objects")
+            .flatten()
+        {
+            let Ok(bytes) = fs::read(entry.path()) else {
+                continue;
+            };
+            let Some((found, _, body)) = parse_local_object(&bytes) else {
+                continue;
+            };
+            if found == name {
+                let mut damaged = bytes.clone();
+                damaged[bytes.len() - body.len()..].fill(0);
+                fs::write(entry.path(), damaged).expect("damage the object");
+                return (entry.path(), bytes);
+            }
+        }
+        panic!("local: no object {name}");
+    }
 }
 
 impl Drop for Local {
@@ -447,22 +504,10 @@ impl Dest for Local {
     }
 
     fn rows(&mut self, stream: &str) -> Vec<Row> {
+        let paths = self.view_paths(stream);
         let objects = local_objects(&self.dir);
-        let pointer = self.pointer();
-        let view = &pointer["streams"][stream_key(stream).as_str()];
-        let mut listed: Vec<Value> = Vec::new();
-        for segment in view["segments"].as_array().into_iter().flatten() {
-            let path = segment["path"].as_str().unwrap_or("");
-            let (_, body) = objects
-                .get(path)
-                .unwrap_or_else(|| panic!("the view segment {path} is missing"));
-            let document: Value = serde_json::from_slice(body).expect("a view segment is JSON");
-            listed.extend(document["objects"].as_array().cloned().unwrap_or_default());
-        }
-        listed.extend(view["objects"].as_array().cloned().unwrap_or_default());
         let mut rows: Vec<Row> = Vec::new();
-        for object in &listed {
-            let path = object["path"].as_str().unwrap_or("");
+        for path in &paths {
             let (_, body) = objects
                 .get(path)
                 .unwrap_or_else(|| panic!("the view object {path} is missing"));
@@ -591,12 +636,20 @@ enum Shape {
     ChildrenBounded,
     /// `Children` with a parents' list from 30 days ago to 10 days ago, both read from the clock.
     ChildrenClock,
+    /// `Children` with a granularity of zero: a window's end is the next window's start.
+    ChildrenNoGranularity,
+    /// `ChildrenNoGranularity`, the children's cursor in milliseconds.
+    ChildrenFraction,
 }
 
 impl Shape {
     fn stream(self) -> &'static str {
         match self {
-            Self::Children | Self::ChildrenBounded | Self::ChildrenClock => "children",
+            Self::Children
+            | Self::ChildrenBounded
+            | Self::ChildrenClock
+            | Self::ChildrenNoGranularity
+            | Self::ChildrenFraction => "children",
             Self::ClientSide => "items",
         }
     }
@@ -688,6 +741,18 @@ fn clock_manifest() -> String {
     )
 }
 
+/// The children's cursor in milliseconds, with no granularity. It reads a bare day too, which is
+/// how the bounds are written.
+fn fraction_manifest() -> String {
+    CHILDREN_MANIFEST
+        .replacen(
+            "format: \"%Y-%m-%d\"\n      start: \"{{ config.start_date }}\"\n      end:",
+            "format: \"%Y-%m-%dT%H:%M:%S.%_msZ\"\n      read_formats:\n        - \"%Y-%m-%d\"\n      start: \"{{ config.start_date }}\"\n      end:",
+            1,
+        )
+        .replacen("granularity: P1D", "granularity: PT0S", 1)
+}
+
 const CLIENT_SIDE_MANIFEST: &str = r#"api_version: clyote/v1
 kind: manifest
 id: shape
@@ -771,6 +836,11 @@ impl Workspace {
             Shape::Children => (CHILDREN_MANIFEST.to_owned(), both),
             Shape::ChildrenBounded => (bounded_manifest(), both),
             Shape::ChildrenClock => (clock_manifest(), both),
+            Shape::ChildrenNoGranularity => (
+                CHILDREN_MANIFEST.replacen("granularity: P1D", "granularity: PT0S", 1),
+                both,
+            ),
+            Shape::ChildrenFraction => (fraction_manifest(), both),
             Shape::ClientSide => (
                 CLIENT_SIDE_MANIFEST.to_owned(),
                 "    start_date: \"2026-02-01\"\n",
@@ -1333,6 +1403,60 @@ on_both!(
     duckdb_replace_goes_on_past_an_ignored_404
 );
 
+/// With no granularity, a partition's reads must still hold the rows on its own cursor: `p2`
+/// stands inside the range and `p3` exactly at its start, while `p1` is ahead of both.
+fn replaces_the_rows_on_each_cursor(dest: &mut dyn Dest, shape: Shape, stamp: fn(u32) -> String) {
+    let label = dest.label();
+    let mut items = seeded_items(&[("p1", 1000), ("p2", 2000), ("p3", 3000)]);
+    items.retain(|item| match item.partition.as_str() {
+        "p2" => item.day <= day(4),
+        "p3" => item.day <= day(3),
+        _ => true,
+    });
+    for item in &mut items {
+        item.day = stamp(day_number(&item.day));
+    }
+    let api = Source::start(items);
+    api.set_parents(&[
+        ("p1", PARENT_UPDATED_AT),
+        ("p2", PARENT_UPDATED_AT),
+        ("p3", PARENT_UPDATED_AT),
+    ]);
+    let ws = Workspace::new(dest, &api, shape);
+    let (code, live, err) = ws.live();
+    assert_eq!(code, Some(0), "{label}: live run: {live} {err}");
+    let seeded = dest.rows(shape.stream());
+    assert_eq!(seeded, api.served(), "{label}: the live run's rows");
+    let (code, repair, err) =
+        ws.exec(&ws.repair_args("run", "2026-02-03", "2026-02-05", "replace", &[]));
+    assert_eq!(code, Some(0), "{label}: repair: {repair} {err}");
+    assert_eq!(
+        dest.rows(shape.stream()),
+        seeded,
+        "{label}: the period holds every row once"
+    );
+}
+
+fn replace_keeps_the_rows_on_a_cursor_with_no_granularity(dest: &mut dyn Dest) {
+    replaces_the_rows_on_each_cursor(dest, Shape::ChildrenNoGranularity, day);
+}
+
+/// The same where the cursor's format has a fraction of a second.
+fn replace_keeps_the_rows_on_a_cursor_in_milliseconds(dest: &mut dyn Dest) {
+    replaces_the_rows_on_each_cursor(dest, Shape::ChildrenFraction, milliseconds);
+}
+
+on_both!(
+    replace_keeps_the_rows_on_a_cursor_with_no_granularity,
+    local_replace_keeps_the_rows_on_a_cursor_with_no_granularity,
+    duckdb_replace_keeps_the_rows_on_a_cursor_with_no_granularity
+);
+on_both!(
+    replace_keeps_the_rows_on_a_cursor_in_milliseconds,
+    local_replace_keeps_the_rows_on_a_cursor_in_milliseconds,
+    duckdb_replace_keeps_the_rows_on_a_cursor_in_milliseconds
+);
+
 // ---- A stream whose API takes no end bound ----
 
 /// The whole scenario of `--client-side-range`, on one destination.
@@ -1474,4 +1598,184 @@ fn local_repair_without_an_end_bound_is_refused_and_with_client_side_range_reads
 fn duckdb_repair_without_an_end_bound_is_refused_and_with_client_side_range_reads_each_partition_once()
  {
     run_client_side_scenario(&mut DuckDb::new());
+}
+
+// ---- A date-partitioned destination ----
+
+fn without_a_zone(n: u32) -> String {
+    format!("{}T00:00:00", day(n))
+}
+
+/// Seconds since 1970 of midnight UTC on the day.
+fn epoch_seconds(n: u32) -> String {
+    (1_769_904_000 + 86_400 * i64::from(n - 1)).to_string()
+}
+
+fn with_a_zone(n: u32) -> String {
+    format!("{}T00:00:00Z", day(n))
+}
+
+/// What the dated stream adds to its records: nothing, or `seen_at`, a copy of `updated_at` that
+/// is or is not the cursor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Adds {
+    Nothing,
+    Cursor,
+    AnotherField,
+}
+
+/// One live run into a `local` destination partitioned by the day of the cursor: two rows on each
+/// of six days, their dates written by `stamp` in the cursor's `format`, and an API that takes no
+/// end bound.
+fn dated(
+    dest: &mut Local,
+    format: &str,
+    stamp: fn(u32) -> String,
+    fallback_invalid: bool,
+    adds: Adds,
+) -> (Source, Workspace, Vec<Row>) {
+    let cursor = if adds == Adds::Cursor {
+        "seen_at"
+    } else {
+        "updated_at"
+    };
+    let items = seeded_items(&[("", 1000)])
+        .into_iter()
+        .map(|mut item| {
+            item.day = stamp(day_number(&item.day));
+            item
+        })
+        .collect();
+    let api = Source::start(items);
+    let ws = Workspace::new(dest, &api, Shape::ClientSide);
+    let manifest = CLIENT_SIDE_MANIFEST
+        .replacen(
+            "    partitions:\n      values: [a, b]\n      param: region\n      inject_into: request_parameter\n",
+            "",
+            1,
+        )
+        .replacen(
+            "format: \"%Y-%m-%d\"",
+            &format!("format: \"{format}\""),
+            1,
+        )
+        .replace("@BASE@", &api.base_url)
+        .replacen("cursor_field: updated_at", &format!("cursor_field: {cursor}"), 1);
+    let mut pipeline = fs::read_to_string(ws.dir.join(PIPELINE_FILE))
+        .expect("read the pipeline")
+        .replacen("\"2026-02-01\"", &format!("\"{}\"", stamp(1)), 1);
+    let manifest = if adds == Adds::Nothing {
+        manifest
+    } else {
+        let column = "      val: { type: string }\n";
+        pipeline = pipeline.replacen(
+            column,
+            &format!("{column}      seen_at: {{ type: string }}\n"),
+            1,
+        );
+        let column = "        val: { type: string }\n";
+        manifest
+            .replacen(column, &format!("{column}        seen_at: {{ type: string }}\n"), 1)
+            .replacen(
+                "    records_path: [items]\n",
+                "    records_path: [items]\n    transform_before_filtering: true\n    transformations:\n      add_fields:\n        seen_at: \"{{ record['updated_at'] }}\"\n",
+                1,
+            )
+    };
+    fs::write(ws.dir.join("manifests/shape/manifest.yaml"), manifest).expect("write the manifest");
+    // The pipeline ends inside its `output` block, so the policy goes at its end.
+    pipeline += &format!(
+        "  date_partitioning:\n    source_path:\n      - {cursor}\n    source_type: date-time\n    fallback_invalid: {fallback_invalid}\n"
+    );
+    fs::write(ws.dir.join(PIPELINE_FILE), pipeline).expect("write the pipeline");
+    let (code, live, err) = ws.live();
+    assert_eq!(code, Some(0), "live run: {live} {err}");
+    let seeded = dest.rows("items");
+    assert_eq!(seeded, api.served(), "the live run's rows");
+    (api, ws, seeded)
+}
+
+/// Replaces the third and fourth day: the four rows the destination held for them are removed.
+fn replace_two_days(ws: &Workspace) {
+    let (code, repair, err) = ws.exec(&ws.repair_args(
+        "run",
+        "2026-02-03",
+        "2026-02-05",
+        "replace",
+        &["--client-side-range"],
+    ));
+    assert_eq!(code, Some(0), "repair: {repair} {err}");
+    assert_eq!(repair["rows"]["removed"], 4, "{repair}");
+}
+
+/// The partitioner cannot read the cursor, so every row is filed under the day it was extracted,
+/// which is outside the range.
+fn replace_finds_rows_filed_under_the_day_of_their_extraction(
+    format: &str,
+    stamp: fn(u32) -> String,
+) {
+    let mut dest = Local::new();
+    let (_api, ws, seeded) = dated(&mut dest, format, stamp, true, Adds::Nothing);
+    let paths = dest.view_paths("items");
+    assert!(
+        paths
+            .iter()
+            .all(|path| !path.contains("partition_date=2026-02")),
+        "{format}: {paths:?}"
+    );
+    replace_two_days(&ws);
+    assert_eq!(dest.rows("items"), seeded, "{format}: each row once");
+}
+
+#[test]
+fn local_replace_holds_each_row_once_when_a_cursor_without_a_zone_falls_back() {
+    replace_finds_rows_filed_under_the_day_of_their_extraction("%Y-%m-%dT%H:%M:%S", without_a_zone);
+}
+
+#[test]
+fn local_replace_holds_each_row_once_when_a_cursor_in_epoch_seconds_falls_back() {
+    replace_finds_rows_filed_under_the_day_of_their_extraction("%s", epoch_seconds);
+}
+
+/// Each row lies in the folder of its cursor's day, so a folder outside the range is not read: a
+/// repair that read the damaged object would fail.
+fn replace_reads_no_folder_outside_the_range(format: &str, fallback_invalid: bool, adds: Adds) {
+    let mut dest = Local::new();
+    let (_api, ws, seeded) = dated(&mut dest, format, with_a_zone, fallback_invalid, adds);
+    let outside = dest
+        .view_paths("items")
+        .into_iter()
+        .find(|path| path.contains("partition_date=2026-02-01"))
+        .expect("an object of the first day");
+    let (file, held) = dest.damage(&outside);
+    replace_two_days(&ws);
+    fs::write(file, held).expect("put the object back");
+    assert_eq!(dest.rows("items"), seeded, "each row once");
+}
+
+#[test]
+fn local_replace_reads_no_folder_outside_the_range_when_the_policy_does_not_fall_back() {
+    replace_reads_no_folder_outside_the_range("%Y-%m-%dT%H:%M:%SZ", false, Adds::Nothing);
+}
+
+#[test]
+fn local_replace_reads_no_folder_outside_the_range_when_the_policy_reads_every_cursor_value() {
+    replace_reads_no_folder_outside_the_range("%Y-%m-%dT%H:%M:%S%z", true, Adds::Nothing);
+}
+
+#[test]
+fn local_replace_reads_no_folder_outside_the_range_when_add_fields_writes_another_field() {
+    let format = "%Y-%m-%dT%H:%M:%S%z";
+    replace_reads_no_folder_outside_the_range(format, true, Adds::AnotherField);
+}
+
+/// The partitioning reads the row before the cursor is added to it, and files the row under the
+/// day it was extracted.
+#[test]
+fn local_replace_holds_each_row_once_when_add_fields_makes_the_cursor() {
+    let mut dest = Local::new();
+    let format = "%Y-%m-%dT%H:%M:%SZ";
+    let (_api, ws, seeded) = dated(&mut dest, format, with_a_zone, false, Adds::Cursor);
+    replace_two_days(&ws);
+    assert_eq!(dest.rows("items"), seeded, "each row once");
 }

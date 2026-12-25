@@ -20,12 +20,14 @@
 use super::super::repair_dedup::{MAX_DEDUP_OBJECT_BYTES, value_at_output_path};
 use super::{Carried, MergeProgress, Runner};
 use crate::commit::ObjectRef;
+use crate::date_partitioning::{DatePartitionPolicy, PartitionDate};
+use crate::execution::transform::RecordTransform;
 use crate::execution::{
     self as execution, Clock, CommittedObject, DeduplicationProgress, ExecutionError, HttpPort,
     MemoryBudget, RecordSink, RecordVerdict, RepairResolution, Result,
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -49,7 +51,7 @@ struct Period<'a> {
     end: DateTime<Utc>,
     cursor_path: Vec<String>,
     /// The destination's `partition_date=` folders are days of the cursor, so a folder outside the
-    /// window holds no row of the period and is not read.
+    /// window holds no row of the period and is not read (see [`folders_are_days_of`]).
     folders_by_cursor: bool,
 }
 
@@ -76,6 +78,51 @@ pub(super) fn day_outside(day: NaiveDate, begin: DateTime<Utc>, end: DateTime<Ut
     };
     let stop = start + chrono::Duration::days(1);
     stop <= begin || end <= start
+}
+
+/// Whether the destination's `partition_date=` folders are days of the cursor, so that a folder
+/// outside the window holds no row of the period.
+///
+/// The policy has to read the cursor's field, and it reads the row before the stream's
+/// transformations: a cursor an `AddFields` writes is not the value it saw. A policy that refuses a
+/// value it cannot read gave every row the day of its value. One that falls back
+/// (`fallback_invalid`) files such a row under the day it was extracted, so it has to read each
+/// form the cursor reads, and as the same day. A row with no value, or with a broken one, then lies
+/// in the folder of its extraction day; it has no cursor in the period and is kept.
+fn folders_are_days_of(
+    policy: &DatePartitionPolicy,
+    resolution: &RepairResolution,
+    transformations: &[RecordTransform],
+) -> bool {
+    let field = resolution.cursor_field();
+    if policy.source_path() != [field]
+        || transformations
+            .iter()
+            .any(|transformation| transformation.adds_to_field(field))
+    {
+        return false;
+    }
+    // Far from the probe's day, so that a fallback cannot pass for a reading.
+    let extracted_at = DateTime::<Utc>::UNIX_EPOCH;
+    let day_of = |value: Value| {
+        let row = Value::Object(Map::from_iter([(field.to_owned(), value)]));
+        policy
+            .partition_with_extracted_at(&row, extracted_at)
+            .map(PartitionDate::column_value)
+    };
+    if day_of(Value::Null).is_err() {
+        return true;
+    }
+    // 2026-02-23 at 17:45 in UTC: a day past 12, which is no month, and written at +14:00, where
+    // a format has an offset, on the 24th.
+    let Ok(probe) = DateTime::parse_from_rfc3339("2026-02-24T07:45:36.123456+14:00") else {
+        return false;
+    };
+    resolution.in_read_formats(probe).is_some_and(|values| {
+        values
+            .into_iter()
+            .all(|value| day_of(value).is_ok_and(|day| day == "2026-02-23"))
+    })
 }
 
 /// Split `rows` into how many lie in the period and the rows that do not, which are what a
@@ -398,15 +445,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         ) else {
             return Err(ExecutionError::Configuration);
         };
-        let cursor_field = resolution.cursor_field().to_owned();
+        let transformations = &plan
+            .execution_stream(index, &self.cursor_states, self.now)
+            .transformations;
         let period = Period {
             resolution: &resolution,
             begin,
             end,
-            cursor_path: vec![cursor_field.clone()],
+            cursor_path: vec![resolution.cursor_field().to_owned()],
             folders_by_cursor: plan
                 .date_partitioning_of(index)
-                .is_some_and(|policy| policy.source_path() == [cursor_field]),
+                .is_some_and(|policy| folders_are_days_of(policy, &resolution, transformations)),
         };
         let label = crate::commit::stream_label(stream_key);
         let memory = self.usage.memory().clone();
