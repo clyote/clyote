@@ -742,7 +742,7 @@ fn write_the_pending_list() {
     let offenders = domain_offenders(&rules);
     let mut text = String::from(
         "# Tracked files that still name a denied term (deny.txt). One path per line, a folder ends in `/`.\n\
-         # A unit of the cleanup plan removes its entries; the test fails when an entry no longer offends.\n\
+         # A change that cleans a file removes its entry; the test fails when an entry no longer offends.\n\
          # The list is generated: `cargo test -p clyote-extract --test integration repository_hygiene::write_the_pending_list -- --ignored`.\n",
     );
     let mut group = String::new();
