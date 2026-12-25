@@ -398,11 +398,11 @@ fn the_spill_cap_moves_the_stream_to_the_merge_by_object() {
 #[derive(Clone)]
 enum Meanwhile {
     /// The first committed file takes longer to read than the lease lasts.
-    TheLeaseRunsOut(Time),
+    LeaseRunsOut(Time),
     /// Another writer replaces the view just before the run publishes.
-    TheViewMoves,
+    ViewMoves,
     /// The pointer cannot be written after the commit record was.
-    ThePublicationFails,
+    PublicationFails,
 }
 
 #[derive(Clone)]
@@ -462,13 +462,13 @@ impl CommitControlPort for Interrupted {
         let publishes = path.ends_with("/commit-pointer.json")
             && serde_json::from_slice::<CommitPointer>(&bytes)
                 .is_ok_and(|pointer| pointer.active_run.is_none());
-        if matches!(self.meanwhile, Meanwhile::ThePublicationFails)
+        if matches!(self.meanwhile, Meanwhile::PublicationFails)
             && publishes
             && self.armed.swap(false, Ordering::SeqCst)
         {
             return Err(CommitError::StoreFailure);
         }
-        if matches!(self.meanwhile, Meanwhile::TheViewMoves)
+        if matches!(self.meanwhile, Meanwhile::ViewMoves)
             && publishes
             && self.armed.swap(false, Ordering::SeqCst)
         {
@@ -505,7 +505,7 @@ impl CommitControlPort for Interrupted {
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Vec<u8>, CommitError> {
-        if let Meanwhile::TheLeaseRunsOut(time) = &self.meanwhile
+        if let Meanwhile::LeaseRunsOut(time) = &self.meanwhile
             && self.armed.swap(false, Ordering::SeqCst)
         {
             *time.0.lock().unwrap() = at("2026-11-01T01:02:00Z");
@@ -521,7 +521,7 @@ fn a_lost_lease_between_two_files_commits_nothing() {
     let bounds = Bounds::records(4);
     let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
     let mut time = Time::new("2026-11-01T01:00:00Z");
-    let mut slow = Interrupted::new(&store, Meanwhile::TheLeaseRunsOut(time.clone()));
+    let mut slow = Interrupted::new(&store, Meanwhile::LeaseRunsOut(time.clone()));
     let before = store.output_reads();
 
     let result = run_at(
@@ -545,7 +545,7 @@ fn a_moved_view_refuses_the_kept_files() {
     let mut store = Store::new("moved");
     let bounds = Bounds::records(4);
     let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
-    let mut racing = Interrupted::new(&store, Meanwhile::TheViewMoves);
+    let mut racing = Interrupted::new(&store, Meanwhile::ViewMoves);
 
     let (manifest, _) = run_bounded(
         &project,
@@ -571,7 +571,7 @@ fn a_crash_between_record_and_pointer_leaves_the_old_table() {
     let mut store = Store::new("publication");
     let bounds = Bounds::records(4);
     let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
-    let mut failing = Interrupted::new(&store, Meanwhile::ThePublicationFails);
+    let mut failing = Interrupted::new(&store, Meanwhile::PublicationFails);
 
     let result = run_bounded(
         &project,
