@@ -100,7 +100,7 @@ mod tests;
 
 ## Moves
 
-The directories of 0.3.0. Package names did not change. `dev/tools/layout-clyote/` holds the script that made the move.
+The directories of 0.3.0. Package names did not change.
 
 | Previous path | Current path |
 |---|---|
