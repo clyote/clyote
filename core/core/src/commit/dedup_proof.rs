@@ -5,8 +5,8 @@ use std::time::Duration;
 /// Whether the commit that added the last object of `objects` left `stream` with one row for
 /// each key of `rule` ([`crate::dedup::key_rule_digest`]). New objects always go to the end of a
 /// view, so none was added after that commit, and removing objects cannot repeat a key. A record
-/// that is missing, of another attempt, or without that rule proves nothing. A view with no
-/// object has no row to repeat.
+/// that is missing, too large to read, of another attempt, or without that rule proves nothing. A
+/// view with no object has no row to repeat.
 ///
 /// # Errors
 /// The store's error when the record cannot be read.
@@ -28,8 +28,11 @@ where
         return Ok(false);
     };
     let path = format!("commits/{pipeline_id}/{run_id}/{attempt_id}.json");
-    let Some(stored) = store.read(&path, timeout)? else {
-        return Ok(false);
+    let stored = match store.read(&path, timeout) {
+        Ok(Some(stored)) => stored,
+        // The run that wrote a record over the size of a control read did commit.
+        Ok(None) | Err(CommitError::PointerTooLarge) => return Ok(false),
+        Err(error) => return Err(error),
     };
     let Ok(record) = serde_json::from_slice::<PreparedCommitRecord>(&stored.bytes) else {
         return Ok(false);

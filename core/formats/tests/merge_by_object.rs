@@ -246,6 +246,46 @@ fn a_table_over_max_total_bytes_takes_the_next_run() {
     }
 }
 
+/// The files compress to far less than the limit, and so do the table's rows as JSON. Only the
+/// table and the run's rows together are over it.
+#[test]
+fn a_table_that_fits_only_without_the_runs_rows_takes_the_next_run() {
+    let long = "seed ".repeat(1_200);
+    let named = |ids: std::ops::RangeInclusive<u64>, revision| -> Vec<Value> {
+        ids.map(|id| row(id, revision, &long)).collect()
+    };
+    let json_bytes: usize = named(1..=32, 1)
+        .iter()
+        .map(|row| row.to_string().len())
+        .sum();
+    for incremental_merge in [false, true] {
+        let label = format!("together-{incremental_merge}");
+        let mut project = project(&label, "parquet", "append_deduped");
+        project.destination["incremental_merge"] = json!(incremental_merge);
+        let mut store = Store::new(&label);
+        let seed = commit(
+            &project,
+            &mut store,
+            "r1",
+            named(1..=32, 1),
+            &Bounds::records(128),
+        );
+        let read: u64 = seed.iter().map(|object| object.bytes).sum();
+        assert!(read < json_bytes as u64, "{label}: the files alone fit");
+        let bounds = Bounds {
+            records: 128,
+            total_bytes: json_bytes * 3 / 2,
+            spill: None,
+            field_ids: None,
+        };
+
+        let added = commit(&project, &mut store, "r2", named(33..=64, 2), &bounds);
+
+        assert_eq!(added[..seed.len()], seed[..], "{label}: every file is kept");
+        assert_eq!(records(&added), 64, "{label}");
+    }
+}
+
 #[test]
 fn a_table_that_fits_is_merged_whole() {
     let project = project("fits", "parquet", "append_deduped");

@@ -180,6 +180,33 @@ fn deduplicate_ranked_with_progress(
     })
 }
 
+/// The size of `records` as JSON.
+fn encoded_bytes_of(records: &[Value]) -> Result<usize, ExecutionError> {
+    records.iter().try_fold(0_usize, |total, record| {
+        let encoded = serde_json::to_vec(record).map_err(|_| ExecutionError::Sink)?;
+        Ok(total.saturating_add(encoded.len()))
+    })
+}
+
+/// Refuse a merge whose committed rows and run's rows are over the limits together. It is asked
+/// before one of the run's rows is taken, so the caller still holds them all and can merge the
+/// table one committed file at a time.
+fn refuse_unless_fits(
+    new_records: &[Value],
+    committed_rows: usize,
+    committed_bytes: usize,
+    max_records: usize,
+    max_bytes: usize,
+) -> Result<(), ExecutionError> {
+    let rows = committed_rows.saturating_add(new_records.len());
+    if rows > max_records
+        || committed_bytes.saturating_add(encoded_bytes_of(new_records)?) > max_bytes
+    {
+        return Err(ExecutionError::Budget);
+    }
+    Ok(())
+}
+
 /// The canonical bytes of `record`'s primary key, which order the compacted output. A key part
 /// that is a declared column is taken as its type stores it. A part that is absent or null fails
 /// with a response error.
@@ -432,6 +459,14 @@ pub(crate) fn merge_output_records_with_progress(
         };
         records.extend(decoded);
     }
+    let committed_bytes = encoded_bytes_of(&records)?;
+    refuse_unless_fits(
+        new_records,
+        records.len(),
+        committed_bytes,
+        max_records,
+        max_bytes,
+    )?;
     let committed = records.into_iter().map(|record| (record, false));
     let mut current = std::mem::take(new_records).into_iter();
     let rows = current.len();
@@ -609,6 +644,13 @@ pub(crate) fn merge_incremental_with_progress(
             committed.push((object, key, record));
         }
     }
+    refuse_unless_fits(
+        new_records,
+        committed.len(),
+        encoded_bytes,
+        max_records,
+        max_bytes,
+    )?;
     // The winners, ranked exactly as the full merge ranks them: committed rows first, in order,
     // then the run's rows in response order.
     let mut winners = BTreeMap::<Vec<u8>, (WinnerRank, Option<Value>)>::new();
@@ -627,16 +669,6 @@ pub(crate) fn merge_incremental_with_progress(
         let position = committed.len() + offset;
         if position.is_multiple_of(256) {
             progress.checkpoint()?;
-        }
-        if position >= max_records {
-            return Err(ExecutionError::Budget);
-        }
-        let encoded = serde_json::to_vec(&record)
-            .map_err(|_| ExecutionError::Sink)?
-            .len();
-        encoded_bytes = encoded_bytes.saturating_add(encoded);
-        if encoded_bytes > max_bytes {
-            return Err(ExecutionError::Budget);
         }
         let key = primary_key_bytes(&record, primary_key, &columns)?;
         let rank = WinnerRank::of(&record, cursor, true, position)?;

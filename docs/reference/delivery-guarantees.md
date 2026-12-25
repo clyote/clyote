@@ -134,7 +134,8 @@ time, with no setting:
   later runs do not check.
 
 Three tables are refused with `CLY-RUN-BUDGET`, and nothing is committed: one that holds some key more than once (it
-was loaded with `append` before, or its key changed) and is too large to merge whole; one too large to check with the
+was loaded with `append` before, its key changed, or `compact_every_runs` above 1 left rows to merge) and is too large
+to merge whole: raise `limits.max_records` for one run; one too large to check with the
 buffer at hand; and one whose files one commit record cannot list. A run whose own rows do not fit its limits is refused
 as before. A table with `date_partitioning` is not merged file by file, so the limits of a run still bound it, and
 `clyote repair` merges in memory, as before.
