@@ -697,6 +697,30 @@ fn an_unknown_column_and_a_dropped_key_or_cursor_are_refused_offline() {
 }
 
 #[test]
+fn a_listed_column_the_table_lacks_is_named_and_case_counts() {
+    let listed = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let held = ["id", "total"];
+    ensure_columns_exist(&held, &listed(&["total", "id"]), "public.orders").unwrap();
+    for (wanted, missing) in [(["id", "nope"], "nope"), (["Total", "nope"], "Total")] {
+        let Err(ExecutionError::SourceRefused(refusal)) =
+            ensure_columns_exist(&held, &listed(&wanted), "public.orders")
+        else {
+            panic!("not refused: {wanted:?}");
+        };
+        assert_eq!(refusal.code, "CLY-COLUMNS-UNKNOWN");
+        assert_eq!(
+            refusal.detail,
+            format!("Table public.orders has no column {missing}.")
+        );
+    }
+}
+
+#[test]
 fn check_of_a_listed_stream_probes_the_listed_columns_and_proves_each_exists() {
     let plan =
         json!({"schema":"public","table":"orders","primary_key":["id"],"columns":["id","total"]});

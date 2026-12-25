@@ -212,6 +212,57 @@ fn cursor_format_ok(format: &str) -> bool {
 /// Formats a cursor may only read from records: a request never writes them.
 const CURSOR_READ_ONLY_FORMATS: &[&str] = &["%Y-%m-%d %H:%M:%S.%f+00:00", "%Y-%m-%dT%H:%MZ"];
 
+/// Whether a cursor may read dates in this format.
+fn read_format_ok(format: &str) -> bool {
+    cursor_format_ok(format) || CURSOR_READ_ONLY_FORMATS.contains(&format)
+}
+
+/// Whether the date of a start or an end may be read in this format. They are read as dates or
+/// epoch seconds, so `%ms` here would put the window thousands of years out: only a cursor reads
+/// and writes milliseconds.
+fn bound_format_ok(format: &str) -> bool {
+    format != "%ms" && (format.is_empty() || read_format_ok(format))
+}
+
+/// What a manifest is told about a date format its cursor does not take. It names every format of
+/// the two lists above, which a test holds it to.
+pub(crate) const CURSOR_FORMAT_REFUSED: &str = "This date format is not one a cursor takes. The formats are: %Y-%m-%d, %d/%m/%Y, %m/%d/%Y, %m-%d-%Y, %d-%m-%Y, %Y%m%d, %Y%m%d%H, %Y-%m-%dT%H, %Y-%m, %Y, %d/%m/%Y %H:%M, %Y-%m-%d %H:%M, %ms, %Y-%m-%dT%H:%M:%SZ, %s, %Y-%m-%d %H:%M:%S, %Y-%m-%d %H:%M:%S.%f, %Y-%m-%dT%H:%M:%S.%fZ, %Y-%m-%dT%H:%M:%S, %Y-%m-%dT%H:%M:%S+0000, %Y-%m-%dT%H:%M:%S+00:00, %Y-%m-%d %H:%M:%S+00:00, %Y-%m-%dT%H:%M:%S.%f, %Y-%m-%dT%H:%M:%S.%f+00:00, %Y-%m-%dT%H:%M:%S%z, %Y-%m-%dT%H:%M:%S.%f%z, %Y-%m-%dT%H:00:00.0000000%z. %_ms may stand where %f does, for milliseconds. Text with no space may stand around a format other than %s and %ms. read_formats and the format of a start or end also take %Y-%m-%d %H:%M:%S.%f+00:00 and %Y-%m-%dT%H:%MZ. A start or end is not read in %ms.";
+
+/// The key of stream `index` of a lowered manifest that names a date format its cursor does not
+/// take, as the manifest spells it (`/streams/0/incremental/format`); `None` when it takes all.
+pub(crate) fn refused_format_path(source: &Value, index: usize) -> Option<String> {
+    let cursor = source
+        .get("streams")?
+        .get(index)?
+        .get("cursor_sync")
+        .filter(|cursor| cursor["type"] == "DatetimeCursor")?;
+    let path = |key: &str| format!("/streams/{index}/incremental/{key}");
+    if cursor["datetime_format"]
+        .as_str()
+        .is_some_and(|format| !cursor_format_ok(format))
+    {
+        return Some(path("format"));
+    }
+    if let Some(position) = cursor["cursor_datetime_formats"]
+        .as_array()
+        .and_then(|formats| {
+            formats
+                .iter()
+                .position(|format| !format.as_str().is_some_and(read_format_ok))
+        })
+    {
+        return Some(path(&format!("read_formats/{position}")));
+    }
+    [("start_datetime", "start"), ("end_datetime", "end")]
+        .into_iter()
+        .find(|(bound, _)| {
+            cursor[*bound]["datetime_format"]
+                .as_str()
+                .is_some_and(|format| !bound_format_ok(format))
+        })
+        .map(|(_, name)| path(&format!("{name}/format")))
+}
+
 #[derive(Clone)]
 pub(super) struct Cursor {
     pub(super) kind: CursorKind,
@@ -372,18 +423,13 @@ fn date_template(v: &Value) -> Result<Bound> {
         return Ok(Bound::of(Template::parse(s)?));
     }
     fields_of(v, "DatetimeLimits")?;
-    // Start and end dates are read as dates or epoch seconds, so `%ms` here would put the
-    // window thousands of years out: only a cursor reads and writes milliseconds.
     for field in [
         "datetime_format",
         "min_datetime_format",
         "max_datetime_format",
     ] {
         if let Some(format) = v.get(field).and_then(Value::as_str)
-            && (format == "%ms"
-                || !(format.is_empty()
-                    || cursor_format_ok(format)
-                    || CURSOR_READ_ONLY_FORMATS.contains(&format)))
+            && !bound_format_ok(format)
         {
             return Err(ExecutionError::Unsupported);
         }
@@ -445,12 +491,9 @@ pub(super) fn cursor(v: &Value, context: &Context<'_>) -> Result<Cursor> {
         return Err(ExecutionError::Unsupported);
     }
     if let Some(formats) = v.get("cursor_datetime_formats")
-        && !formats.as_array().is_some_and(|a| {
-            a.iter().all(|f| {
-                f.as_str()
-                    .is_some_and(|f| cursor_format_ok(f) || CURSOR_READ_ONLY_FORMATS.contains(&f))
-            })
-        })
+        && !formats
+            .as_array()
+            .is_some_and(|a| a.iter().all(|f| f.as_str().is_some_and(read_format_ok)))
     {
         return Err(ExecutionError::Unsupported);
     }
@@ -1216,3 +1259,7 @@ mod partition_state_bound_tests;
 #[cfg(test)]
 #[path = "../../tests/unit/execution/cursor/boundary_point_tests.rs"]
 mod boundary_point_tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/execution/cursor/format_refusal_tests.rs"]
+mod format_refusal_tests;

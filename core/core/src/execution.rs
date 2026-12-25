@@ -48,6 +48,7 @@ pub(crate) mod credentials;
 pub use credentials::credential_note;
 mod continuation;
 mod cursor;
+pub(crate) use cursor::{CURSOR_FORMAT_REFUSED, refused_format_path};
 mod cursor_boundary;
 mod database_cursor;
 pub use database_cursor::{

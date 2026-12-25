@@ -17,6 +17,15 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Changed
 
 - **A due run waits for a slot.** A tick of an entry timed by `schedule` alone that finds no free slot, or its previous run going, is held and starts when a run ends, where it was skipped. It counts as `held` and logs `clyote_serve_tick_held`. See [From 0.4.4 to 0.4.5](docs/operations/upgrading.md#from-044-to-045).
+- **The `failure_message` of a manifest's `split_window` is shown** with the error that ends a run whose window cannot be split further, as `Source message:` and in `source_message` with `--json`, as the `error_message` of a retry rule is. See [The message of a rule](docs/reference/clyote-manifest.md#the-message-of-a-rule).
+
+### Fixed
+
+- **A DuckDB table larger than the limits of a run takes the next `append_deduped` run.** The destination counted the whole table after the merge against `limits.max_records` and `limits.max_total_bytes`, so a table with more rows (100,000 by default) took no further run. It counts the rows the run brings, one for each key. `overwrite_deduped` is bounded as before, because its rows are the whole new table. If you used these limits as a ceiling for the table, they are not one now. See [Size of a deduplicated table](docs/reference/destinations/duckdb.md#size-of-a-deduplicated-table).
+- **`ops clean` removes what a repair of an `append_deduped` stream staged and never published.** A window that failed or was cut off left files in a `merge-NNNNN/` folder that no command removed. The files a view or the history names stay, as do those of a running attempt and those younger than `--min-age-hours`.
+- **A list added with `value_type: string` says what to write.** An `add_fields` value that evaluated to a list or an object stopped the run with `CLY-EXECUTION-CONFIGURATION` and no more. The code is the same, and the message names the field: join a list into one text with `{{ record.tags | join(',') }}`, or leave `value_type` out.
+- **A refused date format names its key.** A format such as `%.3f` in the `incremental` block of a manifest was refused at the block, with a code and no more. The path now ends at `format`, `read_formats/<n>`, `start/format` or `end/format`, and the message lists the formats.
+- **A PostgreSQL source names a listed column the table does not have.** It stopped with `CLY-EXECUTION-CONFIGURATION`, or for the snapshot of change capture with `CLY-SOURCE-HTTP`, and no name. It is `CLY-COLUMNS-UNKNOWN` with the table and the column, as with the other database sources. Change an alert that matches the old code.
 
 ## [0.4.4] - 2026-12-26
 

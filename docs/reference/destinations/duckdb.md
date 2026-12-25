@@ -36,7 +36,9 @@ file, so it moves with it.
 
 ## Size of a deduplicated table
 
-A run with `append_deduped` reads the rows the table already holds, and they count in `limits.max_records`. A table with more rows than that limit (100,000 by default, at most 1,000,000) takes no further run: it ends with `CLY-RUN-BUDGET` and changes nothing. Raise the limit before the table reaches it, or write a larger table to PostgreSQL, MySQL, SQL Server or BigQuery.
+`limits.max_records` and `limits.max_total_bytes` bound what one run brings, not what the table holds. The merge runs inside DuckDB, so a table with more rows than these limits takes the next run of `append_deduped`. After the merge, the destination counts the rows of the run, one for each key, and the bytes of their records; a run over a limit changes nothing. With `overwrite_deduped` those rows are the whole new table, so the limits bound it too.
+
+The unique index on the key lives in the database file, and DuckDB needs memory for it as the table grows. No size of table has been measured.
 
 ## Schema widening
 

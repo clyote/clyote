@@ -1106,6 +1106,25 @@ fn columns_changed(schema: &str, table: &str, what: &str) -> ExecutionError {
     })
 }
 
+/// The refusal that names a column of `listed` that the table does not have, for a snapshot the
+/// server refused; `None` when it has them all, or when its columns cannot be asked.
+fn missing_column(
+    session: &mut dyn CdcSession,
+    schema: &str,
+    table: &str,
+    listed: &[String],
+) -> Option<ExecutionError> {
+    let rows = session.rows(TABLE_COLUMNS_SQL, &[schema, table]).ok()?;
+    let held = rows
+        .iter()
+        .filter_map(|row| row.first()?.as_deref())
+        .collect::<Vec<_>>();
+    if held.is_empty() {
+        return None;
+    }
+    crate::ensure_columns_exist(&held, listed, &format!("{schema}.{table}")).err()
+}
+
 /// Reads the table in one repeatable-read snapshot and returns a token that starts at the slot's
 /// confirmed position and names the transactions the snapshot contained.
 ///
@@ -1165,7 +1184,17 @@ fn read_snapshot(
             clyote_core::sources::columns::select_list(Some(columns), &crate::quote_identifier)
         ),
     };
-    let rows = session.rows(&format!("{sql}{limit}"), &[])?;
+    let rows = match session.rows(&format!("{sql}{limit}"), &[]) {
+        Ok(rows) => rows,
+        Err(error) => {
+            let Some(listed) = columns else {
+                return Err(error);
+            };
+            // The refused statement ended the transaction: the catalog is asked outside it.
+            let _ = session.run("ROLLBACK");
+            return Err(missing_column(session, schema, table, listed).unwrap_or(error));
+        }
+    };
     session.run("COMMIT")?;
     let snapshot_lsn = format_lsn(confirmed);
     for row in rows {
@@ -1287,6 +1316,8 @@ mod tests {
         /// Answers to the question about a stream's relation. Without one the stream is an
         /// ordinary logged table and the question is left out of the log.
         relations: VecDeque<Vec<Vec<Option<String>>>>,
+        /// The server refuses a statement that holds this text.
+        refused: Option<&'static str>,
     }
 
     impl ScriptedSession {
@@ -1294,6 +1325,7 @@ mod tests {
             Self {
                 log: Vec::new(),
                 relations: VecDeque::new(),
+                refused: None,
                 answers: answers
                     .iter()
                     .map(|rows| {
@@ -1325,6 +1357,9 @@ mod tests {
             } else {
                 format!("{sql} <- {}", params.join(", "))
             });
+            if self.refused.is_some_and(|text| sql.contains(text)) {
+                return Err(ExecutionError::Http);
+            }
             Ok(self.answers.pop_front().expect("an unscripted statement"))
         }
         fn run(&mut self, sql: &str) -> Result<(), ExecutionError> {
@@ -1522,6 +1557,32 @@ mod tests {
         result.unwrap();
         assert_eq!(records.len(), 3, "{records:?}");
         assert!(records[0].get("extra").is_none(), "{records:?}");
+    }
+
+    #[test]
+    fn a_listed_column_the_snapshot_does_not_find_is_named() {
+        let mut session =
+            ScriptedSession::answering(&[&[&["31:31:", "0/500"]], &[&["id"], &["mail"]]]);
+        session.refused = Some("row_to_json");
+        let plan = [json!({ "schema": "public", "table": "orders", "columns": ["id", "email"] })];
+        let (result, _, _) = run_cdc_planned(
+            &plan,
+            Mode::Sample { pages: 1 },
+            &mut session,
+            &[0],
+            BTreeMap::new(),
+            Limits::default(),
+        );
+        let Err(ExecutionError::SourceRefused(refusal)) = result else {
+            panic!("not refused: {result:?}");
+        };
+        assert_eq!(refusal.code, "CLY-COLUMNS-UNKNOWN");
+        assert_eq!(refusal.detail, "Table public.orders has no column email.");
+        assert!(
+            session.log.contains(&"ROLLBACK".to_owned()),
+            "{:?}",
+            session.log
+        );
     }
 
     #[test]

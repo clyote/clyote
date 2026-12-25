@@ -552,12 +552,25 @@ fn publish_deduped(
     try_publish_deduped(control, write_mode, source_mode, run_id, records).unwrap();
 }
 
+/// The default limits of a run.
 fn try_publish_deduped(
     control: &mut DuckDbControlStore,
     write_mode: &str,
     source_mode: SourceSyncMode,
     run_id: &str,
     records: &[Value],
+) -> Result<(), String> {
+    let limits = clyote_core::execution::Limits::default();
+    publish_deduped_within(control, write_mode, source_mode, run_id, records, &limits)
+}
+
+fn publish_deduped_within(
+    control: &mut DuckDbControlStore,
+    write_mode: &str,
+    source_mode: SourceSyncMode,
+    run_id: &str,
+    records: &[Value],
+    limits: &clyote_core::execution::Limits,
 ) -> Result<(), String> {
     use clyote_core::execution::{DestinationRecordSink, RecordSink};
 
@@ -589,7 +602,7 @@ fn try_publish_deduped(
             "items-pipeline",
             &active_run_for_streams(run_id, &format!("attempt-{run_id}"), &["items"]),
             &BTreeMap::new(),
-            &clyote_core::execution::Limits::default(),
+            limits,
             &clyote_core::execution::NeverCancelled,
             &clyote_core::execution::SystemClock::default(),
             std::time::Duration::ZERO,
@@ -703,6 +716,56 @@ fn a_deduplicated_publish_over_the_record_limit_fails_and_leaves_no_table() {
     );
     assert_eq!(error, "deduplication_limit_exceeded");
     assert!(!table_exists(&control, "clyote_items"));
+}
+
+#[test]
+fn a_table_over_the_limits_takes_the_next_run() {
+    let mut control = DuckDbControlStore::in_memory().unwrap();
+    let row = |id: i64| serde_json::json!({"id":id,"name":"order","version":1});
+    publish_deduped(
+        &mut control,
+        "append_deduped",
+        SourceSyncMode::Incremental,
+        "run-one",
+        &[row(1), row(2), row(3)],
+    );
+    // The table holds more rows, and more bytes, than one run may bring.
+    let limits = clyote_core::execution::Limits {
+        records: 1,
+        total_bytes: 60,
+        ..clyote_core::execution::Limits::default()
+    };
+    publish_deduped_within(
+        &mut control,
+        "append_deduped",
+        SourceSyncMode::Incremental,
+        "run-two",
+        &[row(4)],
+        &limits,
+    )
+    .unwrap();
+    assert_eq!(item_rows(&control).len(), 4);
+    // Two rows of one key are one row of the run.
+    publish_deduped_within(
+        &mut control,
+        "append_deduped",
+        SourceSyncMode::Incremental,
+        "run-three",
+        &[row(4), row(4)],
+        &limits,
+    )
+    .unwrap();
+    let error = publish_deduped_within(
+        &mut control,
+        "append_deduped",
+        SourceSyncMode::Incremental,
+        "run-four",
+        &[row(5), row(6)],
+        &limits,
+    )
+    .unwrap_err();
+    assert_eq!(error, "deduplication_limit_exceeded");
+    assert_eq!(item_rows(&control).len(), 4);
 }
 
 #[test]
