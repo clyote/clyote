@@ -448,6 +448,8 @@ fn index(args: HistoryIndexArgs) -> ExitCode {
                         );
                     }
                     (code, value)
+                } else if let Err(code) = super::check_contract(&mut control, &loaded.pipeline_id) {
+                    (EXIT_NOT_STARTED, serde_json::json!({"code": code}))
                 } else {
                     index_with(
                         &mut control,

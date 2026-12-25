@@ -83,6 +83,17 @@ pub(crate) fn declared_control(
     )
 }
 
+/// Refuse the data of `pipeline_id` when it is of another output contract than this build's,
+/// before a command rewrites, deletes or prints it. Nothing is written.
+pub(crate) fn check_contract(
+    store: &mut (impl clyote_core::commit::CommitControlPort + ?Sized),
+    pipeline_id: &str,
+) -> Result<(), &'static str> {
+    let timeout = std::time::Duration::from_secs(30);
+    clyote_core::commit::check_current_contract(store, pipeline_id, timeout)
+        .map_err(|failure| failure.safe_code())
+}
+
 /// Require that the pipeline has a commit pointer under the store's hidden root (the prefix the
 /// documents or `--prefix` name). A missing one is printed and refused: an operator command never
 /// treats a pipeline it cannot find as new.

@@ -116,14 +116,30 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
             }
         }
         Err(reason) => {
+            // A refusal of the output contract is a registered code: it goes with its hint.
+            let code = [
+                clyote_core::commit::VERSION_NEWER,
+                clyote_core::commit::VERSION_MISSING,
+            ]
+            .into_iter()
+            .find(|code| reason == *code);
             if json {
-                say(&serde_json::json!({
+                let mut document = serde_json::json!({
                     "status": "error",
                     "pipeline": loaded.pipeline_id,
-                    "message": reason.to_string(),
-                }));
+                    "message": reason,
+                });
+                if let Some(code) = code {
+                    document["code"] = serde_json::json!(code);
+                    document = clyote_core::diagnostic_registry::with_hint(document);
+                }
+                say(&document);
             }
-            eprintln!("iceberg maintenance failed ({reason})");
+            let line = format!("iceberg maintenance failed ({reason})");
+            match code {
+                Some(code) => eprintln!("{}", clyote_runtime::view::failure_lines(code, line)),
+                None => eprintln!("{line}"),
+            }
             ExitCode::from(EXIT_FAILURE)
         }
     }

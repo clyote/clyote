@@ -186,6 +186,7 @@ fn gc_gcs(args: GcArgs, loaded: &clyote_core::ValidatedConfiguration) -> Result<
             fail(args.json, missing.code())
         })?;
     }
+    super::check_contract(&mut store, &loaded.pipeline_id).map_err(|code| fail(args.json, code))?;
     let options = clyote_gcs::StagingGcOptions {
         min_age: Duration::from_secs(args.min_age_hours * 3600),
         delete: args.delete,

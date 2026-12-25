@@ -128,6 +128,8 @@ fn segment(
 /// Include application rows so accidental destination writes are observable too.
 fn seed(database: &Path, corrupt_parent: bool) {
     let mut store = DuckDbControlStore::open(database).unwrap();
+    // As the first run of a pipeline does: without the record the pointer below is not read.
+    clyote_core::commit::require_current_contract(&mut store, "audit-conn", TIMEOUT).unwrap();
     let oldest = segment(&mut store, 1, None);
     let newest = segment(&mut store, 2, Some(oldest.clone()));
     let mut pointer = CommitPointer::empty();

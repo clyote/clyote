@@ -26,7 +26,8 @@ pub fn maintain_destination(
     retain: usize,
 ) -> Result<MaintenanceReport, String> {
     let http = catalog_http(loaded, secrets)?;
-    maintain_destination_with(loaded, secrets, http, retain)
+    let check = || current_contract(loaded);
+    over_tables(loaded, secrets, http, retain, false, Some(&check))
 }
 
 /// `maintain_destination` over the given transport. Production passes the hardened reqwest port.
@@ -39,7 +40,7 @@ pub fn maintain_destination_with<H>(
 where
     H: CatalogHttpPort + Send + 'static,
 {
-    over_tables(loaded, secrets, http, retain, false)
+    over_tables(loaded, secrets, http, retain, false, None)
 }
 
 /// What [`maintain_destination`] would expire now, one line per table. It commits nothing.
@@ -49,7 +50,32 @@ pub fn plan_maintenance(
     retain: usize,
 ) -> Result<MaintenanceReport, String> {
     let http = catalog_http(loaded, secrets)?;
-    over_tables(loaded, secrets, http, retain, true)
+    over_tables(loaded, secrets, http, retain, true, None)
+}
+
+/// The data of the pipeline is of this build's output contract: asked before a snapshot expires.
+fn current_contract(loaded: &ValidatedConfiguration) -> Result<(), String> {
+    use clyote_core::destinations::{
+        ControlAccess, ControlOpenError, ControlRequest, OPERATION_UNSUPPORTED, open_control,
+    };
+    let mut secrets = crate::composition::LazySecrets::default();
+    let request = ControlRequest {
+        loaded,
+        secrets: &mut secrets,
+        configured_bucket: std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
+        access: ControlAccess::ReadOnly,
+    };
+    let opened = open_control(request).map_err(|error| match error {
+        ControlOpenError::Unsupported => OPERATION_UNSUPPORTED.to_owned(),
+        ControlOpenError::Invalid(code) => code.to_owned(),
+        ControlOpenError::Unavailable => "destination_connection_failed".to_owned(),
+    })?;
+    // A destination with no control store holds no data to judge.
+    let Some(mut control) = opened else {
+        return Ok(());
+    };
+    clyote_core::commit::check_current_contract(&mut control, &loaded.pipeline_id, TIMEOUT)
+        .map_err(|failure| failure.safe_code().to_owned())
 }
 
 fn over_tables<H>(
@@ -58,6 +84,7 @@ fn over_tables<H>(
     http: H,
     retain: usize,
     plan: bool,
+    before_expiry: Option<&dyn Fn() -> Result<(), String>>,
 ) -> Result<MaintenanceReport, String>
 where
     H: CatalogHttpPort + Send + 'static,
@@ -76,10 +103,13 @@ where
         (CatalogSettings::Rest { .. }, None) => return Err(NO_CATALOG.to_owned()),
     };
     let mut report = MaintenanceReport::default();
+    // The check still to be made: once, before the first table that has something to expire.
+    let mut unasked = before_expiry;
     // A refused table does not stop the run: the tables after it still get their expiry, and the
     // caller exits non-zero at the end for the refusals.
     for target in &targets {
-        let outcome = if plan {
+        let look = plan || unasked.is_some();
+        let mut outcome = if look {
             expirable_snapshots(
                 &mut *catalog,
                 &settings.namespace,
@@ -96,6 +126,19 @@ where
                 TIMEOUT,
             )
         };
+        if !plan
+            && matches!(outcome, Ok(MaintenanceOutcome::Expirable { .. }))
+            && let Some(check) = unasked.take()
+        {
+            check()?;
+            outcome = expire_snapshots(
+                &mut *catalog,
+                &settings.namespace,
+                &target.table,
+                retain,
+                TIMEOUT,
+            );
+        }
         report.lines.push(match &outcome {
             Ok(outcome) => maintenance_line(&target.table, outcome),
             Err(error) => format!("iceberg table {}: refused ({})", target.table, error.code()),

@@ -294,6 +294,22 @@ struct Pruned {
     deleted: u64,
 }
 
+/// The data of the pipeline is of this build's output contract. A store that cannot be opened is
+/// left to the prune, which opens it next and says so.
+fn current_contract(loaded: &ValidatedConfiguration) -> Result<(), &'static str> {
+    let (bucket, prefix) = loaded
+        .plan
+        .destination()
+        .map(|destination| (destination.bucket.clone(), destination.prefix.clone()))
+        .unwrap_or_default();
+    let Ok(Some(mut store)) = ProcessStores::open_existing(loaded, &bucket, &prefix) else {
+        return Ok(());
+    };
+    let timeout = std::time::Duration::from_secs(30);
+    clyote_core::commit::check_current_contract(&mut store, &loaded.pipeline_id, timeout)
+        .map_err(|failure| failure.safe_code())
+}
+
 /// Opens the store of `loaded` and prunes its field entries, adding what it found to `total`.
 /// `Err` names the step that failed.
 fn prune_store(
@@ -422,6 +438,23 @@ fn prune_in(args: &PruneArgs, places: &Places, console: &mut dyn Console) -> u8 
         }
         notice::stopped(Stop::NOT_STARTED, None, Some("shared_cache"));
         return EXIT_NOT_STARTED;
+    }
+    // Before the entries are judged: a newer version may name them by rules this build lacks.
+    for valid in &stores {
+        if let Err(code) = current_contract(&valid.loaded) {
+            let message = format!(
+                "error: the cache of {} is not judged: {code}",
+                valid.loaded.pipeline_id
+            );
+            if args.json {
+                let refused = json!({"error": "refused", "code": code, "message": message});
+                console.err(&refused.to_string());
+            } else {
+                console.err(&clyote_runtime::view::failure_lines(code, message));
+            }
+            notice::stopped(Stop::NOT_STARTED, Some(code), Some("contract"));
+            return EXIT_NOT_STARTED;
+        }
     }
     if args.check {
         return EXIT_SUCCESS;

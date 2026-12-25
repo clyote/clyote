@@ -87,6 +87,8 @@ pub(super) fn gc_local(
         Ok(None) => return Err(not_found()),
         Err(error) => return Err(fail(args.json, code_of(&error))),
     }
+    super::super::check_contract(&mut store, &loaded.pipeline_id)
+        .map_err(|code| fail(args.json, code))?;
     let now = chrono::Utc::now();
     let min_age = Duration::from_secs(args.min_age_hours * SECONDS_PER_HOUR);
     let timeout = Duration::from_secs(args.timeout_seconds);
