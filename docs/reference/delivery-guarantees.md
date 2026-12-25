@@ -411,18 +411,21 @@ them twice.
 **Near a limit.** From the `limits.soft_stop` share (0.8 by default) of its deadline, requests, pages
 or records, a run commits at the next safe point and ends the stream there, with
 `windows_remaining: true`. A run that reaches the limit itself with a commit behind it leaves out what
-it read since that commit and succeeds in the same way; with no commit in the run it fails, with the
-same code as before. Going back to a commit needs one selected stream and a destination that can
-leave the later rows out: a directory, a bucket or DuckDB. `clyote run` then says `More to read: the
-next run goes on from here.`
+it read since that commit and succeeds in the same way. Finished windows with no rows count as one:
+the run succeeds and writes only their cursor, once, so the empty years before an account began are not
+asked for again. With neither it fails, with the same code as before. Going back needs one selected
+stream and, when rows were read since, a destination that can leave them out: a directory, a bucket or
+DuckDB. `clyote run` then says `More to read: the next run goes on from here.`
 
 **A window too large for the run.** A stream that reads datetime request windows and sends both their
 ends may find that one window takes too much of a run. When a window has used a quarter of the run's
 requests, pages or records and is not at its end, the run goes back to the stream's last commit, or
-to its start, halves the step and reads the older half first. The shorter step stays for the rest of
-the run and never goes under one day, or under the manifest's `step` when that is shorter. What the
-run spent stays spent, and no row is written twice. It needs what going back to a commit needs;
-elsewhere the window is read whole.
+to its start, and reads on in shorter windows, the older first. The new step is half the window, or
+half the time between the lowest and the highest cursor value read in it when that is less, so one
+shrink is enough for records spread evenly. After a window that used less than a sixteenth of each of
+those limits the step doubles, never past the manifest's `step`. A shorter step never goes under one
+day, or under the manifest's `step` when that is shorter. What the run spent stays spent, and no row
+is written twice. It needs what going back to a commit needs; elsewhere the window is read whole.
 
 ## What a failed, cancelled or over-budget run leaves behind
 

@@ -12,9 +12,10 @@ Your data, state and documents stay where they are.
 - **To keep one commit at the end,** write `commit_granularity: run`.
 - **Without `commit_granularity`, a window is no longer committed on its own.** A single incremental stream commits when a commit is due ([When a run commits](../reference/delivery-guarantees.md#when-a-run-commits)), so a short run commits once. Set `commit_granularity: window` to keep a commit after every window. A Pipeline with quality checks keeps it without the key.
 - **A run also stops early for requests, pages and records,** as it did for its deadline: from `limits.soft_stop` of the limit it ends with `windows_remaining: true`. Set `soft_stop: 1` to read to the limit.
-- **A window too large for the run is read again in halves,** with shorter request windows than the
-  manifest's `step`, down to one day. It costs requests once and lets a long backfill commit.
-- **A run that reaches a limit after a commit succeeds,** with `windows_remaining: true` and exit code 0, where it failed. An alert on the failure no longer sees it: watch `windows_remaining`, or run with `--max-runs`.
+- **A window too large for the run is read again in shorter ones** than the manifest's `step`, down
+  to one day, and the step grows back where windows use little. It costs some requests and lets a long
+  backfill commit.
+- **A run that reaches a limit after a commit, or after finished windows with no rows, succeeds,** with `windows_remaining: true` and exit code 0, where it failed. An alert on the failure no longer sees it: watch `windows_remaining`, or run with `--max-runs`.
 - **New, both optional:** `commit_granularity: often` of a Pipeline and `incremental.oldest_first` of a manifest.
 
 ### Going back to 0.4.5
