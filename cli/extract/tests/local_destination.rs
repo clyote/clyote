@@ -1298,3 +1298,303 @@ fn without_epoch(pointer: &Value) -> Value {
     }
     copy
 }
+
+// ---------------------------------------------------------------------------------------------
+// A table over the limits of a run: merged file by file, stopped part way, and cleaned
+// ---------------------------------------------------------------------------------------------
+
+#[cfg(unix)]
+mod over_the_limits {
+    use super::*;
+    use clyote_core::commit::{fence_abandoned_run, pointer_path, resolve_stream_view};
+    use clyote_local::{LocalStagingGarbage, LocalStagingGcOptions};
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    const PIPELINE: &str = "local-test";
+    const SCHEMA: &str = "{type: object, required: [id], properties: {id: {type: integer}, name: {type: string}, updated_at: {type: string, format: date-time}}}";
+
+    fn day(day: u32) -> String {
+        format!("2026-02-{day:02}T00:00:00Z")
+    }
+
+    /// An `append_deduped` table seeded with four rows by a Pipeline that takes four rows a run,
+    /// so that every later run merges it file by file.
+    struct Large {
+        workspace: Workspace,
+        api: Api,
+        args: Vec<String>,
+    }
+
+    impl Large {
+        fn new(name: &str) -> Self {
+            let workspace = Workspace::new(name);
+            let api = Api::start(
+                (1..=4)
+                    .map(|id| row(i64::from(id), "seed", &day(id)))
+                    .collect(),
+            );
+            let source = workspace.write("source.yaml", &api_source(api.port));
+            let pipeline = workspace.write(
+                "pipeline.yaml",
+                &format!(
+                    "id: {PIPELINE}\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{}\"]\nlimits: {{max_records: 4}}\nstreams:\n  - name: items\n    sync_mode: incremental\n",
+                    api.port
+                ),
+            );
+            let destination = workspace.write(
+                "destination.yaml",
+                &format!(
+                    "type: local\nformat: parquet\nwrite_mode: append_deduped\nschema: {SCHEMA}\n"
+                ),
+            );
+            let args = document_args::expand(&[
+                "run".to_owned(),
+                "--json".to_owned(),
+                "--source".to_owned(),
+                source.to_string_lossy().into_owned(),
+                "--pipeline".to_owned(),
+                pipeline.to_string_lossy().into_owned(),
+                "--destination".to_owned(),
+                destination.to_string_lossy().into_owned(),
+            ]);
+            let large = Self {
+                workspace,
+                api,
+                args,
+            };
+            succeeded(&large.run(|_| {}));
+            large
+        }
+
+        fn root(&self) -> PathBuf {
+            self.workspace.0.join("root")
+        }
+
+        fn command(&self) -> Command {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
+            command
+                .args(&self.args)
+                .env("CLYOTE_CONFIG_DIR", self.root())
+                .env_remove("CLYOTE_CONTROL_BUCKET")
+                .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+                .env_remove("CLYOTE_TEST_EGRESS_STRICT");
+            command
+        }
+
+        fn run(&self, adjust: impl FnOnce(&mut Command)) -> Output {
+            let mut command = self.command();
+            adjust(&mut command);
+            command.output().expect("run clyote")
+        }
+
+        /// The next run reads these rows, as `(id, name, day of February)`.
+        fn next_reads(&self, rows: &[(i64, &str, u32)]) {
+            *self.api.rows.lock().unwrap() = rows
+                .iter()
+                .map(|(id, name, at)| row(*id, name, &day(*at)))
+                .collect();
+        }
+
+        /// A run that succeeds, after it read these rows.
+        fn commits(&self, rows: &[(i64, &str, u32)]) -> Value {
+            self.next_reads(rows);
+            succeeded(&self.run(|_| {}))
+        }
+
+        fn store(&self) -> LocalObjectStore {
+            LocalObjectStore::open_existing_writable(self.root().join("control").join(PIPELINE))
+                .expect("open the store")
+                .expect("a store")
+        }
+
+        /// The files of the committed view.
+        fn files(&self) -> Vec<ObjectRef> {
+            let key = serde_json::to_string(&(None::<&str>, "items")).unwrap();
+            resolve_stream_view(&mut self.store(), PIPELINE, &key, TIMEOUT)
+                .unwrap()
+                .expect("a view")
+                .objects
+        }
+
+        /// The rows of the committed view, by key.
+        fn rows(&self) -> Vec<(i64, String)> {
+            let rows = view_rows(
+                &self.root().join("control").join(PIPELINE),
+                PIPELINE,
+                "items",
+                DestinationFormat::Parquet,
+            );
+            by_key(&rows)
+        }
+
+        /// The rows of the files in the folder a person reads.
+        fn folder_rows(&self) -> Vec<(i64, String)> {
+            let folder = self.root().join("data").join(PIPELINE).join("items");
+            let rows: Vec<Value> = table_files(&folder)
+                .iter()
+                .flat_map(|name| {
+                    let bytes = std::fs::read(folder.join(name)).unwrap();
+                    clyote_formats::decode_parquet_records(&bytes, 64 << 20, 1_000_000).unwrap()
+                })
+                .collect();
+            by_key(&rows)
+        }
+
+        /// What the lease of a run that stopped dead comes to after its time.
+        fn expire_the_lease(&self) {
+            let mut store = self.store();
+            let generation = store
+                .read(&pointer_path(PIPELINE), TIMEOUT)
+                .unwrap()
+                .expect("the pointer exists")
+                .generation;
+            fence_abandoned_run(&mut store, PIPELINE, generation, TIMEOUT).unwrap();
+        }
+
+        /// `clyote ops clean` of the staged parts, a day from now.
+        fn clean(&self) -> LocalStagingGarbage {
+            self.store()
+                .collect_staging_garbage(
+                    PIPELINE,
+                    chrono::Utc::now() + chrono::Duration::days(1),
+                    &LocalStagingGcOptions {
+                        min_age: Duration::from_secs(3600),
+                        delete: true,
+                        timeout: TIMEOUT,
+                        max_listed_objects: 10_000,
+                        cancellation: None,
+                    },
+                )
+                .expect("collect the staged parts")
+        }
+    }
+
+    fn by_key(rows: &[Value]) -> Vec<(i64, String)> {
+        let mut rows: Vec<(i64, String)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row["id"].as_i64().unwrap(),
+                    row["name"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        rows.sort();
+        rows
+    }
+
+    fn names(rows: &[(i64, &str)]) -> Vec<(i64, String)> {
+        rows.iter()
+            .map(|(id, name)| (*id, (*name).to_owned()))
+            .collect()
+    }
+
+    const SEEDED: [(i64, &str); 5] = [
+        (1, "seed"),
+        (2, "seed"),
+        (3, "seed"),
+        (4, "seed"),
+        (5, "new"),
+    ];
+
+    #[test]
+    fn a_crash_after_the_first_file_leaves_the_old_table() {
+        let large = Large::new("crash-upload");
+        large.commits(&[(5, "new", 5)]);
+        let files = large.files();
+        large.next_reads(&[(2, "again", 6)]);
+
+        let output = large.run(|command| {
+            command.env("CLYOTE_TEST_ABORT_AT", "after_upload");
+        });
+
+        assert!(!output.status.success(), "{}", rendered(&output));
+        assert_eq!(large.files(), files);
+        assert_eq!(large.rows(), names(&SEEDED));
+
+        large.expire_the_lease();
+        let result = succeeded(&large.run(|_| {}));
+        assert!(result["merged_by_file"].is_array(), "{result}");
+        let mut expected = names(&SEEDED);
+        expected[1].1 = "again".to_owned();
+        assert_eq!(large.rows(), expected);
+    }
+
+    #[test]
+    fn a_kill_between_files_leaves_the_old_table_and_clean_removes_the_parts() {
+        let large = Large::new("kill-upload");
+        large.commits(&[(5, "new", 5)]);
+        let files = large.files();
+        large.next_reads(&[(2, "again", 6)]);
+
+        let mut child = large
+            .command()
+            .env("CLYOTE_TEST_HOLD_AT", "after_upload:1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn clyote");
+        let stderr = BufReader::new(child.stderr.take().expect("piped stderr"));
+        // A run that ends without reaching the point closes the pipe, which ends the search.
+        let held = stderr
+            .lines()
+            .map_while(Result::ok)
+            .any(|line| line.contains("clyote_test_hold"));
+        let _ = child.kill();
+        child.wait().expect("wait for the killed run");
+        assert!(held, "the run never reached the hook");
+        assert_eq!(large.files(), files);
+        assert_eq!(large.rows(), names(&SEEDED));
+
+        large.expire_the_lease();
+        succeeded(&large.run(|_| {}));
+        let table = large.rows();
+        let garbage = large.clean();
+        assert_eq!(garbage.deleted.len(), 1, "{garbage:?}");
+        assert_eq!(large.rows(), table);
+    }
+
+    #[test]
+    fn a_crash_before_the_folder_is_finished_by_the_next_run() {
+        let large = Large::new("crash-folder");
+        large.commits(&[(5, "new", 5)]);
+        large.next_reads(&[(2, "again", 6)]);
+
+        let output = large.run(|command| {
+            command.env("CLYOTE_TEST_ABORT_AT", "before_flat_parts");
+        });
+
+        assert!(!output.status.success(), "{}", rendered(&output));
+        assert_eq!(
+            large.folder_rows(),
+            names(&SEEDED),
+            "the folder is as it was"
+        );
+        let mut expected = names(&SEEDED);
+        expected[1].1 = "again".to_owned();
+        assert_eq!(large.rows(), expected, "the run had committed");
+
+        large.commits(&[]);
+        assert_eq!(large.folder_rows(), expected);
+    }
+
+    #[test]
+    fn ops_clean_keeps_every_kept_file() {
+        let large = Large::new("clean-kept");
+        large.commits(&[(5, "new", 5)]);
+        large.commits(&[(6, "new", 6)]);
+        let result = large.commits(&[(5, "again", 7)]);
+        assert!(result["merged_by_file"].is_array(), "{result}");
+        let files = large.files();
+        let table = large.rows();
+
+        let garbage = large.clean();
+
+        assert!(garbage.listed > 0, "{garbage:?}");
+        assert!(garbage.deleted.is_empty(), "{garbage:?}");
+        assert_eq!(large.files(), files);
+        assert_eq!(large.rows(), table);
+    }
+}
