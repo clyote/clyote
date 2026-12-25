@@ -45,22 +45,6 @@ fn a_command_of_this_release_is_not_an_old_name() {
 }
 
 #[test]
-fn an_old_option_is_answered_with_its_new_name() {
-    let renamed = Some((
-        "ops migrate --dry-run".to_owned(),
-        "ops migrate --plan".to_owned(),
-    ));
-    for line in [
-        &["ops", "migrate", "--pipeline", "p.yaml", "--dry-run"][..],
-        &["--json", "ops", "migrate", "--dry-run"],
-    ] {
-        assert_eq!(find_option(&args(line)), renamed, "{line:?}");
-    }
-    assert_eq!(find_option(&args(&["ops", "migrate", "--plan"])), None);
-    assert_eq!(find_option(&args(&["check", "--dry-run"])), None);
-}
-
-#[test]
 fn the_option_that_applied_a_collection_is_answered_with_collect() {
     let line = ["ops", "history", "index", "orders", "--collect", "--apply"];
     assert_eq!(

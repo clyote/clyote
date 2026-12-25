@@ -274,10 +274,6 @@ transform:
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
   With `layout: flat_parts`, the files of a table are in `data/<pipeline id>/<table>/`, beside the tables of the Pipeline
   (see [Where the files are](../reference/destinations/local.md#where-the-files-are)).
-- **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
-  output contract version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate
-  <file>`, given the document that declares the stage, has moved them (see
-  [Stages](../reference/output-contract.md#stages)). The run checks every output before it reads or queries anything.
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the project
   (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction.

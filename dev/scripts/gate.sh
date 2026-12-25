@@ -19,11 +19,10 @@
 #   battery the full profile of the audit regression battery (cli/extract/tests/audit_regression.rs):
 #           the scenarios that wait for a 90 s lease to expire. About four minutes. The `test` step
 #           already runs the fast profile.
-#   test-unit, test-migration, test-integration
-#           the three parts of `test`, which CI runs as parallel jobs. Together they run what `test`
-#           runs: `test-unit` the unit tests of every library, binary and example; `test-migration`
-#           the contract migration tests, which build a second executable and take longest, and the
-#           documentation tests; `test-integration` every other integration test target that the
+#   test-unit, test-integration
+#           the two parts of `test`, which CI runs as parallel jobs. Together they run what `test`
+#           runs: `test-unit` the unit tests of every library, binary and example, and the
+#           documentation tests; `test-integration` every integration test target that the
 #           workspace builds. Needs `jq`.
 #
 # Profiles: `--profile NAME` comes first and takes the place of the full run. It runs `fmt`, `clippy`
@@ -49,7 +48,7 @@ cd "$(dirname "$0")/../.."
 FEATURES=clyote-extract/duckdb,clyote-extract/bigquery,clyote-extract/postgres,clyote-extract/iceberg
 ALL_STEPS=(fmt clippy test deny)
 # Steps that run only when named.
-EXTRA_STEPS=(unit battery test-unit test-migration test-integration)
+EXTRA_STEPS=(unit battery test-unit test-integration)
 # The tested profiles, and the steps that take one. A change to a profile updates this list,
 # profile_arguments below and docs/operations/build-features.md.
 PROFILES=(small default sql everything)
@@ -104,16 +103,10 @@ step_unit() {
     --test architecture --test schema_snapshot --test diagnostic_registry
 }
 
-# The one integration test target that `test-migration` runs and `test-integration` leaves out.
-MIGRATION_TEST=contract_migration_local
 WORKSPACE_TEST=(cargo test --workspace --locked --no-fail-fast --features "$FEATURES")
 
 step_test-unit() {
   run "${WORKSPACE_TEST[@]}" --lib --bins --examples
-}
-
-step_test-migration() {
-  run "${WORKSPACE_TEST[@]}" --test "$MIGRATION_TEST"
   run "${WORKSPACE_TEST[@]}" --doc
 }
 
@@ -125,7 +118,7 @@ step_test-integration() {
     jq -r 'select(.reason == "compiler-artifact" and .profile.test and (.target.kind | index("test"))) | .target.name' |
     LC_ALL=C sort -u)
   for name in $names; do
-    [[ $name == "$MIGRATION_TEST" ]] || selection+=(--test "$name")
+    selection+=(--test "$name")
   done
   if [[ ${#selection[@]} -eq 0 ]]; then
     echo "gate: cargo built no integration test target" >&2

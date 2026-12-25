@@ -14,7 +14,6 @@ clyote-gcs = { path = "../gcs", version = "=0.4.4" }
 clyote-gcp-auth = { path = "../../../providers/gcp/gcp-auth", version = "=0.4.4" }
 clyote-http = { path = "../../../core/http", version = "=0.4.4" }
 reqwest.workspace = true
-uuid.workspace = true
 serde_json_canonicalizer.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
@@ -26,6 +25,7 @@ clyote-gcs-client = { path = "../../../providers/gcp/gcs-client", version = "=0.
 
 [dev-dependencies]
 jsonschema.workspace = true
+uuid.workspace = true
 clyote-test-fixtures = { path = "../../../dev/test-fixtures" }
 
 [lints]

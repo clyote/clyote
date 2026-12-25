@@ -139,7 +139,6 @@ destination_tests=(
   a_window_too_large_for_the_run_is_halved_into_the_database
   a_stage_that_is_slow_to_empty_has_the_time_of_a_commit
   a_load_killed_at_every_commit_equals_an_uninterrupted_load
-  the_migration_renames_the_payload_column_and_is_idempotent
   the_winner_of_each_key_follows_the_shared_parity_fixture
 )
 for test in "${destination_tests[@]}"; do

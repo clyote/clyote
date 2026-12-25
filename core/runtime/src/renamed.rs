@@ -82,10 +82,7 @@ pub const HIDDEN_PART_OPTIONS: &[&str] = &["--stage", "--step", "--stream"];
 pub const HIDDEN_MEMORY_OPTION: &str = "--memory-bytes";
 
 /// Every old option of a command, by the command's words: the option and its name now.
-pub const RENAMED_OPTIONS: &[(&str, &str, &str)] = &[
-    ("ops history index", "--apply", "--collect"),
-    ("ops migrate", "--dry-run", "--plan"),
-];
+pub const RENAMED_OPTIONS: &[(&str, &str, &str)] = &[("ops history index", "--apply", "--collect")];
 
 /// The kinds `clyote help <kind>` lists the commands of. `clyote pipeline …` and `clyote manifest …`
 /// are answered by that binary, with the command to write.

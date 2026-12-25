@@ -7,11 +7,10 @@ use clyote_core::{
         CompletingRecordSink, Compression, DeduplicationInput, DestinationConfig,
         DestinationFormat, ExecutionError, ObjectPort, RecordSink, WriteMode,
     },
-    output_contract::{CONTRACT_VERSION, PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN},
 };
 use clyote_formats::{
     AvroRecordSink, BatchLimits, ConfiguredRecordSink, ParquetRecordSink, decode_avro_records,
-    decode_committed_records, decode_parquet_records, rename_columns,
+    decode_committed_records, decode_parquet_records,
 };
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use serde_json::{Value, json};
@@ -762,114 +761,8 @@ fn parquet_writer_properties_are_pinned() {
 }
 
 #[test]
-fn previous_snappy_default_parquet_files_still_decode() {
-    use arrow_array::{
-        ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray,
-    };
-    use arrow_schema::{DataType, Field, Schema, TimeUnit};
-    use parquet::{
-        arrow::ArrowWriter,
-        basic::Compression as ParquetCodec,
-        file::{metadata::KeyValue, properties::WriterProperties},
-    };
-
-    // Build the exact file that the previous default (SNAPPY, dictionary enabled on all columns)
-    // produced for the first part of `parquet_default_objects()`, verify its pinned SHA-256 from
-    // before the default change, and decode it through the reader.
-    let arrow_schema = Arc::new(Schema::new(vec![
-        Field::new("active", DataType::Boolean, false),
-        Field::new("id", DataType::Int64, false),
-        Field::new("name", DataType::Utf8, false),
-        Field::new(
-            "stamp",
-            DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
-            true,
-        ),
-        Field::new(RETIRED_PAYLOAD_COLUMN, DataType::Utf8, false),
-    ]));
-    let batch = RecordBatch::try_new(
-        Arc::clone(&arrow_schema),
-        vec![
-            Arc::new(BooleanArray::from(vec![true, false])) as ArrayRef,
-            Arc::new(Int64Array::from(vec![1_i64, 2])) as ArrayRef,
-            Arc::new(StringArray::from(vec!["Ada", "Grace"])) as ArrayRef,
-            Arc::new(
-                TimestampMicrosecondArray::from(vec![Some(1_704_164_645_000_000_i64), None])
-                    .with_timezone("UTC"),
-            ) as ArrayRef,
-            Arc::new(StringArray::from(vec![r#"{"extra":1}"#, "{}"])) as ArrayRef,
-        ],
-    )
-    .unwrap();
-    // Preserve the exact 57.3.1 fixture, including its writer version metadata.
-    let snappy_default_props = WriterProperties::builder()
-        .set_created_by("parquet-rs version 57.3.1".to_owned())
-        .set_max_row_group_row_count(Some(64 * 1024))
-        .set_compression(ParquetCodec::SNAPPY)
-        .set_key_value_metadata(Some(vec![
-            KeyValue::new("clyote.pipeline_id".into(), "pipeline".to_owned()),
-            KeyValue::new("clyote.run_id".into(), "run".to_owned()),
-            KeyValue::new("clyote.attempt_id".into(), "attempt".to_owned()),
-            KeyValue::new("clyote.stream_index".into(), "0".to_owned()),
-        ]))
-        .build();
-    let mut snappy_bytes = Vec::new();
-    let mut writer = ArrowWriter::try_new(
-        &mut snappy_bytes,
-        Arc::clone(&arrow_schema),
-        Some(snappy_default_props),
-    )
-    .unwrap();
-    writer.write(&batch).unwrap();
-    writer.close().unwrap();
-
-    assert_eq!(
-        sha256_hex(&snappy_bytes),
-        "803ab85204e206a14fe4c7d3f23ef296b92064ad6df28710825a1c5572d4d43f",
-        "matches the exact bytes written by the previous Snappy default"
-    );
-    // The file is a contract version 2 file: it names the payload column `_clyote_data_json`, and
-    // that is how the library decoder returns it, since the decoder names columns as the file does.
-    // Clyote never continues a destination that holds such files (CLY-CONTRACT-MIGRATION-REQUIRED);
-    // `clyote ops migrate` renames the column, and nothing else, with this same rewrite.
-    assert_eq!(
-        decode_parquet_records(&snappy_bytes, snappy_bytes.len(), 10).unwrap(),
-        vec![
-            json!({"id": 1, "name": "Ada", "active": true, "stamp": "2024-01-02T03:04:05Z", (RETIRED_PAYLOAD_COLUMN): "{\"extra\":1}"}),
-            json!({"id": 2, "name": "Grace", "active": false, "stamp": null, (RETIRED_PAYLOAD_COLUMN): "{}"}),
-        ]
-    );
-    let (migrated, migrated_rows) = rename_columns(
-        "part-00000.parquet",
-        &snappy_bytes,
-        &[(RETIRED_PAYLOAD_COLUMN, PAYLOAD_COLUMN)],
-        CONTRACT_VERSION,
-        Compression::Default,
-    )
-    .unwrap();
-    assert_eq!(migrated_rows, 2);
-    assert_eq!(
-        decode_parquet_records(&migrated, migrated.len(), 10).unwrap(),
-        vec![
-            json!({"id": 1, "name": "Ada", "active": true, "stamp": "2024-01-02T03:04:05Z", (PAYLOAD_COLUMN): "{\"extra\":1}"}),
-            json!({"id": 2, "name": "Grace", "active": false, "stamp": null, (PAYLOAD_COLUMN): "{}"}),
-        ]
-    );
-    let migrated_codec = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
-        bytes::Bytes::copy_from_slice(&migrated),
-    )
-    .unwrap();
-    assert!(matches!(
-        migrated_codec
-            .metadata()
-            .row_group(0)
-            .column(0)
-            .compression(),
-        ParquetCodec::SNAPPY
-    ));
-
-    // Also verify committed-object decoding and deduplication with a Snappy object alongside a new
-    // default object.
+fn a_snappy_part_is_read_beside_a_default_part() {
+    // Committed-object decoding with a Snappy object alongside a default one.
     let expected = rows(1..5, "p");
     let snappy_objects = write(
         DestinationFormat::Parquet,

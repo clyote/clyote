@@ -33,8 +33,8 @@
 //! cost is a second parse for a reader that wants the fields.
 //!
 //! The bytes are a function of the records alone: the writer holds no map, no clock and no random
-//! value, the keys come from the column list, and each value is formatted by one rule above. A
-//! retry, or a migration that rewrites a part, writes the same bytes. A JSON Lines file has no
+//! value, the keys come from the column list, and each value is formatted by one rule above, so a
+//! retry writes the same bytes. A JSON Lines file has no
 //! schema of its own, so its reader takes the names and types from the stream's schema and checks
 //! the keys of every line against them.
 use super::decimal;

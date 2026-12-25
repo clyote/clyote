@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 mod apply;
 mod columns;
 mod config;
-mod contract_migration;
 mod control;
 mod folder;
 mod receipt;

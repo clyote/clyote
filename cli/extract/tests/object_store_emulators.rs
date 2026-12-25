@@ -11,8 +11,6 @@
 //! - two concurrent `clyote run` processes on one pipeline (one commits, the other is refused);
 //! - a run killed between staging and the commit pointer write, followed by recovery on the next
 //!   run (committed view intact) and staging garbage collection of the killed attempt's leftover;
-//! - the output contract migration of `clyote ops migrate` on a destination made version 2
-//!   (`object_store_emulators/migration.rs`), through the `clyote` and `clyote ops` binaries;
 //! - a Pipeline read from `s3://` or `az://` (`object_store_emulators/bucket_config.rs`).
 //!
 //! Every test is `#[ignore]`d by default and returns early unless its emulator environment variable
@@ -42,10 +40,6 @@ use clyote_gcs::{GcsObjectStore as ObjectStore, StagingGarbage, StagingGcOptions
 use serde_json::{Value, json};
 use tiny_http::{Header, Response, Server};
 
-#[path = "support/companion_binary.rs"]
-mod companion_binary;
-#[path = "support/contract_version_two.rs"]
-mod contract_version_two;
 #[path = "support/notify_harness.rs"]
 mod notify_harness;
 
@@ -1424,10 +1418,6 @@ mod bucket_config;
 #[cfg(feature = "gcs")]
 #[path = "object_store_emulators/drift.rs"]
 mod drift;
-
-#[cfg(feature = "gcs")]
-#[path = "object_store_emulators/migration.rs"]
-mod migration;
 
 mod gcs_proof {
     use super::*;

@@ -5,7 +5,6 @@
 mod auth;
 mod config;
 mod conformance;
-mod contract_migration;
 mod loopback;
 mod planner;
 mod publication;

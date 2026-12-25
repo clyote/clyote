@@ -566,22 +566,19 @@ fn execute(
     })
 }
 
-/// Refuses an origin written under an older output contract version, which names its columns
-/// differently, as a run is refused: `clyote ops migrate` moves it first. The code is noted as the
-/// failure of the step, where the run reports it.
+/// Refuses an origin of an output contract this version does not read, as a run is refused. The
+/// code is noted as the failure of the step, where the run reports it.
 fn require_current_origins<'a, S: CommitControlPort + ?Sized>(
     store: &mut S,
     pipelines: impl Iterator<Item = &'a str>,
 ) -> Result<(), ExecutionError> {
     for pipeline in pipelines {
         match clyote_core::commit::read_data_version(store, pipeline, READ_TIMEOUT) {
-            Ok(clyote_core::commit::DataVersion::Version(version))
-                if version < clyote_core::output_contract::CONTRACT_VERSION =>
-            {
+            Ok(version) if version.is_older() => {
                 clyote_core::sources::failure::note_code(
                     SOURCE_TYPE,
                     step::ORIGIN_OPEN,
-                    clyote_core::commit::MIGRATION_REQUIRED,
+                    clyote_core::commit::OTHER_CONTRACT,
                 );
                 return Err(ExecutionError::Unsupported);
             }

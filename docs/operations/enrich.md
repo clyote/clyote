@@ -76,11 +76,6 @@ store and prefix (`pipeline: <id>` and `stream: <name>`). It writes its own tabl
 token limit, so each stage has a limit of its own, and editing a stage does not change what identifies the extraction.
 The rules of stage ids, inputs and placement are the ones of [transform stages](transform.md#stages-in-the-pipeline).
 
-**Upgrading from 0.1.7.** The stage's pipeline and each output pipeline `<stage>--<table>` hold data of output contract
-version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate <file>`, given the
-document that declares the stage, has moved them (see [Stages](../reference/output-contract.md#stages)). The run
-checks every output pipeline before its first model call, so a refusal costs no token and commits nothing.
-
 A stage can read the table a `transform` stage of the same file wrote: name the stage and the table.
 
 ```yaml

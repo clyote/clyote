@@ -47,8 +47,8 @@ use config::{list_config_versions, publish_config};
 pub(crate) use environment::{ChildEnvironment, command_for};
 use listing::list_pipelines;
 use maintenance::{
-    command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_migrate,
-    ops_repartition, repair,
+    command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_repartition,
+    repair,
 };
 use manifest::{create_manifest, detect_pagination, infer_schema};
 pub(crate) use output::catalog as output_schema_catalog;
@@ -217,7 +217,6 @@ impl Tool {
             | "repair"
             | "reset_state"
             | "ops_iceberg"
-            | "ops_migrate"
             | "enrich_taxonomy_propose"
             | "publish_config" => Some("plan"),
             _ => None,
@@ -1697,72 +1696,6 @@ mod tests {
     }
 
     #[test]
-    fn ops_migrate_is_destructive_unless_it_is_a_plan() {
-        let tool = TOOLS
-            .iter()
-            .find(|tool| tool.name == "ops_migrate")
-            .unwrap();
-        assert_eq!(tool.companion, Some(Companion::Ops));
-        assert!(tool.class.is_destructive());
-        let arguments = |value: Value| value.as_object().unwrap().clone();
-        for destructive in [
-            json!({}),
-            json!({"plan": false}),
-            // Only the boolean `true` is a plan; the argument check refuses the text.
-            json!({"plan": "true"}),
-        ] {
-            let class = tool.class_for(&arguments(destructive));
-            assert!(class.is_destructive());
-            assert_eq!(class.effect(), "migrate");
-        }
-        let planned = arguments(json!({"plan": true}));
-        assert!(!tool.class_for(&planned).has_effect());
-        assert_eq!(span_effect(Some(tool), &planned), "none");
-        assert_eq!(span_effect(Some(tool), &arguments(json!({}))), "migrate");
-
-        let schema = input_schema(tool, true);
-        assert_eq!(schema["required"], json!(["pipeline"]));
-        assert_eq!(schema["properties"].as_object().unwrap().len(), 4);
-        for name in ["pipeline", "plan", "timeout_seconds", "confirm"] {
-            assert!(schema["properties"].get(name).is_some(), "{name}");
-        }
-        assert_eq!(schema["properties"]["plan"]["type"], "boolean");
-        assert_eq!(schema["properties"]["timeout_seconds"]["minimum"], 1);
-        assert_eq!(schema["properties"]["timeout_seconds"]["maximum"], 900);
-
-        let check = |value: Value| {
-            let arguments = value.as_object().unwrap().clone();
-            Arguments::checked(tool, &arguments)
-                .map(|_| ())
-                .map_err(|refusal| refusal.path)
-        };
-        assert_eq!(check(json!({"pipeline": "c.yaml"})), Ok(()));
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "plan": true, "timeout_seconds": 900})),
-            Ok(())
-        );
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "confirm": "c:migrate", "timeout_seconds": 1})),
-            Ok(())
-        );
-        assert_eq!(check(json!({})), Err("/arguments/pipeline".to_owned()));
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "plan": "yes"})),
-            Err("/arguments/plan".to_owned())
-        );
-        for seconds in [json!(0), json!(901), json!("5"), json!(-1), json!(1.5)] {
-            assert_eq!(
-                check(json!({"pipeline": "c.yaml", "timeout_seconds": seconds})),
-                Err("/arguments/timeout_seconds".to_owned())
-            );
-        }
-        assert_eq!(
-            check(json!({"pipeline": "c.yaml", "stream": "items"})),
-            Err("/arguments/stream".to_owned())
-        );
-    }
-
-    #[test]
     fn run_takes_max_runs_from_one_to_one_thousand() {
         let tool = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
         let check = |value: Value| {
@@ -2208,7 +2141,6 @@ mod tests {
             "gc",
             "history",
             "iceberg",
-            "migrate",
             "repair",
             "repartition",
             "reset",
@@ -2321,7 +2253,7 @@ mod tests {
                         assert!(words.is_empty(), "{} {given:?}: {words}", tool.name);
                     }
                     // A command that removes unless told otherwise is told to only look.
-                    let asks = ["reset", "clean", "migrate", "iceberg"];
+                    let asks = ["reset", "clean", "iceberg"];
                     if said
                         .first()
                         .is_some_and(|script| asks.iter().any(|word| script.ends_with(word)))

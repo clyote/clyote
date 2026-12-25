@@ -47,27 +47,25 @@ postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination", "c
 mysql = ["dep:clyote-mysql", "clyote-destinations/mysql"]
 # The SQL Server destination control store for `history`.
 mssql = ["dep:clyote-mssql", "clyote-destinations/mssql"]
-# The ClickHouse table destination, so `migrate` can rename its payload column.
+# The ClickHouse table destination, so that a Pipeline that writes to it loads.
 clickhouse = ["clyote-destinations/clickhouse"]
-# The Snowflake table destination: its control store for `history`, and the column rename of `migrate`.
+# The Snowflake table destination and its control store for `history`.
 snowflake = ["clyote-destinations/snowflake"]
-# The Amazon Redshift table destination (it stages through S3): its control store and the rename of `migrate`.
+# The Amazon Redshift table destination (it stages through S3) and its control store for `history`.
 redshift = ["s3", "clyote-destinations/redshift"]
-# The Google Sheets destination: `migrate` renames the header cell of the payload column.
+# The Google Sheets destination, so that a Pipeline that writes to it loads.
 sheets = ["secrets", "clyote-destinations/sheets"]
-# The Google Cloud Pub/Sub destination: `migrate` records the output contract version.
+# The Google Cloud Pub/Sub destination, so that a Pipeline that writes to it loads.
 pubsub = ["secrets", "clyote-destinations/pubsub"]
-# The Kafka-compatible topic destination: `migrate` records the output contract version.
+# The Kafka-compatible topic destination, so that a Pipeline that writes to it loads.
 kafka = ["clyote-destinations/kafka"]
 # The HTTPS source fetch that `attachments sync` needs with `gcs`.
 http = ["dep:clyote-http"]
 
 [dependencies]
-# `derived`, `view` and `files`: `migrate` also reaches the stages of a Pipeline (Clyote Transform and
-# Clyote Enrich). It loads a stage as the companion does (a `view` or `files` source) and builds the
-# output pipelines `<stage>--<table>` with the shared derived-output runner, so it names the same ids.
-clyote-runtime = { path = "../../core/runtime", version = "=0.4.4", default-features = false, features = ["derived"] }
+clyote-runtime = { path = "../../core/runtime", version = "=0.4.4", default-features = false }
 clyote-core = { path = "../../core/core", version = "=0.4.4" }
+# `view` and `files`: a Pipeline that reads another pipeline's rows or local files loads.
 clyote-destinations = { path = "../../core/destinations", version = "=0.4.4", default-features = false, features = ["view", "files"] }
 clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.4.4", default-features = false }
 clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.4.4", default-features = false, optional = true }

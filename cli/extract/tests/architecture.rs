@@ -296,16 +296,6 @@ const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
         "permanent: the `clyote` binary runs `clyote mcp`, behind the `mcp` feature",
     ),
     (
-        "clyote-sheets",
-        "clyote-http",
-        "permanent: the header migration calls the Sheets API through the shared hardened HTTP client",
-    ),
-    (
-        "clyote-clickhouse",
-        "clyote-http",
-        "permanent: the ClickHouse client sends its statements through the shared hardened HTTP client",
-    ),
-    (
         "clyote-snowflake",
         "clyote-http",
         "permanent: the Snowflake SQL API client sends through the shared hardened HTTP client",
@@ -520,6 +510,11 @@ const ALLOWED_EDGES: &[(&str, &str, &str)] = &[
 /// Adapter-to-adapter edges that exist only in `[dev-dependencies]`: a test builds against another
 /// adapter's parts or fixtures, which the product does not link.
 const ALLOWED_DEV_EDGES: &[(&str, &str, &str)] = &[
+    (
+        "clyote-clickhouse",
+        "clyote-http",
+        "permanent: the ClickHouse live-server test builds the shared hardened HTTP client, as a run does",
+    ),
     (
         "clyote-postgres",
         "clyote-object-store",
@@ -4242,7 +4237,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "telemetry",
-        177,
+        172,
         "an instrument, span or service name (`clyote_core::product::telemetry`, `binary`); each is a literal that the telemetry guard reads",
     ),
     (
@@ -4252,12 +4247,12 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "stored",
-        442,
+        439,
         "a stored name: a column, table, marker, metadata key, hashed identity or schema extension that users' data already holds, and that keeps its own definition beside its code",
     ),
     (
         "prose",
-        236,
+        231,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];

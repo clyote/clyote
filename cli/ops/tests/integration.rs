@@ -34,8 +34,6 @@ mod history_exit_codes;
 #[cfg(feature = "iceberg")]
 #[path = "iceberg_maintain.rs"]
 mod iceberg_maintain;
-#[path = "migrate_local.rs"]
-mod migrate_local;
 // `otlp.rs` declares a module named `otlp`; this one is named differently so that
 // `clippy::module_inception` stays quiet.
 #[path = "otlp.rs"]

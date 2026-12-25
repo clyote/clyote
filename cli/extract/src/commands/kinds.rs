@@ -63,7 +63,6 @@ pub(crate) const TABLE: &[Row] = &[
     row("pipeline", "detect pagination", "MANIFEST --pipeline PIPELINE", "find how a stream pages, with its values"),
     row("pipeline", "infer schema", "MANIFEST --pipeline PIPELINE", "read the schemas from a sample, with its values"),
     row("pipeline", "ops clean", "PIPELINE --plan", "remove what nothing references"),
-    row("pipeline", "ops migrate", "PIPELINE --plan", "move to the current output contract"),
     row("pipeline", "ops history audit", "PIPELINE", "verify the commit history"),
     row("pipeline", "ops history index", "PIPELINE --plan", "index the run history"),
     row("pipeline", "ops iceberg", "PIPELINE --plan", "expire old Iceberg snapshots"),
