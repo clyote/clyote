@@ -39,6 +39,8 @@ dev/scripts/publish-crates.py             # what would be published, and how lon
 dev/scripts/publish-crates.py --execute   # publish, each crate after the ones it depends on
 ```
 
+`--execute` stops unless `HEAD` is the commit of the tag `v<version>` and the tree is clean, untracked files included. Before it skips a version that is on the registry, and when the registry says a crate already exists, the script reads the owners of that crate and of `clyote` from crates.io, without a login and one request a second. They have to be the same: a name held by anybody else stops the run.
+
 The registry accepts 5 new crates at once and then 1 every 10 minutes, so the first publication takes close to six hours; new versions go 30 at once and then 1 a minute. The script waits when the registry refuses, and a run that stops can be started again: it skips what is already there. Do not publish an empty crate to keep a name; the registry's policy forbids it. A published version cannot be replaced, only yanked.
 
 ## Snapshot the schemas of the release
