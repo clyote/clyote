@@ -44,6 +44,22 @@
         }
       ]
     },
+    "google-ads": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.4.4",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "google-ads/0.1.0/manifest.yaml",
+              "sha256": "fb13b897e9ce7abe3bf8abc164a34db0aebb8756189089a01b55c425f837dc66"
+            }
+          ]
+        }
+      ]
+    },
     "google-analytics": {
       "stability": "experimental",
       "versions": [
@@ -160,6 +176,38 @@
         }
       ]
     },
+    "meta-ads": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.4.2",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "meta-ads/0.1.0/manifest.yaml",
+              "sha256": "a0abf2815822129238ea3c3ffacf9da6a3ef23115cf93da49f6b7283f3c5efbe"
+            }
+          ]
+        }
+      ]
+    },
+    "notion": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.4.2",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "notion/0.1.0/manifest.yaml",
+              "sha256": "47c7adf05b3d2f18c5c4ef22d25d06758ddd87f205d92a37b0774f774335ff4a"
+            }
+          ]
+        }
+      ]
+    },
     "pokeapi": {
       "versions": [
         {
@@ -267,6 +315,22 @@
             {
               "path": "stripe/0.1.1/manifest.yaml",
               "sha256": "6b6f950ed6d0bbf534cd2cd1f6913650d0caca6bc4ac45e08451c851ab8c3ee9"
+            }
+          ]
+        }
+      ]
+    },
+    "zendesk": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.4.2",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "zendesk/0.1.0/manifest.yaml",
+              "sha256": "6c1b6b1e65e33dc602a39de2c196339ca50761ce8ede97c980011c898e2c4ee3"
             }
           ]
         }
