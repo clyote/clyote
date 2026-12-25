@@ -40,6 +40,7 @@ fn stream(name: &str, declared: Option<Value>, keys: &[&str]) -> Stream {
         name: name.to_owned(),
         declared,
         keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+        protected: Vec::new(),
     }
 }
 
@@ -716,6 +717,75 @@ fn protect_on_an_inner_field_gives_the_hashed_column() {
     assert_eq!(
         destination["schema"]["properties"],
         json!({"customer_email": {"type": ["string", "null"], "x-clyote-path": ["customer", "email"]}})
+    );
+}
+
+#[test]
+fn protect_reaches_the_columns_opened_through_a_reference() {
+    crate::secrets::register_syntax(Arc::new(crate::secrets::EnvSyntax));
+    let protected = crate::protect::Declared::parse(&json!({
+        "protect_key": "env:PROTECT_KEY",
+        "streams": [{
+            "name": "orders",
+            "protect": {
+                "customer.email": "drop",
+                "customer.ssn": "hash",
+                "customer.address": "hash",
+                "payer.document": "drop"
+            }
+        }]
+    }))
+    .unwrap();
+    let read = json!({
+        "type": "object",
+        "$defs": {
+            "Customer": object(json!({
+                "email": {"type": "string"},
+                "ssn": {"type": "integer"},
+                "address": object(json!({"city": {"type": "string"}}))
+            })),
+            "Payer": object(json!({"document": {"type": "string"}}))
+        },
+        "properties": {
+            "customer": {"$ref": "#/$defs/Customer"},
+            "payer": {"$ref": "#/$defs/Payer"}
+        }
+    });
+    let mut destination = json!({"type": "postgres", "schema": read});
+    protected.rewrite_destination(&mut destination, false);
+    let stream = Stream::new("orders", None, &[], None, &protected);
+    let errors = flatten(&mut destination, &selection(vec![stream]), usize::MAX);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        destination["schema"]["properties"],
+        json!({
+            "customer_address": {"type": ["string", "null"], "x-clyote-path": ["customer", "address"]},
+            "customer_ssn": {"type": ["string", "null"], "x-clyote-path": ["customer", "ssn"]},
+            // Every field of it is dropped, so it stays the one column it was.
+            "payer": {"$ref": "#/$defs/Payer"}
+        })
+    );
+
+    // A column another stream of the schema keeps stays.
+    let mut destination = json!({"type": "postgres", "schema": read});
+    let streams = vec![
+        Stream::new("orders", None, &[], None, &protected),
+        Stream::new("refunds", None, &[], None, &protected),
+    ];
+    let errors = flatten(&mut destination, &selection(streams), usize::MAX);
+    assert!(errors.is_empty(), "{errors:?}");
+    let columns: Vec<&String> = destination["schema"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert!(
+        columns.iter().any(|name| *name == "customer_email"),
+        "{columns:?}"
+    );
+    assert!(
+        columns.iter().any(|name| *name == "payer_document"),
+        "{columns:?}"
     );
 }
 

@@ -9,6 +9,7 @@ use crate::diagnostics::{Diagnostic, ValidationFailure, diagnostic, dynamic_mess
 use crate::documents::{RECORD_AS_FIELD, pointer_segment, shared_output_schema};
 use crate::mapping::{PATH_KEYWORD, non_null_types};
 use crate::output_contract::is_reserved_column;
+use crate::protect::Action;
 
 const CODE_INVALID: &str = "CLY-RECORD-AS-INVALID";
 const CODE_UNSUPPORTED: &str = "CLY-RECORD-AS-UNSUPPORTED";
@@ -48,6 +49,9 @@ pub(super) struct Stream {
     declared: Option<Value>,
     /// The top-level fields of its primary key and its cursor. Each stays a column as it is.
     keys: BTreeSet<String>,
+    /// What `protect` does, by path: the rewrite of the schema does not follow a reference, so
+    /// the columns `flat` opens are checked again.
+    protected: Vec<(Vec<String>, Action)>,
 }
 
 impl Stream {
@@ -69,6 +73,13 @@ impl Stream {
                 .filter_map(|path| path.first().map(String::as_str))
                 .chain(cursor_field)
                 .map(str::to_owned)
+                .collect(),
+            protected: protected
+                .streams
+                .iter()
+                .filter(|stream| stream.stream.name == name)
+                .flat_map(|stream| &stream.fields)
+                .map(|field| (field.output.clone(), field.action))
                 .collect(),
         }
     }
@@ -336,6 +347,11 @@ fn flatten(destination: &mut Value, selection: &Selection<'_>, limit: usize) -> 
                 .is_none()
         })
         .collect();
+    let written_shared: Vec<&Stream> = if uncovered.is_empty() {
+        selection.streams.first().into_iter().collect()
+    } else {
+        uncovered.clone()
+    };
     // The shared schema is written for the streams without one of their own; when each has one,
     // it is the first stream's.
     let shared: BTreeSet<String> = if uncovered.is_empty() {
@@ -357,20 +373,45 @@ fn flatten(destination: &mut Value, selection: &Selection<'_>, limit: usize) -> 
     {
         for stream in &selection.streams {
             if let Some(schema) = schemas.get_mut(&stream.name) {
-                open_schema(schema, &stream.keys, limit, &kind, &mut errors);
+                open_schema(schema, &stream.keys, &[stream], limit, &kind, &mut errors);
             }
         }
     }
     if let Some(schema) = destination.get_mut("schema") {
-        open_schema(schema, &shared, limit, &kind, &mut errors);
+        open_schema(schema, &shared, &written_shared, limit, &kind, &mut errors);
     }
     errors
 }
 
-/// Replace the objects of one schema, but for those of `keys`, with their fields.
+/// Whether every one of `streams` drops the field at `path`: one that keeps it needs its column.
+fn dropped(streams: &[&Stream], path: &[&str]) -> bool {
+    !streams.is_empty()
+        && streams.iter().all(|stream| {
+            stream.protected.iter().any(|(field, action)| {
+                *action == Action::Drop
+                    && field.len() <= path.len()
+                    && field.iter().zip(path).all(|(name, part)| name == part)
+            })
+        })
+}
+
+/// Whether one of `streams` hashes the field at `path`, which its column then holds as text.
+fn hashed(streams: &[&Stream], path: &[&str]) -> bool {
+    streams.iter().any(|stream| {
+        stream.protected.iter().any(|(field, action)| {
+            *action == Action::Hash
+                && field.len() == path.len()
+                && field.iter().zip(path).all(|(name, part)| name == part)
+        })
+    })
+}
+
+/// Replace the objects of one schema, but for those of `keys`, with their fields. `streams`
+/// are the streams it is written for.
 fn open_schema(
     schema: &mut Value,
     keys: &BTreeSet<String>,
+    streams: &[&Stream],
     limit: usize,
     kind: &str,
     errors: &mut Vec<Diagnostic>,
@@ -386,7 +427,14 @@ fn open_schema(
         if keys.contains(name) {
             leaves.push((path, property));
         } else {
-            open(&root, &mut path, property, &mut Vec::new(), &mut leaves);
+            open(
+                &root,
+                streams,
+                &mut path,
+                property,
+                &mut Vec::new(),
+                &mut leaves,
+            );
         }
     }
     let mut columns: Map<String, Value> = Map::new();
@@ -424,6 +472,9 @@ fn open_schema(
             }
         }
         if inner {
+            if hashed(streams, &path) {
+                property = crate::protect::hashed_property(&property);
+            }
             if let Some(&name) = path.first() {
                 opened.insert(name);
             }
@@ -602,28 +653,37 @@ fn push(errors: &mut Vec<Diagnostic>, code: &'static str, message: &'static str)
 
 /// Add to `leaves` the columns of the value at `path`: the fields inside it when it is an object
 /// that can be opened, else the value itself. `followed` holds the references on the way to it.
+/// A field every stream of `streams` drops gives no column, and a hashed one is not opened.
 fn open<'a>(
     root: &'a Value,
+    streams: &[&Stream],
     path: &mut Vec<&'a str>,
     schema: &'a Value,
     followed: &mut Vec<&'a str>,
     leaves: &mut Vec<(Vec<&'a str>, &'a Value)>,
 ) {
     let before = followed.len();
-    let properties = if path.len() < MAX_PATH {
+    let properties = if path.len() < MAX_PATH && !hashed(streams, path) {
         object_of(root, schema, followed)
     } else {
         None
     };
     match properties {
-        Some(properties) => {
+        // An object whose fields are all dropped stays one column, as it is written.
+        Some(properties)
+            if !properties
+                .keys()
+                .all(|name| dropped(streams, &[path.as_slice(), &[name.as_str()]].concat())) =>
+        {
             for (name, property) in properties {
                 path.push(name);
-                open(root, path, property, followed, leaves);
+                if !dropped(streams, path) {
+                    open(root, streams, path, property, followed, leaves);
+                }
                 path.pop();
             }
         }
-        None => leaves.push((path.clone(), schema)),
+        _ => leaves.push((path.clone(), schema)),
     }
     followed.truncate(before);
 }
