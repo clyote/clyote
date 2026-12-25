@@ -331,6 +331,10 @@ impl RecordSink for NativeMetadataSink<'_> {
         self.sink.discard_uncommitted(stream_index)
     }
 
+    fn has_lost_staging(&self) -> bool {
+        self.sink.has_lost_staging()
+    }
+
     fn repair_commits_in_destination(&self) -> bool {
         self.sink.repair_commits_in_destination()
     }

@@ -252,6 +252,8 @@ fn commit_unit(
                 CommitError::FencedOwner => "lease_lost",
                 _ => "commit_outcome_unknown",
             })?;
+            // The staging tables went with the old connection: the run stops at this commit.
+            refusal::note("staging_lost");
         }
     }
     Ok(Some(Landed {
@@ -731,6 +733,10 @@ impl clyote_core::execution::RecordSink for PostgresRecordSink {
 
     fn wants_checkpoints(&self) -> bool {
         self.repair.is_some() || self.window_commits.is_some()
+    }
+
+    fn has_lost_staging(&self) -> bool {
+        !lock(&self.session).is_ok_and(|session| session.epoch == self.epoch)
     }
 
     fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool, ExecutionError> {

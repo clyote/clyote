@@ -552,6 +552,12 @@ pub trait RecordSink {
         Ok(false)
     }
 
+    /// Whether the connection that held the staged rows is gone, although a commit landed: the
+    /// run stops at that commit.
+    fn has_lost_staging(&self) -> bool {
+        false
+    }
+
     /// The control store published the staged objects and cursor for this stream.
     fn checkpoint_published(&mut self, _stream_index: usize) {}
 

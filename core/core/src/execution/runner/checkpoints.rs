@@ -332,7 +332,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.publish_view_after_checkpoint(index);
         }
         self.note_committed(index, started);
+        self.stop_without_staging()?;
         Ok(control_publishes)
+    }
+
+    /// The commit landed and the connection that held the staged rows went with it: the run
+    /// stops at this commit, before it asks the source for more.
+    pub(super) fn stop_without_staging(&self) -> Result<()> {
+        if self.sink.has_lost_staging() {
+            return Err(ExecutionError::Sink);
+        }
+        Ok(())
     }
 
     /// The control store committed objects for `index`: tell the sink, and let it publish the

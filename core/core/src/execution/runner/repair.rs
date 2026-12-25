@@ -607,6 +607,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             supervisor.adopt_pointer_generation(generation);
         }
+        self.stop_without_staging()?;
         Ok(committed)
     }
 

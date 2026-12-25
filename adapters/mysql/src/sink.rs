@@ -38,6 +38,8 @@ pub(crate) struct Sink {
     window_commits: Option<WindowCommits>,
     /// How to open the session again when a commit lost it.
     reconnect: Option<Opts>,
+    /// A commit landed on a connection that was then lost, and the stages with it.
+    staging_lost: bool,
     /// A record without a primary key is refused, whether or not the pipeline deduplicates.
     require_keys: bool,
 }
@@ -65,6 +67,8 @@ struct Landed {
     context: Option<RecordContext>,
     /// The pointer the transaction wrote.
     bytes: Vec<u8>,
+    /// The connection went with the answer to the commit, and the stages with it.
+    staging_lost: bool,
 }
 
 /// The longest one statement of a commit in the middle of a run may run.
@@ -225,6 +229,7 @@ impl Sink {
             }),
             window_commits: None,
             reconnect: None,
+            staging_lost: false,
             require_keys: plan
                 .repair()
                 .is_some_and(|repair| repair.dedup.compares_keys()),
@@ -352,9 +357,10 @@ impl Sink {
             Ok(Some(Landed {
                 context,
                 bytes: next_bytes,
+                staging_lost: false,
             }))
         })();
-        let landed = match result {
+        let mut landed = match result {
             Ok(Some(landed)) => landed,
             other => {
                 let _ = db.text("ROLLBACK", IO);
@@ -370,6 +376,8 @@ impl Sink {
             let row = read_pointer_row(&mut db, &path).map_err(|_| CommitError::OutcomeUnknown)?;
             let row = row.as_ref().map(|(held, bytes)| (*held, bytes.as_slice()));
             check_external_commit(row, expected, &landed.bytes)?;
+            refusal::note("staging_lost");
+            landed.staging_lost = true;
         }
         Ok(Some(landed))
     }
@@ -458,6 +466,7 @@ impl Sink {
         if let Some(stream) = self.streams.get_mut(&index) {
             stream.checkpointed += staged;
         }
+        self.staging_lost |= landed.staging_lost;
         self.restart_stage(index, landed.context);
         Ok(Some(expected + 1))
     }
@@ -601,6 +610,7 @@ impl Sink {
                 counts,
             });
         };
+        self.staging_lost |= landed.staging_lost;
         self.restart_stage(index, landed.context);
         Ok(clyote_core::execution::RepairWindowCommitted {
             generation: Some(expected + 1),
@@ -833,6 +843,10 @@ impl RecordSink for Sink {
 
     fn wants_checkpoints(&self) -> bool {
         self.repair.is_some() || self.window_commits.is_some()
+    }
+
+    fn has_lost_staging(&self) -> bool {
+        self.staging_lost
     }
 
     fn discard_uncommitted(
