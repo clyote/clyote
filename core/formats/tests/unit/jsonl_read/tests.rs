@@ -127,6 +127,10 @@ fn a_typed_value_is_the_canonical_text_of_its_type() {
         assert!(value(raw, DataType::Int64, false).is_err(), "{raw}");
     }
     assert_eq!(value("1", DataType::Float64, false), Ok(json!(1.0)));
+    assert_eq!(
+        value("9007199254740993", DataType::Float64, false),
+        Ok(serde_json::from_str::<Value>("9007199254740992").unwrap())
+    );
     for raw in ["1.0", "1e3", "+1", "NaN", "inf", "\"1\"", "1e999"] {
         assert!(value(raw, DataType::Float64, false).is_err(), "{raw}");
     }
@@ -139,7 +143,11 @@ fn a_typed_value_is_the_canonical_text_of_its_type() {
         value("12.30", decimal.clone(), false),
         Ok(serde_json::from_str::<Value>("12.30").unwrap())
     );
-    for raw in ["12.3", "+12.30", "12.300", "\"12.30\""] {
+    assert_eq!(
+        value("12.3", decimal.clone(), false),
+        Ok(serde_json::from_str::<Value>("12.30").unwrap())
+    );
+    for raw in ["12.", "+12.30", "12.300", "\"12.30\""] {
         assert!(value(raw, decimal.clone(), false).is_err(), "{raw}");
     }
     for (raw, expected) in [
@@ -150,7 +158,19 @@ fn a_typed_value_is_the_canonical_text_of_its_type() {
     ] {
         assert_eq!(value(raw, DataType::Utf8, false), Ok(expected), "{raw}");
     }
-    for raw in ["5", "true", "\"unterminated", "\"a\"b\""] {
+    // A number or a boolean in a column widened to a string reads as its text.
+    for raw in ["5", "true", "-1.50"] {
+        assert_eq!(value(raw, DataType::Utf8, false), Ok(json!(raw)), "{raw}");
+    }
+    for raw in [
+        "1e3",
+        "01",
+        " 1",
+        "abc",
+        "[1]",
+        "\"unterminated",
+        "\"a\"b\"",
+    ] {
         assert!(value(raw, DataType::Utf8, false).is_err(), "{raw}");
     }
     assert_eq!(
@@ -173,6 +193,10 @@ fn a_typed_value_is_the_canonical_text_of_its_type() {
     );
     assert!(value("\"12:30\"", time.clone(), false).is_err());
     let timestamp = DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()));
+    assert_eq!(
+        value("\"2026-09-29\"", timestamp.clone(), false),
+        Ok(json!("2026-09-29T00:00:00Z"))
+    );
     assert_eq!(
         value("\"2026-09-29T10:00:00Z\"", timestamp.clone(), false),
         Ok(json!("2026-09-29T10:00:00Z"))
@@ -201,10 +225,14 @@ fn the_keys_must_name_the_schema_columns_in_order() {
         check_keys(&entries, &columns)
     };
     assert!(check(br#"{"id":1,"name":null,"_clyote_record_json":"{}"}"#).is_ok());
+    // A column the schema no longer has is passed over.
+    assert_eq!(
+        check(br#"{"city":"x","id":1,"name":null,"_clyote_record_json":"{}","extra":1}"#),
+        Ok(vec![Some(1), Some(2), Some(3)])
+    );
     for line in [
         &br#"{"name":null,"id":1,"_clyote_record_json":"{}"}"#[..],
         br#"{"id":1,"name":null}"#,
-        br#"{"id":1,"name":null,"_clyote_record_json":"{}","extra":1}"#,
         br#"{"id":1,"id":1,"_clyote_record_json":"{}"}"#,
     ] {
         assert_eq!(
@@ -354,40 +382,28 @@ fn an_object_written_before_an_optional_column_was_added_reads_with_null_there()
 }
 
 #[test]
-fn a_difference_other_than_an_added_optional_column_is_still_refused() {
+fn a_difference_no_earlier_schema_explains_is_still_refused() {
     let required_name = json!({
         "type": "object",
         "required": ["id", "name"],
         "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}
     });
-    let narrow = id_and_payload();
     let widened = grown();
     let retyped = json!({
         "type": "object",
         "required": ["id"],
         "properties": {"id": {"type": "integer"}, "name": {"type": "integer"}}
     });
-    let cases: [(&[u8], &Value, ExecutionError); 6] = [
-        // A column the view no longer has.
-        (
-            b"{\"id\":1,\"name\":\"a\",\"region\":\"x\",\"_clyote_record_json\":\"{}\"}\n",
-            &narrow,
-            ExecutionError::Unsupported,
-        ),
+    let cases: [(&[u8], &Value, ExecutionError); 4] = [
         // A column the view requires, and the object does not hold.
         (
             b"{\"id\":1,\"_clyote_record_json\":\"{}\"}\n",
             &required_name,
             ExecutionError::Unsupported,
         ),
-        // The same columns in another order, and a column under another name.
+        // The same columns in another order.
         (
             b"{\"id\":1,\"region\":\"x\",\"name\":\"a\",\"_clyote_record_json\":\"{}\"}\n",
-            &widened,
-            ExecutionError::Unsupported,
-        ),
-        (
-            b"{\"id\":1,\"label\":\"a\",\"_clyote_record_json\":\"{}\"}\n",
             &widened,
             ExecutionError::Unsupported,
         ),
