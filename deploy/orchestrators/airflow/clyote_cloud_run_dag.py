@@ -57,7 +57,7 @@ with DAG(
     },
     tags=["clyote", "example"],
 ) as dag:
-    # A non-zero exit code (2 refused input, 3 failed or `pipeline_active`, 4 cancelled, 101 panic)
+    # A non-zero exit code (2 refused input, 3 failed, 4 cancelled, 75 `pipeline_active`, 101 panic)
     # fails the Cloud Run Job execution and marks this Airflow task failed.
     extract = CloudRunExecuteJobOperator(
         task_id="clyote_run",

@@ -12,7 +12,7 @@ and the text of stderr, and returns one `Outcome`:
 | idle              | 0    | nothing new; no record is stored                                | no        | none     |
 | reused_success    | 0    | the stored success of this key was returned                     | no        | none     |
 | refused           | 2/64 | refused before start; change the input first                    | no        | none     |
-| busy              | 75/3 | `pipeline_active`: another run holds the lease; nothing started | yes       | keep     |
+| busy              | 75   | `pipeline_active`: another run holds the lease; nothing started | yes       | keep     |
 | failed            | 3    | the run failed, or its stored failure was returned (reused)     | yes (1)   | new (1)  |
 | unknown_outcome   | 3/-  | `commit_outcome_unknown`, a killed process, or exit 0 with no   | yes       | keep     |
 |                   |      | result: check `clyote status` before any retry                  |           |          |
@@ -30,8 +30,8 @@ A step that runs stages alone (`PIPELINE.transform`, `PIPELINE.enrich` or a stag
 (1) A failed run says by itself whether running it again can end differently: its JSON carries
 `retryable` and `retry_class` (`transient`, `config`, `input` or `unknown`). When `retryable` is
 false (a refused credential, a request the API rejects, an invalid manifest) the outcome is
-`failed` with `retryable` false and `next_key` none: change the input first. A build or a stored
-failure that carries neither field keeps the earlier answer, retryable with a new key.
+`failed` with `retryable` false and `next_key` none: change the input first. A stored
+failure that carries neither field is retryable with a new key.
 """
 
 from __future__ import annotations
@@ -177,8 +177,6 @@ def classify(exit_code: int, stdout: str, stderr: str) -> Outcome:
         # The distinct exit code of a refusal because another run holds the pipeline.
         return Outcome("busy", True, "keep", **common)
     if exit_code == 3:
-        if code == "pipeline_active":
-            return Outcome("busy", True, "keep", **common)
         if code in UNKNOWN_OUTCOME_CODES:
             return Outcome("unknown_outcome", True, "keep", **common)
         retry_class = payload.get("retry_class")

@@ -4,7 +4,7 @@ The rules are the ones of docs/operations/orchestrators.md ("Keys and retries"):
 
 - The first try of a Dagster run uses the key `dagster-<dagster run id>`; a step retry follows a
   failure, which is final for its key, so try `n` uses `dagster-<dagster run id>-r<n>`.
-- `pipeline_active` (exit 75, or exit 3 on a build before the distinct code): nothing started, so the
+- `pipeline_active` (exit 75): nothing started, so the
   resource waits and tries again with the same key, up to `busy_attempts` times.
 - Exit 2 and 64, and an unknown outcome, are not retried: the input or the state must be looked at first.
 - A stop of the step sends SIGTERM to `clyote` and waits `termination_grace_seconds` before it kills,
