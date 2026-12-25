@@ -12,7 +12,8 @@ fn opened_record(mut record: Value) -> Value {
         "customer_address_city":
             {"type": "string", "x-clyote-path": ["customer", "address", "city"]}
     }}});
-    let columns = RecordColumns::new(&[Some("orders".to_owned())], &written, &written);
+    let columns =
+        RecordColumns::new("flat", &[Some("orders".to_owned())], &written, &written);
     columns
         .of(0)
         .unwrap()
@@ -69,4 +70,18 @@ fn an_opened_field_counts_as_declared() {
     let mut undeclared: Vec<&str> = mapper.undeclared_fields(&record).collect();
     undeclared.sort_unstable();
     assert_eq!(undeclared, ["customer_name", "extra"]);
+}
+
+#[test]
+fn the_summary_counts_the_columns_and_the_objects_opened() {
+    let written = json!({"schema": {"type": "object", "properties": {
+        "id": {"type": "integer"},
+        "customer_name": {"type": "string", "x-clyote-path": ["customer", "name"]},
+        "customer_address_city":
+            {"type": "string", "x-clyote-path": ["customer", "address", "city"]}
+    }}});
+    let columns = RecordColumns::new("flat", &[Some("orders".to_owned())], &written, &written);
+    assert_eq!(columns.word(), "flat");
+    assert_eq!(columns.of(0).unwrap().summary(), ("orders", 3, 2));
+    assert_eq!(RecordColumns::default().word(), "fields");
 }

@@ -2,7 +2,10 @@
 //! needs two things of that step: the columns `flat` fills from inside an object, for a destination
 //! that takes each column from the record by its name, and the schema as it was before, which still
 //! says the form a value arrives in.
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
 use serde_json::{Map, Value};
 
@@ -11,6 +14,9 @@ use super::{PATH_KEYWORD, lossless_json};
 /// One stream written otherwise than with `fields`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StreamColumns {
+    name: String,
+    /// The columns of the stream's schema as it is written.
+    columns: usize,
     /// The stream's destination schema before `record_as` chose its columns.
     authored: Option<Value>,
     /// The columns `flat` takes from inside an object, each with the names that lead to its value.
@@ -19,36 +25,66 @@ pub(crate) struct StreamColumns {
 
 /// The streams of a run written otherwise than with `fields`, by source index. Empty for the rest.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct RecordColumns(BTreeMap<usize, StreamColumns>);
+pub(crate) struct RecordColumns {
+    /// The word of `record_as`; none with `fields`.
+    word: Option<&'static str>,
+    streams: BTreeMap<usize, StreamColumns>,
+}
 
 impl RecordColumns {
     /// From the destination as it was before `record_as` and as it was written by it. `names` holds
     /// the name of each stream of the source, by source index.
-    pub(crate) fn new(names: &[Option<String>], authored: &Value, written: &Value) -> Self {
-        Self(
-            names
-                .iter()
-                .enumerate()
-                .filter_map(|(index, name)| {
-                    let name = name.as_deref()?;
-                    let columns = StreamColumns {
-                        authored: schema_of(authored, name).cloned(),
-                        opened: schema_of(written, name).map(opened).unwrap_or_default(),
-                    };
-                    Some((index, columns))
-                })
-                .collect(),
-        )
+    pub(crate) fn new(
+        word: &'static str,
+        names: &[Option<String>],
+        authored: &Value,
+        written: &Value,
+    ) -> Self {
+        let streams = names
+            .iter()
+            .enumerate()
+            .filter_map(|(index, name)| {
+                let name = name.as_deref()?;
+                let schema = schema_of(written, name);
+                let columns = StreamColumns {
+                    name: name.to_owned(),
+                    columns: schema
+                        .and_then(|schema| schema.get("properties")?.as_object())
+                        .map_or(0, Map::len),
+                    authored: schema_of(authored, name).cloned(),
+                    opened: schema.map(opened).unwrap_or_default(),
+                };
+                Some((index, columns))
+            })
+            .collect();
+        Self {
+            word: Some(word),
+            streams,
+        }
+    }
+
+    pub(crate) fn word(&self) -> &'static str {
+        self.word.unwrap_or("fields")
     }
 
     pub(crate) fn of(&self, index: usize) -> Option<&StreamColumns> {
-        self.0.get(&index)
+        self.streams.get(&index)
     }
 }
 
 impl StreamColumns {
     pub(crate) fn authored(&self) -> Option<&Value> {
         self.authored.as_ref()
+    }
+
+    /// The stream's name, the columns of its schema and the objects opened into them.
+    pub(crate) fn summary(&self) -> (&str, usize, usize) {
+        let objects: BTreeSet<&[String]> = self
+            .opened
+            .iter()
+            .flat_map(|(_, path)| (1..path.len()).map(move |length| &path[..length]))
+            .collect();
+        (&self.name, self.columns, objects.len())
     }
 
     /// Add the opened columns to each record, and keep the text it had before them, which
