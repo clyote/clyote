@@ -146,6 +146,9 @@ impl ServeArgs {
 
 type RunRunner = dyn Fn(&str, &ServeArgs) -> (u16, Vec<u8>) + Send + Sync;
 
+/// The first line of a refusal to start.
+const CONFIGURATION_INVALID: &str = "clyote serve configuration is invalid";
+
 /// How long a stopping service waits for its runs to record their outcome: Cloud Run sends
 /// SIGKILL ten seconds after SIGTERM.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(9);
@@ -298,7 +301,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     let loaded = match load_selected_pipeline(args.pipeline.as_deref()) {
         Ok(report) => report,
         Err(failure) => {
-            eprintln!("clyote serve configuration is invalid");
+            eprintln!("{CONFIGURATION_INVALID}");
             eprint!("{}", failure.stderr_text());
             return ExitCode::from(EXIT_NOT_STARTED);
         }

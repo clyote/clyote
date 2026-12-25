@@ -150,6 +150,8 @@ pub mod event {
     pub const RUN_TERMINAL: &str = "clyote_run_terminal";
     pub const RUN_START_FAILED: &str = "clyote_run_start_failed";
     pub const RUN_RESOURCES: &str = "clyote_run_resources";
+    /// The destination refuses a run that keeps one version of each record.
+    pub const RUN_DEDUP_REFUSED: &str = "clyote_run_dedup_refused";
     /// A stream that does not paginate got a response that says there is more.
     pub const MORE_PAGES: &str = "clyote_more_pages";
     /// A stream's cursor cannot be read in some records, loses records or repeats them.

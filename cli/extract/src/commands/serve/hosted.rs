@@ -585,21 +585,21 @@ pub(super) fn serve_project(mut args: ServeArgs, path: &Path) -> ExitCode {
     let project = match project::read(path, &load, &args.resources) {
         Ok(project) => project,
         Err(failure) => {
-            eprintln!("clyote serve configuration is invalid");
+            eprintln!("{}", super::CONFIGURATION_INVALID);
             eprint!("{}", failure.stderr_text());
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
     // A file that is in the folder of no listed Pipeline: no load has said what is wrong with it.
     if let Err(failure) = beside {
-        eprintln!("clyote serve configuration is invalid");
+        eprintln!("{}", super::CONFIGURATION_INVALID);
         eprint!("{}", failure.stderr_text());
         return ExitCode::from(EXIT_NOT_STARTED);
     }
     let transform_program = match transform::startup_check(&project) {
         Ok(program) => program,
         Err(diagnostics) => {
-            eprintln!("clyote serve configuration is invalid");
+            eprintln!("{}", super::CONFIGURATION_INVALID);
             eprintln!("{}", Value::Array(diagnostics));
             return ExitCode::from(EXIT_NOT_STARTED);
         }

@@ -24,7 +24,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 49] = [
     "clyote_schema_coerced",
     "clyote_stream_definition_changed",
     "clyote_run_budget_refused",
-    "clyote_run_dedup_refused",
+    clyote_core::product::event::RUN_DEDUP_REFUSED,
     "clyote_run_soft_stop",
     "clyote_run_no_progress",
     "clyote_child_window_partial",

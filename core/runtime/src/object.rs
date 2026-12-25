@@ -296,7 +296,7 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
                     if resources::spill_named_by_settings() {
                         log::emit(&serde_json::json!({
                             "severity": "ERROR",
-                            "message": "clyote_run_dedup_refused",
+                            "message": clyote_core::product::event::RUN_DEDUP_REFUSED,
                             "code": error.to_string(),
                             "run_id": run_id,
                             "pipeline_id": loaded.pipeline_id,

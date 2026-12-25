@@ -263,7 +263,9 @@ fn summarize_event(
             push_u64(fields, "skipped", "skipped", &mut parts);
             push_str(fields, "skip_reason", "reason", &mut parts);
         }
-        "clyote_run_budget_refused" | "clyote_run_dedup_refused" | "clyote_raw_folder_refused" => {
+        "clyote_run_budget_refused"
+        | clyote_core::product::event::RUN_DEDUP_REFUSED
+        | "clyote_raw_folder_refused" => {
             push_str(fields, "code", "code", &mut parts);
             push_u64(fields, "records", "records", &mut parts);
             if let Some(secs) = fields
