@@ -1014,7 +1014,9 @@ pub(crate) fn validate_client_certificate(pipeline: &Value, errors: &mut Vec<Dia
 
 /// `commit_granularity: window` commits at the end of each interval, which
 /// is only coherent for one incremental stream on a destination that can apply
-/// a checkpoint atomically. Anything else is rejected before any source request.
+/// a checkpoint atomically. `often` asks for the same, on a destination that
+/// publishes each commit during the run. Anything else is rejected before any
+/// source request.
 fn validate_commit_granularity(
     pipeline: &Value,
     selections: Option<&Vec<Value>>,
@@ -1033,49 +1035,63 @@ fn validate_commit_granularity(
             message,
         )
     };
-    match value.as_str() {
-        Some("run") => {}
-        Some("window") => {
-            if !destination_kind.is_some_and(|kind| {
-                destinations::capabilities(kind, destinations::DestinationOperation::NativeRun)
-                    .is_some_and(|declared| {
-                        declared.checkpoint != destinations::CheckpointBehavior::Unsupported
-                    })
-            }) {
-                errors.push(invalid(
-                    "commit_granularity window is not supported by this destination.",
-                ));
-            }
-            if let Some(declared) = destination_kind.and_then(|kind| {
-                destinations::capabilities(kind, destinations::DestinationOperation::NativeRun)
-            }) {
-                let name = selections
-                    .and_then(|streams| streams.first())
-                    .and_then(|stream| stream.get("name"))
-                    .and_then(Value::as_str);
-                let effective = destinations::effective_destination(destination, name);
-                let mode = effective
-                    .get("write_mode")
-                    .and_then(Value::as_str)
-                    .and_then(destinations::parse_write_mode)
-                    .or(declared.default_write_mode);
-                if mode.is_none_or(|mode| !declared.checkpoint_write_modes.contains(&mode)) {
-                    errors.push(invalid(
-                        "commit_granularity window is not supported with this destination write mode.",
-                    ));
-                }
-            }
-            let single_incremental = selections.is_some_and(|streams| {
-                streams.len() == 1
-                    && streams[0].get("sync_mode").and_then(Value::as_str) == Some("incremental")
-            });
-            if !single_incremental {
-                errors.push(invalid(
-                    "commit_granularity window requires exactly one selected incremental stream.",
-                ));
-            }
+    let often = match value.as_str() {
+        Some("run") => return,
+        Some("window") => false,
+        Some("often") => true,
+        _ => {
+            errors.push(invalid(
+                "commit_granularity must be \"often\", \"window\" or \"run\".",
+            ));
+            return;
         }
-        _ => errors.push(invalid("commit_granularity must be \"run\" or \"window\".")),
+    };
+    let declared = destination_kind.and_then(|kind| {
+        destinations::capabilities(kind, destinations::DestinationOperation::NativeRun)
+    });
+    let commits = declared.as_ref().is_some_and(|declared| {
+        if often {
+            declared.checkpoint == destinations::CheckpointBehavior::Independent
+        } else {
+            declared.checkpoint != destinations::CheckpointBehavior::Unsupported
+        }
+    });
+    if !commits {
+        errors.push(invalid(if often {
+            "commit_granularity often: this destination does not commit during a run."
+        } else {
+            "commit_granularity window is not supported by this destination."
+        }));
+    }
+    if let Some(declared) = declared {
+        let name = selections
+            .and_then(|streams| streams.first())
+            .and_then(|stream| stream.get("name"))
+            .and_then(Value::as_str);
+        let effective = destinations::effective_destination(destination, name);
+        let mode = effective
+            .get("write_mode")
+            .and_then(Value::as_str)
+            .and_then(destinations::parse_write_mode)
+            .or(declared.default_write_mode);
+        if mode.is_none_or(|mode| !declared.checkpoint_write_modes.contains(&mode)) {
+            errors.push(invalid(if often {
+                "commit_granularity often: this destination does not commit during a run with this write mode."
+            } else {
+                "commit_granularity window is not supported with this destination write mode."
+            }));
+        }
+    }
+    let single_incremental = selections.is_some_and(|streams| {
+        streams.len() == 1
+            && streams[0].get("sync_mode").and_then(Value::as_str) == Some("incremental")
+    });
+    if !single_incremental {
+        errors.push(invalid(if often {
+            "commit_granularity often needs exactly one selected incremental stream."
+        } else {
+            "commit_granularity window requires exactly one selected incremental stream."
+        }));
     }
 }
 

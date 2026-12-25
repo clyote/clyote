@@ -1032,7 +1032,7 @@ fn print_run_result_to(
             ));
         }
         if manifest.windows_remaining {
-            console.out("Windows remain: the next run continues this backfill from its cursor.");
+            console.out("More to read: the next run goes on from here.");
         }
         if let Some(bytes) = manifest
             .destination_buffer_peak_bytes

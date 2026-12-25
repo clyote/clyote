@@ -260,6 +260,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             )?;
             *records_since_reset = 0;
         }
+        self.page_complete(window.index);
         Ok(PageFlow::Reread)
     }
 }

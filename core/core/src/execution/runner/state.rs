@@ -77,4 +77,6 @@ pub(in crate::execution) struct Runner<'a, 'lease, 'cancel, H: ?Sized, C: ?Sized
     /// Read-only source counting for `repair plan --count source`.
     pub(in crate::execution) repair_source_count:
         Option<super::repair_dedup::RepairSourceCountState<'lease>>,
+    /// What each stream has not committed yet, by stream index.
+    pub(in crate::execution) commits: BTreeMap<usize, super::safe_point::StreamCommits>,
 }

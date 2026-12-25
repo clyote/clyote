@@ -762,6 +762,10 @@ impl<S: RecordSink> RecordSink for ProgressSink<S> {
         self.inner.take_checkpoint_objects(stream_index)
     }
 
+    fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool, ExecutionError> {
+        self.inner.discard_uncommitted(stream_index)
+    }
+
     fn checkpoint_published(&mut self, stream_index: usize) {
         self.inner.checkpoint_published(stream_index);
         self.streams.entry(stream_index).or_default().checkpoints += 1;

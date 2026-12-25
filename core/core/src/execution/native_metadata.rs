@@ -327,6 +327,10 @@ impl RecordSink for NativeMetadataSink<'_> {
         self.sink.wants_checkpoints()
     }
 
+    fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool> {
+        self.sink.discard_uncommitted(stream_index)
+    }
+
     fn repair_commits_in_destination(&self) -> bool {
         self.sink.repair_commits_in_destination()
     }

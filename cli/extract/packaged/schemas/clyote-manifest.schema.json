@@ -1720,6 +1720,10 @@
               "enum": ["clamp", "drop", "fail", "allow"]
             },
             "is_data_feed": { "type": "boolean" },
+            "oldest_first": {
+              "description": "datetime and incrementing_count: the source returns the oldest records first, so a run may commit between two pages and go on from there. Declare it only when the request asks for that order or the API states it. Not with is_data_feed.",
+              "type": "boolean"
+            },
             "is_client_side_incremental": { "type": "boolean" },
             "split_window": {
               "type": "object",

@@ -9,6 +9,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Added
 
+- **`incremental.oldest_first` of a manifest** says that the source lists the oldest records first. A run then commits between two pages, with no `step`, and checks the order as it reads (`CLY-RUN-CURSOR-NOT-SORTED`). See [A source that lists the oldest records first](docs/reference/clyote-manifest.md#a-source-that-lists-the-oldest-records-first).
+- **`commit_granularity: often` of a Pipeline** commits while the run reads, and `validate` refuses it, with the reason, for a stream with no safe point.
 - **The run record of a failed run lists the rows it committed into a database,** and their cursor, under `checkpoint_outputs`.
 - **`clyote serve --serve-project` keeps every `schedule`,** such as `0 9 * * 1-5` or `0 6 1 * *`. It took only one that fires at a constant interval. See [Schedules and time zones](docs/operations/cloud-run-scheduling.md#schedules-and-time-zones).
 - **`schedule_time_zone` of a Pipeline** names the time zone its `schedule` is read in, such as `America/Sao_Paulo`. The default is UTC.
@@ -19,9 +21,12 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
-- **PostgreSQL, MySQL and SQL Server commit each window during the run,** rows, cursor and pointer in one transaction, instead of publishing all of them at the end. It is the default for an incremental `append` or `append_deduped` stream with a stepped datetime cursor; `commit_granularity: run` publishes once. See [From 0.4.5 to 0.4.6](docs/operations/upgrading.md#from-045-to-046).
-- **`append_deduped` into DuckDB commits each window by default,** as `append` does.
+- **PostgreSQL, MySQL and SQL Server commit during the run,** rows, cursor and pointer in one transaction, instead of publishing all of them at the end. It is the default for an incremental `append` or `append_deduped` stream with a stepped datetime cursor; `commit_granularity: run` publishes once. See [From 0.4.5 to 0.4.6](docs/operations/upgrading.md#from-045-to-046).
+- **`append_deduped` into DuckDB commits during the run by default,** as `append` does.
 - **The `protect` record of a run is written at its first commit,** not only after its last.
+- **A commit is made when one is due, not after every window,** for a Pipeline with no `commit_granularity` and no quality checks. `window` keeps a commit after every window. See [When a run commits](docs/reference/delivery-guarantees.md#when-a-run-commits) and [From 0.4.5 to 0.4.6](docs/operations/upgrading.md#from-045-to-046).
+- **A request window too large for a run is read in halves.** When one window has used a quarter of the run's requests, pages or records, the run goes back to its last commit and halves the step, down to one day. It applies to streams whose request sends both ends of the window, one stream to a run, into a directory, a bucket or DuckDB.
+- **A run that reaches a limit after a commit ends well,** with `windows_remaining: true`, and from `limits.soft_stop` of its requests, pages or records it stops at the next safe point, as it does for its deadline. `clyote run` says `More to read: the next run goes on from here.`
 - **A due run waits for a slot.** A tick of an entry timed by `schedule` alone that finds no free slot, or its previous run going, is held and starts when a run ends, where it was skipped. It counts as `held` and logs `clyote_serve_tick_held`. See [From 0.4.4 to 0.4.5](docs/operations/upgrading.md#from-044-to-045).
 - **The `failure_message` of a manifest's `split_window` is shown** with the error that ends a run whose window cannot be split further, as `Source message:` and in `source_message` with `--json`, as the `error_message` of a retry rule is. See [The message of a rule](docs/reference/clyote-manifest.md#the-message-of-a-rule).
 - **The PostgreSQL connection over TLS** no longer needs `x509-cert` and `der`. It binds SCRAM to a server certificate signed with ECDSA and SHA-512 too.

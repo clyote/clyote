@@ -1,5 +1,5 @@
-//! The soft stop: a stream that has used the share of the run's deadline `limits.soft_stop` names
-//! opens no new request window. The run keeps the windows it read in full, ends the stream at the
+//! The soft stop: a stream that has used the share of the run's deadline, requests, pages or
+//! records `limits.soft_stop` names opens no new request window. The run keeps the windows it read in full, ends the stream at the
 //! end of the last of them (as a stream does that holds no more windows than its partition limit
 //! allows), and reports `windows_remaining`, so the next run, or the next of a `--max-runs`
 //! chain, continues from there instead of this one failing at its deadline with nothing committed.
@@ -49,7 +49,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let Some(end) = completed_end else {
             return Ok(false);
         };
-        if !self.soft_stop_applies(window) || !self.soft_stop_reached() {
+        if !self.soft_stop_applies(window) {
+            return Ok(false);
+        }
+        let timed = self.soft_stop_reached();
+        if !timed && !self.near_a_count_limit() {
             return Ok(false);
         }
         let Some(cursor) = window.stream.cursor.as_ref() else {
@@ -65,7 +69,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             }
         }
         self.end_before_windows_left(window.index, window.stream, Some(end.clone()))?;
-        self.report.soft_stops.insert(window.index, windows_left);
+        // The event of the soft stop speaks of the deadline.
+        if timed {
+            self.report.soft_stops.insert(window.index, windows_left);
+        }
         Ok(true)
     }
 }

@@ -24,6 +24,8 @@ mod cursor_ceiling;
 mod cursor_values;
 #[path = "tests/freshness.rs"]
 mod freshness;
+#[path = "tests/halving.rs"]
+mod halving;
 #[path = "tests/hidden_parent_reuse.rs"]
 mod hidden_parent_reuse;
 #[path = "tests/identity_edits.rs"]
@@ -68,6 +70,8 @@ mod requester_transport;
 mod retry_on_accepted;
 #[path = "tests/run_deadline.rs"]
 mod run_deadline;
+#[path = "tests/safe_points.rs"]
+mod safe_points;
 #[path = "tests/schema_observations.rs"]
 mod schema_observations;
 #[path = "tests/soft_stop.rs"]

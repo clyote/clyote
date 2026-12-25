@@ -25,9 +25,11 @@ mod async_cleanup;
 mod async_retriever;
 mod buffer;
 mod checkpoints;
+mod commit_due;
 mod continuation;
 mod cursor_values;
 mod file_landing;
+mod halving;
 mod helpers;
 mod parallel_partitions;
 mod parallel_windows;
@@ -41,6 +43,7 @@ pub(in crate::execution) mod repair_dedup;
 mod repair_partitions;
 mod report;
 mod reset;
+mod safe_point;
 mod shared_lease;
 mod soft_stop;
 mod state;
@@ -52,6 +55,7 @@ mod sync_token;
 mod window;
 mod window_partial;
 pub(super) use async_cleanup::{AsyncCleanupRequest, run_async_cleanups};
+pub(in crate::execution) use commit_due::CommitPace;
 use helpers::{deep_merge_json, replace_json_path, value_at_path};
 pub use report::{CursorBeyondCeiling, CursorValues, PartitionEvictions};
 pub use report::{ExecutionReport, PARTITION_STATE_EVICTION_WARNING, RepairRunReport, RepairStop};
@@ -312,6 +316,7 @@ impl ExecutionPlan {
                         continuations: Default::default(),
                         repair_dedup: None,
                         repair_source_count: None,
+                        commits: Default::default(),
                     };
                     worker.restore_boundary(index);
                     let mut stream_run = || worker.run_selected(index);
@@ -972,11 +977,14 @@ impl ExecutionPlan {
                             counted_through: None,
                         }
                     }),
+                    commits: Default::default(),
                 };
                 let mut boundary = BTreeMap::new();
                 for &index in indices {
                     runner.restore_boundary(index);
-                    runner.run_selected(index)?;
+                    if let Err(error) = runner.run_selected(index) {
+                        runner.stop_after_a_commit(index, error)?;
+                    }
                     boundary.insert(
                         index,
                         runner.checkpoint_boundary_at(index, runner.cursor_candidates.get(&index)),

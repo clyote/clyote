@@ -319,6 +319,8 @@ pub struct ExecutionPlan {
     /// The share of the run's deadline after which a stream opens no new request window
     /// (`limits.soft_stop`; 1 means never).
     pub(super) soft_stop: f64,
+    /// When a run of this pipeline commits while it reads (`commit_granularity`).
+    pub(super) commit_pace: super::CommitPace,
     /// Validated `maintenance` block, when it is present and enabled.
     pub(super) maintenance: Option<crate::maintenance::MaintenanceConfig>,
     /// The streams that land raw files (`files` in the pipeline, `file_uploader` in the manifest).
@@ -498,6 +500,7 @@ impl ExecutionPlan {
             interval: None,
             run_deadline_seconds: super::Limits::run_default().elapsed.as_secs(),
             soft_stop: super::DEFAULT_SOFT_STOP,
+            commit_pace: Default::default(),
             maintenance: None,
             file_landing: super::FileLanding::default(),
             partition_retry: BTreeMap::new(),
@@ -1067,6 +1070,24 @@ impl ExecutionPlan {
     /// The hosts this plan's pipeline accepts plain `http://` for. Empty means HTTPS only.
     pub fn insecure_http_hosts(&self) -> &crate::insecure_http::InsecureHttpHosts {
         &self.insecure_http_hosts
+    }
+
+    /// Read `commit_granularity` for the run. It needs the quality checks attached, and comes
+    /// before the plan is asked what it can checkpoint.
+    pub(crate) fn set_commit_pace(&mut self, pipeline: &Value) {
+        self.commit_pace = super::CommitPace::of(pipeline, !self.quality.is_empty());
+        // A child stream that stops at a limit leaves out every row the run had not committed,
+        // those of the streams beside it too: they commit every window, so there are none.
+        let beside_a_child = self.selected.len() > 1
+            && self.selected.iter().any(|index| {
+                self.streams
+                    .get(*index)
+                    .is_some_and(|stream| self.checkpoint_parent(stream).is_some())
+            });
+        if beside_a_child {
+            self.commit_pace.when_due = false;
+            self.commit_pace.windows_only = true;
+        }
     }
 
     pub(crate) fn set_interval_policy(&mut self, pipeline: &Value) {

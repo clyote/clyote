@@ -592,6 +592,12 @@ fn the_derived_pipeline_runs_after_a_raw_run_that_committed_by_window() {
             "start_param: since\n      end_param: until\n      step: P3650D\n      granularity: PT1S\n",
         ),
     );
+    // This test reads the commit of the window: without the word it waits until one is due.
+    let written = std::fs::read_to_string(workspace.0.join("raw/pipeline.yaml")).unwrap();
+    workspace.write(
+        "raw/pipeline.yaml",
+        &written.replacen("streams:\n", "commit_granularity: window\nstreams:\n", 1),
+    );
     derived_pipeline(&workspace, "SELECT id, name, updated_at FROM items");
     let path = project(&workspace, LIMITS);
     let mut service = Service::start(&path, &transform_binary());

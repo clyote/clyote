@@ -2111,6 +2111,26 @@ fn a_checkpointing_sink_hands_over_each_streams_objects_once_and_finishes_with_t
                 .collect::<Vec<_>>(),
             [(0, 2, 1), (1, 0, 1)]
         );
+
+        // What no commit has published is dropped, of one stream only, and the parts written
+        // after it take new names.
+        let mut sink = new(true);
+        sink.page(0, &rows(0..3)).unwrap();
+        sink.page(1, &rows(10..11)).unwrap();
+        assert!(sink.discard_uncommitted(0).unwrap());
+        sink.page(0, &rows(3..4)).unwrap();
+        assert_eq!(
+            sink.finish()
+                .unwrap()
+                .objects
+                .iter()
+                .map(|object| (object.stream_index, object.part, object.records))
+                .collect::<Vec<_>>(),
+            [(0, 2, 1), (1, 0, 1)]
+        );
+        let mut plain = new(false);
+        plain.page(0, &rows(0..1)).unwrap();
+        assert!(!plain.discard_uncommitted(0).unwrap());
     }
     // A deduplicated view is merged once per run, so it cannot checkpoint.
     let deduped = DestinationConfig {

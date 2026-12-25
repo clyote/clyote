@@ -192,10 +192,11 @@
           }
         },
         "commit_granularity": {
-          "description": "window commits each completed datetime window, and is the default for a single eligible incremental append stream on a destination with independent window commits. run commits once when the run succeeds and is the default for other pipelines.",
+          "description": "window commits each completed datetime window. often commits while the run reads, where it is safe, when a commit is due, and is refused for a stream with no safe point. run commits once when the run succeeds. Left out, a single eligible incremental append stream on a destination with independent window commits is committed when a commit is due, and other pipelines run.",
           "enum": [
             "run",
-            "window"
+            "window",
+            "often"
           ]
         },
         "async_download_origins": {
@@ -1116,11 +1117,12 @@
       }
     },
     "commit_granularity": {
-      "description": "window commits each completed datetime window, and is the default for a single eligible incremental append stream on a destination with independent window commits. run commits once when the run succeeds and is the default for other pipelines. Deprecated at the top level: write it under extract.",
+      "description": "window commits each completed datetime window. often commits while the run reads, where it is safe, when a commit is due, and is refused for a stream with no safe point. run commits once when the run succeeds. Left out, a single eligible incremental append stream on a destination with independent window commits is committed when a commit is due, and other pipelines run. Deprecated at the top level: write it under extract.",
       "deprecated": true,
       "enum": [
         "run",
-        "window"
+        "window",
+        "often"
       ]
     },
     "async_download_origins": {

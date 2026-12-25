@@ -260,6 +260,54 @@ fn checkpoint_admission_uses_the_selected_stream_mode() {
     );
 }
 
+/// The messages `documents` are refused with under `commit_granularity`.
+fn granularity_refusals(name: &str, documents: &(Value, Value, Value)) -> Vec<&'static str> {
+    load(name, documents)
+        .err()
+        .expect("the pipeline must be refused")
+        .0
+        .iter()
+        .filter(|item| item.code == "CLY-COMMIT-GRANULARITY-INVALID")
+        .map(|item| item.message)
+        .collect()
+}
+
+#[test]
+fn often_is_refused_with_the_reason() {
+    let mut docs = documents();
+    docs.1["streams"].as_array_mut().unwrap().truncate(1);
+    docs.1["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("date_partitioning");
+    docs.1["streams"][0]["write_mode"] = json!("append");
+    docs.1["commit_granularity"] = json!("often");
+    // No stepped cursor and no `oldest_first`: nowhere to commit but the end.
+    let refused = granularity_refusals("often-no-safe-point", &docs);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("no safe point"), "{refused:?}");
+
+    docs.1["streams"][0]["write_mode"] = json!("append_deduped");
+    let refused = granularity_refusals("often-dedup", &docs);
+    assert!(
+        refused.iter().any(|message| message.contains("write mode")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn an_unknown_granularity_is_refused() {
+    let mut docs = documents();
+    for (name, word) in [("word", json!("page")), ("number", json!(3))] {
+        docs.1["commit_granularity"] = word;
+        let refused = granularity_refusals(name, &docs);
+        assert_eq!(
+            refused,
+            [r#"commit_granularity must be "often", "window" or "run"."#]
+        );
+    }
+}
+
 #[test]
 fn disabling_the_partition_rule_of_a_stream_leaves_it_unpartitioned() {
     let mut docs = documents();

@@ -545,6 +545,13 @@ pub trait RecordSink {
         Ok(None)
     }
 
+    /// Drop the rows of `stream_index` this sink holds and has not committed: a run that stops
+    /// at a limit keeps only what it committed. `false` means the sink cannot, and a run whose
+    /// sink commits its own checkpoints then fails at the limit.
+    fn discard_uncommitted(&mut self, _stream_index: usize) -> Result<bool> {
+        Ok(false)
+    }
+
     /// The control store published the staged objects and cursor for this stream.
     fn checkpoint_published(&mut self, _stream_index: usize) {}
 

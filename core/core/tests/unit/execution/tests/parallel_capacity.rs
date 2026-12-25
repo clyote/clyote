@@ -323,6 +323,7 @@ fn data_runner<'a, H: HttpPort, C: Clock>(
         continuations: Default::default(),
         repair_dedup: None,
         repair_source_count: None,
+        commits: Default::default(),
     }
 }
 
@@ -761,6 +762,7 @@ fn data_and_auth_dispatch_refresh_bounds_after_a_capacity_grant() {
                         continuations: Default::default(),
                         repair_dedup: None,
                         repair_source_count: None,
+                        commits: Default::default(),
                     };
                     let result = if auth {
                         runner

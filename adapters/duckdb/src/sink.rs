@@ -583,6 +583,27 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
         self.checkpoint_commit.is_some() || self.repair_commit.is_some()
     }
 
+    fn discard_uncommitted(
+        &mut self,
+        stream_index: usize,
+    ) -> Result<bool, clyote_core::execution::ExecutionError> {
+        if self.checkpoint_commit.is_none() {
+            return Ok(false);
+        }
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
+        let dropped = connection
+            .execute(
+                "DELETE FROM clyote_stage WHERE stream_index = ?",
+                duckdb::params![stream_index as i64],
+            )
+            .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
+        self.records = self.records.saturating_sub(dropped as u64);
+        Ok(true)
+    }
+
     fn repair_commits_in_destination(&self) -> bool {
         self.repair_commit.is_some()
     }

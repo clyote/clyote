@@ -577,7 +577,8 @@ pub enum CommitGranularity {
 impl CommitGranularity {
     pub fn from_pipeline(pipeline: &Value) -> Self {
         match pipeline.get("commit_granularity").and_then(Value::as_str) {
-            Some("window") => Self::Window,
+            // `often` commits where `window` does, and between pages where the stream allows it.
+            Some("window" | "often") => Self::Window,
             _ => Self::Run,
         }
     }
@@ -1039,6 +1040,8 @@ fn load_resolved_documents(
     }
     plan.attach_partition_retry(&pipeline)?;
     plan.attach_quality(&source, &pipeline)?;
+    plan.set_commit_pace(&pipeline);
+    plan.refuse_often_without_a_safe_point()?;
     finalize::finalize_validated_configuration(
         plan,
         finalize::FinalizeInputs {

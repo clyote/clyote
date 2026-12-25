@@ -208,6 +208,25 @@ fn an_append_that_sends_a_coarser_date_than_its_records_hold_says_it_repeats() {
 }
 
 #[test]
+fn oldest_first_under_counted_pages_is_said_at_validation() {
+    let warned = |paged: bool| {
+        let mut cursor = daily();
+        cursor["oldest_first"] = json!(true);
+        let (mut source, pipeline) = documents_with_cursor(cursor);
+        if paged {
+            source["streams"][0]["reader"]["paging_rule"] = paginator("PageNumberPaging");
+        }
+        kinds(
+            &compile(&source, &pipeline)
+                .unwrap()
+                .cursor_format_warnings(),
+        )
+    };
+    assert!(warned(false).is_empty());
+    assert_eq!(warned(true), [CursorNoteKind::CountedPages]);
+}
+
+#[test]
 fn validation_warns_of_what_the_declared_formats_already_show() {
     let warned = |edit: &dyn Fn(&mut Value)| {
         let mut cursor = daily();

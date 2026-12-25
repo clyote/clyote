@@ -79,11 +79,30 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 _ => return Ok(()),
             }
         }
-        self.publish_checkpoint(index, candidate)?;
+        if self.window_commit_due(index) {
+            self.publish_checkpoint(index, candidate)?;
+        } else {
+            // A later window reads the boundary records again, as after a commit.
+            let records = self.checkpoint_boundary_at(index, Some(&candidate));
+            self.restart_boundary(index, &candidate, records);
+        }
         if cursor.end_option.is_some() {
             self.cursor_candidates.insert(index, end.clone());
         }
         Ok(())
+    }
+
+    /// Start counting again at `value`, where `records` are the ones already written.
+    fn restart_boundary(&mut self, index: usize, value: &Value, records: BTreeMap<String, u32>) {
+        if let Some((_, boundary)) = self.cursor_boundary.as_mut().filter(|(i, _)| *i == index)
+            && let Some(ref cursor) = self
+                .plan
+                .execution_stream(index, &self.cursor_states, self.now)
+                .cursor
+            && let Some(timestamp) = execution::cursor_boundary::boundary_point(cursor, value)
+        {
+            *boundary = execution::cursor_boundary::CursorBoundary::restore(timestamp, records);
+        }
     }
 
     /// Start counting the records at the cursor boundary of `index`, the stream about to be
@@ -178,17 +197,42 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     /// Publish staged output and its cursor through the sink or the destination control store.
     /// True when the control store owns publication and can discard an unfinished tail.
     pub(super) fn publish_checkpoint(&mut self, index: usize, candidate: Value) -> Result<bool> {
+        let records = self.checkpoint_boundary_at(index, Some(&candidate));
+        self.commit_cursor(index, candidate, records, true)
+    }
+
+    /// [`publish_checkpoint`](Self::publish_checkpoint) with `records` as the ones already
+    /// published at `candidate`. With `read_again`, a request that starts there follows, and
+    /// they are skipped; a commit between two pages of one request has none.
+    pub(super) fn commit_cursor(
+        &mut self,
+        index: usize,
+        candidate: Value,
+        records: BTreeMap<String, u32>,
+        read_again: bool,
+    ) -> Result<bool> {
         self.before_effect()?;
         self.work_remaining()?;
         self.settle_undeclared(index)?;
+        let started = self.clock.elapsed();
         let mut outcome = crate::execution::ExecutionOutcome::new();
-        outcome
-            .cursor_boundary
-            .insert(index, self.checkpoint_boundary_at(index, Some(&candidate)));
+        outcome.cursor_boundary.insert(index, records);
         outcome.next_cursor_states.insert(index, candidate);
-        outcome
-            .cursor_state_kinds
-            .insert(index, crate::commit::CursorStateKind::Datetime);
+        // Only datetime and incrementing cursors commit during a run.
+        let incrementing = self
+            .plan
+            .execution_stream(index, &self.cursor_states, self.now)
+            .cursor
+            .as_ref()
+            .is_some_and(|cursor| cursor.kind == CursorKind::Incrementing);
+        outcome.cursor_state_kinds.insert(
+            index,
+            if incrementing {
+                crate::commit::CursorStateKind::Incrementing
+            } else {
+                crate::commit::CursorStateKind::Datetime
+            },
+        );
         let checkpoint = self
             .plan
             .selected_cursor_checkpoints(&outcome)?
@@ -257,28 +301,30 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     })?
             }
         };
+        if !read_again {
+            self.abort_at_page_commit("page_commit_sent", index);
+        }
         if let (Some(generation), Some(supervisor)) =
             (generation, self.lease_supervisor.as_deref_mut())
         {
             supervisor.adopt_pointer_generation(generation);
         }
-        if generation.is_some()
-            && let Some((_, boundary)) = self.cursor_boundary.as_mut().filter(|(i, _)| *i == index)
-            && let Some(ref cursor) = self
-                .plan
-                .execution_stream(index, &self.cursor_states, self.now)
-                .cursor
-            && let Some(timestamp) =
-                execution::cursor_boundary::boundary_point(cursor, &checkpoint.value)
-        {
-            *boundary = execution::cursor_boundary::CursorBoundary::restore(
-                timestamp,
-                checkpoint.boundary_records,
+        if generation.is_some() {
+            self.keep_committed(
+                index,
+                &checkpoint.value,
+                &checkpoint.boundary_records,
+                read_again,
+                control_publishes,
             );
+        }
+        if generation.is_some() && read_again {
+            self.restart_boundary(index, &checkpoint.value, checkpoint.boundary_records);
         }
         if control_publishes && generation.is_some() {
             self.publish_view_after_checkpoint(index);
         }
+        self.note_committed(index, started);
         Ok(control_publishes)
     }
 
@@ -552,9 +598,25 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         index: usize,
         child: &Stream,
         candidate: Value,
-        mut published: super::ExecutionReport,
+        published: super::ExecutionReport,
     ) {
         self.cursor_candidates.insert(index, candidate);
+        let mut published = self.report_as_committed(published);
+        published.discard_checkpoint_tail = true;
+        let retries = published.partition_retries.remove(&index);
+        self.report = published;
+        if let Some(retries) = retries {
+            self.note_owed_report(index, child, retries);
+        }
+        self.sink.windows_remaining(index);
+    }
+
+    /// `published`, the report as of a commit, for a run that ends there with windows left:
+    /// what the run spent after the commit stays counted.
+    pub(super) fn report_as_committed(
+        &self,
+        mut published: super::ExecutionReport,
+    ) -> super::ExecutionReport {
         published.requests = self.report.requests;
         published.pages = self.report.pages;
         published.partitions = self.report.partitions;
@@ -563,13 +625,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         published.credentials_removed = self.report.credentials_removed.clone();
         published.response_bytes = self.report.response_bytes;
         published.windows_remaining = true;
-        published.discard_checkpoint_tail = true;
-        let retries = published.partition_retries.remove(&index);
-        self.report = published;
-        if let Some(retries) = retries {
-            self.note_owed_report(index, child, retries);
-        }
-        self.sink.windows_remaining(index);
+        published
     }
 
     fn child_window_partitions(
@@ -669,7 +725,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     }
 }
 
-fn is_backfill_limit(error: &ExecutionError) -> bool {
+pub(super) fn is_backfill_limit(error: &ExecutionError) -> bool {
     matches!(
         error.primary_error(),
         ExecutionError::Deadline

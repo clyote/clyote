@@ -374,6 +374,56 @@ transaction writes it together with the rows. Three differences remain:
 ClickHouse keeps no objects table. It keeps its publication markers in `<table_prefix>_control` and a
 best-effort lease log in `<table_prefix>_lease_log`, both in the target database.
 
+## When a run commits
+
+A commit writes rows and their cursor together. Where a stream can be committed while it is read
+(its destination takes checkpoints), a run commits at a safe point, when a commit is due.
+
+**Safe points.** The end of a datetime window read in full, and, for a stream marked
+[`incremental.oldest_first`](clyote-manifest.md#a-source-that-lists-the-oldest-records-first) with no
+partitions, the place between two pages where every record of the next page is newer than every
+record read. Never inside a page. Records of one cursor value are never split between two commits, a
+record with no readable cursor value takes no part in the order, and the cursor never goes behind the
+one the run began from.
+
+**The pace.** `commit_granularity` of the Pipeline chooses it:
+
+| Value | What a run does |
+| --- | --- |
+| left out | A single incremental `append` stream that can be committed, on a destination that takes checkpoints, commits when a commit is due. With [quality checks](quality-checks.md) it commits after every window, and each commit is judged. Other pipelines commit once, with the run. |
+| `often` | Commits when a commit is due, between pages with quality checks too. Refused by `validate` for a stream with no safe point. |
+| `window` | Commits after every window. |
+| `run` | Commits once, when the run succeeds. |
+
+A commit is due when the rows written since the last one hold 16 MiB as JSON, or when they have
+waited 60 seconds (tables) or 5 minutes (files and buckets), or a tenth of the run's deadline where
+that is shorter, or when a tenth of the run's requests, pages or records was used since the last
+commit. It never starts sooner than ten times as long as the last commit took after it, so commits
+take at most a tenth of a run. A window with no record makes no commit of its own. A run of a few
+rows commits once, at its end.
+
+**A source that is not oldest first.** The run checks the order it was promised. At the first record
+older than one already read it makes no more commits between pages, puts the cursor back where the
+window began if such a commit had moved it, reads to the end and warns once with
+`CLY-RUN-CURSOR-NOT-SORTED`. A run that fails after that reads those rows again, and `append` writes
+them twice.
+
+**Near a limit.** From the `limits.soft_stop` share (0.8 by default) of its deadline, requests, pages
+or records, a run commits at the next safe point and ends the stream there, with
+`windows_remaining: true`. A run that reaches the limit itself with a commit behind it leaves out what
+it read since that commit and succeeds in the same way; with no commit in the run it fails, with the
+same code as before. Going back to a commit needs one selected stream and a destination that can
+leave the later rows out: a directory, a bucket or DuckDB. `clyote run` then says `More to read: the
+next run goes on from here.`
+
+**A window too large for the run.** A stream that reads datetime request windows and sends both their
+ends may find that one window takes too much of a run. When a window has used a quarter of the run's
+requests, pages or records and is not at its end, the run goes back to the stream's last commit, or
+to its start, halves the step and reads the older half first. The shorter step stays for the rest of
+the run and never goes under one day, or under the manifest's `step` when that is shorter. What the
+run spent stays spent, and no row is written twice. It needs what going back to a commit needs;
+elsewhere the window is read whole.
+
 ## What a failed, cancelled or over-budget run leaves behind
 
 - A run that fails or is cancelled before it commits leaves the previous
@@ -423,11 +473,12 @@ pipeline has caught up. Run the pipeline again to continue. Test
 `hitting_a_run_limit_keeps_only_complete_parent_windows`.
 
 A run also ends this way at its soft stop. `limits.soft_stop` is the share of the run's deadline
-(`limits.deadline_seconds`) after which a stream that reads datetime request windows opens no new
-one: 0.8 unless the Pipeline sets another value from 0.1 to 1, and 1 turns it off. The run keeps the
+(`limits.deadline_seconds`), requests, pages or records after which a stream that reads datetime
+request windows opens no new one: 0.8 unless the Pipeline sets another value from 0.1 to 1, and 1 turns it off. The run keeps the
 windows it read in full and ends the stream at the end of the last of them, so the cursor it commits
-never passes a window it did not read. The window being read is never cut short, and a stream reads at
-least one window, so a run that stops always moves its cursor forward and the next run does not repeat
+never passes a window it did not read. The window being read is not cut short (a stream marked
+`oldest_first` may end between two of its pages, see [When a run commits](#when-a-run-commits)), and a
+stream reads at least one window, so a run that stops always moves its cursor forward and the next run does not repeat
 it. It applies to every destination, whether the windows are committed one by one (a stream with
 `commit_granularity: window`) or with the run. In the second case a run that reached its deadline in
 the middle of a backfill used to fail and commit nothing, and the next run started from the same

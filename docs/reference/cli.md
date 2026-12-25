@@ -773,12 +773,13 @@ object-store destinations store it so far: a destination that keeps a record of 
 topic or a sheet) does not, and `clyote run` still reports it for the run itself. A merge or compaction rewrite
 of an `append_deduped` view reads no new row, so it is not progress either.
 
-A run that has used `limits.soft_stop` of its deadline (0.8 unless the Pipeline sets it, from 0.1 to 1;
-1 turns it off) opens no new request window of a stream that reads datetime windows. It keeps the
+A run that has used `limits.soft_stop` of its deadline, requests, pages or records (0.8 unless the
+Pipeline sets it, from 0.1 to 1; 1 turns it off) opens no new request window of a stream that reads datetime windows. It keeps the
 windows it read in full, ends that stream at the end of the last of them and succeeds with
 `windows_remaining: true` (exit code 0), instead of failing at its deadline with nothing committed.
 `--max-runs` on `clyote run` then runs again from there. A stream always reads at least one window, and
-the window being read when the soft stop is passed is read to its end. A child stream of an incremental
+the window being read when the soft stop is passed is read to its end, except in a stream marked
+`oldest_first`, which may end between two pages ([When a run commits](delivery-guarantees.md#when-a-run-commits)). A child stream of an incremental
 parent stops between two partitions of a parent window, commits the ones it read and reads the rest on the
 next run. See [delivery guarantees](delivery-guarantees.md#exit-codes-and-windows_remaining).
 

@@ -4,15 +4,22 @@
 
 Your data, state and documents stay where they are.
 
-- **PostgreSQL, MySQL and SQL Server commit during the run.** An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits each window: its rows, the cursor and the pointer in one transaction. It is the default for a Pipeline with one selected stream and no quality checks, and `commit_granularity: window` now does the same where it used to publish the windows with the run. A short run looks the same. A long one shows its rows earlier, and a run that fails keeps the windows it committed. The history of runs has no new entries.
+- **PostgreSQL, MySQL and SQL Server commit during the run.** An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits while it reads: its rows, the cursor and the pointer in one transaction. It is the default for a Pipeline with one selected stream and no quality checks, and `commit_granularity: window` now does the same where it used to publish the windows with the run. A short run looks the same. A long one shows its rows earlier, and a run that fails keeps the windows it committed. The history of runs has no new entries.
 - **The cursor of such a stream ends at the last window read,** not at the greatest record. Use a lookback for a source that indexes records late.
-- **DuckDB commits each window of an `append_deduped` stream by default too,** as it did for `append`.
+- **DuckDB commits an `append_deduped` stream during the run by default too,** as it did for `append`.
 - **A Pipeline with quality checks keeps what it did:** one commit per run into PostgreSQL, MySQL and SQL Server and for `append_deduped`, one per window where that was the default already. A Pipeline that writes `commit_granularity: window` judges each window, and into the three databases now keeps the windows before a failed one.
 - **The run record of a failed run lists what it committed** into a database: `checkpoint_outputs` with `stream`, `records` and `cursor`, and no `uri`.
 - **To keep one commit at the end,** write `commit_granularity: run`.
+- **Without `commit_granularity`, a window is no longer committed on its own.** A single incremental stream commits when a commit is due ([When a run commits](../reference/delivery-guarantees.md#when-a-run-commits)), so a short run commits once. Set `commit_granularity: window` to keep a commit after every window. A Pipeline with quality checks keeps it without the key.
+- **A run also stops early for requests, pages and records,** as it did for its deadline: from `limits.soft_stop` of the limit it ends with `windows_remaining: true`. Set `soft_stop: 1` to read to the limit.
+- **A window too large for the run is read again in halves,** with shorter request windows than the
+  manifest's `step`, down to one day. It costs requests once and lets a long backfill commit.
+- **A run that reaches a limit after a commit succeeds,** with `windows_remaining: true` and exit code 0, where it failed. An alert on the failure no longer sees it: watch `windows_remaining`, or run with `--max-runs`.
+- **New, both optional:** `commit_granularity: often` of a Pipeline and `incremental.oldest_first` of a manifest.
 
 ### Going back to 0.4.5
 
+- **Take `commit_granularity: often` out of every Pipeline and `oldest_first` out of every manifest first.** 0.4.5 refuses both.
 - **Tables, cursors and the pointer are as before.** 0.4.5 goes on from the last commit.
 
 ## From 0.4.4 to 0.4.5

@@ -805,6 +805,8 @@ fn pipeline_schema_takes_blocks_and_the_fields_of_each_stream() {
     let mut window = pipeline.clone();
     window["commit_granularity"] = json!("window");
     assert!(validator.is_valid(&window));
+    window["commit_granularity"] = json!("often");
+    assert!(validator.is_valid(&window));
     window["commit_granularity"] = json!("checkpoint");
     assert!(!validator.is_valid(&window));
 }

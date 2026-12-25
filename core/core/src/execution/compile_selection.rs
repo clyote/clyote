@@ -1,6 +1,7 @@
 //! Reuse the whole-manifest diagnostic audit outside the selected dependency closure.
 use super::plan::{StreamDelegation, StreamSlots};
 use super::{DestinationConfig, ExecutionPlan, Result, Stream};
+use crate::diagnostics::{ValidationFailure, diagnostic};
 use crate::{mapping::Mapper, validation::StreamDescriptor};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -216,7 +217,9 @@ impl ExecutionPlan {
     }
 
     /// Checkpoint a stepped datetime stream, or a child after each window of its incremental
-    /// parent. Object sinks may stage parts for multiple output dates at each checkpoint.
+    /// parent, or a stream that lists the oldest records first between its pages (with quality
+    /// checks, which judge each commit, only under `often`). Object sinks may stage parts for
+    /// multiple output dates at each checkpoint.
     pub(crate) fn can_checkpoint(&self, index: usize) -> bool {
         if self.delegated_incremental.contains_key(&index) {
             return self.date_partitioning_of(index).is_none();
@@ -225,9 +228,34 @@ impl ExecutionPlan {
             self.checkpoint_parent(stream).is_some()
                 || (stream.partition.is_none()
                     && stream.cursor.as_ref().is_some_and(|cursor| {
-                        cursor.kind == super::cursor::CursorKind::Datetime && cursor.step.is_some()
+                        (cursor.kind == super::cursor::CursorKind::Datetime
+                            && cursor.step.is_some())
+                            || (cursor.oldest_first
+                                && cursor.kind != super::cursor::CursorKind::SyncToken
+                                && (self.quality.is_empty() || self.commit_pace.often))
                     }))
         })
+    }
+
+    /// `often` asks for commits during the run: refused, with the reason, where a selected
+    /// stream has no safe point to commit at.
+    pub(crate) fn refuse_often_without_a_safe_point(
+        &self,
+    ) -> std::result::Result<(), ValidationFailure> {
+        if !self.commit_pace.often
+            || self
+                .selected_stream_descriptors()
+                .iter()
+                .all(|stream| self.can_checkpoint(stream.source_index))
+        {
+            return Ok(());
+        }
+        Err(ValidationFailure(vec![diagnostic(
+            "CLY-COMMIT-GRANULARITY-INVALID",
+            "pipeline",
+            "/commit_granularity",
+            "commit_granularity often: this stream has no safe point. It needs a stepped datetime cursor, or oldest_first in its incremental block.",
+        )]))
     }
 
     /// Whether the stream's cursor state is one value per partition. Such a state has no single
