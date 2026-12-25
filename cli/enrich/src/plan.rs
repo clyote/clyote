@@ -316,6 +316,16 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
             },
         };
     let models = if args.count_tokens {
+        if let Some(found) = models::refused_host(&valid.block) {
+            return start_failed(
+                console,
+                json,
+                None,
+                None,
+                "configuration_invalid",
+                Some(failure_of(crate::validate::Failure(vec![found]))),
+            );
+        }
         match models::factory(&valid.block) {
             Ok(models) => Some(models),
             Err(_) => return start_failed(console, json, None, None, "model_invalid", None),

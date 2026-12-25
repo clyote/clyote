@@ -16,7 +16,7 @@ use clyote_core::commit::{
 };
 use clyote_core::destinations::{
     self, ControlLocation, ControlReceiptReader, DestinationContract, DestinationFlags,
-    DestinationOperation, DestinationRegistration, DestinationRuntime, DynSecrets, Identity,
+    DestinationOperation, DestinationRegistration, DestinationRuntime, DynSecrets,
     LoadedDestination, ModePair, OperationCapabilities, Prepared, RunInvocation, RunOutputs,
     RunResult, StreamSelection, check_identity_host,
 };
@@ -30,7 +30,7 @@ use clyote_core::output_contract::{
 };
 use clyote_core::sources::SourceRunContext;
 use clyote_core::{Diagnostic, ValidatedConfiguration};
-use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleTokenPort};
+use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
 
 mod controlled;
@@ -930,7 +930,7 @@ impl DestinationRuntime for SheetsDestinationRuntime {
 /// Refuses to send the login of this machine to an `api_root` it may not go to.
 fn machine_login_allowed(config: &SheetsDestinationConfig) -> Result<(), ExecutionError> {
     check_identity_host(
-        Identity::Google,
+        GOOGLE_IDENTITY,
         &config.api_root,
         None,
         "a token of your own in access_token_secret",

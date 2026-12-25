@@ -2,11 +2,12 @@
 //! port and its request, response, usage, pricing and error types live in `clyote-enrich-engine`.
 
 use base64::Engine as _;
+use clyote_core::destinations::check_identity_host;
 use clyote_enrich::{
     Charge, Model, ModelError, ModelErrorKind, ModelPart, ModelRequest, ModelResponse, Pricing,
     TokenCount, Usage,
 };
-use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
+use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
 use clyote_http::{EgressPolicy, HardenedOptions, hardened_blocking_client};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -205,6 +206,16 @@ impl<A: GoogleTokenPort> VertexModel<A> {
         body: Option<&Value>,
     ) -> Result<Value, ModelError> {
         let started = Instant::now();
+        let transport = || ModelError::new(ModelErrorKind::Transport);
+        // `model.endpoint` may name a proxy on a private network; a cloud metadata or link-local
+        // address is refused, written in the URL or resolved from its name.
+        let egress = EgressPolicy::metadata_refused();
+        if reqwest::Url::parse(&url).is_ok_and(|url| egress.check_url(&url).is_err()) {
+            return Err(transport());
+        }
+        // `model.endpoint` alone never sends the login of this machine to a host.
+        check_identity_host(GOOGLE_IDENTITY, &url, None, "no endpoint")
+            .map_err(|_| ModelError::new(ModelErrorKind::Auth))?;
         let token = self
             .auth
             .access_token(self.config.request_timeout)
@@ -214,13 +225,6 @@ impl<A: GoogleTokenPort> VertexModel<A> {
                     GoogleAuthError::Deadline => ModelErrorKind::Transport,
                 })
             })?;
-        let transport = || ModelError::new(ModelErrorKind::Transport);
-        // `model.endpoint` may name a proxy on a private network; a cloud metadata or link-local
-        // address is refused, written in the URL or resolved from its name.
-        let egress = EgressPolicy::metadata_refused();
-        if reqwest::Url::parse(&url).is_ok_and(|url| egress.check_url(&url).is_err()) {
-            return Err(transport());
-        }
         if self.client.is_none() {
             self.client = Some(
                 hardened_blocking_client(&HardenedOptions {

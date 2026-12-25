@@ -1,6 +1,8 @@
 //! The `api_root` setting of a destination that talks to a web service: where the service is, and
 //! which hosts the login of this machine may be sent to.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
 use url::{Host, Url};
 
 use crate::execution::ExecutionError;
@@ -50,33 +52,14 @@ fn is_loopback(host: Option<Host<&str>>) -> bool {
     }
 }
 
-/// A provider whose login a machine can have of itself, with no token in any document.
+/// A provider whose login a machine can have of itself, with no token in any document. The crate
+/// of each provider holds its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Identity {
-    Google,
-    Azure,
-}
-
-impl Identity {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Google => "Google",
-            Self::Azure => "Azure",
-        }
-    }
-
+pub struct Identity {
+    /// The name a refusal gives the provider.
+    pub name: &'static str,
     /// The domains only the provider answers on: each one, and every name below it.
-    const fn domains(self) -> &'static [&'static str] {
-        match self {
-            Self::Google => &["googleapis.com"],
-            Self::Azure => &[
-                "blob.core.windows.net",
-                "blob.core.usgovcloudapi.net",
-                "blob.core.chinacloudapi.cn",
-                "blob.storage.azure.net",
-            ],
-        }
-    }
+    pub domains: &'static [&'static str],
 }
 
 /// Whether the login of this machine for `identity` may be sent to `url`: this machine itself, the
@@ -98,7 +81,7 @@ pub fn identity_may_go_to(identity: Identity, url: &str, named: &str) -> bool {
     };
     let of_provider = port == 443
         && matches!(url.host(), Some(Host::Domain(_)))
-        && identity.domains().iter().any(|domain| {
+        && identity.domains.iter().any(|domain| {
             host.strip_suffix(*domain)
                 .is_some_and(|below| below.is_empty() || below.ends_with('.'))
         });
@@ -108,6 +91,36 @@ pub fn identity_may_go_to(identity: Identity, url: &str, named: &str) -> bool {
             port == 443 && entry.eq_ignore_ascii_case(host)
                 || entry.eq_ignore_ascii_case(&with_port)
         })
+}
+
+/// [`identity_may_go_to`] for a server that is reached by host and port and not by an address, as
+/// a database is: this machine itself, or a host that `named` lists, as `host` (the service's
+/// `default_port`) or `host:port`, an IPv6 address before a port in brackets. The provider's
+/// domains do not count: the server there is one that somebody runs.
+#[must_use]
+pub fn identity_may_go_to_server(host: &str, port: u16, default_port: u16, named: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let written = match host.parse::<IpAddr>() {
+        Ok(address)
+            if address == IpAddr::V4(Ipv4Addr::LOCALHOST)
+                || address == IpAddr::V6(Ipv6Addr::LOCALHOST) =>
+        {
+            return true;
+        }
+        Ok(IpAddr::V6(_)) => format!("[{host}]"),
+        // A name or an IPv4 address holds no colon: what does is not a host.
+        _ if host.is_empty() || host.contains(':') => return false,
+        _ => host.to_owned(),
+    };
+    let with_port = format!("{written}:{port}");
+    named.split(',').map(str::trim).any(|entry| {
+        entry.eq_ignore_ascii_case(&with_port)
+            || port == default_port
+                && (entry.eq_ignore_ascii_case(&written) || entry.eq_ignore_ascii_case(host))
+    })
 }
 
 /// The host of `url` in lower case, without the dot that may end a full name.
@@ -147,141 +160,141 @@ pub fn check_identity_host(
             None => host.to_owned(),
         })
     });
+    Err(refusal(identity, &host.unwrap_or_default(), instead))
+}
+
+/// [`check_identity_host`] for a server that is reached by host and port:
+/// [`identity_may_go_to_server`] over the hosts of `CLYOTE_IDENTITY_HOSTS`.
+///
+/// # Errors
+/// [`ExecutionError::IdentityHostRefused`].
+pub fn check_identity_server(
+    identity: Identity,
+    host: &str,
+    port: u16,
+    default_port: u16,
+    instead: &'static str,
+) -> Result<(), ExecutionError> {
+    let named = std::env::var(env::IDENTITY_HOSTS).unwrap_or_default();
+    if identity_may_go_to_server(host, port, default_port, &named) {
+        return Ok(());
+    }
+    let written = if port == default_port {
+        host.to_owned()
+    } else if host.parse::<Ipv6Addr>().is_ok() {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    Err(refusal(identity, &written, instead))
+}
+
+fn refusal(identity: Identity, host: &str, instead: &'static str) -> ExecutionError {
     let error = ExecutionError::IdentityHostRefused {
-        host: host.unwrap_or_default().chars().take(260).collect(),
-        provider: identity.name(),
+        host: host.chars().take(260).collect(),
+        provider: identity.name,
         instead,
     };
     // A run's outcome carries the code alone; the terminal line also says what to do.
     crate::sources::failure::note_refused_line(error.to_string());
-    Err(error)
+    error
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Identity, identity_may_go_to, valid_api_root};
+    use super::{Identity, identity_may_go_to, identity_may_go_to_server, valid_api_root};
+
+    /// An invented provider: the rule reads the values it is given.
+    const LOGIN: Identity = Identity {
+        name: "Example",
+        domains: &["login.example", "files.example.net"],
+    };
 
     #[test]
     fn a_machine_login_goes_to_the_provider_this_machine_or_a_named_host() {
-        for (identity, url, named) in [
+        for (url, named) in [
+            ("https://login.example", ""),
+            ("https://api.login.example/v2", ""),
+            ("https://API.Login.Example./v1", ""),
+            ("https://api.login.example:443/v4", ""),
+            ("https://orders.z12.files.example.net/raw", ""),
+            ("http://127.0.0.1:8080/v1", ""),
+            ("http://localhost:8085", ""),
+            ("https://[::1]:10000/orders", ""),
+            ("https://gateway.example/v1", "gateway.example"),
             (
-                Identity::Google,
-                "https://bigquery.googleapis.com/bigquery/v2",
-                "",
-            ),
-            (Identity::Google, "https://googleapis.com", ""),
-            (Identity::Google, "https://PubSub.GoogleAPIs.com./v1", ""),
-            (Identity::Google, "https://sheets.googleapis.com:443/v4", ""),
-            (
-                Identity::Google,
-                "https://bigquery.p.googleapis.com/bigquery/v2",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.blob.core.windows.net/raw",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.blob.core.usgovcloudapi.net/raw",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.blob.core.chinacloudapi.cn/raw",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.z12.blob.storage.azure.net/raw",
-                "",
-            ),
-            (Identity::Google, "http://127.0.0.1:8080/v1", ""),
-            (Identity::Google, "http://localhost:8085", ""),
-            (Identity::Azure, "https://[::1]:10000/orders", ""),
-            (
-                Identity::Google,
-                "https://gateway.example/v1",
-                "gateway.example",
-            ),
-            (
-                Identity::Google,
                 "https://gateway.example/v1",
                 "other.example, Gateway.Example",
             ),
-            (
-                Identity::Azure,
-                "https://gateway.example:8443/",
-                "gateway.example:8443",
-            ),
-            (
-                Identity::Azure,
-                "https://gateway.example/",
-                "gateway.example:443",
-            ),
+            ("https://gateway.example:8443/", "gateway.example:8443"),
+            ("https://gateway.example/", "gateway.example:443"),
         ] {
-            assert!(identity_may_go_to(identity, url, named), "{url} {named}");
+            assert!(identity_may_go_to(LOGIN, url, named), "{url} {named}");
         }
     }
 
     #[test]
     fn a_machine_login_goes_to_no_other_host() {
-        for (identity, url, named) in [
-            (Identity::Google, "https://gateway.example/v1", ""),
-            (
-                Identity::Google,
-                "https://googleapis.com.other.example/v1",
-                "",
-            ),
-            (Identity::Google, "https://xgoogleapis.com/v1", ""),
-            (
-                Identity::Google,
-                "https://googleapis.com@other.example/v1",
-                "",
-            ),
-            (Identity::Google, "https://service.run.app/v1", ""),
-            (
-                Identity::Google,
-                "https://bigquery.googleapis.com:8443/v2",
-                "",
-            ),
-            (Identity::Google, "http://bigquery.googleapis.com/v2", ""),
-            (
-                Identity::Google,
-                "https://orders.blob.core.windows.net/raw",
-                "",
-            ),
-            (Identity::Azure, "https://bigquery.googleapis.com/v2", ""),
-            (
-                Identity::Azure,
-                "https://orders.dfs.core.windows.net/raw",
-                "",
-            ),
-            (
-                Identity::Azure,
-                "https://orders.web.core.windows.net/raw",
-                "",
-            ),
-            (Identity::Google, "http://127.0.0.2/v1", ""),
-            (
-                Identity::Google,
-                "https://gateway.example:8443/",
-                "gateway.example",
-            ),
-            (
-                Identity::Google,
-                "http://gateway.example/",
-                "gateway.example",
-            ),
-            (
-                Identity::Google,
-                "https://api.gateway.example/",
-                "gateway.example",
-            ),
-            (Identity::Google, "not an address", "not an address"),
+        for (url, named) in [
+            ("https://gateway.example/v1", ""),
+            ("https://login.example.other.example/v1", ""),
+            ("https://xlogin.example/v1", ""),
+            ("https://login.example@other.example/v1", ""),
+            ("https://web.example.net/raw", ""),
+            ("https://api.login.example:8443/v2", ""),
+            ("http://api.login.example/v2", ""),
+            ("http://127.0.0.2/v1", ""),
+            ("https://gateway.example:8443/", "gateway.example"),
+            ("http://gateway.example/", "gateway.example"),
+            ("https://api.gateway.example/", "gateway.example"),
+            ("not an address", "not an address"),
         ] {
-            assert!(!identity_may_go_to(identity, url, named), "{url} {named}");
+            assert!(!identity_may_go_to(LOGIN, url, named), "{url} {named}");
+        }
+    }
+
+    #[test]
+    fn a_server_gets_a_machine_login_only_on_this_machine_or_when_named() {
+        for (host, port, named) in [
+            ("localhost", 5432, ""),
+            ("LocalHost.", 6432, ""),
+            ("127.0.0.1", 5432, ""),
+            ("::1", 5432, ""),
+            ("db.orders.example", 5432, "db.orders.example"),
+            (
+                "DB.Orders.Example.",
+                5432,
+                "other.example, db.orders.example",
+            ),
+            ("db.orders.example", 6432, "db.orders.example:6432"),
+            ("db.orders.example", 5432, "db.orders.example:5432"),
+            ("fd00::5", 5432, "fd00::5"),
+            ("fd00::5", 5432, "[fd00::5]"),
+            ("fd00::5", 6432, "[fd00::5]:6432"),
+        ] {
+            assert!(
+                identity_may_go_to_server(host, port, 5432, named),
+                "{host} {port} {named}"
+            );
+        }
+        for (host, port, named) in [
+            ("db.orders.example", 5432, ""),
+            ("db.orders.example", 6432, "db.orders.example"),
+            ("db.orders.example", 5432, "db.orders.example:443"),
+            ("replica.db.orders.example", 5432, "db.orders.example"),
+            ("db.login.example", 5432, ""),
+            ("127.0.0.2", 5432, ""),
+            ("localhost.orders.example", 5432, ""),
+            ("/var/run/postgresql", 5432, ""),
+            // The entry is another address, not this one with a port.
+            ("fd00::1", 5432, "fd00::1:5432"),
+            ("db.orders.example:443", 5432, "db.orders.example:443"),
+            ("", 5432, ""),
+        ] {
+            assert!(
+                !identity_may_go_to_server(host, port, 5432, named),
+                "{host} {port} {named}"
+            );
         }
     }
 

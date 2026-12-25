@@ -384,13 +384,14 @@ Clyote does with a destination of another version.
 | --- | --- |
 | nothing, and no recorded version | create it as version 3 |
 | data of version 3 | go on |
-| data of an earlier version, or data and no version record | stop with `control_state_invalid`, and write nothing: the data is of a contract this version does not read, so start in a new location |
+| data and no record of version 3 | stop with `CLY-CONTRACT-VERSION-MISSING`, and write nothing: put back `output-contract/v3.json` of the pipeline from a backup, or start in a new location |
 | data of a newer version | stop with `CLY-CONTRACT-VERSION-NEWER`, and write nothing: use the release that wrote it, or a later one |
 
 A transform or enrich run checks its stage and every output pipeline `<stage>--<table>` before it
 reads the origin, runs a query or calls a model, so no output commits and no model call is paid for
-before the refusal. A run that ends with `CLY-CONTRACT-VERSION-NEWER` counts as `other` in the
-`error_class` label of `clyote.runs`.
+before the refusal. A run that ends with either code counts as `other` in the `error_class` label
+of `clyote.runs`. `clyote query`, `clyote export` and the commands of `clyote ops` that rewrite or
+delete committed data refuse the same two cases before they read it.
 
 A file destination does not continue a view written under another version: the commit protocol compares
 the identity of the output (the schema document and the format) with the view's, and the identity
@@ -400,6 +401,9 @@ includes the control column names.
 
 Releases of Clyote that write the same version can write to one destination side by side. A release
 refuses a destination of a version above its own and writes nothing there.
+
+A later version records every version from 3 up to its own, one `output-contract/v<N>.json` for
+each: a release looks one version past its own, so it finds the next one and refuses.
 
 A change of the contract stays compatible or ships a supported migration; see
 [Promises across releases](#promises-across-releases).
@@ -436,7 +440,7 @@ destination. This is what the contract guarantees for them today, and the test t
   same two tests assert both.
 * **The refusal.** A stage run against a destination whose pipelines hold data of another contract
   (an earlier version, or data and no version record) stops before it reads the input, calls a model
-  or writes anything, with `control_state_invalid`, and the destination is left as it was.
+  or writes anything, with `CLY-CONTRACT-VERSION-MISSING`, and the destination is left as it was.
   Held by `transform_run_refuses_a_destination_of_another_contract_and_writes_nothing` and
   `enrich_run_refuses_a_destination_of_another_contract_and_writes_nothing`. The stage's pipeline and every output
   pipeline are read before the input, so one output of another contract refuses the whole run

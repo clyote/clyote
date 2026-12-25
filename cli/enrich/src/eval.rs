@@ -589,6 +589,9 @@ pub fn execute(args: &EvalArgs, console: &mut dyn Console) -> u8 {
             );
         };
         let plan = plan_output(&block, output, &valid.files);
+        if let Some(found) = models::refused_host(&block) {
+            return refuse(console, json, &found);
+        }
         let factory = match models::factory(&block) {
             Ok(factory) => factory,
             Err(_) => {

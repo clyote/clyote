@@ -73,6 +73,8 @@ fn write_pipeline(workspace: &Workspace, destination_yaml: &str, output_yaml: &s
 
 fn seed_archived_pointer(store: &mut impl CommitControlPort) {
     let timeout = Duration::from_secs(10);
+    // As the first run of a pipeline does: without the record the pointer below is not read.
+    clyote_core::commit::require_current_contract(store, PIPELINE_ID, timeout).unwrap();
     let mut pointer = CommitPointer::empty();
     for index in 0..=INLINE_TERMINAL_OUTCOMES_MAX {
         pointer.terminal_outcomes.push(ObjectRef {

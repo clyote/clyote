@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1022 codes in 117 families.
+1023 codes in 117 families.
 
 ## adapter
 
@@ -265,7 +265,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-CONTRACT-VERSION-NEWER` | The destination holds data written under a newer output contract version than this build writes, so this run, repair or companion refuses before it writes. | This destination was written by a newer version: upgrade this binary and its companions to that release, then run again. Nothing was changed. |
+| `CLY-CONTRACT-VERSION-MISSING` | The destination holds data and no record of an output contract version this build reads, so nothing is read or written. | Put back output-contract/v3.json of the pipeline from a backup, or start in a new location. Nothing was changed. |
+| `CLY-CONTRACT-VERSION-NEWER` | The destination holds data of a newer output contract version than this build writes, so it is refused before anything reads or writes it. | This destination was written by a newer version: upgrade this binary and its companions to that release, then run again. Nothing was changed. |
 
 ## control
 
@@ -277,7 +278,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-CONTROL-MOVED` | The control records are not where the document points or not there any more, or those found are not of the data beside it. | Do what the line above says: it names the settings to write, or how to start from the beginning. No command moves records. |
 | `CLY-CONTROL-PLACE-REQUIRED` | This destination holds rows only and no place for the control records is given. | Write a `control` block with a gcs, s3 or azure_blob bucket, or postgres, in the destination, or set CLYOTE_CONTROL_BUCKET. |
 | `control_bucket_invalid` | The value of CLYOTE_CONTROL_BUCKET is not a valid Cloud Storage bucket name. | Set CLYOTE_CONTROL_BUCKET to the name of the bucket alone, with no gs:// and no path. |
-| `control_state_invalid` | The control state could not be validated. | Check the control location, pointer and manifest integrity. Data of another output contract is not read: start in a new location. |
+| `control_state_invalid` | The control state could not be validated. | Check the control location, pointer and manifest integrity. |
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |
 | `view_materialization_limit_exceeded` | The committed view exceeded its materialization limit. | Narrow the requested view or increase its applicable limit. |
@@ -525,7 +526,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED` | The reject_empty_overwrite policy refused an overwrite in which a selected stream has no output records. | Give the stream output records, or set reject_empty_overwrite to false to allow the empty overwrite. |
 | `CLY-EXECUTION-FULL-REFRESH-REQUIRED` | The durable commit path accepts only full_refresh streams, and the selected stream uses another sync mode. | Set the selected stream's sync_mode to full_refresh. |
 | `CLY-EXECUTION-HTTP-CERTIFICATE` | The source's TLS certificate was refused (unknown issuer, expired, or for another host name), so the request is not retried. | Check that url_base names the certificate's host and that the certificate is valid. For a private CA, add its PEM file with network.extra_ca_file. |
-| `CLY-EXECUTION-IDENTITY-HOST-REFUSED` | The login of this machine would have gone to a host that is not Google's or Azure's, not this machine and not in CLYOTE_IDENTITY_HOSTS. | Give a token of its own in the document (Azure: auth sas or shared_key), or, for a gateway of yours, set CLYOTE_IDENTITY_HOSTS=host. |
+| `CLY-EXECUTION-IDENTITY-HOST-REFUSED` | The login of this machine would have gone to a host that is not Google's or Azure's, not this machine and not in CLYOTE_IDENTITY_HOSTS. | If the host is yours, set CLYOTE_IDENTITY_HOSTS=host; else use a login of the document (auth password, sas or shared_key) or no endpoint. |
 | `CLY-EXECUTION-INCOMPLETE-PAGINATION` | An IGNORE rule matched after pagination had started, leaving the read incomplete. | Review the source response and the manifest error handler before retrying. |
 | `CLY-EXECUTION-INSECURE-HTTP-REFUSED` | A request used plain http:// for a host that network.insecure_http_hosts does not list, or a scheme other than http and https. It is not sent. | Use https://, or list the host in network.insecure_http_hosts. A URL that changes scheme or host at request time is refused the same way. |
 | `CLY-EXECUTION-JWT-SIGNING` | The JWT signing key cannot sign with the declared algorithm, or the signed token cannot be sent. | Use an unencrypted PKCS#1 or PKCS#8 PEM private key for the declared algorithm. |
@@ -864,7 +865,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-DESTRUCTIVE-LIMIT` | clyote mcp has run as many calls of tools that delete or reset as --max-destructive-calls allows, so it refuses the rest. | A person restarts clyote mcp, or raises --max-destructive-calls, once the calls so far are reviewed. |
 | `CLY-MCP-DOCUMENT-CHANGED` | A document or a link of a call to clyote mcp changed between the check of the call and the start of its command, so the call was refused. | Send the call again once nothing changes the files in the working directory. |
 | `CLY-MCP-EFFECTS-DISABLED` | A tool of clyote mcp that has an effect was called on a server that offers only the tools that read and validate. | A person restarts clyote mcp with --allow-effects to offer the tools that write. |
-| `CLY-MCP-ENDPOINT-REFUSED` | A call of clyote mcp was given a pipeline whose vertex stage names an endpoint outside Google's Vertex origin, without allow_custom_endpoint. | Name Google's Vertex origin, such as https://us-central1-aiplatform.googleapis.com, or set allow_custom_endpoint if the endpoint is yours. |
+| `CLY-MCP-ENDPOINT-REFUSED` | A call of clyote mcp was given a pipeline whose vertex stage names an endpoint outside Google's Vertex origin, without allow_custom_endpoint. | Name a Vertex origin, such as https://us-central1-aiplatform.googleapis.com, or set allow_custom_endpoint and CLYOTE_IDENTITY_HOSTS for yours. |
 | `CLY-MCP-INSTALL-CONFLICT` | An entry of the same name in the client's configuration differs from the one `clyote mcp install` would write, or is not this server. | Compare the two commands in the message; add --force to replace the entry, or choose another --name. |
 | `CLY-MCP-NOT-ALLOWED` | A tool of clyote mcp was given a Pipeline that is not on --allow-pipeline, or whose destination is not at an --allow-destination-location. | Use a Pipeline or a destination the operator listed; a person adds it when starting clyote mcp. |
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file or a CA file), leaves the working directory of the server. | Keep the documents inside the directory given to --workdir and name them by a path inside it. |

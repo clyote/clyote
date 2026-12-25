@@ -28,7 +28,8 @@ the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places.
 The source reads this file, its write-ahead log and the folder `<file>.tmp` for what does not fit in memory,
 and nothing else. A view that reads another file, for example with `read_parquet`, `read_csv` or `read_text`, is
 refused with `CLY-DUCKDB-SOURCE-EXTERNAL-FILE`, also in a file from somebody else that was made to copy files of
-this machine to the destination.
+this machine to the destination. The `http_proxy` settings of the database are emptied too, so that no view copies
+the proxy of this machine, and its password, into the rows.
 
 To read views over Parquet or CSV files, set `external_files: true`. The database can then read every file the
 account of the run can read, so set it only for a file you trust:

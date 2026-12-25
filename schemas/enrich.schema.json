@@ -401,7 +401,7 @@
               "pattern": "[:/]"
             },
             "allow_custom_endpoint": {
-              "description": "Allow sending the Google bearer token to a custom HTTPS origin. Enable only for a trusted proxy.",
+              "description": "Allow a custom HTTPS origin for a trusted proxy. The Google bearer token goes to it only when CLYOTE_IDENTITY_HOSTS names its host too.",
               "type": "boolean",
               "default": false
             },

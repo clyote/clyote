@@ -1,5 +1,5 @@
-//! The output contract version a destination's data was written under, and the refusal of a run
-//! against data of another version.
+//! The output contract version a destination's data was written under, and the refusal to read or
+//! write data of another version.
 //!
 //! The version of a pipeline's data is recorded in its control store, one immutable object per
 //! version (`pipelines/<id>/output-contract/v<N>.json`, see [`super::record_output_contract_version`]).
@@ -8,19 +8,24 @@
 //! record at all is of a contract this version does not read. A control store with no pointer, or
 //! a pointer that holds nothing, is new.
 //!
-//! A run, a repair and a companion write into data of the current version only: data of a newer
-//! one is refused with [`VERSION_NEWER`], and any other with [`OTHER_CONTRACT`].
+//! A run, a repair, a companion and a reader of committed rows take data of the current version
+//! only: data of a newer one is refused with [`VERSION_NEWER`], and any other with
+//! [`VERSION_MISSING`].
+//!
+//! The version read looks one version past the current one. A later version therefore records every
+//! version from 3 up to its own, so that each earlier build finds the next one and refuses.
 use super::{CommitControlPort, CommitError, RunFailure, valid_segment};
 use crate::output_contract::CONTRACT_VERSION;
 use std::time::Duration;
 
-/// The code a run, a repair, a companion or a reader reports when the destination holds data of an
-/// output contract this version does not read: an earlier version, or data with no version record.
-pub const OTHER_CONTRACT: &str = "control_state_invalid";
+/// The code a run, a repair, a companion or a reader reports when the destination holds data and no
+/// record of an output contract version this build reads: no version record at all, or only that
+/// of an earlier one.
+pub const VERSION_MISSING: &str = "CLY-CONTRACT-VERSION-MISSING";
 
-/// The code a run, a repair or a companion reports when the destination holds data of a newer
-/// output contract version than this build writes. Nothing is written: the hint says to upgrade
-/// this binary to the release that wrote the destination.
+/// The code a run, a repair, a companion or a reader reports when the destination holds data of a
+/// newer output contract version than this build writes. Nothing is written: the hint says to
+/// upgrade this binary to the release that wrote the destination.
 pub const VERSION_NEWER: &str = "CLY-CONTRACT-VERSION-NEWER";
 
 /// What a control store says about the data it describes.
@@ -35,13 +40,15 @@ pub enum DataVersion {
 }
 
 impl DataVersion {
-    /// Whether there is data of a contract before the current one, which is not read.
+    /// The code that refuses this data, to a writer and to a reader alike: `None` for a new
+    /// destination and for data of the current version.
     #[must_use]
-    pub fn is_older(self) -> bool {
+    pub fn refusal(self) -> Option<&'static str> {
         match self {
-            Self::New => false,
-            Self::Version(version) => version < CONTRACT_VERSION,
-            Self::Unrecorded => true,
+            Self::New => None,
+            Self::Version(CONTRACT_VERSION) => None,
+            Self::Version(version) if version > CONTRACT_VERSION => Some(VERSION_NEWER),
+            Self::Version(_) | Self::Unrecorded => Some(VERSION_MISSING),
         }
     }
 }
@@ -96,7 +103,7 @@ pub fn read_data_version(
 ///
 /// # Errors
 /// `RunFailure::Execution(VERSION_NEWER)` for data of a newer version,
-/// `RunFailure::Execution(OTHER_CONTRACT)` for data of any other than the current one, and the
+/// `RunFailure::Execution(VERSION_MISSING)` for data of any other than the current one, and the
 /// store's errors.
 pub(super) fn is_new_destination(
     store: &mut (impl CommitControlPort + ?Sized),
@@ -104,11 +111,9 @@ pub(super) fn is_new_destination(
     timeout: Duration,
 ) -> Result<bool, RunFailure> {
     let version = read_data_version(store, pipeline_id, timeout)?;
-    match version {
-        DataVersion::New => Ok(true),
-        DataVersion::Version(version) if version == CONTRACT_VERSION => Ok(false),
-        _ if version.is_older() => Err(RunFailure::Execution(OTHER_CONTRACT)),
-        _ => Err(RunFailure::Execution(VERSION_NEWER)),
+    match version.refusal() {
+        Some(code) => Err(RunFailure::Execution(code)),
+        None => Ok(version == DataVersion::New),
     }
 }
 
@@ -117,7 +122,7 @@ pub(super) fn is_new_destination(
 /// the pipeline.
 ///
 /// # Errors
-/// `RunFailure::Execution(OTHER_CONTRACT)` for data of an earlier contract,
+/// `RunFailure::Execution(VERSION_MISSING)` for data with no record of a version this build reads,
 /// `RunFailure::Execution(VERSION_NEWER)` for data of a newer one, and the store's errors.
 pub fn require_current_contract(
     store: &mut (impl CommitControlPort + ?Sized),
@@ -134,10 +139,11 @@ pub fn require_current_contract(
 /// than [`CONTRACT_VERSION`], and record nothing, so a destination that holds nothing is left as
 /// it is. A derived run (`clyote-transform`, `clyote enrich`) calls it for its stage and for each
 /// output pipeline `<stage>--<table>` before it reads, queries or calls a model, because the
-/// nested run of an output reaches its own check only after that work is done.
+/// nested run of an output reaches its own check only after that work is done. A command that
+/// rewrites or deletes committed data, and `export`, call it before they read the data.
 ///
 /// # Errors
-/// `RunFailure::Execution(OTHER_CONTRACT)` for data of an earlier contract,
+/// `RunFailure::Execution(VERSION_MISSING)` for data with no record of a version this build reads,
 /// `RunFailure::Execution(VERSION_NEWER)` for data of a newer one, and the store's errors.
 pub fn check_current_contract(
     store: &mut (impl CommitControlPort + ?Sized),

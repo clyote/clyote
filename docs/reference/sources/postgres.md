@@ -78,8 +78,8 @@ extract:
 the certificate chain and server name; `disable` is an explicit option for
 isolated local development. Set `auth: gcp_iam` (the `postgres-iam` feature)
 to authenticate with a short-lived Application Default
-Credentials token instead of a password; the username is the IAM principal. With `auth: gcp_iam` a Google token is sent
-as the password to `host`: use only a `host` you trust. Credentials are resolved only when an operation
+Credentials token instead of a password; the username is the IAM principal. That token is the password `host` receives, so a
+`host` that is not this machine [has to be named](#the-host-of-auth-gcp_iam) by whoever runs `clyote`. Credentials are resolved only when an operation
 connects. Mutual TLS is available: add `client_certificate` and `client_key`
 to `secrets`, each a Secret Manager version path or `env:` name
 holding the PEM certificate and private key. Both are required together, and
@@ -134,6 +134,30 @@ Offline loading rejects unknown document fields and unsafe identifiers before
 opening a connection. Check performs a bounded connection probe; discover uses
 the declared schemas and does not connect; read/run stream from PostgreSQL and
 publish through the existing shared fenced commit path.
+
+### The host of `auth: gcp_iam`
+
+A Pipeline somebody else wrote could name any server, so the Google login of the machine goes to
+`localhost`, `127.0.0.1`, `::1` or a host in the environment variable `CLYOTE_IDENTITY_HOSTS`. Any
+other stops with `CLY-EXECUTION-IDENTITY-HOST-REFUSED` before a token is asked for. For this source:
+
+```yaml
+extract:
+  source:
+    manifest: orders-db
+    config:
+      host: db.orders.example
+      database: orders
+      username: loader@orders-project.iam
+      auth: gcp_iam
+```
+
+```sh
+export CLYOTE_IDENTITY_HOSTS=db.orders.example
+```
+
+A name without a port means port 5432; for another one write `db.orders.example:6432`. Separate
+several hosts with commas. A `.env` file and `settings.yaml` cannot set the variable.
 
 ## Column selection
 

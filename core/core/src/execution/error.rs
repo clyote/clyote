@@ -1008,8 +1008,9 @@ impl std::fmt::Display for ExecutionError {
                 instead,
             } => write!(
                 f,
-                "{}: this machine's {provider} login is not sent to {host}. Give {instead}, or set CLYOTE_IDENTITY_HOSTS={host}.",
-                self.code()
+                "{}: this machine's {provider} login is not sent to {host}. Give {instead}, or set {}={host}.",
+                self.code(),
+                crate::product::env::IDENTITY_HOSTS
             ),
             Self::WithHttpContext { cause, diagnostic } => write!(f, "{cause}: {diagnostic}"),
             Self::WithOriginReadCause { primary, cause } => write!(f, "{primary}: {cause}"),

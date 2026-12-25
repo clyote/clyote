@@ -151,6 +151,15 @@ fn audit_validation_rejects_untrusted_https_endpoint_before_provider_io() {
     std::fs::write(&pipeline, text).unwrap();
     let (code, result, stderr) = validate();
     assert_eq!(code, Some(0), "{result} {stderr}");
+
+    // The document alone does not send the login of this machine there: the run stops first.
+    world.publish_origin("origin-1", &survey_memos(1));
+    let (code, result, stderr) = world.run(&pipeline, "refused-1");
+    assert_eq!(code, Some(2), "{result} {stderr}");
+    assert!(
+        format!("{result} {stderr}").contains("CLY-EXECUTION-IDENTITY-HOST-REFUSED"),
+        "{result} {stderr}"
+    );
     assert!(fake.seen().is_empty());
 }
 

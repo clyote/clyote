@@ -2383,7 +2383,7 @@ FROM pokemon"#;
         let refused = run_derived_with(&world, &loaded, stage, "derived-1");
 
         assert!(
-            matches!(refused, Err(RunFailure::Execution(commit::OTHER_CONTRACT))),
+            matches!(refused, Err(RunFailure::Execution(commit::VERSION_MISSING))),
             "{refused:?}"
         );
         assert!(seen.lock().unwrap().is_empty(), "no output run started");
@@ -5091,7 +5091,7 @@ FROM pokemon"#;
 
         assert_ne!(code, 0, "{}", console.stdout);
         let failure = json_of(&console.stdout);
-        assert_eq!(failure["code"], commit::OTHER_CONTRACT, "{failure}");
+        assert_eq!(failure["code"], commit::VERSION_MISSING, "{failure}");
         assert!(
             failure["hint"]
                 .as_str()
@@ -5129,7 +5129,7 @@ FROM pokemon"#;
 
         assert_ne!(code, 0, "{}", console.stdout);
         let result = json_of(&console.stdout);
-        assert_eq!(result["code"], commit::OTHER_CONTRACT, "{result}");
+        assert_eq!(result["code"], commit::VERSION_MISSING, "{result}");
         assert_eq!(table_rows(&world, "pokemon_abilities"), abilities);
         assert_eq!(table_rows(&world, "pokemon_primary_type"), primary_types);
         let own = format!("{}--", world.derived_id());

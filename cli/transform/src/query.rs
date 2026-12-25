@@ -524,16 +524,19 @@ fn committed(
         )
     };
     let mut store = store_of(loaded)?.ok_or_else(never)?;
-    if clyote_core::commit::read_data_version(&mut store, pipeline_id, READ_TIMEOUT)
-        .map_err(|error| read_failed(table, &error))?
-        .is_older()
+    if let Some(code) =
+        clyote_core::commit::read_data_version(&mut store, pipeline_id, READ_TIMEOUT)
+            .map_err(|error| read_failed(table, &error))?
+            .refusal()
     {
+        let message = if code == clyote_core::commit::VERSION_NEWER {
+            "was written by a newer version: upgrade to that release to read it."
+        } else {
+            "has no record of its output contract: put back output-contract/v3.json."
+        };
         return Err(Refusal::before(
-            clyote_core::commit::OTHER_CONTRACT,
-            format!(
-                "{} holds data of an output contract this version does not read: start in a new place.",
-                table.label()
-            ),
+            code,
+            format!("{} {message}", table.label()),
         ));
     }
     let pointer = store

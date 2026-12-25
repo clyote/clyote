@@ -46,7 +46,7 @@ mod continuation;
 mod contract_version;
 mod dedup_proof;
 pub use contract_version::{
-    DataVersion, OTHER_CONTRACT, VERSION_NEWER, check_current_contract,
+    DataVersion, VERSION_MISSING, VERSION_NEWER, check_current_contract,
     output_contract_version_path, read_data_version, record_version, require_current_contract,
 };
 pub use dedup_proof::view_deduplicated_by;

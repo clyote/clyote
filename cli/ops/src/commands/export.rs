@@ -410,6 +410,8 @@ fn export_from_store<S: CommitControlPort>(
         else {
             continue;
         };
+        super::check_contract(store, pipeline)
+            .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
         let pointer = parse_pointer_object(&pointer_object).map_err(|error| {
             emit_error(
                 args,

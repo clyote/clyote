@@ -1,13 +1,14 @@
 //! The settings of an `azure_blob` destination document that the shared object rules do not read,
 //! and the client they name. The container is the destination's namespace; the rest of the
 //! document is the object contract's.
+use crate::identity::AZURE_IDENTITY;
 use clyote_azure_blob_client::{
     AzureBlobClient, BlobCredential, BlobEndpoint, ManagedIdentity, WorkloadIdentity,
     valid_account_name,
 };
 use clyote_core::Diagnostic;
 use clyote_core::InsecureHttpHosts;
-use clyote_core::destinations::{Identity, check_identity_host};
+use clyote_core::destinations::check_identity_host;
 use clyote_core::execution::ExecutionError;
 use clyote_http::{ClientSettings, EgressPolicy};
 use serde_json::Value;
@@ -287,7 +288,7 @@ impl AzureBlobConfig {
             // Whoever runs Clyote gives this variable, so the host it names is theirs.
             let named = std::env::var("AZURE_STORAGE_SERVICE_ENDPOINT").ok();
             check_identity_host(
-                Identity::Azure,
+                AZURE_IDENTITY,
                 &endpoint.url(""),
                 named.as_deref(),
                 "auth: sas or auth: shared_key",

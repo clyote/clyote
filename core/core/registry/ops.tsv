@@ -36,7 +36,7 @@ commit_pointer_too_large	commit	clyote-ops	The control pointer would exceed its 
 compaction_busy	flat-parts	clyote-ops	Another operation holds the compaction lease.	Wait for the active compaction to finish before retrying.
 configuration_invalid	configuration	clyote-ops	The selected configuration failed validation.	Run clyote validate against the same pipeline and fix the diagnostics.
 control_bucket_invalid	control	clyote-ops	The value of CLYOTE_CONTROL_BUCKET is not a valid Cloud Storage bucket name.	Set CLYOTE_CONTROL_BUCKET to the name of the bucket alone, with no gs:// and no path.
-control_state_invalid	control	clyote-ops	The control state could not be validated.	Check the control location, pointer and manifest integrity. Data of another output contract is not read: start in a new location.
+control_state_invalid	control	clyote-ops	The control state could not be validated.	Check the control location, pointer and manifest integrity.
 day_too_large	flat-parts	clyote-ops	A day exceeded the compaction byte limit.	Review the day's size and increase the compaction byte limit if appropriate.
 deadline_invalid	execution	clyote-ops	The time limit of the run is shorter than 20 seconds, so it did not start.	Set limits.deadline_seconds of the Pipeline to 20 or more.
 destination_adapter_unavailable	destination	clyote-ops	This build or process has no destination of the type the pipeline names.	Check the destination type, and use a build that has it.
