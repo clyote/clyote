@@ -37,21 +37,21 @@ pub(crate) type Shared = Arc<Mutex<Session>>;
 /// One authenticated route to the SQL API. Every statement is a request of its own.
 pub(crate) struct Session {
     http: Transport,
-    cfg: SqlApiConfig,
+    config: SqlApiConfig,
 }
 
 impl Session {
-    pub fn new(http: Transport, cfg: SqlApiConfig) -> Self {
-        Self { http, cfg }
+    pub fn new(http: Transport, config: SqlApiConfig) -> Self {
+        Self { http, config }
     }
 
     fn bounded(&self, timeout: Duration) -> SqlApiConfig {
-        let mut cfg = self.cfg.clone();
-        let interval = cfg.poll_interval.as_millis().max(1);
-        cfg.max_polls = usize::try_from(timeout.as_millis() / interval)
+        let mut config = self.config.clone();
+        let interval = config.poll_interval.as_millis().max(1);
+        config.max_polls = usize::try_from(timeout.as_millis() / interval)
             .unwrap_or(usize::MAX)
             .max(1);
-        cfg
+        config
     }
 
     /// Run one statement with its values bound in the order of its placeholders.
@@ -66,11 +66,11 @@ impl Session {
             .enumerate()
             .map(|(index, value)| ((index + 1).to_string(), value.clone()))
             .collect();
-        let cfg = self.bounded(timeout);
+        let config = self.bounded(timeout);
         let request = uuid::Uuid::new_v4().to_string();
         execute_statement(
             self.http.as_mut(),
-            &cfg,
+            &config,
             sql,
             1,
             (!bindings.is_empty()).then_some(&bindings),
@@ -88,11 +88,11 @@ impl Session {
         statements: &[String],
         timeout: Duration,
     ) -> std::result::Result<(), SqlApiError> {
-        let cfg = self.bounded(timeout);
+        let config = self.bounded(timeout);
         let request = uuid::Uuid::new_v4().to_string();
         execute_statement(
             self.http.as_mut(),
-            &cfg,
+            &config,
             &statements.join(";\n"),
             statements.len(),
             None,
@@ -110,7 +110,7 @@ impl Session {
     fn information_schema(&self, view: &str) -> Result<String> {
         Ok(format!(
             "{}.INFORMATION_SCHEMA.{view}",
-            quote_ident(&self.cfg.database).map_err(|_| STORAGE)?
+            quote_ident(&self.config.database).map_err(|_| STORAGE)?
         ))
     }
 
@@ -121,7 +121,7 @@ impl Session {
             "SELECT \"COMMENT\" FROM {} WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
             self.information_schema("TABLES")?
         );
-        let schema = self.cfg.schema.clone();
+        let schema = self.config.schema.clone();
         let rows = self.query(
             &sql,
             &[BindParam::text(schema), BindParam::text(name)],
@@ -140,7 +140,7 @@ impl Session {
             "SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_PRECISION, NUMERIC_SCALE FROM {} WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
             self.information_schema("COLUMNS")?
         );
-        let schema = self.cfg.schema.clone();
+        let schema = self.config.schema.clone();
         let rows = self.query(
             &sql,
             &[BindParam::text(schema), BindParam::text(name)],
@@ -162,7 +162,7 @@ impl Session {
 
     /// `"DATABASE"."SCHEMA"."name"`.
     pub fn qualified(&self, name: &str) -> Result<String> {
-        crate::planner::qualified_table(&self.cfg.database, &self.cfg.schema, name)
+        crate::planner::qualified_table(&self.config.database, &self.config.schema, name)
             .map_err(|_| CommitError::InvalidPreparedOutput)
     }
 }
@@ -732,7 +732,7 @@ mod tests {
             answer: Box::new(answer),
             log: log.clone(),
         };
-        let cfg = SqlApiConfig {
+        let config = SqlApiConfig {
             base_url: "https://myorg-myaccount.snowflakecomputing.com".into(),
             database: "DB".into(),
             schema: "RAW".into(),
@@ -742,7 +742,7 @@ mod tests {
             poll_interval: Duration::from_millis(1),
             max_polls: 1,
         };
-        let db = Arc::new(Mutex::new(Session::new(Box::new(transport), cfg)));
+        let db = Arc::new(Mutex::new(Session::new(Box::new(transport), config)));
         (
             Control {
                 db,
