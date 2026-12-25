@@ -51,7 +51,8 @@ Limits:
   any data is read. Duplicate headers are not renamed.
 - `batch_size` is the rows read per
   request, 1 to 10000, default 1000. After an answer with no row, the next request asks for twice
-  as many, up to 10000.
+  as many, so that a large empty grid takes few requests. When a wider range meets rows again, they
+  are read in batches of this size.
 - Named ranges, cell ranges other than whole tabs, and non-grid sheets are not supported.
 
 Authentication is shared, not copied. The BigQuery and Sheets adapters both use

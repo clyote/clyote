@@ -382,8 +382,7 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
         &mut self,
         spreadsheet: &str,
     ) -> Result<BTreeMap<String, destination::TabProperties>, ExecutionError> {
-        let fields = percent_encode("sheets.properties(title,gridProperties.rowCount)");
-        let body = self.get(&format!("{API}/{spreadsheet}?fields={fields}"))?;
+        let body = self.get(&format!("{API}/{spreadsheet}?fields=sheets.properties"))?;
         let parsed: Value = serde_json::from_slice(&body).map_err(|_| ExecutionError::Response)?;
         destination::tab_properties(&parsed).ok_or(ExecutionError::Response)
     }
@@ -414,10 +413,23 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
         let mut span = batch_rows;
         while start <= row_count {
             let end = row_count.min(start + span - 1);
-            let rows = self.values(spreadsheet, &sheet.name, &format!("A{start}:{last}{end}"))?;
+            let wide = end - start >= batch_rows;
+            let rows = match self.values(spreadsheet, &sheet.name, &format!("A{start}:{last}{end}"))
+            {
+                Err(ExecutionError::HttpResponseBudget { status: 200 }) if wide => {
+                    span = batch_rows;
+                    continue;
+                }
+                answer => answer?,
+            };
+            // A wide range that meets rows again is read from the same start in batches.
+            if rows.len() > batch_rows {
+                span = batch_rows;
+                continue;
+            }
             // A wider range over empty rows spends fewer requests of the quota.
             span = if rows.is_empty() {
-                MAX_BATCH_ROWS.min(span * 2)
+                span.saturating_mul(2)
             } else {
                 batch_rows
             };
