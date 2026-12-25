@@ -160,6 +160,7 @@ pub fn parse(
         check_reads_allowed(&mut reader, &outputs, allow);
     }
     if let Some(model) = &model {
+        check_operation_models(&mut reader, &outputs, model.provider);
         let hears = outputs.iter().any(|output| {
             output
                 .operations
@@ -386,6 +387,30 @@ fn check_reads_allowed(reader: &mut Reader, outputs: &[OutputSpec], allow: &[Str
                     ),
                     "An operation reads an input column that enrich.<stage>.allow_input does not list.",
                     format!("`input.{column}`"),
+                );
+            }
+        }
+    }
+}
+
+/// The `model` of an operation takes the names `model.name` takes for the same provider: a
+/// Vertex name goes into the address of the request, so it holds no `/` and no `:`.
+fn check_operation_models(reader: &mut Reader, outputs: &[OutputSpec], provider: Provider) {
+    if provider.is_chat() {
+        return;
+    }
+    for output in outputs {
+        for operation in &output.operations {
+            if let Some(name) = &operation.model
+                && !is_model_name(name)
+            {
+                reader.invalid(
+                    &format!(
+                        "/enrich/outputs/{}/operations/{}/model",
+                        segment(&output.table),
+                        segment(&operation.name)
+                    ),
+                    "a model name of letters, digits, dots, hyphens and underscores",
                 );
             }
         }

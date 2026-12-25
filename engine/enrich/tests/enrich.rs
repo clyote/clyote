@@ -134,6 +134,33 @@ fn an_ollama_block_needs_a_model_name_and_nothing_else() {
 }
 
 #[test]
+fn an_operation_model_takes_the_names_the_provider_takes() {
+    let with = |provider: Value| {
+        edited(|c| {
+            c["enrich"].as_object_mut().unwrap().remove("audio");
+            c["enrich"]["outputs"] = json!({"memo_enrichment": {
+                "primary_key": ["survey_id", "memo_id"],
+                "operations": {"summary": {"kind": "summary", "from": "input.memo_id",
+                    "model": "library/qwen2.5:14b"}},
+            }});
+            if !provider.is_null() {
+                c["enrich"]["model"] = provider.clone();
+            }
+        })
+    };
+    let block = parse(&with(json!({"provider": "ollama", "name": "qwen2.5:7b"}))).expect("valid");
+    assert_eq!(
+        block.outputs[0].operations[0].model.as_deref(),
+        Some("library/qwen2.5:14b")
+    );
+    // The example's provider is Vertex, whose names go into the address of the request.
+    assert_eq!(
+        refused(&with(Value::Null)),
+        [("ENR-FIELD-INVALID", format!("{OPS}/summary/model"))]
+    );
+}
+
+#[test]
 fn defaults_fill_what_the_example_leaves_out() {
     let pipeline = edited(|c| {
         c["enrich"].as_object_mut().unwrap().remove("audio");

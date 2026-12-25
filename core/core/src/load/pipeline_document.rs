@@ -407,6 +407,12 @@ fn reads_in_place(source_type: &str) -> bool {
     matches!(source_type, "view" | "files")
 }
 
+/// Whether the stages of the Pipeline at `path` read its `source` as it is (a `view` or `files`
+/// source), and not the Pipeline's own committed rows: the rule [`load_stage`] applies.
+pub fn stage_reads_in_place(path: &Path) -> Result<bool, ValidationFailure> {
+    Ok(reads_in_place(&read_pipeline(path, None)?.source_type))
+}
+
 /// The first stage a Pipeline writes in a map of stages: a `clyote-transform` one, else a `clyote enrich` one.
 fn first_stage(pipeline: &Value) -> Option<(crate::transform::Tool, String)> {
     crate::transform::Tool::ALL.into_iter().find_map(|tool| {

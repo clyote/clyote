@@ -483,6 +483,8 @@ fn the_estimate_counts_each_unit_cached_or_missing() {
         .find(|o| o.operation == "analysis")
         .unwrap();
     assert_eq!(analysis.calls, 0, "every unit of both rows is cached");
+    let units = analysis.units.len() as u64;
+    assert_eq!(analysis.cache_hits, 2 * units, "as the run counts them");
     assert!(
         analysis
             .units
@@ -499,6 +501,7 @@ fn the_estimate_counts_each_unit_cached_or_missing() {
         .find(|o| o.operation == "analysis")
         .unwrap();
     assert_eq!(analysis.calls, 2, "one call per row");
+    assert_eq!(analysis.cache_hits, 0);
     assert!(
         analysis
             .units

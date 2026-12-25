@@ -105,6 +105,46 @@ fn the_stats_of_a_run_count_labels_other_and_what_was_paid() {
 }
 
 #[test]
+fn a_structured_operation_counts_the_rows_that_hold_any_of_its_columns() {
+    let operation = Operation {
+        name: "call".to_owned(),
+        kind: OperationKind::Structured {
+            instructions: Vec::new(),
+            response_schema: json!({"type": "object", "properties": {
+                "greeted": {"type": "boolean"},
+                "score": {"type": "integer"},
+            }}),
+            version_field: None,
+        },
+        from: Source::Audio,
+        prompt: None,
+        model: None,
+        metadata: None,
+    };
+    let row = |key: &str, columns: &[(&str, Value)]| EnrichedRow {
+        key: key.to_owned(),
+        columns: columns
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), value.clone()))
+            .collect(),
+    };
+    let rows = [
+        row(
+            "a",
+            &[("call_greeted", json!(true)), ("call_score", Value::Null)],
+        ),
+        row("b", &[("call_score", json!(4))]),
+        // A row whose call failed holds no value in any of them.
+        row(
+            "c",
+            &[("call_greeted", Value::Null), ("call_score", Value::Null)],
+        ),
+    ];
+    let stats = OperationRunStats::of_run("surveys", &operation, "run-1", AT, &paid(), &rows);
+    assert_eq!(stats.items, 2);
+}
+
+#[test]
 fn a_stats_object_reads_back_equal_and_a_foreign_text_is_skipped() {
     let stats = stats_of(&rows(2, 2), "run-1");
     assert_eq!(

@@ -112,6 +112,7 @@ pub use load::{
     load_source_execution_with_ports, load_source_read_files_with_ports,
     load_source_read_with_ports, load_stage, missing_sign_in_values, read_pipeline_limits,
     read_pipeline_source, read_stage_limits, resolve_pipeline_blocks, selected_stream_label,
+    stage_reads_in_place,
 };
 pub use load::{StageInput, stage_inputs};
 pub use partial::{IgnoredCause, IgnoredKind, IgnoredStream, IgnoredStreams};

@@ -671,6 +671,94 @@ fn a_plan_prices_the_window_and_writes_nothing() {
     assert!(fake.seen().is_empty());
 }
 
+/// A second table of the fixture's stage: one transcription of its own.
+const SECOND_TABLE: &str = "      memo_heard:
+        primary_key: [survey_id, memo_id]
+        order_by: _clyote_enrich_enriched_at
+        operations:
+          heard:
+            kind: transcription
+        schema:
+          type: object
+          required: [survey_id, memo_id, _clyote_enrich_status]
+          properties:
+            survey_id: {type: string}
+            memo_id: {type: string}
+            _clyote_enrich_status: {type: string}
+            _clyote_enrich_enriched_at: {type: string, format: date-time}
+            heard: {type: string}
+";
+
+#[test]
+fn a_plan_counts_every_output_table_and_one_run_cap_over_them() {
+    let world = World::new("plan-tables");
+    world.publish_origin("origin-1", &survey_memos(2));
+    let (fake, _) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-tables", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    // Room for the two calls of the first table and one of the two of the second.
+    settings.max_calls_per_run = Some(3);
+    let pipeline = world.write_pipeline(&settings);
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    std::fs::write(&pipeline, format!("{text}{SECOND_TABLE}")).unwrap();
+
+    let output = world
+        .enrich(&["plan", "--json"], &pipeline)
+        .output()
+        .expect("run clyote enrich plan");
+    let (code, plan, stderr) = parsed(output);
+    assert_eq!(code, Some(0), "{plan} {stderr}");
+    assert_eq!(plan["tables"].as_array().unwrap().len(), 2, "{plan}");
+    assert_eq!(plan["calls"], 4, "{plan}");
+    assert_eq!(plan["items"], 4, "{plan}");
+    assert_eq!(plan["skipped_reasons"]["over_run_cap"], 1, "{plan}");
+    assert!(!world.destination().exists(), "a plan creates nothing");
+    assert!(fake.seen().is_empty());
+}
+
+#[test]
+fn an_evaluation_of_a_batch_stage_keeps_the_call_limit() {
+    let world = World::new("eval-batch");
+    let (fake, generated) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-eval", &fake.endpoint);
+    settings.ops = Ops::Summaries;
+    settings.mode = "  mode: batch\n";
+    settings.max_calls_per_run = Some(1);
+    let pipeline = world.write_pipeline(&settings);
+    let text = std::fs::read_to_string(&pipeline)
+        .unwrap()
+        .replace("from: transcript", "from: input.memo_id");
+    std::fs::write(&pipeline, text).unwrap();
+    let set = world.dir.join("set.jsonl");
+    std::fs::write(
+        &set,
+        "{\"id\":\"a\",\"input\":{\"memo_id\":\"r1\"},\"label\":\"x\"}\n\
+         {\"id\":\"b\",\"input\":{\"memo_id\":\"r2\"},\"label\":\"y\"}\n",
+    )
+    .unwrap();
+    let set = set.display().to_string();
+    let args = [
+        "eval",
+        "--operation",
+        "summary",
+        "--set",
+        &set,
+        "--models",
+        "model-one,model-two",
+        "--json",
+    ];
+
+    let (code, result, stderr) = parsed(
+        world
+            .enrich(&args, &pipeline)
+            .output()
+            .expect("run clyote enrich eval"),
+    );
+    assert_eq!(code, Some(3), "{result} {stderr}");
+    assert!(stderr.contains("ENR-BUDGET-EXHAUSTED"), "{stderr}");
+    assert_eq!(generated.load(Ordering::SeqCst), 1);
+}
+
 #[test]
 fn an_idempotency_key_that_is_not_one_cannot_start_a_run() {
     let world = World::new("bad-key");

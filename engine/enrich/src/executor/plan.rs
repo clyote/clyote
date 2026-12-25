@@ -192,6 +192,8 @@ impl Executor {
                         };
                         if hit {
                             estimate.operations[index].units[unit_index].cached += 1;
+                            // The run counts a hit for each cached unit of each row.
+                            estimate.operations[index].cache_hits += 1;
                         } else {
                             missing.push(unit_index);
                         }
@@ -310,10 +312,14 @@ impl Executor {
         }
         marks.push(estimate.calls());
         let per_item: Vec<u64> = marks.windows(2).map(|pair| pair[1] - pair[0]).collect();
-        estimate.over_run_cap = waiting_for_later_runs(
-            &per_item,
-            self.block.limits.as_ref().and_then(|l| l.max_calls_per_run),
-        );
+        // The calls of the tables before this one are spent of the same cap.
+        let cap = self
+            .block
+            .limits
+            .as_ref()
+            .and_then(|l| l.max_calls_per_run)
+            .map(|cap| cap.saturating_sub(self.options.prior_run_calls));
+        estimate.over_run_cap = waiting_for_later_runs(&per_item, cap);
         Ok(estimate)
     }
 
