@@ -224,17 +224,21 @@ impl ExecutionPlan {
         if self.delegated_incremental.contains_key(&index) {
             return self.date_partitioning_of(index).is_none();
         }
-        self.streams.get(index).is_some_and(|stream| {
-            self.checkpoint_parent(stream).is_some()
-                || (stream.partition.is_none()
-                    && stream.cursor.as_ref().is_some_and(|cursor| {
-                        (cursor.kind == super::cursor::CursorKind::Datetime
-                            && cursor.step.is_some())
-                            || (cursor.oldest_first
-                                && cursor.kind != super::cursor::CursorKind::SyncToken
-                                && (self.quality.is_empty() || self.commit_pace.often))
-                    }))
-        })
+        self.streams
+            .get(index)
+            .is_some_and(|stream| self.has_safe_point(stream))
+    }
+
+    /// Whether a run that reads `stream` has a place to commit at before its end.
+    fn has_safe_point(&self, stream: &super::Stream) -> bool {
+        self.checkpoint_parent(stream).is_some()
+            || (stream.partition.is_none()
+                && stream.cursor.as_ref().is_some_and(|cursor| {
+                    (cursor.kind == super::cursor::CursorKind::Datetime && cursor.step.is_some())
+                        || (cursor.oldest_first
+                            && cursor.kind != super::cursor::CursorKind::SyncToken
+                            && (self.quality.is_empty() || self.commit_pace.often))
+                }))
     }
 
     /// `often` asks for commits during the run: refused, with the reason, where a selected
@@ -243,10 +247,16 @@ impl ExecutionPlan {
         &self,
     ) -> std::result::Result<(), ValidationFailure> {
         if !self.commit_pace.often
-            || self
-                .selected_stream_descriptors()
-                .iter()
-                .all(|stream| self.can_checkpoint(stream.source_index))
+            || self.selected_stream_descriptors().iter().all(|stream| {
+                let index = stream.source_index;
+                // A state-delegated stream is read from its incremental branch once it has a
+                // cursor: the safe point has to be there.
+                self.can_checkpoint(index)
+                    && self
+                        .delegated_incremental
+                        .get(&index)
+                        .is_none_or(|delegated| self.has_safe_point(&delegated.incremental))
+            })
         {
             return Ok(());
         }

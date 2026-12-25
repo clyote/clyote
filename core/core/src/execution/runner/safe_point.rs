@@ -380,7 +380,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
         let kept = Committed {
             cursor: Some(cursor.clone()),
-            boundary: self.plan.streams[index]
+            boundary: self
+                .plan
+                .execution_stream(index, &self.cursor_states, self.now)
                 .cursor
                 .as_ref()
                 .and_then(|stream| boundary_point(stream, cursor))
@@ -398,7 +400,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
 
     /// The run as it is, for stream `index` to go back to before its first commit.
     pub(super) fn run_as_it_is(&self, index: usize) -> Committed {
-        let boundary = self.plan.streams[index]
+        let boundary = self
+            .plan
+            .execution_stream(index, &self.cursor_states, self.now)
             .cursor
             .as_ref()
             .zip(self.cursor_states.get(&index))
@@ -583,7 +587,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .commits
             .get(&index)
             .and_then(|commits| commits.kept.as_ref())
-            .zip(plan.streams[index].cursor.as_ref())
+            .zip(
+                plan.execution_stream(index, &self.cursor_states, self.now)
+                    .cursor
+                    .as_ref(),
+            )
         else {
             return Ok(false);
         };

@@ -628,6 +628,59 @@ fn a_limit_after_a_commit_succeeds_with_windows_remaining() {
     assert_eq!(sink.made(), [(json!("2026-09-02"), 2, 1)]);
 }
 
+/// The dated stream behind a state switch: with a cursor the run reads the incremental branch,
+/// whose dates the full branch cannot read.
+fn delegated(oldest_first: bool) -> ExecutionPlan {
+    plan_of(dated(), 2, |source| {
+        let mut full = source["streams"][0].clone();
+        full["cursor_sync"]["datetime_format"] = json!("%Y%m%d");
+        full["cursor_sync"]["start_datetime"] = json!("20260901");
+        let mut incremental = source["streams"][0].clone();
+        if !oldest_first {
+            incremental["cursor_sync"]["oldest_first"] = json!(false);
+        }
+        source["streams"][0] = json!({
+            "type":"StateSwitchStream",
+            "name": full["name"].clone(),
+            "full_refresh_stream": full,
+            "incremental_stream": incremental
+        });
+    })
+}
+
+#[test]
+fn a_limit_on_the_incremental_branch_goes_back_to_its_commit() {
+    let mut plan = delegated(true);
+    plan.set_interval_policy(&json!({"limits":{"soft_stop":1}}));
+    let (outcome, sink, _) = read_within(
+        &plan,
+        pages(&[&[(1, 1), (2, 2)], &[(3, 3), (4, 3)], &[(5, 3), (6, 3)]]),
+        BTreeMap::from([(0, json!("2026-09-01"))]),
+        false,
+        &Limits {
+            records: 5,
+            ..limits()
+        },
+    );
+    let outcome = outcome.unwrap();
+    assert!(outcome.report.windows_remaining);
+    assert_eq!(outcome.next_cursor_states[&0], json!("2026-09-02"));
+    assert_eq!(sink.ids, [1, 2]);
+}
+
+#[test]
+fn often_needs_a_safe_point_on_the_incremental_branch() {
+    for (oldest_first, accepted) in [(true, true), (false, false)] {
+        let mut plan = delegated(oldest_first);
+        plan.set_commit_pace(&json!({"commit_granularity":"often"}));
+        assert_eq!(
+            plan.refuse_often_without_a_safe_point().is_ok(),
+            accepted,
+            "oldest_first={oldest_first}"
+        );
+    }
+}
+
 #[test]
 fn a_limit_before_any_commit_fails_as_before() {
     let (outcome, sink, _) = read_within(
