@@ -48,7 +48,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote list config-versions` | The versions published at the [config location](#config-location): number, time, digest and which one is current. | nothing |
 | `clyote show pipeline [pipeline]` | The selected streams, the configuration with secret values hidden, the names of the secrets of the source and of the destination, and the checks. At a terminal also the source, destination, write mode and stages, with the settings and checks as `name: value` lines and settings named like a secret left out. `--json` has the names of the `source`, `streams`, `stages` and `destination`. Offline; a file path works too. | nothing |
 | `clyote show manifest <name> [--dir DIR]` | The manifest's streams (name, namespace, sync modes, primary key, cursor field, whether it declares a schema) and every value its `config_schema` asks for, each with the `create pipeline` flag that gives it. A file path works too. A manifest that `validate` refuses is refused, not described. Offline. | nothing |
-| `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` and `record_as` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
+| `clyote show destination <name>` | The destination's write modes, formats, `dual_source`, `cdc_supported`, the `schema_drift` support (with `--json`), whether it is available, and every value its `config_schema` asks for. | nothing |
 | `clyote show state [pipeline]` | The committed state of each stream. | nothing |
 | `clyote show run <run-id> [--pipeline P]` | One run; the file of a run record works too. | nothing |
 | `clyote detect pagination <manifest> [--stream S]` | Probes how the API of a manifest pages and writes what it finds; `--plan` writes nothing. | the manifest |
@@ -176,7 +176,7 @@ The word after `validate` says what is checked. A value that is a file is checke
 | `clyote validate project <file>` | The serve project and every Pipeline it lists. |
 | `clyote validate` | Every pipeline and every manifest of the project and of the configuration directory. A serve project is checked by its file only. |
 
-For a Pipeline with [`record_as`](record-as.md) `json` or `flat`, `validate pipeline` adds one line for each stream, such as `orders: record as flat, 5 columns, 2 objects opened`, and `--json` has `record_as`.
+For a Pipeline with [`record_as`](record-as.md) `json` or `flat`, `validate pipeline` adds one line for each stream, such as `orders: record as flat, 5 columns, 2 objects opened`, and `--json` has `record_as`. `show destination <name> --json` shows the values of `record_as` the destination takes.
 
 `clyote validate` alone exits with `0` when all is valid and `2` when anything is not. A folder with no
 pipeline and no manifest is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.

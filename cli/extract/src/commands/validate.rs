@@ -120,6 +120,12 @@ fn experimental_report(destination_type: &str) -> Option<serde_json::Value> {
     })
 }
 
+/// The `insecure_transport` block of the JSON report, when the pipeline lists any host.
+fn insecure_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde_json::Value> {
+    let hosts = loaded.plan.insecure_http_hosts().entries();
+    (!hosts.is_empty()).then(|| super::insecure_transport::report(&hosts))
+}
+
 /// One line for each stream that `record_as: json` or `flat` writes, with what `flat` opened.
 fn record_as_lines(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
     let word = loaded.plan.record_as();
@@ -157,12 +163,6 @@ fn record_as_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serd
             .collect();
         serde_json::json!({"value": word, "streams": streams})
     })
-}
-
-/// The `insecure_transport` block of the JSON report, when the pipeline lists any host.
-fn insecure_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde_json::Value> {
-    let hosts = loaded.plan.insecure_http_hosts().entries();
-    (!hosts.is_empty()).then(|| super::insecure_transport::report(&hosts))
 }
 
 /// The warnings of `loaded`: those of its cursor formats, then the missing place of its control
@@ -522,8 +522,8 @@ impl Checked {
             && loaded.plan.insecure_http_hosts().is_empty()
             && loaded.plan.interval_shorter_than_deadline().is_none()
             && !is_experimental(&loaded.destination_type)
-            && loaded.plan.record_as() == "fields"
             && loaded.plan.protection().is_empty()
+            && loaded.plan.record_as() == "fields"
             && load_warnings(loaded).is_empty()
     }
 
