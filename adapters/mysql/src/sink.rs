@@ -405,7 +405,7 @@ impl Sink {
     ) -> Result<bool> {
         let path = clyote_core::commit::pointer_path(pipeline_id);
         let rows: Vec<(u64, Vec<u8>)> = self.db.lock().map_err(|_| STORAGE)?.query(
-            "SELECT generation, bytes FROM clyote_control_objects WHERE path = ? AND generation = ?",
+            &format!("SELECT generation, bytes FROM {OBJECTS} WHERE path = ? AND generation = ?"),
             (&path, expected),
             REPAIR_STATEMENT,
         )?;

@@ -231,7 +231,12 @@ fn read_within(
         None,
         None,
     );
-    (outcome, sink, crate::cursor_notes::take())
+    // Every plan here counts its pages, which has a note of its own (`cursor_values`).
+    let notes = crate::cursor_notes::take()
+        .into_iter()
+        .filter(|note| note.kind != CursorNoteKind::CountedPages)
+        .collect();
+    (outcome, sink, notes)
 }
 
 /// A run over `days` of two records a page with no committed cursor.
