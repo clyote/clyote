@@ -49,7 +49,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **Excel in the `files` source:** dates of workbooks that count from 1904, text with a Japanese reading aid, empty shared strings and empty cells written without a reference are read right. A cell that names a shared string the workbook does not have, or a workbook of several sheets that does not say which file holds the one read, stops the run.
 - **Memory:** an Excel, Parquet or ORC file whose repeated text passes the memory limit is refused earlier, and such a Parquet file is no longer called unreadable.
 - **Local folders of a `files` source:** a run says how many links that lead outside the folder or have no target, and names that are not UTF-8, it did not read. A link with no target no longer stops the run.
-- **Templates:** `replace`, `join` and `regex_replace` refuse a text over 64 KiB before they build it, and `day_delta` refuses a day count outside the range of a date.
+- **Templates:** the methods `x.replace(...)` and `sep.join(...)` and the filter `regex_replace` refuse a text over 64 KiB before they build it, the filters `x | replace(...)` and `x | join(...)` one over 64 MiB, and `day_delta` refuses a day count outside the range of a date.
 - A cursor of format `%Y-%m-%dT%H` reads a value with a letter outside ASCII as no date, with the usual error.
 - A record with a key named `$serde_json::private::Number` keeps the object it was sent with when Clyote reads its own rows again, in parallel reads, deduplication, repartition and repairs. Before, it could become a number or stop the run.
 - **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.

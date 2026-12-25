@@ -4,7 +4,7 @@
 //! environment has no clock and no random macro at all.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Timelike};
-use minijinja::value::{Rest, Value, ValueKind, ValueOrKwargs};
+use minijinja::value::{Kwargs, Rest, StringInput, Value, ValueKind, ValueOrKwargs};
 use minijinja::{Environment, Error, ErrorKind, State, UndefinedBehavior};
 use sha2::Digest;
 
@@ -27,6 +27,9 @@ const FUEL: u64 = 200_000;
 const RECURSION: usize = 32;
 /// The most items a list built by an operator or a method may hold.
 const MAX_ITEMS: usize = 100_000;
+/// The most bytes the `replace` and `join` filters may build. It is far above [`MAX_TEXT_BYTES`]:
+/// a lone `{{ expression }}` hands their value on without that limit, a whole body included.
+const MAX_FILTER_BYTES: usize = 64 * 1024 * 1024;
 
 pub(super) fn environment(profile: Profile) -> Environment<'static> {
     let mut env = Environment::new();
@@ -78,6 +81,8 @@ pub(super) fn environment(profile: Profile) -> Environment<'static> {
     env.add_filter("string", string_filter);
     env.add_filter("regex_search", regex_search);
     env.add_filter("regex_replace", regex_replace);
+    env.add_filter("replace", replace_filter);
+    env.add_filter("join", join_filter);
     env.add_filter("hmac", hmac);
     env.add_filter("int", int_filter);
     env.add_filter("float", float_filter);
@@ -690,6 +695,97 @@ fn regex_search(value: Value, pattern: Value) -> Out {
             .map(|group| group.as_str().to_owned())
             .unwrap_or_default(),
     ))
+}
+
+// The engine's `replace` and `join` build their text without a limit, and fuel does not count what
+// one filter builds. So each is measured first and then left to the engine, with the same arguments.
+
+fn replace_filter(
+    state: &mut State,
+    value: StringInput<'_>,
+    from: StringInput<'_>,
+    to: StringInput<'_>,
+) -> Out {
+    let (source, old) = (value.as_str(), from.as_str());
+    let count = source.matches(old).count();
+    let length = count
+        .checked_mul(to.as_str().len())
+        .and_then(|added| added.checked_add(source.len() - count * old.len()));
+    if length.is_none_or(|length| length > MAX_FILTER_BYTES) {
+        return Err(fail("text too long"));
+    }
+    minijinja::filters::replace(state, value, from, to)
+}
+
+fn join_filter(
+    state: &mut State,
+    value: &Value,
+    joiner: Option<StringInput<'_>>,
+    attribute: Option<&str>,
+    kwargs: Kwargs,
+) -> Out {
+    // The engine asks for `d` and `attribute` only when they are not given by position, and
+    // refuses a keyword it did not ask for. So the measure asks for no other.
+    let separator = match &joiner {
+        Some(joiner) => joiner.as_str().len(),
+        None => kwargs
+            .get::<Option<StringInput<'_>>>("d")?
+            .map_or(0, |joiner| joiner.as_str().len()),
+    };
+    let path = match attribute {
+        Some(path) => Some(path),
+        None => kwargs.get::<Option<&str>>("attribute")?,
+    };
+    // A value that cannot be walked is left to the engine to refuse.
+    if let Ok(items) = value.try_iter() {
+        let mut measured = Measure(0);
+        for (index, item) in items.enumerate() {
+            let item = match path {
+                Some(path) => attribute_of(item, path),
+                None => item,
+            };
+            let between = if index > 0 { separator } else { 0 };
+            measured
+                .add(between)
+                .and_then(|()| match item.as_str() {
+                    Some(text) => measured.add(text.len()),
+                    None => std::fmt::Write::write_fmt(&mut measured, format_args!("{item}")),
+                })
+                .map_err(|_| fail("text too long"))?;
+        }
+    }
+    minijinja::filters::join(state, value, joiner, attribute, kwargs)
+}
+
+/// What the engine's `join` reads of `item` for `attribute`: each part of the dotted path is an
+/// index or a name, and there is no value where one is missing.
+fn attribute_of(item: Value, attribute: &str) -> Value {
+    attribute
+        .split('.')
+        .try_fold(item, |found, part| match part.parse::<usize>() {
+            Ok(index) => found.get_item_by_index(index),
+            Err(_) => found.get_attr(part),
+        })
+        .unwrap_or(Value::UNDEFINED)
+}
+
+/// Counts the bytes of a text without building it, and stops past [`MAX_FILTER_BYTES`].
+struct Measure(usize);
+
+impl Measure {
+    fn add(&mut self, bytes: usize) -> std::fmt::Result {
+        self.0 = self.0.saturating_add(bytes);
+        if self.0 > MAX_FILTER_BYTES {
+            return Err(std::fmt::Error);
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Write for Measure {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        self.add(text.len())
+    }
 }
 
 fn regex_replace(value: Value, pattern: Value, replacement: Value) -> Out {
