@@ -890,9 +890,16 @@ fn async_retriever_creates_polls_downloads_decodes_and_resumes_by_logical_run() 
         Some("export-file")
     );
 
-    // A later attempt of the same logical run reuses the completed record and
-    // downloads again so output can be rebuilt after an uncommitted attempt.
-    let mut resume_http = AsyncHttp::new(vec![(200, download_body)]);
+    // A later attempt of the same logical run keeps the provider job, asks for the download
+    // address again and downloads so output can be rebuilt after an uncommitted attempt.
+    let mut resume_http = AsyncHttp::new(vec![
+        (
+            200,
+            br#"{"status":"DONE","download_url":"https://files.example.invalid/job-1.json"}"#
+                .to_vec(),
+        ),
+        (200, download_body),
+    ]);
     let mut resumed_sink = Sink::default();
     execute_async_fixture(
         &plan,
@@ -903,9 +910,13 @@ fn async_retriever_creates_polls_downloads_decodes_and_resumes_by_logical_run() 
         &Limits::default(),
     )
     .unwrap();
-    assert_eq!(resume_http.requests.len(), 1);
+    assert_eq!(resume_http.requests.len(), 2);
     assert_eq!(
         resume_http.requests[0].0,
+        "https://api.example.invalid/exports/job-1"
+    );
+    assert_eq!(
+        resume_http.requests[1].0,
         "https://files.example.invalid/job-1.json"
     );
 
@@ -1334,7 +1345,8 @@ fn source_adapter_read_failure_keeps_async_job_available_for_recovery() {
         .filter_map(|(_, bytes)| super::source_job::SourceJobRecord::decode(bytes).ok())
         .next()
         .expect("the provider job is durably resumable");
-    assert_eq!(job.status, super::source_job::SourceJobStatus::Completed);
+    assert_eq!(job.status, super::source_job::SourceJobStatus::Running);
+    assert!(job.download_target.is_none());
     assert_eq!(job.provider_job_id.as_deref(), Some("job-read-failure"));
 }
 
@@ -7593,6 +7605,14 @@ impl crate::sources::SourceAdapter for FamilyCommitAdapter {
                 .cloned()
                 .unwrap_or_else(|| json!("2026-10-04T00:00:00Z")),
         )?;
+        // A position for a stream the plan did not select.
+        if context.config.get("test_stray_cursor") == Some(&json!(true)) {
+            outcome.set_cursor_candidate(
+                7,
+                crate::commit::CursorStateKind::Datetime,
+                json!("2026-10-04T00:00:00Z"),
+            )?;
+        }
         Ok(outcome)
     }
 }
@@ -7728,6 +7748,48 @@ fn family_neutral_source_plan_uses_the_shared_fenced_commit_and_cursor_path() {
         pointer.cursor_states.values().next().unwrap().sync_mode,
         SourceSyncMode::Incremental
     );
+
+    // A run that cannot turn what it read into a checkpoint still ends, so the next run does
+    // not wait for its lease.
+    plan.config.insert("test_stray_cursor".into(), json!(true));
+    let mut fresh = CommitStore::default();
+    let stray = plan.execute_and_commit_selected_streams(
+        &mut fresh,
+        "test",
+        "family-stray-run".into(),
+        "family-stray-attempt".into(),
+        "fixture-worker",
+        crate::commit::LeasePolicy::new(
+            Duration::from_secs(60),
+            Duration::from_secs(5),
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+            Duration::from_secs(5),
+        )
+        .unwrap(),
+        &NeverCancelled,
+        &mut http,
+        &mut Secrets::default(),
+        &mut Time::default(),
+        PairRunSink {
+            run_id: "family-stray-run".into(),
+            attempt_id: "family-stray-attempt".into(),
+            records: Vec::new(),
+            fail_finish: false,
+        },
+        &Limits::default(),
+        &BTreeMap::new(),
+    );
+    assert!(matches!(
+        stray,
+        Err(CommittedExecutionError::Execution(
+            ExecutionError::Configuration
+        ))
+    ));
+    let ended: crate::commit::CommitPointer =
+        serde_json::from_slice(&fresh.objects["pipelines/test/commit-pointer.json"].bytes).unwrap();
+    assert!(ended.active_run.is_none());
+    plan.config.remove("test_stray_cursor");
 
     // Adapter failures and cancellation after a successful run must leave the
     // prior published view and cursor as the authoritative pipeline state.

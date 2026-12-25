@@ -459,21 +459,21 @@ impl Walk<'_> {
             // A scalar where an object is named: what it holds could be the protected value.
             _ => return Err(mismatch(self.rules, self.field)),
         };
-        let name = &self.field.source[depth];
-        if object
-            .keys()
-            .any(|other| other != name && alike(other, name) && !self.names_sibling(depth, other))
-        {
-            return Err(mismatch(self.rules, self.field));
-        }
         let rest = &self.field.source[depth..];
-        if rest.len() == 1 {
-            return self.act(object, name);
-        }
-        // A source can send the whole path as one key.
-        let mut found = self.act(object, &rest.join("."))?;
-        if let Some(child) = object.get_mut(name) {
-            found |= self.apply(child, depth + 1)?;
+        let mut found = false;
+        // A source can send one name, or several joined with dots as one key.
+        for end in 1..=rest.len() {
+            let name = rest[..end].join(".");
+            if object.keys().any(|other| {
+                *other != name && alike(other, &name) && !self.names_sibling(depth, other)
+            }) {
+                return Err(mismatch(self.rules, self.field));
+            }
+            if end == rest.len() {
+                found |= self.act(object, &name)?;
+            } else if let Some(child) = object.get_mut(&name) {
+                found |= self.apply(child, depth + end)?;
+            }
         }
         Ok(found)
     }
@@ -483,7 +483,8 @@ impl Walk<'_> {
         self.rules.fields.iter().any(|field| {
             field.source.len() > depth
                 && field.source[..depth] == self.field.source[..depth]
-                && field.source[depth] == other
+                && (depth + 1..=field.source.len())
+                    .any(|end| field.source[depth..end].join(".") == other)
         })
     }
 

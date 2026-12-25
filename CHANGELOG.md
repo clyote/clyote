@@ -24,9 +24,15 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **Excel in the `files` source:** dates of workbooks that count from 1904, text with a Japanese reading aid, empty shared strings and empty cells written without a reference are read right. A cell that names a shared string the workbook does not have, or a workbook of several sheets that does not say which file holds the one read, stops the run.
 - **Memory:** an Excel, Parquet or ORC file whose repeated text passes the memory limit is refused earlier, and such a Parquet file is no longer called unreadable.
 - **Local folders of a `files` source:** a run says how many links that lead outside the folder or have no target, and names that are not UTF-8, it did not read. A link with no target no longer stops the run.
+- **Templates:** `replace`, `join` and `regex_replace` refuse a text over 64 KiB before they build it, and `day_delta` refuses a day count outside the range of a date.
+- A cursor of format `%Y-%m-%dT%H` reads a value with a letter outside ASCII as no date, with the usual error.
+- A record with a key named `$serde_json::private::Number` keeps the object it was sent with when Clyote reads its own rows again, in parallel reads, deduplication, repartition and repairs. Before, it could become a number or stop the run.
+- **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.
 
 ### Security
 
+- **`protect` follows names joined with dots.** A source can send `address.street`, or the first names of a longer path such as `a.b` of `a.b.c`, as one key: the field under it is hashed or dropped, and such a key in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
+- **The download address of an export job is no longer written to the control records.** A retry of the run asks the provider for it again, and a retry after the job's time limit fails where the stored address was tried before. [Erase it](docs/operations/personal-data.md#erase-it) says how to remove what earlier releases wrote.
 - **SQL views of the runs:** the functions the views call are written by the run whenever it makes a view, also when a function of that name is already in the schema. A role that does not own such a function is told so, and the run goes on. Give Clyote a schema in which only its role can create objects. See [Tables](docs/reference/destinations/postgres.md#tables).
 
 ## [0.4.2] - 2026-12-25

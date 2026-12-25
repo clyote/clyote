@@ -135,6 +135,15 @@ impl RetainedGuard {
         }
     }
 
+    /// An empty text to write what is parsed next into: its bytes are charged as scratch while
+    /// they are written, and released when it is dropped.
+    pub(crate) fn scratch_text(&self) -> ScratchText<'_> {
+        ScratchText {
+            guard: self,
+            bytes: Vec::new(),
+        }
+    }
+
     /// Charge `bytes` retained by something other than a parse (a decompressed buffer).
     pub(crate) fn charge_bytes(&self, bytes: usize) -> Result<(), ExecutionError> {
         if self.charge(bytes) {
@@ -155,5 +164,41 @@ impl RetainedGuard {
             return Err(ExecutionError::Budget);
         }
         Ok(self.permit.map(RefCell::into_inner))
+    }
+}
+
+/// See [`RetainedGuard::scratch_text`]. A write that does not fit the budget fails, and the guard
+/// says so through [`RetainedGuard::exceeded`].
+pub(crate) struct ScratchText<'a> {
+    guard: &'a RetainedGuard,
+    bytes: Vec<u8>,
+}
+
+impl ScratchText<'_> {
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl std::io::Write for ScratchText<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        // Every charged byte is held, refused or not, so that the drop releases what was charged.
+        let fits = self.guard.charge_scratch(bytes.len());
+        self.bytes.extend_from_slice(bytes);
+        if fits {
+            Ok(bytes.len())
+        } else {
+            Err(std::io::Error::other("memory budget"))
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for ScratchText<'_> {
+    fn drop(&mut self) {
+        self.guard.release_scratch(self.bytes.len());
     }
 }

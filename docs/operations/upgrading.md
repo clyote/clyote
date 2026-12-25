@@ -11,6 +11,7 @@ Your data, state and documents stay where they are.
 - **DuckDB source: `ENUM`, lists, `STRUCT`, `MAP`, `UNION`, `INTERVAL`, `UHUGEINT` and `GEOMETRY` columns are read as their values.** They were stored as an internal text, and rows already loaded keep it: load the table again, with `full_refresh`, or empty the table and run `clyote reset state` for the stream. A schema inferred by an earlier release may call a list or a struct an integer: make it a string.
 - **An incremental stream of a DuckDB source stops when its cursor column holds a NULL**, with `CLY-SOURCE-CURSOR-NULL`, as the other database sources do. Such rows were never read, so they are not in your table. Fill the column, read a view that fills it with `COALESCE`, or use `full_refresh`.
 - **DuckDB source: some types are now refused.** A selected column of the type `TIME WITH TIME ZONE` or `TIME_NS`, or with a `UHUGEINT` inside another type, stops the run with `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED`. A time with a zone was read without its offset. Leave the column out with `columns`, or read a view with `CAST(<column> AS VARCHAR)`.
+- **A download address of an export job is not kept.** A retry of a run whose download failed polls the job again for the address. After the job's time limit such a retry fails with `CLY-EXECUTION-SOURCE-JOB-CONTROL`, where an earlier release tried the address it had stored: start a new run, which creates the job again.
 
 ## From 0.4.0 to 0.4.2
 
