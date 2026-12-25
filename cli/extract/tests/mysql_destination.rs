@@ -8,6 +8,8 @@
 
 #[path = "support/document_args.rs"]
 mod document_args;
+#[path = "support/record_as.rs"]
+mod record_as;
 
 use mysql_async::{Conn, Opts, OptsBuilder, prelude::Queryable};
 use std::{
@@ -345,4 +347,63 @@ fn the_binary_names_the_refusal_of_a_table_it_does_not_own() {
     stop.store(true, Ordering::SeqCst);
     let _ = std::net::TcpStream::connect(("127.0.0.1", source_port));
     server.join().unwrap();
+}
+
+#[test]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
+fn the_binary_writes_record_as_json_and_flat_into_mysql() {
+    let port = server_port();
+    let workspace = record_as::Workspace::new("mysql");
+    let api = record_as::Api::start(&workspace);
+    let payloads = ["json", "flat"].map(|word| {
+        let database = Database::new(port);
+        workspace.pipeline(
+            &api.source(),
+            &format!(
+                "    manifest: mysql\n    record_as: {word}\n    config:\n      host: 127.0.0.1\n      port: {port}\n      database: {}\n      user: root\n      allow_plain_loopback: true\n    secrets:\n      password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n",
+                database.name
+            ),
+            "incremental",
+            "    write_mode: append_deduped\n    table_prefix: clyote\n",
+        );
+        let output = workspace.run_with(word, "CLYOTE_TEST_MYSQL_PASSWORD", &password());
+        assert!(output.status.success(), "{word}: {}", rendered(&output));
+
+        let mut server = admin(port);
+        let columns: Vec<String> = server
+            .rows(&format!(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = '{}' AND table_name = 'clyote_orders'",
+                database.name
+            ))
+            .into_iter()
+            .filter_map(|row| row[0].clone())
+            .collect();
+        assert!(!columns.iter().any(|name| name == "customer"), "{columns:?}");
+        assert_eq!(
+            columns.iter().any(|name| name == "customer_name"),
+            word == "flat",
+            "{columns:?}"
+        );
+        if word == "flat" {
+            let cities: Vec<Option<String>> = server
+                .rows(&format!(
+                    "SELECT customer_address_city FROM `{}`.`clyote_orders` ORDER BY id",
+                    database.name
+                ))
+                .into_iter()
+                .map(|row| row[0].clone())
+                .collect();
+            assert_eq!(cities, [Some("Recife".to_owned()), None]);
+        }
+        server
+            .rows(&format!(
+                "SELECT CAST(_clyote_record_json AS CHAR) FROM `{}`.`clyote_orders` ORDER BY id",
+                database.name
+            ))
+            .into_iter()
+            .map(|row| row[0].clone().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(payloads[0].len(), 2);
+    assert_eq!(payloads[0], payloads[1]);
 }

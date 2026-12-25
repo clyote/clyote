@@ -110,7 +110,7 @@ for test in "${destination_tests[@]}"; do
   check destination "$test" -p clyote-mssql --test destination
 done
 # cli/extract/tests/mssql_destination.rs: the binary end to end.
-for test in the_binary_writes_a_loopback_source_into_sql_server_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
+for test in the_binary_writes_a_loopback_source_into_sql_server_twice the_binary_names_the_refusal_of_a_table_it_does_not_own the_binary_writes_record_as_json_and_flat_into_sql_server; do
   check end-to-end "$test" -p clyote-extract --no-default-features --features http,mssql --test mssql_destination
 done
 # cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a

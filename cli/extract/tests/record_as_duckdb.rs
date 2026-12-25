@@ -57,7 +57,7 @@ fn each_value_writes_its_table_and_the_same_payload() {
                 database.display()
             ),
             "incremental",
-            "",
+            "    write_mode: append\n",
         );
         let output = workspace.run(word);
         assert!(output.status.success(), "{word}: {}", rendered(&output));

@@ -39,8 +39,7 @@ impl Workspace {
         path
     }
 
-    /// The Pipeline `orders`. `source` and `destination` are the lines of those two blocks, and
-    /// `output` the lines of `output` after its write mode.
+    /// The Pipeline `orders`. `source`, `destination` and `output` are the lines of those blocks.
     pub(crate) fn pipeline(
         &self,
         source: &str,
@@ -64,7 +63,6 @@ extract:
     - name: orders
       sync_mode: {sync_mode}
   output:
-    write_mode: append
 {output}"
             ),
         )
@@ -72,20 +70,32 @@ extract:
 
     /// `clyote` with `args` over the Pipeline at `pipelines/orders.yaml`.
     pub(crate) fn clyote(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        self.command(args).output().expect("run clyote")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
+        command
             .args(args)
             .arg("--pipeline")
             .arg(self.0.join("pipelines/orders.yaml"))
             .env_remove("CLYOTE_CONTROL_BUCKET")
             .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
             .env_remove("CLYOTE_TEST_EGRESS_STRICT")
-            .current_dir(&self.0)
-            .output()
-            .expect("run clyote")
+            .current_dir(&self.0);
+        command
     }
 
     pub(crate) fn run(&self, attempt: &str) -> Output {
         self.clyote(&["run", "--json", "--idempotency-key", attempt])
+    }
+
+    /// [`run`](Self::run) with one variable more in the environment: a server's password.
+    pub(crate) fn run_with(&self, attempt: &str, variable: &str, value: &str) -> Output {
+        self.command(&["run", "--json", "--idempotency-key", attempt])
+            .env(variable, value)
+            .output()
+            .expect("run clyote")
     }
 }
 
@@ -138,7 +148,7 @@ streams:
       type: object
       properties:
         id: {type: integer}
-        updated_at: {type: string}
+        updated_at: {type: string, format: date-time}
         customer:
           type: [object, "null"]
           properties:

@@ -14,6 +14,8 @@ use serde_json::Value;
 use support::{Workspace, record_as_line};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+#[cfg(feature = "http")]
+const APPEND: &str = "    write_mode: append\n";
 
 /// The destination block that writes `word` into the directory `store` of the workspace.
 fn local(workspace: &Workspace, word: &str, store: &str) -> String {
@@ -79,7 +81,7 @@ fn payloads(rows: &[Value]) -> Vec<String> {
 #[cfg(feature = "http")]
 mod api {
     use super::support::{Api, Workspace, rendered};
-    use super::{committed, local, payloads};
+    use super::{APPEND, committed, local, payloads};
 
     #[test]
     fn each_value_writes_its_columns_and_the_same_payload() {
@@ -90,7 +92,7 @@ mod api {
                 &api.source(),
                 &local(&workspace, word, word),
                 "incremental",
-                "",
+                APPEND,
             );
             let output = workspace.run(word);
             assert!(output.status.success(), "{word}: {}", rendered(&output));
@@ -123,12 +125,12 @@ mod api {
     fn changing_record_as_follows_the_drift_policy() {
         let workspace = Workspace::new("drift");
         let api = Api::start(&workspace);
-        let run = |word: &str, output: &str, attempt: &str| {
+        let run = |word: &str, policy: &str, attempt: &str| {
             workspace.pipeline(
                 &api.source(),
                 &local(&workspace, word, "store"),
                 "full_refresh",
-                output,
+                &format!("{APPEND}{policy}"),
             );
             workspace.run(attempt)
         };
@@ -165,7 +167,7 @@ mod files {
     const SOURCE: &str = "    manifest: orders-files";
     /// `maxLength` makes the file give the object as the text it shows, so the payload depends on
     /// the declaration of a column that `json` removes.
-    const SCHEMA: &str = "    schema: {type: object, properties: {id: {type: integer}, customer: {type: string, maxLength: 200}}}\n";
+    const OUTPUT: &str = "    write_mode: append\n    schema: {type: object, properties: {id: {type: integer}, customer: {type: string, maxLength: 200}}}\n";
 
     fn workspace(name: &str) -> Workspace {
         let workspace = Workspace::new(name);
@@ -197,7 +199,7 @@ streams:
                 SOURCE,
                 &local(&workspace, word, word),
                 "incremental",
-                SCHEMA,
+                OUTPUT,
             );
             let output = workspace.run(word);
             assert!(output.status.success(), "{word}: {}", rendered(&output));
@@ -215,7 +217,7 @@ streams:
             SOURCE,
             &local(&workspace, "flat", "store"),
             "incremental",
-            SCHEMA,
+            OUTPUT,
         );
         let output = workspace.clyote(&["validate"]);
         assert!(!output.status.success(), "{}", rendered(&output));

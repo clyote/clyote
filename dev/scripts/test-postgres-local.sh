@@ -153,7 +153,7 @@ destination_tests=(
 for test in "${destination_tests[@]}"; do
   check destination "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres --features destination --test destination_db "$test" -- --ignored --exact --nocapture
 done
-for test in the_binary_writes_a_loopback_source_into_postgres_twice the_binary_names_the_refusal_of_a_table_it_does_not_own the_binary_tells_a_failure_and_the_recovery_after_it_with_postgres; do
+for test in the_binary_writes_a_loopback_source_into_postgres_twice the_binary_names_the_refusal_of_a_table_it_does_not_own the_binary_tells_a_failure_and_the_recovery_after_it_with_postgres the_binary_writes_record_as_json_and_flat_into_postgres; do
   check end-to-end "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-extract --no-default-features --features http,postgres-destination --test postgres_destination "$test" -- --ignored --exact --nocapture
 done
 # cli/clyote/tests/database_sources.rs: the binary reads this server as a source. `export` reads the
