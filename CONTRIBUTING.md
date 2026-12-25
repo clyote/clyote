@@ -142,7 +142,7 @@ Linux x86_64, Linux arm64 and macOS arm64, the platforms Clyote is distributed f
 
 ## Building on small machines
 
-The workspace `[profile.release]` uses fat LTO (`lto = "fat"`) with a single codegen unit (`codegen-units = 1`). That combination is slow and memory-hungry: a single `cargo build --release -p clyote-transform-cli` took 1,185.7 s wall clock (1,388 s user) on a 10-core, 16 GiB machine with `CARGO_BUILD_JOBS=2`. Heavy local Cargo builds also need disk space — the [tooling policy](docs/operations/tooling-policy.md#resumed-hosted-qualification-boundary) recommends `CARGO_BUILD_JOBS=2`, `--locked`, a shared target directory, debug info disabled (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`), incremental compilation off (`CARGO_INCREMENTAL=0`), and at least 15 GiB of free disk space before starting.
+The workspace `[profile.release]` uses fat LTO (`lto = "fat"`) with a single codegen unit (`codegen-units = 1`). That combination is slow and memory-hungry: a single `cargo build --release -p clyote-transform-cli` took 1,185.7 s wall clock (1,388 s user) on a 10-core, 16 GiB machine with `CARGO_BUILD_JOBS=2`. Heavy local Cargo builds also need disk space: use `CARGO_BUILD_JOBS=2`, `--locked`, a shared target directory, debug info disabled (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`), incremental compilation off (`CARGO_INCREMENTAL=0`), and at least 15 GiB of free disk space before starting.
 
 When building on a laptop or constrained host:
 

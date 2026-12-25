@@ -2,7 +2,7 @@
 
 `clyote` is one executable that holds extract and load, the transform stages, `clyote enrich`, the operator commands
 and the MCP server. Transform stages run under `clyote run`; the other three are `clyote enrich ...`, `clyote ops ...` and
-`clyote mcp ...`: the word after `clyote` is the only spelling, and there is no other executable. See [Commands of the other surfaces](#commands-of-the-other-surfaces).
+`clyote mcp ...`. See [Commands of the other surfaces](#commands-of-the-other-surfaces).
 
 ## Exit codes
 
@@ -747,8 +747,7 @@ at all, `--json` lists such streams in `empty_streams` and the text output print
 `Empty at the source: <stream>`. A run that commits also stores the assessment in its run record as
 `run_progress` (`progress`, `streams` and `empty_streams`, the same fields). `clyote show run <run
 record>` shows it, `clyote show run <run-id>` adds the same `progress` fields to its result, and a stored
-outcome returned for the same idempotency key reports it. A record without `run_progress` was written
-before the field existed, or by a destination whose record does not keep it, and its progress is
+outcome returned for the same idempotency key reports it. The progress of a record without `run_progress` is
 unknown: nothing is reported, never `progress: false`. A run that stores no record (an idle run, by
 design: see [the idle run](../architecture/idle-run-note.md)) leaves nothing to read later, so the
 result, the event and the counter of the run itself are the only places its signal appears. Only the

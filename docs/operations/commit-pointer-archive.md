@@ -50,7 +50,7 @@ current one, which segments can hold that ID, and reads only those; see
 `clyote status` and run recovery read segments with the same access as the pointer,
 because segments sit under the `pipelines` folder.
 
-History lookups now share one monotonic deadline across their nested terminal,
+History lookups share one monotonic deadline across their nested terminal,
 manifest and checkpoint-history searches. A segment read receives only the time
 remaining, up to its per-read timeout; a late read cannot produce a successful
 match or a new claim. Run lookup/recovery phases use a 10-second total bound,
@@ -124,7 +124,7 @@ If an audit fails:
 
 | `schema_version` | Meaning |
 | --- | --- |
-| 1 | No archive. The pointer is byte-identical to the format before archiving existed. |
+| 1 | No archive. |
 | 2 | The pointer has an `archive_head`. Older entries live in `pointer-archive/` segments. |
 | 3 | A stream view may hold `segments` (see below), with or without an `archive_head`. A pointer that reaches 3 stays at 3, and a view segment is valid only at 3. |
 | 4 | Full-refresh `continuations` may be present. |
@@ -184,8 +184,8 @@ until that write lands, like the segments. A crash at any point leaves either th
 pointer (the new objects are ignored orphans; a retry adopts identical ones) or the new
 one. To merge, the writer reads the root, the touched pages and the partial directory
 chunk: about 18 reads and 18 writes per archive batch, about 0.14 of each per run. The
-first segment of a chain starts a new index. A chain archived before the index existed,
-or one whose index was dropped, gets no index from the writer, which never walks: a
+first segment of a chain starts a new index. A chain whose index was dropped or removed
+gets no index from the writer, which never walks: a
 store failure while reading the index fails the write, and an index whose own objects
 fail their checks is dropped from the pointer. Such a pipeline walks until an
 operator builds its index:
@@ -205,11 +205,10 @@ pointer during the walk, it reads the pointer again and reads only the segments 
 since (at most 8 rounds, then `commit_failed`). An index that is already current is
 reported as `current` and nothing is written; a pointer without a chain as
 `not_archived`. `--remove` writes the pointer back without `run_index`, as an explicit
-fenced rollback step (`removed`, or `not_indexed` when there was nothing to remove).
+fenced step (`removed`, or `not_indexed` when there was nothing to remove).
 Everything else the pointer holds stays. So does the version each field needs: a pointer
 with `_clyote_loaded_at` stays at 10 and one with repair state at 11, and only a pointer
-whose content needs no more goes back to 8, the newest version a binary without the index
-reads. The index objects stay, unreachable, and the writer adds no index to that chain
+whose content needs no more goes back to 8. The index objects stay, unreachable, and the writer adds no index to that chain
 until `history index` runs again. `--timeout-seconds` sets one total bound (600 by default, 1 to 86400); each read
 gets at most 10 seconds of it. Exit 0 reports the status, the pointer generation and
 version, the head and covered sequences, the segments read and the elapsed time; exit 1
@@ -351,12 +350,11 @@ fails closed on any lookup or `append_deduped` run that reaches it.
 
 Staged output under `<prefix>/_clyote/staging/<pipeline_id>/` is also never safe for an
 age-based lifecycle rule: committed views and history reference those objects in
-place. `clyote ops clean <c>` takes the pipeline ID, bucket and prefix from the pipeline's GCS
+place. `clyote ops clean <pipeline>` takes the pipeline ID, bucket and prefix from the pipeline's GCS
 documents and lists the staged parts nothing references: a path of exactly
 `<prefix>/_clyote/staging/<pipeline_id>/<run>/<attempt>/<stream dir>/part-NNNNN.<avro|parquet|csv|orc|jsonl>`
 (`<stream dir>` is `stream=<name>`, or `stream=<namespace>.<name>`, each
-percent-encoded outside `[A-Za-z0-9_-]`; output staged before named directories,
-or for a name longer than the 200-byte segment
+percent-encoded outside `[A-Za-z0-9_-]`; a name longer than the 200-byte segment
 limit uses `stream-NNNNN`, the stream's index in that run's source; a repair
 of an `append_deduped` stream stages each window one folder deeper, in
 `<stream dir>/merge-NNNNN/`; another
@@ -443,5 +441,5 @@ on `<prefix>/_clyote/staging/<pipeline_id>/` and read access to
 `<prefix>/_clyote/control/pipelines/<pipeline_id>/` (the pointer, its archive and view segments). With
 soft delete enabled on the bucket (the GCS default), a deleted part can be
 restored during its retention window. On a bucket with object versioning, a
-deletion leaves a noncurrent version that `gc` does not list; such a bucket needs
+deletion leaves a noncurrent version that `clyote ops clean` does not list; such a bucket needs
 its own noncurrent-version lifecycle rule to free space.

@@ -96,7 +96,7 @@ what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYP
 one to propose and approve, the model and `--enrich-max-tokens`. The model is `--enrich-model PROJECT/LOCATION/NAME` for
 `vertex`; for a [local model](#enrich-with-a-local-model-experimental) it is `--enrich-provider ollama --enrich-model NAME`; for a
 [chat-completions endpoint](#chat-completions-endpoints-experimental) it is `--enrich-provider chat_completions
---enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. `clyote enrich taxonomy approve` still writes its backfill as
+--enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. `clyote enrich taxonomy approve` writes its backfill as
 three files beside the Pipeline, described below, for a Pipeline in either form.
 
 ## What a run commits, and what stops it
@@ -643,7 +643,7 @@ output table is written. An operation that reads audio is refused. Exit codes: `
 `ENR-EVAL-SELECTION-INVALID`), `3` stopped by a limit or a failure (`ENR-EVAL-STOPPED`).
 
 Agreement is a count over a small set: it says nothing about items outside it, and a set that a person labelled once carries that person's
-view. **Unverified.** The command calls a model; it has been written and has not been run against one, and no test runs it.
+view. **Unverified.** The command calls a model; it has not been run against one, and no test runs it.
 
 ## Analysis: fields cached one by one
 
@@ -702,8 +702,8 @@ cx:
 - `clyote run --plan` prints, for each analysis operation, each field's rows cached and rows missing.
 - Columns are `<op>_<property>`; arrays and objects are JSON text in `<op>_<property>_json`.
 
-The old kinds (`transcription`, `summary`, `sentiment`, `classification`, `structured`) are unchanged: their cache
-keys, columns and digests do not move, and an upgrade re-asks nothing.
+The other kinds (`transcription`, `summary`, `sentiment`, `classification`, `structured`) cache one result for each
+operation.
 
 ## Taxonomies: propose and approve
 

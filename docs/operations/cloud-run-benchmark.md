@@ -2,7 +2,7 @@
 
 This runbook builds repeatable Job and Service candidates and turns raw execution
 measurements into comparable execution-cost inputs. It does not select a production
-topology. The checked-in extractor inventory is configuration data, not a measured
+topology. The checked-in example workload is configuration data, not a measured
 baseline, so a result without a separately agreed measured baseline is marked
 `comparison: pending` and contains no percentage claim.
 
@@ -69,8 +69,7 @@ with the approved workload. For `per_pipeline`, provide a distinct group label f
 each pipeline. `grouped` uses labels to assign pipelines to concurrent
 measurement cohorts. The generated matrix includes one Job and one Service trial
 per configuration. Both current deployment candidates run one configuration per
-resource; co-locating several configs in one runtime is a separate, deferred
-comparison.
+resource; co-locating several configs in one runtime is not compared.
 
 ```sh
 cargo run --release --manifest-path dev/benchmarks/cloud-run/Cargo.toml -- \
@@ -96,8 +95,8 @@ Use a distinct Terraform workspace or backend key for each pipeline and preserve
 the approved variable file-to-pipeline mapping with the benchmark artifacts. The
 `group` field assigns pipelines to a trial cohort; this candidate deployment runs
 each pipeline independently. It does not co-locate multiple pipeline configs
-inside one Cloud Run runtime. A co-located runtime comparison remains open for a
-future benchmark implementation.
+inside one Cloud Run runtime, and this benchmark does not compare a co-located
+runtime.
 
 These commands do not apply infrastructure. Inspect the plan for distinct principals,
 conditional pipeline paths, exact secret bindings, authenticated invocation, and
@@ -164,8 +163,8 @@ cargo run --release --manifest-path dev/benchmarks/cloud-run/Cargo.toml -- \
 Without `--baseline`, the report marks comparison pending. To compare, supply a
 separately agreed baseline JSON with schema version 1, the same workload SHA-256,
 region, currency, and cost basis, measured monthly execution cost, provenance, `measured: true`,
-and both shared-GCS exclusion flags true. The tool rejects a declared-only inventory,
-different workload fingerprint, missing provenance, or incomplete measurement set.
+and both shared-GCS exclusion flags true. The tool rejects a baseline that is only declared,
+a different workload fingerprint, missing provenance, or incomplete measurement set.
 It then reports each topology's savings percentage and whether it meets the 50%
 target. The output is an internal benchmark artifact; it is not a public cost claim.
 

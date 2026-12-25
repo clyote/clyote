@@ -7,10 +7,10 @@ them; with the `maintenance` block they run inside the service, on a tick.
 | --- | --- | --- |
 | Staging | Staged objects under `[<prefix>/]_clyote/staging/<pipeline>/` that no committed view or history references, older than `min_age_seconds` | `clyote ops clean` |
 | Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops history index --collect` |
-| Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]data/<raw_path>/<raw_name>/` (`raw/` for a stream published there) outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
+| Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]data/<raw_path>/<raw_name>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
 
 The block is off by default. Control records and staging live under `[<prefix>/]_clyote/`, extracted
-data under `[<prefix>/]data/`, or `raw/` (see the [raw layout](../architecture/bigquery-readable-raw-layout-2026-11-20.md)).
+data under `[<prefix>/]data/`, landed files under `[<prefix>/]raw/` (see the [raw layout](../architecture/bigquery-readable-raw-layout-2026-11-20.md)).
 The tick never deletes a published file that a committed view references: a published name is removed only
 when it lies outside the stream's current list, and a staged object is removed only when nothing
 references it.
@@ -112,7 +112,7 @@ jq -c 'select(.event == "clyote_maintenance_pass") | {pipeline_id, stopped_by, f
 for every collector: a listing that ran out its time or failed part way reports what it had listed, and a
 failure in a later step (the reference check, a pointer read, a deletion call) reports the whole listing. A
 failure before the first object reports `0`. The same holds for the staging collection of the Amazon S3 and
-Azure Blob Storage destinations (`clyote ops clean`), whose clients now count the objects they listed. For flat
+Azure Blob Storage destinations (`clyote ops clean`), whose clients count the objects they listed. For flat
 parts, the objects the failed or pending prune of a stream had listed are added to `listed`. Only the count
 is reported, never an object name. A collector that stopped early still reports what it listed and deleted.
 

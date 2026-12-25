@@ -13,7 +13,7 @@ The examples below use `clyote`. MySQL, SQL Server, DuckDB, Snowflake and Redshi
 
 ## How the views are made
 
-The first run that opens the store to write makes them, and says once, on standard error, in which database and schema they are. Nothing is set and nothing is run by hand. They show the history from before the views existed, because they read the records that are already there, and a run writes nothing more because of them.
+The first run that opens the store to write makes them, and says once, on standard error, in which database and schema they are. Nothing is set and nothing is run by hand. They read the records in the control table, so they also show the runs that ended before the views were made, and a run writes nothing more because of them.
 
 - The role of the run needs `CREATE` on the schema. A role without it still runs and prints one line with the code `CLY-POSTGRES-RUN-VIEWS-NOT-CREATED` and the `GRANT` to give:
 

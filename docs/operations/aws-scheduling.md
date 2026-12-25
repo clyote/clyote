@@ -1,6 +1,6 @@
 # Scheduling on AWS (documented from the contract, not run)
 
-This page says how to schedule `clyote run` on AWS. **Nothing here was run.** No file in this repository creates AWS resources: the ECS Fargate templates were removed before any client used them ([ADR 50-3](../decisions/ADR-50-3-aws-azure-serverless-contracts.md)), and the JSON fragments below are written from the Clyote contract ([Orchestrators](orchestrators.md)) and from memory of the AWS documentation. Every statement about an AWS product is **unverified**: check it against the AWS documentation before you rely on it.
+This page says how to schedule `clyote run` on AWS. **Nothing here was run.** No file in this repository creates AWS resources, and the JSON fragments below are written from the Clyote contract ([Orchestrators](orchestrators.md)) and from memory of the AWS documentation. Every statement about an AWS product is **unverified**: check it against the AWS documentation before you rely on it.
 
 The `s3` destination is **Emulator-tested** and has never run against Amazon S3 ([S3 destination](../reference/destinations/s3.md)). `awssm:` references to Secrets Manager, which the release image reads, have never run against the live service ([deployment contract](deployment-contract.md#aws-secrets-manager-references)); otherwise give secrets as `env:` references and let the task definition inject them as environment variables.
 
@@ -191,9 +191,9 @@ A state machine with the `ecs:runTask.sync` integration waits for the task and c
 
 A plain Lambda container image needs the Lambda runtime interface, so `clyote` cannot be its entrypoint. Two options, neither provided here:
 
-1. **A launcher function** that calls `ecs:RunTask` with a client token, as ADR 50-3 states. This is the recommended use of Lambda.
+1. **A launcher function** that calls `ecs:RunTask` with a client token. This is the recommended use of Lambda.
 2. **`clyote serve` behind a Lambda web adapter** on the loopback address (unverified: the adapter's behaviour, a 15-minute ceiling, and scratch limits). This is a new deployment target and needs a measured proof first.
 
 ## What this page does not cover
 
-No Terraform for AWS is restored in this release. No live run was made against ECS, EventBridge, Step Functions or Amazon S3.
+This repository has no Terraform for AWS. No live run was made against ECS, EventBridge, Step Functions or Amazon S3.

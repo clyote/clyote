@@ -110,9 +110,6 @@ counted in UTC. The date is a notice only: the exit code does not change, and af
 then adds that the key has probably expired.
 `show pipeline` lists the dates.
 
-A Clyote older than this form refuses such a file with `CLY-SECRET-REFERENCE-INVALID`: upgrade every place that
-runs the Pipeline before you add a date.
-
 ## What an agent sees over MCP
 
 An agent writes both the name of a reference and the address the key is sent to, and text it reads can lead it.

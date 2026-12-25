@@ -52,12 +52,12 @@ every selected stream of the pipeline.
 
 ## Changing `source_identity` and external read state
 
-- **Omitted**: leaving `source_identity` unset preserves the existing cursor
-  definition digest and checkpoint behavior.
+- **Omitted**: with `source_identity` unset, the cursor is not bound to a source
+  label.
 - **Added, changed, or removed**: if an incremental checkpoint already exists in
   the commit pointer, cursor preflight refuses the run before ordinary
-  extraction with `CLY-STATE-IDENTITY-MISMATCH`. This is the one change of a stored cursor
-  that still refuses: a change of the meaning of the cursor (its field, kind, format or
+  extraction with `CLY-STATE-IDENTITY-MISMATCH`. This is the only change of a stored cursor
+  that is refused: a change of the meaning of the cursor (its field, kind, format or
   partitions) continues from the stored value when it still reads and starts the stream again
   when it does not, with a warning. Existing state and output stay intact;
   an unbound checkpoint is never silently adopted.

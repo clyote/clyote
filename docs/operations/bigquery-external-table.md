@@ -5,7 +5,6 @@ A `gcs` destination with `layout: flat_parts` copies each committed view to a st
 ## What the layout gives a reader
 
 - After the commit pointer moves, Clyote copies the committed objects to `<prefix>/data/<raw_path>/<raw_name>/part-NNNNNNNN.<ext>`. With `date_partitioning` the parts sit under `dt=YYYY-MM-DD/`.
-- A stream already published under `<prefix>/raw/<raw_path>/<raw_name>/` stays there, so that the tables and jobs that read it keep working. Where this page says `data/`, read `raw/` for such a stream. Nothing moves it.
 - `raw_path` is a field of the Pipeline's `output` and defaults to the pipeline ID. `raw_name` is a field of the stream entry and defaults to the stream name.
 - The table of a `transform` or `enrich` stage is in `<prefix>/data/<pipeline id>/<table>/` too; [Where the files are](../reference/destinations/local.md#where-the-files-are) says when it is in `<stage id>/` below it.
 - With `empty_part: true` and `format: parquet`, a stream that commits an empty view still has one zero-row Parquet part, so an external table always matches a file.

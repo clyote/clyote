@@ -177,5 +177,5 @@ Offline tests cover configuration, schema/value mapping, generated query plans,
 the five mode pairs, multi-stream publication, retries, cancellation, and
 failure boundaries through injected ports. A disposable BigQuery run is still
 required to verify real table schemas, transactions, duplicate-key outcomes,
-native values, and streaming-buffer behavior. Do not promote BigQuery cells in
-the compatibility matrix until that evidence is recorded.
+native values, and streaming-buffer behavior. Until then the BigQuery cells of the
+compatibility matrix are provisional.

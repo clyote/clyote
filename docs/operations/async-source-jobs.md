@@ -40,7 +40,7 @@ updater rotates, a separate bounded locator keeps the original job identity
 stable across subsequent rotations. Its address uses the request shape with
 the affected credential fields replaced by fixed markers, plus the referenced
 secret names. Its contents contain the original identity, without credentials,
-URLs or response bodies. Existing job hashes remain unchanged; an existing job
+URLs or response bodies. An existing job
 can be adopted using its recorded secret pins. The locator is persisted with CAS
 before any new source creation.
 
@@ -48,8 +48,7 @@ A locator whose job record is missing, or an uncertain locator write, fails
 closed with `CLY-EXECUTION-SOURCE-JOB-CONTROL`. This includes interruption after
 writing the locator but before creating the job record. Reconcile the run and
 provider state before choosing recovery; do not delete the binding merely to
-force creation. Resume these jobs with a runtime that understands the locator:
-older binaries do not consult it and cannot preserve this rotation-safe identity.
+force creation.
 
 ## Where a download may go
 
@@ -93,10 +92,9 @@ port 443 is the same origin as no port. `clyote validate` reports a bad entry as
 `CLY-ASYNC-DOWNLOAD-ORIGINS-INVALID`.
 
 A download with no credential (a pre-signed URL on another host, with
-`NoAuth` and no secret) is unchanged: it may go to any safe `https` target.
+`NoAuth` and no secret) may go to any safe `https` target.
 
-The new field is absent from existing pipelines, so their document hashes and
-job identities do not change. Clyote computes a job's identity from the request
+Clyote computes a job's identity from the request
 shape and configuration, not from this list. The origin list is read each time a
 plan is compiled, and a stored address is checked
 against the current list before its request: a `Completed` job whose stored target
@@ -107,21 +105,17 @@ tests against fake HTTP; it has not been exercised against a live provider.
 
 ## Numeric partition and job identifiers
 
-Persisted partition cursors and asynchronous job identities retain their RFC 8785
+Persisted partition cursors and asynchronous job identities are RFC 8785
 hashes. Before using those hashes, Clyote checks that canonicalization
 preserves each numeric value exactly. Equivalent spellings such as `1`, `1.0`,
-and `1e0` keep the same historical hash. A value that would round or underflow,
+and `1e0` have the same hash. A value that would round or underflow,
 such as `9007199254740995` becoming `9007199254740996` or `1e-400` becoming zero,
 fails with a configuration error before child extraction or job lookup,
 control-record creation, and provider job creation. Parent discovery may be
 needed to obtain a partition identifier before this check can run.
-Ordinary full-refresh partition traversal without persistent cursor state keeps
-its existing behavior; asynchronous jobs still require safe persistent identities.
+Ordinary full-refresh partition traversal without persistent cursor state does not
+apply this check; asynchronous jobs still require safe persistent identities.
 
 Supply such identifiers as JSON strings before they become partition keys or
 JSON-RPC job request IDs. Strings preserve their exact contents without numeric
-conversion. This guard does not rewrite hashes, reset cursors, or repair state
-that already combined distinct identifiers. Reconcile any affected persisted
-state and source jobs, then explicitly plan historical replay from a verified
-safe boundary; changing the identifier representation alone cannot recover
-records skipped by an earlier collided cursor.
+conversion.

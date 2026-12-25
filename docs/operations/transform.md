@@ -1,6 +1,6 @@
 # Transform stages: transform Parquet in object storage
 
-One executable, `clyote`, holds both sets of commands. `clyote run` extracts and loads: it reads a source and
+One executable, `clyote`, extracts, loads and transforms. `clyote run` extracts and loads: it reads a source and
 commits what it read to a destination. A transform stage transforms: it reads Parquet from GCS, or what Clyote committed to GCS or a local
 directory, and writes output tables to GCS or a local directory through the commit protocol. Its input is one of two sources: a [`files` source](../reference/sources/files.md),
 any Parquet under a storage prefix, written by anything, so a transform stage runs alone; or a
@@ -178,8 +178,6 @@ Its bucket then holds two areas under the prefix:
 <prefix>/_clyote/staging/<pipeline_id>/<run>/<attempt>/...        the committed objects the pointer names
 <prefix>/data/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-*.parquet   the published copies (flat_parts)
 ```
-
-A stream already published under `<prefix>/raw/<raw_path>/<raw_name>/` stays there.
 
 **Through a `view` source** (the committed view, with the commit guarantees). Copy `bucket` and `prefix` from the
 origin Pipeline's `destination.config`, and name each stream by the origin manifest's stream name, which is also the
@@ -459,8 +457,8 @@ protocol stops at its next check and the run is `cancelled`. The environment is 
 `CLYOTE_PIPELINE_CONFIG_SHA256` (a configuration pin), `CLYOTE_LOCAL_SECRETS_FILE`, `CLYOTE_INSTANCE_MEMORY_BYTES`,
 `CLYOTE_DEDUP_SPILL_DIR` and `CLYOTE_DEDUP_SPILL_MAX_BYTES` (where the run spools its rows and spills the dedup merge of
 each output, and how many bytes those files may hold; unset, the system's temporary directory and 1 GiB),
-and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error keep `clyote`'s names (`clyote_run_lifecycle`,
-`clyote_run_progress`, `clyote_events_publication`, `clyote_panic`), so one log monitor covers both tools.
+and `CLYOTE_TRANSFORM_LOG_LEVEL`. The structured events on standard error have `clyote`'s names (`clyote_run_lifecycle`,
+`clyote_run_progress`, `clyote_events_publication`, `clyote_panic`), so one log monitor covers the extraction and the stages.
 
 ## Where the stage runs from
 
@@ -560,7 +558,7 @@ pipelines:
 ### Timing: from a raw commit to the end of the derived run
 
 Measured on 2026-11-21 on macOS arm64 (10 CPUs, 16 GiB) with `clyote` and `clyote-transform` built in release without LTO, by
-an ignored test that is no longer in the repository, so the figures cannot be reproduced from this tree.
+an ignored test that is not in the repository, so the figures cannot be reproduced from this tree.
 
 The serve project holds the raw stage of a Orbital Herbarium pipeline in its shape (stream
 `survey_details_query` with its output columns, incremental, over a fake API on loopback) and a
@@ -779,8 +777,8 @@ What `clyote run` accepts:
 `dev/scripts/check-transform-tree.sh` proves the dependency rules: `clyote-extract`, `clyote-ops` and the slim build of `clyote` never list `clyote-transform`,
 `clyote-transform-cli` or `datafusion`, default `clyote-transform-cli` and `clyote-runtime --features gcs` never list `clyote-http`, and
 with `--all-features` neither lists `clyote` (`clyote-runtime` also never lists `clyote-transform`, `clyote-transform-cli` or `datafusion`).
-The engine and the stage were run against real GCS with PokeAPI data, and every output was compared with an
-independent oracle. The live proof of 2026-11-18 found zero differences in any output (DataFusion against the Python oracle and against the DuckDB twin). Its full record is in the archived `datafusion-live-proof.md`.
+The engine and the stage were run against real GCS with PokeAPI data on 2026-11-18, and every output was compared
+with an independent oracle in Python and with the same queries in DuckDB: no output differed.
 
 ### How a run applies a stage
 
@@ -863,15 +861,12 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
 - The output pipeline ID `<stage>--<table>` belongs to the transform. Before anything commits, the input run
   marks each ID in the control store (`derived-outputs/<id>.json`, which names the input pipeline). An ID whose
   pointer exists with no mark, because a plain pipeline already has that name, or that another transform marked,
-  is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`. Outputs written before the mark existed are refused the
-  same way, and need their ID marked by hand or a new pipeline ID.
+  is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`.
 - Two outputs never publish into one folder. With `layout: flat_parts`, the first output that publishes into a folder
   owns it (`owners/<raw_path>/<table>.json` names its output pipeline ID), and an output that finds it owned takes the
-  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`. A table already published under
-  `raw/<stage id>--<table>/<table>/` stays there.
+  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`.
 - A new pipeline ID over an older pipeline's published `raw_path` is refused, not merged. When the stage writes
-  `output.raw_path`, each output publishes into `data/<raw_path>/<table>/` (`raw/` for a table already published
-  there). A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
+  `output.raw_path`, each output publishes into `data/<raw_path>/<table>/`. A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
   stops before it writes, and the input run fails in its deduplicating finish with
   `CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED` (failure kind `configuration`). The marker is not relaxed, because two
   pipelines publishing into one folder would mix their parts. Set a `raw_path` of its own in the new destination, or
@@ -926,7 +921,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   directory or a bucket that is not date partitioned does not stop for either reason: it is then merged one committed
   file at a time, and only the run's own rows are sorted and held
   ([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
-- Measured on the audit's workload (rows of 365 bytes, one projection that keeps every row and one aggregation into
+- Measured on a workload of rows of 365 bytes (one projection that keeps every row and one aggregation into
   50 groups, both `append_deduped` to a local directory), with `clyote run NAME` and no other flag or
   variable, on macOS: the peak resident memory is 127 MiB at 100 thousand rows and 128 to 138 MiB at 400 thousand,
   and the peak heap stays between 30 and 40 MiB from 20 to 400 thousand rows (`cli/transform/tests/memory.rs`; in the debug build of that test on Linux it moves between 30 and 52 MiB from 35 to 280 thousand rows, with the size of the input and not with its growth, and the test holds the highest peak of the larger runs to 1.25 times the highest of the smaller ones). One
@@ -938,16 +933,3 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
 - After each output commits, `clyote run` publishes any declared Iceberg snapshot (`iceberg` feature) first and then
   any new-key domain events (`events` feature), while the input run commits only the source cursor (or releases idle
   when no new rows arrived, retrying any pending output snapshot or events).
-
-### Considered and deferred
-
-Core synthetic streams: each output as a stream of the pipeline's own plan, committed in one run with its inputs.
-This would make the commit atomic across outputs. It is deferred, because the core indexes every stream by its
-position in the source manifest:
-
-- 41 `streams[` indexing sites in core non-test source, across 35 files that touch selection or `source_index`.
-- `selected_stream_descriptors` reads `plan.streams[selected.source_index]`, so a stream without a manifest entry
-  fails there.
-- Estimated size: several hundred to about 1500 lines in core, plus commit-protocol tests for cursors, manifests,
-  Iceberg publication and deduplication. A maintainer must review the commit protocol before it starts.
-
