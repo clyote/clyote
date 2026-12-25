@@ -1615,6 +1615,15 @@ fn with_a_zone(n: u32) -> String {
     format!("{}T00:00:00Z", day(n))
 }
 
+/// What the dated stream adds to its records: nothing, or `seen_at`, a copy of `updated_at` that
+/// is or is not the cursor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Adds {
+    Nothing,
+    Cursor,
+    AnotherField,
+}
+
 /// One live run into a `local` destination partitioned by the day of the cursor: two rows on each
 /// of six days, their dates written by `stamp` in the cursor's `format`, and an API that takes no
 /// end bound.
@@ -1623,7 +1632,13 @@ fn dated(
     format: &str,
     stamp: fn(u32) -> String,
     fallback_invalid: bool,
+    adds: Adds,
 ) -> (Source, Workspace, Vec<Row>) {
+    let cursor = if adds == Adds::Cursor {
+        "seen_at"
+    } else {
+        "updated_at"
+    };
     let items = seeded_items(&[("", 1000)])
         .into_iter()
         .map(|mut item| {
@@ -1644,15 +1659,34 @@ fn dated(
             &format!("format: \"{format}\""),
             1,
         )
-        .replace("@BASE@", &api.base_url);
+        .replace("@BASE@", &api.base_url)
+        .replacen("cursor_field: updated_at", &format!("cursor_field: {cursor}"), 1);
+    let mut pipeline = fs::read_to_string(ws.dir.join(PIPELINE_FILE))
+        .expect("read the pipeline")
+        .replacen("\"2026-02-01\"", &format!("\"{}\"", stamp(1)), 1);
+    let manifest = if adds == Adds::Nothing {
+        manifest
+    } else {
+        let column = "      val: { type: string }\n";
+        pipeline = pipeline.replacen(
+            column,
+            &format!("{column}      seen_at: {{ type: string }}\n"),
+            1,
+        );
+        let column = "        val: { type: string }\n";
+        manifest
+            .replacen(column, &format!("{column}        seen_at: {{ type: string }}\n"), 1)
+            .replacen(
+                "    records_path: [items]\n",
+                "    records_path: [items]\n    transform_before_filtering: true\n    transformations:\n      add_fields:\n        seen_at: \"{{ record['updated_at'] }}\"\n",
+                1,
+            )
+    };
     fs::write(ws.dir.join("manifests/shape/manifest.yaml"), manifest).expect("write the manifest");
     // The pipeline ends inside its `output` block, so the policy goes at its end.
-    let pipeline = fs::read_to_string(ws.dir.join(PIPELINE_FILE))
-        .expect("read the pipeline")
-        .replacen("\"2026-02-01\"", &format!("\"{}\"", stamp(1)), 1)
-        + &format!(
-            "  date_partitioning:\n    source_path:\n      - updated_at\n    source_type: date-time\n    fallback_invalid: {fallback_invalid}\n"
-        );
+    pipeline += &format!(
+        "  date_partitioning:\n    source_path:\n      - {cursor}\n    source_type: date-time\n    fallback_invalid: {fallback_invalid}\n"
+    );
     fs::write(ws.dir.join(PIPELINE_FILE), pipeline).expect("write the pipeline");
     let (code, live, err) = ws.live();
     assert_eq!(code, Some(0), "live run: {live} {err}");
@@ -1681,7 +1715,7 @@ fn replace_finds_rows_filed_under_the_day_of_their_extraction(
     stamp: fn(u32) -> String,
 ) {
     let mut dest = Local::new();
-    let (_api, ws, seeded) = dated(&mut dest, format, stamp, true);
+    let (_api, ws, seeded) = dated(&mut dest, format, stamp, true, Adds::Nothing);
     let paths = dest.view_paths("items");
     assert!(
         paths
@@ -1705,9 +1739,9 @@ fn local_replace_holds_each_row_once_when_a_cursor_in_epoch_seconds_falls_back()
 
 /// Each row lies in the folder of its cursor's day, so a folder outside the range is not read: a
 /// repair that read the damaged object would fail.
-fn replace_reads_no_folder_outside_the_range(format: &str, fallback_invalid: bool) {
+fn replace_reads_no_folder_outside_the_range(format: &str, fallback_invalid: bool, adds: Adds) {
     let mut dest = Local::new();
-    let (_api, ws, seeded) = dated(&mut dest, format, with_a_zone, fallback_invalid);
+    let (_api, ws, seeded) = dated(&mut dest, format, with_a_zone, fallback_invalid, adds);
     let outside = dest
         .view_paths("items")
         .into_iter()
@@ -1721,10 +1755,27 @@ fn replace_reads_no_folder_outside_the_range(format: &str, fallback_invalid: boo
 
 #[test]
 fn local_replace_reads_no_folder_outside_the_range_when_the_policy_does_not_fall_back() {
-    replace_reads_no_folder_outside_the_range("%Y-%m-%dT%H:%M:%SZ", false);
+    replace_reads_no_folder_outside_the_range("%Y-%m-%dT%H:%M:%SZ", false, Adds::Nothing);
 }
 
 #[test]
 fn local_replace_reads_no_folder_outside_the_range_when_the_policy_reads_every_cursor_value() {
-    replace_reads_no_folder_outside_the_range("%Y-%m-%dT%H:%M:%S%z", true);
+    replace_reads_no_folder_outside_the_range("%Y-%m-%dT%H:%M:%S%z", true, Adds::Nothing);
+}
+
+#[test]
+fn local_replace_reads_no_folder_outside_the_range_when_add_fields_writes_another_field() {
+    let format = "%Y-%m-%dT%H:%M:%S%z";
+    replace_reads_no_folder_outside_the_range(format, true, Adds::AnotherField);
+}
+
+/// The partitioning reads the row before the cursor is added to it, and files the row under the
+/// day it was extracted.
+#[test]
+fn local_replace_holds_each_row_once_when_add_fields_makes_the_cursor() {
+    let mut dest = Local::new();
+    let format = "%Y-%m-%dT%H:%M:%SZ";
+    let (_api, ws, seeded) = dated(&mut dest, format, with_a_zone, false, Adds::Cursor);
+    replace_two_days(&ws);
+    assert_eq!(dest.rows("items"), seeded, "each row once");
 }

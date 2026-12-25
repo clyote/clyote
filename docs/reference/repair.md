@@ -398,14 +398,14 @@ What a failure leaves behind:
 - A row of the period the destination holds without a cursor value is kept: it cannot be told to belong to the
   period.
 - A stream whose `dt=` folders come from another field than the cursor prunes no folder: every object of the view
-  is read.
+  is read. So does a stream whose `add_fields` writes the cursor's field, with or without `fallback_invalid`: the
+  partitioning reads the row before the transformations, so a row can lie in another day than its cursor's.
 - With `fallback_invalid: true`, a row whose value the date partitioning cannot read lies in the folder of the day
   it was extracted. So every object is read when the partitioning cannot read one of the forms of the cursor
   (`incremental.format` and each of `read_formats`), such as a date-time without a zone, epoch seconds or
-  milliseconds, or a date alone under `source_type: date-time`. The same holds when a transformation of the stream
-  does more than remove fields, because the partitioning reads the row before it. Such a repair takes longer the
-  larger its view, inside the run's deadline. A row with no value, or with one that is no date, is kept wherever it
-  lies, as above.
+  milliseconds, or a date alone under `source_type: date-time`. A row with no value, or with one that is no date,
+  is kept wherever it lies, as above.
+- A repair that reads every object of the view takes longer the larger the view, inside the run's deadline.
 - The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.

@@ -83,19 +83,23 @@ pub(super) fn day_outside(day: NaiveDate, begin: DateTime<Utc>, end: DateTime<Ut
 /// Whether the destination's `partition_date=` folders are days of the cursor, so that a folder
 /// outside the window holds no row of the period.
 ///
-/// The policy has to read the cursor's field. One that refuses a value it cannot read gave every
-/// row the day of its value. One that falls back (`fallback_invalid`) files such a row under the
-/// day it was extracted, so it has to read each form the cursor reads, and as the same day. It
-/// reads the row before the stream's transformations: one that does more than remove fields may
-/// leave the cursor another value than the policy saw. A row with no value, or with a broken one,
-/// then lies in the folder of its extraction day; it has no cursor in the period and is kept.
+/// The policy has to read the cursor's field, and it reads the row before the stream's
+/// transformations: a cursor an `AddFields` writes is not the value it saw. A policy that refuses a
+/// value it cannot read gave every row the day of its value. One that falls back
+/// (`fallback_invalid`) files such a row under the day it was extracted, so it has to read each
+/// form the cursor reads, and as the same day. A row with no value, or with a broken one, then lies
+/// in the folder of its extraction day; it has no cursor in the period and is kept.
 fn folders_are_days_of(
     policy: &DatePartitionPolicy,
     resolution: &RepairResolution,
     transformations: &[RecordTransform],
 ) -> bool {
     let field = resolution.cursor_field();
-    if policy.source_path() != [field] {
+    if policy.source_path() != [field]
+        || transformations
+            .iter()
+            .any(|transformation| transformation.adds_to_field(field))
+    {
         return false;
     }
     // Far from the probe's day, so that a fallback cannot pass for a reading.
@@ -114,14 +118,11 @@ fn folders_are_days_of(
     let Ok(probe) = DateTime::parse_from_rfc3339("2026-02-24T07:45:36.123456+14:00") else {
         return false;
     };
-    transformations
-        .iter()
-        .all(|transformation| matches!(transformation, RecordTransform::FieldRemove { .. }))
-        && resolution.in_read_formats(probe).is_some_and(|values| {
-            values
-                .into_iter()
-                .all(|value| day_of(value).is_ok_and(|day| day == "2026-02-23"))
-        })
+    resolution.in_read_formats(probe).is_some_and(|values| {
+        values
+            .into_iter()
+            .all(|value| day_of(value).is_ok_and(|day| day == "2026-02-23"))
+    })
 }
 
 /// Split `rows` into how many lie in the period and the rows that do not, which are what a

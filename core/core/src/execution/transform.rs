@@ -190,6 +190,12 @@ impl RecordTransform {
         }
     }
 
+    /// Whether this is an `AddFields` that writes the record's own field `name`, or inside it.
+    pub(super) fn adds_to_field(&self, name: &str) -> bool {
+        matches!(self, Self::FieldAdd { fields, .. }
+            if fields.iter().any(|field| field.path.first().is_some_and(|first| first == name)))
+    }
+
     /// What a field at `path` is called after this transformation, when it renames keys.
     pub(super) fn rename_path(&self, path: &mut [String]) {
         match self {
