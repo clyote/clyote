@@ -73,6 +73,7 @@ macro_rules! scenario_tests {
 #[path = "../support/document_args.rs"]
 mod document_args;
 mod driver;
+mod killed;
 #[path = "../../../../dev/test-fixtures/src/write_modes.rs"]
 mod suite;
 

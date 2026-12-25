@@ -22,6 +22,7 @@ use clyote_local::LocalObjectStore;
 use serde_json::Value;
 
 use crate::driver::{self, Workspace};
+use crate::killed;
 use crate::suite::{
     GuaranteeClass, Harness, PAIRS, PIPELINE_ID, Pair, RunReport, RunRequest, STREAM, Seen, Source,
     resume_after_crash, run_scenario,
@@ -232,6 +233,19 @@ impl Harness for Local {
     fn republishes_deduplicated_view(&self) -> bool {
         true
     }
+}
+
+impl killed::Killable for Local {
+    fn documents(&self) -> (&Workspace, String) {
+        (self.workspace(), self.fields())
+    }
+}
+
+/// The full profile: it waits for the leases of the killed runs.
+#[test]
+#[ignore = "full profile: waits for the 90 s lease of the killed runs"]
+fn full_local_a_load_killed_at_every_commit_equals_an_uninterrupted_load() {
+    killed::a_load_killed_at_every_commit(|| Local::new("parquet"));
 }
 
 fn harnesses() -> Vec<Local> {

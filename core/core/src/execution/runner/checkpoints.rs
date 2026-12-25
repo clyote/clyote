@@ -297,6 +297,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     .map_err(|_| ExecutionError::Sink)?
             }
         };
+        if !read_again {
+            self.abort_at_page_commit("page_commit_sent", index);
+        }
         if let (Some(generation), Some(supervisor)) =
             (generation, self.lease_supervisor.as_deref_mut())
         {

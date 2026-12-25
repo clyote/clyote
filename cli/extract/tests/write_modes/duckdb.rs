@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::driver::Workspace;
+use crate::killed;
 use crate::suite::{
     GuaranteeClass, Harness, Pair, RunReport, RunRequest, STREAM, Seen, Source, run_scenario,
 };
@@ -180,6 +181,19 @@ impl Harness for DuckDb {
     fn names_empty_overwrite_refusal(&self) -> bool {
         false
     }
+}
+
+impl killed::Killable for DuckDb {
+    fn documents(&self) -> (&Workspace, String) {
+        (self.workspace(), self.fields())
+    }
+}
+
+/// The full profile: it waits for the leases of the killed runs.
+#[test]
+#[ignore = "full profile: waits for the 90 s lease of the killed runs"]
+fn full_duckdb_a_load_killed_at_every_commit_equals_an_uninterrupted_load() {
+    killed::a_load_killed_at_every_commit(DuckDb::new);
 }
 
 /// Runs the scenario `name`.

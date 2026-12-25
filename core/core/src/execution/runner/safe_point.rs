@@ -18,6 +18,7 @@ use crate::cursor_notes::{CursorNote, CursorNoteKind};
 use crate::execution::cursor::{Cursor, CursorKind, integer_cursor_value};
 use crate::execution::cursor_boundary::{BoundaryPoint, CursorBoundary, boundary_point};
 use crate::execution::{Clock, ExecutionError, HttpPort, Mode, RecordSink, Result, SyncMode};
+use crate::product::env::{TEST_ABORT_AT, crash_point};
 use serde_json::{Map, Value};
 
 /// What the run knows of one stream's commits while it reads.
@@ -25,6 +26,8 @@ pub(in crate::execution) struct StreamCommits {
     due: CommitDue,
     /// The requests, pages and records the run had used at the last commit.
     used: [usize; 3],
+    /// The commits made between two pages.
+    page_commits: u32,
     /// Where a limit reached before the next commit takes the stream back to.
     kept: Option<Box<Committed>>,
     /// The window being read, when a commit may end between two of its pages.
@@ -62,6 +65,7 @@ impl StreamCommits {
         Self {
             due: CommitDue::starting(now),
             used,
+            page_commits: 0,
             kept: None,
             pages: None,
             unsorted: false,
@@ -228,7 +232,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             return Ok(());
         }
         let records = self.checkpoint_boundary_at(index, Some(&candidate));
+        if let Some(commits) = self.commits.get_mut(&index) {
+            commits.page_commits += 1;
+        }
+        self.abort_at_page_commit("page_commit_before", index);
         self.commit_cursor(index, candidate, records, false)?;
+        self.abort_at_page_commit("page_commit_after", index);
         if let Some(pages) = self
             .commits
             .get_mut(&index)
@@ -242,6 +251,21 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             return Err(ExecutionError::Deadline);
         }
         Ok(())
+    }
+
+    /// Stop the process dead at `point` of a commit between pages when the test variable names
+    /// `point:N`, the stream's Nth. A shipped build reads no variable (see `crash_point`).
+    pub(super) fn abort_at_page_commit(&self, point: &str, index: usize) {
+        let Some(named) = crash_point(TEST_ABORT_AT) else {
+            return;
+        };
+        let commit = self
+            .commits
+            .get(&index)
+            .map_or(0, |commits| commits.page_commits);
+        if named == format!("{point}:{commit}") {
+            std::process::abort();
+        }
     }
 
     /// The source did not list the oldest records first. Say so once, make no more commits
