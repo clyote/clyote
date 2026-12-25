@@ -123,6 +123,14 @@ impl<O: ObjectPort> MixedRecordSink<O> {
         )
     }
 
+    pub(super) fn run_rows(&self, stream_index: usize) -> usize {
+        self.deduplicating.run_rows(stream_index)
+    }
+
+    pub(super) fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.deduplicating.discard_spilled_committed(stream_index)
+    }
+
     pub(super) fn set_selected(&mut self, selected: &BTreeSet<usize>, partitioned: bool) {
         self.regular.set_selected(selected, partitioned);
         self.deduplicating.set_selected(selected);
@@ -218,7 +226,8 @@ impl<O: ObjectPort> MixedRecordSink<O> {
             .with_object_store(object_store)
             .finish_counting(input, progress)?;
         // The record cap is for the whole run, so it is checked over both: the regular streams
-        // stage apart from the compacted ones. Rows a merge by object copied are the table's.
+        // stage apart from the compacted ones. Rows of a view that can be merged by object are
+        // the table's, not the run's.
         let records = regular_output
             .objects
             .iter()

@@ -929,6 +929,19 @@ pub trait CompletingRecordSink: RecordSink {
         Err(ExecutionError::Unsupported)
     }
 
+    /// The rows of the run this sink holds for `stream_index`, when it can merge the stream's
+    /// committed view one object at a time (see [`crate::dedup::ByObjectStream`]). `None` when
+    /// it cannot.
+    fn rows_for_object_merge(&self, _stream_index: usize) -> Option<usize> {
+        None
+    }
+
+    /// Drop what a spilling sink holds of the committed view of `stream_index`, which is then
+    /// merged one object at a time. `false` when the sink cannot go on that way.
+    fn discard_spilled_committed(&mut self, _stream_index: usize) -> bool {
+        false
+    }
+
     /// Finish deduplicated output while periodically checking the run's lease,
     /// deadline, and cancellation state. Implementations that do not perform
     /// long-running compaction may use the default single checkpoint.

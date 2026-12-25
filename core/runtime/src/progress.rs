@@ -800,6 +800,14 @@ impl<S: CompletingRecordSink> CompletingRecordSink for ProgressSink<S> {
         self.inner.spills_deduplication()
     }
 
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        self.inner.rows_for_object_merge(stream_index)
+    }
+
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.inner.discard_spilled_committed(stream_index)
+    }
+
     fn spill_committed_object(
         &mut self,
         stream_index: usize,

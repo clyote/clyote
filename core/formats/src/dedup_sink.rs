@@ -200,10 +200,11 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
     }
 
     /// Drop what was spilled of the committed view of `stream_index`, merged by object instead.
-    pub(crate) fn discard_spilled_committed(&mut self, stream_index: usize) {
-        if let Some(spill) = &mut self.spill {
-            spill.discard_committed(stream_index);
-        }
+    /// `false` when the sink does not spill, or has lost rows of the run it could not write.
+    pub(crate) fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.spill
+            .as_mut()
+            .is_some_and(|spill| spill.discard_committed(stream_index))
     }
 
     /// Decode one committed object of `stream_index` to the spill files (spill mode only).
@@ -412,8 +413,8 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             .map(|(completion, _)| completion)
     }
 
-    /// [`Self::finish`], and how many committed rows a merge by object copied into the staged
-    /// objects. Those are not rows of the run.
+    /// [`Self::finish`], and how many staged rows are the tables' and not the run's, in the views
+    /// that can be merged by object.
     pub(crate) fn finish_counting(
         mut self,
         mut input: clyote_core::execution::DeduplicationInput,
@@ -433,7 +434,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
         stream_indexes.extend(input.committed_objects.keys().copied());
         stream_indexes.extend(input.primary_keys.keys().copied());
         // One run record budget covers every stream's merged (deduplicated)
-        // view; each stream's pre-dedup input keeps the full per-stream cap.
+        // view, see `counted_rows`; each stream's pre-dedup input keeps the full per-stream cap.
         let format = self.destination.format;
         let iceberg_field_ids = self.iceberg_field_ids.clone();
         let progress = SharedDeduplicationProgress(Rc::new(RefCell::new(progress)));
@@ -472,6 +473,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 .unwrap_or_default();
             let mut new_records = self.records.remove(&stream_index).unwrap_or_default();
             let by_object = input.by_object.remove(&stream_index);
+            let run_rows = new_records.len();
             let whole = if by_object.as_ref().is_none_or(|by| by.whole_first) {
                 let before = self.retained.used();
                 let held = new_records.len();
@@ -506,9 +508,11 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             };
             drop(committed);
             if let Some(merged) = whole {
+                let counted = counted_rows(merged.rows.len(), run_rows, by_object.is_some());
                 remaining_records = remaining_records
-                    .checked_sub(merged.rows.len())
+                    .checked_sub(counted)
                     .ok_or(ExecutionError::Budget)?;
+                copied_rows = copied_rows.saturating_add((merged.rows.len() - counted) as u64);
                 if !merged.rows.is_empty() {
                     writer.page(stream_index, &merged.rows)?;
                     // The winners stay live while the writer fills its own buffers.
@@ -742,9 +746,12 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 match winners {
                     Ok(winners) => {
                         chunk.flush(&mut writer, stream_index, &mut self.retained)?;
+                        let run_rows = self.ordinals.get(&stream_index).copied().unwrap_or(0);
+                        let counted = counted_rows(winners, run_rows, by_object.is_some());
                         remaining_records = remaining_records
-                            .checked_sub(winners)
+                            .checked_sub(counted)
                             .ok_or(ExecutionError::Budget)?;
+                        copied_rows = copied_rows.saturating_add((winners - counted) as u64);
                         continue;
                     }
                     // Nothing is staged: merge by object, with the run's rows still on disk.
@@ -753,7 +760,9 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 }
             }
             let by = by_object.ok_or(ExecutionError::Configuration)?;
-            spill.discard_committed(stream_index);
+            if !spill.discard_committed(stream_index) {
+                return Err(ExecutionError::DedupSpillUnusable);
+            }
             let run_rows = self.ordinals.get(&stream_index).copied().unwrap_or(0);
             if !by.proven && (run_rows > 0 || by.schema_changed) {
                 dedup_by_object::require_one_row_per_key(
@@ -819,6 +828,16 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             completion(&self.retained, output, incremental)?,
             copied_rows,
         ))
+    }
+}
+
+/// What a whole merge takes from the run's record budget. For a view that could also be merged
+/// by object the rows are the table's, so only the run's count, as they do by object.
+fn counted_rows(merged: usize, run_rows: usize, by_object: bool) -> usize {
+    if by_object {
+        merged.min(run_rows)
+    } else {
+        merged
     }
 }
 

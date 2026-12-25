@@ -603,6 +603,8 @@ pub(crate) struct SpillState {
     pending: BTreeMap<usize, Vec<Vec<u8>>>,
     pending_bytes: usize,
     streams: BTreeMap<usize, StreamFiles>,
+    /// Held rows could not be written, and are gone: nothing may be merged any more.
+    lost_rows: bool,
 }
 
 impl SpillState {
@@ -612,6 +614,7 @@ impl SpillState {
             pending: BTreeMap::new(),
             pending_bytes: 0,
             streams: BTreeMap::new(),
+            lost_rows: false,
         }
     }
 
@@ -623,7 +626,11 @@ impl SpillState {
     }
 
     /// Drop what was spilled of the committed view of `stream`, which is merged another way.
-    pub(crate) fn discard_committed(&mut self, stream: usize) {
+    /// `false`, and nothing dropped, once rows of the run were lost.
+    pub(crate) fn discard_committed(&mut self, stream: usize) -> bool {
+        if self.lost_rows {
+            return false;
+        }
         if let Some(files) = self.streams.get_mut(&stream) {
             if let Some(file) = files.committed.take() {
                 self.session.remove(file);
@@ -631,6 +638,7 @@ impl SpillState {
             files.committed_rows = 0;
             files.committed_object_bytes = 0;
         }
+        true
     }
 
     /// The bytes held run rows are charged at.
@@ -649,6 +657,15 @@ impl SpillState {
         &mut self,
         meter: &mut RetainedMeter,
     ) -> Result<(), ExecutionError> {
+        let written = self.write_pending();
+        self.lost_rows |= written.is_err();
+        written?;
+        meter.release(self.pending_bytes);
+        self.pending_bytes = 0;
+        Ok(())
+    }
+
+    fn write_pending(&mut self) -> Result<(), ExecutionError> {
         for (stream, rows) in std::mem::take(&mut self.pending) {
             let files = self.streams.entry(stream).or_default();
             if files.current.is_none() {
@@ -661,8 +678,6 @@ impl SpillState {
             }
             writer.finish()?;
         }
-        meter.release(self.pending_bytes);
-        self.pending_bytes = 0;
         Ok(())
     }
 
@@ -686,6 +701,35 @@ impl SpillState {
         }
         // The held run rows go to disk first, so the object has the whole buffer.
         self.flush_pending(meter)?;
+        let used = meter.used();
+        let spilled = self.spill_object(
+            format,
+            schema,
+            stream,
+            object,
+            max_records,
+            max_bytes,
+            progress,
+            meter,
+        );
+        if spilled.is_err() {
+            meter.release(meter.used().saturating_sub(used));
+        }
+        spilled
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spill_object(
+        &mut self,
+        format: DestinationFormat,
+        schema: &Value,
+        stream: usize,
+        object: Vec<u8>,
+        max_records: usize,
+        max_bytes: usize,
+        progress: &mut dyn DeduplicationProgress,
+        meter: &mut RetainedMeter,
+    ) -> Result<(), ExecutionError> {
         progress.checkpoint()?;
         let files = self.streams.entry(stream).or_default();
         files.committed_object_bytes = files.committed_object_bytes.saturating_add(object.len());
@@ -786,6 +830,8 @@ impl SpillState {
     ) -> Result<usize, ExecutionError> {
         let mark = self.session.mark();
         let used = meter.used();
+        // Rows held in memory would be gone with the refused merge.
+        let keep_on_refusal = keep_on_refusal && !self.pending.contains_key(&stream);
         let mut files = self.streams.remove(&stream).unwrap_or_default();
         let pending = self.pending.remove(&stream).unwrap_or_default();
         let budget = MergeBudget::for_limit(meter.metrics().limit_bytes);

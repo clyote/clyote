@@ -817,6 +817,24 @@ impl<O: ObjectPort> CompletingRecordSink for ConfiguredRecordSink<O> {
         }
     }
 
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        match self {
+            Self::Deduplicating(sink) => Some(sink.run_rows(stream_index)),
+            Self::Mixed(sink) => Some(sink.run_rows(stream_index)),
+            Self::Avro(_) | Self::Parquet(_) | Self::Csv(_) | Self::Orc(_) | Self::Jsonl(_) => None,
+        }
+    }
+
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        match self {
+            Self::Deduplicating(sink) => sink.discard_spilled_committed(stream_index),
+            Self::Mixed(sink) => sink.discard_spilled_committed(stream_index),
+            Self::Avro(_) | Self::Parquet(_) | Self::Csv(_) | Self::Orc(_) | Self::Jsonl(_) => {
+                false
+            }
+        }
+    }
+
     fn spill_committed_object(
         &mut self,
         stream_index: usize,
