@@ -632,8 +632,8 @@ pub(crate) fn decode_bq_row(wire_row: &Value, fields: &[Value]) -> Result<Value,
     Ok(Value::Object(obj))
 }
 
-fn decode_bq_cell(val: &Value, field: &Value) -> Result<Value, ExecutionError> {
-    if val.is_null() {
+fn decode_bq_cell(value: &Value, field: &Value) -> Result<Value, ExecutionError> {
+    if value.is_null() {
         return Ok(Value::Null);
     }
     let mode = field
@@ -645,7 +645,7 @@ fn decode_bq_cell(val: &Value, field: &Value) -> Result<Value, ExecutionError> {
         if let Some(obj) = scalar_field.as_object_mut() {
             obj.insert("mode".to_owned(), json!("NULLABLE"));
         }
-        if let Some(items) = val.as_array() {
+        if let Some(items) = value.as_array() {
             return items
                 .iter()
                 .map(|item| decode_bq_cell(item.get("v").unwrap_or(item), &scalar_field))
@@ -659,43 +659,43 @@ fn decode_bq_cell(val: &Value, field: &Value) -> Result<Value, ExecutionError> {
         .and_then(Value::as_str)
         .unwrap_or("STRING");
     Ok(match bq_type.to_ascii_uppercase().as_str() {
-        "INTEGER" | "INT64" => val
+        "INTEGER" | "INT64" => value
             .as_i64()
-            .or_else(|| val.as_str().and_then(|s| s.parse::<i64>().ok()))
-            .map_or_else(|| val.clone(), |n| json!(n)),
-        "FLOAT" | "FLOAT64" => val
+            .or_else(|| value.as_str().and_then(|s| s.parse::<i64>().ok()))
+            .map_or_else(|| value.clone(), |n| json!(n)),
+        "FLOAT" | "FLOAT64" => value
             .as_f64()
-            .or_else(|| val.as_str().and_then(|s| s.parse::<f64>().ok()))
+            .or_else(|| value.as_str().and_then(|s| s.parse::<f64>().ok()))
             .and_then(serde_json::Number::from_f64)
-            .map_or_else(|| val.clone(), Value::Number),
+            .map_or_else(|| value.clone(), Value::Number),
         // The number keeps the digits of the text: a double holds about 16 of them.
-        "NUMERIC" | "BIGNUMERIC" => val
+        "NUMERIC" | "BIGNUMERIC" => value
             .as_str()
             .and_then(|s| s.parse::<serde_json::Number>().ok())
-            .map_or_else(|| val.clone(), Value::Number),
-        "BOOLEAN" | "BOOL" => val
+            .map_or_else(|| value.clone(), Value::Number),
+        "BOOLEAN" | "BOOL" => value
             .as_bool()
-            .or_else(|| val.as_str().and_then(|s| s.parse::<bool>().ok()))
-            .map_or_else(|| val.clone(), Value::Bool),
+            .or_else(|| value.as_str().and_then(|s| s.parse::<bool>().ok()))
+            .map_or_else(|| value.clone(), Value::Bool),
         // Whole microseconds, as the request asks. Another form is refused, never guessed at.
-        "TIMESTAMP" => val
+        "TIMESTAMP" => value
             .as_str()
             .and_then(|s| s.parse::<i64>().ok())
             .and_then(DateTime::<Utc>::from_timestamp_micros)
             .map(|dt| Value::String(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)))
             .ok_or(ExecutionError::Response)?,
-        "JSON" => val
+        "JSON" => value
             .as_str()
             .and_then(|s| serde_json::from_str(s).ok())
-            .unwrap_or_else(|| val.clone()),
+            .unwrap_or_else(|| value.clone()),
         "RECORD" | "STRUCT" => {
             if let Some(children) = field.get("fields").and_then(Value::as_array) {
-                decode_bq_row(val, children)?
+                decode_bq_row(value, children)?
             } else {
-                val.clone()
+                value.clone()
             }
         }
-        _ => val.clone(),
+        _ => value.clone(),
     })
 }
 
