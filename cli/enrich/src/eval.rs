@@ -32,8 +32,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use clyote_enrich::{
-    Checkpoint, Diagnostic, EnrichBlock, EnrichedRow, ExecItem, Executor, MemoryCache, RunContext,
-    RunOptions, Source, StopReason, SystemClock,
+    Checkpoint, Diagnostic, EnrichBlock, EnrichedRow, ExecItem, Executor, MemoryCache, Mode,
+    RunContext, RunOptions, Source, StopReason, SystemClock,
 };
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
@@ -394,8 +394,12 @@ fn read_set(path: &Path) -> Result<Vec<Labelled>, Diagnostic> {
 }
 
 /// The block of one model: the table keeps the chain only, and every operation of it calls `model`.
+/// An evaluation calls the model one item at a time, so it runs online whatever the stage's mode:
+/// in batch mode the executor leaves the token and call limits to the jobs it submits.
 fn block_for(block: &EnrichBlock, table: &str, chain: &[String], model: &str) -> EnrichBlock {
     let mut block = block.clone();
+    block.mode = Mode::Online;
+    block.batch = None;
     block.model.name = model.to_owned();
     for output in block.outputs.iter_mut().filter(|o| o.table == table) {
         output.operations.retain(|op| chain.contains(&op.name));

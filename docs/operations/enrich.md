@@ -641,12 +641,13 @@ The set is a JSON Lines file, at most 10 000 lines and 16 MiB. Each line has exa
 
 The stage is used as it is; only the model changes. Each model replaces the model of the operation and of the operations
 it reads, and runs with an empty cache of its own, so each is really asked. Every call counts against the three token limits and
-its usage joins the stage's spend records, as a run's does, and `allow_input` applies to the set's input. Nothing is committed and no
+its usage joins the stage's spend records, as a run's does, and `allow_input` applies to the set's input. A stage in `mode: batch`
+is evaluated with online calls, under the same token and call limits. Nothing is committed and no
 output table is written. An operation that reads audio is refused. Exit codes: `0` a report, `2` it could not start (`ENR-EVAL-SET-INVALID`,
 `ENR-EVAL-SELECTION-INVALID`), `3` stopped by a limit or a failure (`ENR-EVAL-STOPPED`).
 
 Agreement is a count over a small set: it says nothing about items outside it, and a set that a person labelled once carries that person's
-view. **Unverified.** The command calls a model; it has not been run against one, and no test runs it.
+view. **Unverified.** The command calls a model; it has not been run against one.
 
 ## Analysis: fields cached one by one
 

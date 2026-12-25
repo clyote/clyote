@@ -717,6 +717,49 @@ fn a_plan_counts_every_output_table_and_one_run_cap_over_them() {
 }
 
 #[test]
+fn an_evaluation_of_a_batch_stage_keeps_the_call_limit() {
+    let world = World::new("eval-batch");
+    let (fake, generated) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-eval", &fake.endpoint);
+    settings.ops = Ops::Summaries;
+    settings.mode = "  mode: batch\n";
+    settings.max_calls_per_run = Some(1);
+    let pipeline = world.write_pipeline(&settings);
+    let text = std::fs::read_to_string(&pipeline)
+        .unwrap()
+        .replace("from: transcript", "from: input.memo_id");
+    std::fs::write(&pipeline, text).unwrap();
+    let set = world.dir.join("set.jsonl");
+    std::fs::write(
+        &set,
+        "{\"id\":\"a\",\"input\":{\"memo_id\":\"r1\"},\"label\":\"x\"}\n\
+         {\"id\":\"b\",\"input\":{\"memo_id\":\"r2\"},\"label\":\"y\"}\n",
+    )
+    .unwrap();
+    let set = set.display().to_string();
+    let args = [
+        "eval",
+        "--operation",
+        "summary",
+        "--set",
+        &set,
+        "--models",
+        "model-one,model-two",
+        "--json",
+    ];
+
+    let (code, result, stderr) = parsed(
+        world
+            .enrich(&args, &pipeline)
+            .output()
+            .expect("run clyote enrich eval"),
+    );
+    assert_eq!(code, Some(3), "{result} {stderr}");
+    assert!(stderr.contains("ENR-BUDGET-EXHAUSTED"), "{stderr}");
+    assert_eq!(generated.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn an_idempotency_key_that_is_not_one_cannot_start_a_run() {
     let world = World::new("bad-key");
     world.publish_origin("origin-1", &survey_memos(1));
