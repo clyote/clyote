@@ -293,6 +293,9 @@ pub(super) struct Cursor {
     /// before the lookback boundary (the same window) and stops paging at the first page
     /// that ends before it, as the stop-condition decorator does.
     pub(super) data_feed: bool,
+    /// `oldest_first`: the source lists the oldest records first, so a run may commit between
+    /// two pages.
+    pub(super) oldest_first: bool,
     /// `is_compare_strictly`: a window whose start equals the end is not requested.
     pub(super) compare_strictly: bool,
     /// `global_substream_cursor`: one cursor value for every partition of a substream, read as the
@@ -602,10 +605,19 @@ pub(super) fn cursor(v: &Value, context: &Context<'_>) -> Result<Cursor> {
         start_value: None,
         client_side,
         data_feed,
+        oldest_first: oldest_first(v)?,
         compare_strictly: matches!(v.get("is_compare_strictly"), Some(Value::Bool(true))),
         global: matches!(v.get("global_substream_cursor"), Some(Value::Bool(true))),
         start_offset: 0,
     })
+}
+
+fn oldest_first(v: &Value) -> Result<bool> {
+    match v.get("oldest_first") {
+        None | Some(Value::Bool(false)) => Ok(false),
+        Some(Value::Bool(true)) => Ok(true),
+        Some(_) => Err(ExecutionError::Configuration),
+    }
 }
 
 fn incrementing_cursor(v: &Value, context: &Context<'_>) -> Result<Cursor> {
@@ -660,6 +672,7 @@ fn incrementing_cursor(v: &Value, context: &Context<'_>) -> Result<Cursor> {
         start_value: Some(start_value),
         client_side: false,
         data_feed: false,
+        oldest_first: oldest_first(v)?,
         compare_strictly: false,
         global: false,
         start_offset,
@@ -688,6 +701,7 @@ pub(super) fn sync_token_cursor(token: super::sync_token::TokenCursor) -> Result
         start_value: None,
         client_side: false,
         data_feed: false,
+        oldest_first: false,
         compare_strictly: false,
         global: false,
         start_offset: 0,

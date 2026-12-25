@@ -16,6 +16,7 @@ pub(super) fn lower_incremental(incremental: &Value, path: &str) -> Result<Value
                     "start_param",
                     "start_offset",
                     "inject_into",
+                    "oldest_first",
                 ],
             )?;
             require_fields(incremental, path, &["cursor_field"])?;
@@ -59,7 +60,11 @@ pub(super) fn lower_incremental(incremental: &Value, path: &str) -> Result<Value
             copy_fields(
                 incremental,
                 &mut cursor,
-                &[("cursor_field", "cursor_field"), ("start", "start_value")],
+                &[
+                    ("cursor_field", "cursor_field"),
+                    ("start", "start_value"),
+                    ("oldest_first", "oldest_first"),
+                ],
             );
             if let Some(param) = incremental.get("start_param") {
                 let location = incremental["inject_into"]
@@ -70,6 +75,12 @@ pub(super) fn lower_incremental(incremental: &Value, path: &str) -> Result<Value
             return Ok(cursor);
         }
         Some("sync_token") => {
+            if incremental.get("oldest_first").is_some() {
+                return Err(invalid(
+                    format!("{path}/oldest_first"),
+                    "oldest_first needs a datetime or incrementing_count cursor: a sync_token cursor has no order.",
+                ));
+            }
             allow_fields(
                 incremental,
                 path,
@@ -116,6 +127,14 @@ pub(super) fn lower_incremental(incremental: &Value, path: &str) -> Result<Value
             "start_offset",
         ],
     )?;
+    if incremental.get("oldest_first") == Some(&Value::Bool(true))
+        && incremental.get("is_data_feed") == Some(&Value::Bool(true))
+    {
+        return Err(invalid(
+            format!("{path}/oldest_first"),
+            "oldest_first and is_data_feed say opposite orders: a data feed lists the newest records first. Remove one.",
+        ));
+    }
     let mut cursor = json!({"type": "DatetimeCursor"});
     copy_fields(
         incremental,
@@ -129,6 +148,7 @@ pub(super) fn lower_incremental(incremental: &Value, path: &str) -> Result<Value
             ("lookback", "lookback_window"),
             ("beyond", "beyond"),
             ("is_data_feed", "is_data_feed"),
+            ("oldest_first", "oldest_first"),
             ("is_client_side_incremental", "is_client_side_incremental"),
         ],
     );
