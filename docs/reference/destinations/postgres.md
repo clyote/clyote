@@ -62,7 +62,10 @@ crosses a network in the clear.
 
 ## Tables
 
-All tables live in `target_schema`.
+All tables live in `target_schema`. Give Clyote a schema in which only its role can create objects. In PostgreSQL 14
+and older, and in a database upgraded from one of them, every account may create objects in `public`: set
+`target_schema` to a schema of its own, or run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` before the first run, when
+no other account needs that right.
 
 * **`clyote_control_objects`** holds the commit pointer, the terminal record of each run and the
   other control records. It is created with `CREATE TABLE IF NOT EXISTS`, under a transaction

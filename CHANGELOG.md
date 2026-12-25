@@ -23,6 +23,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **Memory:** an Excel, Parquet or ORC file whose repeated text passes the memory limit is refused earlier, and such a Parquet file is no longer called unreadable.
 - **Local folders of a `files` source:** a run says how many links that lead outside the folder or have no target, and names that are not UTF-8, it did not read. A link with no target no longer stops the run.
 
+### Security
+
+- **SQL views of the runs:** the functions the views call are written by the run whenever it makes a view, also when a function of that name is already in the schema. A role that does not own such a function is told so, and the run goes on. Give Clyote a schema in which only its role can create objects. See [Tables](docs/reference/destinations/postgres.md#tables).
+
 ## [0.4.2] - 2026-12-25
 
 ### Added

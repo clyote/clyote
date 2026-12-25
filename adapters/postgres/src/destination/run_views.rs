@@ -482,20 +482,10 @@ fn make(client: &mut Client, schema: &str) -> Result<Outcome, postgres::Error> {
     if !plan.writes() {
         return Ok(Outcome::Current);
     }
-    let names: Vec<&str> = FUNCTIONS.iter().map(|(name, _)| *name).collect();
-    let present: BTreeSet<String> = transaction
-        .query(
-            "SELECT p.proname::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname::text = ANY($2)",
-            &[&schema, &names],
-        )?
-        .iter()
-        .map(|row| row.get(0))
-        .collect();
-    for (name, sql) in FUNCTIONS {
-        // Replaced only with an upgrade: replacing a function needs to own it.
-        if !present.contains(name) || !plan.replace.is_empty() {
-            transaction.batch_execute(&expand(sql, schema))?;
-        }
+    // Written again with every view that is made, so that a view calls no other function of the
+    // name. Replacing one needs to own it: a role that does not is told so.
+    for (_, sql) in FUNCTIONS {
+        transaction.batch_execute(&expand(sql, schema))?;
     }
     for relation in &RELATIONS {
         if plan.create.contains(&relation.name) || plan.replace.contains(&relation.name) {
