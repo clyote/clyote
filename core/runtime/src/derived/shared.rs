@@ -60,6 +60,10 @@ impl<C: CommitControlPort> CommitControlPort for SharedControl<C> {
         self.lock().confirm_place(pipeline_id, timeout)
     }
 
+    fn control_read_limit(&self) -> usize {
+        self.lock().control_read_limit()
+    }
+
     fn read(
         &mut self,
         path: &str,

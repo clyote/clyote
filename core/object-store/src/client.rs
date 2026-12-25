@@ -56,6 +56,11 @@ pub trait StorageClient: Send {
         timeout: Duration,
     ) -> Result<u64, ExecutionError>;
 
+    /// The most bytes [`Self::read_control`] gives of one object.
+    fn control_read_limit(&self) -> usize {
+        clyote_core::commit::MAX_POINTER_BYTES
+    }
+
     fn read_control(
         &mut self,
         bucket: &str,

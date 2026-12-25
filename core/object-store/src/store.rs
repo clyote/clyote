@@ -612,6 +612,13 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
             .and_then(|elsewhere| elsewhere.declared.records.lease_remaining(now))
     }
 
+    fn control_read_limit(&self) -> usize {
+        match &self.elsewhere {
+            Some(elsewhere) => elsewhere.declared.records.control_read_limit(),
+            None => self.client.control_read_limit(),
+        }
+    }
+
     fn read(
         &mut self,
         path: &str,

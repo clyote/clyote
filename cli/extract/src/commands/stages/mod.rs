@@ -779,6 +779,9 @@ fn apply<'a>(
             }
             if !args.json {
                 console.out(&format!("{}: {}", name(step), summary(&answer)));
+                for table in merged_by_file(&answer) {
+                    console.out(&format!("  {}", table.sentence()));
+                }
                 for operation in answer["waiting_operations"]
                     .as_array()
                     .into_iter()
@@ -950,11 +953,17 @@ fn copy(answer: &Value, entry: &mut Map<String, Value>) {
         "cache_hits",
         "cost_usd",
         "cost_unknown",
+        "merged_by_file",
     ] {
         if let Some(value) = answer.get(field).filter(|value| !value.is_null()) {
             entry.insert(field.to_owned(), value.clone());
         }
     }
+}
+
+/// The output tables a stage's result says it merged one file at a time.
+fn merged_by_file(answer: &Value) -> Vec<clyote_core::dedup::ByObjectReport> {
+    serde_json::from_value(answer["merged_by_file"].clone()).unwrap_or_default()
 }
 
 /// One line about a stage that ended with exit code 0.

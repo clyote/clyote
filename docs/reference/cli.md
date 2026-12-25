@@ -744,7 +744,9 @@ replaced, 637 were kept, 1 new file was written.` `--json` adds `merged_by_file`
 table with `stream`, `rows_read`, `files_read`, `files_replaced`, `files_kept` and `files_written`. A replaced
 file was written again without the rows the run changed, or together with other small files. The run also
 writes the event `clyote_run_merged_by_file` (see
-[observability](../operations/observability.md#a-table-merged-one-file-at-a-time)).
+[observability](../operations/observability.md#a-table-merged-one-file-at-a-time)). An output of a
+`transform` or `enrich` stage says the same; when `clyote run` runs the stage, `merged_by_file` is in the
+stage's entry of `stages`.
 
 A run that succeeded but wrote no record and advanced the cursor of none of its incremental streams
 says so, and stays a success (exit code 0). `--json` adds `progress: false` and `progress_streams`, one

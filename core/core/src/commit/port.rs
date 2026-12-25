@@ -227,6 +227,12 @@ pub trait CommitControlPort: Send {
 
     /// Layout-aware stores must refuse a pointer found only in a retired layout. An absent
     /// pointer permits the lease protocol to initialize a pipeline.
+    /// The most bytes [`Self::read`] gives of one record. A commit record over it is never written.
+    /// A store that bounds its control reads says so, and a wrapper forwards it.
+    fn control_read_limit(&self) -> usize {
+        usize::MAX
+    }
+
     fn read(
         &mut self,
         path: &str,
@@ -453,6 +459,10 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         (**self).object_namespace()
     }
 
+    fn control_read_limit(&self) -> usize {
+        (**self).control_read_limit()
+    }
+
     fn read(
         &mut self,
         path: &str,
@@ -647,6 +657,10 @@ impl<'a, S: ?Sized> UntilDeadline<'a, S> {
 impl<S: CommitControlPort + ?Sized> CommitControlPort for UntilDeadline<'_, S> {
     fn object_namespace(&self) -> Option<&str> {
         self.store.object_namespace()
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.store.control_read_limit()
     }
 
     fn read(

@@ -474,13 +474,24 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             let mut new_records = self.records.remove(&stream_index).unwrap_or_default();
             let by_object = input.by_object.remove(&stream_index);
             let run_rows = new_records.len();
+            // The incremental merge keeps files. One written before `table: iceberg` cannot be
+            // kept, so the whole table is written again.
+            let keeps = self.incremental.contains(&stream_index)
+                && match written_field_ids(
+                    self.iceberg_field_ids.as_deref(),
+                    stream_index,
+                    self.destination.schema_of(stream_index),
+                )? {
+                    Some(field_ids) => all_hold_field_ids(&committed, &field_ids)?,
+                    None => true,
+                };
             let whole = if by_object.as_ref().is_none_or(|by| by.whole_first) {
                 let before = self.retained.used();
                 let held = new_records.len();
                 match merge_whole(
                     format,
                     self.destination.schema_of(stream_index),
-                    self.incremental.contains(&stream_index),
+                    keeps,
                     &committed,
                     &mut new_records,
                     primary_key,
@@ -489,6 +500,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                     input.max_bytes,
                     &mut progress.clone(),
                     &mut self.retained,
+                    by_object.is_some(),
                 ) {
                     Ok(merged) => Some(merged),
                     // Nothing is staged and the run's rows are whole: merge by object.
@@ -658,6 +670,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             input.max_bytes,
             &mut progress.clone(),
             &mut self.retained,
+            false,
         )
         .map_err(in_stream(stream_index))?;
         drop(committed);
@@ -804,9 +817,12 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 )
                 .map_err(|error| of_the_run(&by, error))
                 .map_err(in_stream(stream_index))?;
-            let rows = match file {
-                Some(file) => RunRows::Spilled(file.into_placed()?),
-                None => RunRows::Memory(Vec::new()),
+            let (rows, winners_file) = match file {
+                Some(file) => {
+                    let (rows, file) = file.into_placed()?;
+                    (RunRows::Spilled(rows), Some(file))
+                }
+                None => (RunRows::Memory(Vec::new()), None),
             };
             let mut chunk = Chunk::new(chunk_limit);
             let merged = dedup_by_object::merge(
@@ -819,6 +835,10 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             )
             .map_err(in_stream(stream_index))?;
             chunk.flush(&mut writer, stream_index, &mut self.retained)?;
+            // The merge is over, so the next stream has this room of the spill directory.
+            if let Some(file) = winners_file {
+                spill.remove_file(file);
+            }
             remaining_records = remaining_records
                 .checked_sub(merged.run_rows)
                 .ok_or(ExecutionError::Budget)?;
@@ -908,7 +928,7 @@ struct WholeMerge {
 }
 
 /// The whole merge of one stream in memory. A refusal that reached none of `new_records` leaves
-/// them there.
+/// them there, and with `keeps_rows` so does one for room that came later.
 #[allow(clippy::too_many_arguments)]
 fn merge_whole(
     format: DestinationFormat,
@@ -922,6 +942,7 @@ fn merge_whole(
     max_bytes: usize,
     progress: &mut dyn DeduplicationProgress,
     meter: &mut RetainedMeter,
+    keeps_rows: bool,
 ) -> Result<WholeMerge, ExecutionError> {
     if incremental {
         let before = meter.used();
@@ -936,6 +957,7 @@ fn merge_whole(
             max_bytes,
             progress,
             meter,
+            keeps_rows,
         )? {
             dedup::IncrementalOutcome::Merged(merged) => {
                 return Ok(WholeMerge {
@@ -964,6 +986,7 @@ fn merge_whole(
         max_bytes,
         progress,
         meter,
+        keeps_rows,
     )?;
     Ok(WholeMerge {
         rows: deduplicated.rows,
@@ -988,6 +1011,19 @@ fn rule<'a>(
         digest: dedup_by_object::key_digest,
         field_ids: None,
     }
+}
+
+/// Whether every committed file has the IDs a table gives its columns.
+fn all_hold_field_ids(
+    committed: &[Vec<u8>],
+    field_ids: &BTreeMap<String, i64>,
+) -> Result<bool, ExecutionError> {
+    for bytes in committed {
+        if !dedup_by_object::holds_field_ids(bytes, field_ids)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The field ID each column of a stream takes in the files this sink writes, `None` for a stream

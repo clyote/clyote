@@ -1368,6 +1368,11 @@ impl ExecutionPlan {
             );
             let holder = (pipeline_id, run_id.as_str(), attempt_id.as_str());
             self.record_quality(store, holder, "committed", lease_policy.renewal_timeout);
+        } else {
+            // An idle run committed nothing, so it says nothing of the tables it read.
+            for stream in &self.selected_stream_keys {
+                crate::dedup::forget_by_object(stream);
+            }
         }
         let prior_requests = outcome.report.requests;
         let prior_bytes = outcome.report.response_bytes;

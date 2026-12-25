@@ -542,6 +542,7 @@ fn by_object_equals_the_whole_merge_over_random_runs() {
                     1 << 20,
                     &mut reads,
                     &mut RetainedMeter::unbounded(),
+                    false,
                 )
                 .unwrap();
                 whole = write(
@@ -819,4 +820,123 @@ fn a_mixed_run_counts_only_its_own_rows() {
             .sum::<u64>(),
         12
     );
+}
+
+/// Counts the spill files under `dir` each time a committed object is read.
+struct Watching {
+    reads: Reads,
+    dir: std::path::PathBuf,
+    seen: Vec<(String, usize)>,
+}
+
+fn files_under(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            if path.is_dir() { files_under(&path) } else { 1 }
+        })
+        .sum()
+}
+
+impl DeduplicationProgress for Watching {
+    fn checkpoint(&mut self) -> Result<(), ExecutionError> {
+        Ok(())
+    }
+
+    fn bound_write_timeout(&mut self, requested: Duration) -> Result<Duration, ExecutionError> {
+        Ok(requested)
+    }
+
+    fn read_committed(
+        &mut self,
+        object: &ObjectRef,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, ExecutionError> {
+        self.seen
+            .push((object.path.clone(), files_under(&self.dir)));
+        self.reads.read_committed(object, max_bytes)
+    }
+}
+
+#[test]
+fn the_winners_of_a_merged_stream_leave_the_spill_directory() {
+    let mut reads = Reads::default();
+    let mut views = BTreeMap::new();
+    let mut last = String::new();
+    for (index, name) in ["orders", "customer"].into_iter().enumerate() {
+        let format = DestinationFormat::Jsonl;
+        let seed = [row(1, "seed"), row(2, "seed")];
+        let objects = write(&mut reads, format, &schema(), name, &seed, 2);
+        last = objects[0].path.clone();
+        views.insert(
+            index,
+            ByObjectStream {
+                name: name.to_owned(),
+                objects,
+                proven: true,
+                schema_changed: false,
+                whole_first: false,
+            },
+        );
+    }
+    let spill = spill_directory("winners", 1 << 20);
+    let destination = destination(
+        DestinationFormat::Jsonl,
+        WriteMode::AppendDeduped,
+        &schema(),
+    );
+    let written = Written::default();
+    let mut sink = sink(&destination, &written, "run", &[0, 1], 100)
+        .with_dedup_spill(Some(&spill))
+        .unwrap();
+    sink.page(0, &[row(1, "changed")]).unwrap();
+    sink.page(1, &[row(2, "changed")]).unwrap();
+    let mut input = input(0, Vec::new(), None, 1_000);
+    input.primary_keys.insert(1, vec![vec!["id".to_owned()]]);
+    input.by_object = views;
+    let mut watching = Watching {
+        reads,
+        dir: spill.dir.clone(),
+        seen: Vec::new(),
+    };
+
+    sink.finish_deduplicated_supervised_with_metrics(input, &mut watching)
+        .unwrap();
+
+    let of_the_last = watching
+        .seen
+        .iter()
+        .filter(|(path, _)| *path == last)
+        .map(|(_, files)| *files)
+        .collect::<Vec<_>>();
+    assert_eq!(of_the_last, [1], "only its own winners are on disk");
+    std::fs::remove_dir_all(&spill.dir).unwrap();
+}
+
+#[test]
+fn the_reader_of_a_committed_object_shares_its_bytes() {
+    let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
+    for format in [DestinationFormat::Parquet, DestinationFormat::Orc] {
+        let mut reads = Reads::default();
+        let objects = write(&mut reads, format, &schema, "shared", &[row(1, "a")], 1);
+        let bytes = bytes::Bytes::from(reads.0[&objects[0].path].clone());
+        let mut rule = colliding_rule(&schema, &key);
+        rule.format = format;
+        let mut shared = false;
+
+        visit_object(
+            &rule,
+            &bytes,
+            &mut RetainedMeter::unbounded(),
+            &mut reads,
+            &mut |_, _| {
+                shared = !bytes.is_unique();
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert!(shared, "{format:?}: the reader holds a copy");
+    }
 }

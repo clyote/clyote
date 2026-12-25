@@ -218,6 +218,36 @@ fn a_file_without_the_iceberg_field_ids_is_written_again() {
 }
 
 #[test]
+fn an_incremental_merge_keeps_no_file_without_the_iceberg_field_ids() {
+    let mut project = project("iceberg-kept", "parquet", "append_deduped");
+    project.destination["incremental_merge"] = json!(true);
+    let mut store = Store::new("iceberg-kept");
+    let seed = commit(
+        &project,
+        &mut store,
+        "r1",
+        rows(1..=4, 1),
+        &Bounds::records(32),
+    );
+    let table = IcebergFieldIds::default();
+    let iceberg = Bounds {
+        field_ids: Some(&table),
+        ..Bounds::records(32)
+    };
+
+    let numbered = commit(&project, &mut store, "r2", rows(5..=5, 2), &iceberg);
+    assert!(seed.iter().all(|object| !numbered.contains(object)));
+    assert_eq!(records(&numbered), 5);
+
+    let added = commit(&project, &mut store, "r3", rows(6..=6, 3), &iceberg);
+    assert_eq!(
+        added[..numbered.len()],
+        numbered[..],
+        "files with the IDs are kept"
+    );
+}
+
+#[test]
 fn a_table_over_max_total_bytes_takes_the_next_run() {
     use sha2::{Digest, Sha256};
     // Names that do not compress away, so every format holds more bytes than the run may read.
@@ -284,6 +314,24 @@ fn a_table_that_fits_only_without_the_runs_rows_takes_the_next_run() {
         assert_eq!(added[..seed.len()], seed[..], "{label}: every file is kept");
         assert_eq!(records(&added), 64, "{label}");
     }
+}
+
+#[test]
+fn a_schema_change_writes_every_file_again_between_compactions() {
+    let mut project = project("evolved", "parquet", "append_deduped");
+    project.destination["compact_every_runs"] = json!(3);
+    let mut store = Store::new("evolved");
+    let bounds = Bounds::records(32);
+    let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
+    project.destination["schema"]["properties"]["note"] = json!({"type": "string"});
+
+    let evolved = commit(&project, &mut store, "r2", rows(5..=5, 2), &bounds);
+
+    assert!(
+        seed.iter().all(|object| !evolved.contains(object)),
+        "no file of the earlier schema stays: {evolved:?}"
+    );
+    assert_eq!(records(&evolved), 5);
 }
 
 #[test]

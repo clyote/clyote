@@ -433,6 +433,38 @@ fn run_extracts_and_transforms_and_enriches_only_when_told() {
     );
 }
 
+/// A stage table that no longer fits a run is merged one file at a time, and `run` says so.
+#[test]
+fn a_stage_table_merged_by_file_is_told_with_the_run() {
+    let row = |id: u64, name: &str| json!({"id": id, "name": name, "updated_at": format!("2026-06-0{id}T00:00:00Z")});
+    let bundle = Bundle::answering(
+        "merged",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+        vec![
+            json!([row(1, "bulbasaur"), row(2, "ivysaur")]),
+            json!([row(3, "venusaur")]),
+        ],
+    );
+    let file = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&file).expect("the Pipeline");
+    let inputs = "    inputs: [{stream: items}]\n";
+    assert!(text.contains(inputs), "{text}");
+    let limited = text.replace(inputs, &format!("{inputs}    limits: {{max_records: 2}}\n"));
+    std::fs::write(&file, limited).expect("write");
+    let (code, first, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{first} {stderr}");
+    assert!(first["stages"][0]["merged_by_file"].is_null(), "{first}");
+
+    let (code, second, stderr) = bundle.run("key-2", &[]);
+
+    assert_eq!(code, Some(0), "{second} {stderr}");
+    let merged = &second["stages"][0]["merged_by_file"];
+    assert_eq!(merged[0]["rows_read"], 2, "{second} {stderr}");
+    assert!(stderr.contains("clyote_run_merged_by_file"), "{stderr}");
+}
+
 /// The bundle's Pipeline with its transform stage only, writing its `local` destination with no
 /// `path`, so that its folders are those of the project, and its table named `table`.
 fn readable(bundle: &Bundle, table: &str) {

@@ -1,6 +1,7 @@
 //! Structured run lifecycle/resource log events, console output, JSON run results, and error
 //! formatting shared by `clyote run` and `clyote-transform run`.
 use clyote_core::commit::{HistoryReadDiagnostic, RunFailure, RunManifest, TerminalStatus};
+use clyote_core::dedup::ByObjectReport;
 use clyote_core::destinations::RunOutputs;
 use clyote_core::digest::sha256_hex;
 use clyote_core::execution::{
@@ -153,6 +154,42 @@ pub fn idle_published(manifest: &RunManifest) -> Option<Value> {
                 "events": idle.events_published,
             })
         })
+}
+
+/// The tables the run that just ended merged one committed file at a time, each also written as its
+/// `clyote_run_merged_by_file` event: the stream's name and the counts of rows and files. Only a run
+/// that committed says so: empty for a stored outcome and for a run that failed.
+pub fn take_merged_by_file(
+    run_id: &str,
+    pipeline_id: &str,
+    result: &Result<(RunManifest, bool), RunFailure>,
+) -> Vec<ByObjectReport> {
+    let merged = clyote_core::dedup::take_by_object();
+    if !matches!(result, Ok((manifest, false)) if manifest.status == TerminalStatus::Succeeded) {
+        return Vec::new();
+    }
+    for table in &merged {
+        log::emit(&serde_json::json!({
+            "severity": "INFO",
+            "message": clyote_core::product::event::RUN_MERGED_BY_FILE,
+            "run_id": run_id,
+            "pipeline_id": pipeline_id,
+            "stream": table.stream,
+            "rows_read": table.rows_read,
+            "files_read": table.files_read,
+            "files_replaced": table.files_replaced,
+            "files_kept": table.files_kept,
+            "files_written": table.files_written,
+        }));
+    }
+    merged
+}
+
+/// Adds `merged_by_file`, what the run read and wrote of each table merged one file at a time.
+pub fn mark_merged_by_file(value: &mut Value, merged: &[ByObjectReport]) {
+    if !merged.is_empty() {
+        value["merged_by_file"] = serde_json::json!(merged);
+    }
 }
 
 /// Emits one `clyote_run_lifecycle` structured log event per selected stream key.

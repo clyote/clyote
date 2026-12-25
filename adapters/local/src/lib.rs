@@ -815,6 +815,10 @@ pub struct LocalStagingGarbage {
 }
 
 impl CommitControlPort for LocalObjectStore {
+    fn control_read_limit(&self) -> usize {
+        MAX_POINTER_BYTES
+    }
+
     fn read(
         &mut self,
         path: &str,

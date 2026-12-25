@@ -644,3 +644,22 @@ fn a_failed_lifecycle_line_carries_every_closed_field_as_a_top_level_key() {
         assert_eq!(line[key], expected, "{key}");
     }
 }
+
+#[test]
+fn a_table_merged_by_file_names_its_stream_once_and_the_files_it_kept() {
+    let fields = serde_json::json!({
+        "stream": "orders",
+        "rows_read": 10,
+        "files_read": 3,
+        "files_replaced": 1,
+        "files_kept": 2,
+        "files_written": 1,
+    });
+    let line = summarize_event(
+        "INFO",
+        clyote_core::product::event::RUN_MERGED_BY_FILE,
+        fields.as_object().unwrap(),
+    );
+    assert_eq!(line.matches("stream=orders").count(), 1, "{line}");
+    assert!(line.contains("files_kept=2"), "{line}");
+}

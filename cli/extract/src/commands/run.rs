@@ -28,7 +28,8 @@ pub(super) use clyote_runtime::invocation::logical_run_id;
 use clyote_runtime::invocation::{chained_run_id, runs_again};
 use clyote_runtime::result::{
     self, Console, Process, RunLogEvent, RunTerminalEvent, StreamCount, committed_attempt,
-    emit_run_log_events, emit_run_terminal_event, idle_published, run_resources_event,
+    emit_run_log_events, emit_run_terminal_event, idle_published, mark_merged_by_file,
+    run_resources_event, take_merged_by_file,
 };
 #[cfg(test)]
 use clyote_runtime::result::{run_error_value, run_lifecycle_event};
@@ -711,16 +712,8 @@ pub(super) fn extract(
             )
         });
         let read = clyote_core::run_progress::take_read();
-        // The tables merged one committed file at a time: said only of a run that committed.
-        let mut merged_by_file = clyote_core::dedup::take_by_object();
-        if !matches!(
-            &result,
-            Ok((manifest, false))
-                if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
-        ) {
-            merged_by_file.clear();
-        }
-        super::telemetry::emit_merged_by_file(&run_id, &loaded.pipeline_id, &merged_by_file);
+        // The tables merged one committed file at a time, of a run that committed.
+        let merged_by_file = take_merged_by_file(&run_id, &loaded.pipeline_id, &result);
         if let Some(progress) = &progress {
             super::telemetry::emit_no_progress(&run_id, &loaded.pipeline_id, progress);
             telemetry.record_no_progress(&run_trace, &loaded.pipeline_id, progress);
@@ -1185,16 +1178,6 @@ fn mark_progress(
         && let Some(progress) = progress.or(manifest.run_progress.as_ref())
     {
         progress.mark_result(value);
-    }
-}
-
-/// Add `merged_by_file`, what the run read and wrote of each table merged one file at a time.
-fn mark_merged_by_file(
-    value: &mut serde_json::Value,
-    merged: &[clyote_core::dedup::ByObjectReport],
-) {
-    if !merged.is_empty() {
-        value["merged_by_file"] = serde_json::json!(merged);
     }
 }
 

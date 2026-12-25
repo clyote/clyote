@@ -736,14 +736,26 @@ pub(crate) fn visit_parquet_records(
     meter: &mut RetainedMeter,
     visit: &mut dyn FnMut(&mut RetainedMeter, Value) -> Result<(), ExecutionError>,
 ) -> Result<(), ExecutionError> {
+    let bytes = bytes::Bytes::copy_from_slice(bytes);
+    visit_shared_parquet_records(bytes, view, max_bytes, max_records, progress, meter, visit)
+}
+
+/// [`visit_parquet_records`] of a buffer the reader shares with the caller instead of copying.
+pub(crate) fn visit_shared_parquet_records(
+    bytes: bytes::Bytes,
+    view: Option<&Value>,
+    max_bytes: usize,
+    max_records: usize,
+    progress: &mut dyn DeduplicationProgress,
+    meter: &mut RetainedMeter,
+    visit: &mut dyn FnMut(&mut RetainedMeter, Value) -> Result<(), ExecutionError>,
+) -> Result<(), ExecutionError> {
     if bytes.len() > max_bytes || max_records == 0 {
         return Err(ExecutionError::Budget);
     }
-    let mut builder = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
-        bytes::Bytes::copy_from_slice(bytes),
-    )
-    .map_err(|_| ExecutionError::Sink)?
-    .with_batch_size(max_records.min(1_024));
+    let mut builder = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(bytes)
+        .map_err(|_| ExecutionError::Sink)?
+        .with_batch_size(max_records.min(1_024));
     let earlier = match view {
         Some(schema) => {
             let columns = super::parquet_columns(schema)?.schema;

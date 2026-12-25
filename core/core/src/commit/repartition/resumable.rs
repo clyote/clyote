@@ -35,6 +35,10 @@ impl<S: CommitControlPort> CommitControlPort for SupervisedReads<'_, '_, S> {
         let bounded = self.bound(timeout)?;
         self.inner.confirm_place(pipeline_id, bounded)
     }
+    fn control_read_limit(&self) -> usize {
+        self.inner.control_read_limit()
+    }
+
     fn read(
         &mut self,
         path: &str,

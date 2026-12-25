@@ -126,6 +126,10 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
         self.0.confirm_place(pipeline_id, timeout)
     }
 
+    fn control_read_limit(&self) -> usize {
+        self.0.control_read_limit()
+    }
+
     fn read(
         &mut self,
         path: &str,
@@ -325,6 +329,10 @@ impl CommitControlPort for DestinationStore {
 
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         self.ports.confirm_place(pipeline_id, timeout)
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.ports.control_read_limit()
     }
 
     fn read(
