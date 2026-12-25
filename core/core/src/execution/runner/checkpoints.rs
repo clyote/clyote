@@ -79,11 +79,30 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 _ => return Ok(()),
             }
         }
-        self.publish_checkpoint(index, candidate)?;
+        if self.window_commit_due(index) {
+            self.publish_checkpoint(index, candidate)?;
+        } else {
+            // A later window reads the boundary records again, as after a commit.
+            let records = self.checkpoint_boundary_at(index, Some(&candidate));
+            self.restart_boundary(index, &candidate, records);
+        }
         if cursor.end_option.is_some() {
             self.cursor_candidates.insert(index, end.clone());
         }
         Ok(())
+    }
+
+    /// Start counting again at `value`, where `records` are the ones already written.
+    fn restart_boundary(&mut self, index: usize, value: &Value, records: BTreeMap<String, u32>) {
+        if let Some((_, boundary)) = self.cursor_boundary.as_mut().filter(|(i, _)| *i == index)
+            && let Some(ref cursor) = self
+                .plan
+                .execution_stream(index, &self.cursor_states, self.now)
+                .cursor
+            && let Some(timestamp) = execution::cursor_boundary::boundary_point(cursor, value)
+        {
+            *boundary = execution::cursor_boundary::CursorBoundary::restore(timestamp, records);
+        }
     }
 
     /// Start counting the records at the cursor boundary of `index`, the stream about to be
@@ -181,6 +200,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         self.before_effect()?;
         self.work_remaining()?;
         self.settle_undeclared(index)?;
+        let started = self.clock.elapsed();
         let mut outcome = crate::execution::ExecutionOutcome::new();
         outcome
             .cursor_boundary
@@ -258,23 +278,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             supervisor.adopt_pointer_generation(generation);
         }
-        if generation.is_some()
-            && let Some((_, boundary)) = self.cursor_boundary.as_mut().filter(|(i, _)| *i == index)
-            && let Some(ref cursor) = self
-                .plan
-                .execution_stream(index, &self.cursor_states, self.now)
-                .cursor
-            && let Some(timestamp) =
-                execution::cursor_boundary::boundary_point(cursor, &checkpoint.value)
-        {
-            *boundary = execution::cursor_boundary::CursorBoundary::restore(
-                timestamp,
-                checkpoint.boundary_records,
-            );
+        if generation.is_some() {
+            self.restart_boundary(index, &checkpoint.value, checkpoint.boundary_records);
         }
         if control_publishes && generation.is_some() {
             self.publish_view_after_checkpoint(index);
         }
+        self.note_committed(index, started);
         Ok(control_publishes)
     }
 

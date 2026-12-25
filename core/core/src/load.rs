@@ -1039,6 +1039,7 @@ fn load_resolved_documents(
     }
     plan.attach_partition_retry(&pipeline)?;
     plan.attach_quality(&source, &pipeline)?;
+    plan.set_commit_pace(&pipeline);
     finalize::finalize_validated_configuration(
         plan,
         finalize::FinalizeInputs {

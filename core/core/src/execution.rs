@@ -218,6 +218,7 @@ pub use schema_observation::{
     SourceSchemaObservation,
 };
 
+use runner::CommitPace;
 pub use runner::{
     CursorBeyondCeiling, CursorValues, ExecutionOutcome, ExecutionReport,
     PARTITION_STATE_EVICTION_WARNING, PartitionEvictions, RepairRunReport, RepairStop,

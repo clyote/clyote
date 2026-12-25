@@ -232,6 +232,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             }
         } else if matches!(self.mode, Mode::Extract | Mode::Read | Mode::Sample { .. }) {
             self.before_effect()?;
+            self.count_uncommitted(index, &records);
             crate::sources::failure::set_step("sink_page");
             let written = if self.parallel_worker {
                 self.sink
