@@ -74,6 +74,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     /// commit, so with them the pipeline has to say `often`.
     fn commits_between_pages(&self, window: &Window<'_>) -> bool {
         (self.plan.quality.is_empty() || self.plan.commit_pace.often)
+            && !self.plan.commit_pace.windows_only
             && matches!(self.mode, Mode::Extract)
             && !window.parent
             && !window.auxiliary

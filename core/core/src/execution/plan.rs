@@ -1076,6 +1076,18 @@ impl ExecutionPlan {
     /// before the plan is asked what it can checkpoint.
     pub(crate) fn set_commit_pace(&mut self, pipeline: &Value) {
         self.commit_pace = super::CommitPace::of(pipeline, !self.quality.is_empty());
+        // A child stream that stops at a limit leaves out every row the run had not committed,
+        // those of the streams beside it too: they commit every window, so there are none.
+        let beside_a_child = self.selected.len() > 1
+            && self.selected.iter().any(|index| {
+                self.streams
+                    .get(*index)
+                    .is_some_and(|stream| self.checkpoint_parent(stream).is_some())
+            });
+        if beside_a_child {
+            self.commit_pace.when_due = false;
+            self.commit_pace.windows_only = true;
+        }
     }
 
     pub(crate) fn set_interval_policy(&mut self, pipeline: &Value) {
