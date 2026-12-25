@@ -150,7 +150,12 @@ fn commit(
 ) -> Vec<ObjectRef> {
     let (manifest, _) =
         run_bounded(project, store, run, rows, bounds, &NeverCancelled).expect("the run commits");
-    assert_eq!(manifest.status, TerminalStatus::Succeeded, "{run}");
+    assert_eq!(
+        manifest.status,
+        TerminalStatus::Succeeded,
+        "{run}: {:?}",
+        manifest.safe_error_code
+    );
     store.visible().objects
 }
 
@@ -276,11 +281,12 @@ fn a_table_over_max_total_bytes_takes_the_next_run() {
     }
 }
 
-/// The files compress to far less than the limit, and so do the table's rows as JSON. Only the
-/// table and the run's rows together are over it.
+/// The files compress to far less than the limit. The table's rows fit it and so do the run's, each
+/// as the sink holds them: the columns and the whole record, twice the text of the source. Only the
+/// two together are over it.
 #[test]
 fn a_table_that_fits_only_without_the_runs_rows_takes_the_next_run() {
-    let long = "seed ".repeat(1_200);
+    let long = "seed ".repeat(600);
     let named = |ids: std::ops::RangeInclusive<u64>, revision| -> Vec<Value> {
         ids.map(|id| row(id, revision, &long)).collect()
     };
@@ -304,7 +310,7 @@ fn a_table_that_fits_only_without_the_runs_rows_takes_the_next_run() {
         assert!(read < json_bytes as u64, "{label}: the files alone fit");
         let bounds = Bounds {
             records: 128,
-            total_bytes: json_bytes * 3 / 2,
+            total_bytes: json_bytes * 3,
             spill: None,
             field_ids: None,
         };
@@ -482,14 +488,15 @@ fn the_spill_cap_moves_the_stream_to_the_merge_by_object() {
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
-/// What happens to a run while it is under way, once.
+/// What happens to a run while it is under way, once unless the case says otherwise.
 #[derive(Clone)]
 enum Meanwhile {
     /// The first committed file takes longer to read than the lease lasts.
     LeaseRunsOut(Time),
     /// Another writer replaces the view just before the run publishes.
     ViewMoves,
-    /// The pointer cannot be written after the commit record was.
+    /// No write that ends the run reaches the pointer, though the commit record was written: the
+    /// publication, its retry and the record of the failure.
     PublicationFails,
 }
 
@@ -550,10 +557,7 @@ impl CommitControlPort for Interrupted {
         let publishes = path.ends_with("/commit-pointer.json")
             && serde_json::from_slice::<CommitPointer>(&bytes)
                 .is_ok_and(|pointer| pointer.active_run.is_none());
-        if matches!(self.meanwhile, Meanwhile::PublicationFails)
-            && publishes
-            && self.armed.swap(false, Ordering::SeqCst)
-        {
+        if matches!(self.meanwhile, Meanwhile::PublicationFails) && publishes {
             return Err(CommitError::StoreFailure);
         }
         if matches!(self.meanwhile, Meanwhile::ViewMoves)

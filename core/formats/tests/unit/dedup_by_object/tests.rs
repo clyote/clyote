@@ -940,3 +940,47 @@ fn the_reader_of_a_committed_object_shares_its_bytes() {
         assert!(shared, "{format:?}: the reader holds a copy");
     }
 }
+
+#[test]
+fn run_rows_that_fill_most_of_the_buffer_are_merged_by_object() {
+    let mut reads = Reads::default();
+    let seed = (0..20).map(|id| vec![row(id, "seed")]).collect::<Vec<_>>();
+    let stream = ByObjectStream {
+        proven: true,
+        whole_first: true,
+        ..view(&mut reads, &schema(), &seed)
+    };
+    let long = "n".repeat(2_000);
+    let rows = (20..36).map(|id| row(id, &long)).collect::<Vec<_>>();
+    // The run's rows take four fifths of the buffer: the table does not fit beside them, and the
+    // rows on their way to the writer only if they are not counted a second time.
+    let limit = rows.iter().map(retained_value_bytes).sum::<usize>() * 5 / 4;
+    let destination = destination(
+        DestinationFormat::Jsonl,
+        WriteMode::AppendDeduped,
+        &schema(),
+    );
+    let written = Written::default();
+    let mut sink = sink(&destination, &written, "run", &[0], 100)
+        .with_buffer_limit(limit)
+        .unwrap();
+    sink.page(0, &rows).unwrap();
+    let committed = bytes_of(&reads, &stream.objects);
+
+    let completion = sink
+        .finish_deduplicated_supervised_with_metrics(
+            input(0, committed, Some(stream), 1_000),
+            &mut reads,
+        )
+        .unwrap();
+
+    assert_eq!(completion.incremental, BTreeMap::from([(0, Vec::new())]));
+    assert_eq!(
+        completion
+            .objects
+            .iter()
+            .map(|object| object.records)
+            .sum::<u64>(),
+        16
+    );
+}

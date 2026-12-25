@@ -579,7 +579,8 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             )
             .map_err(in_stream(stream_index))?;
             chunk.flush(&mut writer, stream_index, &mut self.retained)?;
-            self.retained.release(held);
+            self.retained
+                .release(held.saturating_sub(merged.moved_bytes));
             remaining_records = remaining_records
                 .checked_sub(merged.run_rows)
                 .ok_or(ExecutionError::Budget)?;
