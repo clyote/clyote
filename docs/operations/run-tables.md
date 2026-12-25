@@ -155,9 +155,9 @@ One row for each operation of each table of an [`enrich`](enrich.md) run that co
 | `cost_usd` | numeric | The estimate the run used. |
 | `items` | bigint | Rows that got a result. |
 | `recorded_at` | timestamptz | As in `clyote_control_runs`. |
-| `model` | text | The model the operation asked, as the document names it. `NULL` for a run of a release before 0.4.2. |
+| `model` | text | The model the operation asked, as the document names it. `NULL` when the run did not record it. |
 
-With a `control` block, the runs of 0.4.2 and later are here: what an earlier release recorded of them is beside the data, not in the database. What a failed run paid is not here: [the spend records](enrich.md) count it, without the run.
+What a failed run paid is not here: [the spend records](enrich.md) count it, without the run.
 
 ## Six questions
 

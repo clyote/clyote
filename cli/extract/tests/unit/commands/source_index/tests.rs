@@ -86,7 +86,7 @@ fn an_index_sorts_versions_and_picks_the_newest_the_binary_supports() {
             .unwrap()
             .supported_by(running)
     );
-    assert!(index.find("items", Version(0, 3, 0)).is_none());
+    assert!(index.find("items", Version(0, 1, 2)).is_none());
     assert!(index.versions("nothing").is_empty());
     assert!(!index.knows("nothing"));
 }

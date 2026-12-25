@@ -184,7 +184,7 @@ history entry, so its publication moves the cursor past it and sends nothing.
 ## What an event announces
 
 An event announces rows that a commit made visible. It does not reference a raw snapshot, and it does not name the
-parts of `data/` that hold those rows. With `layout: flat_parts`, this is what a consumer sees (a stream that an earlier release published is in `raw/`, not `data/`):
+parts of `data/` that hold those rows. With `layout: flat_parts`, this is what a consumer sees (a stream already published under `raw/` is there, not in `data/`):
 
 - The `data/` folder of an `overwrite` stream holds the latest completed view of the stream. It does not hold one
   folder per run.
@@ -328,8 +328,7 @@ The position is part of cursor schema version 2:
 the run, in history order (its entries in commit order, each entry's objects in order). `position.row` is the number of
 rows of that object already handled: sent, skipped or outside the delta. The digest and the record count repeat what the
 history says about the object, so a position that no longer matches is refused. A cursor with no position is written as
-version 1, the same as in earlier builds, and a version 1 cursor is read as before. A version 1 cursor that holds a
-position is invalid.
+version 1. A version 1 cursor that holds a position is invalid.
 
 Delivery stays at-least-once. After a kill the batch in flight may already have been accepted, so up to one batch is
 sent again: at most 1,000 messages and 8 MiB. If the cursor write after a batch fails, the walk stops before the next

@@ -49,7 +49,7 @@ The continuation allows eight attempts and expires after seven days without a co
 
 Cleanup shares the operation deadline. If it expires before a failure can be recorded, the ordinary expired-run recovery resolves the remaining lease on a later attempt. Retrying the saved plan can still reconcile a publication whose acknowledgement was lost.
 
-Maintenance introduces sticky commit-pointer schema version 8 when its continuation is registered, plus a segmented version 2 `maintenance/` terminal record. A saved plan or a terminal record of version 1, which an earlier build wrote, is refused: plan again with `clyote ops repartition --plan --out FILE`. Older binaries must fail closed on newer state. Upgrade all readers and writers before applying maintenance; reverting a binary is not a pointer-format rollback.
+Maintenance introduces sticky commit-pointer schema version 8 when its continuation is registered, plus a segmented version 2 `maintenance/` terminal record. A saved plan or a terminal record of version 1 is refused: plan again with `clyote ops repartition --plan --out FILE`. Older binaries must fail closed on newer state. Upgrade all readers and writers before applying maintenance; reverting a binary is not a pointer-format rollback.
 
 The materialized run record API refuses maintenance inventories above 20,000 objects or 16 MiB of serialized output entries. Persisted manifest projections additionally must fit the common 1 MiB control-record read limit, including their envelope, so retries can read back exactly what was written. These projection limits do not truncate the committed view. Run status and bounded stream-view traversal remain available for larger output inventories.
 

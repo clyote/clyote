@@ -128,7 +128,7 @@ time, with no setting:
 - The run says what it did, such as `orders: 1,200,000 rows in 80 files were read; 3 files were replaced, 77 were
   kept, 4 new files were written.` With `--json` the same counts are in `merged_by_file`.
 - The merge has to know that the table holds one row for each key. The commit record of an `append_deduped` run says
-  so from 0.4.5 on. When it does not (the last commit is from an earlier release or from a `repair`, or the
+  so. When it does not (the last commit is from a `repair`, or the
   `primary_key` changed, for example), the run first reads the table for its keys, holding 16 bytes for each row, at
   most half of the destination buffer: about 2,000,000 rows with a 64 MiB buffer. That run records the result, and
   later runs do not check.
@@ -779,7 +779,7 @@ writer clears the marker. Test
 ## GCS raw files and events
 
 With `layout: flat_parts`, Clyote copies the committed view to
-`<prefix>/data/<raw_path>/<raw_name>/` after the pointer commit (a stream that an earlier release published stays in `<prefix>/raw/...`; where this section says `data/`, read `raw/` for it). `raw_path` is a
+`<prefix>/data/<raw_path>/<raw_name>/` after the pointer commit (a stream already published under `<prefix>/raw/...` stays there; where this section says `data/`, read `raw/` for it). `raw_path` is a
 field of the destination and defaults to the pipeline ID. `raw_name` is a
 field of the pipeline's stream entry and defaults to the stream name. The
 pointer stays the authority: the `data/` prefix trails it.

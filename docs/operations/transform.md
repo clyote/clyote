@@ -179,7 +179,7 @@ Its bucket then holds two areas under the prefix:
 <prefix>/data/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-*.parquet   the published copies (flat_parts)
 ```
 
-A stream that an earlier release published stays in `<prefix>/raw/<raw_path>/<raw_name>/`.
+A stream already published under `<prefix>/raw/<raw_path>/<raw_name>/` stays there.
 
 **Through a `view` source** (the committed view, with the commit guarantees). Copy `bucket` and `prefix` from the
 origin Pipeline's `destination.config`, and name each stream by the origin manifest's stream name, which is also the
@@ -274,10 +274,6 @@ transform:
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
   With `layout: flat_parts`, the files of a table are in `data/<pipeline id>/<table>/`, beside the tables of the Pipeline
   (see [Where the files are](../reference/destinations/local.md#where-the-files-are)).
-- **Upgrading from 0.1.7.** The stage's pipeline `<stage>` and each output pipeline `<stage>--<table>` hold data of
-  output contract version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate
-  <file>`, given the document that declares the stage, has moved them (see
-  [Stages](../reference/output-contract.md#stages)). The run checks every output before it reads or queries anything.
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the project
   (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction.
@@ -871,11 +867,11 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   same way, and need their ID marked by hand or a new pipeline ID.
 - Two outputs never publish into one folder. With `layout: flat_parts`, the first output that publishes into a folder
   owns it (`owners/<raw_path>/<table>.json` names its output pipeline ID), and an output that finds it owned takes the
-  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`. A table that an earlier release published stays in
-  `raw/<stage id>--<table>/<table>/`.
+  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`. A table already published under
+  `raw/<stage id>--<table>/<table>/` stays there.
 - A new pipeline ID over an older pipeline's published `raw_path` is refused, not merged. When the stage writes
-  `output.raw_path`, each output publishes into `data/<raw_path>/<table>/` (`raw/` for what an earlier release
-  published). A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
+  `output.raw_path`, each output publishes into `data/<raw_path>/<table>/` (`raw/` for a table already published
+  there). A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
   stops before it writes, and the input run fails in its deduplicating finish with
   `CLY-TRANSFORM-OUTPUT-RAW-FOLDER-OWNED` (failure kind `configuration`). The marker is not relaxed, because two
   pipelines publishing into one folder would mix their parts. Set a `raw_path` of its own in the new destination, or

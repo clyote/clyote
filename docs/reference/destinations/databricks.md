@@ -174,7 +174,7 @@ These statements come from the published API description and the Delta and Unity
 - The `information_schema.tables` columns `data_source_format` and `table_type`.
 - The `DESCRIBE DETAIL` columns `format` and `tableFeatures`, and the `delta.feature.catalogManaged` table property.
 - `COPY INTO ... FILEFORMAT = PARQUET` from a `gs://` path and from a `/Volumes/` path.
-- The control columns: the cast of each staged text column to its table type (`TIMESTAMP`, `BIGINT`) in the stage table, and the `ALTER TABLE ... ADD COLUMNS` that adds them to a table of an earlier release.
+- The control columns: the cast of each staged text column to its table type (`TIMESTAMP`, `BIGINT`) in the stage table, and the `ALTER TABLE ... ADD COLUMNS` that adds them to a table that lacks them.
 
 ## Tests
 

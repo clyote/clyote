@@ -28,7 +28,7 @@ directory of a [`local` destination](../../operations/run-locally.md) is, so a c
 whatever folder it runs. An absolute path is used as written, and so is one that starts with `~`, which DuckDB reads
 from the home directory. The folder the file is in must exist.
 
-Releases before 0.3.2 read a relative path from the current folder. When no file is at the path beside the Pipeline and
+When no file is at the path beside the Pipeline and
 one is at the same path of the current folder, every command that loads the Pipeline stops with
 `CLY-DUCKDB-PATH-ELSEWHERE` before it sends a request or writes, and names both places. Move the database file (and its
 `.wal` file, if there is one) to the Pipeline's folder, or write its absolute path. The committed state is inside the

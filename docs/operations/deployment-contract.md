@@ -253,8 +253,6 @@ A value is taken from the first of these that gives it: a flag, the environment,
 
 **`control` and other destination types.** `bigquery`, `databricks`, `pubsub`, `sheets`, `kafka` and the database types do not take `control` from this file, and that is no error: `validate` says so once, with the reason. A directory of a machine (`type: local`) is refused here.
 
-> **`control` here is not seen by 0.3.3 and earlier.** An older release that runs a Pipeline of this folder finds no records and starts from the beginning. Keep it away from that bucket, or write the block in the Pipeline file, which it refuses: see [Going back to 0.3.3](upgrading.md#going-back-to-033).
-
 **One folder, one place.** Two copies of this folder, such as dev and prod, must not share a `control` place with the same pipeline ids: give each its own `prefix` in the block.
 
 **A Pipeline that has run.** Adding, changing or removing `control` here moves the control records of every Pipeline that takes it, as the same change in the Pipeline would. A Pipeline that has records in the former place is refused (`CLY-CONTROL-MOVED`) before the source is read, and nothing starts from zero (`bigquery` and `databricks` do not take the block from this file): see [do not move the records of a Pipeline that has run](../reference/destinations/README.md#do-not-move-the-records-of-a-pipeline-that-has-run). Before you add the block to a folder whose Pipelines have run, give each of those Pipelines its own `control` block that names where its records are, or leave the block out.

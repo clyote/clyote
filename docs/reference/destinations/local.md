@@ -76,7 +76,7 @@ About the readable folders:
 
 **Keep `path` in a Pipeline that has run.** Without it the store is `control/<pipeline id>/`, another directory, and the next run starts from the beginning. A run warns when it does so while `data/` or `data/raw/` beside the Pipeline file still holds its state.
 
-A Pipeline that an earlier release wrote with `path` is unchanged. Adding `layout: flat_parts` to it writes `<path>/data/` from the next run, from the rows already committed; nothing in the store is copied or moved.
+Adding `layout: flat_parts` to a Pipeline that has written with `path` writes `<path>/data/` from the next run, from the rows already committed; nothing in the store is copied or moved.
 
 ## Size of a deduplicated table
 

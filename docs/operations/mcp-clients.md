@@ -61,7 +61,7 @@ On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, wi
 - A second run changed nothing and no copy of a file was left behind.
 - `remove` gave each file back as it was, byte for byte, with these exceptions: `claude` may rewrite the layout of its project file; `agy` rewrites a file written by hand in its own layout (an empty `args` goes, a final newline comes); and where there was no file before, one stays, empty of servers.
 - With the first of the two builds: an entry that differed was kept until `--force`; a variable named with `--secret-env` reached the server with Claude Code, Codex and OpenCode (with Antigravity CLI and VS Code only the written entry was checked); and without `code` on `PATH`, `install vscode` printed the entry and wrote nothing.
-- The Claude Code plugin, added from a copy of the repository at version 0.3.0, passed `claude plugin validate --strict` with no warning, installed, connected and uninstalled. It was not added from GitHub.
+- The Claude Code plugin, added from a copy of the repository, passed `claude plugin validate --strict` with no warning, installed, connected and uninstalled. It was not added from GitHub.
 
 ### The tools, with a scripted client
 
@@ -72,7 +72,7 @@ With the build of commit `9671b04a1` and no model:
 
 ### Sessions with a model, registered by hand
 
-On 2026-12-21, with release 0.2.0 written into each client by hand.
+On 2026-12-21, with `clyote mcp` written into each client by hand.
 
 | Client and version | Connected, listed and called `explain` | Prompts and resources | Environment and directory |
 |---|---|---|---|

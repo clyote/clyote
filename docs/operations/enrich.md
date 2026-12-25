@@ -76,11 +76,6 @@ store and prefix (`pipeline: <id>` and `stream: <name>`). It writes its own tabl
 token limit, so each stage has a limit of its own, and editing a stage does not change what identifies the extraction.
 The rules of stage ids, inputs and placement are the ones of [transform stages](transform.md#stages-in-the-pipeline).
 
-**Upgrading from 0.1.7.** The stage's pipeline and each output pipeline `<stage>--<table>` hold data of output contract
-version 2 and are refused with `CLY-CONTRACT-MIGRATION-REQUIRED` until `clyote ops migrate <file>`, given the
-document that declares the stage, has moved them (see [Stages](../reference/output-contract.md#stages)). The run
-checks every output pipeline before its first model call, so a refusal costs no token and commits nothing.
-
 A stage can read the table a `transform` stage of the same file wrote: name the stage and the table.
 
 ```yaml
@@ -163,9 +158,6 @@ exit code 0, `waiting_operations`, `rows_waiting` and the commands that give the
 In both cases that first run reads every waiting row at once. Over `enrich.<stage>.limits.max_items_per_run` it
 refuses (`ENR-ITEM-LIMIT`), and the waiting run says so beforehand, with the number to set. `run --plan` counts the
 calls of that run.
-
-Rows that an earlier release wrote with an empty classification have no record: fill them once, after the approval,
-with `clyote run <pipeline>.<stage> --with-enrich --backfill <operation>`.
 
 ## Run size
 
@@ -901,8 +893,7 @@ The records are rows of the table `clyote_control_objects`, which the first use 
 can hold them beside the records of a `control` block. The user needs `SELECT`, `INSERT` and `UPDATE` on the table,
 and the right to create the schema and the table the first time.
 
-A ledger is not moved: a new address starts from zero. The records of a directory or a `gs://` ledger written by an
-earlier release are read as they are.
+A ledger is not moved: a new address starts from zero.
 
 **Reading the state.** `clyote status FILE.STAGE [--json]` prints, for one stage, the limits and the
 tokens used in the period at the stage and installation levels, the batch state (open jobs, the last poll and submit,
@@ -929,7 +920,7 @@ in the place its `control` block names (`<day>` is the UTC date of the run's sta
 
 Each object holds what the operation paid in that run, not what cached results once cost: `provider_calls`,
 `cache_hits`, `input_tokens`, `output_tokens` and `cost_usd`, the number of rows that got a result and `model`, the
-name the operation asked (records of releases before 0.4.2 have none). A
+name the operation asked (a record without it has none). A
 classification adds `classification`: the `taxonomy_version` (`name@version`) the rows were classified against, how many
 rows got a label, the rows per label (a multi-label row counts once for each label), the rows labelled `other`, the
 most frequent `other_suggestion` texts with their counts (at most 100; the item texts and the audio are never kept) and

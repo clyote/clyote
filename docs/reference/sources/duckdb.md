@@ -23,7 +23,7 @@ The `duckdb` source type reads tables of a DuckDB database file. DuckDB neither 
 `source.config.path` names the file. A relative path is read from the folder of the Pipeline file, as the
 [destination's](../destinations/duckdb.md#the-database-file) is, so a command reads the same database from whatever
 folder it runs. When no file is at the path beside the Pipeline and one is at the same path of the current folder,
-where releases before 0.3.2 looked, the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places.
+the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places.
 
 A view can read other files of this machine, so read a file from somebody else only through its tables.
 

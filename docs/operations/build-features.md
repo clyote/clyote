@@ -396,7 +396,7 @@ There is one image: its entrypoint is `clyote`, and an operator command is run w
 
 Every release measures its own files and publishes the numbers beside them, so they are not copied to this page. On the [releases page](https://github.com/clyote/clyote/releases), the assets `release-numbers-<tag>.md`, `binary-size-amd64.txt` and `binary-size-arm64.txt` state the sizes ([Release procedure](release.md)).
 
-The sections below are measurements of older builds on a different machine and stay as the history they are.
+The sections below were measured on a different machine, each on the source it names, and are not updated.
 
 ### Measured builds and crate counts (2026-11-19 loading audit)
 
@@ -423,7 +423,7 @@ Key takeaways from that audit:
 
 Historical measurements, before cloud-free composition. These do not measure the new local profile. Measured with the release profile (`cargo build --locked --release -p clyote ...`).
 The release profile now sets `lto = "fat"`, `codegen-units = 1` and `strip = "symbols"`
-(workspace `Cargo.toml`), so these rows describe an older build. The release image and the release archives hold one `clyote` that includes the transform surface, so `deploy/build-binaries.sh` builds it with `lto = "thin"` and `codegen-units = 16` (the values of `release-dev`); a feature list with neither `full` nor `transform` keeps the release profile.
+(workspace `Cargo.toml`), so these rows do not describe the release profile. The release image and the release archives hold one `clyote` that includes the transform surface, so `deploy/build-binaries.sh` builds it with `lto = "thin"` and `codegen-units = 16` (the values of `release-dev`); a feature list with neither `full` nor `transform` keeps the release profile.
 These are the file sizes as built at that time, without a separate `strip`. Measured
 on aarch64-apple-darwin with Rust 1.98.1:
 

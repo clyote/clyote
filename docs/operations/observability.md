@@ -1021,7 +1021,7 @@ tokens of a failed run (`sink_storage`, `sink_deadline`, ...): it names what sto
 - The body of a file is a stream and cannot be read twice, so the sink keeps the first 768 KiB it
   reads (three blocks of 256 KiB) and sends them again. A repeat is made only while every byte
   read is still held: a failure before the first byte is sent, or a body that fits in 768 KiB. When
-  more was read, the failure is final and ends the file as it did before 0.1.2. If the store had
+  more was read, the failure is final and ends the file. If the store had
   created the object before its answer was lost, the repeat is refused as an existing object
   (`precondition`), and the file is adopted, not uploaded twice.
 - An upload refused because the object already exists counts as `failed` with the class
@@ -1225,8 +1225,7 @@ child's line like any other relayed event.
 
 A run that stops inside Snowflake, Databricks or BigQuery says where. The failed `clyote_run_terminal`
 and `clyote_run_lifecycle` events carry `component` (`snowflake`, `databricks` or `bigquery`) and
-`step`, and `error_code` is the run's own closed code, as before. Until 0.1.2 these three showed
-`component: run` and `step: unrecorded`. The step is the last one the run entered; where the core
+`step`, and `error_code` is the run's own closed code, as before. The step is the last one the run entered; where the core
 already noted a failure of its own (a source or a sink write), that note stays.
 
 | Step | What the run was doing |

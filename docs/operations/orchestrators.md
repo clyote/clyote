@@ -327,7 +327,7 @@ It is read-only and never starts a run (unlike `POST /run`). It has the same aut
 
 The files of the end-to-end jobs are in [`deploy/orchestrators/e2e/`](../../deploy/orchestrators/e2e/README.md). The requirements files pin the versions. A change to the Rust sources does not start the workflow.
 
-[Run 51074489193](https://github.com/clyote/clyote/actions/runs/51074489193) passed the eight jobs the workflow had then, on the release branch of 0.3.0. The jobs `prefect` and `dbt` and the checks of the steps and dbt files are newer than that run.
+[Run 51074489193](https://github.com/clyote/clyote/actions/runs/51074489193) passed the eight jobs the workflow had then, on a release branch. The jobs `prefect` and `dbt` and the checks of the steps and dbt files are newer than that run.
 
 None of this shows that a DAG, an asset or a flow works in a deployed Airflow, Composer, Dagster or Prefect. The kind cluster is a throwaway one with a host path in place of shared storage. The Dagster jobs do not materialize a failed run, because the retry policy of the example waits 60 seconds between tries; the classifier job covers that outcome.
 

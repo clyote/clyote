@@ -42,10 +42,8 @@ The live cursor stays where it is: `cursor_states[<stream>]` in the same pointer
 
 The field `repairs`, the field `active_run.repair_id` and the field `repair_id` of a history entry are present
 only at pointer version 11 (`POINTER_SCHEMA_VERSION_REPAIRS`). The first repair claim raises the pointer to
-version 11, and the version is never lowered. A binary that predates version 11 refuses the pointer instead of
-dropping the fields on its next write, as for every earlier version
-(`core/core/src/commit/archive.rs`, `schema_version_valid_through`). After the first repair of a pipeline,
-every binary that runs, inspects or collects that pipeline must know version 11.
+version 11, and the version is never lowered. A binary that does not know version 11 refuses the pointer instead of
+dropping the fields on its next write (`core/core/src/commit/archive.rs`, `schema_version_valid_through`).
 
 ## The `repairs` field
 
@@ -208,7 +206,7 @@ defines:
         "manifest_version": { "type": "string" },
         "manifest_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "cursor_definition_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "cursor_meaning": { "type": "object", "description": "What the stored cursor value means; absent on state written before 0.1.6." }
+        "cursor_meaning": { "type": "object", "description": "What the stored cursor value means; absent when the state records none." }
       }
     },
     "output_identity": {

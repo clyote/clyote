@@ -525,7 +525,7 @@ auth:
     - https://api.example.com/auth/orders.readonly
 ```
 
-For each access token Clyote signs a new JWT, sends it to `token_url` in a form with the grant type and nothing else, and sends the access token it gets back as `Authorization: Bearer`. The strategy takes `token_url`, `secret_key`, `algorithm`, `token_duration`, `jwt_headers`, `jwt_payload` and `scopes`; there is no `client_id` or `client_secret`. `scopes` are written as one `scope` claim, joined by spaces. `secret_key` is a secret reference, or the `private_key` field of a secret JSON. A claim may read `client_email`, `client_id`, `project_id`, `private_key_id` or `token_uri` of that JSON, and the `kid` of `jwt_headers` may read its `private_key_id`; neither reads the key. `token_url` is written in the manifest, not read from the key file, and follows the same rules as the token endpoint of the other grants. A manifest that uses this type says `min_clyote: 0.4.4`.
+For each access token Clyote signs a new JWT, sends it to `token_url` in a form with the grant type and nothing else, and sends the access token it gets back as `Authorization: Bearer`. The strategy takes `token_url`, `secret_key`, `algorithm`, `token_duration`, `jwt_headers`, `jwt_payload` and `scopes`; there is no `client_id` or `client_secret`. `scopes` are written as one `scope` claim, joined by spaces. `secret_key` is a secret reference, or the `private_key` field of a secret JSON. A claim may read `client_email`, `client_id`, `project_id`, `private_key_id` or `token_uri` of that JSON, and the `kid` of `jwt_headers` may read its `private_key_id`; neither reads the key. `token_url` is written in the manifest, not read from the key file, and follows the same rules as the token endpoint of the other grants.
 
 ### 11. Query Properties and Chunking
 ```yaml
@@ -940,13 +940,13 @@ bare date expression.
 Two optional keys at the top of a manifest are for the people and the agents that use it:
 
 ```yaml
-min_clyote: 0.3.1
+min_clyote: 0.1.0
 questions:
   - Which customers paid late in the last 90 days?
   - How many invoices are open, by currency?
 ```
 
-`questions` holds up to 10 plain sentences, of at most 200 characters, about what the data can answer. `clyote show manifest` prints them, and the MCP prompt `explore_data` gives them to an agent as data, not as instructions. `min_clyote` is the oldest Clyote that reads the manifest: an older one refuses it with `CLY-MANIFEST-CLYOTE-TOO-OLD`. Clyote 0.3.0 and earlier know neither key and refuse a manifest that has one of them as an unknown field.
+`questions` holds up to 10 plain sentences, of at most 200 characters, about what the data can answer. `clyote show manifest` prints them, and the MCP prompt `explore_data` gives them to an agent as data, not as instructions. `min_clyote` is the oldest Clyote that reads the manifest: an older one refuses it with `CLY-MANIFEST-CLYOTE-TOO-OLD`.
 
 ### Integer cursors and one cursor for all partitions
 
@@ -992,8 +992,7 @@ partitions:
 `incremental.oldest_first: true` says that the pages of the stream hold the records from the oldest
 cursor value to the newest. A run can then commit between two pages, without a `step`
 ([When a run commits](delivery-guarantees.md#when-a-run-commits)). Write it only when the API promises
-that order, and ask for it in the request where the API takes a sort parameter. A manifest that uses it
-says `min_clyote: 0.4.6`.
+that order, and ask for it in the request where the API takes a sort parameter.
 
 ```yaml
 params:
@@ -1107,7 +1106,7 @@ twice; if the window is not the same (a parent row came or went), it is read in 
 nothing is skipped. The run succeeds with `windows_remaining: true` and says so with the event
 `clyote_child_window_partial` (see [observability](../operations/observability.md#partial-parent-windows)).
 
-Limits of the partial commit in 0.1.8:
+Limits of the partial commit:
 
 - A run stops between two partitions (or two batches of a pool), never inside one. A limit crossed
   inside one partition ends the run as before, and that partition is read again from its own

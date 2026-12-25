@@ -740,7 +740,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
 - **Through the commit pointer** (`clyote-view`, transform, enrich): a repair window's files appear with the commit
   that adds them, after every file committed before. A `clyote-view` cursor reads them as new objects of a view
   that only grew, so the derived tables receive the repaired rows on their next run.
-- **The raw folder** (`data/<raw_path>/<raw_name>/[dt=D/]part-<n>.parquet`, or `raw/...` for what an earlier release published): the files arrive after the commit,
+- **The raw folder** (`data/<raw_path>/<raw_name>/[dt=D/]part-<n>.parquet`, or `raw/...` for a stream published there): the files arrive after the commit,
   under the next free numbers of their days. A reader that lists the folder during the copy can see some of a
   window's files and not the rest. A file never replaces another, and a name never changes its bytes.
 - **An external table over the raw folder**: the repaired rows appear in their days when the copy completes. A

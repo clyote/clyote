@@ -69,7 +69,7 @@ A credentialed download goes only to an origin Clyote trusts:
 
 An origin is scheme, host and port. A different port, `http`, or a host that only
 starts with a trusted name is a different origin. Clyote checks the target before
-it builds the request, also when a release before 0.4.3 stored the target, so
+it builds the request, also when the target comes from stored state, so
 no credential is attached and no request is sent to an untrusted target. The
 run fails with `CLY-EXECUTION-DOWNLOAD-ORIGIN-REFUSED`. That error names no URL.
 
@@ -98,7 +98,7 @@ A download with no credential (a pre-signed URL on another host, with
 The new field is absent from existing pipelines, so their document hashes and
 job identities do not change. Clyote computes a job's identity from the request
 shape and configuration, not from this list. The origin list is read each time a
-plan is compiled, and an address that a release before 0.4.3 stored is checked
+plan is compiled, and a stored address is checked
 against the current list before its request: a `Completed` job whose stored target
 is no longer trusted fails with `DownloadOriginRefused` and sends nothing, and the
 same job downloads once the origin is trusted again. Adding the field to a pipeline file still

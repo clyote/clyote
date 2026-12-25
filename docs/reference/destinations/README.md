@@ -27,11 +27,9 @@ The release archives and images hold every feature of the last column. A default
 
 ## Control records in another place
 
-A run keeps control records: the commit pointer with the cursors, the run lease, run records and the rest of the history. An `enrich` stage keeps records of its own beside them (see [What `enrich` keeps](#what-enrich-keeps)). By default they are where they have always been. `gcs`, `s3` and `azure_blob` keep them in the destination bucket, under `[<prefix>/]_clyote/control/`. `bigquery` and `databricks` keep them in the bucket `CLYOTE_CONTROL_BUCKET` names.
+A run keeps control records: the commit pointer with the cursors, the run lease, run records and the rest of the history. An `enrich` stage keeps records of its own beside them (see [What `enrich` keeps](#what-enrich-keeps)). By default `gcs`, `s3` and `azure_blob` keep them in the destination bucket, under `[<prefix>/]_clyote/control/`. `bigquery` and `databricks` keep them in the bucket `CLYOTE_CONTROL_BUCKET` names.
 
 A `control` block in the destination names another place for them: a bucket of `gcs`, `s3` or `azure_blob`, or `postgres`. It takes `type` and `prefix` (optional); `bucket` for `gcs` and `s3`; `container` for `azure_blob`; `region` and `endpoint` for `s3`; `account`, `endpoint`, `auth` and `client_id` for `azure_blob`. The settings of `postgres` are those in "A control location in PostgreSQL" on the `pubsub` page, linked in the table above; without `target_schema` the records are in the schema `clyote`. `control_secret` goes under `secrets` when the store needs a credential. A directory on this machine is refused.
-
-> **0.3.3 and earlier do not look there.** A release before 0.4.0 refuses a `control` block of these object and warehouse destinations in a Pipeline file, but it does not read `settings.yaml`: with the block only there, it finds no records and starts from the beginning. Read [Going back to 0.3.3](../../operations/upgrading.md#going-back-to-033) before an older release runs on the same bucket.
 
 ```yaml
 destination:
@@ -56,14 +54,12 @@ destination:
 
 The cache of model answers, the spend and stats records, the taxonomy files and their locks, the record of what waits and the state of batch jobs. With a `control` block they are in the place it names, under `enrich/`, with the same names in a bucket (`[<prefix of the block>/]_clyote/control/enrich/`) and in PostgreSQL, where each record is one row of `clyote_control_objects` and a cached answer is at most 1 MiB. No setting is needed. The cache is then shared by the Pipelines whose block names the same place. The total of the installation is apart: it stays where [`CLYOTE_TOKEN_LEDGER`](../../operations/enrich.md#where-the-ledger-lives) says.
 
-**Records an earlier release left beside the data.** 0.4.0 wrote these records in the destination bucket also with a `control` block. Clyote looks in the control place first and then there, so no paid answer is paid again and `budget.max_tokens` does not start from zero:
+**Records beside the data.** These records can also be in the destination bucket, as before the Pipeline took a `control` block. Clyote looks in the control place first and then there, so no paid answer is paid again and `budget.max_tokens` does not start from zero:
 
 - A cached answer found beside the data is used, and a run that uses it copies it to the control place.
 - The tokens spent are counted from both places, each record once.
 - Locks, taxonomy files, stats, the record of what waits and the state of batch jobs are read there too. What is written from now on goes to the control place.
 - Clyote moves and removes none of them on its own. `clyote ops clean --cache` removes unused entries in both places. Keep the rest: what was not copied is only there.
-
-**An earlier release is then refused.** Before the first of these records goes to the control place, `place.json` (see below) takes `"version": 2`. 0.4.0 does not see the new records, would pay for the answers again and count the limit from too little, so from then on it is refused for that stage (`CLY-CONTROL-MOVED`). Upgrade every process of a Pipeline together.
 
 ### Do not move the records of a Pipeline that has run
 

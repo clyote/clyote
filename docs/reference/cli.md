@@ -198,7 +198,7 @@ pipeline and no manifest is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
 `report` is the document the command with the word prints. `diagnostics` is there for one that does not
 load, and `failed_stage` names a stage its tool refused.
 
-The form of 0.3.x, `clyote validate <name|file>`, still runs: a name is a pipeline, and a file is read by
+The form without the word, `clyote validate <name|file>`, still runs: a name is a pipeline, and a file is read by
 its `kind`. It prints one line on standard error with the new form; with `--json`, only after a success.
 It goes away in a later release.
 

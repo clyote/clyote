@@ -128,7 +128,7 @@ These APIs come with the binary, and `clyote create pipeline <name> --source <id
 
 An official manifest (`kind: manifest`) is published in versions, and each published version is immutable. The version of a manifest moves independently of the version of Clyote: a new Clyote release does not change a manifest, and a new manifest version needs no release.
 
-The published versions are served by the public repository `clyote/clyote-sources`, which holds `index.json` and `<id>/<version>/` at its root; its `CONTRIBUTING.md` says how to add an API. The `sources/` folder of the Clyote repository holds the versions of its own official manifests, byte for byte the same: the binary and its tests read them, and Clyote 0.2.0 downloads from there.
+The published versions are served by the public repository `clyote/clyote-sources`, which holds `index.json` and `<id>/<version>/` at its root; its `CONTRIBUTING.md` says how to add an API. The `sources/` folder of the Clyote repository holds the versions of its own official manifests, byte for byte the same: the binary and its tests read them.
 
 ```text
 sources/
