@@ -55,7 +55,7 @@ pub const DEFAULT_MAX_RECORDS: usize = 1_000_000;
 /// The bytes of one origin object, and of the committed table an output merges into, when neither
 /// `--max-total-bytes` nor the pipeline's `limits.max_total_bytes` sets them: the most the
 /// deduplicating merge reads. The extractor's default of 64 MiB bounds the response bytes of an
-/// API read, and refused the merge of a table of 100 thousand rows.
+/// API read, and is too little for the merge of a table of 100 thousand rows.
 pub const DEFAULT_MAX_TOTAL_BYTES: usize = clyote_core::dedup::MAX_DEDUP_BYTES;
 
 /// The pipeline's `limits` block with `clyote-transform`'s own defaults for the two limits that size a

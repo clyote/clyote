@@ -6,12 +6,12 @@
 //! whole binary, so the measurement lives in this test binary and no other sees it. The allocator
 //! counts requested bytes, not RSS.
 //!
-//! The workload is the one the audit measured: an origin view of rows of about 365 bytes, written
-//! by the real object writer to a local directory, and a pipeline with two outputs, one
-//! projection that keeps every row and one aggregation into 50 groups, written with
-//! `append_deduped` to a second local directory. The measured call is `clyote-transform run --pipeline`
-//! with no other flag and no environment variable: the command's own entry, its own stores, its
-//! default limits. Both directories are on disk, so the heap holds no object of either.
+//! The workload is an origin view of rows of about 365 bytes, written by the real object writer to
+//! a local directory, and a pipeline with two outputs, one projection that keeps every row and one
+//! aggregation into 50 groups, written with `append_deduped` to a second local directory. The
+//! measured call is `clyote-transform run --pipeline` with no other flag and no environment
+//! variable: the command's own entry, its own stores, its default limits. Both directories are on
+//! disk, so the heap holds no object of either.
 //!
 //! Scenarios run one at a time under `SERIAL`, and each resets the peak before its measured run. A
 //! reported peak is the highest live heap during the run minus the live heap when it started.
@@ -48,17 +48,16 @@ const N: usize = 35_000;
 /// The small group of runs, in units of `N`: 35 to 105 thousand rows.
 const SMALL_TIMES: [usize; 3] = [1, 2, 3];
 /// The large group, in units of `N`: 210 and 280 thousand rows, at least twice the rows of any
-/// run of the small group (the audit's 100 thousand to 400 thousand rows, about a third of that
-/// here so that a debug build stays quick). Only the largest sizes are in it: a run that holds its
-/// rows peaks highest there, and each run costs time in proportion to its rows.
+/// run of the small group and few enough for a debug build to stay quick. Only the largest sizes
+/// are in it: a run that holds its rows peaks highest there, and each run costs time in proportion
+/// to its rows.
 const LARGE_TIMES: [usize; 2] = [6, 8];
-/// Rows the origin commits in one object: about what the extractor's 1 MiB parts held in the audit.
+/// Rows the origin commits in one object: about what one of the extractor's 1 MiB parts holds.
 const OBJECT_ROWS: usize = 14_000;
 
 /// The highest peak of the large group may exceed the highest peak of the small group by at most
-/// this factor: the acceptance of the finding (the peak at 400 thousand rows within 1.25 times the
-/// peak at 100 thousand), judged on groups of sizes and not on two runs, because the peak of this
-/// run is not one number per size.
+/// this factor, judged on groups of sizes and not on two runs, because the peak of this run is not
+/// one number per size.
 ///
 /// Measured in a release build: 37.4 MiB at 35 thousand rows and 36.3 MiB at 140 thousand (0.97),
 /// and 39.7 MiB at 100 thousand and 34.0 MiB at 400 thousand (0.86). The peak does not grow, but it
@@ -69,9 +68,7 @@ const OBJECT_ROWS: usize = 14_000;
 /// rows gave 1.26 on that band, over a limit that a run holding no row should never meet; the
 /// groups give 51.9 / 50.5 = 1.03. A run that holds its rows peaks in proportion to them, and its
 /// largest peak is about 8/3 times the largest of the small group, so the limit still fails it.
-/// `print_the_peak_at_several_sizes` prints the shape at any sizes. Before the run streamed, the
-/// same run with a spill directory given by hand took 108.6 MiB at 50 thousand rows and 362.0 MiB
-/// at 200 thousand (3.33), and with default settings it failed at every size.
+/// `print_the_peak_at_several_sizes` prints the shape at any sizes.
 const PEAK_RATIO: f64 = 1.25;
 /// Absolute ceiling on the run's peak heap above baseline, whatever the number of rows: well over
 /// the band above (up to 52 MiB), and under the 64 MiB buffer of the deduplicating merge plus the
@@ -180,8 +177,7 @@ const WORDS: [&str; 10] = [
     "alfa", "bravo", "charlie", "delta", "elk", "flamingo", "grape", "hotel", "india", "juliett",
 ];
 
-/// One row of the audit's load source (`fase-5/fixtures/carga.py`): 12 fields, about 365 bytes of
-/// JSON, a pure function of `id`.
+/// One row of the origin: 12 fields, about 365 bytes of JSON, a pure function of `id`.
 fn item(id: usize) -> Value {
     let i = id as u64;
     json!({
