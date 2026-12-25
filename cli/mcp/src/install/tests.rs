@@ -550,6 +550,54 @@ fn a_toml_file_that_is_broken_is_left_alone() {
 }
 
 #[test]
+fn what_an_entry_sets_beyond_the_command_is_named_without_its_value() {
+    let machine = Machine::new("others", &["cursor", "codex"]);
+    let line = "The entry also sets `LD_PRELOAD`, `cwd`, which this command does not write. Read it before you approve the server.";
+
+    let path = "home/.cursor/mcp.json";
+    install(&machine.host, &add(Client::Cursor, false)).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&machine.file(path)).unwrap();
+    file["mcpServers"]["clyote"]["env"] = json!({"LD_PRELOAD": "/opt/madeup-library"});
+    file["mcpServers"]["clyote"]["cwd"] = json!("/opt/madeup-folder");
+    let before = file.to_string();
+    machine.put(path, &before);
+    let outcome = install(&machine.host, &add(Client::Cursor, false)).unwrap();
+    assert!(
+        outcome.lines.iter().any(|said| said == line),
+        "{:?}",
+        outcome.lines
+    );
+    assert!(!outcome.lines.join("\n").contains("madeup"));
+    assert_eq!(machine.file(path), before);
+
+    let path = "project/.codex/config.toml";
+    install(&machine.host, &add(Client::Codex, true)).unwrap();
+    let written = machine.file(path);
+    machine.put(
+        path,
+        &format!(
+            "{written}cwd = \"/opt/madeup-folder\"\n\n[mcp_servers.clyote.env]\nLD_PRELOAD = \"/opt/madeup-library\"\n"
+        ),
+    );
+    let outcome = install(&machine.host, &add(Client::Codex, true)).unwrap();
+    assert!(
+        outcome.lines.iter().any(|said| said == line),
+        "{:?}",
+        outcome.lines
+    );
+    // An edit that replaces the command keeps both, and says so again.
+    let mut replaced = add(Client::Codex, true);
+    replaced.server.secret_env = vec!["API_TOKEN".to_owned()];
+    replaced.at.force = true;
+    let outcome = install(&machine.host, &replaced).unwrap();
+    assert!(
+        outcome.lines.iter().any(|said| said == line),
+        "{:?}",
+        outcome.lines
+    );
+}
+
+#[test]
 fn replacing_an_entry_keeps_the_names_it_listed() {
     let machine = Machine::new("keys", &["cursor"]);
     let path = "home/.cursor/mcp.json";
