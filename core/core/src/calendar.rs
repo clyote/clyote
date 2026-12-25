@@ -5,7 +5,7 @@
 //!   field that lists every value is not limited. `7` is Sunday, like `0`.
 //! - When the hour field lists every hour, the schedule follows real time: each real minute whose
 //!   local time matches fires.
-//! - Otherwise each local occurrence fires exactly once: one in the hour that does not exist fires
+//! - Otherwise each local occurrence fires one time: one in the hour that does not exist fires
 //!   at the first instant after it, one in the hour that repeats fires in the first pass only.
 
 use chrono::{
