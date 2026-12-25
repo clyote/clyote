@@ -408,9 +408,8 @@ where
                         state.bytes -= bytes.len();
                         queue.changed.notify_all();
                         drop(state);
-                        // The strict reader: plain serde_json reads an object under its private
-                        // number key as a number.
-                        let Ok(Value::Array(records)) = crate::parse_strict_json(&bytes) else {
+                        // Plain serde_json reads an object under its private number key as a number.
+                        let Ok(Value::Array(records)) = crate::parse_written_json(&bytes) else {
                             return Err(ExecutionError::Response);
                         };
                         // The queued bytes are gone and the decoded page is the consumer's.

@@ -125,7 +125,7 @@ pub use diagnostics::{
     word_stderr_for_people,
 };
 pub use document::parse_config_yaml;
-pub use strict_json::parse_strict_json;
+pub use strict_json::{parse_strict_json, parse_written_json};
 pub(crate) use validation::resolve_local_ref;
 #[cfg(test)]
 pub(crate) use validation::validate_configs;

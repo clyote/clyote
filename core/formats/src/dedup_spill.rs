@@ -428,9 +428,8 @@ pub(crate) fn deduplicate_spilled(
         if encoded_bytes > max_bytes {
             return Err(ExecutionError::Budget);
         }
-        // The strict reader: plain serde_json reads an object under its private number key as
-        // a number.
-        let record = clyote_core::parse_strict_json(&json).map_err(|_| ExecutionError::Sink)?;
+        // Plain serde_json reads an object under its private number key as a number.
+        let record = clyote_core::parse_written_json(&json).map_err(|_| ExecutionError::Sink)?;
         let key = primary_key_bytes(&record, primary_key, columns)?;
         // Every row is ranked, so an unparseable cursor fails the run even when its key never
         // competes, as in the in-memory merge.
@@ -485,7 +484,7 @@ pub(crate) fn deduplicate_spilled(
     let mut winners = 0_usize;
     merge_sources(sources, meter, progress, &mut |meter, entry| {
         let record =
-            clyote_core::parse_strict_json(&entry.json).map_err(|_| ExecutionError::Sink)?;
+            clyote_core::parse_written_json(&entry.json).map_err(|_| ExecutionError::Sink)?;
         meter.release(entry.retained());
         winners += 1;
         emit(meter, record)

@@ -51,6 +51,20 @@ pub fn parse_strict_json(bytes: &[u8]) -> Result<Value, serde_json::Error> {
     }
 }
 
+/// [`parse_strict_json`] of bytes that this process wrote, such as the rows of a spill file. The
+/// writer repeats no key and escapes no letter, so only a text that spells the private number key
+/// can hold it. The others take the plain reader: one escape sends a text through the strict one
+/// byte by byte, and every row with a payload column has some.
+pub fn parse_written_json(bytes: &[u8]) -> Result<Value, serde_json::Error> {
+    let spelled = std::str::from_utf8(bytes)
+        .is_ok_and(|text| text.contains(ARBITRARY_PRECISION_NUMBER_TOKEN));
+    if spelled {
+        parse_strict_json(bytes)
+    } else {
+        serde_json::from_slice(bytes)
+    }
+}
+
 /// A literal private marker or any escape may represent a real object key that
 /// resembles serde_json's synthetic number token. Use copied reader keys in that
 /// case. Inputs without either cannot contain such a key, including escaped keys.
