@@ -103,6 +103,18 @@ impl RecordColumns {
     pub(crate) fn is_empty(&self) -> bool {
         self.streams.is_empty()
     }
+
+    /// Each stream with the names of the columns `flat` opened in it.
+    pub(crate) fn opened_names(&self) -> impl Iterator<Item = (usize, BTreeSet<String>)> + '_ {
+        self.streams.iter().map(|(index, columns)| {
+            let names = columns
+                .opened
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect();
+            (*index, names)
+        })
+    }
 }
 
 impl StreamColumns {
