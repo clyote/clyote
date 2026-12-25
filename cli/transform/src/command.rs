@@ -58,11 +58,6 @@ pub const DEFAULT_MAX_RECORDS: usize = 1_000_000;
 /// API read, and refused the merge of a table of 100 thousand rows.
 pub const DEFAULT_MAX_TOTAL_BYTES: usize = clyote_core::dedup::MAX_DEDUP_BYTES;
 
-/// The help of `--max-records` in `clyote-transform run`, with the default above.
-pub const MAX_RECORDS_HELP: &str = "Rows of one output table, and of one origin object [pipeline `limits.max_records`, default 1000000, at most 1000000]";
-/// The help of `--max-total-bytes` in `clyote-transform run`, with the default above.
-pub const MAX_TOTAL_BYTES_HELP: &str = "Bytes of one origin object, and of the committed table an output merges into [pipeline `limits.max_total_bytes`, default 256 MiB, at most 16 GiB]";
-
 /// The pipeline's `limits` block with `clyote-transform`'s own defaults for the two limits that size a
 /// table, so a flag wins, then the pipeline, then these.
 fn table_limits(

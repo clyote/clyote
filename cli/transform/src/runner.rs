@@ -1,10 +1,10 @@
 //! The entry that runs a whole transform pipeline.
 //!
-//! [`run_transform_pipeline`] opens each output's Iceberg catalog before the run, runs the input
-//! run whose finish writes every output table through [`output_runner`], and retries pending
+//! [`run_transform_pipeline_with`] opens each output's Iceberg catalog before the run, runs the
+//! input run whose finish writes every output table through [`output_runner`], and retries pending
 //! output publications when an outer run finishes idle. The output runner and the publication
-//! driver are the shared derived-output runner's (`clyote_runtime::derived::publication`). Both
-//! entries are generic over the ports so tests can run with in-memory stores and fake publishers.
+//! driver are the shared derived-output runner's (`clyote_runtime::derived::publication`). The
+//! entry is generic over the ports so tests can run with in-memory stores and fake publishers.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,33 +33,6 @@ pub struct Invocation<'a> {
     pub deadline_seconds: u64,
     /// The memory budget of the stage, in bytes (`clyote_runtime::resources::transform_memory_bytes`).
     pub memory_bytes: u64,
-}
-
-/// Runs the pipeline of a transform stage using production Iceberg and event publication.
-pub fn run_transform_pipeline<C, O, F>(
-    invocation: Invocation<'_>,
-    control: C,
-    objects: F,
-    http: &mut impl HttpPort,
-    secrets: &mut impl SecretPort,
-    clock: &mut impl Clock,
-    cancellation: &impl CancellationPort,
-) -> RunResult
-where
-    C: CommitControlPort + 'static,
-    O: ObjectPort,
-    F: Fn() -> Result<O, &'static str> + 'static,
-{
-    run_transform_pipeline_with(
-        invocation,
-        control,
-        objects,
-        http,
-        secrets,
-        clock,
-        cancellation,
-        ProductionPublication,
-    )
 }
 
 /// Runs the pipeline of a transform stage: opens each output's Iceberg catalog, executes
