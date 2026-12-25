@@ -20,6 +20,12 @@ schema_drift:
     - refuse
   widening:
     - refuse
+record_as:
+  values:
+    - json
+    - fields
+    - flat
+  column_name_bytes: 300
 config_schema:
   type: object
   additionalProperties: false

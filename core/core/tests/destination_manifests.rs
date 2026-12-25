@@ -293,6 +293,31 @@ fn the_schema_requires_a_stability_and_refuses_another_word() {
     assert!(!validator.is_valid(&other), "another word is refused");
 }
 
+#[test]
+fn every_manifest_declares_what_it_takes_for_record_as() {
+    for id in destination_manifest_ids() {
+        let block = &destination_manifest(id).expect("manifest")["record_as"];
+        let limit = match id {
+            "kafka" | "pubsub" | "devnull" => None,
+            "postgres" => Some(63),
+            "mysql" => Some(64),
+            "redshift" => Some(127),
+            "mssql" => Some(128),
+            "bigquery" => Some(300),
+            "sheets" => Some(50_000),
+            _ => Some(255),
+        };
+        let expected = match limit {
+            Some(limit) => serde_json::json!({
+                "values": ["json", "fields", "flat"],
+                "column_name_bytes": limit
+            }),
+            None => serde_json::json!({"values": ["fields"]}),
+        };
+        assert_eq!(*block, expected, "{id}");
+    }
+}
+
 // ---- The schema drift table of docs/reference/schema-drift.md ----
 
 fn drift_page() -> String {
