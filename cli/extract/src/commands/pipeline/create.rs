@@ -14,6 +14,7 @@ mod database;
 mod fill;
 mod guided;
 mod one_schema;
+mod reading;
 mod repeats;
 mod told;
 use fill::{
@@ -21,6 +22,7 @@ use fill::{
     unmatched_expiries, written_secrets,
 };
 pub(crate) use guided::{split_url, stream_name_of};
+use reading::with_schema_defaults;
 use told::{plan_summary, summary, summary_steps};
 
 use crate::commands::{
@@ -899,32 +901,13 @@ fn create(
             }),
         )
         .map_err(|failure| {
-            // A value that only the selected sign-in reads is refused as a required one, not as
-            // the component that could not be built without it.
-            let mut lacking = Vec::new();
-            if failure.0.iter().any(|found| {
-                matches!(
-                    found.code,
-                    "CLY-MANIFEST-COMPONENT-UNSUPPORTED" | "CLY-SECRET-REFERENCE-REQUIRED"
-                )
-            }) {
-                let names = clyote_core::missing_sign_in_values(
-                    &document,
-                    &discovery,
-                    &source_block.secrets,
-                );
-                lacking.extend(
-                    source_side
-                        .descriptions
-                        .iter()
-                        .filter(|value| names.contains(&value.name))
-                        .map(|value| missing_problem(&source_side.id, value)),
-                );
-            }
-            if lacking.is_empty() {
-                lacking.extend(failure.0.iter().map(manifest_problem));
-            }
-            lacking
+            reading::refusal(
+                &source_side,
+                &document,
+                &discovery,
+                &source_block.secrets,
+                &failure.0,
+            )
         })?;
         let discovered = loaded.plan.discover_streams();
         let offered = offered_streams(&discovered).map_err(|message| {
@@ -1243,27 +1226,6 @@ fn create(
         planned,
         to_fill,
     })
-}
-
-/// The values the source is read with: those given, and the schema's default of every other value
-/// that is not a secret, so that the templates of the manifest render.
-fn with_schema_defaults(
-    schema: &Value,
-    descriptions: &[ValueDescription],
-    given: &Map<String, Value>,
-) -> Map<String, Value> {
-    let mut values = given.clone();
-    if let Some(properties) = schema["properties"].as_object() {
-        for (key, field) in properties {
-            let secret = descriptions
-                .iter()
-                .any(|value| value.secret && value.name.split('.').next() == Some(key));
-            if !secret && let Some(default) = field.get("default") {
-                values.entry(key.clone()).or_insert_with(|| default.clone());
-            }
-        }
-    }
-    values
 }
 
 /// The `config` and `secrets` of a source block.
