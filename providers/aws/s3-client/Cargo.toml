@@ -8,9 +8,9 @@ rust-version.workspace = true
 description = "Amazon S3 and S3-compatible object storage client: the object store's client port over the S3 REST API, with AWS Signature Version 4 signing, through the product's HTTP stack."
 
 [dependencies]
-clyote-core = { path = "../../../core/core", version = "=0.4.0" }
-clyote-http = { path = "../../../core/http", version = "=0.4.0" }
-clyote-object-store = { path = "../../../core/object-store", version = "=0.4.0" }
+clyote-core = { path = "../../../core/core", version = "=0.4.2" }
+clyote-http = { path = "../../../core/http", version = "=0.4.2" }
+clyote-object-store = { path = "../../../core/object-store", version = "=0.4.2" }
 reqwest.workspace = true
 sha2.workspace = true
 hex.workspace = true

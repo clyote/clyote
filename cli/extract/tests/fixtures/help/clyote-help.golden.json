@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote",
-  "version": "0.4.0",
+  "version": "0.4.2",
   "global_arguments": [
     {
       "long": "--log-level",

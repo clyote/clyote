@@ -8,11 +8,11 @@ rust-version.workspace = true
 description = "The Amazon S3 destination: its contract and document settings, and the client they build over the commit protocol's object store."
 
 [dependencies]
-clyote-core = { path = "../../../core/core", version = "=0.4.0" }
-clyote-http = { path = "../../../core/http", version = "=0.4.0" }
+clyote-core = { path = "../../../core/core", version = "=0.4.2" }
+clyote-http = { path = "../../../core/http", version = "=0.4.2" }
 jsonschema.workspace = true
-clyote-object-store = { path = "../../../core/object-store", version = "=0.4.0" }
-clyote-s3-client = { path = "../s3-client", version = "=0.4.0" }
+clyote-object-store = { path = "../../../core/object-store", version = "=0.4.2" }
+clyote-s3-client = { path = "../s3-client", version = "=0.4.2" }
 serde_json.workspace = true
 url.workspace = true
 
