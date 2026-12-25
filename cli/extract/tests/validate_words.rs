@@ -491,6 +491,15 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
             "--source-secret",
             "client_secret=env:EXAMPLE_SECRET",
         ],
+        "shopify" => &[
+            "--source-value",
+            "shop=example-shop",
+            "--source-value",
+            "client_id=example-client",
+            "--source-secret",
+            "client_secret=env:EXAMPLE_SECRET",
+        ],
+        "slack" => &["--source-secret", "bot_token=env:EXAMPLE_SECRET"],
         "stripe" => &["--source-secret", "api_key=env:EXAMPLE_SECRET"],
         "bigquery" => &[
             "--source-value",

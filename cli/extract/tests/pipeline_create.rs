@@ -1441,6 +1441,18 @@ fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
             flags.push(format!("{name}={}", placeholder(value)));
         }
     }
+    // The default sign-in of `shopify` reads two values that its schema cannot require.
+    if source == "shopify" {
+        flags.extend(
+            [
+                "--source-value",
+                "client_id=example-client",
+                "--source-secret",
+                "client_secret=env:EXAMPLE_SECRET",
+            ]
+            .map(str::to_owned),
+        );
+    }
     if !api && !matches!(source, "files" | "sheets") {
         flags.extend(["--stream".to_owned(), "orders".to_owned()]);
     }

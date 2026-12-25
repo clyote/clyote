@@ -136,12 +136,14 @@ fn destination_types() -> Vec<String> {
 }
 
 /// The APIs whose manifests are versioned under `sources/`, all of the `api` type.
-const API_MANIFESTS: [&str; 6] = [
+const API_MANIFESTS: [&str; 8] = [
     "github",
     "hubspot",
     "jira",
     "pokeapi",
     "salesforce",
+    "shopify",
+    "slack",
     "stripe",
 ];
 

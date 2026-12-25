@@ -115,6 +115,8 @@ These APIs are ready to use, by their name after `--source`:
 | [`jira`](sources/jira/README.md) | Issues, projects, users, fields and statuses of a Jira Cloud site | Experimental |
 | [`pokeapi`](sources/pokeapi/README.md) | The public list of Pokémon, with no account | Stable |
 | [`salesforce`](sources/salesforce/README.md) | Accounts, contacts, leads, opportunities, cases and users | Experimental |
+| [`shopify`](sources/shopify/README.md) | Orders, customers, products, variants, inventory items and locations of your store | Experimental |
+| [`slack`](sources/slack/README.md) | Channels, users and channel messages of a workspace | Experimental |
 | [`stripe`](sources/stripe/README.md) | Customers, charges, invoices, subscriptions and refunds | Experimental |
 
 Experimental means not proven against the live service, above all the signing in. More manifests are in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.

@@ -179,6 +179,8 @@ fn every_shipped_source_directory_holds_a_manifest_an_adapter_reads() {
             "jira",
             "pokeapi",
             "salesforce",
+            "shopify",
+            "slack",
             "stripe"
         ]
     );

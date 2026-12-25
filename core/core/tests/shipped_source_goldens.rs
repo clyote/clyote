@@ -47,6 +47,8 @@ fn sample_config(id: &str) -> Value {
         "hubspot" | "stripe" => json!({}),
         "jira" => json!({"site": "example.atlassian.net", "email": "reader@example.com"}),
         "salesforce" => json!({"my_domain": "example", "client_id": "example-client"}),
+        "shopify" => json!({"shop": "example-shop", "client_id": "example-client"}),
+        "slack" => json!({}),
         "pokeapi" => json!({"page_size": 200}),
         "gtfs-realtime" => json!({
             "vehicle_positions_url": "https://feeds.example.com/vehicle-positions",
@@ -65,7 +67,8 @@ fn sample_secrets(id: &str) -> &'static [&'static str] {
     match id {
         "hubspot" => &["access_token"],
         "jira" => &["api_token"],
-        "salesforce" => &["client_secret"],
+        "salesforce" | "shopify" => &["client_secret"],
+        "slack" => &["bot_token"],
         "stripe" => &["api_key"],
         _ => &[],
     }
