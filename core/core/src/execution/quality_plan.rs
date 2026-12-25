@@ -37,19 +37,32 @@ impl ExecutionPlan {
             .collect()
     }
 
-    /// [`crate::sources::execute_selected`] for a committed extraction: under this plan's checks
-    /// when it has any, and as it is otherwise.
+    /// [`crate::sources::execute_selected`] for a committed extraction: with the columns
+    /// `record_as: flat` opens and under this plan's checks when it has either, and as it is
+    /// otherwise.
     pub fn execute_selected_checked(
         &self,
         selected_id: &str,
         context: crate::sources::SourceRunContext<'_>,
     ) -> super::Result<super::ExecutionOutcome> {
-        if self.quality.is_empty() {
+        // An object store takes each column by its path, and an API record is opened where it is
+        // read: the rest gets the columns here, in one place for every destination.
+        let opened = if self.source_type() == crate::sources::SourceType::API.as_str() {
+            crate::mapping::RecordColumns::default()
+        } else {
+            self.record_columns
+                .opened_where(|index| self.mapper_of(index).is_none())
+        };
+        if self.quality.is_empty() && opened.is_empty() {
             return crate::sources::execute_selected(self, selected_id, context);
         }
-        super::quality_sink::execute_checked(&self.quality, context, |context| {
-            crate::sources::execute_selected(self, selected_id, context)
-        })
+        super::quality_sink::execute_checked(
+            &self.quality,
+            opened,
+            &self.record_columns,
+            context,
+            |context| crate::sources::execute_selected(self, selected_id, context),
+        )
     }
 
     /// Install the checks of the selected streams: the manifest stream's `quality` block is the

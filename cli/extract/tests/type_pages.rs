@@ -135,15 +135,28 @@ fn destination_types() -> Vec<String> {
     catalog_ids().into_iter().map(str::to_owned).collect()
 }
 
+/// The APIs whose manifests are versioned under `sources/`, all of the `api` type.
+const API_MANIFESTS: [&str; 9] = [
+    "github",
+    "google-analytics",
+    "hubspot",
+    "jira",
+    "pokeapi",
+    "salesforce",
+    "shopify",
+    "slack",
+    "stripe",
+];
+
 /// A directory of `sources/` is a source type, except `derived` (the family a clyote-transform or clyote enrich
-/// pipeline reads through), and `github` and `pokeapi` (shipped manifests of the `api` type).
+/// pipeline reads through), and the [`API_MANIFESTS`].
 fn source_types() -> Vec<String> {
     let mut types: Vec<String> = std::fs::read_dir(root().join("sources"))
         .unwrap()
         .map(|entry| entry.unwrap())
         .filter(|entry| entry.path().is_dir())
         .map(|entry| entry.file_name().into_string().unwrap())
-        .filter(|name| !["derived", "github", "pokeapi"].contains(&name.as_str()))
+        .filter(|name| name != "derived" && !API_MANIFESTS.contains(&name.as_str()))
         .collect();
     types.sort();
     types

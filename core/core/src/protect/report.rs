@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::{Action, CODE_FIELD_UNDECLARED, Protection};
+use super::{Action, CODE_FIELD_IN_TEXT, CODE_FIELD_UNDECLARED, Protection};
 
 /// The `protect` of one stream of a Pipeline.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -22,6 +22,10 @@ pub struct ProtectedStream {
     /// they are spelled.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub undeclared: Vec<String>,
+    /// The fields inside an object that the source gives as text: a run stops at its first
+    /// value.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub in_text: Vec<String>,
 }
 
 impl ProtectedStream {
@@ -49,6 +53,18 @@ impl ProtectedStream {
         }
     }
 
+    /// The warning for the fields a run of this source cannot reach.
+    #[must_use]
+    pub fn in_text_warning(&self) -> Option<String> {
+        (!self.in_text.is_empty()).then(|| {
+            format!(
+                "{CODE_FIELD_IN_TEXT}: stream {}: this source gives an object as text, so protect cannot reach {} and a run stops at the first such value. Protect the whole column; a column whose name holds the dot is protected as written.",
+                self.label(),
+                self.in_text.join(", ")
+            )
+        })
+    }
+
     /// The warning for the fields the schema does not declare.
     #[must_use]
     pub fn warning(&self) -> Option<String> {
@@ -70,13 +86,16 @@ impl Protection {
         for rules in self.streams.iter().flat_map(|streams| streams.values()) {
             let mut fields = BTreeMap::new();
             let mut undeclared = BTreeSet::new();
+            let mut in_text = BTreeSet::new();
             for field in &rules.fields {
                 let action = match field.action {
                     Action::Hash => "hash",
                     Action::Drop => "drop",
                 };
                 fields.insert(field.path.clone(), action);
-                if field.undeclared {
+                if field.in_text {
+                    in_text.insert(field.path.clone());
+                } else if field.undeclared {
                     undeclared.insert(field.path.clone());
                 }
             }
@@ -94,6 +113,7 @@ impl Protection {
                         .then(|| self.key_reference.as_deref().map(str::to_owned))
                         .flatten(),
                     undeclared: undeclared.into_iter().collect(),
+                    in_text: in_text.into_iter().collect(),
                 },
             );
         }

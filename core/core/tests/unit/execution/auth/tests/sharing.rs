@@ -339,6 +339,7 @@ fn token_waiters_observe_cancellation_deadline_and_lease_loss_before_any_provide
             cursor_boundary: None,
             defer_mapping: false,
             parallel_worker: true,
+            opened_memory: None,
             window_workers: Vec::new(),
             parent_records: Default::default(),
             parent_consumers: Default::default(),

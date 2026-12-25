@@ -2,6 +2,7 @@
 use super::NoopDeduplicationProgress;
 use super::csv_read::{decode_csv_records_with_progress, visit_csv_records};
 use super::decimal;
+use super::earlier_schema::Earlier;
 use super::jsonl_read::{decode_jsonl_records_with_progress, visit_jsonl_records};
 use super::retained::RetainedMeter;
 use apache_avro::types::Value as AvroValue;
@@ -13,6 +14,7 @@ use arrow_schema::DataType;
 use clyote_core::execution::retained_value_bytes;
 use clyote_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
 use clyote_core::mapping::OutputIdentity;
+use parquet::arrow::ProjectionMask;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -22,7 +24,11 @@ use std::collections::BTreeMap;
 /// bounds the estimated retained object, decoding workspace and schema workspace together.
 /// The estimate is not an RSS limit. The caller must verify the object's storage reference,
 /// compare its declared row count, and bound any data retained across calls.
-/// Unsupported schema identities or physical layouts return `ExecutionError::Unsupported`.
+///
+/// An object written under an earlier schema of the view reads under this one: a column the view
+/// no longer has is left out, an optional column the object lacks is null, and a column the drift
+/// policy widened is given in the new type. Unsupported schema identities or physical layouts
+/// return `ExecutionError::Unsupported`.
 #[allow(clippy::too_many_arguments)]
 pub fn decode_committed_records(
     format: DestinationFormat,
@@ -43,7 +49,7 @@ pub fn decode_committed_records(
     let object_budget = memory_limit
         .checked_sub(schema_workspace)
         .ok_or(ExecutionError::Budget)?;
-    let (mapper, _, _) = crate::repartition::verified_mapper(schema_document, identity, format)?;
+    let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
     let (records, _) = decode_committed_object(
         bytes,
         mapper.format_schema(),
@@ -95,7 +101,7 @@ where
     match format {
         DestinationFormat::Avro => {
             let physical = super::avro_writer_schema(schema)?;
-            let block = super::repartition_bounds::avro(
+            let (block, writer) = super::repartition_bounds::avro(
                 bytes,
                 &physical,
                 max_records,
@@ -103,26 +109,31 @@ where
                 progress,
             )?;
             header_meter.charge(block)?;
-            let reader = apache_avro::Reader::new(bytes).map_err(|_| ExecutionError::Sink)?;
-            if reader.writer_schema() != &physical {
-                return Err(ExecutionError::Unsupported);
+            if let Some(writer) = writer {
+                Earlier::of_avro(&writer, &super::parquet_columns(schema)?.schema)?;
             }
-            drop(reader);
             let per_batch_limit = object_budget.saturating_sub(header_meter.used());
-            visit_avro_records(bytes, max_bytes, max_records, progress, &mut |record| {
-                let row_bytes = retained_value_bytes(&record);
-                if batch_bytes.saturating_add(row_bytes) > per_batch_limit {
-                    return Err(ExecutionError::Budget);
-                }
-                batch_bytes = batch_bytes.saturating_add(row_bytes);
-                batch.push(record);
-                if batch.len() >= batch_cap {
-                    on_batch(&batch)?;
-                    batch.clear();
-                    batch_bytes = 0;
-                }
-                Ok(())
-            })?;
+            visit_avro_records(
+                bytes,
+                Some(schema),
+                max_bytes,
+                max_records,
+                progress,
+                &mut |record| {
+                    let row_bytes = retained_value_bytes(&record);
+                    if batch_bytes.saturating_add(row_bytes) > per_batch_limit {
+                        return Err(ExecutionError::Budget);
+                    }
+                    batch_bytes = batch_bytes.saturating_add(row_bytes);
+                    batch.push(record);
+                    if batch.len() >= batch_cap {
+                        on_batch(&batch)?;
+                        batch.clear();
+                        batch_bytes = 0;
+                    }
+                    Ok(())
+                },
+            )?;
         }
         DestinationFormat::Orc => {
             header_meter.charge(bytes.len())?;
@@ -213,11 +224,8 @@ where
                 bytes::Bytes::copy_from_slice(bytes),
             )
             .map_err(|_| ExecutionError::Sink)?;
-            // An object written before optional columns were added to the view lacks them: they read
-            // as null, as the view's own schema declares them.
-            let missing =
-                missing_optional_columns(builder.schema(), &super::parquet_columns(schema)?.schema)
-                    .ok_or(ExecutionError::Unsupported)?;
+            // Refused before any page is read, when no rule reads this object under the view.
+            Earlier::of_parquet(builder.schema(), &super::parquet_columns(schema)?.schema)?;
             let pages = super::repartition_bounds::parquet(
                 bytes,
                 builder.metadata(),
@@ -232,12 +240,12 @@ where
             visit_meter.charge(header_meter.used())?;
             visit_parquet_records(
                 bytes,
+                Some(schema),
                 max_bytes,
                 max_records,
                 progress,
                 &mut visit_meter,
-                &mut |_, mut record| {
-                    fill_missing_columns(&mut record, &missing);
+                &mut |_, record| {
                     let row_bytes = retained_value_bytes(&record);
                     if batch_bytes.saturating_add(row_bytes) > per_batch_limit {
                         return Err(ExecutionError::Budget);
@@ -284,11 +292,8 @@ pub fn decode_committed_batches<F>(
 where
     F: FnMut(&arrow_array::RecordBatch) -> Result<(), ExecutionError>,
 {
-    let mut rows = 0_u64;
     if format != DestinationFormat::Parquet {
-        let (mapper, _, _) =
-            crate::repartition::verified_mapper(schema_document, identity, format)?;
-        decode_committed_records_batched(
+        return batches_of_rows(
             format,
             &bytes,
             schema_document,
@@ -297,15 +302,8 @@ where
             max_records,
             memory_limit,
             batch_rows,
-            |records| {
-                rows += records.len() as u64;
-                on_batch(&crate::parquet_encoding::physical_records_batch(
-                    mapper.format_schema(),
-                    records,
-                )?)
-            },
-        )?;
-        return Ok(rows);
+            on_batch,
+        );
     }
     if bytes.len() > max_bytes || max_records == 0 {
         return Err(ExecutionError::Budget);
@@ -316,7 +314,7 @@ where
     let object_budget = memory_limit
         .checked_sub(schema_workspace)
         .ok_or(ExecutionError::Budget)?;
-    let (mapper, _, _) = crate::repartition::verified_mapper(schema_document, identity, format)?;
+    let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
     let expected = super::parquet_columns(mapper.format_schema())?.schema;
     let progress = &mut NoopDeduplicationProgress;
     let mut meter = RetainedMeter::new(object_budget);
@@ -333,8 +331,21 @@ where
     let builder =
         parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(bytes.clone())
             .map_err(|_| ExecutionError::Sink)?;
-    if !same_physical_columns(builder.schema(), &expected) {
-        return Err(ExecutionError::Unsupported);
+    let earlier = Earlier::of_parquet(builder.schema(), &expected)?;
+    // A widened column is converted row by row.
+    if earlier.as_ref().is_some_and(Earlier::widens) {
+        drop(builder);
+        return batches_of_rows(
+            format,
+            &bytes,
+            schema_document,
+            identity,
+            max_bytes,
+            max_records,
+            memory_limit,
+            batch_rows,
+            on_batch,
+        );
     }
     let pages = super::repartition_bounds::parquet(
         &bytes,
@@ -344,25 +355,95 @@ where
         progress,
     )?;
     meter.charge(pages)?;
+    // Only the columns the view has are read.
+    let builder = match &earlier {
+        Some(earlier) => {
+            let columns = ProjectionMask::roots(builder.parquet_schema(), earlier.keep.clone());
+            builder.with_projection(columns)
+        }
+        None => builder,
+    };
     let reader = builder
         .with_batch_size(batch_rows.clamp(1, max_records))
         .build()
         .map_err(|_| ExecutionError::Sink)?;
+    let mut rows = 0_u64;
     for batch in reader {
         let batch = batch.map_err(|_| ExecutionError::Sink)?;
         rows += batch.num_rows() as u64;
         if rows > max_records as u64 {
             return Err(ExecutionError::Budget);
         }
+        let columns = match &earlier {
+            Some(_) => view_columns(&batch, &expected)?,
+            None => batch.columns().to_vec(),
+        };
+        // The file's own schema carries per-file metadata; the batch takes the view's schema.
+        let batch = arrow_array::RecordBatch::try_new(expected.clone(), columns)
+            .map_err(|_| ExecutionError::Unsupported)?;
         let batch_bytes = batch.get_array_memory_size();
         meter.charge(batch_bytes)?;
-        // The file's own schema carries per-file metadata; the batch takes the view's schema.
-        let batch = arrow_array::RecordBatch::try_new(expected.clone(), batch.columns().to_vec())
-            .map_err(|_| ExecutionError::Unsupported)?;
         on_batch(&batch)?;
         meter.release(batch_bytes);
     }
     Ok(rows)
+}
+
+/// [`decode_committed_batches`] through the rows: each batch of decoded rows is typed.
+#[allow(clippy::too_many_arguments)]
+fn batches_of_rows<F>(
+    format: DestinationFormat,
+    bytes: &[u8],
+    schema_document: &Value,
+    identity: &OutputIdentity,
+    max_bytes: usize,
+    max_records: usize,
+    memory_limit: usize,
+    batch_rows: usize,
+    mut on_batch: F,
+) -> Result<u64, ExecutionError>
+where
+    F: FnMut(&arrow_array::RecordBatch) -> Result<(), ExecutionError>,
+{
+    let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
+    let mut rows = 0_u64;
+    decode_committed_records_batched(
+        format,
+        bytes,
+        schema_document,
+        identity,
+        max_bytes,
+        max_records,
+        memory_limit,
+        batch_rows,
+        |records| {
+            rows += records.len() as u64;
+            on_batch(&crate::parquet_encoding::physical_records_batch(
+                mapper.format_schema(),
+                records,
+            )?)
+        },
+    )?;
+    Ok(rows)
+}
+
+/// The columns of `view` from a batch of the columns an earlier object holds of them: one the
+/// object does not hold is null in every row.
+fn view_columns(
+    batch: &arrow_array::RecordBatch,
+    view: &arrow_schema::SchemaRef,
+) -> Result<Vec<arrow_array::ArrayRef>, ExecutionError> {
+    view.fields()
+        .iter()
+        .map(|field| match batch.column_by_name(field.name()) {
+            Some(column) => Ok(column.clone()),
+            None if field.is_nullable() => Ok(arrow_array::new_null_array(
+                field.data_type(),
+                batch.num_rows(),
+            )),
+            None => Err(ExecutionError::Sink),
+        })
+        .collect()
 }
 
 /// Arrow columns for rows that [`decode_committed_records`] returned for `schema_document` and
@@ -374,7 +455,7 @@ pub fn committed_records_batch(
     identity: &OutputIdentity,
     records: &[Value],
 ) -> Result<arrow_array::RecordBatch, ExecutionError> {
-    let (mapper, _, _) = crate::repartition::verified_mapper(schema_document, identity, format)?;
+    let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
     crate::parquet_encoding::physical_records_batch(mapper.format_schema(), records)
 }
 
@@ -422,7 +503,7 @@ pub(crate) fn decode_committed_object(
         )?,
         DestinationFormat::Avro => {
             let physical = super::avro_writer_schema(schema)?;
-            let block = super::repartition_bounds::avro(
+            let (block, writer) = super::repartition_bounds::avro(
                 bytes,
                 &physical,
                 max_records,
@@ -430,12 +511,17 @@ pub(crate) fn decode_committed_object(
                 progress,
             )?;
             meter.charge(block)?;
-            let reader = apache_avro::Reader::new(bytes).map_err(|_| ExecutionError::Sink)?;
-            if reader.writer_schema() != &physical {
-                return Err(ExecutionError::Unsupported);
+            if let Some(writer) = writer {
+                Earlier::of_avro(&writer, &super::parquet_columns(schema)?.schema)?;
             }
-            drop(reader);
-            decode_avro_records_with_progress(bytes, max_bytes, max_records, progress, &mut meter)?
+            decode_avro_records_with_progress(
+                bytes,
+                Some(schema),
+                max_bytes,
+                max_records,
+                progress,
+                &mut meter,
+            )?
         }
         DestinationFormat::Parquet => {
             meter.charge(bytes.len())?;
@@ -449,13 +535,7 @@ pub(crate) fn decode_committed_object(
                 bytes::Bytes::copy_from_slice(bytes),
             )
             .map_err(|_| ExecutionError::Sink)?;
-            // The reader includes per-file metadata; compare physical fields and nullability.
-            // Iceberg field IDs are metadata, so a file written with them still matches.
-            // An object written before optional columns were added to the view lacks them: they read
-            // as null, as the view's own schema declares them.
-            let missing =
-                missing_optional_columns(builder.schema(), &super::parquet_columns(schema)?.schema)
-                    .ok_or(ExecutionError::Unsupported)?;
+            Earlier::of_parquet(builder.schema(), &super::parquet_columns(schema)?.schema)?;
             let pages = super::repartition_bounds::parquet(
                 bytes,
                 builder.metadata(),
@@ -465,17 +545,14 @@ pub(crate) fn decode_committed_object(
             )?;
             meter.charge(pages)?;
             drop(builder);
-            let mut records = decode_parquet_records_with_progress(
+            decode_parquet_records_with_progress(
                 bytes,
+                Some(schema),
                 max_bytes,
                 max_records,
                 progress,
                 &mut meter,
-            )?;
-            for record in &mut records {
-                fill_missing_columns(record, &missing);
-            }
-            records
+            )?
         }
     };
     Ok((records, meter))
@@ -488,6 +565,7 @@ pub fn decode_avro_records(
 ) -> Result<Vec<Value>, ExecutionError> {
     decode_avro_records_with_progress(
         bytes,
+        None,
         max_bytes,
         max_records,
         &mut NoopDeduplicationProgress,
@@ -497,25 +575,39 @@ pub fn decode_avro_records(
 
 /// Each decoded record is charged to `meter` before it is kept, so a view too large for the
 /// meter's limit fails at the record that crosses it, not after the whole object is decoded.
+/// With `view`, the schema of a view, the rows of an earlier object are read as the view's.
 pub(crate) fn decode_avro_records_with_progress(
     bytes: &[u8],
+    view: Option<&Value>,
     max_bytes: usize,
     max_records: usize,
     progress: &mut dyn DeduplicationProgress,
     meter: &mut RetainedMeter,
 ) -> Result<Vec<Value>, ExecutionError> {
     let mut records = Vec::new();
-    visit_avro_records(bytes, max_bytes, max_records, progress, &mut |record| {
-        meter.charge(retained_value_bytes(&record))?;
-        records.push(record);
-        Ok(())
-    })?;
+    visit_avro_records(
+        bytes,
+        view,
+        max_bytes,
+        max_records,
+        progress,
+        &mut |record| {
+            meter.charge(retained_value_bytes(&record))?;
+            records.push(record);
+            Ok(())
+        },
+    )?;
     Ok(records)
 }
 
 /// Decode one Avro object, handing each record to `visit` in object order instead of keeping it.
+///
+/// With `view`, the schema of a view, an object of an earlier schema of the view is read as
+/// [`Earlier`] says. An object no rule reads under it is given as it was written, so a caller that
+/// must refuse one asks `Earlier` first.
 pub(crate) fn visit_avro_records(
     bytes: &[u8],
+    view: Option<&Value>,
     max_bytes: usize,
     max_records: usize,
     progress: &mut dyn DeduplicationProgress,
@@ -526,6 +618,15 @@ pub(crate) fn visit_avro_records(
     }
     let reader = apache_avro::Reader::new(bytes).map_err(|_| ExecutionError::Sink)?;
     let scales = decimal_scales(reader.writer_schema());
+    let earlier = match view {
+        Some(schema) if reader.writer_schema() != &super::avro_writer_schema(schema)? => {
+            let columns = super::parquet_columns(schema)?.schema;
+            Earlier::of_avro(reader.writer_schema(), &columns)
+                .ok()
+                .flatten()
+        }
+        _ => None,
+    };
     for (count, value) in reader.enumerate() {
         if count.is_multiple_of(256) {
             progress.checkpoint()?;
@@ -534,7 +635,10 @@ pub(crate) fn visit_avro_records(
             return Err(ExecutionError::Budget);
         }
         let value = value.map_err(|_| ExecutionError::Sink)?;
-        let record = avro_record_to_json(value, &scales)?;
+        let mut record = avro_record_to_json(value, &scales)?;
+        if let Some(earlier) = &earlier {
+            earlier.apply(&mut record)?;
+        }
         visit(record)?;
     }
     Ok(())
@@ -587,6 +691,7 @@ pub fn decode_parquet_records(
 ) -> Result<Vec<Value>, ExecutionError> {
     decode_parquet_records_with_progress(
         bytes,
+        None,
         max_bytes,
         max_records,
         &mut NoopDeduplicationProgress,
@@ -596,6 +701,7 @@ pub fn decode_parquet_records(
 
 pub(crate) fn decode_parquet_records_with_progress(
     bytes: &[u8],
+    view: Option<&Value>,
     max_bytes: usize,
     max_records: usize,
     progress: &mut dyn DeduplicationProgress,
@@ -604,6 +710,7 @@ pub(crate) fn decode_parquet_records_with_progress(
     let mut records = Vec::new();
     visit_parquet_records(
         bytes,
+        view,
         max_bytes,
         max_records,
         progress,
@@ -618,9 +725,11 @@ pub(crate) fn decode_parquet_records_with_progress(
 }
 
 /// Decode one Parquet object, handing each record to `visit` in object order instead of keeping
-/// it. Each decoded Arrow batch is charged to `meter` while its rows are visited.
+/// it. Each decoded Arrow batch is charged to `meter` while its rows are visited. `view` is as for
+/// [`visit_avro_records`]; of an earlier object only the columns the view has are read.
 pub(crate) fn visit_parquet_records(
     bytes: &[u8],
+    view: Option<&Value>,
     max_bytes: usize,
     max_records: usize,
     progress: &mut dyn DeduplicationProgress,
@@ -630,11 +739,24 @@ pub(crate) fn visit_parquet_records(
     if bytes.len() > max_bytes || max_records == 0 {
         return Err(ExecutionError::Budget);
     }
-    let builder = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
+    let mut builder = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
         bytes::Bytes::copy_from_slice(bytes),
     )
     .map_err(|_| ExecutionError::Sink)?
     .with_batch_size(max_records.min(1_024));
+    let earlier = match view {
+        Some(schema) => {
+            let columns = super::parquet_columns(schema)?.schema;
+            Earlier::of_parquet(builder.schema(), &columns)
+                .ok()
+                .flatten()
+        }
+        None => None,
+    };
+    if let Some(earlier) = &earlier {
+        let columns = ProjectionMask::roots(builder.parquet_schema(), earlier.keep.clone());
+        builder = builder.with_projection(columns);
+    }
     let reader = builder.build().map_err(|_| ExecutionError::Sink)?;
     let mut count = 0_usize;
     for batch in reader {
@@ -656,7 +778,11 @@ pub(crate) fn visit_parquet_records(
                     parquet_cell(column.as_ref(), field.data_type(), row)?,
                 );
             }
-            visit(meter, Value::Object(record))?;
+            let mut record = Value::Object(record);
+            if let Some(earlier) = &earlier {
+                earlier.apply(&mut record)?;
+            }
+            visit(meter, record)?;
             count += 1;
         }
         meter.release(batch_bytes);
@@ -720,7 +846,7 @@ fn avro_decimal_to_json(value: AvroValue, scale: u8) -> Result<Value, ExecutionE
 }
 
 /// A JSON number from its text; the arbitrary-precision number keeps every digit.
-fn number_from_text(text: &str) -> Result<Value, ExecutionError> {
+pub(crate) fn number_from_text(text: &str) -> Result<Value, ExecutionError> {
     serde_json::from_str::<Value>(text).map_err(|_| ExecutionError::Sink)
 }
 
@@ -861,66 +987,10 @@ pub(crate) fn time_from_micros(micros: i64) -> Option<chrono::NaiveTime> {
     chrono::NaiveTime::from_num_seconds_from_midnight_opt(seconds, nanoseconds)
 }
 
-/// The columns of `expected` that an object written under `actual` does not hold, when that is
-/// the only difference: the object's columns are the view's columns in the same order, with the
-/// same types and nullability, minus some columns the view declares nullable. Those are the
-/// optional columns added to the view after the object was written. `None` for any other
-/// difference.
-fn missing_optional_columns(
-    actual: &arrow_schema::SchemaRef,
-    expected: &arrow_schema::SchemaRef,
-) -> Option<Vec<String>> {
-    let key = |field: &arrow_schema::Field| {
-        (
-            field.name().clone(),
-            field.data_type().clone(),
-            field.is_nullable(),
-        )
-    };
-    let mut held = actual.fields().iter().peekable();
-    let mut missing = Vec::new();
-    for wanted in expected.fields() {
-        if held.peek().is_some_and(|field| key(field) == key(wanted)) {
-            held.next();
-        } else if wanted.is_nullable() {
-            missing.push(wanted.name().clone());
-        } else {
-            return None;
-        }
-    }
-    held.peek().is_none().then_some(missing)
-}
-
-/// Give a record the null of each column its object did not hold.
-fn fill_missing_columns(record: &mut Value, missing: &[String]) {
-    if let Some(object) = record.as_object_mut() {
-        for name in missing {
-            object.entry(name.clone()).or_insert(Value::Null);
-        }
-    }
-}
-
-/// Whether two Parquet schemas hold the same columns: names, types and nullability. Field
-/// metadata such as Iceberg field IDs does not take part.
-fn same_physical_columns(
-    actual: &arrow_schema::SchemaRef,
-    expected: &arrow_schema::SchemaRef,
-) -> bool {
-    let key = |field: &arrow_schema::Field| {
-        (
-            field.name().clone(),
-            field.data_type().clone(),
-            field.is_nullable(),
-        )
-    };
-    actual.fields().len() == expected.fields().len()
-        && actual
-            .fields()
-            .iter()
-            .zip(expected.fields().iter())
-            .all(|(left, right)| key(left) == key(right))
-}
-
 #[cfg(test)]
 #[path = "../tests/unit/decode/physical_column_tests.rs"]
 mod physical_column_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/decode/earlier_schema_tests.rs"]
+mod earlier_schema_tests;

@@ -2240,3 +2240,24 @@ fn a_column_whose_name_holds_a_tab_keeps_its_value() {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
 }
+
+#[test]
+fn duckdb_reads_an_opened_column_by_its_path() {
+    let columns = crate::columns::declared(&serde_json::json!({
+        "type": "object",
+        "properties": {
+            "customer_city": {"type": "string", "x-clyote-path": ["customer", "address", "city"]},
+            "customer_id": {"type": "integer"}
+        }
+    }))
+    .unwrap();
+    let staged: Vec<String> = columns
+        .iter()
+        .map(crate::columns::Column::stage_expression)
+        .collect();
+    assert!(
+        staged[0].contains(r#"'$."customer"."address"."city"'"#),
+        "{staged:?}"
+    );
+    assert!(staged[1].contains(r#"'$."customer_id"'"#), "{staged:?}");
+}

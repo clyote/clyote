@@ -63,7 +63,7 @@ pub fn run_databricks<O: ObjectPort>(
         .as_ref()
         .and_then(|destination| destination.as_any().downcast_ref::<Config>())
         .ok_or(RunFailure::Execution("destination_invalid"))?;
-    if loaded.destination_type != DESTINATION_TYPE || config.columns.is_empty() {
+    if loaded.destination_type != DESTINATION_TYPE || config.record_schema().is_null() {
         return Err(RunFailure::Execution("destination_invalid"));
     }
     let deadline = Duration::from_secs(deadline_seconds);

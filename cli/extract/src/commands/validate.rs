@@ -25,12 +25,18 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination type is declared `experimental`: a notice, not a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_destination: Option<serde_json::Value>,
+    /// Present only when the source is a published or later version of an experimental manifest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    experimental_source: Option<serde_json::Value>,
     /// Present only when `extract.parallel` asks for more than the run reads or writes at once.
     #[serde(skip_serializing_if = "Option::is_none")]
     parallel_notice: Option<String>,
     /// Present only when a stage's tables keep rows the source no longer has.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_rows_notice: Option<String>,
+    /// Present only with `record_as: json` or `flat`: the columns of each stream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    record_as: Option<serde_json::Value>,
     /// The streams with `protect`, and what is done to each field.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     protected: Vec<clyote_core::protect::ProtectedStream>,
@@ -117,16 +123,85 @@ fn experimental_report(destination_type: &str) -> Option<serde_json::Value> {
     })
 }
 
+/// The source id of `document` and the notice of it, when the source is experimental.
+fn experimental_source(
+    document: &serde_json::Value,
+    loaded: &clyote_core::ValidatedConfiguration,
+) -> Option<(String, String)> {
+    let id = document["source"]["manifest"].as_str()?;
+    let notice = super::source::experimental_notice(id, &loaded.source_bytes)?;
+    Some((id.to_owned(), notice))
+}
+
+/// The `experimental_source` block of the JSON report, when the source is experimental.
+fn experimental_source_report(
+    document: &serde_json::Value,
+    loaded: &clyote_core::ValidatedConfiguration,
+) -> Option<serde_json::Value> {
+    experimental_source(document, loaded).map(|(source_id, notice)| {
+        serde_json::json!({
+            "source_id": source_id,
+            "stability": "experimental",
+            "notice": notice,
+        })
+    })
+}
+
 /// The `insecure_transport` block of the JSON report, when the pipeline lists any host.
 fn insecure_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde_json::Value> {
     let hosts = loaded.plan.insecure_http_hosts().entries();
     (!hosts.is_empty()).then(|| super::insecure_transport::report(&hosts))
 }
 
+/// One line for each stream that `record_as: json` or `flat` writes, with what `flat` opened.
+fn record_as_lines(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
+    let word = loaded.plan.record_as();
+    loaded
+        .plan
+        .record_as_streams()
+        .into_iter()
+        .map(|(stream, columns, objects)| {
+            let columns = counted(columns, "column");
+            let line = format!("{stream}: record as {word}, {columns}");
+            match objects {
+                _ if word != "flat" => line,
+                0 => format!("{line}, no object opened"),
+                _ => format!("{line}, {} opened", counted(objects, "object")),
+            }
+        })
+        .collect()
+}
+
+/// The `record_as` block of the JSON report, when it is not `fields`.
+fn record_as_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde_json::Value> {
+    let word = loaded.plan.record_as();
+    (word != "fields").then(|| {
+        let streams: Vec<serde_json::Value> = loaded
+            .plan
+            .record_as_streams()
+            .into_iter()
+            .map(|(stream, columns, objects_opened)| {
+                serde_json::json!({
+                    "stream": stream,
+                    "columns": columns,
+                    "objects_opened": objects_opened,
+                })
+            })
+            .collect();
+        serde_json::json!({"value": word, "streams": streams})
+    })
+}
+
 /// The warnings of `loaded`: those of its cursor formats, then the missing place of its control
 /// records. `CLYOTE_CONTROL_BUCKET` may be set only where the run happens, so this is no refusal.
 fn load_warnings(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
     let mut warnings = cursor_warnings(loaded);
+    for (stream, keys) in loaded.plan.record_as_keys_without_column() {
+        warnings.push(format!(
+            "Stream {stream}: with record_as: json, no column for {}, as no schema declares it. Repair needs it: declare it in the schema.",
+            keys.join(", ")
+        ));
+    }
     if clyote_core::destinations::control_place_missing(
         &loaded.destination_type,
         &loaded.destination_bytes,
@@ -480,7 +555,9 @@ impl Checked {
             && loaded.plan.insecure_http_hosts().is_empty()
             && loaded.plan.interval_shorter_than_deadline().is_none()
             && !is_experimental(&loaded.destination_type)
+            && experimental_source(&self.document, loaded).is_none()
             && loaded.plan.protection().is_empty()
+            && loaded.plan.record_as() == "fields"
             && load_warnings(loaded).is_empty()
     }
 
@@ -502,8 +579,10 @@ impl Checked {
             insecure_transport: insecure_report(loaded),
             interval_warning: interval_report(loaded),
             experimental_destination: experimental_report(&loaded.destination_type),
+            experimental_source: experimental_source_report(&self.document, loaded),
             parallel_notice: self.held.clone(),
             kept_rows_notice: self.kept.clone(),
+            record_as: record_as_report(loaded),
             protected: super::protected::streams(loaded),
             protect_notice: super::protected::unrecorded(loaded),
             warnings: load_warnings(loaded),
@@ -574,6 +653,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             }
             clyote_runtime::outln!("{}", said("Pipeline", &checked_line(pipeline, &loaded)));
             let protected = [
+                record_as_lines(&loaded),
                 super::protected::lines(&loaded),
                 super::protected::warnings(&loaded),
                 super::notify::lines(&document, Some(&loaded)),
@@ -584,6 +664,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             ]
             .concat();
             let warnings = load_warnings(&loaded);
+            let source_notice = experimental_source(&document, &loaded);
             let report = loaded.report;
             clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
             clyote_runtime::outln!("Source type: {}", report.source_type);
@@ -659,6 +740,9 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             }
             if is_experimental(&loaded.destination_type) {
                 clyote_runtime::outln!("Notice: {}", experimental_notice(&loaded.destination_type));
+            }
+            if let Some((_, notice)) = source_notice {
+                clyote_runtime::outln!("Notice: {notice}");
             }
             if let Some(held) = held {
                 clyote_runtime::outln!("Notice: {held}");

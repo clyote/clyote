@@ -11,7 +11,7 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, NullReason, Replaced, RowNulls,
-    SourceRefusal, SyncMode, check_cursor_nulls,
+    SyncMode, check_cursor_nulls,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
@@ -24,6 +24,7 @@ use duckdb::types::{TimeUnit, Value as DuckValue, ValueRef};
 use duckdb::{AccessMode, Connection};
 use serde_json::{Map, Value, json};
 
+use crate::source_refusal::{absent, query_failed, read_refused, refused_source};
 use crate::{quote_identifier, valid_local_database_path};
 
 const SOURCE_TYPE: &str = "duckdb";
@@ -43,6 +44,11 @@ impl SourceAdapter for DuckDbSource {
 
     fn record_shape(&self) -> clyote_core::sources::RecordShape {
         clyote_core::sources::RecordShape::Table
+    }
+
+    /// A `STRUCT`, `LIST`, `MAP` or `JSON` value is read as its text.
+    fn gives_objects_as_text(&self) -> bool {
+        true
     }
 
     fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
@@ -597,35 +603,6 @@ pub(crate) fn open_source_connection(
     })
 }
 
-fn refused_source(code: &'static str, detail: String) -> ExecutionError {
-    ExecutionError::SourceRefused(SourceRefusal { code, detail })
-}
-
-/// The refusal that names `schema.table` when the database has no such table or view; `None` when
-/// it has one, or when that cannot be asked. Names compare as DuckDB resolves them, without case.
-fn absent(
-    connection: &Connection,
-    config: &Map<String, Value>,
-    schema: &str,
-    table: &str,
-) -> Option<ExecutionError> {
-    let found: i64 = connection
-        .query_row(
-            "SELECT COUNT(*) FROM information_schema.tables \
-             WHERE lower(table_schema) = lower(?) AND lower(table_name) = lower(?)",
-            duckdb::params![schema, table],
-            |row| row.get(0),
-        )
-        .ok()?;
-    let path = config.get("path").and_then(Value::as_str).unwrap_or("");
-    (found == 0).then(|| {
-        refused_source(
-            "CLY-DUCKDB-SOURCE-TABLE-MISSING",
-            format!("Table {schema}.{table} is not in {path}."),
-        )
-    })
-}
-
 /// Try the stream's `where` on no row, so a column or a value the engine refuses stops here.
 fn try_where(
     connection: &Connection,
@@ -789,6 +766,19 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let table_sql = format!("{}.{}", quote_identifier(schema), quote_identifier(table));
         try_where(&connection, schema, table, query)
             .map_err(|error| absent(&connection, context.config, schema, table).unwrap_or(error))?;
+        // Only the columns the pipeline lists are selected; none listed reads them all.
+        let selected_columns = clyote_core::sources::columns::from_plan(query)?;
+        let config = context.config;
+        let failed = || {
+            read_refused(
+                &connection,
+                config,
+                schema,
+                table,
+                selected_columns.as_deref(),
+                cursor_field.filter(|_| incremental),
+            )
+        };
         let condition = row_filter::condition(query);
         if condition.is_some() && committed_cursor.is_some() {
             row_filter::note_resumed(&format!("{schema}.{table}"));
@@ -806,18 +796,13 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     [],
                     |row| row.get(0),
                 )
-                .map_err(|_| {
-                    absent(&connection, context.config, schema, table)
-                        .unwrap_or(ExecutionError::Http)
-                })?;
+                .map_err(|_| failed())?;
             check_cursor_nulls(
                 u64::try_from(rows).map_err(|_| ExecutionError::Response)?,
                 &format!("{schema}.{table}"),
                 field,
             )?;
         }
-        // Only the columns the pipeline lists are selected; none listed reads them all.
-        let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let select_list = clyote_core::sources::columns::select_list(
             selected_columns.as_deref(),
             &quote_identifier,
@@ -869,14 +854,12 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             None => sql,
         };
 
-        let mut stmt = connection.prepare(&sql).map_err(|_| {
-            absent(&connection, context.config, schema, table).unwrap_or(ExecutionError::Http)
-        })?;
+        let mut stmt = connection.prepare(&sql).map_err(|_| failed())?;
         let mut rows = match &bound_param {
             Some(param) => stmt
                 .query(duckdb::params![param.as_str()])
-                .map_err(|_| ExecutionError::Http)?,
-            None => stmt.query([]).map_err(|_| ExecutionError::Http)?,
+                .map_err(|_| failed())?,
+            None => stmt.query([]).map_err(|_| failed())?,
         };
         // In duckdb-rs, column metadata is available after starting query execution.
         let statement = rows.as_ref().ok_or(ExecutionError::Response)?;
@@ -894,7 +877,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let mut batch_bytes = 0usize;
         let mut max_cursor: Option<CursorValue> = None;
 
-        while let Some(row) = rows.next().map_err(|_| ExecutionError::Http)? {
+        while let Some(row) = rows.next().map_err(|_| failed())? {
             if sample.full() {
                 outcome.report.incomplete_sampling = true;
                 break;
@@ -1169,6 +1152,10 @@ fn compile_dynamic_document(
     Ok(plan)
 }
 
+fn list_failed() -> ExecutionError {
+    query_failed("The list of tables could not be read.".to_owned())
+}
+
 fn discover_catalog(connection: &Connection) -> Result<Vec<DiscoveredStream>, ExecutionError> {
     let mut stmt = connection
         .prepare(
@@ -1178,10 +1165,10 @@ fn discover_catalog(connection: &Connection) -> Result<Vec<DiscoveredStream>, Ex
                AND table_schema NOT IN ('information_schema', 'pg_catalog') \
              ORDER BY table_schema, table_name",
         )
-        .map_err(|_| ExecutionError::Http)?;
-    let mut rows = stmt.query([]).map_err(|_| ExecutionError::Http)?;
+        .map_err(|_| list_failed())?;
+    let mut rows = stmt.query([]).map_err(|_| list_failed())?;
     let mut tables = Vec::new();
-    while let Some(row) = rows.next().map_err(|_| ExecutionError::Http)? {
+    while let Some(row) = rows.next().map_err(|_| list_failed())? {
         let schema: String = row.get(0).map_err(|_| ExecutionError::Response)?;
         let table: String = row.get(1).map_err(|_| ExecutionError::Response)?;
         tables.push((schema, table));
@@ -1211,6 +1198,7 @@ fn discover_table_schema(
     schema: &str,
     table: &str,
 ) -> Result<Value, ExecutionError> {
+    let failed = || query_failed(format!("Table {schema}.{table}."));
     let mut stmt = connection
         .prepare(
             "SELECT column_name, data_type, is_nullable \
@@ -1218,13 +1206,13 @@ fn discover_table_schema(
              WHERE table_schema = ? AND table_name = ? \
              ORDER BY ordinal_position",
         )
-        .map_err(|_| ExecutionError::Http)?;
+        .map_err(|_| failed())?;
     let mut rows = stmt
         .query(duckdb::params![schema, table])
-        .map_err(|_| ExecutionError::Http)?;
+        .map_err(|_| failed())?;
     let mut props = Map::new();
     let mut required = Vec::new();
-    while let Some(row) = rows.next().map_err(|_| ExecutionError::Http)? {
+    while let Some(row) = rows.next().map_err(|_| failed())? {
         let name: String = row.get(0).map_err(|_| ExecutionError::Response)?;
         let data_type: String = row.get(1).map_err(|_| ExecutionError::Response)?;
         let is_nullable: String = row.get(2).map_err(|_| ExecutionError::Response)?;
@@ -1850,6 +1838,40 @@ mod tests {
         let queries = &loaded.plan.source_adapter_plan().expect("a plan")["queries"];
         assert_eq!(row_filter::condition(&queries[0]), Some("id <> 1"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_read_the_engine_refuses_names_the_missing_column_or_its_own_code() {
+        let refusal = |name: &str, setup: &str, entry: Value| {
+            let (path, config, plan) =
+                tables(name, setup, json!([{ "name": "orders" }]), json!([entry]));
+            let Err(ExecutionError::SourceRefused(refusal)) =
+                try_read(&config, &plan, Mode::Read, BTreeMap::new())
+            else {
+                panic!("the read is refused by name");
+            };
+            let _ = std::fs::remove_file(&path);
+            refusal
+        };
+
+        let missing = refusal(
+            "missing-column",
+            "CREATE TABLE orders (id BIGINT);",
+            json!({ "name": "orders", "columns": ["ID", "nope"] }),
+        );
+        assert_eq!(missing.code, "CLY-COLUMNS-UNKNOWN");
+        assert_eq!(missing.detail, "Table main.orders has no column nope.");
+
+        // The engine's message holds the value it could not convert.
+        let failed = refusal(
+            "failed-read",
+            "CREATE TABLE raw (id VARCHAR);
+             INSERT INTO raw VALUES ('canary@example.test');
+             CREATE VIEW orders AS SELECT CAST(id AS BIGINT) AS id FROM raw;",
+            json!({ "name": "orders" }),
+        );
+        assert_eq!(failed.code, "CLY-DUCKDB-SOURCE-QUERY-FAILED");
+        assert_eq!(failed.detail, "Table main.orders.");
     }
 
     #[test]

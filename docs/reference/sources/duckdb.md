@@ -53,4 +53,6 @@ A stream of the Pipeline can list the columns to read with `columns: [...]`. The
 against the declared schema (`CLY-COLUMNS-UNKNOWN`, `CLY-COLUMNS-KEY-OMITTED`,
 `CLY-COLUMNS-INVALID`), the output carries only the listed columns, and the output contract is
 unchanged. See [Column selection](postgres.md#column-selection) for the rules and for what the
-destination does with a column that is no longer listed.
+destination does with a column that is no longer listed. A listed column the table does not
+have is named when the read starts (`CLY-COLUMNS-UNKNOWN`). Any other read DuckDB refuses is
+`CLY-DUCKDB-SOURCE-QUERY-FAILED`, without its message, which may hold data.

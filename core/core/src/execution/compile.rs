@@ -86,6 +86,10 @@ pub(super) fn compile_with_declarations(
         native,
     }: StreamCompilation<'_>,
 ) -> Result<ExecutionPlan> {
+    let listed_streams = source
+        .get("streams")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     let normalized = super::hidden_parents::with_hidden_parents(source)?;
     let source = normalized.as_ref();
     fields_of(source, "ManifestSource")?;
@@ -1109,6 +1113,7 @@ pub(super) fn compile_with_declarations(
         freshness_observer: None,
         request_observer: None,
         repair: None,
+        quotes_withheld: false,
         keep_idle_record: false,
         resources: super::ResourceLimits::default(),
         shared_memory: None,
@@ -1117,6 +1122,7 @@ pub(super) fn compile_with_declarations(
         requires_dynamic_resolution: false,
         streams,
         available_stream_keys,
+        listed_streams,
         delegated_incremental,
         selected,
         selected_modes,
@@ -1135,6 +1141,7 @@ pub(super) fn compile_with_declarations(
         destination,
         destination_identity,
         schema_drift: crate::schema_drift::DriftPolicies::default(),
+        record_columns: crate::mapping::RecordColumns::default(),
         stream_outputs: BTreeMap::new(),
         destination_write_modes,
         concurrency_level,

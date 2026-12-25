@@ -451,6 +451,7 @@
             "oauth2_client_credentials",
             "oauth2_refresh_token",
             "oauth2_password",
+            "oauth2_jwt_bearer",
             "jwt",
             "selective",
             "session_token",
@@ -558,7 +559,7 @@
         },
         "secret_key": { "type": "string", "pattern": "^\\{\\{.*\\}\\}$" },
         "algorithm": {
-          "description": "jwt: the signing algorithm. hmac: sha256 (default), sha384 or sha512.",
+          "description": "jwt and oauth2_jwt_bearer: the signing algorithm. hmac: sha256 (default), sha384 or sha512.",
           "type": "string",
           "minLength": 1
         },

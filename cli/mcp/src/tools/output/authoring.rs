@@ -104,6 +104,11 @@ fn value_description() -> Value {
     })
 }
 
+/// The word `source.rs` gives a source.
+fn source_stability() -> Value {
+    json!({"type": ["string", "null"], "description": "`stable` or `experimental`; `null` for a source type and for a manifest of the project's own."})
+}
+
 fn version_entry() -> Value {
     object(
         json!({
@@ -130,9 +135,19 @@ fn source_list() -> Value {
                         "origin": {"type": "string", "description": "`shipped` or `local`."},
                         "path": {"type": ["string", "null"], "description": "Relative to the project; `null` for a shipped manifest."},
                         "shadows_shipped": {"type": "boolean"},
-                        "versions": {"type": "array", "items": version_entry()}
+                        "versions": {"type": "array", "items": version_entry()},
+                        "stability": source_stability()
                     }),
-                    &["id", "version", "kind", "origin", "path", "shadows_shipped", "versions"],
+                    &[
+                        "id",
+                        "version",
+                        "kind",
+                        "origin",
+                        "path",
+                        "shadows_shipped",
+                        "versions",
+                        "stability",
+                    ],
                 )
             }
         }),
@@ -150,6 +165,7 @@ fn source_describe() -> Value {
             "kind": {"type": "string"},
             "origin": {"type": "string", "description": "`shipped` or `local`."},
             "path": text_or_null(),
+            "stability": source_stability(),
             "streams": {
                 "type": "array",
                 "items": object(
@@ -179,6 +195,7 @@ fn source_describe() -> Value {
             "kind",
             "origin",
             "path",
+            "stability",
             "streams",
             "values",
         ],
@@ -255,6 +272,7 @@ fn destination_describe() -> Value {
             "dual_source": {"type": "boolean"},
             "cdc_supported": {"type": "boolean"},
             "schema_drift": {"description": "The schema drift policy the destination declares, `null` when it declares none."},
+            "record_as": {"description": "The words of `record_as` the destination takes and its longest column name, `null` when it declares none."},
             "values": value_description(),
             "feature": {"type": "string", "description": "The Cargo feature to rebuild with, when the type is not available."},
             "specification": {"type": "object", "description": "The JSON Schema of the Destination document; only a destination this build compiles has one."}
@@ -271,6 +289,7 @@ fn destination_describe() -> Value {
             "dual_source",
             "cdc_supported",
             "schema_drift",
+            "record_as",
             "values",
         ],
     )
@@ -309,6 +328,15 @@ fn pipeline_create() -> Value {
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
             "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."},
             "warnings": {"type": "array", "items": {"type": "string"}, "description": "Present when the write mode chosen for the Pipeline adds the rows of some stream again on every run: which streams, and what to change."},
+            "project_manifest_notice": {"type": "string", "description": "Present when the project's manifest is used in place of the packaged one of its id."},
+            "experimental_source": object(
+                json!({
+                    "source_id": {"type": "string"},
+                    "stability": {"type": "string"},
+                    "notice": {"type": "string", "description": "What is not proven of the source."}
+                }),
+                &["source_id", "stability", "notice"],
+            ),
             "references_to_fill": {
                 "type": "array",
                 "items": {"type": "object"},

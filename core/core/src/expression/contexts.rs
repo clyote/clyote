@@ -7,7 +7,8 @@ use super::{
     Context, Expr, Page, PageRoot, Part, REQUEST_URL, Result, Segment, Template, invalid, truthy,
 };
 use crate::template_engine::Profile;
-use serde_json::Value;
+use chrono::DateTime;
+use serde_json::{Map, Value};
 
 impl Expr {
     /// `stream_slice['k']`: a partition key, or the interval bound when it names `start_time` or
@@ -327,6 +328,11 @@ impl Template {
         Ok(template)
     }
 
+    /// Whether the template is text alone, the same whatever it is rendered over.
+    pub(crate) fn is_constant_text(&self) -> bool {
+        self.0.iter().all(|part| matches!(part, Part::Text(_)))
+    }
+
     /// Whether the template is text and expressions of the page grammar mixed (`{{ n + 1 }}/info`):
     /// such a field renders as one string, the expressions' text in place.
     pub(super) fn is_text_and_expressions(&self) -> bool {
@@ -367,6 +373,56 @@ impl Template {
                     | Expr::Filter(..)
             )
         })
+    }
+    /// The `error_message` of a retry rule: text around reads of one named field of the response
+    /// or of a header. `None` for anything else, so a whole body cannot be asked for.
+    pub(crate) fn parse_rule_message(s: &str) -> Option<Self> {
+        let template = Self::parse_text(s, true, false).ok()?;
+        let fields_only = template.0.iter().all(|part| match part {
+            Part::Text(_) => true,
+            Part::Expression(Expr::Page(PageRoot::Response | PageRoot::Headers, segments)) => {
+                !segments.is_empty()
+            }
+            _ => false,
+        });
+        fields_only.then_some(template)
+    }
+    /// A [`Template::parse_rule_message`] over one response. `None` when a field is not there or
+    /// is not a single value, or when the result is far longer than any message.
+    pub(crate) fn rule_message(&self, response: &Value, headers: &Value) -> Option<String> {
+        let (empty, null) = (Map::new(), Value::Null);
+        let context = Context {
+            config: &empty,
+            partition: &empty,
+            interval: &empty,
+            state: &empty,
+            now: DateTime::UNIX_EPOCH,
+        };
+        let page = Page {
+            response,
+            headers,
+            last_record: &null,
+            record: &null,
+            last_page_size: 0,
+            last_page_token_value: None,
+            page_size: None,
+            parameters: &null,
+        };
+        let mut text = String::new();
+        for part in &self.0 {
+            match part {
+                Part::Text(literal) => text.push_str(literal),
+                Part::Expression(read) => {
+                    let value = read.eval(&context, Some(&page)).ok()?;
+                    text.push_str(&super::scalar(&value).ok()?);
+                }
+                _ => return None,
+            }
+            if text.len() > 64 * 1024 {
+                return None;
+            }
+        }
+        Some(text)
     }
     /// Parse a `TypesMap.condition`: one expression over the raw schema definition and the
     /// configuration.

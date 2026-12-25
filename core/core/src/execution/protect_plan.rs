@@ -169,6 +169,11 @@ impl ExecutionPlan {
         })
     }
 
+    /// Set the plan that resolves dynamic streams for a Pipeline that protects a field.
+    pub(crate) fn withhold_response_quotes(&mut self) {
+        self.quotes_withheld = true;
+    }
+
     /// [`bind_protection`](Self::bind_protection) for a source family, whose streams are the
     /// ones its document compiled. A family builds no request from a field and checks none, so
     /// only keys, cursors and the destination's partitioning are held.
@@ -251,6 +256,14 @@ impl ExecutionPlan {
                 }
                 let mut fields = entry.fields.clone();
                 for field in &mut fields {
+                    // A path that is one column's whole name, dot and all, is protected.
+                    field.in_text = declared.text_objects
+                        && field.source.len() > 1
+                        && stream
+                            .json_schema
+                            .as_ref()
+                            .and_then(|schema| schema.get("properties")?.get(&field.path))
+                            .is_none();
                     field.undeclared = stream
                         .json_schema
                         .as_ref()

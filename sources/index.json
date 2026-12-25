@@ -28,6 +28,8 @@
       ]
     },
     "github": {
+      "stability": "experimental",
+      "experimental_reason": "it was run against the live service without a token only, never signed in.",
       "versions": [
         {
           "version": "0.1.0",
@@ -42,7 +44,24 @@
         }
       ]
     },
+    "google-analytics": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.4.4",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "google-analytics/0.1.0/manifest.yaml",
+              "sha256": "5f372420c987edc014626013b00bc667990bad073892b3e6c4ea10b214eb47a1"
+            }
+          ]
+        }
+      ]
+    },
     "gtfs-realtime": {
+      "stability": "experimental",
       "versions": [
         {
           "version": "0.1.0",
@@ -76,6 +95,71 @@
         }
       ]
     },
+    "hubspot": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-22",
+          "files": [
+            {
+              "path": "hubspot/0.1.0/manifest.yaml",
+              "sha256": "0bebeefbc9c7cead70436a9b598ef0aa86767607b3e4eda56a22ed79276a9eec"
+            }
+          ]
+        },
+        {
+          "version": "0.1.1",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "hubspot/0.1.1/manifest.yaml",
+              "sha256": "2e67f5993ebd633eb8924005bcf6b56a7baf145cb196081c836727dd80a9aa99"
+            }
+          ]
+        },
+        {
+          "version": "0.1.2",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "hubspot/0.1.2/manifest.yaml",
+              "sha256": "4c66c5d0727f87dddb1a02a1f842ac06fcb2c6478f07a2ede62ee68ea5f7f3c0"
+            }
+          ]
+        }
+      ]
+    },
+    "jira": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "jira/0.1.0/manifest.yaml",
+              "sha256": "d32be55e3088dd25d3102f6c3d579c4372067f607e5bf5da4fb94fa630155089"
+            }
+          ]
+        },
+        {
+          "version": "0.1.1",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "jira/0.1.1/manifest.yaml",
+              "sha256": "ead2f19045737c91856958ad02a4e1a584019aaaa5332c08583eda95cdc0bb7e"
+            }
+          ]
+        }
+      ]
+    },
     "pokeapi": {
       "versions": [
         {
@@ -97,6 +181,92 @@
             {
               "path": "pokeapi/0.1.1/manifest.yaml",
               "sha256": "008b7f48e0c453785e233b27cc8e6787c2e29f9aa29301345d39e9c9c92815d0"
+            }
+          ]
+        }
+      ]
+    },
+    "salesforce": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-22",
+          "files": [
+            {
+              "path": "salesforce/0.1.0/manifest.yaml",
+              "sha256": "2cc274a7e89d7f67d4df59990157ff431dc94ac20e4a04c1fb1477e3c8fc2145"
+            }
+          ]
+        },
+        {
+          "version": "0.1.1",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "salesforce/0.1.1/manifest.yaml",
+              "sha256": "cb2cd4ad444307637c6850743a443171f1499afc1e1a92438a3c9f323339b265"
+            }
+          ]
+        }
+      ]
+    },
+    "shopify": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "shopify/0.1.0/manifest.yaml",
+              "sha256": "92521f524586f7fdc72044a7da0720daabcc025c8333ea59c8d85f0518638af9"
+            }
+          ]
+        }
+      ]
+    },
+    "slack": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "slack/0.1.0/manifest.yaml",
+              "sha256": "ac85802d5c66522cbc7762085b124f41a7c0b8321255d217fffb0bdd24fa4ff4"
+            }
+          ]
+        }
+      ]
+    },
+    "stripe": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-22",
+          "files": [
+            {
+              "path": "stripe/0.1.0/manifest.yaml",
+              "sha256": "aa358781fd46d9375cd69abab0351b5615f99902b06a9af04fea0f283b4f6860"
+            }
+          ]
+        },
+        {
+          "version": "0.1.1",
+          "min_clyote": "0.3.1",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "stripe/0.1.1/manifest.yaml",
+              "sha256": "6b6f950ed6d0bbf534cd2cd1f6913650d0caca6bc4ac45e08451c851ab8c3ee9"
             }
           ]
         }

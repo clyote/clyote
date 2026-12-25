@@ -135,12 +135,12 @@ destination_tests=(
 for test in "${destination_tests[@]}"; do
   check destination "$test" cargo test --locked -p clyote-mysql --test destination "$test" -- --ignored --exact --nocapture
 done
-for test in the_binary_writes_a_loopback_source_into_mysql_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
+for test in the_binary_writes_a_loopback_source_into_mysql_twice the_binary_names_the_refusal_of_a_table_it_does_not_own the_binary_writes_record_as_json_and_flat_into_mysql; do
   check end-to-end "$test" cargo test --locked -p clyote-extract --no-default-features --features http,mysql --test mysql_destination "$test" -- --ignored --exact --nocapture
 done
 # cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a
 # cursor and the binlog) and `export` reads the result back.
-for test in mysql_reads_whole_tables mysql_reads_filtered_rows mysql_reads_by_cursor mysql_reads_by_date mysql_captures_changes mysql_hashes_a_key_in_changes mysql_captures_changes_of_an_altered_table mysql_captures_changes_of_an_invisible_column mysql_captures_compressed_changes_and_truncates mysql_keeps_values; do
+for test in mysql_reads_whole_tables mysql_names_a_missing_column mysql_names_a_missing_column_in_changes mysql_reads_filtered_rows mysql_reads_by_cursor mysql_reads_by_date mysql_captures_changes mysql_hashes_a_key_in_changes mysql_captures_changes_of_an_altered_table mysql_captures_changes_of_an_invisible_column mysql_captures_compressed_changes_and_truncates mysql_keeps_values; do
   check source "$test" cargo test --locked -p clyote --no-default-features --features ops,gcs,localfs,secrets,mysql --test integration "database_sources::mysql::$test" -- --ignored --exact --nocapture
 done
 # The operator commands on a MySQL destination, through the destination contract. They name the

@@ -1,0 +1,124 @@
+{
+  "id": "jira",
+  "lowered_sha256": "82fa683078dc0bbb06ee1c13edbe77ca335d995d325b385175dec0efdf44aff6",
+  "manifest_sha256": "ead2f19045737c91856958ad02a4e1a584019aaaa5332c08583eda95cdc0bb7e",
+  "streams": [
+    {
+      "cursor_definition_sha256": "af86019deeed69f92f5dc467df86cc5a8eefee7a2b076923176566f2cd7d3e65",
+      "cursor_field": "updated",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "updated",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"issues\"]",
+        "version": 1
+      },
+      "definition_sha256": "85a574f128572de479bf8cd73bdd7bf68ce7ca3cf50de4b825c542e51adb15d6",
+      "name": "issues",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "376f51b05e122f84a991583ed67e4f7040867a5ba8718f241b51393253ed35d1",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "e8f628aae2872d4d0467f437cc18c103c2b4d86f11f96a5eb36f7870cf6c0c6f",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"projects\"]",
+        "version": 1
+      },
+      "definition_sha256": "9f909dff0ebc196b0a19a0e48d6a98ac472e31c8512b20625709bc349b5426b8",
+      "name": "projects",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "6f5eaf2e164c99377ba91c1e166bcaff64d6734bccf78da6d5130bf672710c43",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "2075b773dcc70cc250728b74bf0cfd984763a3ff73d4480d13c89cdc330c83b5",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"users\"]",
+        "version": 1
+      },
+      "definition_sha256": "747f205a30c9b1bca6e450961ed3c0cadd15ec61ada0276497ee63d7743184df",
+      "name": "users",
+      "namespace": null,
+      "primary_key": [
+        [
+          "accountId"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "c529ab6bd0e71c640f2737e3faa66d2be712d597a49a1501c3000133e0c7e390",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "e4499cb9aaf176754064c71acc539f1803f619d2c81a43be8f51210b8a010c9a",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"fields\"]",
+        "version": 1
+      },
+      "definition_sha256": "b3c88dd1d1087c76765d26154b833c8b81b3097a4ba798d11c044f8e3271f7f4",
+      "name": "fields",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "6e48b4e8b6fd4be38b430357d584961fe569c84effea90fb11c4406ddbd881c2",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "2c342c27ca18528ce9eff2429b299868725aea0621d508b1119d1153fd910e12",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"statuses\"]",
+        "version": 1
+      },
+      "definition_sha256": "481d8f64f70e463a8340996ad1745a6cacd487c143777c099ba3646a8da939a0",
+      "name": "statuses",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "a6334704a167fe6674ad1e90b17da8aa8c5fb4b68c4c32c6b08242204842d1a1",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    }
+  ],
+  "version": "0.1.1"
+}

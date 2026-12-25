@@ -19,6 +19,7 @@ mod run;
 mod runtime;
 mod sink;
 pub mod source;
+mod source_refusal;
 mod staging;
 mod where_rules;
 

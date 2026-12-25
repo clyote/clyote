@@ -14,6 +14,7 @@ mod database;
 mod fill;
 mod guided;
 mod one_schema;
+mod reading;
 mod repeats;
 mod told;
 use fill::{
@@ -21,6 +22,7 @@ use fill::{
     unmatched_expiries, written_secrets,
 };
 pub(crate) use guided::{split_url, stream_name_of};
+use reading::with_schema_defaults;
 use told::{plan_summary, summary, summary_steps};
 
 use crate::commands::{
@@ -45,6 +47,7 @@ use std::{
 };
 
 const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwrite_deduped"];
+const RECORD_AS: [&str; 3] = ["json", "fields", "flat"];
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArgs {
@@ -114,6 +117,9 @@ pub(crate) struct CreateArgs {
     /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
+    /// How a record becomes the columns of its table. Default fields: one for each field, objects as JSON.
+    #[arg(long, value_parser = RECORD_AS)]
+    record_as: Option<String>,
     /// The project: the directory that holds `manifests/` and `pipelines/`. No git command is run.
     #[arg(long, default_value = ".")]
     dir: PathBuf,
@@ -150,6 +156,10 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
+    /// Said when the project's manifest is used in place of the packaged one of its id.
+    project_manifest: Option<String>,
+    /// Said when the source is an experimental one.
+    experimental: Option<String>,
     /// What the command's own choices will do that a person may not want.
     warnings: Vec<String>,
     /// The destination holds rows only, and the Pipeline has no `control` block.
@@ -173,6 +183,16 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                 });
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
+                }
+                if let Some(notice) = &done.project_manifest {
+                    report["project_manifest_notice"] = json!(notice);
+                }
+                if let Some(notice) = &done.experimental {
+                    report["experimental_source"] = json!({
+                        "source_id": done.source,
+                        "stability": "experimental",
+                        "notice": notice,
+                    });
                 }
                 if let Some(document) = &done.planned {
                     report["plan"] = json!(true);
@@ -553,9 +573,9 @@ fn create(
         }
     }
 
-    // The source: a manifest of the bundle, a shipped one, or one drafted now. A local manifest
-    // under a shipped id that is no published version of it would make the id mean two things, so it
-    // is refused until one is renamed.
+    // The source: a manifest of the bundle, a shipped one, or one drafted now. The bundle's own
+    // manifest wins over the packaged one of its id. Under the id of a source type, a manifest of
+    // another kind would make the id mean two things, so it is refused until one is renamed.
     let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
     asked |= chosen_at_terminal;
     let mut to_fill = Vec::new();
@@ -596,13 +616,13 @@ fn create(
                 type_not_compiled,
             )
         })?;
-    if manifest.shadows_shipped {
+    if manifest.shadows_shipped && source::source_type(&manifest.id).is_some() {
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
             "/extract/source",
             format!(
-                "The id {} names a manifest under manifests/ that is no published version of the one this binary ships; rename one of them.",
+                "manifests/{}/manifest.yaml is not of the kind of the source type of that id; rename it.",
                 manifest.id
             ),
         )]);
@@ -638,7 +658,8 @@ fn create(
     };
 
     // The destination, when one is named: a manifest of the compiled catalog this build can run.
-    if args.destination.is_none() && asking {
+    let destination_asked = args.destination.is_none() && asking;
+    if destination_asked {
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
     }
@@ -702,6 +723,24 @@ fn create(
             })
         }
     };
+    if args.destination.is_none() && args.record_as.is_some() {
+        return Err(vec![Problem::new(
+            "CLY-VALUE-UNKNOWN",
+            "pipeline",
+            "/extract/destination",
+            "--record-as needs --destination: no destination is named.",
+        )]);
+    }
+    if args.record_as.is_none()
+        && asking
+        && (destination_asked || args.interactive)
+        && let Some(destination) = &args.destination
+        && let Some(word) = guided::record_as(prompter, destination, kind)?
+    {
+        // `fields` is what no key means, so nothing is written for it.
+        args.record_as = (word != "fields").then_some(word);
+        asked = true;
+    }
     if args.destination.is_none()
         && !(args.destination_value.is_empty()
             && args.destination_secret.is_empty()
@@ -884,7 +923,15 @@ fn create(
                 "secrets": source_block.secrets,
             }),
         )
-        .map_err(|failure| failure.0.iter().map(manifest_problem).collect::<Vec<_>>())?;
+        .map_err(|failure| {
+            reading::refusal(
+                &source_side,
+                &document,
+                &discovery,
+                &source_block.secrets,
+                &failure.0,
+            )
+        })?;
         let discovered = loaded.plan.discover_streams();
         let offered = offered_streams(&discovered).map_err(|message| {
             vec![Problem::new(
@@ -964,6 +1011,9 @@ fn create(
             "append".to_owned()
         }
     });
+    // With `json` only the key and cursor columns are written, which the load takes from the
+    // manifest, so the Pipeline writes no schema of its own.
+    let keys_only = args.record_as.as_deref() == Some("json");
     // A stream is written with the schema its manifest declares, so the Pipeline repeats none; a
     // stream the manifest gives no schema is written as an open object, which the Pipeline has to
     // say. A destination of one schema for streams that declare several is given it, below.
@@ -977,7 +1027,7 @@ fn create(
         })
         .collect();
     let shared = match &destination_side {
-        Some(side) if !built_in => one_schema::for_destination(&side.id, &declared)?,
+        Some(side) if !built_in && !keys_only => one_schema::for_destination(&side.id, &declared)?,
         _ => None,
     };
     let streams: Vec<Value> = chosen
@@ -992,7 +1042,7 @@ fn create(
             // A built-in source kind declares no schema for a stream it learns by reading the
             // source: its Pipeline says so once, in `output.schema`, below, because the loader
             // takes no per-stream schema of a built-in kind into an object store.
-            if !built_in && shared.is_none() && declared.is_none() {
+            if !built_in && !keys_only && shared.is_none() && declared.is_none() {
                 stream["schema"] = json!({"type": "object"});
             }
             read.write(&mut stream);
@@ -1016,11 +1066,18 @@ fn create(
     });
     if let Some(side) = &destination_side {
         extract["destination"] = block_of(&side.id, &destination_block);
+        if let Some(word) = args.record_as.as_deref().filter(|word| *word != "fields") {
+            extract["destination"]["record_as"] = json!(word);
+        }
         extract["output"] = json!({"write_mode": write_mode});
     } else if args.write_mode.is_some() {
         extract["output"] = json!({"write_mode": write_mode});
     }
-    if built_in && extract.get("output").is_some() {
+    // The key columns a database gave are still needed with `json`: their types are read there.
+    if built_in
+        && extract.get("output").is_some()
+        && (!keys_only || !read_plan.key_columns.is_empty())
+    {
         extract["output"]["schema"] = json!({"type": "object"});
         if !read_plan.key_columns.is_empty() {
             extract["output"]["schema"]["properties"] = Value::Object(read_plan.key_columns);
@@ -1154,6 +1211,14 @@ fn create(
         .filter(|_| manifest.path.is_none())
         .into_iter()
         .collect();
+    let project_manifest = manifest.shadows_shipped.then(|| {
+        format!(
+            "manifests/{}/manifest.yaml of this project is used, not the version packaged in {}.",
+            manifest.id,
+            clyote_core::product::binary::CLI
+        )
+    });
+    let experimental = source::experimental_notice(&manifest.id, &manifest.bytes);
     // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
     let warnings = destination_side
         .as_ref()
@@ -1188,31 +1253,12 @@ fn create(
         changes,
         by_column: !args.cursor.is_empty(),
         notes,
+        project_manifest,
+        experimental,
         warnings,
         planned,
         to_fill,
     })
-}
-
-/// The values the source is read with: those given, and the schema's default of every other value
-/// that is not a secret, so that the templates of the manifest render.
-fn with_schema_defaults(
-    schema: &Value,
-    descriptions: &[ValueDescription],
-    given: &Map<String, Value>,
-) -> Map<String, Value> {
-    let mut values = given.clone();
-    if let Some(properties) = schema["properties"].as_object() {
-        for (key, field) in properties {
-            let secret = descriptions
-                .iter()
-                .any(|value| value.secret && value.name.split('.').next() == Some(key));
-            if !secret && let Some(default) = field.get("default") {
-                values.entry(key.clone()).or_insert_with(|| default.clone());
-            }
-        }
-    }
-    values
 }
 
 /// The `config` and `secrets` of a source block.
@@ -1423,6 +1469,9 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
     }
     if let Some(mode) = &args.write_mode {
         parts.push(format!("--write-mode {mode}"));
+    }
+    if let Some(word) = &args.record_as {
+        parts.push(format!("--record-as {word}"));
     }
     if args.dir != Path::new(".") {
         parts.push(format!("--dir {}", quote(&args.dir.to_string_lossy())));

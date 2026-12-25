@@ -14,6 +14,7 @@ fn failure() -> SourceHttpDiagnostic {
         retry_exhausted: false,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     }
 }
 
@@ -127,6 +128,7 @@ fn extension_status_failures_remain_persistable_and_readable() {
             retry_exhausted: true,
             stop_reason: None,
             request_id: None,
+            source_message: None,
         };
         let mut store = MemoryStore::default();
         let fence = claim(&mut store);

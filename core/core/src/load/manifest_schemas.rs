@@ -185,6 +185,44 @@ pub(super) fn declared_by_source<'a>(
         .collect()
 }
 
+/// Each selected stream as `record_as` reads it: the schema, the primary key and the cursor its
+/// source declares for it.
+pub(super) fn record_streams(
+    source: &Value,
+    pipeline: &Value,
+    protected: &crate::protect::Declared,
+) -> Vec<super::record_as::Stream> {
+    let streams = source.get("streams").and_then(Value::as_array);
+    pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|selection| {
+            let wanted = crate::stream_descriptor(selection)?;
+            let found = streams.into_iter().flatten().find(|stream| {
+                crate::stream_descriptor(stream).is_some_and(|declared| declared == wanted)
+            });
+            let primary_key = found
+                .and_then(|stream| stream.get("primary_key"))
+                .and_then(|key| crate::mapping::parse_primary_key(key).ok())
+                .unwrap_or_default();
+            let cursor = found
+                .and_then(|stream| stream.get("cursor_sync"))
+                .map(|cursor| crate::resolve_local_ref(source, cursor).unwrap_or(cursor))
+                .and_then(|cursor| cursor.get("cursor_field"))
+                .and_then(Value::as_str);
+            Some(super::record_as::Stream::new(
+                selection.get("name")?.as_str()?,
+                found.and_then(manifest_schema),
+                &primary_key,
+                cursor,
+                protected,
+            ))
+        })
+        .collect()
+}
+
 /// Refuse a schema the pipeline declares for a stream when one of its columns has a type no
 /// value of the manifest's column can have.
 fn refuse_incompatible(

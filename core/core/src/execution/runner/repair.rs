@@ -734,7 +734,8 @@ impl execution::ExecutionPlan {
                         .unwrap_or_default(),
                     self.mapper_of(repair.stream_index)
                         .map(|mapper| super::repair_dedup::StoredShape::of(mapper.format_schema()))
-                        .unwrap_or_default(),
+                        .unwrap_or_default()
+                        .comparing_payload(self.record_columns_of(repair.stream_index).is_some()),
                 )
             })
     }

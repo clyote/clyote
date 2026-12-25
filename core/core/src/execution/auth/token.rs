@@ -325,6 +325,7 @@ pub(in crate::execution) fn response_diagnostic(
         retry_exhausted: false,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     }
 }
 
@@ -474,6 +475,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     // An answer may hold more than the token it is read for.
                     for credential in named_credentials(&response.body) {
                         self.http.credential_obtained(&credential);
+                        self.usage.secrets().hide(&credential);
                     }
                     self.report.response_bytes += response.body.len();
                     let diagnostic = response_diagnostic(response.status, requests)

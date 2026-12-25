@@ -575,6 +575,21 @@ fn cases() -> BTreeMap<String, Value> {
                 "oauth2_refresh_token",
             ),
         ),
+        (
+            format!("{AUTH}/type=oauth2_jwt_bearer"),
+            auth(json!({
+                "type": "oauth2_jwt_bearer",
+                "token_url": "https://api.example.com/oauth/token",
+                "secret_key": SECRET,
+                "algorithm": "RS256",
+                "token_duration": 3600,
+                "jwt_payload": {
+                    "iss": "orders@example.com",
+                    "aud": "https://api.example.com/oauth/token"
+                },
+                "scopes": ["orders.read", "customer.read"]
+            })),
+        ),
         (format!("{AUTH}/type=session_token"), session(json!({}))),
         (format!("{AUTH}/type=token_pool"), pool(json!({}))),
         (

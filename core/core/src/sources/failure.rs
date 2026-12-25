@@ -75,6 +75,7 @@ thread_local! {
     static NOTED: RefCell<Option<StepFailure>> = const { RefCell::new(None) };
     static REFUSED_HOST: RefCell<Option<String>> = const { RefCell::new(None) };
     static REFUSED_SOURCE: RefCell<Option<String>> = const { RefCell::new(None) };
+    static SOURCE_MESSAGE: RefCell<Option<String>> = const { RefCell::new(None) };
     static CURRENT_STEP: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
     /// What the file workers of the page that stopped the run said, until the failure is noted.
     static LANDING: std::cell::Cell<(Option<&'static str>, u32)> = const { std::cell::Cell::new((None, 0)) };
@@ -224,6 +225,12 @@ pub fn note_failure(component: &'static str, step: &'static str, error: &Executi
     if let ExecutionError::SourceRefused(refusal) = error.primary_error() {
         REFUSED_SOURCE.with(|refused| *refused.borrow_mut() = Some(refusal.line()));
     }
+    if let Some(message) = error
+        .source_http_diagnostic()
+        .and_then(|diagnostic| diagnostic.source_message.as_ref())
+    {
+        SOURCE_MESSAGE.with(|noted| *noted.borrow_mut() = Some(message.as_str().to_owned()));
+    }
     let (reason, file_key, workers) = match error.primary_error() {
         ExecutionError::FileLanding(fault) => (
             Some(fault.reason).filter(|reason| is_safe_token(reason)),
@@ -250,6 +257,12 @@ pub fn note_failure(component: &'static str, step: &'static str, error: &Executi
 /// of a run names it, since the failure's code alone does not say which host it was.
 pub fn take_refused_host() -> Option<String> {
     REFUSED_HOST.with(|refused| refused.borrow_mut().take())
+}
+
+/// The message of the retry rule that ended a run, noted on this thread, taken. It is for the
+/// person who ran it: no event or stored record carries it.
+pub fn take_source_message() -> Option<String> {
+    SOURCE_MESSAGE.with(|noted| noted.borrow_mut().take())
 }
 
 /// The line of a database source's refusal, or of another one that says what to do, noted on this

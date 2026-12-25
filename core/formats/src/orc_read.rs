@@ -3,20 +3,20 @@
 //! The reader takes the Arrow columns the ORC library gives and converts each to the type the
 //! Parquet writer stores: a decimal or time column is parsed from the text the ORC writer wrote,
 //! and every other column is taken as it is. The rows then go through the same cell decoder as
-//! Parquet, so a value reads back the same in both formats. A file whose columns differ from the
-//! stream's schema is refused, as a Parquet file with other columns is.
-use super::csv_read::held_columns;
+//! Parquet, so a value reads back the same in both formats. A file of an earlier schema of the
+//! stream is read as [`Earlier`] says, and one with other columns is refused, as Parquet's is.
 use super::decimal;
 use super::decode::parquet_cell;
-use super::orc_format::orc_schema;
-use super::parquet_encoding::{ParquetColumns, parquet_columns};
+use super::earlier_schema::{Earlier, Written};
+use super::orc_format::orc_data_type;
+use super::parquet_encoding::parquet_columns;
 use super::scalar_encoding::parse_time;
 use crate::retained::RetainedMeter;
 use arrow_array::{
     Array, ArrayRef, Decimal128Array, RecordBatch, StringArray, Time64MicrosecondArray,
     new_null_array,
 };
-use arrow_schema::{DataType, Schema, SchemaRef, TimeUnit};
+use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use clyote_core::execution::{DeduplicationProgress, ExecutionError, retained_value_bytes};
 use orc_rust::arrow_reader::ArrowReaderBuilder;
 use orc_rust::schema::TimestampPrecision;
@@ -86,23 +86,43 @@ pub(crate) fn visit_orc_records(
     if builder.file_metadata().number_of_rows() > max_records as u64 {
         return Err(ExecutionError::Budget);
     }
-    let present = held_orc_columns(&builder.schema(), &columns)?;
-    // The columns the file holds, as the Parquet types the cell decoder reads.
-    let held = Arc::new(Schema::new(
-        columns
-            .schema
-            .fields()
-            .iter()
-            .zip(&present)
-            .filter(|(_, is_held)| **is_held)
-            .map(|(field, _)| Arc::clone(field))
-            .collect::<Vec<_>>(),
-    ));
+    let found = builder.schema();
+    let written = written_columns(&found, &columns.schema)?;
+    let earlier = Earlier::of(&written, &columns.schema)?;
+    // The columns the file holds of the view, each as the type the cell decoder reads it as: the
+    // view's, or the written one of a widened column.
+    let mut present = Vec::with_capacity(columns.schema.fields().len());
+    let mut held = Vec::with_capacity(columns.schema.fields().len());
+    let mut read = Vec::with_capacity(columns.schema.fields().len());
+    for field in columns.schema.fields() {
+        let column = written.iter().find(|column| column.name == field.name());
+        present.push(column.is_some());
+        let Some(column) = column else {
+            read.push(Arc::clone(field));
+            continue;
+        };
+        let field = match &column.data_type {
+            Some(data_type) if data_type != field.data_type() => {
+                Arc::new(Field::new(field.name(), data_type.clone(), true))
+            }
+            _ => Arc::clone(field),
+        };
+        held.push(Arc::clone(&field));
+        read.push(field);
+    }
+    let held = Arc::new(Schema::new(held));
+    let read = Arc::new(Schema::new(read));
     let reader = builder.with_batch_size(max_records.min(1_024)).build();
     let mut count = 0_usize;
     for batch in reader {
         let batch = batch.map_err(|_| ExecutionError::Sink)?;
-        let batch = view_columns(parquet_typed(&batch, &held)?, &columns.schema, &present)?;
+        let batch = match &earlier {
+            Some(earlier) => batch
+                .project(&earlier.keep)
+                .map_err(|_| ExecutionError::Sink)?,
+            None => batch,
+        };
+        let batch = view_columns(parquet_typed(&batch, &held)?, &read, &present)?;
         let batch_bytes = batch.get_array_memory_size();
         meter.charge(batch_bytes)?;
         let fields = batch.schema();
@@ -120,7 +140,11 @@ pub(crate) fn visit_orc_records(
                     parquet_cell(column.as_ref(), field.data_type(), row)?,
                 );
             }
-            visit(meter, Value::Object(record))?;
+            let mut record = Value::Object(record);
+            if let Some(earlier) = &earlier {
+                earlier.apply(&mut record)?;
+            }
+            visit(meter, record)?;
             count += 1;
         }
         meter.release(batch_bytes);
@@ -128,18 +152,31 @@ pub(crate) fn visit_orc_records(
     Ok(())
 }
 
-/// Which columns of the stream's schema the file holds: the same names, in the same order, with
-/// the types the ORC writer gives them, except that the optional columns added after the file was
-/// written are absent. Any other difference is unsupported.
-fn held_orc_columns(
-    actual: &SchemaRef,
-    columns: &ParquetColumns,
-) -> Result<Vec<bool>, ExecutionError> {
-    let expected = orc_schema(&columns.schema)?;
-    held_columns(actual.fields().iter(), columns, |found, index| {
-        let wanted = expected.field(index);
-        found.name() == wanted.name() && same_orc_type(found.data_type(), wanted.data_type())
-    })
+/// The file's columns, each with the type of the view's column when the ORC writer gives that
+/// column this type, and with its own otherwise. ORC records no nullability.
+fn written_columns<'a>(
+    found: &'a SchemaRef,
+    view: &SchemaRef,
+) -> Result<Vec<Written<'a>>, ExecutionError> {
+    found
+        .fields()
+        .iter()
+        .map(|field| {
+            let data_type = match view.field_with_name(field.name()) {
+                Ok(column)
+                    if same_orc_type(field.data_type(), &orc_data_type(column.data_type())?) =>
+                {
+                    column.data_type().clone()
+                }
+                _ => field.data_type().clone(),
+            };
+            Ok(Written {
+                name: field.name(),
+                data_type: Some(data_type),
+                nullable: false,
+            })
+        })
+        .collect()
 }
 
 /// The batch widened to every column of `target`: a column the file did not hold is null in every

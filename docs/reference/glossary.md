@@ -12,6 +12,7 @@ One term for each concept. This page is a review rule: a change to a schema, a c
 | **stream** | A collection of records of one shape that a source offers. | stream descriptor |
 | **sync mode** | How a stream is read: `full_refresh` or `incremental`. | source mode |
 | **write mode** | How a stream is written: `append`, `overwrite`, `append_deduped` or `overwrite_deduped`. What each promises on any destination is stated once, in [Write modes: one contract](delivery-guarantees.md#write-modes-one-contract). | destination sync mode |
+| **record_as** | The key of a `destination` block that says which columns a record becomes: `json`, `fields` or `flat`, described in [How a record becomes columns](record-as.md). | layout; `nested` as one of its values |
 | **cursor field** | The record field that orders an incremental read. | |
 | **state** | The saved position of each stream of a pipeline. | cursor state, cursor checkpoint; checkpoint as a synonym of state |
 | **control records** | What a destination keeps to run a pipeline again: the commit pointer with the state, the run lease, the run records and the history. A `control` block names another place for them. | run state, control state |

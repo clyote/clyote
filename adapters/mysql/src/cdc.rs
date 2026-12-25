@@ -25,6 +25,7 @@ use clyote_core::execution::{
 };
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
+use clyote_core::sources::columns::refuse_missing;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
     SourceStreamDefinition, TableSample,
@@ -689,6 +690,27 @@ fn open_snapshot(session: &mut dyn CaptureSession) -> Result<BinlogCoord, Execut
     read_binlog_status(session)
 }
 
+/// The refusal that names a column of `listed` that the table does not have, for a read the
+/// server refused; `None` when it has them all, or when that cannot be asked.
+pub(crate) fn missing_column(
+    session: &mut dyn CaptureSession,
+    database: &str,
+    table: &str,
+    listed: &[String],
+) -> Option<ExecutionError> {
+    let held: Vec<String> = load_column_metadata(session, database, table)
+        .ok()?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    // A table that is not there, or that the account may not see, lists no column: the failure
+    // of the read is not about one of them.
+    if held.is_empty() {
+        return None;
+    }
+    refuse_missing(listed, &held, &format!("{database}.{table}"))
+}
+
 /// Each column of a table with its declared type, in the order a row of the log holds them.
 /// Generated and invisible columns are among them. The type of a text column carries its
 /// character set ([`charset::declared`]).
@@ -1163,7 +1185,14 @@ pub(crate) fn execute_cdc(
                 table,
                 select_list.as_deref(),
                 row_limit,
-            )?;
+            )
+            .map_err(|error| match (error, &selected_columns) {
+                (ExecutionError::Http, Some(listed)) => {
+                    missing_column(&mut session, database, table, listed)
+                        .unwrap_or(ExecutionError::Http)
+                }
+                (error, _) => error,
+            })?;
             context
                 .sink
                 .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
@@ -1636,6 +1665,34 @@ mod tests {
         fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
             self.0.rows(statement)
         }
+    }
+
+    /// A session whose statements all answer with no row.
+    struct NoRows;
+
+    impl CaptureSession for NoRows {
+        fn execute(&mut self, _statement: &str) -> Result<(), ExecutionError> {
+            Ok(())
+        }
+        fn text_rows(
+            &mut self,
+            _statement: &str,
+        ) -> Result<Vec<Vec<Option<String>>>, ExecutionError> {
+            Ok(Vec::new())
+        }
+        fn rows(&mut self, _statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_table_that_lists_no_column_has_none_to_miss() {
+        let listed = ["id".to_owned(), "nope".to_owned()];
+        assert!(missing_column(&mut NoRows, "app", "orders", &listed).is_none());
+        assert!(matches!(
+            missing_column(&mut FakeSession::default(), "app", "orders", &listed),
+            Some(ExecutionError::SourceRefused(_))
+        ));
     }
 
     #[test]

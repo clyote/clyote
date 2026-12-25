@@ -293,6 +293,31 @@ fn the_schema_requires_a_stability_and_refuses_another_word() {
     assert!(!validator.is_valid(&other), "another word is refused");
 }
 
+#[test]
+fn every_manifest_declares_what_it_takes_for_record_as() {
+    for id in destination_manifest_ids() {
+        let block = &destination_manifest(id).expect("manifest")["record_as"];
+        let tables = serde_json::json!({"values": ["json", "fields", "flat"]});
+        let limited = |limit: u64| {
+            let mut block = tables.clone();
+            block["column_name_bytes"] = Value::from(limit);
+            block
+        };
+        let expected = match id {
+            "kafka" | "pubsub" | "devnull" => serde_json::json!({"values": ["fields"]}),
+            // A header of a sheet is a cell, with no limit of a column name worth declaring.
+            "sheets" => tables.clone(),
+            "postgres" => limited(63),
+            "mysql" => limited(64),
+            "redshift" => limited(127),
+            "mssql" => limited(128),
+            "bigquery" => limited(300),
+            _ => limited(255),
+        };
+        assert_eq!(*block, expected, "{id}");
+    }
+}
+
 // ---- The schema drift table of docs/reference/schema-drift.md ----
 
 fn drift_page() -> String {

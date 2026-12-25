@@ -248,7 +248,11 @@ pub const RETIRED_PAYLOAD_COLUMN: &str = "_clyote_data_json";
 /// The lossless JSON text of a record: the value of `_clyote_record_json` and the seed of a content
 /// identity. Object keys are in UTF-16 code unit order and number tokens are kept as written.
 pub fn canonical_json(record: &Value) -> Result<String, serde_json::Error> {
-    crate::mapping::lossless_json(record)
+    // A record `record_as: flat` added columns to keeps the text it had before them.
+    match crate::mapping::record_text(record) {
+        Some(text) => Ok(text.to_owned()),
+        None => crate::mapping::lossless_json(record),
+    }
 }
 
 /// The prefix of the row columns `clyote enrich` writes into the output table of a stage

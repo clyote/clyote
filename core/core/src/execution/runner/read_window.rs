@@ -775,6 +775,22 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 crate::mapping::take_as_sent(record);
             }
             execution::file_stage::attach_columns(&mut records, file_columns);
+            // `record_as: flat`: a table takes each column from the record by its name.
+            self.opened_memory = None;
+            if let Some(columns) = self.plan.record_columns_of(index) {
+                let grown = columns
+                    .open_all(&mut records)
+                    .map_err(|_| ExecutionError::Response)?;
+                if grown > 0 {
+                    self.opened_memory = Some(self.usage.memory().acquire_forced(grown)?);
+                }
+                // A sample writes no payload: the record is shown with its columns alone.
+                if matches!(self.mode, Mode::Sample { .. }) {
+                    records
+                        .iter_mut()
+                        .for_each(crate::mapping::drop_record_text);
+                }
+            }
             return Ok(records);
         };
         // The stream's primary key and cursor rank deduplicated rows: never nulled.
@@ -946,7 +962,11 @@ pub(super) fn column_schema<'a>(
 ) -> Option<&'a Value> {
     plan.mapper_of(window.index)
         .filter(|_| !window.parent)
-        .and_then(crate::mapping::Mapper::declared_schema)
+        // Before `record_as`: a transformation reads the same types with each of its values.
+        .and_then(|mapper| {
+            plan.authored_schema_of(window.index)
+                .or_else(|| mapper.declared_schema())
+        })
         .or(window.stream.schema_document.as_deref())
 }
 
@@ -1022,24 +1042,40 @@ impl Judge<'_> {
         let original = splits_by_cursor.then(|| record.value().clone());
         let outside_range = std::cell::Cell::new(0usize);
         let client_filtered = std::cell::Cell::new(0usize);
-        let keep_record = |record: &Value| -> Result<bool> {
-            // A repair keeps the records of its window: one outside the range is counted, one
-            // elsewhere in the range belongs to another window, and one without a date the
-            // repair can read stops it, since the window it belongs to is unknown.
-            if let (Some(repair), Some(cursor)) = (repair, stream.cursor.as_ref()) {
-                let verdict = record
-                    .get(&cursor.field)
-                    .filter(|value| !value.is_null())
-                    .and_then(|value| repair.judge(value))
-                    .ok_or(ExecutionError::RepairCursorMissing)?;
-                match verdict {
-                    execution::RecordVerdict::Keep => {}
-                    execution::RecordVerdict::Elsewhere => return Ok(false),
-                    execution::RecordVerdict::Outside => {
-                        outside_range.set(outside_range.get() + 1);
-                        return Ok(false);
-                    }
+        // A source may send no cursor and leave a transformation to write it: the repair then
+        // judges the value the table gets, after the transformations.
+        let judged_after = !stream.transform_before_filtering
+            && stream.cursor.as_ref().is_some_and(|cursor| {
+                record.value().get(&cursor.field).is_none_or(Value::is_null)
+                    && stream
+                        .transformations
+                        .iter()
+                        .any(|transformation| transformation.adds_to_field(&cursor.field))
+            });
+        // A repair keeps the records of its window: one outside the range is counted, one
+        // elsewhere in the range belongs to another window, and one without a date the repair
+        // can read stops it, since the window it belongs to is unknown.
+        let in_window = |record: &Value| -> Result<bool> {
+            let (Some(repair), Some(cursor)) = (repair, stream.cursor.as_ref()) else {
+                return Ok(true);
+            };
+            let verdict = record
+                .get(&cursor.field)
+                .filter(|value| !value.is_null())
+                .and_then(|value| repair.judge(value))
+                .ok_or(ExecutionError::RepairCursorMissing)?;
+            Ok(match verdict {
+                execution::RecordVerdict::Keep => true,
+                execution::RecordVerdict::Elsewhere => false,
+                execution::RecordVerdict::Outside => {
+                    outside_range.set(outside_range.get() + 1);
+                    false
                 }
+            })
+        };
+        let keep_record = |record: &Value| -> Result<bool> {
+            if !judged_after && !in_window(record)? {
+                return Ok(false);
             }
             // The client-side filter drops a record outside the window
             // before the `record_filter` condition runs; a record with no
@@ -1107,6 +1143,11 @@ impl Judge<'_> {
             }
             let original = snapshot(record.value())?;
             transform(&mut record)?;
+            if judged_after && !in_window(record.value())? {
+                batch.outside_range += outside_range.get();
+                batch.client_filtered += client_filtered.get();
+                return Ok(());
+            }
             original
         };
         if let (Some(reset), Some(cursor), Some(original)) =

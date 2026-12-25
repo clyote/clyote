@@ -40,6 +40,8 @@ from the stream's schema.
 | `_clyote_cdc_op`, `_clyote_cdc_cursor`, `_clyote_cdc_deleted_at` | change capture streams | text | The change fields of a record from a `replication_method: cdc` stream. See [Change capture fields](#change-capture-fields). |
 | `_clyote_cdc_` prefix | reserved | | Reserved for Clyote: do not declare a schema column with this prefix. |
 
+`record_as` of a destination says which [typed columns](record-as.md) stand beside these: the keys only, one for each field, or one for each field inside an object. `_clyote_record_json` and the row id are the same with each.
+
 Every contract column has the prefix `_clyote_`, with no exception. What a stream's own schema may
 declare is narrower than the prefix: the validation refuses a schema column named like `_clyote_record_json`
 (`CLY-DESTINATION-PAYLOAD-RESERVED`) or like one of the five control columns `_clyote_raw_id`,

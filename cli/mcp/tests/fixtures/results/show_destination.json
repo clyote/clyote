@@ -37,6 +37,13 @@
         "apply"
       ]
     },
+    "record_as": {
+      "values": [
+        "json",
+        "fields",
+        "flat"
+      ]
+    },
     "values": [
       {
         "name": "format",

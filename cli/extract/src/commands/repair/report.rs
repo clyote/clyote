@@ -24,6 +24,8 @@ pub(super) struct RunSummary<'a> {
     pub stop: Option<RepairStop>,
     /// The run's record, when it was materialized.
     pub manifest: Option<&'a RunManifest>,
+    /// The message of the retry rule that ended the run. The record does not hold it.
+    pub source_message: Option<String>,
 }
 
 /// What one invocation of `repair run` did.
@@ -61,6 +63,10 @@ impl Outcome<'_> {
     /// The answer of the source that ended the last run, when it answered with an error.
     fn http_error(&self) -> Option<&SourceHttpDiagnostic> {
         self.run.as_ref()?.manifest?.http_error.as_ref()
+    }
+
+    fn source_message(&self) -> Option<&str> {
+        self.run.as_ref()?.source_message.as_deref()
     }
 
     /// Whether the source refused the credential: a 401 or a 403, which the same command gets
@@ -187,6 +193,9 @@ impl Outcome<'_> {
                 value[name] = field;
             }
         }
+        if let Some(message) = self.source_message() {
+            value["source_message"] = json!(message);
+        }
         value
     }
 
@@ -227,6 +236,10 @@ impl Outcome<'_> {
         if let Some(diagnostic) = self.http_error() {
             lines.push(ExecutionError::SourceHttp(diagnostic.clone()).to_string());
             lines.extend(credential_note(Some(diagnostic)));
+            lines.extend(
+                self.source_message()
+                    .map(|message| format!("Source message: {message}")),
+            );
         }
         let (committed_this_run, counts) = self.added();
         let committed_total = entry.map_or(0, |entry| entry.windows_committed);

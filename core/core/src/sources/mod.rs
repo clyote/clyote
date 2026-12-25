@@ -476,6 +476,12 @@ pub trait SourceAdapter: Send + Sync {
         false
     }
 
+    /// Whether this source's records give an object as one text, so that `record_as: flat` has
+    /// no object to open. As [`Self::nested_values_are_text`] unless a source says otherwise.
+    fn gives_objects_as_text(&self) -> bool {
+        self.nested_values_are_text()
+    }
+
     /// Execute the selected source streams. Implementations must honor the
     /// supplied limits, cancellation, and lease supervisor, and leave all
     /// durable state changes to the shared destination commit path. Resolve only
@@ -564,6 +570,12 @@ pub(crate) fn registered(source_type: &str) -> Option<SharedSourceAdapter> {
         .unwrap_or_else(PoisonError::into_inner)
         .get(source_type)
         .cloned()
+}
+
+/// Whether the source gives an object as the text of it, which `record_as: flat` cannot open.
+#[must_use]
+pub fn gives_objects_as_text(source_type: &str) -> bool {
+    registered(source_type).is_some_and(|adapter| adapter.gives_objects_as_text())
 }
 
 pub(crate) fn compile_source_document(

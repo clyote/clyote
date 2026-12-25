@@ -13,6 +13,9 @@ schema_drift:
   additive: []
   removal: []
   widening: []
+record_as:
+  values:
+    - fields
 config_schema:
   type: object
   additionalProperties: false

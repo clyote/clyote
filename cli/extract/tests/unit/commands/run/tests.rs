@@ -482,6 +482,7 @@ fn cli_failure_projection_never_advertises_partial_outputs() {
             retry_exhausted: true,
             stop_reason: None,
             request_id: None,
+            source_message: None,
         }),
         ended_by_expiry: false,
         windows_remaining: false,
@@ -608,6 +609,7 @@ fn lifecycle_logs_correlate_safe_run_fields_without_configuration_values() {
         retry_exhausted: false,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     };
     let event = run_lifecycle_event(
         "orders-prod",
@@ -657,6 +659,7 @@ fn failed_lifecycle_events_name_their_stable_error_kind() {
         retry_exhausted: true,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     };
     let event = |state, error_code, diagnostic: Option<&SourceHttpDiagnostic>| {
         run_lifecycle_event(

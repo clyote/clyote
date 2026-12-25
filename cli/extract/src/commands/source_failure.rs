@@ -41,7 +41,11 @@ impl SourceOperationError {
             Self::Validation(failure) => failure.stderr_text(),
             _ => {
                 let code = self.code();
-                let text = clyote_core::diagnostic_stderr_text([(code.as_str(), self.to_string())]);
+                let mut said = self.to_string();
+                if let Some(note) = clyote_core::execution::source_message_note(self.http_error()) {
+                    said = format!("{said}\n{note}");
+                }
+                let text = clyote_core::diagnostic_stderr_text([(code.as_str(), said)]);
                 match self.unanswered() {
                     Some(_) => clyote_core::execution::unanswered_action_in(text, &code),
                     None => text,
@@ -58,7 +62,7 @@ impl SourceOperationError {
     pub(crate) fn json(&self, message_key: &str) -> serde_json::Value {
         let mut value = serde_json::json!({message_key: self.to_string()});
         if let Some(diagnostic) = self.http_error() {
-            value["http_error"] = serde_json::json!(diagnostic);
+            add_http_error(&mut value, diagnostic);
         }
         value
     }
@@ -69,13 +73,21 @@ impl SourceOperationError {
             "message": self.to_string(),
         });
         if let Some(diagnostic) = self.http_error() {
-            value["http_error"] = serde_json::json!(diagnostic);
+            add_http_error(&mut value, diagnostic);
         }
         let mut value = clyote_core::diagnostic_registry::with_hint(value);
         if self.unanswered().is_some() {
             value["hint"] = serde_json::json!(clyote_core::execution::UNANSWERED_ACTION);
         }
         value
+    }
+}
+
+/// `http_error`, and beside it the message of the retry rule that matched, when it has one.
+fn add_http_error(value: &mut serde_json::Value, diagnostic: &SourceHttpDiagnostic) {
+    value["http_error"] = serde_json::json!(diagnostic);
+    if let Some(message) = &diagnostic.source_message {
+        value["source_message"] = serde_json::json!(message.as_str());
     }
 }
 

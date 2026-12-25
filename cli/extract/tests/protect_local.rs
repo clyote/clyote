@@ -436,6 +436,29 @@ streams:
     }
 
     #[test]
+    fn a_record_that_does_not_fit_a_path_names_protect_and_ends_the_run() {
+        let (workspace, _api, pipeline) = workspace("api-mismatch");
+        // `email` is a text, so the path inside it meets a value where an object is named.
+        let text = std::fs::read_to_string(&pipeline)
+            .unwrap()
+            .replace("email: hash", "email.address: hash");
+        std::fs::write(&pipeline, text).unwrap();
+        // The second run finds the Pipeline free: the first one ended.
+        for attempt in ["first", "second"] {
+            let output = workspace.run(&pipeline, attempt, Some(KEY));
+            let said = rendered(&output);
+            assert_eq!(output.status.code(), Some(3), "{said}");
+            assert!(said.contains("CLY-PROTECT-FIELD-MISMATCH"), "{said}");
+            assert!(
+                said.contains("stream people, field email.address"),
+                "{said}"
+            );
+            assert!(!said.contains("commit_failed"), "{said}");
+            assert_clean(said.as_bytes(), "the output of run");
+        }
+    }
+
+    #[test]
     fn a_run_without_a_usable_key_writes_no_row() {
         let (workspace, _api, pipeline) = workspace("api-no-key");
         for (attempt, key) in [("none", None), ("short", Some("short"))] {
@@ -494,5 +517,81 @@ streams:
         let pipeline = workspace.pipeline("    manifest: people-files", "incremental");
         let output = workspace.run(&pipeline, "files-1", Some(KEY));
         assert_protected(&workspace, &output);
+    }
+}
+
+/// A source that gives an object as text: a path inside the object cannot be protected, and the
+/// commands that describe the Pipeline say so before a run.
+#[cfg(feature = "duckdb")]
+mod text_objects {
+    use super::{KEY, Workspace, rendered};
+
+    const MANIFEST: &str = "api_version: clyote/v1
+kind: duckdb
+streams:
+  - name: orders
+    primary_key: [id]
+    json_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        customer:
+          type: [object, \"null\"]
+          properties:
+            email: {type: string}
+        customer.note: {type: string}
+";
+
+    #[test]
+    fn a_path_inside_an_object_given_as_text_is_warned_about() {
+        let workspace = Workspace::new("text-objects");
+        workspace.write("manifests/orders-db/manifest.yaml", MANIFEST);
+        let pipeline = workspace.write(
+            "pipelines/orders.yaml",
+            &format!(
+                "api_version: clyote/v1
+kind: pipeline
+id: orders
+
+extract:
+  source:
+    manifest: orders-db
+    config:
+      path: source.duckdb
+  destination:
+    manifest: local
+    config:
+      path: {}
+      format: jsonl
+  streams:
+    - name: orders
+      sync_mode: full_refresh
+      protect:
+        customer.email: hash
+        customer.note: drop
+  output:
+    write_mode: overwrite
+    protect_key: env:PROTECT_E2E_KEY
+",
+                workspace.store().display()
+            ),
+        );
+
+        // `customer.note` is the whole name of a column, so only `customer.email` is named.
+        const WARNING: &str = "CLY-PROTECT-FIELD-IN-TEXT: stream main.orders: this source gives an object as text, so protect cannot reach customer.email and";
+        for command in [&["validate"][..], &["run", "--plan"]] {
+            let output = workspace.clyote(command, &pipeline, Some(KEY));
+            let said = rendered(&output);
+            assert!(output.status.success(), "{said}");
+            assert!(said.contains(WARNING), "{said}");
+            assert!(!said.contains("CLY-PROTECT-FIELD-UNDECLARED"), "{said}");
+        }
+        let output = workspace.clyote(&["validate", "--json"], &pipeline, None);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{}", rendered(&output)));
+        assert_eq!(
+            report["protected"][0]["in_text"],
+            serde_json::json!(["customer.email"])
+        );
     }
 }

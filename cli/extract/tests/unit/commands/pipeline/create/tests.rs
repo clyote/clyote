@@ -757,6 +757,171 @@ fn a_write_mode_that_was_given_wins_and_an_incremental_read_appends() {
     }
 }
 
+/// The answers of a run that is asked every question of a new Pipeline into `local`.
+#[cfg(feature = "localfs")]
+fn answering(record_as: &'static [&'static str]) -> Script {
+    Script::new(&[
+        ("Name of the pipeline", &["support"]),
+        ("Source:", &["tickets"]),
+        ("Destination, or none", &[""]),
+        ("Record as", record_as),
+        ("destination format", &["parquet"]),
+        ("api_key", &["env:TICKETS_API_KEY"]),
+        ("start_date", &["2026-01-01"]),
+    ])
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn create_asks_how_the_record_is_written_after_the_destination() {
+    let bundle = Bundle::new();
+    let mut script = answering(&["flat"]);
+    let done = create(bare(&bundle, &[]), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let asked = |part: &str| script.asked.iter().position(|q| q.contains(part));
+    let destination = asked("Destination, or none").expect("the destination is asked");
+    assert_eq!(
+        asked("Record as [fields]:"),
+        Some(destination + 1),
+        "{:?}",
+        script.asked
+    );
+    let told = script.told.join("\n");
+    for word in ["  fields  ", "  flat    ", "  json    "] {
+        assert!(told.contains(word), "{told}");
+    }
+    assert!(written(&bundle).contains("    record_as: flat\n"));
+    let command = done.equivalent.expect("the equivalent command is printed");
+    assert!(command.contains(" --record-as flat "), "{command}");
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn create_writes_no_key_for_fields() {
+    let bundle = Bundle::new();
+    let done = create(bare(&bundle, &[]), &mut answering(&[""]), true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert!(!written(&bundle).contains("record_as"));
+    let command = done.equivalent.expect("the equivalent command is printed");
+    assert!(!command.contains("--record-as"), "{command}");
+    // The word given as a flag writes no key either.
+    let bundle = Bundle::new();
+    let mut args = SUGGESTED.to_vec();
+    args.extend(["--record-as", "fields"]);
+    create(bare(&bundle, &args), &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert!(!written(&bundle).contains("record_as"));
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_destination_given_by_its_flag_is_not_asked_how_records_are_written() {
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[]);
+    create(bare(&bundle, &SUGGESTED), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert!(
+        script.asked.iter().all(|q| !q.contains("Record as")),
+        "{:?}",
+        script.asked
+    );
+}
+
+#[test]
+fn create_does_not_ask_for_kafka() {
+    crate::register_for_validation().expect("destinations register");
+    let mut script = Script::new(&[]);
+    for destination in ["kafka", "pubsub", "devnull"] {
+        let word = guided::record_as(&mut script, destination, "manifest")
+            .map_err(|p| p[0].text())
+            .unwrap();
+        assert_eq!(word, None, "{destination}");
+    }
+    assert!(script.asked.is_empty() && script.told.is_empty());
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_files_source_is_not_offered_flat_and_a_view_source_is_not_asked() {
+    let mut script = Script::new(&[("Record as", &["flat", "json"])]);
+    let word = guided::record_as(&mut script, "local", "files")
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert_eq!(word.as_deref(), Some("json"));
+    assert_eq!(script.asked.len(), 2, "flat is not an answer here");
+    assert!(!script.told.join("\n").contains("  flat  "));
+    let mut script = Script::new(&[]);
+    let word = guided::record_as(&mut script, "local", "clyote-view")
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert_eq!(word, None);
+    assert!(script.asked.is_empty());
+}
+
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
+#[test]
+fn a_source_that_gives_objects_as_text_is_not_offered_flat() {
+    crate::register_for_validation().expect("destinations register");
+    let mut script = Script::new(&[("Record as", &["flat", "json"])]);
+    let word = guided::record_as(&mut script, "local", "duckdb")
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert_eq!(word.as_deref(), Some("json"));
+    assert_eq!(script.asked.len(), 2, "flat is not an answer here");
+    assert!(!script.told.join("\n").contains("  flat  "));
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn the_equivalent_command_holds_record_as() {
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[("api_key", &["env:TICKETS_API_KEY"])]);
+    let args = bundle.args(&[
+        "--source-value",
+        "start_date=2026-01-01",
+        "--record-as",
+        "flat",
+    ]);
+    let done = create(args, &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let command = done.equivalent.expect("the equivalent command is printed");
+    assert!(command.contains(" --record-as flat "), "{command}");
+    assert!(written(&bundle).contains("    record_as: flat\n"));
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn create_json_writes_no_schema() {
+    let bundle = Bundle::new();
+    let mut args = SUGGESTED.to_vec();
+    args.extend(["--record-as", "json"]);
+    create(bare(&bundle, &args), &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let pipeline = written(&bundle);
+    assert!(pipeline.contains("    record_as: json\n"), "{pipeline}");
+    assert!(!pipeline.contains("schema:"), "{pipeline}");
+}
+
+#[test]
+fn record_as_without_a_destination_is_refused() {
+    let bundle = Bundle::new();
+    let text = refusal(create(
+        bare(
+            &bundle,
+            &["support", "--source", "tickets", "--record-as", "json"],
+        ),
+        &mut Script::new(&[]),
+        false,
+    ));
+    assert!(text.contains("--record-as needs --destination"), "{text}");
+}
+
 /// The pointer of a diagnostic closes the line of its message, so a message of several lines goes
 /// without it.
 #[test]

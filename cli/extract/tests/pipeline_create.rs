@@ -460,24 +460,248 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
 }
 
 #[test]
-fn a_local_manifest_with_the_id_of_a_shipped_one_and_other_bytes_is_ambiguous() {
+fn a_stream_the_manifest_declares_only_as_a_parent_is_not_selected() {
     let workspace = Workspace::new();
+    workspace.manifest(
+        "orders-api",
+        r#"api_version: clyote/v1
+kind: manifest
+id: orders-api
+version: 0.1.0
+base_url: https://api.example.com/v1/
+parent_streams:
+  - name: orders_listing
+    path: orders
+    records_path: [records]
+streams:
+  - name: order_details
+    path: "orders/{{ stream_partition.id }}"
+    records_path: [records]
+    schema:
+      type: object
+      properties:
+        id: {type: integer}
+    partitions:
+      resolve:
+        parent_stream: orders_listing
+        parent_key: id
+        param: id
+        inject_into: path
+"#,
+    );
+    let data = format!("path={}", workspace.0.join("data").display());
+    let created = workspace.create(&[
+        "orders",
+        "--source",
+        "orders-api",
+        "--destination",
+        "local",
+        "--destination-value",
+        &data,
+        "--destination-value",
+        "format=parquet",
+        "--yes",
+    ]);
+    success(&created);
+    let pipeline = workspace.repo().join("pipelines/orders/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    assert!(text.contains("name: order_details"), "{text}");
+    assert!(!text.contains("orders_listing"), "{text}");
+    success(&validate(&pipeline));
+}
+
+#[test]
+fn a_value_only_the_selected_sign_in_reads_is_asked_for_as_a_required_one() {
+    let workspace = Workspace::new();
+    workspace.manifest(
+        "orders-api",
+        r#"api_version: clyote/v1
+kind: manifest
+id: orders-api
+version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [account]
+  properties:
+    account: {type: string}
+    auth_mode: {type: string, enum: [client_credentials, access_token], default: client_credentials}
+    client_id: {type: string}
+    client_secret: {type: string, secret: true}
+    access_token: {type: string, secret: true}
+base_url: "https://{{ config.account }}.example.com/v1/"
+auth:
+  type: selective
+  selection_path: [auth_mode]
+  authenticators:
+    client_credentials:
+      type: session_token
+      login:
+        base_url: "https://{{ config.account }}.example.com/oauth/"
+        path: access_token
+        method: POST
+        body:
+          form:
+            grant_type: client_credentials
+            client_id: "{{ config.client_id }}"
+            client_secret: "{{ config.client_secret }}"
+      session_token_path: [access_token]
+      expiration_duration: PT1H
+      inject:
+        header: X-Access-Token
+    access_token:
+      type: api_key
+      token: "{{ config.access_token }}"
+      header: X-Access-Token
+streams:
+  - name: orders
+    path: orders
+    records_path: [records]
+    schema:
+      type: object
+      properties:
+        id: {type: integer}
+"#,
+    );
+    let lacking = |extra: &[&str]| -> Vec<(String, String)> {
+        let mut args = vec!["orders", "--source", "orders-api", "--json", "--yes"];
+        args.extend(["--source-value", "account=example"]);
+        args.extend(extra);
+        let text = refused(&workspace.create(&args));
+        let diagnostics: Vec<Value> = serde_json::from_str(&text).unwrap();
+        diagnostics
+            .iter()
+            .map(|found| {
+                (
+                    found["code"].as_str().unwrap().to_owned(),
+                    found["value"]["flag"].as_str().unwrap_or(&text).to_owned(),
+                )
+            })
+            .collect()
+    };
+    let required = |flag: &str| ("CLY-VALUE-REQUIRED".to_owned(), flag.to_owned());
+    assert_eq!(
+        lacking(&[]),
+        [
+            required("--source-value client_id=VALUE"),
+            required("--source-secret client_secret=REFERENCE"),
+        ]
+    );
+    // The other sign-in reads another value, and none of the first one's.
+    assert_eq!(
+        lacking(&["--source-value", "auth_mode=access_token"]),
+        [required("--source-secret access_token=REFERENCE")]
+    );
+    let created = workspace.create(&[
+        "orders",
+        "--source",
+        "orders-api",
+        "--source-value",
+        "account=example",
+        "--source-value",
+        "client_id=abc",
+        "--source-secret",
+        "client_secret=env:CLIENT_SECRET",
+        "--yes",
+    ]);
+    success(&created);
+}
+
+#[test]
+fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
+    let notice = "manifests/pokeapi/manifest.yaml of this project is used, not the version packaged in clyote.";
     let shipped = include_str!("../../../sources/pokeapi/0.1.1/manifest.yaml");
-    workspace.manifest("pokeapi", &format!("{shipped}# edited locally\n"));
-    let text = refused(&workspace.run_local(&["--yes"]));
-    assert!(text.contains("CLY-MANIFEST-ID-AMBIGUOUS"), "{text}");
-    // The shipped bytes under the same id are the same manifest: a second create reuses them.
-    workspace.manifest("pokeapi", shipped);
-    success(&workspace.run_local(&["--yes"]));
+    // A newer version than the packaged one, as `create manifest --from-registry` leaves it.
+    let newer = shipped.replacen("version: 0.1.1", "version: 0.1.2", 1);
+    assert_ne!(newer, shipped);
+    let workspace = Workspace::new();
+    workspace.manifest("pokeapi", &newer);
+    let created = workspace.run_local(&["--yes"]);
+    success(&created);
+    let said = String::from_utf8_lossy(&created.stdout);
+    assert!(said.contains(&format!("Notice: {notice}")), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(workspace.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
+        newer
+    );
+    success(&validate(
+        &workspace.repo().join("pipelines/pokemon/pipeline.yaml"),
+    ));
+    // With `--json` the notice is a field of the one document, not a line beside it.
+    let other = Workspace::new();
+    other.manifest("pokeapi", &format!("{shipped}# edited locally\n"));
+    let created = other.run_local(&["--yes", "--json"]);
+    success(&created);
+    let report: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert_eq!(report["project_manifest_notice"], notice);
+    // The shipped bytes under the same id are the same manifest: nothing is said of them.
+    let same = Workspace::new();
+    same.manifest("pokeapi", shipped);
+    let created = same.run_local(&["--yes"]);
+    success(&created);
+    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
     // So is the version an earlier release shipped, and the project keeps it.
     let older = Workspace::new();
     let earlier = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
     older.manifest("pokeapi", earlier);
-    success(&older.run_local(&["--yes"]));
+    let created = older.run_local(&["--yes"]);
+    success(&created);
+    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
     assert_eq!(
         std::fs::read_to_string(older.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
         earlier
     );
+}
+
+#[cfg(feature = "files")]
+#[test]
+fn a_local_manifest_of_another_kind_under_the_id_of_a_source_type_is_ambiguous() {
+    let workspace = Workspace::new();
+    workspace.manifest("files", TICKETS);
+    let text = refused(&workspace.create(&["orders", "--source", "files", "--yes"]));
+    assert!(text.contains("CLY-MANIFEST-ID-AMBIGUOUS"), "{text}");
+}
+
+#[test]
+fn an_experimental_source_is_named_by_create_and_validate() {
+    let notice = "source github is experimental: it was run against the live service without a token only, never signed in.";
+    let flags = [
+        "--source",
+        "github",
+        "--source-value",
+        "owner=example",
+        "--source-value",
+        r#"repositories=["example"]"#,
+        "--yes",
+    ];
+    let workspace = Workspace::new();
+    let mut arguments = vec!["issues"];
+    arguments.extend(flags);
+    let created = workspace.create(&arguments);
+    success(&created);
+    let said = String::from_utf8_lossy(&created.stdout);
+    assert!(said.contains(&format!("Notice: {notice}")), "{said}");
+    let pipeline = workspace.repo().join("pipelines/issues/pipeline.yaml");
+    let checked = validate(&pipeline);
+    success(&checked);
+    let said = String::from_utf8_lossy(&checked.stdout);
+    assert!(said.contains(&format!("Notice: {notice}")), "{said}");
+    let checked = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "--json", "--pipeline"])
+        .arg(&pipeline)
+        .output()
+        .unwrap();
+    success(&checked);
+    let report: Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(report["experimental_source"]["source_id"], "github");
+    assert_eq!(report["experimental_source"]["stability"], "experimental");
+    assert_eq!(report["experimental_source"]["notice"], notice);
+    arguments[0] = "again";
+    arguments.push("--json");
+    let created = workspace.create(&arguments);
+    success(&created);
+    let report: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert_eq!(report["experimental_source"]["notice"], notice);
 }
 
 #[test]
@@ -950,6 +1174,11 @@ fn placeholder(value: &Value) -> String {
     }
     match value["name"].as_str().unwrap() {
         "path" => "/var/lib/clyote/store".to_owned(),
+        // The site of the `jira` manifest, whose pattern takes an Atlassian address.
+        "site" => "example.atlassian.net".to_owned(),
+        // The values of the `google-analytics` manifest: a numeric id and a day.
+        "property_id" => "123456789".to_owned(),
+        "start_date" => "2026-01-01".to_owned(),
         // The repositories of the `github` manifest: a JSON array of names.
         "repositories" => r#"["example"]"#.to_owned(),
         "bucket" => "example-bucket".to_owned(),
@@ -1214,6 +1443,18 @@ fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
             flags.push("--source-value".to_owned());
             flags.push(format!("{name}={}", placeholder(value)));
         }
+    }
+    // The default sign-in of `shopify` reads two values that its schema cannot require.
+    if source == "shopify" {
+        flags.extend(
+            [
+                "--source-value",
+                "client_id=example-client",
+                "--source-secret",
+                "client_secret=env:EXAMPLE_SECRET",
+            ]
+            .map(str::to_owned),
+        );
     }
     if !api && !matches!(source, "files" | "sheets") {
         flags.extend(["--stream".to_owned(), "orders".to_owned()]);
@@ -1554,6 +1795,38 @@ fn a_duckdb_database_of_another_name_is_ignored_by_git() {
         let line = format!("pipelines/pokemon/{name}");
         assert!(ignored.lines().any(|held| held == line), "{ignored}");
     }
+}
+
+#[cfg(feature = "duckdb")]
+#[test]
+fn record_as_flat_over_a_duckdb_source_is_refused_and_writes_nothing() {
+    let workspace = Workspace::new();
+    let database = workspace.0.join("source.duckdb");
+    clyote_duckdb::open(&database)
+        .unwrap()
+        .execute_batch("CREATE TABLE orders (id INTEGER)")
+        .unwrap();
+    let source = format!("path={}", database.display());
+    let destination = format!("path={}", workspace.0.join("data").display());
+    let output = workspace.create(&[
+        "--source",
+        "duckdb",
+        "shop",
+        "--source-value",
+        &source,
+        "--stream",
+        "orders",
+        "--destination",
+        "local",
+        "--destination-value",
+        &destination,
+        "--record-as",
+        "flat",
+        "--yes",
+    ]);
+    let told = refused(&output);
+    assert!(told.contains("CLY-RECORD-AS-UNSUPPORTED"), "{told}");
+    assert!(!workspace.repo().join("pipelines").exists(), "{told}");
 }
 
 #[test]

@@ -35,10 +35,14 @@ pub(crate) mod object_destination;
 pub(crate) mod pipeline_document;
 #[path = "load/raw_folders.rs"]
 mod raw_folders;
+#[path = "load/record_as.rs"]
+mod record_as;
 #[path = "load/schema_drift.rs"]
 mod schema_drift;
 #[path = "load/schema_files.rs"]
 mod schema_files;
+mod sign_in_values;
+pub use sign_in_values::missing_sign_in_values;
 #[path = "load/source_documents.rs"]
 mod source_documents;
 #[path = "load/source_family.rs"]
@@ -773,6 +777,7 @@ fn load_resolved_documents(
         destination_settings::parse_destination(&destination_bytes, destination_path)?;
     // The drift policy is the pipeline's, not the destination's: no adapter reads or hashes it.
     let drift_settings = schema_drift::take(&mut destination);
+    let record_as_word = record_as::take(&mut destination);
     let destination_bytes =
         if drift_settings.is_empty() && !destination_settings::keeps_resolved(&destination) {
             destination_bytes
@@ -802,7 +807,23 @@ fn load_resolved_documents(
         resolved,
         &protected,
     )?;
-    let destination_bytes = if derived || protect_rewrote {
+    // After the schemas of the manifest are in: `record_as` chooses the columns of what is written.
+    let streams = if record_as_word.is_some() {
+        manifest_schemas::record_streams(&source, &pipeline, &protected)
+    } else {
+        Vec::new()
+    };
+    // The run reads what the schemas were: see `ExecutionPlan::authored_schema_of`.
+    let authored = record_as_word.is_some().then(|| destination.clone());
+    let selection = record_as::Selection {
+        source_type: sources::SourceType::API.as_str(),
+        stage: pipeline.get("transform").is_some() || pipeline.get("enrich").is_some(),
+        per_stream,
+        streams,
+    };
+    let (record_as, recast) = record_as::apply(&mut destination, record_as_word, &selection)?;
+    let keyless = record_as::keys_without_column(record_as, &destination, &selection);
+    let destination_bytes = if derived || protect_rewrote || recast {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     } else {
         destination_bytes
@@ -880,7 +901,8 @@ fn load_resolved_documents(
         external_destination,
         object_destination,
     ) = object_destination::load_destination(&destination_type, &destination).map_err(
-        |failure| {
+        |mut failure| {
+            record_as::nested_places(&mut failure.0, &destination);
             if derived {
                 manifest_schemas::as_authored(failure, &original_source, &pipeline, &own_schemas)
             } else {
@@ -960,7 +982,17 @@ fn load_resolved_documents(
         &pipeline,
         &destination_type,
         &drift_settings,
+        record_as == record_as::RecordAs::Json,
     )?;
+    if let Some(authored) = authored.filter(|_| record_as != record_as::RecordAs::Fields) {
+        let columns = crate::mapping::RecordColumns::new(
+            record_as.word(),
+            &schema_drift::names_of(&source),
+            &authored,
+            &destination,
+        );
+        plan.set_record_columns(columns.without_columns(keyless));
+    }
     plan.bind_protection(protected, &source, &pipeline, Some(&destination))
         .map_err(ValidationFailure)?;
     if external_destination.is_none() {
@@ -968,7 +1000,8 @@ fn load_resolved_documents(
         let file_selections = file_landing::file_selections(&source, &pipeline)?;
         let file_streams = file_landing::file_output_forms(&file_selections, &pipeline)?;
         object_destination::attach_stream_schemas(&mut plan, &destination, resolved, &file_streams)
-            .map_err(|failure| {
+            .map_err(|mut failure| {
+                record_as::nested_places(&mut failure.0, &destination);
                 if derived {
                     manifest_schemas::as_authored(
                         failure,

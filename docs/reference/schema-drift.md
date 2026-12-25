@@ -8,7 +8,7 @@ A stream's schema can change between runs: the source adds a field, drops one or
 
 - The current schema is the declared schema of the stream, or the discovered schema for a database source.
 - The previous schema is the document recorded at `pipelines/<pipeline_id>/schemas/<hash>.json` by the last committed run. The commit pointer in the destination's control store names that hash. Clyote keeps no other store.
-- Only top-level fields are columns. A nested object or array is one JSON column, and a change inside it is not drift.
+- Only top-level fields are columns. A nested object or array is one JSON column, and a change inside it is not drift. With [`record_as: flat`](record-as.md) the fields inside a declared object are columns, and drift is judged on those; with `record_as: json` only the keys and cursors are. A [change of the value](record-as.md#change-the-value-on-a-table-with-data) is itself drift.
 
 ## Classes
 
@@ -199,6 +199,8 @@ A policy key on these destinations is refused by `clyote validate`, and a run do
 | `redshift` | `refuse` | `refuse` | `refuse` | Not implemented. The destination sends no `ALTER`: a table whose columns differ from the declared ones ends with `CLY-REDSHIFT-DESTINATION-LAYOUT-MISMATCH`, whatever the policy. Only a required field that became optional, or a change between kinds stored in the same `VARCHAR(65535)` column, reaches the drift check. |
 | `clickhouse` | none | none | none | The adapter adds no column and keeps its own layout check: any change of the declared columns ends with `append_layout_mismatch`, after the source was read and before anything is staged. The drift check does not take part. |
 | `sheets`, `pubsub`, `kafka`, `devnull` | none | none | none | No typed columns. |
+
+On `local`, `gcs`, `s3` and `azure_blob`, `clyote query`, a transform or enrich stage, `clyote export` and a deduplicated write read the earlier files under the schema of the last committed run: a removed column is left out, an added column reads null and a widened column is given in its new type. Another engine that reads the files itself has to match the columns by name.
 
 ### MySQL and DuckDB
 

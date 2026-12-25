@@ -88,6 +88,8 @@ mod protobuf_decoder_load;
 mod raw_files_config;
 #[path = "raw_files_run.rs"]
 mod raw_files_run;
+#[path = "record_as.rs"]
+mod record_as;
 #[path = "recording_tokens.rs"]
 mod recording_tokens;
 #[path = "response_wait_contexts.rs"]

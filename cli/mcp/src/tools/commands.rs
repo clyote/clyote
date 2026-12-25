@@ -259,6 +259,7 @@ pub(super) fn create_pipeline(
         "cursor",
         "mode",
         "write_mode",
+        "record_as",
         "force",
         "plan",
     ] {

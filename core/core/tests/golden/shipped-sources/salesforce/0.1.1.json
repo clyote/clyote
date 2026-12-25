@@ -1,0 +1,176 @@
+{
+  "id": "salesforce",
+  "lowered_sha256": "4d91bec7335f64ffa2052836967fb949067209d21e8c77e7c23385de5f2c2636",
+  "manifest_sha256": "cb2cd4ad444307637c6850743a443171f1499afc1e1a92438a3c9f323339b265",
+  "streams": [
+    {
+      "cursor_definition_sha256": "e7f9fd438d530f4554c2682403ac4f42a28b1d13cf6995272c6086b12cdf33b6",
+      "cursor_field": "SystemModstamp",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "SystemModstamp",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"accounts\"]",
+        "version": 1
+      },
+      "definition_sha256": "4a5cbc9ee873a9d582eaa637b2a7714ecccd44dcc3bf1e01b33943f0eac4341a",
+      "name": "accounts",
+      "namespace": null,
+      "primary_key": [
+        [
+          "Id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "b85a772c79f128321702f74809466220f26732be831eb33b5254ca62f297ce19",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "48651668843a2da7452397fe9b77879fcbd2903fb924a6088447307ed4961c6f",
+      "cursor_field": "SystemModstamp",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "SystemModstamp",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"contacts\"]",
+        "version": 1
+      },
+      "definition_sha256": "051fd8d45db1a24d0179c3fca7a5c2472010762f37249e42fa8aa967a2aee7fc",
+      "name": "contacts",
+      "namespace": null,
+      "primary_key": [
+        [
+          "Id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "1fc120fa7ac8322877a4951419a985a3ac8e3f409e2f9eb37147090bbca9eeca",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "3ad35eff1db6cdad4fac527ef2018279e453dd8ac1a5e43c0d5fff08c707e891",
+      "cursor_field": "SystemModstamp",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "SystemModstamp",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"leads\"]",
+        "version": 1
+      },
+      "definition_sha256": "cdec28f1c66445fd3d55b8619b70a6f6cebe6d67253bfacc93ea70a9e47320fd",
+      "name": "leads",
+      "namespace": null,
+      "primary_key": [
+        [
+          "Id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "51e48c28503d0ac1d307214a91bf1c134006a8a00e4a52c2344b8871319c0a43",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "401cf6c60e5f48053e0d8edb0ba9c387f8b0c44ac24a9b5c85b302f12e205419",
+      "cursor_field": "SystemModstamp",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "SystemModstamp",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"opportunities\"]",
+        "version": 1
+      },
+      "definition_sha256": "be97a788f657803057812ac90028da6208f0418cbb59d1959a0db8613421b7bc",
+      "name": "opportunities",
+      "namespace": null,
+      "primary_key": [
+        [
+          "Id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "eb293bae6750e83f743855bfe829144a3d2ea6ae8169bad23a528b044ea865df",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "b14bb0cd786521ac9f80cc40cdbb08b0333d2acd4e480f3e4969023398e8edbf",
+      "cursor_field": "SystemModstamp",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "SystemModstamp",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"cases\"]",
+        "version": 1
+      },
+      "definition_sha256": "6d68f87bec50b2e9ee12384f780bbf9f7db6c6d5e2d828e8ee23d3b35547c0ec",
+      "name": "cases",
+      "namespace": null,
+      "primary_key": [
+        [
+          "Id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "c8cfb4335803cf26a4853eacc9eb39339e4cd4f49b6e792e6e25272b92d00839",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "a39fa79857475263bec06462b33ce65b9d28a7503ba56db251c4917ac929ff32",
+      "cursor_field": "SystemModstamp",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "SystemModstamp",
+          "format": "%Y-%m-%dT%H:%M:%SZ",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"users\"]",
+        "version": 1
+      },
+      "definition_sha256": "1163301dabf9546b899d0a3608cb4174ec0dafea207a1ba02738f6c8df9b3351",
+      "name": "users",
+      "namespace": null,
+      "primary_key": [
+        [
+          "Id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "e15c85c92de17f6cba3f54abf439ad76e880e1b6b20b98723a749708fc568b4a",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    }
+  ],
+  "version": "0.1.1"
+}

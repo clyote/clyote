@@ -1,5 +1,22 @@
 # Upgrading
 
+## From 0.4.3 to 0.4.4
+
+Your data, state and documents stay where they are.
+
+- **Seven names are taken: `google-analytics`, `hubspot`, `jira`, `salesforce`, `shopify`, `slack` and `stripe`.** These sources now come with the binary. `create manifest <name>`, and `create pipeline <name>` with `--url` or `--from-openapi`, refuse a new draft of one of these names (`CLY-MANIFEST-ID-AMBIGUOUS`): a script that does this needs another name. A manifest your project already has under one of them is still used. If its `version` is later than the packaged one, it is shown as `experimental`, as the packaged source is.
+- **A manifest of your project wins over the packaged one of its id.** `create pipeline --source <id>` uses `manifests/<id>/manifest.yaml` of the project when there is one, and says so, where it refused before. In a project with a `stripe` manifest of your own, that command writes a Pipeline of yours, not of the packaged source. For the packaged one, give yours another id.
+- **`list manifests` has a new last column, `STABILITY`,** and `--json` a `stability` field. A script that takes the last column of the table reads another one now: read `--json`. `create pipeline` and `validate` also print a notice for an experimental source, `github` and `gtfs-realtime` among them.
+- **The `error_message` of a manifest you already have is now shown,** under the error on a line `Source message:` and in `source_message` with `--json`. With `protect`, one that reads the response is not ([The message of a rule](../reference/clyote-manifest.md#the-message-of-a-rule)).
+- **Some failures have another code.** Change an alert or a script that matches the old one. A listed column that the table of a DuckDB, MySQL, SQL Server or BigQuery source does not have is `CLY-COLUMNS-UNKNOWN`, and another read that DuckDB refuses is `CLY-DUCKDB-SOURCE-QUERY-FAILED`: both were `CLY-SOURCE-HTTP`. A run into files that `protect` stops gives the `CLY-PROTECT-` code and not `commit_failed`. A value that only the selected sign-in reads, missing at `create pipeline`, is `CLY-VALUE-REQUIRED` and not `CLY-MANIFEST-COMPONENT-UNSUPPORTED`.
+
+### Going back to 0.4.3
+
+- **Take `record_as` out of every Pipeline first.** 0.4.3 refuses a Pipeline with the key (`CLY-DOCUMENT-UNKNOWN-FIELD`).
+- **A table written with `json` or `flat` changes its columns at the first run of 0.4.3,** which writes it as `fields`. With the default `schema_drift` policy, the columns that are new to the table are added and are null in the old rows. `redshift`, `clickhouse` and `sheets` refuse that, as does any destination for a new column that is required. After `flat`, the opened columns, such as `customer_name`, are also gone from the schema: `mssql`, `bigquery`, `redshift`, `clickhouse`, `sheets` and Iceberg refuse the run, and the others keep them, null in new rows. Where a run is refused, write to a new table with another `table_prefix` or `prefix` under `output`, and read the stream again with `clyote reset state`. See [Change the value on a table with data](../reference/record-as.md#change-the-value-on-a-table-with-data).
+- **In a bucket or a directory, `repair --dedup when_changed` writes again the rows that were written with `json` or `flat`,** changed or not, because without `record_as` it compares the columns.
+- **A manifest with `auth.type: oauth2_jwt_bearer` is refused** (`CLY-MANIFEST-CLYOTE-TOO-OLD`), and with it every Pipeline that reads it. The packaged Google Analytics source is one.
+
 ## From 0.4.2 to 0.4.3
 
 Your data, state and documents stay where they are.

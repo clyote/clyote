@@ -246,7 +246,12 @@ fn avro_cell(
             take(bytes, at, 8)?;
             Ok(())
         }
-        Schema::String => {
+        // The writer stores a decimal as bytes, never as a fixed.
+        Schema::String
+        | Schema::Decimal(apache_avro::schema::DecimalSchema {
+            inner: apache_avro::schema::InnerDecimalSchema::Bytes,
+            ..
+        }) => {
             avro_bytes(bytes, at)?;
             Ok(())
         }
@@ -283,18 +288,19 @@ fn avro_rows(
     Ok(())
 }
 
-/// Returns an allowance for the largest compressed and decompressed blocks in a native OCF.
+/// Returns an allowance for the largest compressed and decompressed blocks in a native OCF, and
+/// the writer schema when it is not `schema`: an object of an earlier schema of the view, which the
+/// caller accepts or refuses.
 pub(super) fn avro(
     bytes: &[u8],
     schema: &apache_avro::Schema,
     max_records: usize,
     budget: usize,
     progress: &mut dyn DeduplicationProgress,
-) -> Result<usize, ExecutionError> {
+) -> Result<(usize, Option<apache_avro::Schema>), ExecutionError> {
     let mut progress = ScanProgress::new(progress);
     progress.checkpoint()?;
-    // The native writer serializes exactly this verified schema into `avro.schema`.
-    // Compare its bytes before Reader parses any untrusted embedded schema JSON.
+    // The native writer serializes exactly the schema it was given into `avro.schema`.
     let expected_schema = serde_json::to_vec(schema).map_err(|_| ExecutionError::Configuration)?;
     if expected_schema.len() > budget {
         return Err(ExecutionError::Budget);
@@ -332,11 +338,22 @@ pub(super) fn avro(
             }
         }
     }
-    if embedded_schema != Some(expected_schema.as_slice()) {
-        return Err(ExecutionError::Unsupported);
-    }
-    let schema_allowance = expected_schema.len();
+    let embedded_schema = embedded_schema.ok_or(ExecutionError::Unsupported)?;
+    let mut schema_allowance = expected_schema.len();
+    // Other bytes than the view's: the object of an earlier schema, whose rows are scanned by the
+    // schema it carries. Its size is checked before it is parsed.
+    let writer = if embedded_schema == expected_schema.as_slice() {
+        None
+    } else {
+        if embedded_schema.len() > budget {
+            return Err(ExecutionError::Budget);
+        }
+        schema_allowance = schema_allowance.max(embedded_schema.len());
+        let text = std::str::from_utf8(embedded_schema).map_err(|_| ExecutionError::Unsupported)?;
+        Some(apache_avro::Schema::parse_str(text).map_err(|_| ExecutionError::Unsupported)?)
+    };
     drop(expected_schema);
+    let schema = writer.as_ref().unwrap_or(schema);
     let codec =
         AvroBlockCodec::named(codec.unwrap_or(b"null")).ok_or(ExecutionError::Unsupported)?;
     let marker = take(bytes, &mut at, 16)?;
@@ -395,7 +412,7 @@ pub(super) fn avro(
             return Err(ExecutionError::Sink);
         }
     }
-    Ok(maximum)
+    Ok((maximum, writer))
 }
 
 /// The codecs an Avro object may name: the four this crate's writers can produce.

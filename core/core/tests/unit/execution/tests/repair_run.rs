@@ -660,6 +660,65 @@ fn rows_outside_the_range_are_counted_and_rows_of_other_windows_are_left_to_them
     );
 }
 
+/// A stream whose `add_fields` writes `date`, from `when` for a record the source sends
+/// without it.
+fn plan_writing_the_cursor() -> ExecutionPlan {
+    plan_with(|source| {
+        source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":[{
+            "type":"FieldSpec","path":["date"],"value_type":"string",
+            "value":"{{ record.date if record.date else record.when }}"
+        }]}]);
+    })
+}
+
+#[test]
+fn a_record_whose_cursor_a_transformation_writes_is_judged_after_it() {
+    let mut plan = plan_writing_the_cursor();
+    let staged = Staged::default();
+    let mut store = seeded(&plan, &staged);
+    let mut http = RepairHttp::new(1);
+    // Before the range, a day of the second window, and a day of this one.
+    http.extra.insert(
+        "2026-09-03",
+        vec![
+            json!({"id": 901, "when": "2026-08-15"}),
+            json!({"id": 903, "when": "2026-09-05"}),
+            json!({"id": 904, "when": "2026-09-04"}),
+        ],
+    );
+    let (result, _, _) = run_repair(
+        &mut plan, &mut store, &mut http, &staged, "a1", NOW, RANGE, true,
+    );
+    result.unwrap();
+    let after = pointer_of(&store);
+    let rows = rows_of(&after, &staged, true);
+    let extra: Vec<i64> = rows
+        .iter()
+        .filter_map(|row| row["id"].as_i64().filter(|id| *id > 900))
+        .collect();
+    assert_eq!(extra, [904]);
+    let entry = &after.repairs.as_ref().unwrap().entries["r1"];
+    assert_eq!(entry.counts.rows_outside_range, 1);
+    assert_eq!(entry.counts.rows_written, 7);
+}
+
+#[test]
+fn a_record_with_no_cursor_after_the_transformations_still_fails_its_window() {
+    let mut plan = plan_writing_the_cursor();
+    let staged = Staged::default();
+    let mut store = seeded(&plan, &staged);
+    let mut http = RepairHttp::new(1);
+    http.extra
+        .insert("2026-09-03", vec![json!({"id": 777, "when": "soon"})]);
+    let (result, _, _) = run_repair(
+        &mut plan, &mut store, &mut http, &staged, "a1", NOW, RANGE, true,
+    );
+    let Err(crate::execution::CommittedExecutionError::Execution(error)) = result else {
+        panic!("the window fails")
+    };
+    assert_eq!(error.code(), "CLY-REPAIR-CURSOR-MISSING");
+}
+
 #[test]
 fn a_record_without_a_cursor_value_fails_its_window_and_keeps_the_windows_before_it() {
     let mut plan = plan();
@@ -1388,6 +1447,81 @@ fn when_changed_skips_identical_content_and_writes_changed_rows() {
     assert_eq!(written[0]["id"], 2);
     assert_eq!(written[0]["val"], "updated");
     assert_eq!(written[1]["id"], 3);
+}
+
+#[test]
+fn when_changed_sees_a_change_in_the_payload_of_json() {
+    // The columns of `record_as: json`: `val` is in the payload only.
+    let schema = json!({
+        "type": "object",
+        "properties": {"id": {"type": ["integer", "null"]}, "date": {"type": "string"}}
+    });
+    let mut plan = parquet_plan_over(|_| {}, schema.clone());
+    let destination = json!({"schema": schema});
+    plan.set_record_columns(crate::mapping::RecordColumns::new(
+        "json",
+        &[Some("items".to_owned())],
+        &destination,
+        &destination,
+    ));
+    let staged = Staged::default();
+    let shared = SharedStaged::default();
+    let initial = vec![
+        json!({"id": 1, "date": "2026-09-03", "val": "same"}),
+        json!({"id": 2, "date": "2026-09-03", "val": "old"}),
+    ];
+    let mut store = seeded_parquet(&plan, &staged, &shared, initial);
+    let pointer = pointer_of(&store.inner);
+    let resolution = plan
+        .resolve_repair(
+            &RepairRequest {
+                pipeline_id: "test",
+                stream: "items",
+                from: "2026-09-03",
+                to: "2026-09-05",
+                step: "P2D",
+                dedup: RepairDedup::WhenChanged,
+                allow_before_start_date: false,
+                destination_supported: true,
+                now: parse_datetime(NOW).unwrap(),
+            },
+            Some(&pointer),
+        )
+        .unwrap();
+    let run_id = resolution.run_id.clone().unwrap();
+    plan.set_repair(resolution);
+    let mut http = Http::new(vec![(
+        200,
+        json!({"items": [
+            {"id": 1, "date": "2026-09-03", "val": "same"},
+            {"id": 2, "date": "2026-09-03", "val": "updated"}
+        ]}),
+    )]);
+    let RepairRunOutcome::Ran(committed) = plan
+        .execute_repair_and_commit(
+            &mut store,
+            "test",
+            "a1".into(),
+            "repair-worker",
+            policy(),
+            &NeverCancelled,
+            &mut http,
+            &mut Secrets::default(),
+            &mut clock_at(NOW),
+            RepairSink::new(&run_id, "a1", &staged).with_shared(&shared),
+            &Limits::default(),
+            &BTreeMap::new(),
+            &[],
+        )
+        .unwrap()
+    else {
+        panic!("expected a repair run");
+    };
+    let report = committed.outcome.report.repair.unwrap();
+    assert_eq!(report.counts.rows_written, 1);
+    assert_eq!(report.counts.rows_skipped_unchanged, 1);
+    let written = rows_of(&pointer_of(&store.inner), &staged, true);
+    assert_eq!(written[0]["id"], 2);
 }
 
 /// A repair of `[2026-09-03, 2026-09-05)` with `dedup` over a Parquet view whose storage returns what

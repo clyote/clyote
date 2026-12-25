@@ -14,6 +14,11 @@ schema_drift:
   additive: []
   removal: []
   widening: []
+record_as:
+  values:
+    - json
+    - fields
+    - flat
 config_schema:
   type: object
   additionalProperties: false

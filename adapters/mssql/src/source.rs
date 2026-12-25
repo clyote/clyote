@@ -57,6 +57,11 @@ impl SourceAdapter for MssqlSource {
         clyote_core::sources::RecordShape::Table
     }
 
+    /// SQL Server keeps JSON in character columns, read as text.
+    fn gives_objects_as_text(&self) -> bool {
+        true
+    }
+
     fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
         Some(crate::where_rules::RULES)
     }
@@ -1030,7 +1035,19 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         // Only the columns the pipeline lists are selected; none listed reads them all.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let describe = describe_sql(selected_columns.as_deref(), &table_sql)?;
-        let read = runtime.block_on(describe_read(&mut client, &describe))?;
+        let read = runtime
+            .block_on(describe_read(&mut client, &describe))
+            .map_err(|error| match (error, &selected_columns) {
+                (ExecutionError::Http, Some(listed)) => {
+                    let mut session = crate::cdc::ClientSession {
+                        runtime: &runtime,
+                        client: &mut client,
+                    };
+                    crate::cdc::missing_column(&mut session, schema, table, listed)
+                        .unwrap_or(ExecutionError::Http)
+                }
+                (error, _) => error,
+            })?;
         let mut sample = TableSample::of(context.mode, context.limits);
         let select_list = table_select(selected_columns.as_deref(), &read, sample.row_limit())?;
         let rows: Vec<Row> = if incremental {

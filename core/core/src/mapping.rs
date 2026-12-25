@@ -5,6 +5,8 @@ use serde_json::{Map, Value};
 use std::{collections::BTreeSet, sync::Arc};
 
 const PAYLOAD_FIELD: &str = "_clyote_record_json";
+/// Only the loader writes this keyword.
+pub(crate) const PATH_KEYWORD: &str = crate::product::header::RECORD_PATH;
 /// The prefix of [`MAPPING_POLICY`] that names its version. The migration between output contract
 /// versions (`commit::STEPS`) rewrites the earlier prefix to this one.
 pub const MAPPING_POLICY_PREFIX: &str = "clyote-output-mapping-v10:";
@@ -14,10 +16,12 @@ mod date_partitioning;
 pub mod file_columns;
 mod lossless;
 mod metadata;
+mod record_columns;
 pub mod record_metadata;
 mod stream_mode;
 pub mod value_forms;
 pub(crate) use lossless::{lossless_json, lossless_json_entries, write_lossless_json};
+pub(crate) use record_columns::{RecordColumns, StreamColumns, drop_record_text, record_text};
 
 /// The field a record carries from the normalization to the mapper when the normalization
 /// converted a value: the record's text as the source sent it, which is what the raw payload
@@ -287,6 +291,27 @@ struct Field {
     json_encoded: bool,
     /// Set for a string column a destination writes as a date or a time: its text has to be one.
     temporal: Option<Temporal>,
+    /// The names that lead to the value of a column `record_as: flat` opened; `None` for a
+    /// column that takes the field of its own name.
+    path: Option<Vec<String>>,
+}
+
+impl Field {
+    /// The value of the column in `record`.
+    fn value_in<'a>(&self, record: &'a Map<String, Value>) -> Option<&'a Value> {
+        match &self.path {
+            Some(path) => record_columns::value_at(record, path),
+            None => record.get(&self.name),
+        }
+    }
+
+    /// The top-level field of a record that the column takes its value from.
+    fn top(&self) -> &str {
+        self.path
+            .as_ref()
+            .and_then(|path| path.first())
+            .unwrap_or(&self.name)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -441,8 +466,40 @@ fn additive_schema_object(old: &Map<String, Value>, new: &Map<String, Value>) ->
     old_properties.iter().all(|(name, definition)| {
         new_properties
             .get(name)
-            .is_some_and(|current| without_annotations(current) == without_annotations(definition))
+            .is_some_and(|current| same_column(definition, current))
     }) && new_properties.len() >= old_properties.len()
+}
+
+/// Whether two definitions say the same column. Annotations change none. A column `record_as:
+/// flat` takes from inside an object also says where it comes from and that it holds null: beside
+/// a field of the same name and type, that changes none either.
+fn same_column(old: &Value, new: &Value) -> bool {
+    let (old, new) = (without_annotations(old), without_annotations(new));
+    if old == new {
+        return true;
+    }
+    (old.get(PATH_KEYWORD).is_some() || new.get(PATH_KEYWORD).is_some())
+        && without_origin(old) == without_origin(new)
+}
+
+/// A column without the path it is taken from, and without what says it holds null.
+fn without_origin(mut column: Value) -> Value {
+    let Some(object) = column.as_object_mut() else {
+        return column;
+    };
+    object.remove(PATH_KEYWORD);
+    object.remove("nullable");
+    if let Some(Value::Array(kinds)) = object.get_mut("type") {
+        kinds.retain(|kind| kind != "null");
+        if let [only] = kinds.as_slice() {
+            let only = only.clone();
+            object.insert("type".to_owned(), only);
+        }
+    }
+    if let Some(Value::Array(values)) = object.get_mut("enum") {
+        values.retain(|value| !value.is_null());
+    }
+    column
 }
 
 /// A JSON Schema without its annotation keywords (`title`, `description`, `examples`,
@@ -611,6 +668,7 @@ impl Mapper {
                     nullable: allows_null(schema, property),
                     json_encoded,
                     temporal,
+                    path: record_columns::column_path(property),
                 })
             })
             .collect::<Result<Vec<_>, MappingConfigError>>()?;
@@ -811,7 +869,7 @@ impl Mapper {
                 *name != crate::expression::PARENT_SLICE_TAG
                     && *name != AS_SENT_FIELD
                     && *name != LANDED_FILES_FIELD
-                    && !self.fields.iter().any(|field| field.name == *name)
+                    && !self.fields.iter().any(|field| field.top() == *name)
             })
     }
 
@@ -851,7 +909,7 @@ impl Mapper {
         }
         let mut mapped = Map::new();
         for field in &self.fields {
-            match source.get(&field.name) {
+            match field.value_in(source) {
                 Some(value) => {
                     mapped.insert(field.name.clone(), value.clone());
                 }
@@ -876,7 +934,13 @@ impl Mapper {
         if !generated.contains_key(PAYLOAD_FIELD) {
             let retained = source
                 .iter()
-                .filter(|(name, _)| !self.fields.iter().any(|field| field.name == **name))
+                .filter(|(name, _)| {
+                    // An opened object is not a column: the payload keeps it whole.
+                    !self
+                        .fields
+                        .iter()
+                        .any(|field| field.path.is_none() && field.name == **name)
+                })
                 .collect::<Vec<_>>();
             let payload = lossless_json_entries(retained).map_err(|_| {
                 MappingError::new(

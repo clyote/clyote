@@ -249,6 +249,9 @@ pub struct ExecutionPlan {
     pub(super) requires_dynamic_resolution: bool,
     pub(super) streams: StreamSlots,
     pub(super) available_stream_keys: Vec<String>,
+    /// How many of the compiled streams, from the first, the source itself lists. The ones after
+    /// them are hidden parents, which no Pipeline can select (see `hidden_parents`).
+    pub(super) listed_streams: usize,
     pub(super) delegated_incremental: BTreeMap<usize, StreamDelegation>,
     pub(super) selected: Vec<usize>,
     pub(super) selected_modes: Vec<SyncMode>,
@@ -270,6 +273,8 @@ pub struct ExecutionPlan {
     pub(super) destination_identity: Option<crate::mapping::OutputIdentity>,
     /// What the pipeline does about a change of a stream's schema, and each stream's own policy.
     pub(super) schema_drift: crate::schema_drift::DriftPolicies,
+    /// The streams `record_as` writes otherwise than with `fields`.
+    pub(super) record_columns: crate::mapping::RecordColumns,
     pub(super) stream_outputs: BTreeMap<usize, (Mapper, crate::mapping::OutputIdentity)>,
     pub(super) destination_write_modes: Vec<crate::commit::WriteMode>,
     /// Resolved `concurrency_level`; the executor enforces this pool.
@@ -328,6 +333,9 @@ pub struct ExecutionPlan {
     pub(super) streaming: super::streaming_read::StreamingSessions,
     /// The fields each stream protects (`protect`), by source index.
     pub(super) protection: crate::protect::Protection,
+    /// The plan reads for a Pipeline that protects a field without being the one that protects
+    /// it (the one that resolves dynamic streams): no rule message of it quotes a response.
+    pub(super) quotes_withheld: bool,
 }
 
 /// An object destination's compression codec. `Default` is the format's own default: Snappy for
@@ -442,6 +450,7 @@ impl ExecutionPlan {
             freshness_observer: None,
             request_observer: None,
             repair: None,
+            quotes_withheld: false,
             keep_idle_record: false,
             resources: super::ResourceLimits::default(),
             shared_memory: None,
@@ -453,6 +462,7 @@ impl ExecutionPlan {
             insecure_http_hosts: crate::insecure_http::InsecureHttpHosts::none(),
             streams: StreamSlots::default(),
             streaming: Default::default(),
+            listed_streams: available_stream_keys.len(),
             available_stream_keys,
             delegated_incremental: BTreeMap::new(),
             selected,
@@ -472,6 +482,7 @@ impl ExecutionPlan {
             destination,
             destination_identity,
             schema_drift: crate::schema_drift::DriftPolicies::default(),
+            record_columns: crate::mapping::RecordColumns::default(),
             stream_outputs: BTreeMap::new(),
             destination_write_modes,
             concurrency_level: 1,
@@ -621,7 +632,11 @@ impl ExecutionPlan {
     /// dynamic schema loaders are identified explicitly for bounded resolution
     /// by the source operation.
     pub fn discover_streams(&self) -> Vec<DiscoveredStream> {
-        self.discover_streams_by_index().into_values().collect()
+        self.discover_streams_by_index()
+            .into_iter()
+            .filter(|(index, _)| *index < self.listed_streams)
+            .map(|(_, stream)| stream)
+            .collect()
     }
 
     /// Compiled catalog entries keyed by their original source index.
@@ -716,6 +731,43 @@ impl ExecutionPlan {
 
     pub(crate) fn set_schema_drift(&mut self, policies: crate::schema_drift::DriftPolicies) {
         self.schema_drift = policies;
+    }
+
+    pub(crate) fn set_record_columns(&mut self, columns: crate::mapping::RecordColumns) {
+        self.record_columns = columns;
+    }
+
+    /// What `record_as` asks of the records of the stream at source index `index`, when it is
+    /// written otherwise than with `fields`.
+    pub(crate) fn record_columns_of(&self, index: usize) -> Option<&crate::mapping::StreamColumns> {
+        self.record_columns.of(index)
+    }
+
+    /// The `destination.record_as` this run writes with: `fields` without the key.
+    pub fn record_as(&self) -> &'static str {
+        self.record_columns.word()
+    }
+
+    /// With `record_as: json` or `flat`, each selected stream with the number of columns of its
+    /// schema as written and the number of objects opened into them. Empty with `fields`.
+    pub fn record_as_streams(&self) -> Vec<(&str, usize, usize)> {
+        self.selected
+            .iter()
+            .filter_map(|&index| self.record_columns.of(index))
+            .map(crate::mapping::StreamColumns::summary)
+            .collect()
+    }
+
+    /// With `record_as: json`, each stream with the key and cursor fields that no schema
+    /// declares, so its table has no column for them.
+    pub fn record_as_keys_without_column(&self) -> &[(String, Vec<String>)] {
+        self.record_columns.keys_without_column()
+    }
+
+    /// The destination schema of the stream as it was before `record_as` chose its columns: the
+    /// form a value arrives in is read from it, so that the record is that of `fields`.
+    pub(crate) fn authored_schema_of(&self, index: usize) -> Option<&Value> {
+        self.record_columns_of(index)?.authored()
     }
 
     /// Whether the run compares a stream's schema with the committed one: not when the

@@ -1011,6 +1011,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     // A recorder takes the token out of the URLs, bodies and headers it writes.
                     if let Ok(token) = &result {
                         self.http.credential_obtained(&token.value);
+                        self.usage.secrets().hide(&token.value);
                     }
                     return owner.complete(result);
                 }

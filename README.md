@@ -106,7 +106,21 @@ clyote query github-issues "SELECT number, title FROM issues
 
 Each row also keeps its whole record as JSON. The rows are plain Parquet files in `data/github-issues/issues/`, which [any tool reads](docs/reference/destinations/local.md#where-the-files-are); the state and the run history are in `control/github-issues/`, and `clyote export --out DIR` writes the rows anywhere else. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
-More APIs are ready to use, among them Stripe, HubSpot and Salesforce, in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+These APIs are ready to use, by their name after `--source`:
+
+| Source | Reads | Stability |
+|---|---|---|
+| [`github`](sources/github/README.md) | Repositories, and the issues, pull requests, commits and releases of those you name | Experimental |
+| [`google-analytics`](sources/google-analytics/README.md) | Six daily reports of one Google Analytics 4 property, with a service account | Experimental |
+| [`hubspot`](sources/hubspot/README.md) | Contacts, companies, deals and owners | Experimental |
+| [`jira`](sources/jira/README.md) | Issues, projects, users, fields and statuses of a Jira Cloud site | Experimental |
+| [`pokeapi`](sources/pokeapi/README.md) | The public list of Pokémon, with no account | Stable |
+| [`salesforce`](sources/salesforce/README.md) | Accounts, contacts, leads, opportunities, cases and users | Experimental |
+| [`shopify`](sources/shopify/README.md) | Orders, customers, products, variants, inventory items and locations of your store | Experimental |
+| [`slack`](sources/slack/README.md) | Channels, users and channel messages of a workspace | Experimental |
+| [`stripe`](sources/stripe/README.md) | Customers, charges, invoices, subscriptions and refunds | Experimental |
+
+Experimental means not proven against the live service, above all the signing in. More manifests are in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
 ## One file, from the API to the table
 

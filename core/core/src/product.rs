@@ -93,6 +93,8 @@ pub mod telemetry {
     pub const NAMESPACE: &str = "clyote.";
     /// The event of an enrich stage that `clyote serve` will not run.
     pub const SERVE_STAGE_NOT_RUN_EVENT: &str = "clyote_serve_stage_not_run";
+    /// The attribute of the span of a run that holds the `record_as` of its destination.
+    pub const RUN_RECORD_AS: &str = "clyote.destination.record_as";
     /// The spans of `clyote remove`.
     pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
     pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";
@@ -180,6 +182,9 @@ pub mod header {
     pub const IDEMPOTENCY_KEY: &str = "x-clyote-idempotency-key";
     /// The header a webhook manifest reads the stream position from, by default.
     pub const WEBHOOK_POSITION: &str = "X-Clyote-Webhook-Position";
+    /// The schema keyword of a column that `destination.record_as: flat` opened: the names,
+    /// outermost first, that lead to its value in the record.
+    pub const RECORD_PATH: &str = "x-clyote-path";
 }
 
 /// The Model Context Protocol server's names.

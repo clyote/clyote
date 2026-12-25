@@ -892,6 +892,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 .begin_rotation(&secret, timeout);
             let value =
                 begun.map_err(|error| self.rotation_failed(RotationStage::Claim, &error))?;
+            // Another run may have left a value this one did not start with.
+            self.http.credential_obtained(&value.value);
+            self.usage.secrets().hide(&value.value);
             let prepared = (|| {
                 super::super::validate_pin(&latest_version(&resource), &value.version)?;
                 if !usable(&value.value) {
@@ -928,12 +931,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             None
         };
         let empty = Map::new();
+        // An assertion is signed for the moment it is sent: a run can outlive its lifetime.
+        let now = if refresh.assertion.is_some() {
+            self.clock.now()
+        } else {
+            self.now
+        };
         let request = refresh.request(&Context {
             config: &self.config,
             partition: &empty,
             interval: &empty,
             state: &empty,
-            now: self.now,
+            now,
         });
         let (request, signed) = match request {
             Ok(request) => request,
@@ -948,6 +957,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         // Told before it is sent: a recording keeps the body that carries it.
         if let Some(signed) = &signed {
             self.http.credential_obtained(signed);
+            self.usage.secrets().hide(signed);
         }
         // A pending stop (cancelled, lease lost, deadline passed) comes back beside the answer,
         // and wins over every error but a failed rotation write.
@@ -1078,6 +1088,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if current == Some(new) {
             return Ok(());
         }
+        self.http.credential_obtained(new);
+        self.usage.secrets().hide(new);
         let resource = self
             .plan
             .secrets

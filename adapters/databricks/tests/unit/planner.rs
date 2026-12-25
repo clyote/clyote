@@ -671,3 +671,13 @@ fn the_winner_of_each_key_follows_the_shared_parity_fixture() {
         "three cases, two modes, with and without a cursor"
     );
 }
+
+/// `record_as: json` writes this for a stream without a key or cursor: the record is in the
+/// payload, and the table has only the columns of the output contract.
+#[test]
+fn databricks_takes_a_schema_without_fields() {
+    let declared =
+        columns(&json!({"type": "object", "properties": {}}), false).expect("no declared column");
+    assert!(declared.is_empty());
+    assert!(!table_columns(&declared).is_empty());
+}

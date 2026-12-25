@@ -6,7 +6,7 @@ JSON Schema: [`schemas/clyote-manifest.schema.json`](../../schemas/clyote-manife
 
 [Native manifest coverage](native-manifest-coverage.md) lists which capabilities of the engine a native manifest expresses today, which need a raw component, and which it cannot express yet.
 
-The schema declares only what `clyote validate` accepts. A test (`core/core/tests/manifest_schema_coverage.rs`) loads a manifest for every enum value and every optional field of it, so a native key the runtime refuses cannot be declared there. Authentication types are `none`, `bearer`, `api_key`, `basic`, `oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_password`, `jwt`, `selective`, `session_token`, `sigv4` and `hmac` ([signed requests](#signed-requests)), `token_pool` ([example 17](#17-several-credentials-for-one-api-token_pool-experimental)) and `custom`; only `custom` carries a raw auth object of the engine's component model in `raw`; its `type` is a Clyote component name (`NoAuth`, `BearerAuth`, `ApiKeyAuth`, `BasicAuth`, `OAuth2Auth`, `JwtAuth`, `SessionTokenAuth`, `SelectiveAuth` or `CustomAuth`), and it runs when the engine implements that component. Pagination types are `none`, `offset`, `page_number`, `cursor`, `next_url` and `link_header`. Request methods are `GET` and `POST`. `basic` auth accepts `password: null`, which changes the stream definition and with it the stored checkpoints; leave `password` out otherwise. A `retry` block takes `max_attempts`, `max_total_wait_seconds`, `backoff` strategies and `rules` (response filters with an action), or `handlers`, a list of such blocks tried in order.
+The schema declares only what `clyote validate` accepts. A test (`core/core/tests/manifest_schema_coverage.rs`) loads a manifest for every enum value and every optional field of it, so a native key the runtime refuses cannot be declared there. Authentication types are `none`, `bearer`, `api_key`, `basic`, `oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_password`, `oauth2_jwt_bearer` ([signed JWT for a token](#a-signed-jwt-for-an-access-token-oauth2_jwt_bearer)), `jwt`, `selective`, `session_token`, `sigv4` and `hmac` ([signed requests](#signed-requests)), `token_pool` ([example 17](#17-several-credentials-for-one-api-token_pool-experimental)) and `custom`; only `custom` carries a raw auth object of the engine's component model in `raw`; its `type` is a Clyote component name (`NoAuth`, `BearerAuth`, `ApiKeyAuth`, `BasicAuth`, `OAuth2Auth`, `JwtAuth`, `SessionTokenAuth`, `SelectiveAuth` or `CustomAuth`), and it runs when the engine implements that component. Pagination types are `none`, `offset`, `page_number`, `cursor`, `next_url` and `link_header`. Request methods are `GET` and `POST`. `basic` auth accepts `password: null`, which changes the stream definition and with it the stored checkpoints; leave `password` out otherwise. A `retry` block takes `max_attempts`, `max_total_wait_seconds`, `backoff` strategies and `rules` (response filters with an action), or `handlers`, a list of such blocks tried in order.
 
 The `schema` of a stream is the schema the stream is written with. A Pipeline document declares a schema (`output.schema`, or `schema` in an item of `streams`) only when what it writes differs from the manifest, and `clyote validate` refuses a declared column whose type no value of the manifest's schema can have (`CLY-DESTINATION-SCHEMA-INCOMPATIBLE`).
 
@@ -356,6 +356,8 @@ streams:
 `schema_normalization: default` (the default is `none`) converts each value to the type the stream's schema declares before the record is validated and mapped: a number or a boolean to text, text to an integer, text to a `number`, text such as `yes` or `1` to a boolean. The raw payload column `_clyote_record_json` keeps the record as the source sent it, so a converted value stays recoverable there; only the typed column holds the converted value. Text becomes a `number` only when a binary64 holds it without rounding (up to 15 significant digits): `0.1234567890123456789` stays text, and the mapper then nulls it visibly (`field_changes`) or refuses the record, instead of writing another number. Each run counts the converted values per stream: the `clyote_schema_coerced` event and the `clyote.schema.field_changes` counter with `change_type=coerced` ([Observability](../operations/observability.md)).
 
 ### 8. Nested Field Transforms, Typed Values, and Cursor Options
+`transformations` change the record itself, for every destination. To choose only the columns of a table, leave the record as it is and set [`record_as`](record-as.md) on the destination of the Pipeline.
+
 ```yaml
 api_version: clyote/v1
 kind: manifest
@@ -393,6 +395,10 @@ A value of `add_fields` without a `value_type` takes the type it reads as: the t
 
 ### 9. Retry Rules and Backoff Strategies
 `retry` describes one handler: `max_attempts`, an ordered `backoff` list (the first strategy that yields a wait decides), and `rules`, which are matched in order against each response. An optional `max_total_wait_seconds` (1 to 3600) sets the run's budget for waiting between retries when the Pipeline's `limits.max_retry_delay_seconds` does not: the budget is the larger of that value and the engine's 30 seconds, and the run deadline still bounds every wait. Leave it out and the 30 seconds stand. Each backoff item has one key: `constant`, `exponential`, `from_header`, `until_header` or `from_response`. A rule `action` is `success`, `fail`, `retry`, `ignore`, `rate_limited`, `refresh_token_then_retry`, `reset_pagination`, `reduce_page_size` or `split_request_window`. `retry.handlers` replaces the four keys with a list of such handlers. The first rule that matches a response decides what happens to it, in the order the handlers and their rules are written, and the wait before a retry follows the `backoff` of that rule's handler alone. A response no rule matches, and a request that got no answer, follow the first handler without `rules`, or else the first handler. With several handlers, the `max_attempts` of the first one and the largest `max_total_wait_seconds` serve all of them.
+
+#### The message of a rule
+
+A rule may carry `error_message`, what to tell the person when the response it matched ends the run. It is plain text that may read fields of that response and its headers, such as `{{ response.error }}`, `{{ response.errors[0].message }}` or `{{ headers['retry-after'] }}`. Nothing else is rendered: no filter, no `config` and never `response` as a whole. The command shows the message under the error, on a line `Source message:`, and `--json` in `source_message`: at most 300 characters, control characters replaced by spaces and the secrets of the run masked. A response may hold a value that [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) covers, which no mask finds: when a selected stream of the Pipeline has `protect`, a message that reads the response or its headers is not shown, for any request of the run, and the error keeps its code. A message that is text alone is still shown. When a field is not there or is not a single value, or the text holds anything else, the error is shown without a message. It is not stored in the run record or sent to telemetry, so a stored outcome answered again for the same idempotency key has none.
 
 `timeout_seconds` (1 to 300) bounds one attempt of a request, from the first byte sent to the last byte read; `timeout` bounds it in three parts: `connect_seconds` (the connection, 10 by default), `read_seconds` (the wait for the server's next bytes, none by default, so only the total applies) and `total_seconds` (one whole attempt; 300 is the default and the ceiling, and an attempt never outlasts what remains of the run). Give one of the two keys, never both. Both are defaults at the top of the document, inherited by every stream and by the `create` and `poll` requests of a job, and a stream (or job request) that gives either key replaces the top-level one. A timed-out attempt counts as no response and is retried like any other. `timeout` does not apply to the download of a file a `files` block names, which has its own limits.
 ```yaml
@@ -496,6 +502,26 @@ streams:
     path: records
     method: GET
 ```
+
+### A signed JWT for an access token (`oauth2_jwt_bearer`)
+
+Some APIs, such as those that take a service account, give an access token in exchange for a JWT that the client signs with its private key (the JWT-bearer grant, RFC 7523). Here the key is the `private_key` field of a JSON file held whole in one secret:
+
+```yaml
+auth:
+  type: oauth2_jwt_bearer
+  token_url: https://auth.example.com/token
+  secret_key: "{{ json_loads(config['service_account_key'])['private_key'] }}"
+  algorithm: RS256
+  token_duration: 3600
+  jwt_payload:
+    iss: "{{ json_loads(config['service_account_key'])['client_email'] }}"
+    aud: https://auth.example.com/token
+  scopes:
+    - https://api.example.com/auth/orders.readonly
+```
+
+For each access token Clyote signs a new JWT, sends it to `token_url` in a form with the grant type and nothing else, and sends the access token it gets back as `Authorization: Bearer`. The strategy takes `token_url`, `secret_key`, `algorithm`, `token_duration`, `jwt_headers`, `jwt_payload` and `scopes`; there is no `client_id` or `client_secret`. `scopes` are written as one `scope` claim, joined by spaces. `secret_key` is a secret reference, or the `private_key` field of a secret JSON. A claim may read `client_email`, `client_id`, `project_id`, `private_key_id` or `token_uri` of that JSON, and the `kid` of `jwt_headers` may read its `private_key_id`; neither reads the key. `token_url` is written in the manifest, not read from the key file, and follows the same rules as the token endpoint of the other grants. A manifest that uses this type says `min_clyote: 0.4.4`.
 
 ### 11. Query Properties and Chunking
 ```yaml

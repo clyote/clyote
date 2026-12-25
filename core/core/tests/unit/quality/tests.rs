@@ -605,3 +605,72 @@ fn valid_records_judges_no_value_nulled_for_a_reason_other_than_its_type_or_date
     assert_eq!(report.results[0].observed["invalid_records"], 0);
     assert_eq!(report.results[1].observed["invalid_records"], 2);
 }
+
+#[test]
+fn an_opened_column_with_no_value_is_not_read_from_the_payload() {
+    // The record as an object destination gets it: no `customer_name` column, and a field of
+    // that name, which no schema declares, in the payload.
+    let record = json!({"id": 1, "_clyote_record_json": "{\"customer_name\":\"stray\"}"});
+    let checks = json!({"not_null": {"fields": ["customer_name"]}});
+    let mut run = run_of(checks.clone());
+    run.opened_columns(0, ["customer_name".to_owned()].into());
+    run.observe(0, std::slice::from_ref(&record));
+    assert!(run.finish().1);
+    // Without `flat` the name is that field's.
+    let mut run = run_of(checks);
+    run.observe(0, std::slice::from_ref(&record));
+    assert!(!run.finish().1);
+}
+
+/// A sink that keeps the records it was given.
+#[derive(Default)]
+struct Keeping {
+    records: Vec<Value>,
+}
+
+impl RecordSink for Keeping {
+    fn page(&mut self, _stream_index: usize, records: &[Value]) -> SinkResult<()> {
+        self.records.extend_from_slice(records);
+        Ok(())
+    }
+
+    fn typed_page(&mut self, _stream_index: usize, _page: &dyn std::any::Any) -> SinkResult<bool> {
+        Ok(true)
+    }
+}
+
+#[test]
+fn the_sink_wrapper_opens_the_columns_before_the_checks_and_the_destination() {
+    use crate::execution::quality_sink::QualitySink;
+    let written = json!({"schema": {"type": "object", "properties": {
+        "customer_name": {"type": ["string", "null"], "x-clyote-path": ["customer", "name"]}
+    }}});
+    let columns = crate::mapping::RecordColumns::new(
+        "flat",
+        &[Some("orders".to_owned())],
+        &written,
+        &written,
+    );
+    let page = [json!({"id": 1, "customer": {"name": "Ana"}})];
+    let mut destination = Keeping::default();
+    {
+        let mut sink = QualitySink::new(
+            &mut destination,
+            run_of(json!({"not_null": {"fields": ["customer_name"]}})),
+        )
+        .opening(columns.opened_where(|_| true));
+        sink.page(0, &page).unwrap();
+        sink.owned_page(0, page.to_vec()).unwrap();
+        // A columnar page cannot be opened, so it is declined and its rows arrive as records.
+        assert!(!sink.typed_page(0, &()).unwrap());
+        assert!(sink.take_checkpoint_objects(0).unwrap().is_none());
+    }
+    assert_eq!(destination.records.len(), 2);
+    for record in &destination.records {
+        assert_eq!(record["customer_name"], "Ana");
+    }
+    assert!(
+        page[0].get("customer_name").is_none(),
+        "the source keeps its page"
+    );
+}

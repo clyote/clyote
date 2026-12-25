@@ -358,7 +358,7 @@ impl DestinationContract for Contract {
             Ok(config) => config,
             Err(code) => return vec![config_error(code)],
         };
-        if !streams.is_empty() && config.columns.is_empty() {
+        if !streams.is_empty() && config.record_schema.is_null() {
             return vec![config_error("CLY-DATABRICKS-RECORD-SCHEMA")];
         }
         streams

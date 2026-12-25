@@ -1,5 +1,6 @@
 //! A field path of a quality check: a column name, or a JSON Pointer for a value inside one.
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 /// The longest field path, in bytes.
 pub const MAX_PATH_BYTES: usize = 256;
@@ -85,6 +86,19 @@ impl FieldPath {
         match descend(record, &self.segments) {
             Found::Absent => self.find_in_payload(record),
             found => found,
+        }
+    }
+
+    /// [`find`](Self::find) where `columns` are columns `record_as: flat` opened: one with no
+    /// value is absent, and is not looked up in the payload under its name.
+    pub(crate) fn find_beside<'a>(
+        &self,
+        record: &'a Value,
+        columns: &BTreeSet<String>,
+    ) -> Found<'a> {
+        match self.segments.as_slice() {
+            [name] if columns.contains(name) => descend(record, &self.segments),
+            _ => self.find(record),
         }
     }
 

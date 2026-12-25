@@ -1,0 +1,438 @@
+api_version: clyote/v1
+kind: manifest
+id: slack
+version: 0.1.0
+min_clyote: 0.3.1
+description: |
+  Slack: channels, users and channel messages, through the Web API. Read only.
+
+  Sign-in is the bot token (`xoxb-`) of an app made at https://api.slack.com/apps for your own
+  workspace. Slack does not review such an app; the workspace may ask an administrator to
+  approve it. Give the bot the scopes `channels:read`, `channels:history` and `users:read`, also
+  `groups:read` and `groups:history` for private channels (with `channel_types`), and
+  `users:read.email` for the e-mails in `profile`. `channels` lists the channels of the
+  workspace that the token can see. `member_channels` lists those the bot was added to, and
+  `messages` reads only these: invite the bot to each channel you want.
+
+  An app made for your own workspace keeps Slack's normal rate limits, which the manifest stays
+  within. Apps distributed outside the Slack Marketplace get one request a minute and 15
+  messages a request for the history of a channel.
+
+  `messages` can be read incrementally, with a position for each channel. `clyote create
+  pipeline` writes it as `full_refresh`: under `- name: messages` in the Pipeline, write these two
+  lines instead:
+
+      sync_mode: incremental
+      write_mode: append_deduped
+
+  A run then asks each channel for the messages from the second of the newest one it has seen,
+  so that message can come again. `ts` is the id of a message in its channel, as Slack sends it;
+  `sent_at` holds its whole seconds since 1970-01-01 UTC. `start_date` bounds a full refresh too.
+
+  An edit or a deletion of a message already read is not seen by an incremental load; a full
+  refresh with `overwrite` reads the channel again. A reply in a thread is not in `messages`
+  unless it was also sent to the channel. A workspace on the free plan gives only the messages
+  within the limit of the plan. A deleted user is still listed, with `deleted` true.
+
+  An `overwrite` in which a selected stream has no record at all is refused by default, so leave
+  out a stream with nothing to read, or set `reject_empty_overwrite: false` in the destination's
+  config.
+
+  Slack answers many errors with HTTP 200 and `ok: false`: the run then fails.
+
+  Not covered: replies in threads, direct messages, the files of a message as content,
+  reactions as a stream, and organisation-wide apps of Enterprise workspaces.
+
+  Written from the public documentation, without access to a workspace. Never run against the
+  live service. Tell us what you find. The pages read:
+  https://docs.slack.dev/apis/web-api
+  https://docs.slack.dev/apis/web-api/pagination
+  https://docs.slack.dev/apis/web-api/rate-limits
+  https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps
+  https://docs.slack.dev/reference/methods/conversations.history
+  https://docs.slack.dev/reference/methods/conversations.list
+  https://docs.slack.dev/reference/methods/users.conversations
+  https://docs.slack.dev/reference/methods/users.list
+
+  The names of the service belong to their owner and imply no endorsement.
+config_schema:
+  type: object
+  additionalProperties: false
+  required:
+    - bot_token
+  properties:
+    bot_token:
+      description: The bot user OAuth token of the app, which starts with `xoxb-`.
+      type: string
+      secret: true
+    channel_types:
+      description: >-
+        The channels to read. Private channels need the scopes `groups:read` and `groups:history`.
+      type: string
+      enum:
+        - public_channel
+        - private_channel
+        - public_channel,private_channel
+      default: public_channel
+    start_date:
+      description: >-
+        Read messages sent at or after this UTC time. It bounds a full refresh too.
+      type: string
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+      default: "1970-01-01T00:00:00Z"
+base_url: https://slack.com/api/
+auth:
+  type: bearer
+  token: "{{ config.bot_token }}"
+retry:
+  max_attempts: 6
+  max_total_wait_seconds: 600
+  backoff:
+    - from_header:
+        header: Retry-After
+        max_wait_seconds: 600
+    - exponential:
+        factor: 2
+  rules:
+    # A 429 says `ok: false` too, so this rule comes first.
+    - action: retry
+      http_codes:
+        - 429
+        - 500
+        - 502
+        - 503
+        - 504
+    - action: fail
+      predicate: >-
+        {{ response.ok == false and response.error in ['invalid_auth', 'not_authed',
+        'account_inactive', 'token_revoked', 'token_expired', 'missing_scope',
+        'not_allowed_token_type'] }}
+      failure_type: config_error
+      error_message: "Slack refused the request: {{ response.error }}"
+    - action: fail
+      predicate: "{{ response.ok == false }}"
+      error_message: "Slack refused the request: {{ response.error }}"
+api_budget:
+  policies:
+    - type: fixed_window
+      max_requests: 50
+      window: PT1M
+      matchers:
+        - method: GET
+          path_pattern: "/conversations\\.history"
+    - type: fixed_window
+      max_requests: 50
+      window: PT1M
+      matchers:
+        - method: GET
+          path_pattern: "/users\\.conversations"
+    - type: fixed_window
+      max_requests: 20
+      window: PT1M
+      matchers:
+        - method: GET
+          path_pattern: "/conversations\\.list"
+    - type: fixed_window
+      max_requests: 20
+      window: PT1M
+      matchers:
+        - method: GET
+          path_pattern: "/users\\.list"
+  # A 429 waits for its `Retry-After`, as Slack asks, and not for the rest of the minute.
+  rate_limit_statuses: []
+check:
+  stream_names:
+    - users
+streams:
+  - name: channels
+    path: conversations.list
+    method: GET
+    params:
+      types: "{{ config.channel_types }}"
+      limit: "200"
+    records_path:
+      - channels
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - response_metadata
+        - next_cursor
+      param: cursor
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        is_private:
+          type:
+            - boolean
+            - "null"
+        is_archived:
+          type:
+            - boolean
+            - "null"
+        is_member:
+          type:
+            - boolean
+            - "null"
+        created:
+          type:
+            - integer
+            - "null"
+        creator:
+          type:
+            - string
+            - "null"
+        num_members:
+          type:
+            - integer
+            - "null"
+        topic:
+          type:
+            - object
+            - "null"
+        purpose:
+          type:
+            - object
+            - "null"
+  # The channels the bot was added to: the only ones whose history it may read.
+  - name: member_channels
+    path: users.conversations
+    method: GET
+    params:
+      types: "{{ config.channel_types }}"
+      limit: "200"
+    records_path:
+      - channels
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - response_metadata
+        - next_cursor
+      param: cursor
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        is_private:
+          type:
+            - boolean
+            - "null"
+        is_archived:
+          type:
+            - boolean
+            - "null"
+        is_member:
+          type:
+            - boolean
+            - "null"
+        created:
+          type:
+            - integer
+            - "null"
+        creator:
+          type:
+            - string
+            - "null"
+        num_members:
+          type:
+            - integer
+            - "null"
+        topic:
+          type:
+            - object
+            - "null"
+        purpose:
+          type:
+            - object
+            - "null"
+  - name: users
+    path: users.list
+    method: GET
+    params:
+      limit: "200"
+    records_path:
+      - members
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - response_metadata
+        - next_cursor
+      param: cursor
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        team_id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        real_name:
+          type:
+            - string
+            - "null"
+        deleted:
+          type:
+            - boolean
+            - "null"
+        is_bot:
+          type:
+            - boolean
+            - "null"
+        is_admin:
+          type:
+            - boolean
+            - "null"
+        is_owner:
+          type:
+            - boolean
+            - "null"
+        is_restricted:
+          type:
+            - boolean
+            - "null"
+        tz:
+          type:
+            - string
+            - "null"
+        updated:
+          type:
+            - integer
+            - "null"
+        profile:
+          type:
+            - object
+            - "null"
+  - name: messages
+    path: conversations.history
+    method: GET
+    partitions:
+      resolve:
+        parent_stream: member_channels
+        parent_key: id
+        param: channel
+        inject_into: request_parameter
+    params:
+      limit: "200"
+    records_path:
+      - messages
+    primary_key:
+      - channel_id
+      - ts
+    pagination:
+      type: cursor
+      cursor_path:
+        - response_metadata
+        - next_cursor
+      param: cursor
+    incremental:
+      cursor_field: sent_at
+      format: "%s"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%dT%H:%M:%SZ"
+      start_param: oldest
+    transformations:
+      add_fields:
+        channel_id:
+          value: "{{ stream_partition.channel }}"
+          value_type: string
+        # `ts` is text such as `1503435956.000247`, which no cursor format reads.
+        sent_at:
+          value: "{{ record.ts | float | int }}"
+          value_type: integer
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        channel_id:
+          type:
+            - string
+            - "null"
+        ts:
+          type:
+            - string
+            - "null"
+        sent_at:
+          type:
+            - integer
+            - "null"
+        type:
+          type:
+            - string
+            - "null"
+        subtype:
+          type:
+            - string
+            - "null"
+        user:
+          type:
+            - string
+            - "null"
+        bot_id:
+          type:
+            - string
+            - "null"
+        text:
+          type:
+            - string
+            - "null"
+        thread_ts:
+          type:
+            - string
+            - "null"
+        reply_count:
+          type:
+            - integer
+            - "null"
+        edited:
+          type:
+            - object
+            - "null"
+        reactions:
+          type:
+            - array
+            - "null"
+          items:
+            type: object
+        files:
+          type:
+            - array
+            - "null"
+          items:
+            type: object
+questions:
+  - "How many messages were posted in each channel in each week?"
+  - "Which channels had no message in the last 30 days?"
+  - "Which people posted the most messages, leaving out bots?"
+  - "At which hours of the day, in UTC, are most messages posted?"
+  - "How many user accounts are active, without bots and deleted ones?"

@@ -46,6 +46,8 @@ pub(super) struct Rule {
     pub(super) predicate: Option<Template>,
     /// `error_message_contains`: the rule also matches a response whose body holds this text.
     pub(super) contains: Option<String>,
+    /// `error_message`: shown with the error that ends a run, rendered over the response.
+    pub(super) message: Option<Template>,
     pub(super) action: String,
     pub(super) failure_type: Option<SourceHttpFailureCategory>,
     /// The declared backoff strategies, in order, shared by every filter of the handler.
@@ -81,6 +83,7 @@ impl Resolution<'_> {
             retry_exhausted: false,
             stop_reason: None,
             request_id: None,
+            source_message: None,
         }
     }
 }
@@ -158,6 +161,7 @@ pub(in crate::execution) fn status_diagnostic(status: u16, attempts: u32) -> Sou
         retry_exhausted: false,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     }
 }
 
@@ -170,6 +174,7 @@ pub(super) fn transport_diagnostic(attempts: u32) -> SourceHttpDiagnostic {
         retry_exhausted: false,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     }
 }
 
@@ -181,6 +186,7 @@ pub(super) fn default_mapping_rule(backoff: impl Into<Arc<[Strategy]>>, retries:
         codes: DEFAULT_RETRY_CODES.to_vec(),
         predicate: None,
         contains: None,
+        message: None,
         action: "RETRY".into(),
         failure_type: None,
         backoff: backoff.into(),
@@ -254,6 +260,34 @@ impl Rule {
             || self.backoff.iter().any(|strategy| {
                 matches!(strategy, Strategy::WaitResponse { expression, .. } if expression.reads_body())
             })
+    }
+
+    /// Whether the message quotes the body. It does not stop a page from being streamed: the
+    /// body of a refused response is kept for it when it is read.
+    pub(super) fn message_reads_body(&self) -> bool {
+        self.message
+            .as_ref()
+            .is_some_and(Template::may_read_response)
+    }
+
+    /// Whether the message takes anything from the response, its body or a header.
+    pub(super) fn message_quotes_response(&self) -> bool {
+        self.message
+            .as_ref()
+            .is_some_and(|message| !message.is_constant_text())
+    }
+
+    /// The `error_message` of the rule over this response. `None` when it declares none, or
+    /// when it does not render.
+    pub(super) fn message_for(&self, response: &HttpResponse) -> Option<String> {
+        let message = self.message.as_ref()?;
+        let body = if self.message_reads_body() {
+            crate::parse_strict_json(&response.body).unwrap_or_else(|_| Value::Object(Map::new()))
+        } else {
+            Value::Object(Map::new())
+        };
+        let headers = serde_json::to_value(&response.headers).ok()?;
+        message.rule_message(&body, &headers)
     }
 
     /// Whether this rule applies to the response: its status is declared, or its predicate
@@ -480,6 +514,7 @@ pub(super) fn token_endpoint_rule() -> Rule {
         codes: std::iter::once(429).chain(500..=599).collect(),
         predicate: None,
         contains: None,
+        message: None,
         action: "RETRY".into(),
         failure_type: None,
         backoff: Arc::from([Strategy::WaitTime {
@@ -993,8 +1028,8 @@ pub(super) fn rules(
             let action = string(f, "action")?;
             if let Some(message) = f.get("error_message") {
                 let message = message.as_str().ok_or(ExecutionError::Configuration)?;
-                // Inert: the text is never rendered, matched or emitted, so templates in
-                // it are plain characters. It is still bounded and free of control bytes.
+                // It never changes what a rule does, so any bounded text loads. One that is
+                // not text around field reads is never shown.
                 if message.len() > 4096
                     || message
                         .chars()
@@ -1048,6 +1083,10 @@ pub(super) fn rules(
                 codes,
                 predicate,
                 contains,
+                message: f
+                    .get("error_message")
+                    .and_then(Value::as_str)
+                    .and_then(Template::parse_rule_message),
                 action,
                 failure_type: match f.get("failure_type").and_then(Value::as_str) {
                     Some("config_error") => Some(SourceHttpFailureCategory::ConfigError),

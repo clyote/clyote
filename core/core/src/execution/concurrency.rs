@@ -286,6 +286,8 @@ pub(super) struct RunUsage {
     memory: Arc<MemoryBudget>,
     /// What the run's file landing has started and stored, and its memory reservation.
     files: super::file_stage::FileRunState,
+    /// What a retry rule's message must not show.
+    secrets: super::run_secrets::RunSecrets,
 }
 
 impl RunUsage {
@@ -303,6 +305,10 @@ impl RunUsage {
 
     pub(super) fn files(&self) -> &super::file_stage::FileRunState {
         &self.files
+    }
+
+    pub(super) fn secrets(&self) -> &super::run_secrets::RunSecrets {
+        &self.secrets
     }
 
     fn reserve(counter: &AtomicUsize, amount: usize, limit: usize) -> Result<usize> {

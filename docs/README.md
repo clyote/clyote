@@ -65,6 +65,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Source types](reference/sources/README.md) and [destination types](reference/destinations/README.md): one page per type, with a comparison table. [Source execution](source-execution.md) describes how a run reads and [destination events](destination-events.md) what a committed run can publish.
 - [Repair a stream's history](reference/repair.md) and its [state contract](reference/repair-state.md)
 - [Data-quality checks](reference/quality-checks.md), [schema drift and typed columns](reference/schema-drift.md) and [change capture](reference/change-capture.md)
+- [How a record becomes columns](reference/record-as.md): `record_as`, with `json`, `fields` and `flat`
 - Streaming reads (all experimental): [streaming HTTP sources](streaming-sources.md), [webhook streams](reference/streaming-webhooks.md) and [gRPC server streaming](reference/streaming-grpc.md)
 
 ## Compatibility

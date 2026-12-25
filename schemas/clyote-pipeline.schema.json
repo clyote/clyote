@@ -86,6 +86,9 @@
             },
             "secrets": {
               "$ref": "#/properties/destination/properties/secrets"
+            },
+            "record_as": {
+              "$ref": "#/properties/destination/properties/record_as"
             }
           }
         },
@@ -315,6 +318,14 @@
           "description": "The id of the destination, as clyote list destinations prints it.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "record_as": {
+          "description": "Optional: how a record becomes the columns of its table. fields (the default): one column for each field, with objects and lists as JSON. json: only the primary-key and cursor columns, beside the whole record. flat: the fields inside declared objects get columns too, such as customer_name. A destination that writes no table takes only fields, and a transform or enrich stage takes none.",
+          "enum": [
+            "json",
+            "fields",
+            "flat"
+          ]
         },
         "config": {
           "description": "The values of the destination that are not secrets, under the names its config_schema declares. clyote show destination prints them.",

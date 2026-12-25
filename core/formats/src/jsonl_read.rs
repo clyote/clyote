@@ -4,11 +4,14 @@
 //! The reader is strict, because it reads only objects this crate wrote: every line is one object
 //! with no whitespace between tokens and ends with a line feed (the last one too), a key is a JSON
 //! string, a value is a JSON string, `null`, `true`, `false` or a number token and never an object
-//! or an array, and the keys of every line are the columns of the stream's schema, in order. A
-//! value must be the canonical text of its type, which the writer produced: a string where a column
-//! is textual, a date, a time or a timestamp, and a bare token where it is a boolean, an integer, a
-//! number or a decimal. `null` is null where the column is nullable.
-use super::csv_read::{Field, held_columns, typed_value as typed_text};
+//! or an array, and the keys of every line are the columns of the stream's schema, in order, as far
+//! as [`held_columns`] lets an object of an earlier schema differ. A value must be the canonical
+//! text of its type, which the writer produced, or of a type the schema drift policy widens to it:
+//! a string where a column is textual, a date, a time or a timestamp (a bare token too in a string
+//! column), and a bare token where it is a boolean, an integer, a number or a decimal. `null` is
+//! null where the column is nullable.
+use super::csv_read::{Field, typed_value as typed_text};
+use super::earlier_schema::held_columns;
 use super::parquet_encoding::ParquetColumns;
 use arrow_schema::DataType;
 use clyote_core::execution::ExecutionError;
@@ -138,17 +141,15 @@ pub(crate) fn parse_line<'a>(
     }
 }
 
-/// Checks the keys of the first line of an object against the columns of the stream's schema: the
-/// same names, in the same order, except that the optional columns added after the object was
-/// written are absent. Returns which columns of the schema the line holds. A file written under
-/// another schema is unsupported, not corrupt.
+/// Checks the keys of the first line of an object against the columns of the stream's schema by
+/// the rule of [`held_columns`], and returns the member that holds each column of the schema. A
+/// file whose keys no earlier schema of the view explains is unsupported, not corrupt.
 pub(crate) fn check_keys(
     entries: &[Entry<'_>],
     columns: &ParquetColumns,
-) -> Result<Vec<bool>, ExecutionError> {
-    held_columns(entries, columns, |entry, index| {
-        entry.key == *columns.schema.field(index).name()
-    })
+) -> Result<Vec<Option<usize>>, ExecutionError> {
+    let names: Vec<&str> = entries.iter().map(|entry| entry.key.as_str()).collect();
+    held_columns(&names, &columns.schema)
 }
 
 /// The JSON value of one member in a column of `data_type`. `null` is null in a nullable column;
@@ -186,10 +187,15 @@ pub(crate) fn typed_value(
             _ => Err(ExecutionError::Sink),
         };
     }
-    if textual {
-        return Err(ExecutionError::Sink);
-    }
     let text = std::str::from_utf8(raw).map_err(|_| ExecutionError::Sink)?;
+    if textual {
+        // A number or a boolean written before the column was widened to a string.
+        return if matches!(data_type, DataType::Utf8) && is_bare_scalar(text) {
+            Ok(Value::String(text.to_owned()))
+        } else {
+            Err(ExecutionError::Sink)
+        };
+    }
     typed_text(
         &Field {
             text: text.to_owned(),
@@ -198,6 +204,15 @@ pub(crate) fn typed_value(
         data_type,
         nullable,
     )
+}
+
+/// Whether `text` is a boolean or a number as the writer prints one: no exponent and no space.
+fn is_bare_scalar(text: &str) -> bool {
+    matches!(text, "true" | "false")
+        || (serde_json::from_str::<serde_json::Number>(text).is_ok()
+            && !text.contains(|character: char| {
+                matches!(character, 'e' | 'E' | '+') || character.is_whitespace()
+            }))
 }
 
 /// Visits the records of one JSON Lines object in order, each as a JSON object keyed by column
@@ -216,8 +231,9 @@ pub(crate) fn visit_jsonl_records(
     }
     let mut lines = Lines::new(bytes);
     let mut entries = Vec::new();
-    let mut present = Vec::new();
-    let mut held = 0_usize;
+    let mut held = Vec::new();
+    // The keys of the first line, which every other line holds too.
+    let mut keys: Vec<String> = Vec::new();
     let mut count = 0_usize;
     while let Some(line) = lines.next_line()? {
         if count.is_multiple_of(256) {
@@ -229,22 +245,24 @@ pub(crate) fn visit_jsonl_records(
         entries.clear();
         parse_line(line, &mut entries)?;
         if count == 0 {
-            present = check_keys(&entries, columns)?;
-            held = present.iter().filter(|is_held| **is_held).count();
-        } else if entries.len() != held {
+            held = check_keys(&entries, columns)?;
+            keys = entries.iter().map(|entry| entry.key.clone()).collect();
+        } else if entries.len() != keys.len()
+            || entries
+                .iter()
+                .zip(&keys)
+                .any(|(entry, key)| entry.key != *key)
+        {
             return Err(ExecutionError::Sink);
         }
-        let mut members = entries.iter();
         let mut record = serde_json::Map::new();
-        for (column, is_held) in columns.schema.fields().iter().zip(&present) {
-            let value = if *is_held {
-                let entry = members.next().ok_or(ExecutionError::Sink)?;
-                if entry.key != *column.name() {
-                    return Err(ExecutionError::Sink);
+        for (column, at) in columns.schema.fields().iter().zip(&held) {
+            let value = match at {
+                Some(at) => {
+                    let entry = entries.get(*at).ok_or(ExecutionError::Sink)?;
+                    typed_value(entry.value, column.data_type(), column.is_nullable())?
                 }
-                typed_value(entry.value, column.data_type(), column.is_nullable())?
-            } else {
-                Value::Null
+                None => Value::Null,
             };
             record.insert(column.name().clone(), value);
         }

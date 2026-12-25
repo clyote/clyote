@@ -15,7 +15,9 @@ use clyote_core::sources::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::source::{limit_query, run_query_job, send_json, valid_bq_ident, valid_bq_project};
+use crate::source::{
+    limit_query, name_missing_column, run_query_job, send_json, valid_bq_ident, valid_bq_project,
+};
 
 /// Compile a BigQuery source when `streams` is omitted from the source manifest.
 pub(crate) fn compile_dynamic_document(
@@ -434,7 +436,7 @@ pub(crate) fn execute_cdc(
             }
             limit_query(&mut req, sample.row_limit());
             let upper_text = bookmark_text(upper);
-            run_query_job(
+            let read = run_query_job(
                 context,
                 api_root,
                 project,
@@ -539,7 +541,19 @@ pub(crate) fn execute_cdc(
                     pages_used += 1;
                     Ok(())
                 },
-            )?;
+            );
+            if let Err(error) = read {
+                // Only the snapshot names the listed columns.
+                return Err(name_missing_column(
+                    context,
+                    api_root,
+                    token,
+                    query,
+                    selected_columns.as_deref().filter(|_| is_snapshot),
+                    error,
+                    requests_used,
+                ));
+            }
             reached = Some(upper);
         }
 

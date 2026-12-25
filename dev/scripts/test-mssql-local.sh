@@ -110,12 +110,12 @@ for test in "${destination_tests[@]}"; do
   check destination "$test" -p clyote-mssql --test destination
 done
 # cli/extract/tests/mssql_destination.rs: the binary end to end.
-for test in the_binary_writes_a_loopback_source_into_sql_server_twice the_binary_names_the_refusal_of_a_table_it_does_not_own; do
+for test in the_binary_writes_a_loopback_source_into_sql_server_twice the_binary_names_the_refusal_of_a_table_it_does_not_own the_binary_writes_record_as_json_and_flat_into_sql_server; do
   check end-to-end "$test" -p clyote-extract --no-default-features --features http,mssql --test mssql_destination
 done
 # cli/clyote/tests/database_sources.rs: the binary reads this server as a source (whole tables, a
 # cursor and Change Tracking) and `export` reads the result back.
-for test in mssql_reads_whole_tables mssql_reads_filtered_rows mssql_reads_by_cursor mssql_reads_by_date mssql_captures_changes mssql_hashes_a_key_in_changes mssql_keeps_values; do
+for test in mssql_reads_whole_tables mssql_names_a_missing_column mssql_reads_filtered_rows mssql_reads_by_cursor mssql_reads_by_date mssql_captures_changes mssql_hashes_a_key_in_changes mssql_keeps_values; do
   check source "database_sources::mssql::$test" -p clyote --no-default-features --features ops,gcs,localfs,secrets,mssql --test integration
 done
 # The operator commands on a SQL Server destination, through the destination contract.

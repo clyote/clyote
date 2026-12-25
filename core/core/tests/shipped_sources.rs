@@ -169,7 +169,22 @@ fn is_family_document(name: &str, doc: &serde_json::Value) -> bool {
 #[test]
 fn every_shipped_source_directory_holds_a_manifest_an_adapter_reads() {
     let (native, other) = read_references();
-    assert_eq!(native, ["api", "github", "gtfs-realtime", "pokeapi"]);
+    assert_eq!(
+        native,
+        [
+            "api",
+            "github",
+            "google-analytics",
+            "gtfs-realtime",
+            "hubspot",
+            "jira",
+            "pokeapi",
+            "salesforce",
+            "shopify",
+            "slack",
+            "stripe"
+        ]
+    );
     assert_eq!(
         other,
         [
@@ -181,8 +196,8 @@ fn every_shipped_source_directory_holds_a_manifest_an_adapter_reads() {
 
 /// The built-in source type has a reference under `sources/`, and every non-native reference names
 /// a valid adapter source selector distinct from the built-in type. A native manifest is an API
-/// source, so its type is `api`; `github` and `pokeapi` are APIs written in that form and need no
-/// type name of their own.
+/// source, so its type is `api`; `github`, `pokeapi` and the other APIs written in that form need
+/// no type name of their own.
 #[test]
 fn every_source_type_has_a_reference_and_every_typed_reference_names_one() {
     let (_native, other) = read_references();
