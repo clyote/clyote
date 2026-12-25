@@ -131,7 +131,9 @@ If an audit fails:
 | 5 | Record-metadata `metadata_generations` may be present. |
 | 6 | The pointer is bound to an `object_namespace`. |
 | 7, 8 | Maintenance (repartition) records and resumable maintenance; see [repartition](repartition.md). |
-| 9 | The pointer may reference a `run_index` (see [Run index](#run-index)). The archive writer starts the index with a chain's first segment, so every newly archived pointer is at 9. |
+| 9 | The pointer may reference a `run_index` (see [Run index](#run-index)). The archive writer starts the index with a chain's first segment, so every newly archived pointer is at 9 or above. |
+| 10 | A stream's record-metadata generation may hold the load instant behind [`_clyote_loaded_at`](../reference/output-contract.md#_clyote_loaded_at) (`loaded_at`, `published_loaded_at`). Writing it raises the pointer to 10. |
+| 11 | The pointer may hold repair state: `repairs`, or a `repair_id` on the active run or a history entry (see the [repair state contract](../reference/repair-state.md#pointer-version)). The first repair claim raises the pointer to 11. |
 
 Each version accepts the features of the versions below it, and each feature's field
 requires its version. Every other combination is rejected as invalid control state.
