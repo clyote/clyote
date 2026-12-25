@@ -2863,7 +2863,7 @@ struct ProtectKey(&'static str);
 impl SecretPort for ProtectKey {
     fn access(&mut self, resource: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
         Ok(SecretValue {
-            version: resource.to_owned(),
+            version: clyote_core::secrets::stand_in_pin(resource),
             value: self.0.to_owned(),
         })
     }
@@ -2872,6 +2872,7 @@ impl SecretPort for ProtectKey {
 #[test]
 fn protection_is_recorded_at_the_first_commit() {
     clyote_duckdb::register().unwrap();
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
     let workspace = Workspace::new("protect-first-commit");
     let database = workspace.dir.join("out.duckdb");
     let source = workspace.dir.join("events-source.yaml");
@@ -2888,7 +2889,7 @@ fn protection_is_recorded_at_the_first_commit() {
     .unwrap();
     std::fs::write(
         &pipeline,
-        "id: events-pipeline\ncommit_granularity: window\noutput:\n  protect_key: projects/1/secrets/protect-key/versions/1\nstreams:\n  - name: events\n    sync_mode: incremental\n    protect:\n      email: hash\nconfig: {}\n",
+        "id: events-pipeline\ncommit_granularity: window\noutput:\n  protect_key: env:PROTECT_KEY\nstreams:\n  - name: events\n    sync_mode: incremental\n    protect:\n      email: hash\nconfig: {}\n",
     )
     .unwrap();
     std::fs::write(
@@ -2923,6 +2924,7 @@ fn protection_is_recorded_at_the_first_commit() {
             &NotCancelled,
             clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
         );
+        let ended = format!("{outcome:?}");
         assert!(!outcome.is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded));
         clyote_core::commit::read_stream_definition(
             control,
@@ -2931,7 +2933,7 @@ fn protection_is_recorded_at_the_first_commit() {
             Duration::from_secs(1),
         )
         .unwrap()
-        .expect("a protected stream has a record")
+        .unwrap_or_else(|| panic!("a protected stream has a record: {ended}"))
         .1
     };
     let first = "protect-first-commit-first-key-0123456789";
