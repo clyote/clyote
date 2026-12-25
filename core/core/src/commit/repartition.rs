@@ -1,7 +1,7 @@
 //! Fenced maintenance of an existing object view. No source cursor is advanced.
 use super::{
     CasResult, CommitControlPort, CommitError, CommitPointer, HistoryReadContext,
-    MAX_POINTER_BYTES, ManifestInputs, ObjectRef, PreparedCommitRecord, StreamView, archive,
+    MAX_POINTER_BYTES, ManifestInputs, ObjectRef, PreparedCommitRecord, StreamView,
 };
 use crate::digest::sha256_hex;
 use crate::mapping::OutputIdentity;
@@ -534,51 +534,6 @@ pub(super) fn visit_maintenance_refs<S: CommitControlPort + ?Sized>(
         }
     }
     Ok(false)
-}
-
-pub fn visit_maintenance_objects<S: CommitControlPort + ?Sized>(
-    store: &mut S,
-    pipeline_id: &str,
-    pointer: &CommitPointer,
-    timeout: Duration,
-    history: &mut HistoryReadContext<'_>,
-    mut visit: impl FnMut(&[ObjectRef]) -> bool,
-) -> Result<(), CommitError> {
-    if visit_maintenance_refs(
-        store,
-        pipeline_id,
-        &pointer.terminal_outcomes,
-        timeout,
-        history,
-        &mut visit,
-    )? {
-        return Ok(());
-    }
-    let mut next = pointer.archive_head.clone();
-    while let Some(reference) = next {
-        history.start_segment(reference.sequence)?;
-        let segment = archive::read_archive_segment(
-            store,
-            pipeline_id,
-            &reference,
-            history.timeout(timeout)?,
-        );
-        history.check()?;
-        let segment = segment.map_err(|error| history.segment_error(error))?;
-        history.verified_segment();
-        next = segment.parent.clone();
-        if visit_maintenance_refs(
-            store,
-            pipeline_id,
-            &segment.terminal_outcomes,
-            timeout,
-            history,
-            &mut visit,
-        )? {
-            break;
-        }
-    }
-    Ok(())
 }
 
 /// The operation was committed now or recovered from its durable terminal record.

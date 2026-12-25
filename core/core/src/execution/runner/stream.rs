@@ -67,15 +67,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         matches!(self.mode, Mode::Extract | Mode::Read)
             && stream.cursor.is_some()
             && stream.partitioned_state()
-            && (self.sample_compute_cursor
-                || self
-                    .plan
-                    .selected
-                    .iter()
-                    .zip(&self.plan.selected_modes)
-                    .any(|(&selected, mode)| {
-                        selected == index && *mode == execution::SyncMode::Incremental
-                    }))
+            && self
+                .plan
+                .selected
+                .iter()
+                .zip(&self.plan.selected_modes)
+                .any(|(&selected, mode)| {
+                    selected == index && *mode == execution::SyncMode::Incremental
+                })
     }
 
     pub(super) fn state_for_partition(
@@ -1011,9 +1010,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 false,
             )?;
             if stop {
-                if self.sample_max_records.is_some() && ordinal + 1 < product.len() {
-                    self.sample_truncated = true;
-                }
                 return Ok(true);
             }
             if accepted && let Some(delay) = delay {
@@ -1221,11 +1217,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     collected,
                 )? {
                     WindowRead::Stop => {
-                        if self.sample_max_records.is_some()
-                            && (!intervals.is_empty() || more_windows)
-                        {
-                            self.sample_truncated = true;
-                        }
                         return Ok(true);
                     }
                     WindowRead::Read { split: true, .. }
@@ -1255,11 +1246,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         // starts at this run's cursor. That cursor never passes the last window read: a
         // record beyond it (a source that ignores the end bound) would skip the windows left.
         if more_windows {
-            if self.sample_max_records.is_some() {
-                self.sample_truncated = true;
-            } else {
-                self.end_before_windows_left(index, stream, last_end)?;
-            }
+            self.end_before_windows_left(index, stream, last_end)?;
         }
         Ok(false)
     }

@@ -92,7 +92,6 @@ pub mod time;
 pub mod transform;
 mod validation;
 
-pub use components::default_component_type;
 pub use diagnostics::{Diagnostic, ValidationFailure};
 pub use documents::{read_document_value, valid_document_id};
 pub use egress::{

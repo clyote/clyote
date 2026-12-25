@@ -276,12 +276,6 @@ impl<F: RecordFeed> Committer<F> {
         (self.batch, self.session)
     }
 
-    /// Time left of the session's maximum duration; none before the first batch.
-    pub fn remaining_session(&self) -> Option<Duration> {
-        self.started
-            .map(|started| self.session.max_duration.saturating_sub(started.elapsed()))
-    }
-
     /// Settle a batch handed out earlier after the host's run committed `committed`: a batch with
     /// no position of its own still committed and is acknowledged without dropping the connection.
     pub fn confirm_pending(&mut self, committed: Option<String>) {

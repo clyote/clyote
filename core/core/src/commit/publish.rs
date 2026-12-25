@@ -26,39 +26,10 @@ pub struct CommitReceipt {
     pub idle: Option<Box<super::RunManifest>>,
 }
 
-/// Persist an immutable prepared record, then publish the resulting one-stream view.
-/// A CAS conflict leaves every staged data object unreachable from the old pointer.
-pub fn commit_full_refresh(
-    store: &mut impl CommitControlPort,
-    prepared: PreparedStream,
-    owner: &str,
-    fence: u64,
-    now: DateTime<Utc>,
-    timeout: std::time::Duration,
-) -> Result<CommitReceipt, CommitError> {
-    if prepared.source_mode != SourceSyncMode::FullRefresh {
-        return Err(CommitError::FullRefreshOnly);
-    }
-    commit_selected_streams(store, vec![prepared], owner, fence, now, timeout)
-}
-
-pub fn commit_incremental(
-    store: &mut impl CommitControlPort,
-    prepared: PreparedStream,
-    owner: &str,
-    fence: u64,
-    now: DateTime<Utc>,
-    timeout: std::time::Duration,
-) -> Result<CommitReceipt, CommitError> {
-    if prepared.source_mode != SourceSyncMode::Incremental {
-        return Err(CommitError::InvalidPreparedOutput);
-    }
-    commit_selected_streams(store, vec![prepared], owner, fence, now, timeout)
-}
-
 /// Publish all selected stream transitions by changing the pipeline pointer
 /// once. Every stream is validated and applied to a private candidate first;
-/// a failure before the final CAS leaves the previous pointer authoritative.
+/// a failure before the final CAS leaves the previous pointer authoritative and
+/// every staged data object unreachable from it.
 pub fn commit_selected_streams(
     store: &mut impl CommitControlPort,
     prepared: Vec<PreparedStream>,

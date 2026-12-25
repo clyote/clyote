@@ -682,11 +682,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 items: response_item_count,
             },
         )?;
-        if matches!(flow, PageFlow::Done)
-            || (matches!(flow, PageFlow::Stop)
-                && self.sample_max_records.is_some()
-                && !self.sample_truncated)
-        {
+        if matches!(flow, PageFlow::Done) {
             self.observe_terminal_sync_token(window, interval, &json, &response.headers)?;
         }
         Ok(flow)

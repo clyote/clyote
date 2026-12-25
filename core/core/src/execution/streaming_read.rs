@@ -123,14 +123,6 @@ impl ExecutionPlan {
         Ok(())
     }
 
-    /// Release the connections of every session. A later read opens them again from the
-    /// committed position.
-    pub fn close_streams(&self) {
-        for session in lock(&self.streaming.sessions).values_mut() {
-            session.close();
-        }
-    }
-
     /// A run ended. `committed` is what it committed (the next state of each stream), or none
     /// when it failed: each session settles the batch it handed out against it.
     ///

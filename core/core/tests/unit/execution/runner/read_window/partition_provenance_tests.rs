@@ -109,10 +109,6 @@ fn cursor_observation_error_releases_charged_original_sidecar() {
             record_contexts: Default::default(),
             resolved_partition_keys: BTreeMap::new(),
             async_cleanup_requests: Vec::new(),
-            sample_max_records: None,
-            sample_records_taken: 0,
-            sample_truncated: false,
-            sample_compute_cursor: false,
             tokens: Default::default(),
             budget: Arc::new(Mutex::new(execution::budget::BudgetState::new(
                 plan.budget.as_ref(),

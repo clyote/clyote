@@ -12,15 +12,13 @@ use serde_json::Value;
 
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
     /// Whether a soft stop may end the windows of this stream: an unpartitioned stream with a
-    /// stepped datetime cursor that the run extracts (a parent, a sample and a data feed read
-    /// differently), in a pipeline whose `limits.soft_stop` is below 1.
+    /// stepped datetime cursor that the run extracts (a parent and a data feed read differently), in a pipeline whose `limits.soft_stop` is below 1.
     fn soft_stop_applies(&self, window: &Window<'_>) -> bool {
         self.plan.soft_stop < 1.0
             && matches!(self.mode, Mode::Extract)
             && !window.parent
             && !window.auxiliary
             && !window.schema_sample
-            && self.sample_max_records.is_none()
             && window.stream.partition.is_none()
             && window.partition.is_empty()
             && window.stream.cursor.as_ref().is_some_and(|cursor| {

@@ -111,7 +111,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             && !window.schema_sample
             && matches!(self.mode, Mode::Extract | Mode::Read)
             && self.plan.rotating_keys.is_empty()
-            && self.sample_max_records.is_none()
             && eligible_stream(window.stream)
             && !(self.plan.parallel_reads.is_some()
                 && self.plan.file_landing.of(window.index).is_some())
@@ -235,10 +234,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             parent_consumers: BTreeMap::new(),
             incremental_parents: BTreeMap::new(),
             continuations: Default::default(),
-            sample_max_records: None,
-            sample_records_taken: 0,
-            sample_truncated: false,
-            sample_compute_cursor: false,
             repair_dedup: None,
             repair_source_count: None,
         };
@@ -309,10 +304,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     parent_consumers: BTreeMap::new(),
                     incremental_parents: BTreeMap::new(),
                     continuations: Default::default(),
-                    sample_max_records: None,
-                    sample_records_taken: 0,
-                    sample_truncated: false,
-                    sample_compute_cursor: false,
                     repair_dedup: None,
                     repair_source_count: None,
                 };
