@@ -157,7 +157,68 @@ streams:
         items: {type: array, items: {type: integer}}
 "#;
 
-/// A loopback API that answers every request with the same orders.
+/// The same stream, read in windows of ten days of a month.
+const WINDOWED_MANIFEST: &str = r#"api_version: clyote/v1
+kind: manifest
+id: orders-api
+version: 0.1.0
+base_url: http://127.0.0.1:PORT/
+check: {stream_names: [orders]}
+streams:
+  - name: orders
+    path: orders
+    primary_key: [id]
+    records_path: []
+    incremental:
+      cursor_field: updated_at
+      format: "%Y-%m-%d"
+      start: "2026-01-01"
+      end: "2026-01-31"
+      start_param: since
+      end_param: until
+      inject_into: request_parameter
+      step: P10D
+      granularity: P1D
+    schema:
+      type: object
+      properties:
+        id: {type: integer}
+        updated_at: {type: string, format: date}
+        customer:
+          type: [object, "null"]
+          properties:
+            name: {type: string}
+"#;
+
+/// One order in each of the three windows, with its day.
+const WINDOWED_ORDERS: [(&str, &str); 3] = [
+    (
+        "2026-01-05",
+        r#"{"id": 1, "updated_at": "2026-01-05", "customer": {"name": "Ana"}}"#,
+    ),
+    (
+        "2026-01-15",
+        r#"{"id": 2, "updated_at": "2026-01-15", "customer": {"name": "Bia"}}"#,
+    ),
+    (
+        "2026-01-25",
+        r#"{"id": 3, "updated_at": "2026-01-25", "customer": {"name": "Caio"}}"#,
+    ),
+];
+
+/// The value of the parameter `name` in the first line of `request`.
+fn parameter<'a>(request: &'a str, name: &str) -> &'a str {
+    request
+        .split_whitespace()
+        .nth(1)
+        .and_then(|target| target.split_once('?'))
+        .into_iter()
+        .flat_map(|(_, query)| query.split('&'))
+        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+        .unwrap_or_default()
+}
+
+/// A loopback API of orders.
 pub(crate) struct Api {
     port: u16,
     stop: Arc<AtomicBool>,
@@ -165,14 +226,40 @@ pub(crate) struct Api {
 }
 
 impl Api {
-    /// The API, with its manifest written into `workspace`.
+    /// The API that answers every request with the same two orders, with its manifest written
+    /// into `workspace`.
     pub(crate) fn start(workspace: &Workspace) -> Self {
+        Self::serve(workspace, MANIFEST, |_| ("200 OK", ORDERS.to_owned()))
+    }
+
+    /// The API of three orders read in three windows, which fails from the second window on
+    /// while `stopped` says so.
+    pub(crate) fn windowed(workspace: &Workspace, stopped: Arc<AtomicBool>) -> Self {
+        Self::serve(workspace, WINDOWED_MANIFEST, move |request| {
+            let (since, until) = (parameter(request, "since"), parameter(request, "until"));
+            if stopped.load(Ordering::SeqCst) && since >= "2026-01-11" {
+                return ("500 Internal Server Error", "[]".to_owned());
+            }
+            let orders: Vec<&str> = WINDOWED_ORDERS
+                .iter()
+                .filter(|(day, _)| *day >= since && *day <= until)
+                .map(|(_, order)| *order)
+                .collect();
+            ("200 OK", format!("[{}]", orders.join(",")))
+        })
+    }
+
+    fn serve(
+        workspace: &Workspace,
+        manifest: &str,
+        answer: impl Fn(&str) -> (&'static str, String) + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
         workspace.write(
             "manifests/orders-api/manifest.yaml",
-            &MANIFEST.replace("PORT", &port.to_string()),
+            &manifest.replace("PORT", &port.to_string()),
         );
         let stop = Arc::new(AtomicBool::new(false));
         let handle = {
@@ -195,10 +282,11 @@ impl Api {
                         }
                         head.push(byte[0]);
                     }
+                    let (status, body) = answer(&String::from_utf8_lossy(&head));
                     let _ = socket.write_all(
                         format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ORDERS}",
-                            ORDERS.len()
+                            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
                         )
                         .as_bytes(),
                     );

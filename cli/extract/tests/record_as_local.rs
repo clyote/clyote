@@ -80,6 +80,13 @@ fn payloads(rows: &[Value]) -> Vec<String> {
 
 #[cfg(feature = "http")]
 mod api {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    use serde_json::Value;
+
     use super::support::{Api, Workspace, rendered};
     use super::{APPEND, committed, local, payloads};
 
@@ -156,6 +163,40 @@ mod api {
             rows.iter().any(|row| row["customer_name"] == "Ana"),
             "{rows:?}"
         );
+    }
+
+    #[test]
+    fn a_stopped_run_resumes_with_another_record_as() {
+        let workspace = Workspace::new("resume");
+        let stopped = Arc::new(AtomicBool::new(true));
+        let api = Api::windowed(&workspace, stopped.clone());
+        let run = |word: &str, attempt: &str| {
+            workspace.pipeline(
+                &api.source(),
+                &local(&workspace, word, "store"),
+                "incremental",
+                &format!("{APPEND}  limits:\n    max_retries: 0\n"),
+            );
+            workspace.run(attempt)
+        };
+
+        // The first window is committed; the second one fails.
+        let first = run("fields", "resume-1");
+        assert!(!first.status.success(), "{}", rendered(&first));
+        let rows = committed(&workspace.0.join("store"));
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["id"], 1);
+
+        stopped.store(false, Ordering::SeqCst);
+        let second = run("flat", "resume-2");
+        assert!(second.status.success(), "{}", rendered(&second));
+        let rows = committed(&workspace.0.join("store"));
+        for (id, name) in [(2, "Bia"), (3, "Caio")] {
+            let held: Vec<&Value> = rows.iter().filter(|row| row["id"] == id).collect();
+            assert_eq!(held.len(), 1, "{id}: {rows:?}");
+            assert_eq!(held[0]["customer_name"], name, "{rows:?}");
+        }
+        assert!(rows.iter().any(|row| row["id"] == 1), "{rows:?}");
     }
 }
 

@@ -89,3 +89,48 @@ fn each_value_writes_its_table_and_the_same_payload() {
     assert_eq!(column(&json, "_clyote_record_json"), payloads);
     assert_eq!(column(&flat, "_clyote_record_json"), payloads);
 }
+
+/// A table of a database, whose `customer` is an object by the declared schema.
+const DATABASE_MANIFEST: &str = "api_version: clyote/v1
+kind: duckdb
+streams:
+  - name: orders
+    primary_key: [id]
+    json_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        customer:
+          type: [object, \"null\"]
+          properties:
+            name: {type: string}
+";
+
+#[test]
+fn a_duckdb_source_refuses_flat() {
+    let workspace = Workspace::new("duckdb-source");
+    workspace.write("manifests/orders-db/manifest.yaml", DATABASE_MANIFEST);
+    let validate = |word: &str| {
+        workspace.pipeline(
+            "    manifest: orders-db\n    config:\n      path: source.duckdb",
+            &format!(
+                "    manifest: duckdb\n{}    config:\n      path: written.duckdb\n",
+                record_as_line(word)
+            ),
+            "full_refresh",
+            "    write_mode: append\n",
+        );
+        workspace.clyote(&["validate"])
+    };
+
+    let fields = validate("fields");
+    assert!(fields.status.success(), "{}", rendered(&fields));
+    let flat = validate("flat");
+    assert!(!flat.status.success(), "{}", rendered(&flat));
+    let said = rendered(&flat);
+    assert!(said.contains("CLY-RECORD-AS-UNSUPPORTED"), "{said}");
+    assert!(
+        said.contains("This source gives an object as text"),
+        "{said}"
+    );
+}
