@@ -1162,8 +1162,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         };
         let checkpointed = !parent && !auxiliary && self.checkpoints(stream, partition);
         let listing = self.repair_listing(parent, auxiliary);
-        let (intervals, more_windows) =
-            self.cursor_intervals(stream, partition, &state, checkpointed, listing)?;
+        let (intervals, more_windows) = self
+            .cursor_intervals(stream, partition, &state, checkpointed, listing)
+            .map_err(|error| self.refuse_fan_out(index, stream, error))?;
         let last_end = intervals
             .last()
             .and_then(|interval| interval.get("end_time"))

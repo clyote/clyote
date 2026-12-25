@@ -23,6 +23,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Fixed
 
 - **`ndjson` streaming sources** read the last line of a response the server ends without a line feed, when it is a whole JSON object. It was dropped.
+- A run stopped because the windows of a parent stream pass `limits.max_partitions` says how many are needed.
 - A cursor of format `%Y-%m-%dT%H:00:00.0000000%z` is read. No value in it was read before.
 - A CSV answer that starts with a byte order mark is read like one without. The mark was part of the first column's name, and the column was null.
 - A `CLYOTE_INSTANCE_MEMORY_BYTES` that is not a whole number of bytes, such as `2Gi`, now logs a WARNING that says it is not read. The limits are as before.

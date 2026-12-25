@@ -1,6 +1,7 @@
 //! The request windows of a stream's datetime cursor, and the window a client-side
 //! incremental stream keeps records from.
 use super::super as execution;
+use super::super::ports::MAX_PARTITIONS;
 use super::Runner;
 use crate::expression::Context;
 use chrono::{DateTime, Utc};
@@ -81,10 +82,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if cursor.kind != CursorKind::Datetime {
             return Ok((intervals, false));
         }
-        let allowed = self
-            .limits
-            .partitions
-            .saturating_sub(self.usage.partitions());
+        let used = self.usage.partitions();
+        let allowed = self.limits.partitions.saturating_sub(used);
+        // Windows past the limit, counted and not kept: the refusal says how many are needed.
+        let mut over = 0usize;
         let mut more = false;
         let empty = Map::new();
         let context = Context {
@@ -114,12 +115,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let mut begin = lookback_start(cursor, configured_start, committed)?;
         intervals.clear();
         while begin < end || (begin == end && !cursor.compare_strictly) {
-            if intervals.len() >= allowed {
-                if !checkpointed && self.sample_max_records.is_none() {
-                    return Err(ExecutionError::Budget);
+            let full = intervals.len() >= allowed;
+            if full {
+                if checkpointed || self.sample_max_records.is_some() {
+                    more = true;
+                    break;
                 }
-                more = true;
-                break;
+                over += 1;
+                // One past the most the setting takes says enough.
+                if used + intervals.len() + over > MAX_PARTITIONS {
+                    break;
+                }
             }
             // Each window ends one granularity before the next begins,
             // and the next begins at `begin + step`, whatever the granularity is made of.
@@ -136,28 +142,35 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             } else {
                 None
             };
-            let upper = match next {
-                Some(next) => next
-                    .checked_sub_months(chrono::Months::new(cursor.granularity_months))
-                    .and_then(|at| at.checked_sub_signed(cursor.granularity))
-                    .ok_or(ExecutionError::Configuration)?
-                    .min(end),
-                None => end,
-            };
-            intervals.push(Map::from_iter([
-                (
-                    "start_time".into(),
-                    execution::cursor::write_cursor_datetime(cursor, begin).into(),
-                ),
-                (
-                    "end_time".into(),
-                    execution::cursor::write_cursor_datetime(cursor, upper).into(),
-                ),
-            ]));
+            if !full {
+                let upper = match next {
+                    Some(next) => next
+                        .checked_sub_months(chrono::Months::new(cursor.granularity_months))
+                        .and_then(|at| at.checked_sub_signed(cursor.granularity))
+                        .ok_or(ExecutionError::Configuration)?
+                        .min(end),
+                    None => end,
+                };
+                intervals.push(Map::from_iter([
+                    (
+                        "start_time".into(),
+                        execution::cursor::write_cursor_datetime(cursor, begin).into(),
+                    ),
+                    (
+                        "end_time".into(),
+                        execution::cursor::write_cursor_datetime(cursor, upper).into(),
+                    ),
+                ]));
+            }
             match next {
                 Some(next) => begin = next,
                 None => break,
             }
+        }
+        if over > 0 {
+            return Err(self
+                .usage
+                .note_fan_out_refusal(used + intervals.len() + over));
         }
         // A client-side filter or a data feed over windows that change nothing in the request
         // would fetch the same data once per window.
