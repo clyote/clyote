@@ -22,6 +22,8 @@ pub(crate) struct Declared {
     pub(crate) key_reference: Option<String>,
     /// The source writes a nested value as one text column.
     pub(crate) flat: bool,
+    /// The source gives an object as text, though its schema may say object.
+    pub(crate) text_objects: bool,
     /// The number of items of `streams`, protected or not.
     selections: usize,
 }

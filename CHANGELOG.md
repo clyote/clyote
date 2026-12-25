@@ -7,6 +7,11 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Fixed
+
+- **A run into files that `protect` stops ends with its code.** It printed `CLY-PROTECT-FIELD-MISMATCH` and then "The commit operation failed. Check the operation logs and control store" (`commit_failed`), and the run got no end in the state. It reports `CLY-PROTECT-FIELD-MISMATCH` now, with the stream, the field and what to do, and is recorded as `execution_failed`. A `CLY-PROTECT-KEY-INVALID` met during a run goes the same way.
+- **`protect` on a field inside an object, over a DuckDB or SQL Server source, says why it cannot work.** `validate` said only that the schema does not declare the field, or nothing where the schema did, and the run then stopped. `validate`, `run --plan` and `sample` now warn with `CLY-PROTECT-FIELD-IN-TEXT`: the source gives an object as text, so protect the whole column. The setting is still accepted.
+
 ## [0.4.4] - 2026-12-26
 
 ### Added

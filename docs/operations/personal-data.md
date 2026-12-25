@@ -57,6 +57,7 @@ extract:
 ```
 
 - A path is names joined by dots, as the source sends them. An array on the way applies to each element. A `files` source writes a nested value as one text column, so protect the whole column. A column whose name holds a dot must be declared in the source's `columns`.
+- A DuckDB or SQL Server source also gives an object as text, even where the stream's schema says `object`: protect the whole column. A path with a dot that is not a column's whole name draws `CLY-PROTECT-FIELD-IN-TEXT` from `validate`, `run --plan` and `sample`, and the first value of such a column that is not null stops a run.
 - `drop` removes the field. A field of the primary key cannot be dropped.
 - `hash` writes HMAC-SHA-256 of the value as 64 hexadecimal digits. `output.protect_key` is a secret reference, never the key itself. The key holds at least 32 bytes: `openssl rand -base64 32` makes one.
 
