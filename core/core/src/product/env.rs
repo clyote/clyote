@@ -65,6 +65,9 @@ pub const DOTENV: &str = "CLYOTE_DOTENV";
 /// The only names a process may take from a `.env`, separated by commas; set and empty, none.
 /// `clyote mcp` sets it for the children it starts, from its `--secret-env`.
 pub const DOTENV_NAMES: &str = "CLYOTE_DOTENV_NAMES";
+/// The only references of a secret store a process may read, one a line; unset, any it names.
+/// `clyote mcp` sets it for the children it starts, from its `--secret-ref`.
+pub const SECRET_REFS: &str = "CLYOTE_SECRET_REFS";
 /// The address of the sources index `create manifest --from-registry` reads.
 pub const SOURCES_URL: &str = "CLYOTE_SOURCES_URL";
 
@@ -196,6 +199,7 @@ pub const ALL: &[&str] = &[
     LOCAL_SECRETS_FILE,
     DOTENV,
     DOTENV_NAMES,
+    SECRET_REFS,
     SOURCES_URL,
     PIPELINE_CONFIG_SHA256,
     MANIFEST_SHA256,

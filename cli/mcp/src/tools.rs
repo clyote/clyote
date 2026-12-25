@@ -1626,8 +1626,10 @@ mod tests {
                 [(clyote_core::product::env::DOTENV, "off"), (names, "")]
             );
         }
-        // Every child gets the folder the server checks paths against.
+        // Every child gets the folder the server checks paths against, and the list of
+        // `--secret-ref`.
         let folder = OsStr::new(clyote_core::product::env::CONFIG_DIR);
+        let references = OsStr::new(clyote_core::product::env::SECRET_REFS);
         for environment in [
             ChildEnvironment::Probe,
             ChildEnvironment::Clyote,
@@ -1636,6 +1638,7 @@ mod tests {
             ChildEnvironment::Companion,
         ] {
             assert!(environment.allows(folder));
+            assert!(environment.allows(references));
         }
         let adc = OsStr::new("GOOGLE_APPLICATION_CREDENTIALS");
         assert!(ChildEnvironment::Companion.allows(adc));

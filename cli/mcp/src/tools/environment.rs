@@ -2,7 +2,7 @@
 use std::ffi::OsStr;
 use std::process::Command;
 
-use clyote_core::product::env::{CONFIG_DIR, DOTENV, DOTENV_NAMES};
+use clyote_core::product::env::{CONFIG_DIR, DOTENV, DOTENV_NAMES, SECRET_REFS};
 use clyote_runtime::companion::Located;
 
 use super::Server;
@@ -23,8 +23,11 @@ pub(crate) enum ChildEnvironment {
 impl ChildEnvironment {
     pub(super) fn allows(self, name: &OsStr) -> bool {
         // Every child gets the server's configuration folder, so that the folder the server checks
-        // is the one the child uses.
-        if name == CONFIG_DIR || crate::BASE_ENVIRONMENT.iter().any(|base| name == *base) {
+        // is the one the child uses, and the list of `--secret-ref`, which holds each of them.
+        if name == CONFIG_DIR
+            || name == SECRET_REFS
+            || crate::BASE_ENVIRONMENT.iter().any(|base| name == *base)
+        {
             return true;
         }
         let name = name.to_str();

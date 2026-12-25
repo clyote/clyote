@@ -27,7 +27,9 @@ use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
 
 use crate::confine::{ARGUMENT_INVALID, Workdir, too_broad};
-use crate::{AUDIT_LOG_EXPOSED, AUDIT_LOG_REQUIRED, ServerOptions, WORKDIR_INVALID, guard};
+use crate::{
+    AUDIT_LOG_EXPOSED, AUDIT_LOG_REQUIRED, NOT_A_REFERENCE, ServerOptions, WORKDIR_INVALID, guard,
+};
 pub(crate) use clients::Client;
 use clients::{Comments, Config, Entry, Scope, starts_this_server};
 
@@ -396,6 +398,13 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
             args.push(name.clone());
             env_names.push(name.clone());
         }
+    }
+    for reference in &options.secret_ref {
+        if !guard::names_a_store(reference) {
+            return Err(Failure::new(ARGUMENT_INVALID, NOT_A_REFERENCE.to_owned()));
+        }
+        args.push("--secret-ref".to_owned());
+        args.push(reference.clone());
     }
     Ok(Entry {
         command: program,
@@ -912,8 +921,9 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     Ok(Outcome { lines, value })
 }
 
-/// Add to `entry` the `--secret-env` and `--pass-env` names of the entry of this server that
-/// `--force` replaces, so that adding a name drops none. The flags and names added.
+/// Add to `entry` the `--secret-env`, `--pass-env` and `--secret-ref` names of the entry of this
+/// server that `--force` replaces, so that adding a name drops none, and a server that reads only
+/// the listed references stays one. The flags and names added.
 fn keep_names(config: &Config, name: &str, entry: &mut Entry) -> Vec<(String, String)> {
     let present = files::read(&config.file)
         .ok()
@@ -928,12 +938,18 @@ fn keep_names(config: &Config, name: &str, entry: &mut Entry) -> Vec<(String, St
     }
     for pair in args.windows(2) {
         let (flag, variable) = (&pair[0], &pair[1]);
-        if matches!(flag.as_str(), "--secret-env" | "--pass-env")
+        let env = matches!(flag.as_str(), "--secret-env" | "--pass-env")
             && is_variable_name(variable)
-            && !entry.env_names.contains(variable)
-        {
+            && !entry.env_names.contains(variable);
+        let reference = flag == "--secret-ref"
+            && guard::names_a_store(variable)
+            && !entry.args.contains(variable);
+        if env || reference {
             entry.args.extend([flag.clone(), variable.clone()]);
-            entry.env_names.push(variable.clone());
+            // The client hands a variable to the server; a reference is only an argument.
+            if env {
+                entry.env_names.push(variable.clone());
+            }
             kept.push((flag.clone(), variable.clone()));
         }
     }

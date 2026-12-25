@@ -14,6 +14,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use clyote_core::product::env::SECRET_REFS;
+use clyote_runtime::composition::{
+    SECRET_NOT_ALLOWED, not_listed_words, reference_listed, register_secret_syntaxes,
+};
 use clyote_runtime::config_location::Location;
 use serde_json::Value;
 
@@ -1379,7 +1383,81 @@ pub(crate) fn admit(
             ));
         }
     }
+    if tool.name == "validate" {
+        listed_secrets(server, &admitted)?;
+    }
     Ok(admitted)
+}
+
+/// Whether `text` is written as a reference of a secret store: `awssm:`, or
+/// `projects/P/secrets/S/versions/V`, the form of the local secrets file too.
+pub(crate) fn names_a_store(text: &str) -> bool {
+    !text.chars().any(char::is_control)
+        && (text.starts_with("awssm:")
+            || matches!(
+                text.split('/').collect::<Vec<_>>().as_slice(),
+                ["projects", _, "secrets", _, "versions", _]
+            ))
+}
+
+/// The first reference of a store in `value` that `listed` does not hold.
+fn unlisted_reference<'a>(value: &'a Value, listed: &[String]) -> Option<&'a str> {
+    match value {
+        Value::String(text) => {
+            (names_a_store(text) && !reference_listed(listed, text)).then_some(text.as_str())
+        }
+        Value::Array(items) => items
+            .iter()
+            .find_map(|item| unlisted_reference(item, listed)),
+        Value::Object(entries) => entries
+            .values()
+            .find_map(|item| unlisted_reference(item, listed)),
+        _ => None,
+    }
+}
+
+/// `validate` reads no secret, so it says here what a run would be refused: a secret of a store
+/// that a Pipeline of the call, or its source manifest, names and `--secret-ref` does not.
+fn listed_secrets(server: &Server, admitted: &Admitted) -> Result<(), Refusal> {
+    let Some(listed) = server
+        .environment
+        .iter()
+        .find(|(name, _)| name == SECRET_REFS)
+        .and_then(|(_, value)| value.to_str())
+    else {
+        return Ok(());
+    };
+    let listed: Vec<String> = listed.lines().map(str::to_owned).collect();
+    // Which references are versions of a listed one is the store's rule.
+    register_secret_syntaxes();
+    let argument = if admitted.path("serve_project").as_os_str().is_empty() {
+        "pipeline"
+    } else {
+        "serve_project"
+    };
+    for (path, _) in &admitted.pipelines {
+        // The settings file gives only what `written_beside` writes: nothing else of it is read.
+        let linked = server
+            .workdir
+            .bundle_documents(path)
+            .into_iter()
+            .filter(|file| file.file_name().is_none_or(|name| name != "settings.yaml"));
+        for file in std::iter::once(path.clone()).chain(linked) {
+            // A document that cannot be read is the command's to refuse.
+            let Ok(document) = clyote_core::read_document_value(&file, "pipeline") else {
+                continue;
+            };
+            let document = clyote_core::settings::written_beside(path, document);
+            if let Some(reference) = unlisted_reference(&document, &listed) {
+                return Err(Refusal::new(
+                    SECRET_NOT_ALLOWED,
+                    &pointer(argument),
+                    not_listed_words(reference),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -233,6 +233,41 @@ fn codex_gets_the_variables_it_does_not_forward() {
 }
 
 #[test]
+fn an_entry_holds_each_secret_ref_and_takes_nothing_else_for_one() {
+    let machine = Machine::new("refs", &["cursor"]);
+    let reference = "projects/p/secrets/orders/versions/latest";
+    let mut command = add(Client::Cursor, false);
+    command.server.secret_ref = vec![reference.to_owned()];
+    install(&machine.host, &command).unwrap();
+    let written = machine.file("home/.cursor/mcp.json");
+    assert_eq!(
+        jsonc::get(&written, &["mcpServers", "clyote", "args"]).unwrap(),
+        Some(json!(["mcp", "--secret-ref", reference]))
+    );
+    command.server.secret_ref = vec!["madeup-value-91bc".to_owned()];
+    let failure = install(&machine.host, &command).unwrap_err();
+    assert_eq!(failure.code, ARGUMENT_INVALID);
+    assert!(!failure.message.contains("madeup-value-91bc"));
+
+    // Replacing the entry for another reason keeps the reference, so the server stays limited.
+    let mut other = add(Client::Cursor, false);
+    other.server.secret_env = vec!["API_TOKEN".to_owned()];
+    other.at.force = true;
+    install(&machine.host, &other).unwrap();
+    let written = machine.file("home/.cursor/mcp.json");
+    assert_eq!(
+        jsonc::get(&written, &["mcpServers", "clyote", "args"]).unwrap(),
+        Some(json!([
+            "mcp",
+            "--secret-env",
+            "API_TOKEN",
+            "--secret-ref",
+            reference
+        ]))
+    );
+}
+
+#[test]
 fn a_client_command_that_fails_is_reported() {
     let machine = Machine::new("fails", &[]);
     let fails = ["/bin/false", "/usr/bin/false"]

@@ -1101,6 +1101,49 @@ fn a_step_is_a_part_of_the_checked_pipeline_and_never_another_file() {
     );
 }
 
+/// With `--secret-ref`, `validate` says which secret of a store a run would be refused; without
+/// it, what a document names is not looked at.
+#[test]
+fn validate_refuses_a_secret_of_a_store_that_no_secret_ref_names() {
+    let dir = scenario_dir("secret-ref");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    let named = "projects/p/secrets/other/versions/latest";
+    edit(
+        &dir.join("work/pipelines/pipeline.yaml"),
+        "env:FASE1_SECRET",
+        named,
+    );
+    let call = json!({"pipeline": "pipelines/pipeline.yaml"});
+
+    let mut open = Session::start(&dir, &[], &[]);
+    let valid = open.call("validate", call.clone());
+    assert_eq!(valid["isError"], false, "{valid}");
+    open.finish();
+
+    let listed = "projects/p/secrets/listed/versions/latest";
+    let mut held = Session::start(&dir, &["--secret-ref", listed], &[]);
+    let refused = held.call("validate", call.clone());
+    assert_eq!(
+        codes(&refused),
+        ["CLY-SECRET-REFERENCE-NOT-ALLOWED"],
+        "{refused}"
+    );
+    let message = refused["structuredContent"]["diagnostics"][0]["message"]
+        .as_str()
+        .unwrap();
+    assert!(
+        message.contains(&format!("--secret-ref {named}")),
+        "{message}"
+    );
+    held.finish();
+
+    let mut allowed = Session::start(&dir, &["--secret-ref", named], &[]);
+    let valid = allowed.call("validate", call);
+    assert_eq!(valid["isError"], false, "{valid}");
+    allowed.finish();
+}
+
 /// The manifest helpers hand back what the command printed: the description of a source, the result of the
 /// declared check, the derived manifest with its report, and, for the two helpers that read
 /// from the source, the manifest or the diagnostics of the command.
@@ -2002,6 +2045,18 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
         assert_eq!(code, Some(2), "{stderr}");
         assert!(stderr.starts_with("CLY-MCP-ARGUMENT-INVALID"), "{stderr}");
         assert!(!stderr.contains("madeup-value-91bc"), "{stderr}");
+        assert!(stdout.is_empty());
+    }
+
+    // `--secret-ref` takes a reference of a store, and prints nothing of anything else.
+    for given in ["env:API_TOKEN", "madeup-value-91bc"] {
+        let (code, stdout, stderr) = server(
+            &["--workdir", work, "--secret-ref", given],
+            &[("CLYOTE_BIN", clyote)],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.starts_with("CLY-MCP-ARGUMENT-INVALID"), "{stderr}");
+        assert!(!stderr.contains(given), "{stderr}");
         assert!(stdout.is_empty());
     }
 

@@ -63,6 +63,7 @@ The agent writes the SQL and the answer. Clyote returns the rows, and says when 
 | `--max-destructive-calls N` | The calls of tools that delete or reset that one process allows. Default 10. |
 | `--secret-env NAME` | Give `clyote` this environment variable, which holds a secret, or the line `NAME=value` of a project's `.env`; a set variable wins. A variable that is empty, or still holds the reference an entry wrote (`$NAME`, `${NAME}`, `${env:NAME}`), counts as not set. Its value must be UTF-8 and at least 6 bytes; it is masked in everything the server sends. A name that is not listed is taken from neither. Repeatable. |
 | `--pass-env NAME` | Give `clyote` this environment variable, which holds no secret. Repeatable. |
+| `--secret-ref REFERENCE` | Let a document read this secret of a store: Secret Manager (`projects/P/secrets/S/versions/V`), `awssm:REGION/NAME`, or a key of the local secrets file. Repeatable. Once one is given, a document reads from a store only the listed secrets and those the server itself was given: the password of the token ledger (`CLYOTE_TOKEN_LEDGER_SECRET`) and of a `postgres://` address of `--config-location` or `--publish-to`. Any other is refused with `CLY-SECRET-REFERENCE-NOT-ALLOWED`, by `validate` too. A listed `versions/latest` covers the numbered versions of that secret, so list that one for a secret a token refresh rotates. Without the option, a document reads each secret it names that the login of the server can read; to let it read none, give no login. `env:` names keep their own rule (`--secret-env`). |
 | `--config-location LOCATION` | Take pipelines and manifests from a folder, `gs://`, `s3://`, `az://` or `postgres://` address instead of `--workdir`. Without it, `CLYOTE_CONFIG_LOCATION`. See [Config at a location](#config-at-a-location). |
 | `--publish-to LOCATION` | Offer `publish_config`, which publishes the project of `--workdir` to this address. Needs `--allow-effects`; not taken with `--allow-pipeline` or `--allow-destination-location`. |
 
@@ -75,7 +76,7 @@ The client starts the server; a person does not run it by hand. The server reads
 Exit codes are the shared ones of the [CLI reference](../reference/cli.md#exit-codes): `0` when the client closes the input, `2` when start-up is refused, `64` for a command line the parser rejects. Start-up refusals (`cli/mcp/src/lib.rs`) print one diagnostic line on standard error:
 
 - `CLY-MCP-WORKDIR-INVALID`: `--workdir` does not exist or is not a directory; the working directory is the home directory or `/`; or `--allow-effects` was given without `--workdir`.
-- `CLY-MCP-ARGUMENT-INVALID`: a `--secret-env` or `--pass-env` argument that is not the name of a variable, such as `NAME=value`. Nothing of it is printed.
+- `CLY-MCP-ARGUMENT-INVALID`: a `--secret-env` or `--pass-env` argument that is not the name of a variable, such as `NAME=value`, or a `--secret-ref` argument that is not a reference of a secret store. Nothing of it is printed.
 - `CLY-MCP-SECRET-UNMASKABLE`: a `--secret-env` variable value is shorter than 6 bytes or is not valid UTF-8.
 - `CLY-MCP-CLYOTE-UNAVAILABLE`: no matching-version `clyote` executable was found or it did not start.
 - `CLY-MCP-COMPANION-UNAVAILABLE`: an executable override is not an absolute path to a file, or a companion that was found does not report its product and this version.

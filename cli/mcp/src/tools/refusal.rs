@@ -18,7 +18,7 @@ pub(super) const UNKNOWN_TOOL: &str = "unknown_tool";
 /// Every code a refusal of this server carries: the closed set of the `refusal.code` label of a
 /// tool call. A code outside it is counted as `other`, so the label never grows with a new code
 /// until it is listed here (the `refusal_codes_are_listed` test names each constant).
-pub(super) const REFUSAL_CODES: [&str; 17] = [
+pub(super) const REFUSAL_CODES: [&str; 18] = [
     crate::confine::PATH_OUTSIDE,
     ARGUMENT_INVALID,
     crate::confine::SOURCE_TYPE_REFUSED,
@@ -36,6 +36,7 @@ pub(super) const REFUSAL_CODES: [&str; 17] = [
     companion::AUDIO_REFUSED,
     "CLY-PIPELINE-WRITE-REFUSED",
     clyote_runtime::exit::COMMAND_NOT_COMPILED,
+    clyote_runtime::composition::SECRET_NOT_ALLOWED,
 ];
 
 /// The closed label of a refusal code: the listed constant that equals it, or `other`.
