@@ -442,8 +442,9 @@ is written twice. It needs what going back to a commit needs; elsewhere the wind
   for each stream, the rows it committed and their cursor under
   `checkpoint_outputs`; the next run goes on from there. A run that loses its
   lease commits nothing more, and a lost answer to such a commit is settled
-  by reading the pointer back. The staged rows go with a lost connection, so
-  such a run stops when it next writes, even when the commit had landed. Tests
+  by reading the pointer back: the bytes the commit wrote say whether it
+  landed. The staged rows of a server go with a lost connection, so such a
+  run stops at that commit, also when it landed. Tests
   `a_window_commit_moves_rows_cursor_and_pointer_together`,
   `a_connection_killed_during_a_window_commit_keeps_the_last_one`,
   `a_failed_run_keeps_its_window_commits_and_says_so`,

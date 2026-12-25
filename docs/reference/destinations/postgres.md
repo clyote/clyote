@@ -198,8 +198,11 @@ reads: by default for a Pipeline with one selected stream and no quality checks,
 above, except that the run stays active and leaves no run record: its staged rows move into the
 table, the staging is emptied, and the cursor and the pointer advance with them. A reader sees the
 rows of a commit as soon as it lands. When the answer to such a commit is lost, the destination
-reads the pointer back; the staging went with the connection, so the run stops there and the next
-one goes on from the pointer. A table created or widened for a committed window stays when the run
+reads the pointer back and compares the bytes it wrote. When they are there, the commit landed and
+the run stops at it, because the staging went with the connection: it asks the source for nothing
+more, and the next run goes on from the pointer. When another holder wrote the pointer, the run ends
+as one that lost its lease. When the pointer cannot be read, it ends with
+`commit_outcome_unknown`. A table created or widened for a committed window stays when the run
 fails later. A run that reaches a limit after a commit empties the staging and succeeds, with
 windows remaining. `commit_granularity: run` publishes once, at the end.
 
