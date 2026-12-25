@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1022 codes in 118 families.
+1020 codes in 117 families.
 
 ## adapter
 
@@ -37,12 +37,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-API-BUDGET-REGEX-INVALID` | An API budget path_pattern does not compile within Clyote's limits, or uses look-around or backreferences. | Use a path_pattern of at most 512 bytes that the Rust regex engine compiles, without look-around or backreferences. |
 | `CLY-API-BUDGET-TEMPLATE-UNSUPPORTED` | An API budget rate limit or matcher weight template reads a clock, stream, or secret value, or does not render to a positive integer. | Build the template from non-secret pipeline config only, so that it renders to a positive integer. |
 | `CLY-API-BUDGET-UNSUPPORTED` | The api_budget block is outside its limits for policies, header names or status codes, or has a field it does not take. | Give at most 64 policies and 64 rate_limit_statuses, header names that are tokens, and no other field. |
-
-## append
-
-| Code | Meaning | Action |
-| --- | --- | --- |
-| `CLY-APPEND-IDENTITY-MISMATCH` | Append requires byte-identical canonical output-schema and format identities. | Write with the output schema and format the stream already has, set schema_drift for additive changes, or write to a new location. |
 
 ## async
 
@@ -504,7 +498,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EVENTS-PUBLISH-UNAVAILABLE` | The publish service stayed throttled or unavailable through the retries; the events stay pending. | Retry the run; the next run publishes the pending events. |
 | `CLY-EVENTS-READ-FAILED` | A committed object or the commit history could not be read back for its events. | Retry the run; the next run publishes the pending events. |
 | `CLY-EVENTS-ROW-INVALID` | A row could not be read by the events templates, or has no version column, so the row was skipped and counted; the cursor moves past it. | Fix the events templates. |
-| `CLY-EVENTS-ROW-SKIPPED` | A row's event could not be built, so the row was skipped and counted; the cursor moves past it. | Read skip_reason in the clyote_events_publication event, then fix the templates or the data. |
 | `CLY-EVENTS-SCHEMA-MISMATCH` | The columns of a committed object do not match the current schema of its stream, so its rows cannot be decoded. | Restore the schema the named run committed with, or move the event cursor past that run to skip its events. |
 | `CLY-EVENTS-STREAM-REMOVED` | A pending run wrote a stream that the commit pointer no longer holds, so its events cannot be built. | Restore the stream to the pipeline, or move the event cursor past the named run to skip its events. |
 

@@ -16,6 +16,6 @@
 - [gRPC streaming source](streaming-grpc.md): `form: grpc`, built with the `grpc` feature. Experimental, at-least-once; tested against a local test server only.
 - [Source types](sources/README.md) and [destination types](destinations/README.md): one page per type, each opening with the same fact table (status, Cargo feature, modes, change capture or deduplication, formats, commit, repair, live evidence), and a comparison table per directory.
 - **CLI Contract**: Unified exit codes (`0`, `1`, `2`, `3`, `4`, `64`, `75`, `101`), global `--json`, `--quiet`/`-q`, `--log-level`, `--log-format`, `--verbose`, `--dotenv`, and `completions <shell>`.
-- **Security**: Fail-closed non-loopback `serve` bind guard, rotatable bearer tokens, OIDC JWT/JWKS policy, env allow-list, and egress URI validation.
+- **Security**: Fail-closed non-loopback `serve` bind guard, a serve token with rotation, sent as `Authorization: Bearer` or in the header `X-Clyote-Token` and held as its value or its SHA-256 digest ([variables](../operations/deployment-contract.md#runtime-variables)), env allow-list, and egress URI validation. `serve` does not check OIDC or JWT tokens: a platform in front of it does, such as [Cloud Run with IAM](../operations/cloud-run-scheduling.md).
 - [Windows operator commands](windows-ops.md) for native PowerShell.
 - [Compute Engine VM runbook](gce-vm-runbook.md) for scheduled runs with systemd.

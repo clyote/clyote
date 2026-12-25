@@ -31,7 +31,7 @@ pub use message::{
     EVENT_ID_ATTRIBUTE, EVENT_TYPE, EventMessage, MAX_ATTRIBUTE_VALUE_BYTES, MAX_KEY_BYTES,
     TRACEPARENT_ATTRIBUTE, TRACESTATE_ATTRIBUTE, event_id,
 };
-pub use port::{EventError, EventPublisher, PublishFailure, PublishLimits, ROW_SKIPPED_CODE};
+pub use port::{EventError, EventPublisher, PublishFailure, PublishLimits};
 pub use publish::{
     CURSOR_SCHEMA_VERSION, CURSOR_SCHEMA_VERSION_POSITION, CursorBefore, DEFAULT_MAX_EVENTS,
     DEFAULT_MAX_OBJECTS, EVENT_CURSOR_FILE, EventReport, PublicationBudget, ResumePosition,

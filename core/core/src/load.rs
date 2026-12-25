@@ -661,22 +661,6 @@ impl ValidatedConfiguration {
         remaining.elapsed = remaining.elapsed.saturating_sub(self.resolver_elapsed);
         remaining
     }
-
-    pub fn validate_append_identity(
-        &self,
-        existing: &mapping::OutputIdentity,
-    ) -> Result<(), ValidationFailure> {
-        if &self.output_identity == existing {
-            Ok(())
-        } else {
-            Err(ValidationFailure(vec![diagnostic(
-                "CLY-APPEND-IDENTITY-MISMATCH",
-                "destination",
-                "/schema",
-                "Append requires byte-identical canonical output-schema and format identities.",
-            )]))
-        }
-    }
 }
 
 /// The loader over the manifest and the merged pipeline and destination values, already read.
