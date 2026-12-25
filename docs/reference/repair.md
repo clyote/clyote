@@ -455,7 +455,8 @@ whose partitions share one cursor are repaired through the partitions the live r
   parent changed after the range still holds rows of it. A start date that reads the clock is read as at `--from`,
   so that the list still holds the parents of rows loaded then. A parent that the child reads incrementally
   (`incremental_dependency`) is listed from its own start date with `--dedup replace`, and from `--from` with the
-  other values. With `partitions.resolve.scope: stream` this reads the children of parents that a fixed `end`
+  other values. A source that adds children without changing their parent therefore needs `--dedup replace`: the
+  other values do not list a parent last changed before `--from`. With `partitions.resolve.scope: stream` this reads the children of parents that a fixed `end`
   leaves out of a live run. This is so for every `--dedup` value, so a repair of an old period can list more
   parents, or more windows of a parent, than a live run does and need a higher `limits.max_partitions`. The refusal
   gives the number.
