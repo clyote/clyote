@@ -57,7 +57,7 @@ pub enum DecodeError {
 
 /// The plain type of a column: a dictionary is its values, any string is `Utf8`, any binary is
 /// `Binary`. Nested types keep their own children.
-fn plain_type(data_type: &DataType) -> DataType {
+pub(crate) fn plain_type(data_type: &DataType) -> DataType {
     match data_type {
         DataType::Dictionary(_, values) => plain_type(values),
         DataType::LargeUtf8 | DataType::Utf8View => DataType::Utf8,

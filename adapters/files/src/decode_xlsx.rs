@@ -776,7 +776,11 @@ impl Worksheet {
             {
                 return Value::String(iso);
             }
-            if num.fract() == 0.0 && num >= i64::MIN as f64 && num <= i64::MAX as f64 {
+            // An integer is taken from its digits: a binary64 rounds it past 2^53.
+            if let Ok(whole) = trimmed.parse::<i64>() {
+                return Value::Number(whole.into());
+            }
+            if num.fract() == 0.0 && num >= i64::MIN as f64 && num < i64::MAX as f64 {
                 return Value::Number((num as i64).into());
             }
             if let Some(n) = serde_json::Number::from_f64(num) {

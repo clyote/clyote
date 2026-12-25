@@ -34,11 +34,11 @@ A view can read other files of this machine, so read a file from somebody else o
 | `BOOLEAN`, integers up to `UBIGINT`, `FLOAT`, `DOUBLE` | Boolean or number. |
 | `HUGEINT`, `UHUGEINT` | A number while it fits 64 bits with a sign, otherwise its digits as text. |
 | `DECIMAL` | A number with every digit of the column, up to 38. |
-| `DATE`, `TIME`, `TIMESTAMP` | Text. A timestamp is written in UTC. |
+| `DATE`, `TIME`, `TIMESTAMP` | Text. A timestamp is written in UTC and keeps microseconds: the rest of a `TIMESTAMP_NS` is cut. Read a view with `CAST(… AS VARCHAR)` to keep it. |
 | `INTERVAL` | ISO 8601 text such as `P1M2DT3.004S`. Each part has its own sign, and zero is `PT0S`. |
 | `VARCHAR`, `UUID`, `JSON` | Text. |
 | `ENUM` | Its label. |
-| `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION` | JSON as text. A map is an object when its keys are text, otherwise a list of `{"key": …, "value": …}`. A union is the value it holds. |
+| `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION` | JSON as text. A map is an object when its keys are text, otherwise a list of `{"key": …, "value": …}`; an empty map is `{}`. A union is the value it holds. |
 | `BLOB`, `GEOMETRY` | Base64. |
 | `BIT`, `BIGNUM` | Base64 of the bytes DuckDB stores. Cast them in a view to read them as text. |
 

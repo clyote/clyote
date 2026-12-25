@@ -14,6 +14,7 @@ use crate::execution::{
     PartitionEvictions, ProtectFault, RecordSink, RepairWindowCommit, RepairWindowCommitted,
     RowNulls, SchemaValidation, SecretPort, SourceSchemaObservation,
 };
+use crate::mapping::value_forms::ValueForms;
 use crate::output_contract::COLUMN_PREFIX;
 use crate::sources::RecordShape;
 
@@ -31,6 +32,8 @@ pub struct SourceSink<'a> {
     shape: RecordShape,
     /// The columns a table source named, by stream.
     columns: BTreeMap<usize, BTreeSet<String>>,
+    /// What [`Self::value_forms`] answers, by stream.
+    value_forms: BTreeMap<usize, ValueForms>,
 }
 
 impl<'a> SourceSink<'a> {
@@ -41,6 +44,7 @@ impl<'a> SourceSink<'a> {
             // The stricter shape until the dispatcher says what the source declares.
             shape: RecordShape::Table,
             columns: BTreeMap::new(),
+            value_forms: BTreeMap::new(),
         }
     }
 
@@ -57,6 +61,10 @@ impl<'a> SourceSink<'a> {
 
     pub(crate) fn set_shape(&mut self, shape: RecordShape) {
         self.shape = shape;
+    }
+
+    pub(crate) fn set_value_forms(&mut self, stream_index: usize, forms: ValueForms) {
+        self.value_forms.insert(stream_index, forms);
     }
 
     /// Read the hash key before the source reads. Returns the version of the secret, when one
@@ -85,6 +93,29 @@ impl<'a> SourceSink<'a> {
             .filter(|field| field.action == Action::Hash)
             .map(|field| field.path.clone())
             .collect()
+    }
+
+    /// The columns of a stream a rule of `protect` names, whatever its action: each by the name
+    /// `protect` writes and by the first step of that name.
+    #[must_use]
+    pub fn protected_columns(&self, stream_index: usize) -> BTreeSet<String> {
+        self.protection
+            .rules(stream_index)
+            .into_iter()
+            .flat_map(|rules| &rules.fields)
+            .flat_map(|field| [Some(&field.path), field.source.first()])
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    /// The forms the columns of a stream take, as the destination declares them.
+    #[must_use]
+    pub fn value_forms(&self, stream_index: usize) -> ValueForms {
+        self.value_forms
+            .get(&stream_index)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// The read of this stream by a date or time column. It digests each row as this sink

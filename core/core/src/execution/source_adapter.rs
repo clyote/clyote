@@ -1,5 +1,6 @@
 //! Bridge from a compiled manifest to the family-neutral source port.
 use super::{ExecutionError, ExecutionOutcome, ExecutionPlan};
+use crate::mapping::value_forms::{NumberColumns, ValueForms};
 
 impl crate::sources::SourceAdapter for ExecutionPlan {
     fn source_type(&self) -> &'static str {
@@ -8,6 +9,22 @@ impl crate::sources::SourceAdapter for ExecutionPlan {
 
     fn record_shape(&self) -> crate::sources::RecordShape {
         crate::sources::RecordShape::Document
+    }
+
+    fn value_forms(&self, stream_index: usize) -> ValueForms {
+        match self.mapper_of(stream_index) {
+            Some(mapper) => mapper.value_forms(
+                self.date_partitioning_of(stream_index)
+                    .and_then(|policy| policy.source_path().first())
+                    .map(String::as_str),
+            ),
+            None if self.destination_identity.is_none() => ValueForms {
+                numbers: NumberColumns::All,
+                ..ValueForms::default()
+            },
+            // A destination of tables gives its columns to its own adapter and not to the plan.
+            None => ValueForms::default(),
+        }
     }
 
     fn execute(
