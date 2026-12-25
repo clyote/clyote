@@ -604,12 +604,12 @@ fn refused_source(code: &'static str, detail: String) -> ExecutionError {
 /// The refusal that names `schema.table` when the database has no such table or view; `None` when
 /// it has one, or when that cannot be asked. Names compare as DuckDB resolves them, without case.
 fn absent(
-    conn: &Connection,
+    connection: &Connection,
     config: &Map<String, Value>,
     schema: &str,
     table: &str,
 ) -> Option<ExecutionError> {
-    let found: i64 = conn
+    let found: i64 = connection
         .query_row(
             "SELECT COUNT(*) FROM information_schema.tables \
              WHERE lower(table_schema) = lower(?) AND lower(table_name) = lower(?)",
@@ -628,7 +628,7 @@ fn absent(
 
 /// Try the stream's `where` on no row, so a column or a value the engine refuses stops here.
 fn try_where(
-    conn: &Connection,
+    connection: &Connection,
     schema: &str,
     table: &str,
     query: &Value,
@@ -643,7 +643,7 @@ fn try_where(
         row_filter::clause(Some(condition), None)
     );
     let refused = |_: duckdb::Error| row_filter::refused(&format!("{schema}.{table}"));
-    let mut statement = conn.prepare(&sql).map_err(refused)?;
+    let mut statement = connection.prepare(&sql).map_err(refused)?;
     // Binding is done; no row is asked for.
     let _rows = statement.query([]).map_err(refused)?;
     Ok(())
@@ -692,7 +692,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         .clone();
 
     check_control(&mut context)?;
-    let conn = open_source_connection(context.config)?;
+    let connection = open_source_connection(context.config)?;
     let mut outcome = ExecutionOutcome::new();
 
     if matches!(context.mode, Mode::Check) {
@@ -706,10 +706,10 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             let table = query["table"]
                 .as_str()
                 .ok_or(ExecutionError::Configuration)?;
-            if let Some(missing) = absent(&conn, context.config, schema, table) {
+            if let Some(missing) = absent(&connection, context.config, schema, table) {
                 return Err(missing);
             }
-            try_where(&conn, schema, table, query)?;
+            try_where(&connection, schema, table, query)?;
         }
         return Ok(outcome);
     }
@@ -721,7 +721,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             .and_then(Value::as_bool)
             .unwrap_or(false);
         if dynamic_catalog || context.selected_streams.is_empty() {
-            outcome.discovered_streams = discover_catalog(&conn)?;
+            outcome.discovered_streams = discover_catalog(&connection)?;
         } else {
             for selected in &context.selected_streams {
                 let query = plan
@@ -733,7 +733,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let table = query["table"]
                     .as_str()
                     .ok_or(ExecutionError::Configuration)?;
-                let discovered = discover_table_schema(&conn, schema, table)?;
+                let discovered = discover_table_schema(&connection, schema, table)?;
                 outcome
                     .discovered_schemas
                     .insert(selected.source_index, discovered);
@@ -787,8 +787,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         };
 
         let table_sql = format!("{}.{}", quote_identifier(schema), quote_identifier(table));
-        try_where(&conn, schema, table, query)
-            .map_err(|error| absent(&conn, context.config, schema, table).unwrap_or(error))?;
+        try_where(&connection, schema, table, query)
+            .map_err(|error| absent(&connection, context.config, schema, table).unwrap_or(error))?;
         let condition = row_filter::condition(query);
         if condition.is_some() && committed_cursor.is_some() {
             row_filter::note_resumed(&format!("{schema}.{table}"));
@@ -797,7 +797,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             // No comparison matches NULL, so a cursor would leave such a row out on every run.
             let field = cursor_field.ok_or(ExecutionError::Configuration)?;
             let empty = format!("{} IS NULL", quote_identifier(field));
-            let rows: i64 = conn
+            let rows: i64 = connection
                 .query_row(
                     &format!(
                         "SELECT COUNT(*) FROM {table_sql}{}",
@@ -807,7 +807,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     |row| row.get(0),
                 )
                 .map_err(|_| {
-                    absent(&conn, context.config, schema, table).unwrap_or(ExecutionError::Http)
+                    absent(&connection, context.config, schema, table)
+                        .unwrap_or(ExecutionError::Http)
                 })?;
             check_cursor_nulls(
                 u64::try_from(rows).map_err(|_| ExecutionError::Response)?,
@@ -868,8 +869,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             None => sql,
         };
 
-        let mut stmt = conn.prepare(&sql).map_err(|_| {
-            absent(&conn, context.config, schema, table).unwrap_or(ExecutionError::Http)
+        let mut stmt = connection.prepare(&sql).map_err(|_| {
+            absent(&connection, context.config, schema, table).unwrap_or(ExecutionError::Http)
         })?;
         let mut rows = match &bound_param {
             Some(param) => stmt
@@ -1168,8 +1169,8 @@ fn compile_dynamic_document(
     Ok(plan)
 }
 
-fn discover_catalog(conn: &Connection) -> Result<Vec<DiscoveredStream>, ExecutionError> {
-    let mut stmt = conn
+fn discover_catalog(connection: &Connection) -> Result<Vec<DiscoveredStream>, ExecutionError> {
+    let mut stmt = connection
         .prepare(
             "SELECT table_schema, table_name \
              FROM information_schema.tables \
@@ -1190,7 +1191,7 @@ fn discover_catalog(conn: &Connection) -> Result<Vec<DiscoveredStream>, Executio
 
     let mut streams = Vec::with_capacity(tables.len());
     for (schema, table) in tables {
-        let json_schema = discover_table_schema(conn, &schema, &table)?;
+        let json_schema = discover_table_schema(connection, &schema, &table)?;
         streams.push(DiscoveredStream {
             name: table,
             namespace: Some(schema),
@@ -1206,11 +1207,11 @@ fn discover_catalog(conn: &Connection) -> Result<Vec<DiscoveredStream>, Executio
 }
 
 fn discover_table_schema(
-    conn: &Connection,
+    connection: &Connection,
     schema: &str,
     table: &str,
 ) -> Result<Value, ExecutionError> {
-    let mut stmt = conn
+    let mut stmt = connection
         .prepare(
             "SELECT column_name, data_type, is_nullable \
              FROM information_schema.columns \
@@ -1527,8 +1528,8 @@ mod tests {
         ));
         let _ = std::fs::remove_file(&db_path);
         {
-            let conn = Connection::open(&db_path).unwrap();
-            conn.execute_batch(
+            let connection = Connection::open(&db_path).unwrap();
+            connection.execute_batch(
                 "CREATE TABLE orders (id BIGINT NOT NULL, customer VARCHAR, amount DOUBLE, created_date DATE, updated_at TIMESTAMPTZ);
                  INSERT INTO orders VALUES
                    (1, 'Alice', 19.5, DATE '2026-01-01', TIMESTAMPTZ '2026-01-01 10:00:00+00'),
@@ -1645,8 +1646,8 @@ mod tests {
 
         // 4. Insert row 4 and run incremental with committed cursor -> reads ONLY row 4!
         {
-            let conn = Connection::open(&db_path).unwrap();
-            conn.execute(
+            let connection = Connection::open(&db_path).unwrap();
+            connection.execute(
                 "INSERT INTO orders VALUES (4, 'Dan', 99.0, DATE '2026-01-04', TIMESTAMPTZ '2026-01-04 08:00:00+00')",
                 [],
             )
