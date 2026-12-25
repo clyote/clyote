@@ -943,7 +943,7 @@ fn create_paths(
             let field = key.rsplit('.').next().unwrap_or_default();
             if matches!(
                 field,
-                "path" | "file" | "extra_ca_file" | "credentials_file"
+                "path" | "file" | "extra_ca_file" | "credentials_file" | "temp_directory"
             ) {
                 workdir.inside(dir, value, at)?;
                 workdir.inside(target.parent().unwrap_or(dir), value, at)?;

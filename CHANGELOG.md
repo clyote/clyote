@@ -36,6 +36,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A cursor of format `%Y-%m-%dT%H:00:00.0000000%z` is read. No value in it was read before.
 - A CSV answer that starts with a byte order mark is read like one without. The mark was part of the first column's name, and the column was null.
 - A `CLYOTE_INSTANCE_MEMORY_BYTES` that is not a whole number of bytes, such as `2Gi`, now logs a WARNING that says it is not read. The limits are as before.
+- **MCP:** a tool that writes refuses a DuckDB destination whose `temp_directory` is outside `--workdir`, as it does its `path`. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **MCP:** a run into a table of any destination names its streams as `stream` arguments take them, as one into BigQuery or DuckDB does.
 - **MCP:** `run` takes `stage` or `step`, not both: a call with both is refused with `CLY-MCP-ARGUMENT-INVALID`.
 - The MCP page says where a secret can go: to the host of the `source` or the `destination` block, also for a secret of a store that the login of the server can read, which is not masked. See [Safety](docs/operations/mcp.md#safety).
