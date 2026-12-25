@@ -134,6 +134,32 @@ fn a_stream_cannot_take_the_control_table_name() {
 }
 
 #[test]
+fn a_stream_cannot_take_the_name_of_a_view_of_the_runs() {
+    let mut document = document();
+    document["table_prefix"] = json!("clyote");
+    let config = DestinationConfig::parse(&document).unwrap();
+    for stream in [
+        "runs",
+        "run_streams",
+        "cursors",
+        "checks",
+        "running",
+        "model_spend",
+    ] {
+        assert_eq!(
+            config.table_name(&format!("[null,\"control_{stream}\"]")),
+            Err("table_name_conflict".to_owned()),
+            "{stream}"
+        );
+        // The short names stay free for the person's streams.
+        assert_eq!(
+            config.table_name(&format!("[null,\"{stream}\"]")),
+            Ok(format!("clyote_{stream}"))
+        );
+    }
+}
+
+#[test]
 fn the_commit_identity_ignores_how_to_reach_the_server() {
     let one = DestinationConfig::parse(&document()).unwrap();
     let mut other = document();
