@@ -810,7 +810,7 @@ impl BatchStage {
 
     /// Settles the hold of `record` at `used` tokens. A job without a hold (submitted before holds,
     /// or without an installation total) adds the usage it recorded this time (`recorded`, zero
-    /// when an earlier collection recorded it) to the ledger, as before.
+    /// when an earlier collection recorded it) to the ledger.
     fn settle_reservation(
         &self,
         record: &JobRecord,

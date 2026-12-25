@@ -9,8 +9,8 @@
 //! stage without a list has no price for its model: the line says `unknown`, and the USD figures of
 //! reports stay zero, as `ENR-PRICING-MISSING` already warns.
 //!
-//! An operation that sets its own `model` calls that model, and the block's list is applied to it
-//! as before; the line marks that fact, so a person sees which operations run on a price that was
+//! An operation that sets its own `model` calls that model, and the block's list is still applied
+//! to it; the line marks that fact, so a person sees which operations run on a price that was
 //! written for another model.
 
 use clyote_enrich::{EnrichBlock, Mode, Operation, Pricing};

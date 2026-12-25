@@ -671,7 +671,7 @@ fn the_token_limit_of_settings_yaml_stands_where_no_variable_is_set() {
         Some("day".to_owned())
     );
     assert_eq!(layered("CLYOTE_TOKEN_LEDGER", unset, Some(&settings)), None);
-    // A variable that is set wins, also one that is not a number: it is refused as before.
+    // A variable that is set wins, also one that is not a number: it is refused.
     let set = |_: &str| Some("7".to_owned());
     assert_eq!(
         layered("CLYOTE_TOKEN_LIMIT", set, Some(&settings)),
