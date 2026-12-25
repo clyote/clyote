@@ -8,6 +8,7 @@ NFR-10 asks CI to check dependency vulnerabilities and licenses, to update depen
 |---|---|---|
 | `cargo deny check licenses bans sources advisories` | job `deny` in `.github/workflows/supply-chain.yml`, through `dev/scripts/gate.sh deny` | License allow-list, banned crates, wildcard version requirements, crate sources, RustSec advisories and yanked crates in `Cargo.lock` |
 | `cargo audit` | job `deny`, later step | RustSec advisories. Unmaintained, unsound and notice advisories are warnings, and warnings fail the job |
+| CodeQL, query suite `security-extended` | `.github/workflows/codeql.yml` | Static analysis of the workflows, the Python scripts and the Rust code |
 | Workflow policy | `cli/extract/tests/workflow_policy.rs`, run by `cargo test` | Every workflow in `.github/workflows/` |
 | zizmor 1.33.1 | job `zizmor` | Weaknesses of severity high and above in the workflows and in the Dependabot configuration |
 | grype 0.124.0, through [`dev/scripts/scan-image.sh`](../../dev/scripts/scan-image.sh) | job `grype`, and `.github/workflows/compose.yml` | Vulnerabilities of the image of severity high and above that have a fix |
@@ -16,6 +17,10 @@ NFR-10 asks CI to check dependency vulnerabilities and licenses, to update depen
 The job `deny` runs the first two tools: they read the same advisory database and the same `Cargo.lock`. The `cargo audit` steps run even when `cargo deny` fails, so one run reports both. The workflow runs on pull requests that change `Cargo.lock`, a `Cargo.toml`, `deny.toml`, `.cargo/audit.toml`, `dev/scripts/gate.sh`, `dev/scripts/scan-image.sh`, `deploy/Dockerfile`, `.github/dependabot.yml` or a workflow. It also runs on push to `main`, every Monday at 04:23 UTC and on demand. The weekly run finds advisories that appear without a code change.
 
 The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow installs `cargo-deny` 0.20.2 and `cargo-audit` 0.23.0 with `cargo install --locked`. Change a tool version in the workflow and in this page together. zizmor and grype run from their images, pinned by version and digest, in the workflow and in `scan-image.sh`.
+
+## CodeQL
+
+`codeql.yml` reads three languages, each without a build (`build-mode: none`): `actions` reads the workflows, `python` the Python files, and `rust` the Rust files of every package, tests included. For Rust, CodeQL still runs the build scripts and macros of the dependencies, to read what they generate. It runs on every pull request, on push to `main`, every Monday at 04:41 UTC and on demand, and its results are in the code scanning alerts of the repository. The default setup of code scanning must be off in the settings of the repository: it does not take Rust, and while it is on GitHub refuses the results of this workflow.
 
 ## The image
 
@@ -27,7 +32,7 @@ grype reads the OS packages from the package database of the image. It does not 
 
 The test holds every workflow to these rules:
 
-- Top-level `permissions` is a mapping. A `write` grant is refused unless `WRITE_ALLOWED` names the file, job and permission. Only `id-token`, `packages` and `contents` may ever be `write`. `write-all` is refused.
+- Top-level `permissions` is a mapping. A `write` grant is refused unless `WRITE_ALLOWED` names the file, job and permission. Only `id-token`, `packages`, `contents` and `security-events` may ever be `write`. `write-all` is refused.
 - No workflow triggers on `pull_request_target`.
 - Every `uses:` is a local reusable workflow (`./.github/workflows/...`) or an action pinned to a 40-character commit SHA. Keep the version in a trailing comment, such as `# v4`.
 - Every job that runs steps has `timeout-minutes`. A job that calls a reusable workflow has neither a runner nor a timeout; the called file is checked on its own.

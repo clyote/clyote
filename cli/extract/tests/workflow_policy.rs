@@ -27,12 +27,19 @@ const WORKFLOW_DIR: &str = ".github/workflows";
 const RUNNERS: &[&str] = &["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15"];
 
 /// Permissions that may ever be `write`.
-const WRITABLE: &[&str] = &["id-token", "packages", "contents", "attestations"];
+const WRITABLE: &[&str] = &[
+    "id-token",
+    "packages",
+    "contents",
+    "attestations",
+    "security-events",
+];
 
-/// `write` grants allowed: `(workflow file, job id, permission)`. Only the release workflow
-/// needs them: the attestation of the built files, the image push, the keyless signature and the
-/// GitHub release.
+/// `write` grants allowed: `(workflow file, job id, permission)`. The release workflow needs them
+/// for the attestation of the built files, the image push, the keyless signature and the GitHub
+/// release; the CodeQL workflow to hand GitHub its results.
 const WRITE_ALLOWED: &[(&str, &str, &str)] = &[
+    ("codeql.yml", "analyze", "security-events"),
     ("release.yml", "assemble", "id-token"),
     ("release.yml", "assemble", "attestations"),
     ("release.yml", "publish", "packages"),
