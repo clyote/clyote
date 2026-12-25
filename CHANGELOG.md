@@ -26,7 +26,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Removed
 
-- **For Rust code that uses the `clyote-redshift` and `clyote-snowflake` crates:** `commit_staged_run`, with its planner, its recovery decision and, in `clyote-redshift`, `batch_execute_statement`, is gone. No run used them. `execute_statement` of `clyote-snowflake` takes no `is_retry`. Other public names that nothing used are gone from the ClickHouse, PostgreSQL and BigQuery crates.
+- **For Rust code that uses the `clyote-redshift` and `clyote-snowflake` crates:** `commit_staged_run`, with its planner, its recovery decision and, in `clyote-redshift`, `batch_execute_statement`, is gone. No run used them. `execute_statement` of `clyote-snowflake` takes no `is_retry`. Other public names that nothing used are gone from the ClickHouse, PostgreSQL, BigQuery, `clyote-core`, `clyote-runtime` and `clyote-enrich` crates.
+- **Two diagnostic codes that no command ever printed:** `CLY-APPEND-IDENTITY-MISMATCH` (an append under another output schema is refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`) and `CLY-EVENTS-ROW-SKIPPED` (the event `clyote_events_publication` gives the count and the code of the reason).
 
 ### Fixed
 
