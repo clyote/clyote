@@ -111,6 +111,7 @@ fn succeeded(stop: Option<RepairStop>) -> RunSummary<'static> {
         error_code: None,
         stop,
         manifest: None,
+        source_message: None,
     }
 }
 
@@ -279,6 +280,7 @@ fn a_failed_run_reports_its_code_and_stops_by_failure() {
         error_code: Some("CLY-REPAIR-CURSOR-MISSING".into()),
         stop: None,
         manifest: None,
+        source_message: None,
     };
     let report = outcome(&arguments, None, Some(&after), Some(failed), 2);
     let value = report.value();
@@ -302,6 +304,7 @@ fn a_cancelled_run_stops_by_cancellation_and_a_stop_names_its_reason() {
         error_code: Some("cancelled".into()),
         stop: None,
         manifest: None,
+        source_message: None,
     };
     let report = outcome(&arguments, None, Some(&after), Some(cancelled), 2);
     assert_eq!(report.value()["stopped_by"], "cancelled");

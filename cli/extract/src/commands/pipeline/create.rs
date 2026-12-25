@@ -14,6 +14,7 @@ mod database;
 mod fill;
 mod guided;
 mod one_schema;
+mod reading;
 mod repeats;
 mod told;
 use fill::{
@@ -21,6 +22,7 @@ use fill::{
     unmatched_expiries, written_secrets,
 };
 pub(crate) use guided::{split_url, stream_name_of};
+use reading::with_schema_defaults;
 use told::{plan_summary, summary, summary_steps};
 
 use crate::commands::{
@@ -154,6 +156,10 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
+    /// Said when the project's manifest is used in place of the packaged one of its id.
+    project_manifest: Option<String>,
+    /// Said when the source is an experimental one.
+    experimental: Option<String>,
     /// What the command's own choices will do that a person may not want.
     warnings: Vec<String>,
     /// The destination holds rows only, and the Pipeline has no `control` block.
@@ -177,6 +183,16 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                 });
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
+                }
+                if let Some(notice) = &done.project_manifest {
+                    report["project_manifest_notice"] = json!(notice);
+                }
+                if let Some(notice) = &done.experimental {
+                    report["experimental_source"] = json!({
+                        "source_id": done.source,
+                        "stability": "experimental",
+                        "notice": notice,
+                    });
                 }
                 if let Some(document) = &done.planned {
                     report["plan"] = json!(true);
@@ -557,9 +573,9 @@ fn create(
         }
     }
 
-    // The source: a manifest of the bundle, a shipped one, or one drafted now. A local manifest
-    // under a shipped id that is no published version of it would make the id mean two things, so it
-    // is refused until one is renamed.
+    // The source: a manifest of the bundle, a shipped one, or one drafted now. The bundle's own
+    // manifest wins over the packaged one of its id. Under the id of a source type, a manifest of
+    // another kind would make the id mean two things, so it is refused until one is renamed.
     let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
     asked |= chosen_at_terminal;
     let mut to_fill = Vec::new();
@@ -600,13 +616,13 @@ fn create(
                 type_not_compiled,
             )
         })?;
-    if manifest.shadows_shipped {
+    if manifest.shadows_shipped && source::source_type(&manifest.id).is_some() {
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
             "/extract/source",
             format!(
-                "The id {} names a manifest under manifests/ that is no published version of the one this binary ships; rename one of them.",
+                "manifests/{}/manifest.yaml is not of the kind of the source type of that id; rename it.",
                 manifest.id
             ),
         )]);
@@ -907,7 +923,15 @@ fn create(
                 "secrets": source_block.secrets,
             }),
         )
-        .map_err(|failure| failure.0.iter().map(manifest_problem).collect::<Vec<_>>())?;
+        .map_err(|failure| {
+            reading::refusal(
+                &source_side,
+                &document,
+                &discovery,
+                &source_block.secrets,
+                &failure.0,
+            )
+        })?;
         let discovered = loaded.plan.discover_streams();
         let offered = offered_streams(&discovered).map_err(|message| {
             vec![Problem::new(
@@ -1187,6 +1211,14 @@ fn create(
         .filter(|_| manifest.path.is_none())
         .into_iter()
         .collect();
+    let project_manifest = manifest.shadows_shipped.then(|| {
+        format!(
+            "manifests/{}/manifest.yaml of this project is used, not the version packaged in {}.",
+            manifest.id,
+            clyote_core::product::binary::CLI
+        )
+    });
+    let experimental = source::experimental_notice(&manifest.id, &manifest.bytes);
     // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
     let warnings = destination_side
         .as_ref()
@@ -1221,31 +1253,12 @@ fn create(
         changes,
         by_column: !args.cursor.is_empty(),
         notes,
+        project_manifest,
+        experimental,
         warnings,
         planned,
         to_fill,
     })
-}
-
-/// The values the source is read with: those given, and the schema's default of every other value
-/// that is not a secret, so that the templates of the manifest render.
-fn with_schema_defaults(
-    schema: &Value,
-    descriptions: &[ValueDescription],
-    given: &Map<String, Value>,
-) -> Map<String, Value> {
-    let mut values = given.clone();
-    if let Some(properties) = schema["properties"].as_object() {
-        for (key, field) in properties {
-            let secret = descriptions
-                .iter()
-                .any(|value| value.secret && value.name.split('.').next() == Some(key));
-            if !secret && let Some(default) = field.get("default") {
-                values.entry(key.clone()).or_insert_with(|| default.clone());
-            }
-        }
-    }
-    values
 }
 
 /// The `config` and `secrets` of a source block.

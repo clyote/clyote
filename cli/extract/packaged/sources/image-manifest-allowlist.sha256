@@ -1,4 +1,11 @@
 # Clyote-authored source manifests permitted in local role-image builds.
 # Add an entry only with a matching provenance/license record and review.
 dec69924ae0adc4a30cf92f7b9a94b5b491438afec31356606ddd2e655bf2313  sources/github/0.1.0/manifest.yaml
+83090861dda093b08e2fcbe18a44584a3bb681a1f46061eecd3e079f3b2e5be6  sources/google-analytics/0.1.0/manifest.yaml
+2e67f5993ebd633eb8924005bcf6b56a7baf145cb196081c836727dd80a9aa99  sources/hubspot/0.1.1/manifest.yaml
+d32be55e3088dd25d3102f6c3d579c4372067f607e5bf5da4fb94fa630155089  sources/jira/0.1.0/manifest.yaml
 008b7f48e0c453785e233b27cc8e6787c2e29f9aa29301345d39e9c9c92815d0  sources/pokeapi/0.1.1/manifest.yaml
+cb2cd4ad444307637c6850743a443171f1499afc1e1a92438a3c9f323339b265  sources/salesforce/0.1.1/manifest.yaml
+92521f524586f7fdc72044a7da0720daabcc025c8333ea59c8d85f0518638af9  sources/shopify/0.1.0/manifest.yaml
+ac85802d5c66522cbc7762085b124f41a7c0b8321255d217fffb0bdd24fa4ff4  sources/slack/0.1.0/manifest.yaml
+6b6f950ed6d0bbf534cd2cd1f6913650d0caca6bc4ac45e08451c851ab8c3ee9  sources/stripe/0.1.1/manifest.yaml

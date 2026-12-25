@@ -948,6 +948,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         // Told before it is sent: a recording keeps the body that carries it.
         if let Some(signed) = &signed {
             self.http.credential_obtained(signed);
+            self.usage.secrets().hide(signed);
         }
         // A pending stop (cancelled, lease lost, deadline passed) comes back beside the answer,
         // and wins over every error but a failed rotation write.

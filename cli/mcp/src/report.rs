@@ -67,8 +67,10 @@ fn error_diagnostic(value: &Value) -> Option<Value> {
     let message = value.get("error")?.as_str()?;
     let code = leading_code(message)?;
     let mut diagnostic = json!({"code": code, "message": message.trim_end()});
-    if let Some(http_error) = value.get("http_error") {
-        diagnostic["http_error"] = http_error.clone();
+    for key in ["http_error", "source_message"] {
+        if let Some(field) = value.get(key) {
+            diagnostic[key] = field.clone();
+        }
     }
     Some(diagnostic)
 }

@@ -8939,6 +8939,7 @@ fn later_page_retry_exhaustion_never_publishes_prior_pages_or_cursor() {
             retry_exhausted: true,
             stop_reason: None,
             request_id: None,
+            source_message: None,
         }
     );
     assert_eq!(http.requests.len(), 2);
@@ -10984,6 +10985,7 @@ fn an_unfiltered_429_or_5xx_is_retried_by_the_default_mapping_and_the_deadline_b
             retry_exhausted: false,
             stop_reason: Some(SourceHttpStopReason::Deadline),
             request_id: None,
+            source_message: None,
         })
     );
     assert_eq!(http.requests.len(), 1);
@@ -13091,6 +13093,7 @@ fn every_async_http_phase_preserves_safe_source_failure_evidence() {
                         && action != SourceHttpAction::Fail,
                     stop_reason: None,
                     request_id: None,
+                    source_message: None,
                 }),
                 "{phase} {status}: {error}"
             );
@@ -13325,6 +13328,7 @@ fn async_http_no_response_exhaustion_preserves_valid_transport_evidence() {
                 retry_exhausted: phase != "creation_request",
                 stop_reason: None,
                 request_id: None,
+                source_message: None,
             }
         );
         assert!(diagnostic.is_valid());
@@ -13388,6 +13392,7 @@ fn async_http_refresh_action_keeps_valid_failure_evidence() {
             retry_exhausted: false,
             stop_reason: None,
             request_id: None,
+            source_message: None,
         }
     );
     assert!(diagnostic.is_valid());

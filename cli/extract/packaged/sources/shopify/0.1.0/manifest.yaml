@@ -1,0 +1,862 @@
+api_version: clyote/v1
+kind: manifest
+id: shopify
+version: 0.1.0
+min_clyote: 0.3.1
+description: |
+  Shopify: orders, customers, products, product variants, inventory items and locations of your
+  own store, through the GraphQL Admin API, version 2026-10. Read only.
+
+  Sign-in is an app made in the Dev Dashboard by the organisation that owns the store, and
+  installed on the store: give its client id and client secret, which are exchanged for a token
+  that lasts 24 hours. An app made in the store admin before 2026 has a permanent token: set
+  `auth_mode: access_token` and give `access_token`. `shop` is the part of the store's address
+  before `.myshopify.com`. Both sign-ins have values of their own, so give them when the
+  Pipeline is created; without them it is refused:
+
+      clyote create pipeline work --source shopify --source-value shop=example-shop \
+        --source-value client_id=YOUR_CLIENT_ID \
+        --source-secret client_secret=env:SHOPIFY_CLIENT_SECRET
+
+  Give the app the scopes `read_products`, `read_orders`, `read_customers`, `read_inventory` and
+  `read_locations`. `read_orders` reaches only the orders created in the last 60 days, and the
+  older ones are left out without an error: add `read_all_orders` for them. Orders and customers
+  are protected customer data: request the access in the Dev Dashboard, and for `customers` also
+  the name, e-mail, phone and address fields. An app made in the store admin has these fields only
+  on plans that include them. A query that the app may not make fails the run.
+
+  All streams but `locations` can be read incrementally. `clyote create pipeline` writes them as
+  `full_refresh`: under `- name: orders`, or another of these streams, in the Pipeline, write
+  these two lines instead:
+
+      sync_mode: incremental
+      write_mode: append_deduped
+
+  An incremental read asks for the records updated since ten minutes before the newest
+  `updatedAt` it has seen, so a record can come again. `start_date` bounds a full refresh too,
+  but not `locations`.
+
+  `lineItems` of an order holds at most 20 items: an order with more has
+  `line_items_truncated: true`, and the others are not read. Records keep the names of the API,
+  and amounts and nested values are objects.
+
+  A deleted record is no longer listed, so an incremental load keeps its last row; a full refresh
+  with `overwrite` drops it. A cancelled order is still listed, with `cancelledAt`. A change of
+  stock may not change `updatedAt` of a product or a variant: a full refresh reads the quantities
+  again.
+
+  The API is limited by the cost of the queries. The manifest waits and tries again when Shopify
+  answers `THROTTLED`; a large store takes long to read the first time. Shopify releases a new API
+  version each quarter and 2026-10 is supported until 2027-10-16: take a newer version of this
+  manifest before then.
+
+  Not covered: refunds, fulfillments and transactions as streams, shipping and billing addresses
+  of orders, stock for each location, collections, metafields and bulk operations.
+
+  An `overwrite` in which a selected stream has no record at all is refused by default, so leave
+  out a stream with nothing to read, or set `reject_empty_overwrite: false` in the destination's
+  config.
+
+  Written from the public documentation, without access to a store. Never run against the live
+  service. Tell us what you find. The pages read:
+  https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens
+  https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant
+  https://shopify.dev/docs/apps/build/graphql-admin/rate-limits
+  https://shopify.dev/docs/apps/launch/protected-customer-data
+  https://shopify.dev/docs/api/usage/access-scopes
+  https://shopify.dev/docs/api/usage/response-codes
+  https://shopify.dev/docs/api/usage/versioning
+  https://shopify.dev/docs/api/admin-graphql/2026-10/queries/orders
+  https://shopify.dev/docs/api/admin-graphql/2026-10/queries/customers
+  https://shopify.dev/docs/api/admin-graphql/2026-10/queries/products
+  https://shopify.dev/docs/api/admin-graphql/2026-10/queries/productVariants
+  https://shopify.dev/docs/api/admin-graphql/2026-10/queries/inventoryItems
+  https://shopify.dev/docs/api/admin-graphql/2026-10/queries/locations
+
+  The names of the service belong to their owner and imply no endorsement.
+config_schema:
+  type: object
+  additionalProperties: false
+  required:
+    - shop
+  properties:
+    shop:
+      description: >-
+        The name of the store in its `.myshopify.com` address: `example-shop` for
+        `example-shop.myshopify.com`.
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9-]*$'
+    auth_mode:
+      description: >-
+        `client_credentials` for an app of the Dev Dashboard; `access_token` for an older app with
+        a permanent token.
+      type: string
+      enum:
+        - client_credentials
+        - access_token
+      default: client_credentials
+    client_id:
+      description: The client id of the app, with `client_credentials`.
+      type: string
+    client_secret:
+      description: The client secret of the app, with `client_credentials`.
+      type: string
+      secret: true
+    access_token:
+      description: The Admin API access token of the app, with `access_token`.
+      type: string
+      secret: true
+    start_date:
+      description: >-
+        Read records updated at or after this UTC time. It bounds a full refresh too.
+      type: string
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+      default: "1970-01-01T00:00:00Z"
+base_url: "https://{{ config.shop }}.myshopify.com/admin/api/2026-10/"
+auth:
+  type: selective
+  selection_path:
+    - auth_mode
+  authenticators:
+    client_credentials:
+      type: session_token
+      login:
+        base_url: "https://{{ config.shop }}.myshopify.com/admin/oauth/"
+        path: access_token
+        method: POST
+        body:
+          form:
+            grant_type: client_credentials
+            client_id: "{{ config.client_id }}"
+            client_secret: "{{ config.client_secret }}"
+      session_token_path:
+        - access_token
+      # The token lasts 24 hours.
+      expiration_duration: PT23H
+      inject:
+        header: X-Shopify-Access-Token
+    access_token:
+      type: api_key
+      token: "{{ config.access_token }}"
+      header: X-Shopify-Access-Token
+retry:
+  max_attempts: 6
+  max_total_wait_seconds: 900
+  backoff:
+    - from_header:
+        header: Retry-After
+        max_wait_seconds: 600
+    - exponential:
+        factor: 2
+  rules:
+    - action: retry
+      http_codes:
+        - 429
+        - 500
+        - 502
+        - 503
+        - 504
+    - action: fail
+      http_codes:
+        - 401
+        - 403
+      failure_type: config_error
+      error_message: "Shopify refused the access token or the store."
+    # The cost limit answers HTTP 200.
+    - action: retry
+      predicate: "{{ response.errors and response.errors[0].extensions.code == 'THROTTLED' }}"
+    - action: fail
+      predicate: "{{ response.errors and response.errors[0].extensions.code == 'ACCESS_DENIED' }}"
+      failure_type: config_error
+      error_message: "Shopify refused the query: {{ response.errors[0].message }}"
+    # A field the app may not read comes back as null beside an error: never keep such a page.
+    - action: fail
+      predicate: "{{ response.errors }}"
+      error_message: "Shopify refused the query: {{ response.errors[0].message }}"
+check:
+  stream_names:
+    - products
+streams:
+  # The cost of a query is at most 1,000 points and line items multiply it: a small page.
+  - name: orders
+    path: graphql.json
+    method: POST
+    body:
+      query: |-
+        query Read($first: Int!, $after: String, $query: String) {
+          orders(first: $first, after: $after, query: $query, sortKey: ID) {
+            nodes {
+              id name createdAt updatedAt processedAt cancelledAt cancelReason closedAt
+              currencyCode displayFinancialStatus displayFulfillmentStatus test sourceName tags
+              customer { id }
+              subtotalPriceSet { shopMoney { amount currencyCode } }
+              totalPriceSet { shopMoney { amount currencyCode } }
+              totalTaxSet { shopMoney { amount currencyCode } }
+              totalDiscountsSet { shopMoney { amount currencyCode } }
+              totalShippingPriceSet { shopMoney { amount currencyCode } }
+              totalRefundedSet { shopMoney { amount currencyCode } }
+              lineItems(first: 20) {
+                nodes {
+                  id title variantTitle sku quantity currentQuantity
+                  variant { id }
+                  product { id }
+                  originalUnitPriceSet { shopMoney { amount currencyCode } }
+                }
+                pageInfo { hasNextPage }
+              }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      variables:
+        first: 8
+        query: "updated_at:>='{{ stream_interval.start_time }}'"
+    records_path:
+      - data
+      - orders
+      - nodes
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - data
+        - orders
+        - pageInfo
+        - endCursor
+      param:
+        - variables
+        - after
+      inject_into: body_json
+      stop_condition: "{{ not response.data.orders.pageInfo.hasNextPage }}"
+    incremental:
+      cursor_field: updatedAt
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%dT%H:%M:%SZ"
+      lookback: PT10M
+    transformations:
+      add_fields:
+        line_items_truncated:
+          value: "{{ record.lineItems.pageInfo.hasNextPage }}"
+          value_type: boolean
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        processedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        cancelledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        closedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        cancelReason:
+          type:
+            - string
+            - "null"
+        currencyCode:
+          type:
+            - string
+            - "null"
+        displayFinancialStatus:
+          type:
+            - string
+            - "null"
+        displayFulfillmentStatus:
+          type:
+            - string
+            - "null"
+        sourceName:
+          type:
+            - string
+            - "null"
+        test:
+          type:
+            - boolean
+            - "null"
+        tags:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+        customer:
+          type:
+            - object
+            - "null"
+        subtotalPriceSet:
+          type:
+            - object
+            - "null"
+        totalPriceSet:
+          type:
+            - object
+            - "null"
+        totalTaxSet:
+          type:
+            - object
+            - "null"
+        totalDiscountsSet:
+          type:
+            - object
+            - "null"
+        totalShippingPriceSet:
+          type:
+            - object
+            - "null"
+        totalRefundedSet:
+          type:
+            - object
+            - "null"
+        lineItems:
+          type:
+            - object
+            - "null"
+        line_items_truncated:
+          type:
+            - boolean
+            - "null"
+  - name: customers
+    path: graphql.json
+    method: POST
+    body:
+      query: |-
+        query Read($first: Int!, $after: String, $query: String) {
+          customers(first: $first, after: $after, query: $query, sortKey: ID) {
+            nodes {
+              id firstName lastName createdAt updatedAt state verifiedEmail taxExempt tags locale
+              numberOfOrders
+              amountSpent { amount currencyCode }
+              defaultEmailAddress { emailAddress }
+              defaultPhoneNumber { phoneNumber }
+              defaultAddress { city provinceCode countryCodeV2 zip }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      variables:
+        first: 100
+        query: "updated_at:>='{{ stream_interval.start_time }}'"
+    records_path:
+      - data
+      - customers
+      - nodes
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - data
+        - customers
+        - pageInfo
+        - endCursor
+      param:
+        - variables
+        - after
+      inject_into: body_json
+      stop_condition: "{{ not response.data.customers.pageInfo.hasNextPage }}"
+    incremental:
+      cursor_field: updatedAt
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%dT%H:%M:%SZ"
+      lookback: PT10M
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        firstName:
+          type:
+            - string
+            - "null"
+        lastName:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        state:
+          type:
+            - string
+            - "null"
+        verifiedEmail:
+          type:
+            - boolean
+            - "null"
+        taxExempt:
+          type:
+            - boolean
+            - "null"
+        tags:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+        locale:
+          type:
+            - string
+            - "null"
+        numberOfOrders:
+          type:
+            - string
+            - "null"
+        amountSpent:
+          type:
+            - object
+            - "null"
+        defaultEmailAddress:
+          type:
+            - object
+            - "null"
+        defaultPhoneNumber:
+          type:
+            - object
+            - "null"
+        defaultAddress:
+          type:
+            - object
+            - "null"
+  - name: products
+    path: graphql.json
+    method: POST
+    body:
+      query: |-
+        query Read($first: Int!, $after: String, $query: String) {
+          products(first: $first, after: $after, query: $query, sortKey: ID) {
+            nodes {
+              id title handle status vendor productType createdAt updatedAt publishedAt tags
+              totalInventory tracksInventory
+              priceRangeV2 {
+                minVariantPrice { amount currencyCode }
+                maxVariantPrice { amount currencyCode }
+              }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      variables:
+        first: 100
+        query: "updated_at:>='{{ stream_interval.start_time }}'"
+    records_path:
+      - data
+      - products
+      - nodes
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - data
+        - products
+        - pageInfo
+        - endCursor
+      param:
+        - variables
+        - after
+      inject_into: body_json
+      stop_condition: "{{ not response.data.products.pageInfo.hasNextPage }}"
+    incremental:
+      cursor_field: updatedAt
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%dT%H:%M:%SZ"
+      lookback: PT10M
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        title:
+          type:
+            - string
+            - "null"
+        handle:
+          type:
+            - string
+            - "null"
+        status:
+          type:
+            - string
+            - "null"
+        vendor:
+          type:
+            - string
+            - "null"
+        productType:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        publishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        tags:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+        totalInventory:
+          type:
+            - integer
+            - "null"
+        tracksInventory:
+          type:
+            - boolean
+            - "null"
+        priceRangeV2:
+          type:
+            - object
+            - "null"
+  - name: product_variants
+    path: graphql.json
+    method: POST
+    body:
+      query: |-
+        query Read($first: Int!, $after: String, $query: String) {
+          productVariants(first: $first, after: $after, query: $query, sortKey: ID) {
+            nodes {
+              id title displayName sku price compareAtPrice position createdAt updatedAt
+              inventoryQuantity inventoryPolicy taxable availableForSale
+              product { id }
+              inventoryItem { id }
+              selectedOptions { name value }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      variables:
+        first: 100
+        query: "updated_at:>='{{ stream_interval.start_time }}'"
+    records_path:
+      - data
+      - productVariants
+      - nodes
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - data
+        - productVariants
+        - pageInfo
+        - endCursor
+      param:
+        - variables
+        - after
+      inject_into: body_json
+      stop_condition: "{{ not response.data.productVariants.pageInfo.hasNextPage }}"
+    incremental:
+      cursor_field: updatedAt
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%dT%H:%M:%SZ"
+      lookback: PT10M
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        title:
+          type:
+            - string
+            - "null"
+        displayName:
+          type:
+            - string
+            - "null"
+        sku:
+          type:
+            - string
+            - "null"
+        price:
+          type:
+            - string
+            - "null"
+        compareAtPrice:
+          type:
+            - string
+            - "null"
+        position:
+          type:
+            - integer
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        inventoryQuantity:
+          type:
+            - integer
+            - "null"
+        inventoryPolicy:
+          type:
+            - string
+            - "null"
+        taxable:
+          type:
+            - boolean
+            - "null"
+        availableForSale:
+          type:
+            - boolean
+            - "null"
+        product:
+          type:
+            - object
+            - "null"
+        inventoryItem:
+          type:
+            - object
+            - "null"
+        selectedOptions:
+          type:
+            - array
+            - "null"
+          items:
+            type: object
+  - name: inventory_items
+    path: graphql.json
+    method: POST
+    body:
+      query: |-
+        query Read($first: Int!, $after: String, $query: String) {
+          inventoryItems(first: $first, after: $after, query: $query) {
+            nodes {
+              id sku tracked requiresShipping createdAt updatedAt
+              countryCodeOfOrigin provinceCodeOfOrigin harmonizedSystemCode
+              unitCost { amount currencyCode }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      variables:
+        first: 100
+        query: "updated_at:>='{{ stream_interval.start_time }}'"
+    records_path:
+      - data
+      - inventoryItems
+      - nodes
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - data
+        - inventoryItems
+        - pageInfo
+        - endCursor
+      param:
+        - variables
+        - after
+      inject_into: body_json
+      stop_condition: "{{ not response.data.inventoryItems.pageInfo.hasNextPage }}"
+    incremental:
+      cursor_field: updatedAt
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%dT%H:%M:%SZ"
+      lookback: PT10M
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        sku:
+          type:
+            - string
+            - "null"
+        tracked:
+          type:
+            - boolean
+            - "null"
+        requiresShipping:
+          type:
+            - boolean
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        countryCodeOfOrigin:
+          type:
+            - string
+            - "null"
+        provinceCodeOfOrigin:
+          type:
+            - string
+            - "null"
+        harmonizedSystemCode:
+          type:
+            - string
+            - "null"
+        unitCost:
+          type:
+            - object
+            - "null"
+  # The query of the locations has no filter by time.
+  - name: locations
+    path: graphql.json
+    method: POST
+    body:
+      query: |-
+        query Read($first: Int!, $after: String) {
+          locations(first: $first, after: $after, includeInactive: true) {
+            nodes {
+              id name isActive createdAt updatedAt deactivatedAt
+              fulfillsOnlineOrders shipsInventory isFulfillmentService
+              address { address1 city provinceCode countryCode zip }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      variables:
+        first: 100
+    records_path:
+      - data
+      - locations
+      - nodes
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - data
+        - locations
+        - pageInfo
+        - endCursor
+      param:
+        - variables
+        - after
+      inject_into: body_json
+      stop_condition: "{{ not response.data.locations.pageInfo.hasNextPage }}"
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        isActive:
+          type:
+            - boolean
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        deactivatedAt:
+          type:
+            - string
+            - "null"
+        fulfillsOnlineOrders:
+          type:
+            - boolean
+            - "null"
+        shipsInventory:
+          type:
+            - boolean
+            - "null"
+        isFulfillmentService:
+          type:
+            - boolean
+            - "null"
+        address:
+          type:
+            - object
+            - "null"
+questions:
+  - "What was the total of the orders of each week?"
+  - "Which products sold the most units in the last 30 days?"
+  - "How many orders were cancelled, and for which reasons?"
+  - "Which customers spent the most?"
+  - "Which variants are out of stock?"
+  - "What is the value of the stock at cost?"

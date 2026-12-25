@@ -211,7 +211,8 @@ pub struct ExecutionFailure {
 }
 
 /// Bounded source failure evidence. A missing status means no HTTP response arrived.
-/// Provider text, request URLs, headers and manifest messages are never retained.
+/// Request URLs and headers are never retained. A retry rule's message is held in memory to be
+/// shown to a person, and is never serialized.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceHttpDiagnostic {
@@ -229,6 +230,9 @@ pub struct SourceHttpDiagnostic {
     /// the response had none, and on a failure with no response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    /// The `error_message` of the retry rule that matched (see [`super::source_message_note`]).
+    #[serde(skip)]
+    pub source_message: Option<super::SourceMessage>,
 }
 
 /// The response headers that carry a provider's request ID, tried in this order. Every other

@@ -249,6 +249,9 @@ pub struct ExecutionPlan {
     pub(super) requires_dynamic_resolution: bool,
     pub(super) streams: StreamSlots,
     pub(super) available_stream_keys: Vec<String>,
+    /// How many of the compiled streams, from the first, the source itself lists. The ones after
+    /// them are hidden parents, which no Pipeline can select (see `hidden_parents`).
+    pub(super) listed_streams: usize,
     pub(super) delegated_incremental: BTreeMap<usize, StreamDelegation>,
     pub(super) selected: Vec<usize>,
     pub(super) selected_modes: Vec<SyncMode>,
@@ -455,6 +458,7 @@ impl ExecutionPlan {
             insecure_http_hosts: crate::insecure_http::InsecureHttpHosts::none(),
             streams: StreamSlots::default(),
             streaming: Default::default(),
+            listed_streams: available_stream_keys.len(),
             available_stream_keys,
             delegated_incremental: BTreeMap::new(),
             selected,
@@ -624,7 +628,11 @@ impl ExecutionPlan {
     /// dynamic schema loaders are identified explicitly for bounded resolution
     /// by the source operation.
     pub fn discover_streams(&self) -> Vec<DiscoveredStream> {
-        self.discover_streams_by_index().into_values().collect()
+        self.discover_streams_by_index()
+            .into_iter()
+            .filter(|(index, _)| *index < self.listed_streams)
+            .map(|(_, stream)| stream)
+            .collect()
     }
 
     /// Compiled catalog entries keyed by their original source index.

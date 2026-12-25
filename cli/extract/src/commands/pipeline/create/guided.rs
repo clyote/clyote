@@ -182,12 +182,10 @@ fn looks_like_description(location: &str) -> bool {
 }
 
 fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, Vec<Problem>> {
-    let known: Vec<String> = source::collect(&args.dir)
-        .map_err(refused)?
-        .into_iter()
-        .map(|manifest| manifest.id)
-        .collect();
-    prompter.tell(&format!("Sources here: {}", known.join(", ")));
+    let manifests = source::collect(&args.dir).map_err(refused)?;
+    let named = source::named_with_stability(&manifests);
+    prompter.tell(&format!("Sources here: {}", named.join(", ")));
+    let known: Vec<String> = manifests.into_iter().map(|manifest| manifest.id).collect();
     let origin = ask(
         prompter,
         "Source: one of these ids, an OpenAPI document (file or URL), or the URL of one list of an API:",

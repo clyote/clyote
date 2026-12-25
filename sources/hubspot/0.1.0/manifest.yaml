@@ -1,0 +1,383 @@
+api_version: clyote/v1
+kind: manifest
+id: hubspot
+version: 0.1.0
+min_clyote: 0.3.1
+description: |
+  HubSpot: contacts, companies, deals and owners, through the CRM list endpoints of API version
+  2026-09. Read only.
+
+  Sign-in is the access token of a private app (or a service key) with the read scopes for
+  contacts, companies, deals and owners, given as a secret.
+
+  Every stream is read in full on every run; use `overwrite`. The list endpoints have no filter by
+  modification time. The search endpoint has one, but it returns at most 10,000 results for a
+  query and fails past that, and new or changed records can take a moment to appear in it, so an
+  incremental load built on it could lose rows without saying so. Archived (deleted) contacts,
+  companies and deals are not read, so a full refresh with `overwrite` drops them. Owners include
+  the archived ones, marked by `archived`.
+
+  An `overwrite` in which a selected stream has no record at all is refused by default, so for
+  an account without, say, any deal, leave that stream out, or set `reject_empty_overwrite: false`
+  in the destination's config.
+
+  The properties of a record are written as columns. Only the properties named in the manifest and
+  those HubSpot returns by default are read; a property that the account does not have is left
+  out. `dealstage` and `pipeline` hold internal ids, not their labels. `closedate` is kept as the
+  text HubSpot sends.
+
+  Not covered: custom properties, custom objects, the associations between records (which company
+  a contact or a deal belongs to), pipelines and stage labels, engagements and tickets.
+
+  Written from the public documentation, without access to an account:
+  https://developers.hubspot.com/docs/api-reference/latest/crm/objects/contacts/guide
+  https://developers.hubspot.com/docs/api-reference/latest/crm/objects/contacts/get-contacts
+  https://developers.hubspot.com/docs/api-reference/latest/crm/objects/companies/guide
+  https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/guide
+  https://developers.hubspot.com/docs/api-reference/latest/crm/owners/get-owners
+  https://developers.hubspot.com/docs/api-reference/latest/crm/search-the-crm
+  https://developers.hubspot.com/docs/developer-tooling/platform/usage-guidelines
+
+  The names of the service belong to their owner and imply no endorsement.
+config_schema:
+  type: object
+  additionalProperties: false
+  required:
+    - access_token
+  properties:
+    access_token:
+      description: The access token of a private app, or a service key, with read scopes.
+      type: string
+      secret: true
+base_url: https://api.hubapi.com/
+auth:
+  type: bearer
+  token: "{{ config.access_token }}"
+retry:
+  max_attempts: 6
+  max_total_wait_seconds: 300
+  backoff:
+    - from_header:
+        header: Retry-After
+        max_wait_seconds: 300
+    - exponential:
+        factor: 2
+  rules:
+    - action: fail
+      predicate: "{{ response.policyName == 'DAILY' }}"
+      error_message: The daily API request limit of the account is used up. It resets at midnight.
+    - action: retry
+      http_codes:
+        - 429
+        - 500
+        - 502
+        - 503
+        - 504
+api_budget:
+  max_requests: 100
+  window_seconds: 10
+check:
+  stream_names:
+    - owners
+streams:
+  - name: contacts
+    path: crm/objects/2026-09/contacts
+    method: GET
+    params:
+      limit: "100"
+      archived: "false"
+      properties: >-
+        email,firstname,lastname,company,jobtitle,lifecyclestage,hubspot_owner_id
+    records_path:
+      - results
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - paging
+        - next
+        - after
+      param: after
+    schema_normalization: default
+    transformations:
+      flatten_object:
+        path:
+          - properties
+        remove_original: true
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        email:
+          type:
+            - string
+            - "null"
+        firstname:
+          type:
+            - string
+            - "null"
+        lastname:
+          type:
+            - string
+            - "null"
+        company:
+          type:
+            - string
+            - "null"
+        jobtitle:
+          type:
+            - string
+            - "null"
+        lifecyclestage:
+          type:
+            - string
+            - "null"
+        hubspot_owner_id:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        archived:
+          type:
+            - boolean
+            - "null"
+  - name: companies
+    path: crm/objects/2026-09/companies
+    method: GET
+    params:
+      limit: "100"
+      archived: "false"
+      properties: >-
+        name,domain,industry,city,country,numberofemployees,annualrevenue,hubspot_owner_id
+    records_path:
+      - results
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - paging
+        - next
+        - after
+      param: after
+    schema_normalization: default
+    transformations:
+      flatten_object:
+        path:
+          - properties
+        remove_original: true
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        domain:
+          type:
+            - string
+            - "null"
+        industry:
+          type:
+            - string
+            - "null"
+        city:
+          type:
+            - string
+            - "null"
+        country:
+          type:
+            - string
+            - "null"
+        numberofemployees:
+          type:
+            - integer
+            - "null"
+        annualrevenue:
+          type:
+            - number
+            - "null"
+        hubspot_owner_id:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        archived:
+          type:
+            - boolean
+            - "null"
+  - name: deals
+    path: crm/objects/2026-09/deals
+    method: GET
+    params:
+      limit: "100"
+      archived: "false"
+      properties: >-
+        dealname,amount,dealstage,pipeline,closedate,dealtype,hubspot_owner_id
+    records_path:
+      - results
+    primary_key:
+      - id
+    pagination:
+      type: cursor
+      cursor_path:
+        - paging
+        - next
+        - after
+      param: after
+    schema_normalization: default
+    transformations:
+      flatten_object:
+        path:
+          - properties
+        remove_original: true
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        dealname:
+          type:
+            - string
+            - "null"
+        amount:
+          type:
+            - number
+            - "null"
+        dealstage:
+          type:
+            - string
+            - "null"
+        pipeline:
+          type:
+            - string
+            - "null"
+        closedate:
+          type:
+            - string
+            - "null"
+        dealtype:
+          type:
+            - string
+            - "null"
+        hubspot_owner_id:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        archived:
+          type:
+            - boolean
+            - "null"
+  - name: owners
+    path: crm/owners/2026-09
+    method: GET
+    params:
+      limit: "100"
+    records_path:
+      - results
+    primary_key:
+      - id
+    partitions:
+      values:
+        - "false"
+        - "true"
+      param: archived
+      inject_into: request_parameter
+    pagination:
+      type: cursor
+      cursor_path:
+        - paging
+        - next
+        - after
+      param: after
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+        email:
+          type:
+            - string
+            - "null"
+        firstName:
+          type:
+            - string
+            - "null"
+        lastName:
+          type:
+            - string
+            - "null"
+        type:
+          type:
+            - string
+            - "null"
+        userId:
+          type:
+            - integer
+            - "null"
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        archived:
+          type:
+            - boolean
+            - "null"
+
+questions:
+  - "How much deal amount sits in each dealstage of each pipeline?"
+  - "Which owners hold the most deals by amount?"
+  - "How many contacts were created in each month, by lifecyclestage?"
+  - "Which companies have the highest annualrevenue in each industry?"
+  - "Which contacts have no hubspot_owner_id?"
+  - "Which deals have a closedate in the past, and in which dealstage are they?"

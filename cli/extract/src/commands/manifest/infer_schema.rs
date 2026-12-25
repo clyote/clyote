@@ -524,9 +524,16 @@ pub(crate) fn sample_records(
         }
         Err(error) => {
             let diagnostic = error.source_http_diagnostic();
-            let note = clyote_core::execution::unanswered_note(diagnostic)
-                .or_else(|| clyote_core::execution::credential_note(diagnostic));
-            return Err(note.map_or_else(|| error.to_string(), |note| format!("{error}\n{note}")));
+            let mut said = error.to_string();
+            for note in clyote_core::execution::unanswered_note(diagnostic)
+                .or_else(|| clyote_core::execution::credential_note(diagnostic))
+                .into_iter()
+                .chain(clyote_core::execution::source_message_note(diagnostic))
+            {
+                said.push('\n');
+                said.push_str(&note);
+            }
+            return Err(said);
         }
     };
     let mut out = Vec::new();

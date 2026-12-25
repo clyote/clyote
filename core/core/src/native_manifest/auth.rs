@@ -96,6 +96,50 @@ pub(super) fn lower_auth(
             lower_token_headers(auth, path, &mut lowered)?;
             return Ok(lowered);
         }
+        "oauth2_jwt_bearer" => {
+            allow_fields(
+                auth,
+                path,
+                &[
+                    "token_url",
+                    "secret_key",
+                    "algorithm",
+                    "token_duration",
+                    "jwt_headers",
+                    "jwt_payload",
+                    "scopes",
+                ],
+            )?;
+            require_fields(auth, path, &["token_url", "secret_key", "algorithm"])?;
+            let mut assertion = json!({
+                "type": "JwtAuth",
+                "secret_key": auth["secret_key"],
+                "algorithm": auth["algorithm"],
+            });
+            copy_fields(
+                auth,
+                &mut assertion,
+                &[
+                    ("token_duration", "token_duration"),
+                    ("jwt_headers", "jwt_headers"),
+                    ("jwt_payload", "jwt_payload"),
+                ],
+            );
+            // The token request of this grant carries the assertion alone, so the scopes
+            // travel as a claim of it.
+            if let Some(scopes) = auth["scopes"].as_array() {
+                let scope: Vec<&str> = scopes.iter().filter_map(Value::as_str).collect();
+                if !scope.is_empty() {
+                    assertion["additional_jwt_payload"] = json!({"scope": scope.join(" ")});
+                }
+            }
+            return Ok(json!({
+                "type": "OAuth2Auth",
+                "use_profile_assertion": true,
+                "token_refresh_endpoint": auth["token_url"],
+                "profile_assertion": assertion,
+            }));
+        }
         "jwt" => {
             allow_fields(
                 auth,

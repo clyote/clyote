@@ -593,6 +593,7 @@ pub(super) fn extract(
         let _ = clyote_core::sources::failure::take_failure();
         let _ = clyote_core::sources::failure::take_refused_host();
         let _ = clyote_core::sources::failure::take_refused_source();
+        let _ = clyote_core::sources::failure::take_source_message();
         let _ = clyote_core::schema_drift::take_applied();
         let _ = clyote_core::schema_drift::take_refused();
         let _ = clyote_core::schema_drift::take_undeclared();
@@ -630,6 +631,8 @@ pub(super) fn extract(
         let step_failure = clyote_core::sources::failure::take_failure();
         let refused_host = clyote_core::sources::failure::take_refused_host();
         let refused_source = clyote_core::sources::failure::take_refused_source();
+        // What the retry rule that ended the run says, for the person who ran it.
+        let source_message = clyote_core::sources::failure::take_source_message();
         // What the schema drift check decided for this run: a refusal is printed with the field
         // and the types it names, and an applied change goes into the run's status output.
         let drift_applied = clyote_core::schema_drift::take_applied();
@@ -734,6 +737,11 @@ pub(super) fn extract(
             let said: Vec<String> = refused_host_line(&failure.code, refused_host.as_deref())
                 .into_iter()
                 .chain(refused_source.filter(|line| line.starts_with(&failure.code)))
+                .chain(
+                    source_message
+                        .as_ref()
+                        .map(|message| format!("Source message: {message}")),
+                )
                 .collect();
             let recorded_failure = matches!(
                 &result,
@@ -870,6 +878,7 @@ pub(super) fn extract(
                                 read: &read,
                                 warnings: &page_warnings,
                                 config: config.as_ref(),
+                                source_message: source_message.as_deref(),
                             },
                         );
                     }
@@ -887,6 +896,7 @@ pub(super) fn extract(
                     mark_progress(&mut value, &manifest, progress.as_ref());
                     mark_warnings(&mut value, &page_warnings);
                     mark_config(&mut value, config.as_ref());
+                    mark_source_message(&mut value, &manifest, source_message.as_deref());
                     value["runs"] = serde_json::json!(runs);
                     value["run_ids"] = serde_json::json!(run_ids);
                     console.out(&value.to_string());
@@ -909,6 +919,7 @@ pub(super) fn extract(
                             read: &read,
                             warnings: &page_warnings,
                             config: config.as_ref(),
+                            source_message: source_message.as_deref(),
                         },
                     );
                 }
@@ -1106,12 +1117,27 @@ struct ResultNotes<'a> {
     read: &'a BTreeMap<String, u64>,
     /// The published version of the config the Pipeline came from.
     config: Option<&'a config_location::Stamp>,
+    /// The message of the retry rule that ended the run.
+    source_message: Option<&'a str>,
 }
 
 /// Add `config`, the published version the run read: where, which number and its digest.
 pub(super) fn mark_config(value: &mut serde_json::Value, config: Option<&config_location::Stamp>) {
     if let Some(config) = config {
         value["config"] = config.to_json();
+    }
+}
+
+/// Add `source_message`, the message of the retry rule that ended a failed run.
+fn mark_source_message(
+    value: &mut serde_json::Value,
+    manifest: &clyote_core::commit::RunManifest,
+    message: Option<&str>,
+) {
+    if manifest.status == clyote_core::commit::TerminalStatus::Failed
+        && let Some(message) = message
+    {
+        value["source_message"] = serde_json::json!(message);
     }
 }
 
@@ -1172,6 +1198,7 @@ fn print_run_result(
         warnings,
         read,
         config,
+        source_message,
     } = notes;
     result::print_run_result_with(
         console,
@@ -1209,6 +1236,7 @@ fn print_run_result(
             mark_progress(value, manifest, progress);
             mark_warnings(value, warnings);
             mark_config(value, config);
+            mark_source_message(value, manifest, source_message);
             if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
                 && !schema_changes.is_empty()
             {

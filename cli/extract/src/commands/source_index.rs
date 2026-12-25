@@ -87,7 +87,13 @@ impl Entry {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Index {
     sources: BTreeMap<String, Vec<Entry>>,
+    /// The ids declared `stability: experimental`, each with what is not proven of it.
+    experimental: BTreeMap<String, String>,
 }
+
+/// What is not proven of an experimental id that gives no `experimental_reason` of its own.
+const NOT_PROVEN: &str =
+    "written from the public documentation, never run against the live service.";
 
 /// Why a document is not an index. The text names the first fault and never repeats a value of
 /// the document.
@@ -178,6 +184,7 @@ impl Index {
             .and_then(Value::as_object)
             .ok_or(IndexFault("it has no sources object"))?;
         let mut parsed = BTreeMap::new();
+        let mut experimental = BTreeMap::new();
         for (id, source) in sources {
             if !is_id(id) {
                 return Err(IndexFault("an id is not a manifest id"));
@@ -213,8 +220,15 @@ impl Index {
             }
             entries.sort_by_key(|entry| entry.number);
             parsed.insert(id.clone(), entries);
+            if text(source, "stability") == Some("experimental") {
+                let reason = text(source, "experimental_reason").unwrap_or(NOT_PROVEN);
+                experimental.insert(id.clone(), reason.to_owned());
+            }
         }
-        Ok(Self { sources: parsed })
+        Ok(Self {
+            sources: parsed,
+            experimental,
+        })
     }
 
     /// The index this binary embeds. It is a file of the repository that a test checks, so a
@@ -226,6 +240,29 @@ impl Index {
     /// Whether the index knows `id`.
     pub(crate) fn knows(&self, id: &str) -> bool {
         self.sources.contains_key(id)
+    }
+
+    /// `experimental` or `stable` for an id the index lists; `None` for any other.
+    pub(crate) fn stability(&self, id: &str) -> Option<&'static str> {
+        self.knows(id).then(|| {
+            if self.experimental.contains_key(id) {
+                "experimental"
+            } else {
+                "stable"
+            }
+        })
+    }
+
+    /// Whether `version` is later than every version of `id` listed here.
+    pub(crate) fn is_newer(&self, id: &str, version: Version) -> bool {
+        self.versions(id)
+            .last()
+            .is_some_and(|newest| newest.number < version)
+    }
+
+    /// What is not proven of `id`, when it is experimental.
+    pub(crate) fn experimental_reason(&self, id: &str) -> Option<&str> {
+        self.experimental.get(id).map(String::as_str)
     }
 
     /// The versions of `id`, oldest first; none for an id the index does not list.

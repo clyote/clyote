@@ -395,6 +395,9 @@ the provider's request ID from the response that ended the request: the first us
 headers `x-request-id`, `cf-ray` and `x-amzn-requestid`, visible ASCII, at most 128 bytes. No other
 header is kept, and a failure with no response, or a response without one of these headers,
 omits the field. A binary that predates the field refuses a run record that carries it.
+Beside `http_error`, the output of the command that ran can carry `source_message`, the
+[message of the manifest's retry rule](../reference/clyote-manifest.md#the-message-of-a-rule)
+that ended it. It is not part of `http_error`, run records, `status` or lifecycle events.
 The stable run `error_code` remains
 `execution_failed`. Failures without an HTTP cause omit the
 object. Authentication endpoint failures retain their authenticator error codes

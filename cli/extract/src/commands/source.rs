@@ -1,7 +1,7 @@
 //! The source manifests of a bundle and the ones this binary ships: `list manifests`,
 //! `show manifest` and `create manifest --from-registry`. The first two read files only and write
 //! nothing; the last writes one manifest.
-use super::source_index::{Index, MANIFEST_FILE};
+use super::source_index::{Index, MANIFEST_FILE, Version};
 #[cfg(feature = "http")]
 use super::source_pull;
 use super::values::{Role, text_of, values_of};
@@ -32,6 +32,19 @@ impl SourceManifest {
 
     pub(crate) fn document(&self) -> Option<Value> {
         clyote_core::parse_config_yaml(&self.bytes).ok()
+    }
+
+    /// `experimental` or `stable`, of the id this manifest is a version of: a shipped manifest, or
+    /// a local file with the bytes of a published version. A later version of an experimental id
+    /// (see [`is_later_version`]) keeps that word. `None` for a source type and for any other
+    /// manifest of the project's own.
+    pub(crate) fn stability(&self, index: &Index) -> Option<&'static str> {
+        let published =
+            self.path.is_none() || is_published(index, &self.id, &sha256_hex(&self.bytes));
+        index.stability(&self.id).filter(|stability| {
+            published
+                || (*stability == "experimental" && is_later_version(index, &self.id, &self.bytes))
+        })
     }
 
     fn version(&self) -> Option<String> {
@@ -216,6 +229,45 @@ fn is_published(index: &Index, id: &str, digest: &str) -> bool {
     })
 }
 
+/// Whether `bytes` say they are a version of `id` later than every one this release lists, as a
+/// pull from the registry writes it. Nothing proves where such a file came from, so this keeps a
+/// warning and nothing more: it is never a reason to call the file `stable`.
+fn is_later_version(index: &Index, id: &str, bytes: &[u8]) -> bool {
+    clyote_core::parse_config_yaml(bytes)
+        .ok()
+        .is_some_and(|document| {
+            document["id"].as_str() == Some(id)
+                && document["version"]
+                    .as_str()
+                    .and_then(Version::parse)
+                    .is_some_and(|version| index.is_newer(id, version))
+        })
+}
+
+/// The notice of an experimental source, for the manifest `bytes` under `id`; `None` when `id`
+/// is not experimental or the bytes are no published or later version of it.
+pub(crate) fn experimental_notice(id: &str, bytes: &[u8]) -> Option<String> {
+    let index = Index::embedded();
+    let reason = index.experimental_reason(id)?;
+    let holds = is_published(&index, id, &sha256_hex(bytes)) || is_later_version(&index, id, bytes);
+    holds.then(|| format!("source {id} is experimental: {reason}"))
+}
+
+/// The ids of `manifests`, as the guided question names them: an experimental one with the word.
+pub(crate) fn named_with_stability(manifests: &[SourceManifest]) -> Vec<String> {
+    let index = Index::embedded();
+    manifests
+        .iter()
+        .map(|manifest| {
+            if manifest.stability(&index) == Some("experimental") {
+                format!("{} (Experimental)", manifest.id)
+            } else {
+                manifest.id.clone()
+            }
+        })
+        .collect()
+}
+
 /// Every source manifest of the bundle and every shipped one, sorted by id. A local manifest under
 /// a shipped id is listed once, as local; see [`shadows`] for when it shadows the shipped one.
 pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
@@ -338,6 +390,7 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                     "path": source.path,
                     "shadows_shipped": source.shadows_shipped,
                     "versions": versions,
+                    "stability": source.stability(&index),
                 })
             })
             .collect();
@@ -372,11 +425,20 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                 } else {
                     available.join(",")
                 },
+                source.stability(&index).unwrap_or("-").to_owned(),
             ]
         })
         .collect();
     for line in table::listing(
-        &["ID", "VERSION", "KIND", "ORIGIN", "PATH", "AVAILABLE"],
+        &[
+            "ID",
+            "VERSION",
+            "KIND",
+            "ORIGIN",
+            "PATH",
+            "AVAILABLE",
+            "STABILITY",
+        ],
         rows,
         table::at_terminal(),
     ) {
@@ -603,6 +665,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     let values = values_of(&schema, Role::Source);
     let streams = streams_of(&document);
     let questions = clyote_core::native_manifest::questions(&document);
+    let stability = manifest.stability(&Index::embedded());
     if json {
         let mut described = json!({
             "schema_version": 1,
@@ -612,6 +675,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
             "kind": manifest.kind(),
             "origin": manifest.origin(),
             "path": manifest.path,
+            "stability": stability,
             "streams": streams,
             "values": values.iter().map(|value| value.to_json()).collect::<Vec<_>>(),
         });
@@ -634,6 +698,9 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
             None => "shipped".to_owned(),
         }
     );
+    if let Some(word) = stability {
+        outln!("stability: {word}");
+    }
     outln!("\nstreams:");
     for stream in &streams {
         let list = |key: &str| {

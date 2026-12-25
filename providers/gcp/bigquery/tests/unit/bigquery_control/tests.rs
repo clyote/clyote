@@ -1083,6 +1083,7 @@ mod execution_boundary {
                 retry_exhausted: false,
                 stop_reason: None,
                 request_id: None,
+                source_message: None,
             },
             SourceHttpDiagnostic {
                 status: Some(429),
@@ -1092,6 +1093,7 @@ mod execution_boundary {
                 retry_exhausted: true,
                 stop_reason: None,
                 request_id: None,
+                source_message: None,
             },
             SourceHttpDiagnostic {
                 status: Some(429),
@@ -1101,6 +1103,7 @@ mod execution_boundary {
                 retry_exhausted: false,
                 stop_reason: Some(SourceHttpStopReason::WaitExceedsBudget),
                 request_id: None,
+                source_message: None,
             },
         ] {
             let mut store = MemoryStore::default();

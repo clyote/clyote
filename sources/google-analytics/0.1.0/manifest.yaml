@@ -1,0 +1,889 @@
+api_version: clyote/v1
+kind: manifest
+id: google-analytics
+version: 0.1.0
+min_clyote: 0.4.4
+description: |
+  Google Analytics 4: six daily reports of one property, through the Data API (`v1beta`
+  `runReport`): `daily_overview`, `traffic_sources`, `pages`, `events`, `countries` and
+  `devices`. Read only.
+
+  Sign-in is a service account with a JSON key. Google does not review it.
+  1. In the Google Cloud console, pick or make a project and enable the Google Analytics Data API
+     in it.
+  2. Under IAM & Admin, Service accounts, create a service account. It needs no role in the
+     project.
+  3. Open the account, then Keys, Add key, Create new key, JSON. The file is downloaded once;
+     keep it as you keep a password. An organisation may forbid these keys (those made since May
+     2024 do by default): an administrator can allow them for the project, and without a key this
+     manifest cannot be used.
+  4. In Google Analytics, under Admin, open Access management of the property and add the e-mail
+     of the account (`client_email` in the file) as a Viewer. Leave the notification off.
+
+  The property ID is the number under Admin, Property settings; it is not the `G-` measurement ID.
+  Put the whole key file in a variable and name it when the Pipeline is created:
+
+      export GA_SERVICE_ACCOUNT_KEY="$(cat key.json)"
+      clyote create pipeline work --source google-analytics \
+        --source-value property_id=123456789 --source-value start_date=2026-01-01 \
+        --source-secret service_account_key=env:GA_SERVICE_ACCOUNT_KEY
+
+  Every stream can be read incrementally. `clyote create pipeline` writes them as `full_refresh`:
+  under `- name: daily_overview`, or another stream, in the Pipeline, write these two lines
+  instead:
+
+      sync_mode: incremental
+      write_mode: append_deduped
+
+  An incremental run reads the last seven days again, because Google processes data for 24 to 48
+  hours and some events arrive days late; `append_deduped` keeps one row for each day and each
+  combination of its dimensions. Attribution of key events can change for longer, up to 12 days:
+  a full refresh with `overwrite` reads everything again. Reports are asked for seven days at a
+  time, from `start_date`. Days are in the time zone of the property.
+
+  A row whose values are all zero is left out of the answer, so an incremental load keeps the old
+  row of a combination that fell to zero. Google may fold rare values into a row `(other)`, hold
+  rows back under its data thresholds, or sample a large report; the manifest does not mark this.
+  A property has 200,000 tokens a day and 40,000 an hour for this API: a long first read of a
+  large property can use them up, and the run then fails after it has waited a little.
+
+  An `overwrite` in which a selected stream has no record at all is refused by default, so leave
+  out a stream with nothing to read, or set `reject_empty_overwrite: false` in the destination's
+  config.
+
+  Not covered: a free choice of dimensions and metrics, realtime reports, funnels, and more than
+  one property in a Pipeline.
+
+  Written from the public documentation, without access to a property. Never run against the live
+  service. Tell us what you find. The pages read:
+  https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport
+  https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema
+  https://developers.google.com/analytics/devguides/reporting/data/v1/quotas
+  https://developers.google.com/analytics/devguides/reporting/data/v1/errors
+  https://developers.google.com/analytics/devguides/reporting/data/v1/property-id
+  https://developers.google.com/analytics/devguides/reporting/data/v1/changelog
+  https://developers.google.com/identity/protocols/oauth2/service-account
+  https://docs.cloud.google.com/iam/docs/keys-create-delete
+  https://support.google.com/analytics/answer/11198161
+  https://support.google.com/analytics/answer/9305788
+
+  The names of the service belong to their owner and imply no endorsement.
+config_schema:
+  type: object
+  additionalProperties: false
+  required:
+    - property_id
+    - start_date
+    - service_account_key
+  properties:
+    property_id:
+      description: The numeric ID of the property, from Admin, Property settings.
+      type: string
+      pattern: '^[0-9]+$'
+    start_date:
+      description: The first day to read, `YYYY-MM-DD`.
+      type: string
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    service_account_key:
+      description: The whole JSON key file of the service account.
+      type: string
+      secret: true
+    page_size:
+      description: Rows asked for in one request.
+      type: integer
+      minimum: 1
+      maximum: 250000
+      default: 10000
+base_url: https://analyticsdata.googleapis.com/v1beta/
+auth:
+  type: oauth2_jwt_bearer
+  token_url: https://oauth2.googleapis.com/token
+  secret_key: "{{ json_loads(config['service_account_key'])['private_key'] }}"
+  algorithm: RS256
+  token_duration: 3600
+  jwt_payload:
+    iss: "{{ json_loads(config['service_account_key'])['client_email'] }}"
+    aud: https://oauth2.googleapis.com/token
+  scopes:
+    - https://www.googleapis.com/auth/analytics.readonly
+retry:
+  # Server errors count against a quota of ten an hour, so few attempts.
+  max_attempts: 4
+  max_total_wait_seconds: 600
+  backoff:
+    - from_header:
+        header: Retry-After
+        max_wait_seconds: 600
+    - exponential:
+        factor: 5
+  rules:
+    - action: retry
+      http_codes:
+        - 429
+        - 500
+        - 502
+        - 503
+        - 504
+    - action: fail
+      http_codes:
+        - 401
+        - 403
+      failure_type: config_error
+      error_message: "Google Analytics refused the request: {{ response.error.message }}"
+    - action: fail
+      http_codes:
+        - 400
+      error_message: "Google Analytics refused the request: {{ response.error.message }}"
+check:
+  stream_names:
+    - daily_overview
+streams:
+  - name: daily_overview
+    path: "properties/{{ config.property_id }}:runReport"
+    method: POST
+    body:
+      dateRanges:
+        - startDate: "{{ stream_interval.start_time }}"
+          endDate: "{{ stream_interval.end_time }}"
+      dimensions:
+        - name: date
+      metrics:
+        - name: activeUsers
+        - name: newUsers
+        - name: sessions
+        - name: engagedSessions
+        - name: screenPageViews
+        - name: eventCount
+        - name: keyEvents
+        - name: totalRevenue
+        - name: averageSessionDuration
+        - name: bounceRate
+      orderBys:
+        - dimension:
+            dimensionName: date
+    records_path:
+      - rows
+    primary_key:
+      - property_id
+      - date
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+      inject_into: body_json
+      limit_inject_into: body_json
+    incremental:
+      cursor_field: date
+      format: "%Y-%m-%d"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%d"
+      step: P7D
+      granularity: P1D
+      lookback: P7D
+    transformations:
+      add_fields:
+        property_id:
+          value: "{{ config.property_id }}"
+          value_type: string
+        # A row holds values without names, in the order the request asked for them.
+        date:
+          value: "{{ format_datetime(record.dimensionValues[0].value, '%Y-%m-%d', '%Y%m%d') }}"
+          value_type: string
+        activeUsers:
+          value: "{{ record.metricValues[0].value }}"
+          value_type: integer
+        newUsers:
+          value: "{{ record.metricValues[1].value }}"
+          value_type: integer
+        sessions:
+          value: "{{ record.metricValues[2].value }}"
+          value_type: integer
+        engagedSessions:
+          value: "{{ record.metricValues[3].value }}"
+          value_type: integer
+        screenPageViews:
+          value: "{{ record.metricValues[4].value }}"
+          value_type: integer
+        eventCount:
+          value: "{{ record.metricValues[5].value }}"
+          value_type: integer
+        keyEvents:
+          value: "{{ record.metricValues[6].value }}"
+          value_type: number
+        totalRevenue:
+          value: "{{ record.metricValues[7].value }}"
+          value_type: number
+        averageSessionDuration:
+          value: "{{ record.metricValues[8].value }}"
+          value_type: number
+        bounceRate:
+          value: "{{ record.metricValues[9].value }}"
+          value_type: number
+      remove_fields:
+        - dimensionValues
+        - metricValues
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        property_id:
+          type:
+            - string
+            - "null"
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        activeUsers:
+          type:
+            - integer
+            - "null"
+        newUsers:
+          type:
+            - integer
+            - "null"
+        sessions:
+          type:
+            - integer
+            - "null"
+        engagedSessions:
+          type:
+            - integer
+            - "null"
+        screenPageViews:
+          type:
+            - integer
+            - "null"
+        eventCount:
+          type:
+            - integer
+            - "null"
+        keyEvents:
+          type:
+            - number
+            - "null"
+        totalRevenue:
+          type:
+            - number
+            - "null"
+        averageSessionDuration:
+          type:
+            - number
+            - "null"
+        bounceRate:
+          type:
+            - number
+            - "null"
+  - name: traffic_sources
+    path: "properties/{{ config.property_id }}:runReport"
+    method: POST
+    body:
+      dateRanges:
+        - startDate: "{{ stream_interval.start_time }}"
+          endDate: "{{ stream_interval.end_time }}"
+      dimensions:
+        - name: date
+        - name: sessionDefaultChannelGroup
+        - name: sessionSource
+        - name: sessionMedium
+        - name: sessionCampaignName
+      metrics:
+        - name: sessions
+        - name: engagedSessions
+        - name: activeUsers
+        - name: keyEvents
+        - name: totalRevenue
+      orderBys:
+        - dimension:
+            dimensionName: date
+        - dimension:
+            dimensionName: sessionDefaultChannelGroup
+        - dimension:
+            dimensionName: sessionSource
+        - dimension:
+            dimensionName: sessionMedium
+        - dimension:
+            dimensionName: sessionCampaignName
+    records_path:
+      - rows
+    primary_key:
+      - property_id
+      - date
+      - sessionDefaultChannelGroup
+      - sessionSource
+      - sessionMedium
+      - sessionCampaignName
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+      inject_into: body_json
+      limit_inject_into: body_json
+    incremental:
+      cursor_field: date
+      format: "%Y-%m-%d"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%d"
+      step: P7D
+      granularity: P1D
+      lookback: P7D
+    transformations:
+      add_fields:
+        property_id:
+          value: "{{ config.property_id }}"
+          value_type: string
+        # A row holds values without names, in the order the request asked for them.
+        date:
+          value: "{{ format_datetime(record.dimensionValues[0].value, '%Y-%m-%d', '%Y%m%d') }}"
+          value_type: string
+        sessionDefaultChannelGroup:
+          value: "{{ record.dimensionValues[1].value }}"
+          value_type: string
+        sessionSource:
+          value: "{{ record.dimensionValues[2].value }}"
+          value_type: string
+        sessionMedium:
+          value: "{{ record.dimensionValues[3].value }}"
+          value_type: string
+        sessionCampaignName:
+          value: "{{ record.dimensionValues[4].value }}"
+          value_type: string
+        sessions:
+          value: "{{ record.metricValues[0].value }}"
+          value_type: integer
+        engagedSessions:
+          value: "{{ record.metricValues[1].value }}"
+          value_type: integer
+        activeUsers:
+          value: "{{ record.metricValues[2].value }}"
+          value_type: integer
+        keyEvents:
+          value: "{{ record.metricValues[3].value }}"
+          value_type: number
+        totalRevenue:
+          value: "{{ record.metricValues[4].value }}"
+          value_type: number
+      remove_fields:
+        - dimensionValues
+        - metricValues
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        property_id:
+          type:
+            - string
+            - "null"
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        sessionDefaultChannelGroup:
+          type:
+            - string
+            - "null"
+        sessionSource:
+          type:
+            - string
+            - "null"
+        sessionMedium:
+          type:
+            - string
+            - "null"
+        sessionCampaignName:
+          type:
+            - string
+            - "null"
+        sessions:
+          type:
+            - integer
+            - "null"
+        engagedSessions:
+          type:
+            - integer
+            - "null"
+        activeUsers:
+          type:
+            - integer
+            - "null"
+        keyEvents:
+          type:
+            - number
+            - "null"
+        totalRevenue:
+          type:
+            - number
+            - "null"
+  - name: pages
+    path: "properties/{{ config.property_id }}:runReport"
+    method: POST
+    body:
+      dateRanges:
+        - startDate: "{{ stream_interval.start_time }}"
+          endDate: "{{ stream_interval.end_time }}"
+      dimensions:
+        - name: date
+        - name: hostName
+        - name: pagePath
+      metrics:
+        - name: screenPageViews
+        - name: activeUsers
+        - name: eventCount
+        - name: keyEvents
+        - name: userEngagementDuration
+      orderBys:
+        - dimension:
+            dimensionName: date
+        - dimension:
+            dimensionName: hostName
+        - dimension:
+            dimensionName: pagePath
+    records_path:
+      - rows
+    primary_key:
+      - property_id
+      - date
+      - hostName
+      - pagePath
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+      inject_into: body_json
+      limit_inject_into: body_json
+    incremental:
+      cursor_field: date
+      format: "%Y-%m-%d"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%d"
+      step: P7D
+      granularity: P1D
+      lookback: P7D
+    transformations:
+      add_fields:
+        property_id:
+          value: "{{ config.property_id }}"
+          value_type: string
+        # A row holds values without names, in the order the request asked for them.
+        date:
+          value: "{{ format_datetime(record.dimensionValues[0].value, '%Y-%m-%d', '%Y%m%d') }}"
+          value_type: string
+        hostName:
+          value: "{{ record.dimensionValues[1].value }}"
+          value_type: string
+        pagePath:
+          value: "{{ record.dimensionValues[2].value }}"
+          value_type: string
+        screenPageViews:
+          value: "{{ record.metricValues[0].value }}"
+          value_type: integer
+        activeUsers:
+          value: "{{ record.metricValues[1].value }}"
+          value_type: integer
+        eventCount:
+          value: "{{ record.metricValues[2].value }}"
+          value_type: integer
+        keyEvents:
+          value: "{{ record.metricValues[3].value }}"
+          value_type: number
+        userEngagementDuration:
+          value: "{{ record.metricValues[4].value }}"
+          value_type: number
+      remove_fields:
+        - dimensionValues
+        - metricValues
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        property_id:
+          type:
+            - string
+            - "null"
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        hostName:
+          type:
+            - string
+            - "null"
+        pagePath:
+          type:
+            - string
+            - "null"
+        screenPageViews:
+          type:
+            - integer
+            - "null"
+        activeUsers:
+          type:
+            - integer
+            - "null"
+        eventCount:
+          type:
+            - integer
+            - "null"
+        keyEvents:
+          type:
+            - number
+            - "null"
+        userEngagementDuration:
+          type:
+            - number
+            - "null"
+  - name: events
+    path: "properties/{{ config.property_id }}:runReport"
+    method: POST
+    body:
+      dateRanges:
+        - startDate: "{{ stream_interval.start_time }}"
+          endDate: "{{ stream_interval.end_time }}"
+      dimensions:
+        - name: date
+        - name: eventName
+      metrics:
+        - name: eventCount
+        - name: totalUsers
+      orderBys:
+        - dimension:
+            dimensionName: date
+        - dimension:
+            dimensionName: eventName
+    records_path:
+      - rows
+    primary_key:
+      - property_id
+      - date
+      - eventName
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+      inject_into: body_json
+      limit_inject_into: body_json
+    incremental:
+      cursor_field: date
+      format: "%Y-%m-%d"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%d"
+      step: P7D
+      granularity: P1D
+      lookback: P7D
+    transformations:
+      add_fields:
+        property_id:
+          value: "{{ config.property_id }}"
+          value_type: string
+        # A row holds values without names, in the order the request asked for them.
+        date:
+          value: "{{ format_datetime(record.dimensionValues[0].value, '%Y-%m-%d', '%Y%m%d') }}"
+          value_type: string
+        eventName:
+          value: "{{ record.dimensionValues[1].value }}"
+          value_type: string
+        eventCount:
+          value: "{{ record.metricValues[0].value }}"
+          value_type: integer
+        totalUsers:
+          value: "{{ record.metricValues[1].value }}"
+          value_type: integer
+      remove_fields:
+        - dimensionValues
+        - metricValues
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        property_id:
+          type:
+            - string
+            - "null"
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        eventName:
+          type:
+            - string
+            - "null"
+        eventCount:
+          type:
+            - integer
+            - "null"
+        totalUsers:
+          type:
+            - integer
+            - "null"
+  - name: countries
+    path: "properties/{{ config.property_id }}:runReport"
+    method: POST
+    body:
+      dateRanges:
+        - startDate: "{{ stream_interval.start_time }}"
+          endDate: "{{ stream_interval.end_time }}"
+      dimensions:
+        - name: date
+        - name: countryId
+        - name: country
+      metrics:
+        - name: activeUsers
+        - name: newUsers
+        - name: sessions
+        - name: engagedSessions
+        - name: keyEvents
+        - name: totalRevenue
+      orderBys:
+        - dimension:
+            dimensionName: date
+        - dimension:
+            dimensionName: countryId
+        - dimension:
+            dimensionName: country
+    records_path:
+      - rows
+    primary_key:
+      - property_id
+      - date
+      - countryId
+      - country
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+      inject_into: body_json
+      limit_inject_into: body_json
+    incremental:
+      cursor_field: date
+      format: "%Y-%m-%d"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%d"
+      step: P7D
+      granularity: P1D
+      lookback: P7D
+    transformations:
+      add_fields:
+        property_id:
+          value: "{{ config.property_id }}"
+          value_type: string
+        # A row holds values without names, in the order the request asked for them.
+        date:
+          value: "{{ format_datetime(record.dimensionValues[0].value, '%Y-%m-%d', '%Y%m%d') }}"
+          value_type: string
+        countryId:
+          value: "{{ record.dimensionValues[1].value }}"
+          value_type: string
+        country:
+          value: "{{ record.dimensionValues[2].value }}"
+          value_type: string
+        activeUsers:
+          value: "{{ record.metricValues[0].value }}"
+          value_type: integer
+        newUsers:
+          value: "{{ record.metricValues[1].value }}"
+          value_type: integer
+        sessions:
+          value: "{{ record.metricValues[2].value }}"
+          value_type: integer
+        engagedSessions:
+          value: "{{ record.metricValues[3].value }}"
+          value_type: integer
+        keyEvents:
+          value: "{{ record.metricValues[4].value }}"
+          value_type: number
+        totalRevenue:
+          value: "{{ record.metricValues[5].value }}"
+          value_type: number
+      remove_fields:
+        - dimensionValues
+        - metricValues
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        property_id:
+          type:
+            - string
+            - "null"
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        countryId:
+          type:
+            - string
+            - "null"
+        country:
+          type:
+            - string
+            - "null"
+        activeUsers:
+          type:
+            - integer
+            - "null"
+        newUsers:
+          type:
+            - integer
+            - "null"
+        sessions:
+          type:
+            - integer
+            - "null"
+        engagedSessions:
+          type:
+            - integer
+            - "null"
+        keyEvents:
+          type:
+            - number
+            - "null"
+        totalRevenue:
+          type:
+            - number
+            - "null"
+  - name: devices
+    path: "properties/{{ config.property_id }}:runReport"
+    method: POST
+    body:
+      dateRanges:
+        - startDate: "{{ stream_interval.start_time }}"
+          endDate: "{{ stream_interval.end_time }}"
+      dimensions:
+        - name: date
+        - name: deviceCategory
+        - name: operatingSystem
+        - name: browser
+      metrics:
+        - name: activeUsers
+        - name: sessions
+        - name: engagedSessions
+        - name: screenPageViews
+      orderBys:
+        - dimension:
+            dimensionName: date
+        - dimension:
+            dimensionName: deviceCategory
+        - dimension:
+            dimensionName: operatingSystem
+        - dimension:
+            dimensionName: browser
+    records_path:
+      - rows
+    primary_key:
+      - property_id
+      - date
+      - deviceCategory
+      - operatingSystem
+      - browser
+    pagination:
+      type: offset
+      page_size: "{{ config.page_size }}"
+      offset_param: offset
+      limit_param: limit
+      inject_into: body_json
+      limit_inject_into: body_json
+    incremental:
+      cursor_field: date
+      format: "%Y-%m-%d"
+      start:
+        datetime: "{{ config.start_date }}"
+        format: "%Y-%m-%d"
+      step: P7D
+      granularity: P1D
+      lookback: P7D
+    transformations:
+      add_fields:
+        property_id:
+          value: "{{ config.property_id }}"
+          value_type: string
+        # A row holds values without names, in the order the request asked for them.
+        date:
+          value: "{{ format_datetime(record.dimensionValues[0].value, '%Y-%m-%d', '%Y%m%d') }}"
+          value_type: string
+        deviceCategory:
+          value: "{{ record.dimensionValues[1].value }}"
+          value_type: string
+        operatingSystem:
+          value: "{{ record.dimensionValues[2].value }}"
+          value_type: string
+        browser:
+          value: "{{ record.dimensionValues[3].value }}"
+          value_type: string
+        activeUsers:
+          value: "{{ record.metricValues[0].value }}"
+          value_type: integer
+        sessions:
+          value: "{{ record.metricValues[1].value }}"
+          value_type: integer
+        engagedSessions:
+          value: "{{ record.metricValues[2].value }}"
+          value_type: integer
+        screenPageViews:
+          value: "{{ record.metricValues[3].value }}"
+          value_type: integer
+      remove_fields:
+        - dimensionValues
+        - metricValues
+    schema:
+      type: object
+      additionalProperties: true
+      properties:
+        property_id:
+          type:
+            - string
+            - "null"
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        deviceCategory:
+          type:
+            - string
+            - "null"
+        operatingSystem:
+          type:
+            - string
+            - "null"
+        browser:
+          type:
+            - string
+            - "null"
+        activeUsers:
+          type:
+            - integer
+            - "null"
+        sessions:
+          type:
+            - integer
+            - "null"
+        engagedSessions:
+          type:
+            - integer
+            - "null"
+        screenPageViews:
+          type:
+            - integer
+            - "null"
+questions:
+  - "How many active users and sessions did each day of the last month have?"
+  - "Which sources and campaigns brought the most sessions?"
+  - "Which pages were viewed the most in the last 30 days?"
+  - "How often did each event happen in each week?"
+  - "From which countries do the users come?"
+  - "What share of the sessions is on phones?"

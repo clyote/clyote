@@ -25,6 +25,9 @@ struct ReportWithNotices<'a> {
     /// Present only when the destination type is declared `experimental`: a notice, not a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_destination: Option<serde_json::Value>,
+    /// Present only when the source is a published or later version of an experimental manifest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    experimental_source: Option<serde_json::Value>,
     /// Present only when `extract.parallel` asks for more than the run reads or writes at once.
     #[serde(skip_serializing_if = "Option::is_none")]
     parallel_notice: Option<String>,
@@ -116,6 +119,30 @@ fn experimental_report(destination_type: &str) -> Option<serde_json::Value> {
             "destination_type": destination_type,
             "stability": "experimental",
             "notice": experimental_notice(destination_type),
+        })
+    })
+}
+
+/// The source id of `document` and the notice of it, when the source is experimental.
+fn experimental_source(
+    document: &serde_json::Value,
+    loaded: &clyote_core::ValidatedConfiguration,
+) -> Option<(String, String)> {
+    let id = document["source"]["manifest"].as_str()?;
+    let notice = super::source::experimental_notice(id, &loaded.source_bytes)?;
+    Some((id.to_owned(), notice))
+}
+
+/// The `experimental_source` block of the JSON report, when the source is experimental.
+fn experimental_source_report(
+    document: &serde_json::Value,
+    loaded: &clyote_core::ValidatedConfiguration,
+) -> Option<serde_json::Value> {
+    experimental_source(document, loaded).map(|(source_id, notice)| {
+        serde_json::json!({
+            "source_id": source_id,
+            "stability": "experimental",
+            "notice": notice,
         })
     })
 }
@@ -522,6 +549,7 @@ impl Checked {
             && loaded.plan.insecure_http_hosts().is_empty()
             && loaded.plan.interval_shorter_than_deadline().is_none()
             && !is_experimental(&loaded.destination_type)
+            && experimental_source(&self.document, loaded).is_none()
             && loaded.plan.protection().is_empty()
             && loaded.plan.record_as() == "fields"
             && load_warnings(loaded).is_empty()
@@ -545,6 +573,7 @@ impl Checked {
             insecure_transport: insecure_report(loaded),
             interval_warning: interval_report(loaded),
             experimental_destination: experimental_report(&loaded.destination_type),
+            experimental_source: experimental_source_report(&self.document, loaded),
             parallel_notice: self.held.clone(),
             kept_rows_notice: self.kept.clone(),
             record_as: record_as_report(loaded),
@@ -629,6 +658,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             ]
             .concat();
             let warnings = load_warnings(&loaded);
+            let source_notice = experimental_source(&document, &loaded);
             let report = loaded.report;
             clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
             clyote_runtime::outln!("Source type: {}", report.source_type);
@@ -704,6 +734,9 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             }
             if is_experimental(&loaded.destination_type) {
                 clyote_runtime::outln!("Notice: {}", experimental_notice(&loaded.destination_type));
+            }
+            if let Some((_, notice)) = source_notice {
+                clyote_runtime::outln!("Notice: {notice}");
             }
             if let Some(held) = held {
                 clyote_runtime::outln!("Notice: {held}");

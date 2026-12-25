@@ -259,6 +259,7 @@ fn status_projection_preserves_failed_http_evidence() {
                     retry_exhausted: false,
                     stop_reason: None,
                     request_id: None,
+                    source_message: None,
                 }),
             },
         )),

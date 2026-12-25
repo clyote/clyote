@@ -901,6 +901,11 @@ impl ExecutionPlan {
             }
             set_step("budget_init");
             let usage = Arc::new(super::concurrency::RunUsage::with_memory(run_memory));
+            for key in self.secrets.as_map().keys() {
+                if let Some(value) = crate::secret_paths::lookup(&config, key) {
+                    usage.secrets().hide_value(value);
+                }
+            }
             let budget = Arc::new(Mutex::new(self.budget_state(start, now)?));
             let retry_delay = Arc::new(Mutex::new(Duration::ZERO));
             let cursor_states_for_kinds = cursor_states.clone();

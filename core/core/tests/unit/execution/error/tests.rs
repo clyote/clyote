@@ -9,6 +9,7 @@ fn rate_limit() -> SourceHttpDiagnostic {
         retry_exhausted: false,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     }
 }
 
@@ -139,6 +140,7 @@ fn every_http_diagnostic_maps_to_one_stable_error_kind() {
         retry_exhausted: false,
         stop_reason,
         request_id: None,
+        source_message: None,
     };
     for (status, expected) in [
         (Some(401), "auth"),

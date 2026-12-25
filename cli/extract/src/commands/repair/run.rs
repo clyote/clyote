@@ -284,6 +284,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         let _ = clyote_core::sources::failure::take_failure();
         let _ = clyote_core::sources::failure::take_refused_host();
         let _ = clyote_core::sources::failure::take_refused_source();
+        let _ = clyote_core::sources::failure::take_source_message();
         let _ = clyote_core::sources::warnings::take();
         let result = {
             let owner = format!("local-{attempt_id}");
@@ -309,6 +310,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
         let step_failure = clyote_core::sources::failure::take_failure();
         let refused_host = clyote_core::sources::failure::take_refused_host();
         let refused_source = clyote_core::sources::failure::take_refused_source();
+        let source_message = clyote_core::sources::failure::take_source_message();
         // What the run warned about: an event for a log, a `Warning:` line for a person.
         let said = clyote_core::sources::warnings::take();
         if !clyote_runtime::view::for_steps() {
@@ -411,6 +413,7 @@ fn execute(mut args: RunArgs, console: &mut dyn Console, cancelled: &dyn Cancell
                 .ok()
                 .and_then(|(manifest, _)| manifest.repair_stop),
             manifest: result.as_ref().ok().map(|(manifest, _)| manifest),
+            source_message,
         };
         let report = Outcome {
             after: after.as_ref(),
