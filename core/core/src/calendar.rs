@@ -236,9 +236,7 @@ impl Calendar {
 
     fn local_at_or_before(&self, at: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let start = self.local_date(at).checked_add_days(Days::new(2))?;
-        start
-            .iter_days()
-            .rev()
+        days_back(start)
             .take(SEARCH_DAYS as usize)
             .filter(|date| self.matches_day(*date))
             .find_map(|date| {
@@ -291,10 +289,7 @@ impl Calendar {
                 return None;
             }
             if !self.matches_day(date) {
-                let previous = date
-                    .pred_opt()?
-                    .iter_days()
-                    .rev()
+                let previous = days_back(date.pred_opt()?)
                     .take_while(|day| *day >= first)
                     .find(|day| self.matches_day(*day))?;
                 // The last minute before the day after it starts.
@@ -307,6 +302,11 @@ impl Calendar {
             }
         }
     }
+}
+
+/// `date` and the days before it, the latest first.
+fn days_back(date: NaiveDate) -> impl Iterator<Item = NaiveDate> {
+    std::iter::successors(Some(date), |day| day.pred_opt())
 }
 
 fn whole_minute(at: DateTime<Utc>) -> Option<DateTime<Utc>> {

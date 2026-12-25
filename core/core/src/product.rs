@@ -93,6 +93,8 @@ pub mod telemetry {
     pub const NAMESPACE: &str = "clyote.";
     /// The event of an enrich stage that `clyote serve` will not run.
     pub const SERVE_STAGE_NOT_RUN_EVENT: &str = "clyote_serve_stage_not_run";
+    /// A tick of a schedule that `serve` holds until the run before it ends or a slot frees.
+    pub const SERVE_TICK_HELD_EVENT: &str = "clyote_serve_tick_held";
     /// The attribute of the span of a run that holds the `record_as` of its destination.
     pub const RUN_RECORD_AS: &str = "clyote.destination.record_as";
     /// The spans of `clyote remove`.

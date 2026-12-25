@@ -353,6 +353,10 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
                 "telemetry::SERVE_STAGE_NOT_RUN_EVENT",
             ),
             (
+                clyote_core::product::telemetry::SERVE_TICK_HELD_EVENT,
+                "telemetry::SERVE_TICK_HELD_EVENT",
+            ),
+            (
                 clyote_core::product::event::PARALLEL_ADJUSTED,
                 "event::PARALLEL_ADJUSTED",
             ),

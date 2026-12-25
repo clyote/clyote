@@ -39,6 +39,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use clyote_core::calendar::Calendar;
+use clyote_core::product::telemetry::SERVE_TICK_HELD_EVENT;
 use serde_json::{Value, json};
 
 use super::interval::{FailureBackoffPolicy, backoff_for_streak, pipeline_jitter};
@@ -1032,7 +1033,7 @@ pub(super) fn held_event(
     };
     let mut event = json!({
         "severity": severity,
-        "message": "clyote_serve_tick_held",
+        "message": SERVE_TICK_HELD_EVENT,
         "pipeline_id": pipeline_id,
         "idempotency_key": key,
         "reason": skip.reason(),
