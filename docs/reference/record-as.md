@@ -123,4 +123,4 @@ To choose the columns of your table, use `record_as`. Use `flatten` or `flatten_
 
 ## What was tried
 
-Runs that read the tables back cover a local directory, a DuckDB file, PostgreSQL, MySQL and SQL Server. `json` and `flat` have not been run against the object stores themselves, ClickHouse, BigQuery, Snowflake, Redshift, Databricks or Sheets.
+Runs that read the tables back cover a local directory, a DuckDB file, servers of PostgreSQL, MySQL, SQL Server and ClickHouse, and emulators of Cloud Storage, S3 and Azure Blob Storage. `json` and `flat` have not been run against the live object stores, BigQuery, Snowflake, Redshift, Databricks or Sheets.
