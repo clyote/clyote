@@ -1107,10 +1107,25 @@ impl ExecutionPlan {
             && serde_json::to_vec(&checkpoint.value)
                 .is_ok_and(|state| state.len() > MAX_CURSOR_STATE_BYTES - 256)
         {
-            return refuse(
+            // An open replacing repair of the range would refuse the other values as an overlap.
+            let abandon = repairs
+                .and_then(|repairs| {
+                    repairs.entries.values().find(|entry| {
+                        entry.status == RepairStatus::Open
+                            && entry.stream == stream
+                            && entry.dedup == RepairDedup::Replace
+                            && entry.overlaps(from, to)
+                    })
+                })
+                .map_or_else(String::new, |open| {
+                    format!("abandon the open repair {} first, and ", open.id)
+                });
+            return Err(RepairRefusal::new(
                 Code::PartitionStateFull,
-                "the stream has more partitions than its saved position can hold, so the repair cannot tell which ones to read again; use --dedup skip_existing or when_changed",
-            );
+                format!(
+                    "the stream has more partitions than its saved position can hold, so the repair cannot tell which ones to read again; {abandon}use --dedup skip_existing or when_changed"
+                ),
+            ));
         }
 
         let disposition = if let Some(entry) = existing {

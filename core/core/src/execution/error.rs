@@ -992,7 +992,7 @@ impl std::fmt::Display for ExecutionError {
             ),
             Self::RepairReplaceIgnored => write!(
                 f,
-                "{}: a partition answered with an error that the manifest ignores, so its rows cannot be replaced; nothing of this window was committed or deleted. Run the repair again when the source answers, or use --dedup skip_existing or when_changed.",
+                "{}: a partition or parent answered with an error that the manifest ignores, so its rows cannot be replaced; nothing of this window was committed or deleted. Run the repair again when the source answers, or use --dedup skip_existing or when_changed. If it never answers, leave it out of the stream's list: replace then deletes its rows of the period.",
                 self.code()
             ),
             Self::RepairDedupRead => write!(

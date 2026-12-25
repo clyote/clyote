@@ -667,6 +667,22 @@ fn replace_is_refused_when_the_saved_position_may_have_dropped_partitions() {
     assert!(ask(RepairDedup::SkipExisting, 817).is_ok());
     assert!(ask(RepairDedup::WhenChanged, 817).is_ok());
     assert!(ask(RepairDedup::Replace, 800).is_ok());
+
+    // With a replacing repair open, the other values are an overlap until it is abandoned.
+    let pointer_with = |partitions: usize| {
+        let state = (0..partitions)
+            .map(|n| (format!("{n:064x}"), json!("2026-05-01")))
+            .collect::<serde_json::Map<_, _>>();
+        pointer_named(&plan, "items", Value::Object(state))
+    };
+    let asked = request("2026-03-01", "2026-03-04", "P1D");
+    let first = plan.resolve_repair(&asked, Some(&pointer_with(1))).unwrap();
+    let open = with_entries(pointer_with(817), vec![entry_of(&first, 1)]);
+    let refusal = plan
+        .resolve_repair(&asked, Some(&open))
+        .err()
+        .expect("the state is full");
+    assert!(refusal.detail.contains("abandon the open repair"));
 }
 
 #[test]

@@ -2875,6 +2875,12 @@ fn a_replacing_repair_of_a_job_stream_stops_at_an_ignored_answer_that_is_not_no_
         failure, None,
         "a partition with no data does not stop the repair"
     );
+    // Running it again does not help with an answer that is always the same.
+    assert!(
+        crate::execution::ExecutionError::RepairReplaceIgnored
+            .to_string()
+            .contains("leave it out of the stream's list")
+    );
 }
 
 #[test]
