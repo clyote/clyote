@@ -47,45 +47,6 @@ pub fn commit_bigquery_query_success<S: CommitControlPort + ?Sized>(
     .map_err(clyote_core::commit::history_compatibility_error)
 }
 
-/// Recover an expired BigQuery attempt only when its recorded provider job
-/// completed successfully; otherwise leave the ordinary failed-run recovery
-/// path in control.
-pub fn recover_bigquery_query_success_with_history<S: CommitControlPort + ?Sized>(
-    store: &mut S,
-    pipeline_id: &str,
-    now: DateTime<Utc>,
-    timeout: std::time::Duration,
-    history: &mut clyote_core::commit::HistoryReadContext<'_>,
-) -> Result<Option<BigQueryCommitReceipt>, CommitError> {
-    history.check()?;
-    let pointer_path = clyote_core::commit::pointer_path(pipeline_id);
-    let Some(current) = history.complete(store.read(&pointer_path, history.timeout(timeout)?))?
-    else {
-        return Ok(None);
-    };
-    check_pointer_object(&current)?;
-    let pointer: CommitPointer =
-        serde_json::from_slice(&current.bytes).map_err(|_| CommitError::InvalidPointer)?;
-    if !pointer.has_valid_schema_version() {
-        return Err(CommitError::InvalidPointer);
-    }
-    let Some(active) = pointer.active_run.as_ref() else {
-        return Ok(None);
-    };
-    if active.lease_deadline > now {
-        return Err(CommitError::LeaseAlreadyHeld);
-    }
-    promote_expired_success(
-        store,
-        pipeline_id,
-        current.generation,
-        active,
-        now,
-        timeout,
-        history,
-    )
-}
-
 /// Promote the observed expired attempt when its intent has matching success
 /// evidence. The commit is fenced on the observed generation, owner, and fence.
 fn promote_expired_success<S: CommitControlPort + ?Sized>(

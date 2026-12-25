@@ -207,12 +207,12 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-/// Six of them name their event with a constant of `product::event`, which the scan of literals
-/// below does not see: `MORE_PAGES` and `CURSOR_WARNING` are run-scoped, as
+/// Seven of them name their event with a constant of `product::event`, which the scan of literals
+/// below does not see: `MORE_PAGES`, `CURSOR_WARNING` and `RUN_DEDUP_REFUSED` are run-scoped, as
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
 /// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING` and `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are
 /// process-scoped.
-const EMIT_SITES: usize = 63;
+const EMIT_SITES: usize = 64;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {
@@ -328,8 +328,13 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
         // The two partition-state events are built with `"message": name` from a table, so they
         // have no `"message": "…"` literal and are found as a quoted literal.
         let quoted = format!("\"{name}\"");
+        // `product` defines the name of this one, and the sources use the constant.
+        let constant = *name == clyote_core::product::event::RUN_DEDUP_REFUSED
+            && texts
+                .iter()
+                .any(|text| text.contains("event::RUN_DEDUP_REFUSED"));
         assert!(
-            names.contains(name) || texts.iter().any(|text| text.contains(&quoted)),
+            constant || names.contains(name) || texts.iter().any(|text| text.contains(&quoted)),
             "{name} is not in the source; the scan or the list is stale"
         );
     }
