@@ -638,12 +638,6 @@ const CORE_PROVIDER_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
         "core split: move provider-specific contracts",
     ),
     (
-        "core/core/src/serve_auth.rs",
-        "pub sub",
-        1,
-        "JWT subject claim matches the provider phrase scanner",
-    ),
-    (
         "core/core/src/commit.rs",
         "gcs",
         4,
@@ -4982,7 +4976,6 @@ const CLYOTE_TRANSFORM_CHAIN_CRATES: &[&str] = &[
 const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::CommitGranularity",
     "clyote_core::Diagnostic",
-    "clyote_core::LoadPorts",
     "clyote_core::LoadScope",
     "clyote_core::StageInput",
     "clyote_core::ValidatedConfiguration",
@@ -5012,7 +5005,6 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     // A local store and a configuration name are read from the folder on this machine.
     "clyote_core::home",
     "clyote_core::load_pipeline",
-    "clyote_core::load_pipeline_stream",
     "clyote_core::load_pipeline_with_family",
     "clyote_core::load_stage",
     "clyote_core::maintenance",

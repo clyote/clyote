@@ -2828,11 +2828,12 @@ impl HttpPort for IgnoredJobHttp {
     }
 }
 
+/// The rows of a view: each id and its version.
+type ViewRows = Vec<(String, i64)>;
+
 /// A replacing repair of a job stream with two partitions, one of whose jobs the source answers
 /// with an ignored `status`: the code of the failure, and the view before and after.
-fn replace_with_an_ignored_job(
-    status: u16,
-) -> (Option<&'static str>, Vec<(String, i64)>, Vec<(String, i64)>) {
+fn replace_with_an_ignored_job(status: u16) -> (Option<&'static str>, ViewRows, ViewRows) {
     let mut plan = job_plan_with(|source| {
         source["streams"][0]["reader"]["partition_by"] =
             json!({"type":"ListPartitions","values":["a","b"],"cursor_field":"tenant"});
