@@ -500,6 +500,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                     input.max_bytes,
                     &mut progress.clone(),
                     &mut self.retained,
+                    by_object.is_some(),
                 ) {
                     Ok(merged) => Some(merged),
                     // Nothing is staged and the run's rows are whole: merge by object.
@@ -669,6 +670,7 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             input.max_bytes,
             &mut progress.clone(),
             &mut self.retained,
+            false,
         )
         .map_err(in_stream(stream_index))?;
         drop(committed);
@@ -919,7 +921,7 @@ struct WholeMerge {
 }
 
 /// The whole merge of one stream in memory. A refusal that reached none of `new_records` leaves
-/// them there.
+/// them there, and with `keeps_rows` so does one for room that came later.
 #[allow(clippy::too_many_arguments)]
 fn merge_whole(
     format: DestinationFormat,
@@ -933,6 +935,7 @@ fn merge_whole(
     max_bytes: usize,
     progress: &mut dyn DeduplicationProgress,
     meter: &mut RetainedMeter,
+    keeps_rows: bool,
 ) -> Result<WholeMerge, ExecutionError> {
     if incremental {
         let before = meter.used();
@@ -947,6 +950,7 @@ fn merge_whole(
             max_bytes,
             progress,
             meter,
+            keeps_rows,
         )? {
             dedup::IncrementalOutcome::Merged(merged) => {
                 return Ok(WholeMerge {
@@ -975,6 +979,7 @@ fn merge_whole(
         max_bytes,
         progress,
         meter,
+        keeps_rows,
     )?;
     Ok(WholeMerge {
         rows: deduplicated.rows,

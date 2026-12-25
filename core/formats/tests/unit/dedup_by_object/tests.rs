@@ -542,6 +542,7 @@ fn by_object_equals_the_whole_merge_over_random_runs() {
                     1 << 20,
                     &mut reads,
                     &mut RetainedMeter::unbounded(),
+                    false,
                 )
                 .unwrap();
                 whole = write(
