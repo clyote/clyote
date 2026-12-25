@@ -271,7 +271,7 @@ impl SecretWritePort for SecretManager {
             .release(secret, Some(version), timeout)
     }
 
-    /// Add `value` as a new version of `secret` (AD-7 option a): the runtime identity holds
+    /// Add `value` as a new version of `secret`: the runtime identity holds
     /// `secretmanager.versions.add` on that named secret only. The request carries the payload's
     /// CRC32C, is bounded by `timeout`, and is never retried: a repeated add would leave two
     /// versions, and the caller fails the run on any error.
