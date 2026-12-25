@@ -1224,6 +1224,9 @@ fn a_planned_stage_is_checked_by_its_tool_in_a_folder_that_cannot_be_written() {
 
 #[path = "stages/model_key.rs"]
 mod model_key;
+#[cfg(feature = "ops")]
+#[path = "stages/newer_data.rs"]
+mod newer_data;
 #[path = "stages/query.rs"]
 mod query;
 
