@@ -1,9 +1,13 @@
 //! Unit tests for `clyote-redshift`: SigV4 signing, quoting, the polling state machine, the client
 //! token, and the destination document.
 
+use std::collections::{BTreeMap, VecDeque};
+use std::time::Duration;
+
 use clyote_redshift::{
-    DataApiError, DataApiHttpResponse, PollState, check_destination_document, classify_response,
-    client_token_for_run, qualified_table, quote_ident, sign_data_api_request,
+    DataApiConfig, DataApiError, DataApiHttpResponse, DataApiMethod, PollState, RedshiftHttpPort,
+    RedshiftTarget, check_destination_document, classify_response, client_token_for_run,
+    execute_statement, qualified_table, quote_ident, sign_data_api_request,
 };
 use clyote_s3_client::StaticCredentials;
 use serde_json::json;
@@ -100,6 +104,73 @@ fn polling_state_machine_classifies_statuses() {
         classify_response(&throttled),
         Err(DataApiError::ExecutionFailed { status: 429, .. })
     ));
+}
+
+/// Answers the Data API from a queue and records the action of each request.
+struct Scripted {
+    answers: VecDeque<&'static str>,
+    actions: Vec<String>,
+}
+
+impl RedshiftHttpPort for Scripted {
+    fn send(
+        &mut self,
+        _: DataApiMethod,
+        _: &str,
+        headers: &BTreeMap<String, String>,
+        _: &str,
+    ) -> Result<DataApiHttpResponse, String> {
+        self.actions.push(headers["x-amz-target"].clone());
+        let body = self.answers.pop_front().expect("an answer is scripted");
+        Ok(DataApiHttpResponse {
+            status: 200,
+            body: body.to_owned(),
+        })
+    }
+}
+
+#[test]
+fn a_statement_still_running_is_polled_until_it_finishes() {
+    let mut http = Scripted {
+        answers: VecDeque::from([
+            r#"{"Id":"statement-1"}"#,
+            r#"{"Status":"STARTED"}"#,
+            r#"{"Status":"FINISHED"}"#,
+        ]),
+        actions: Vec::new(),
+    };
+    let config = DataApiConfig {
+        region: "us-east-1".to_owned(),
+        target: RedshiftTarget::Serverless {
+            workgroup_name: "wg-test".to_owned(),
+            database: "dev".to_owned(),
+            secret_arn: None,
+        },
+        endpoint_override: None,
+        poll_interval: Duration::from_millis(1),
+        poll_timeout: Duration::from_secs(5),
+    };
+    let creds = StaticCredentials::new("AKIATEST", "SECRETTEST", None);
+    let id = execute_statement(
+        &mut http,
+        &config,
+        &creds,
+        "SELECT 1",
+        &[],
+        "token-1",
+        1_700_000_000,
+    )
+    .expect("the statement finishes");
+
+    assert_eq!(id, "statement-1");
+    assert_eq!(
+        http.actions,
+        [
+            "RedshiftData.ExecuteStatement",
+            "RedshiftData.DescribeStatement",
+            "RedshiftData.DescribeStatement",
+        ]
+    );
 }
 
 #[test]
