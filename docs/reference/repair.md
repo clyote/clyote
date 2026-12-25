@@ -405,7 +405,12 @@ What a failure leaves behind:
   (`incremental.format` and each of `read_formats`), such as a date-time without a zone, epoch seconds or
   milliseconds, or a date alone under `source_type: date-time`. A row with no value, or with one that is no date,
   is kept wherever it lies, as above.
-- A repair that reads every object of the view takes longer the larger the view, inside the run's deadline.
+- Two kinds of row can still lie in a folder a repair does not read, with `fallback_invalid: true`, and are then
+  kept beside the row written in their place: one whose date is spelled more loosely than the cursor's format writes
+  it (`2026-2-3T7:05:00Z`, or a space before the offset), and one loaded while the source sent another format than
+  the manifest reads now.
+- A repair that reads every object of the view takes longer the larger the view, inside the run's deadline, and an
+  object above 256 MiB stops it.
 - The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.
