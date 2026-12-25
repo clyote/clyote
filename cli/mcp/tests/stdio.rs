@@ -1088,6 +1088,17 @@ fn a_step_is_a_part_of_the_checked_pipeline_and_never_another_file() {
     );
     assert_eq!(planned["isError"], false, "{planned}");
     assert!(!planned.to_string().contains("another"), "{planned}");
+
+    // One part a call: a stage and a step are two.
+    let both = session.call(
+        "run",
+        json!({"pipeline": "pipelines/pipeline.yaml", "stage": "x", "step": "extract", "plan": true}),
+    );
+    assert_eq!(codes(&both), ["CLY-MCP-ARGUMENT-INVALID"], "{both}");
+    assert_eq!(
+        both["structuredContent"]["diagnostics"][0]["path"],
+        "/arguments/step"
+    );
 }
 
 /// The manifest helpers hand back what the command printed: the description of a source, the result of the
