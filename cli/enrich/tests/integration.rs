@@ -17,6 +17,9 @@ mod batch_blobs;
 mod batch_gcs;
 #[path = "batch_stage.rs"]
 mod batch_stage;
+#[cfg(feature = "s3")]
+#[path = "control_records.rs"]
+mod control_records;
 #[path = "cross_binary_state.rs"]
 mod cross_binary_state;
 #[path = "describe.rs"]

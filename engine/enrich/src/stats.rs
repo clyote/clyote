@@ -87,6 +87,9 @@ pub struct OperationRunStats {
     pub items: u64,
     /// Present for a classification.
     pub classification: Option<ClassificationStats>,
+    /// The model the operation asked, as the document names it. Records of the releases before
+    /// 0.4.2 have none.
+    pub model: Option<String>,
 }
 
 fn string_of<'a>(row: &'a EnrichedRow, column: &str) -> Option<&'a str> {
@@ -232,6 +235,7 @@ impl OperationRunStats {
             cost_usd: paid.cost_usd,
             items,
             classification,
+            model: None,
         }
     }
 
@@ -254,6 +258,9 @@ impl OperationRunStats {
         put("output_tokens", json!(self.output_tokens));
         put("cost_usd", json!(self.cost_usd));
         put("items", json!(self.items));
+        if let Some(model) = &self.model {
+            put("model", json!(model));
+        }
         if let Some(c) = &self.classification {
             put(
                 "classification",
@@ -300,6 +307,7 @@ impl OperationRunStats {
                 .filter(|c| c.is_finite() && *c >= 0.0)?,
             items: number("items")?,
             classification,
+            model: text_of("model"),
         })
     }
 }

@@ -153,8 +153,9 @@ One row for each operation of each table of an [`enrich`](enrich.md) run that co
 | `cost_usd` | numeric | The estimate the run used. |
 | `items` | bigint | Rows that got a result. |
 | `recorded_at` | timestamptz | As in `clyote_control_runs`. |
+| `model` | text | The model the operation asked, as the document names it. `NULL` for a run of a release before 0.4.2. |
 
-The records name no model, so there is no column for it. What a failed run paid is not here: [the spend records](enrich.md) count it, without the run.
+With a `control` block, the runs of 0.4.2 and later are here: what an earlier release recorded of them is beside the data, not in the database. What a failed run paid is not here: [the spend records](enrich.md) count it, without the run.
 
 ## Six questions
 
@@ -231,4 +232,4 @@ A view reads and parses the records each time it is queried, so a question over 
 
 ## What a later release may change
 
-A later release may add a column at the end of a view, or add a view. It never renames, removes or moves a column. The version of a view is its comment, `clyote:run-view:v1`, and a release that finds a higher version leaves the views as they are, so an older release can run beside a newer one.
+A later release may add a column at the end of a view, or add a view. It never renames, removes or moves a column. The version of a view is its comment, `clyote:run-view:v2`, and a release that finds a higher version leaves the views as they are, so an older release can run beside a newer one.

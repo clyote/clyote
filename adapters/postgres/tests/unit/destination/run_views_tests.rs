@@ -112,6 +112,7 @@ const RELEASED: [(&str, &[&str]); 6] = [
             "cost_usd",
             "items",
             "recorded_at",
+            "model",
         ],
     ),
 ];
@@ -132,7 +133,7 @@ fn no_released_relation_or_column_goes_away() {
         assert_eq!(declared, columns, "{name}");
     }
     assert_eq!(RELEASED.len(), RELATIONS.len());
-    assert_eq!(RELATIONS_VERSION, 1);
+    assert_eq!(RELATIONS_VERSION, 2);
 }
 
 #[test]
@@ -161,7 +162,7 @@ fn every_part_of_a_view_is_put_in() {
             sql.contains("\"clyote\".\"clyote_control_objects\""),
             "{sql}"
         );
-        assert!(sql.ends_with("IS 'clyote:run-view:v1'"), "{sql}");
+        assert!(sql.ends_with("IS 'clyote:run-view:v2'"), "{sql}");
     }
     for (name, function) in FUNCTIONS {
         let sql = expand(function, "clyote");

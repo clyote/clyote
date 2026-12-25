@@ -90,6 +90,10 @@ pub enum CommitError {
 /// The code of [`CommitError::ControlMoved`].
 pub const CONTROL_MOVED: &str = "CLY-CONTROL-MOVED";
 
+/// What [`CommitControlPort::recorded_elsewhere`] calls the destination, when the records were
+/// beside its data.
+pub const DESTINATION_PLACE: &str = "the destination itself, with no control block";
+
 impl CommitError {
     /// The registered diagnostic code of this failure, with no value, path or provider text.
     pub fn code(&self) -> &'static str {
@@ -314,6 +318,23 @@ pub trait CommitControlPort: Send {
         Ok(())
     }
 
+    /// Say beside the data that a tool keeps records of its own for `pipeline_id` in the place a
+    /// `control` block names, before the first of them is written there. A release that looks for
+    /// them beside the data, where it cannot see the new ones, is then refused instead of paying
+    /// for the same work again. A store that keeps no record of where records are keeps the
+    /// default, which writes nothing. A wrapper forwards it.
+    ///
+    /// # Errors
+    /// [`CommitError::ControlMoved`] for a place the pipeline must not use, or the failure of a
+    /// read or of the write.
+    fn hold_tool_records(
+        &mut self,
+        _pipeline_id: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        Ok(())
+    }
+
     /// Read the record of where the records of `pipeline_id` are again, from the store and not from
     /// what was read before, and refuse a place the pipeline has left
     /// ([`CommitError::ControlMoved`]). Every operation that deletes asks just before it does: a
@@ -498,6 +519,14 @@ impl CommitControlPort for Box<dyn CommitControlPort> {
         timeout: std::time::Duration,
     ) -> Result<(), CommitError> {
         (**self).refuse_other_data(pipeline_id, prefixes, timeout)
+    }
+
+    fn hold_tool_records(
+        &mut self,
+        pipeline_id: &str,
+        timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        (**self).hold_tool_records(pipeline_id, timeout)
     }
 
     fn confirm_place(

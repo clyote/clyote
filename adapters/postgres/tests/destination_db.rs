@@ -3347,7 +3347,7 @@ fn the_run_views_are_made_once_and_left_to_a_newer_release() {
     drop(PgControlStore::connect(&config, &password()).unwrap());
     assert_eq!(
         comment("clyote_control_runs").as_deref(),
-        Some("clyote:run-view:v1")
+        Some("clyote:run-view:v2")
     );
     assert!(world.table_exists("clyote_control_checks"));
     let kept = world.rows(&format!(

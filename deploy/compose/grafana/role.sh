@@ -8,7 +8,7 @@ views="SELECT count(*) FROM pg_views WHERE schemaname = 'public' AND viewname IN
 deadline=$((SECONDS + 300))
 until [ "$(psql -X -tAc "$views")" = 2 ]; do
   if [ "$SECONDS" -ge "$deadline" ]; then
-    echo "The views clyote_control_runs and clyote_control_run_streams do not exist. Clyote 0.4.1 or later makes them in a run: check the image and read \`docker compose logs clyote\`." >&2
+    echo "The views clyote_control_runs and clyote_control_run_streams do not exist. Clyote 0.4.2 or later makes them in a run: check the image and read \`docker compose logs clyote\`." >&2
     exit 1
   fi
   sleep 5

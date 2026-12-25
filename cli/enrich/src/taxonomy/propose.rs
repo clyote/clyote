@@ -229,7 +229,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         .unwrap_or_default();
     crate::store::remember_prefix(loaded, &prefix);
     let results = match ProcessStores::open(loaded, &bucket, &prefix) {
-        Ok(store) => Arc::new(ResultStore::for_process(store, &prefix)),
+        Ok(store) => Arc::new(ResultStore::of_stage(store, loaded, &prefix)),
         Err(code) => return start_failed(console, json, None, None, code, None),
     };
     let path = clyote_enrich::draft_path(&loaded.pipeline_id, &name, version);
@@ -375,6 +375,10 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
             );
         }
     };
+    // What is about to be paid for is recorded where the Pipeline's records are.
+    if let Err(detail) = results.hold() {
+        return failed(console, json, write_failed(detail));
+    }
     let today = chrono::Utc::now().date_naive();
     let prior_tokens = match crate::spend::spent_in(
         &results,

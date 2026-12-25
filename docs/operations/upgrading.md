@@ -1,5 +1,14 @@
 # Upgrading
 
+## From 0.4.0 to 0.4.2
+
+This is for a Pipeline with an `enrich` stage and a `control` block, in its own file or from `settings.yaml`. Others have nothing to do.
+
+- **What `enrich` keeps moves to the control place:** the cache of model answers, the spend and stats records, the taxonomy files and locks and the state of batch jobs. What 0.4.0 wrote beside the data is still read, so nothing is paid again and no limit starts again from zero. There is nothing to copy by hand. See [What `enrich` keeps](../reference/destinations/README.md#what-enrich-keeps).
+- **The identity of the control place writes more.** It creates, reads, lists and deletes under `_clyote/control/enrich/` there, or writes rows of `clyote_control_objects`. Grant that before the first run, and keep the rights on the destination bucket: the former records are read there, and batch files stay there.
+- **Upgrade every process of the Pipeline together.** After the first run of 0.4.2, 0.4.0 is refused for that stage (`CLY-CONTROL-MOVED`), also `status` and `query`. Let a run of the earlier release finish before the first run of 0.4.2: what it pays for meanwhile may be paid again, and counted late.
+- **There is no way back.** An earlier release does not see the records of the control place. Do not edit `place.json` to make it run again: it would pay for the same answers a second time.
+
 ## From 0.3.3 to 0.4.0
 
 Your data, state and documents stay where they are, and your pipelines and manifests are not changed. The first `clyote create pipeline` writes `product.lock` and the files of `schemas/` again for the new release: commit them. Do the first point before you upgrade.

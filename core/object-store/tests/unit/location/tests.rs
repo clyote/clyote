@@ -34,3 +34,22 @@ fn a_refusal_prints_the_control_block_of_the_recorded_place() {
     assert!(write.contains("settings.yaml"), "{write}");
     assert!(block.is_empty(), "{block}");
 }
+
+#[test]
+fn a_record_of_tool_records_has_a_version_of_its_own_and_keeps_it() {
+    let place = json!({"type": "gcs", "bucket": "records"});
+    let bytes = record_bytes(&place, true, &[Value::Null], true);
+    let written: Value = serde_json::from_slice(&bytes).unwrap();
+    // The releases before 0.4.2 read version 1 alone, so they refuse this one.
+    assert_eq!(written["version"], 2);
+    let record = parse(&bytes).expect("this build reads it");
+    assert!(record.tools && record.committed);
+    assert_eq!(record.control, place);
+    assert_eq!(record.left, [Value::Null]);
+
+    let plain = record_bytes(&place, false, &[], false);
+    let written: Value = serde_json::from_slice(&plain).unwrap();
+    assert_eq!(written["version"], 1);
+    assert!(!parse(&plain).unwrap().tools);
+    assert!(parse(br#"{"version":3,"control":null}"#).is_none());
+}

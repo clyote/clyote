@@ -114,6 +114,14 @@ impl<T: CommitControlPort> CommitControlPort for ControlOnly<T> {
         self.0.refuse_other_data(pipeline_id, prefixes, timeout)
     }
 
+    fn hold_tool_records(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.0.hold_tool_records(pipeline_id, timeout)
+    }
+
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         self.0.confirm_place(pipeline_id, timeout)
     }
@@ -305,6 +313,14 @@ impl CommitControlPort for DestinationStore {
         timeout: Duration,
     ) -> Result<(), CommitError> {
         self.ports.refuse_other_data(pipeline_id, prefixes, timeout)
+    }
+
+    fn hold_tool_records(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        self.ports.hold_tool_records(pipeline_id, timeout)
     }
 
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {

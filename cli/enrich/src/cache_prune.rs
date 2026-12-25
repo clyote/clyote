@@ -10,10 +10,14 @@
 //! several stores, a `destination` or `output.prefix` of their own: each is listed, and the plan
 //! adds them up.
 //!
-//! The cache is shared by every pipeline of a destination, and an entry of a pipeline nobody named
-//! looks unreferenced. So the prune first looks at the project's other pipelines and refuses when
-//! one of them has an enrich stage on the same destination, or cannot be read. Without `--delete`
+//! The cache is shared by every pipeline of a destination, and by every one whose `control` block
+//! names the same place, and an entry of a pipeline nobody named looks unreferenced. So the prune
+//! first looks at the project's other pipelines and refuses when one of them has an enrich stage
+//! on the same destination or the same control place, or cannot be read. Without `--delete`
 //! nothing is created or written.
+//!
+//! With a `control` block, the entries in the place it names and those an earlier release left
+//! beside the data are both listed and removed.
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{PIPELINES, Places};
@@ -23,6 +27,7 @@ use std::process::ExitCode;
 
 use chrono::Utc;
 use clyote_core::ValidatedConfiguration;
+use clyote_core::destinations::{DestinationStore, declared_place};
 use clyote_core::transform::{Tool, pipeline_document, stages};
 use clyote_enrich::{CachedResult, OperationKind, PruneEntry};
 use clyote_runtime::result::{Console, Process};
@@ -125,9 +130,21 @@ fn live_digests(args: &PruneArgs) -> Result<(BTreeSet<String>, Vec<validate::Val
     Ok((live, stores))
 }
 
-/// Where a stage keeps its paid results: the destination's type, its bucket or directory, and the
-/// prefix.
-type Shelf = (String, String, String);
+/// Where a stage keeps its paid results.
+#[derive(PartialEq)]
+struct Shelf {
+    /// Beside its data: the destination's type, its bucket or directory, and the prefix.
+    data: (String, String, String),
+    /// The place its `control` block names, when there is one.
+    control: Option<String>,
+}
+
+impl Shelf {
+    /// Whether the two stages may have entries in one place.
+    fn shares(&self, other: &Self) -> bool {
+        self.data == other.data || (self.control.is_some() && self.control == other.control)
+    }
+}
 
 fn shelf(loaded: &ValidatedConfiguration) -> Shelf {
     let (bucket, prefix) = loaded
@@ -144,11 +161,15 @@ fn shelf(loaded: &ValidatedConfiguration) -> Shelf {
     } else {
         bucket
     };
-    (
-        loaded.destination_type.clone(),
-        bucket,
-        prefix.trim_matches('/').to_owned(),
-    )
+    Shelf {
+        data: (
+            loaded.destination_type.clone(),
+            bucket,
+            prefix.trim_matches('/').to_owned(),
+        ),
+        control: declared_place(&loaded.destination_type, &loaded.destination_bytes)
+            .map(|place| place.place().to_string()),
+    }
 }
 
 fn same_file(path: &Path) -> PathBuf {
@@ -210,7 +231,7 @@ fn unnamed_sharers(others: &[(PathBuf, String)], shelves: &[Shelf]) -> Result<()
         };
         for stage in stages(&document, Tool::Enrich) {
             match load_documents_offline(Some(path), Some(stage.id)) {
-                Ok(loaded) if shelves.contains(&shelf(&loaded)) => {
+                Ok(loaded) if shelves.iter().any(|held| held.shares(&shelf(&loaded))) => {
                     sharing.push(word.clone());
                     break;
                 }
@@ -229,8 +250,8 @@ fn unnamed_sharers(others: &[(PathBuf, String)], shelves: &[Shelf]) -> Result<()
             .map(|word| format!("--keep {word}"))
             .collect();
         reasons.push(format!(
-            "these pipelines have an enrich stage on the same destination and are not named, so \
-             their cache entries would count as unreferenced: {}. Add {}.",
+            "these pipelines have an enrich stage on the same destination or control place and \
+             are not named, so their cache entries would count as unreferenced: {}. Add {}.",
             sharing.join(", "),
             keep.join(" ")
         ));
@@ -273,8 +294,8 @@ struct Pruned {
     deleted: u64,
 }
 
-/// Lists the field entries of the store of `loaded`, removes the deletable ones when `args` asks,
-/// and adds what it found to `total`. `Err` names the step that failed.
+/// Opens the store of `loaded` and prunes its field entries, adding what it found to `total`.
+/// `Err` names the step that failed.
 fn prune_store(
     args: &PruneArgs,
     loaded: &ValidatedConfiguration,
@@ -294,16 +315,29 @@ fn prune_store(
     };
     let store = opened
         .map_err(|_| "destination")?
-        .map(|store| ResultStore::for_process(store, &prefix));
-    let paths = store
-        .as_ref()
-        .map_or_else(|| Ok(Vec::new()), |store| store.list_objects(FIELD_CACHE))
-        .map_err(|_| "list_cache")?;
+        .map(|store| ResultStore::of_stage(store, loaded, &prefix));
+    if let Some(store) = &store {
+        // One page at a time: neither the listing nor the entries of a large cache are held whole.
+        for page in store.cache_pages(FIELD_CACHE) {
+            prune_page(args, loaded, store, &page, live, total)?;
+        }
+    }
+    Ok(())
+}
+
+/// Lists the field entries whose path starts with `page`, removes the deletable ones when `args`
+/// asks, and adds what it found to `total`.
+fn prune_page(
+    args: &PruneArgs,
+    loaded: &ValidatedConfiguration,
+    store: &ResultStore<DestinationStore>,
+    page: &str,
+    live: &BTreeSet<String>,
+    total: &mut Pruned,
+) -> Result<(), &'static str> {
+    let paths = store.list_objects(page).map_err(|_| "list_cache")?;
     let mut entries = Vec::with_capacity(paths.len());
-    for (store, path) in store
-        .iter()
-        .flat_map(|store| paths.iter().map(move |path| (store, path)))
-    {
+    for path in &paths {
         let Ok(Some(text)) = store.read_object(path) else {
             continue;
         };
@@ -329,12 +363,10 @@ fn prune_store(
         });
     }
     let plan = clyote_enrich::prune_plan(&entries, live, Utc::now(), args.retention_days);
-    if let Some(store) = store.as_ref().filter(|_| args.delete) {
-        if !plan.deletable.is_empty() {
-            store
-                .confirm_place(&loaded.pipeline_id)
-                .map_err(|_| "control_location")?;
-        }
+    if args.delete && !plan.deletable.is_empty() {
+        store
+            .confirm_place(&loaded.pipeline_id)
+            .map_err(|_| "control_location")?;
         for path in &plan.deletable {
             match store.delete_object(path) {
                 Ok(true) => total.deleted += 1,

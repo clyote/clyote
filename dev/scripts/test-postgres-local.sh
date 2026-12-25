@@ -184,6 +184,10 @@ for stage in \
   read -r package test <<<"$stage"
   check stage "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p "$package" --features postgres-destination --test integration "$test" -- --ignored --exact --nocapture
 done
+# A Clyote Enrich stage keeps what it pays for and spends in this server through the `control`
+# block; an in-memory double stands in for its bucket.
+test=control_records::a_stage_keeps_its_records_in_postgres
+check control "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-enrich-cli --features postgres-destination,s3 --test integration "$test" -- --ignored --exact --nocapture
 # The logical-replication source tests need a second server, started with `wal_level=logical`, that
 # the caller names; they run only then. The gate and the full sweep start one and require these tests
 # in their logs.
