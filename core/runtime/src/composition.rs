@@ -13,7 +13,7 @@ use std::{
 use clyote_core::execution::{
     ExecutionError, SecretClass, SecretPort, SecretValue, SecretWritePort,
 };
-use clyote_core::secrets::{EnvSecrets, LocalSecrets};
+use clyote_core::secrets::{EnvSecrets, LocalSecrets, check_pin, secret_of};
 #[cfg(not(feature = "secrets"))]
 use clyote_core::secrets::{Segment, SlashPathSyntax};
 #[cfg(feature = "otel")]
@@ -39,6 +39,26 @@ const LOCAL_FILE_SYNTAX: SlashPathSyntax = SlashPathSyntax::new(
 /// build has no route for them, and preflight refuses them.
 const AWS_PREFIX: &str = "awssm:";
 
+/// The code of a reference of a secret store that the list of `CLYOTE_SECRET_REFS` does not hold.
+pub const SECRET_NOT_ALLOWED: &str = "CLY-SECRET-REFERENCE-NOT-ALLOWED";
+
+/// Whether `listed` holds `reference`, or a reference of which it is one numbered version.
+#[must_use]
+pub fn reference_listed(listed: &[String], reference: &str) -> bool {
+    listed.iter().any(|entry| {
+        entry == reference
+            || (check_pin(entry, reference) && secret_of(entry) == secret_of(reference))
+    })
+}
+
+/// What is said of a reference that the list does not hold.
+#[must_use]
+pub fn not_listed_words(reference: &str) -> String {
+    format!(
+        "{reference} is not a secret this server may read. Start it with --secret-ref {reference}."
+    )
+}
+
 /// Registers the secret reference syntaxes for this build: environment references in every build,
 /// plus Secret Manager references when `gcp` is compiled in (or local file syntax otherwise), and
 /// AWS Secrets Manager references with `aws-secrets`. Idempotent.
@@ -56,6 +76,10 @@ pub fn register_secret_syntaxes() {
 /// reference to the backend.
 pub struct Secrets {
     backend: Backend,
+    /// The only references of a store that may be read, when `CLYOTE_SECRET_REFS` is set.
+    listed: Option<Vec<String>>,
+    /// Whether the last read was refused by that list.
+    refused: bool,
     /// The AWS Secrets Manager reader, built when the first `awssm:` reference is read.
     #[cfg(feature = "aws-secrets")]
     aws: Option<Box<clyote_aws_secrets::AwsSecrets>>,
@@ -78,6 +102,9 @@ impl Secrets {
     fn new(backend: Backend) -> Self {
         Self {
             backend,
+            listed: std::env::var_os(clyote_core::product::env::SECRET_REFS)
+                .map(|value| value.to_string_lossy().lines().map(str::to_owned).collect()),
+            refused: false,
             #[cfg(feature = "aws-secrets")]
             aws: None,
             #[cfg(feature = "aws-secrets")]
@@ -178,6 +205,18 @@ impl Secrets {
         if !aws_references_absent(plan) {
             return Err("CLY-SECRET-BACKEND-UNAVAILABLE");
         }
+        // A reference the list does not hold is refused before the run opens anything.
+        if let Some(reference) = plan
+            .secret_references()
+            .values()
+            .find(|reference| !self.may_name(reference))
+        {
+            tell_unread(format!(
+                "{SECRET_NOT_ALLOWED}: {}",
+                not_listed_words(reference)
+            ));
+            return Err(SECRET_NOT_ALLOWED);
+        }
         #[cfg(feature = "secrets")]
         if matches!(self.backend, Backend::Cloud(_)) {
             return Ok(());
@@ -225,6 +264,13 @@ impl Secrets {
         if !clyote_core::secrets::reference_is_valid(reference) {
             return Err(ExecutionError::Secret);
         }
+        if !self.may_name(reference) {
+            tell_unread(format!(
+                "{SECRET_NOT_ALLOWED}: {}",
+                not_listed_words(reference)
+            ));
+            return Err(ExecutionError::Secret);
+        }
         if reference.starts_with(AWS_PREFIX) {
             #[cfg(feature = "aws-secrets")]
             return self
@@ -264,7 +310,11 @@ impl SecretPort for Secrets {
         if let Err(error) = &result
             && !EnvSecrets::handles(reference)
         {
-            tell_unread(unread_words(reference, self.backend_class(error)));
+            tell_unread(if self.refused {
+                format!("{SECRET_NOT_ALLOWED}: {}", not_listed_words(reference))
+            } else {
+                unread_words(reference, self.backend_class(error))
+            });
         }
         // One count for each read, whichever backend answered: `ok`, or the closed class of the
         // failure. The reference, the secret and the store's text are never a label.
@@ -306,6 +356,9 @@ impl Secrets {
         if matches!(error, ExecutionError::Deadline) {
             return SecretClass::Deadline;
         }
+        if self.refused {
+            return SecretClass::Denied;
+        }
         #[cfg(feature = "aws-secrets")]
         if self.aws_last {
             return self
@@ -326,6 +379,7 @@ impl Secrets {
         if timeout.is_zero() {
             return Err(ExecutionError::Deadline);
         }
+        self.refused = false;
         #[cfg(feature = "aws-secrets")]
         {
             self.aws_last = reference.starts_with(AWS_PREFIX);
@@ -334,6 +388,52 @@ impl Secrets {
         if EnvSecrets::handles(reference) {
             return EnvSecrets.access(reference, timeout);
         }
+        if !self.may_read(reference, timeout)? {
+            self.refused = true;
+            return Err(ExecutionError::Secret);
+        }
+        self.read_store(reference, timeout)
+    }
+
+    /// Whether `reference` may be named by a document: an `env:` reference has its own rule
+    /// (`--secret-env`), and any other is on the list when there is one.
+    fn may_name(&self, reference: &str) -> bool {
+        EnvSecrets::handles(reference)
+            || self
+                .listed
+                .as_deref()
+                .is_none_or(|listed| reference_listed(listed, reference))
+    }
+
+    /// Whether `reference` of a store may be read. The store answers with the number of a project
+    /// where a reference has its id, and a run that goes on reads that version back, so such a
+    /// version is allowed when a listed reference answers with the same number.
+    fn may_read(&mut self, reference: &str, timeout: Duration) -> Result<bool, ExecutionError> {
+        if self.may_name(reference) {
+            return Ok(true);
+        }
+        let by_number: Vec<String> = self
+            .listed
+            .iter()
+            .flatten()
+            .filter(|entry| check_pin(entry, reference))
+            .cloned()
+            .collect();
+        for entry in by_number {
+            let answered = self.read_store(&entry, timeout)?.version;
+            if secret_of(&answered) == secret_of(reference) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Read `reference` from the store it belongs to.
+    fn read_store(
+        &mut self,
+        reference: &str,
+        timeout: Duration,
+    ) -> Result<SecretValue, ExecutionError> {
         // An AWS reference goes to the AWS reader, in a build that has one; a build without it has
         // no route for the reference, and no AWS call is made to resolve it.
         #[cfg(feature = "aws-secrets")]

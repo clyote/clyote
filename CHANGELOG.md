@@ -7,12 +7,24 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- **MCP: name the secrets of a store a document may read,** with `--secret-ref REFERENCE`, once for each. Once one is given, no other secret of Secret Manager, `awssm:` or the local secrets file is read, and `validate` says which one is missing (`CLY-SECRET-REFERENCE-NOT-ALLOWED`). `mcp install` writes the option into the entry. Without it nothing changes. See [Start-up options](docs/operations/mcp.md#start-up-options).
+
 ### Changed
 
 - **DuckDB source:** an incremental stream now stops with `CLY-SOURCE-CURSOR-NULL` when its cursor column holds a NULL, as the other database sources do. Such rows were never read. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **DuckDB source:** a selected column of the type `TIME WITH TIME ZONE` or `TIME_NS`, or with a `UHUGEINT` inside another type, is now refused with `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED`. A time with a zone was read without its offset. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A CSV file with a row longer than its header, a quote that is never closed, or a column name twice now stops the run of a `files` source,** with the file and the line. Before, cells or whole rows were left out without a word. A column name twice stops an Excel worksheet too. A shorter row is still read with nulls, and the run now says how many. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A date whose year has fewer than four digits is not a date.** `25-12-24` was kept as a day of the year 25. In a column of type `date`, or a timestamp without a zone, it is now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or in a declared column of a `files` source. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
+- **`mcp install` names what an entry already there sets that it does not write,** such as a variable of its `env` or a `cwd`, never its value. The entry is kept as before. See [Connect an AI client](docs/operations/mcp-clients.md).
+
+### Fixed
+
+- A `CLYOTE_INSTANCE_MEMORY_BYTES` that is not a whole number of bytes, such as `2Gi`, now logs a WARNING that says it is not read. The limits are as before.
+- **MCP:** a run into a table of any destination names its streams as `stream` arguments take them, as one into BigQuery or DuckDB does.
+- **MCP:** `run` takes `stage` or `step`, not both: a call with both is refused with `CLY-MCP-ARGUMENT-INVALID`.
+- The MCP page says where a secret can go: to the host of the `source` or the `destination` block, also for a secret of a store that the login of the server can read, which is not masked. See [Safety](docs/operations/mcp.md#safety).
 
 ### Fixed
 

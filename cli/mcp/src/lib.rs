@@ -135,6 +135,11 @@ struct ServerOptions {
     /// Give `clyote` this environment variable, which holds no secret. Repeat for several.
     #[arg(long, value_name = "NAME")]
     pass_env: Vec<String>,
+    /// Let a document read this secret of a store: Secret Manager, `awssm:` or the local secrets
+    /// file. Repeat for several. Once one is given, no other is read; with none, a document reads
+    /// each secret it names that the login can read. An `env:` name takes `--secret-env`.
+    #[arg(long, value_name = "REFERENCE")]
+    secret_ref: Vec<String>,
     /// Take pipelines and manifests from a folder, or from the version published at a `gs://`,
     /// `s3://`, `az://` or `postgres://` address, read again at each call. Without it,
     /// `CLYOTE_CONFIG_LOCATION`. No tool argument names it. Experimental.
@@ -158,6 +163,7 @@ impl Default for ServerOptions {
             max_destructive_calls: guard::DEFAULT_MAX_DESTRUCTIVE,
             secret_env: Vec::new(),
             pass_env: Vec::new(),
+            secret_ref: Vec::new(),
             config_location: None,
             publish_to: None,
         }
@@ -175,6 +181,7 @@ impl ServerOptions {
             && self.max_destructive_calls == guard::DEFAULT_MAX_DESTRUCTIVE
             && self.secret_env.is_empty()
             && self.pass_env.is_empty()
+            && self.secret_ref.is_empty()
             && self.config_location.is_none()
             && self.publish_to.is_none()
     }
@@ -232,6 +239,12 @@ fn refusal(code: &str, message: &str) -> String {
     format!("{code}: {message}")
 }
 
+/// What `--secret-ref` says of an argument that is no reference. It quotes no byte of it, which
+/// can hold the value itself.
+pub(crate) const NOT_A_REFERENCE: &str = "--secret-ref takes a reference of a secret store, such as \
+    projects/P/secrets/S/versions/latest or awssm:REGION/NAME, never its value; the name of an \
+    `env:` reference takes --secret-env.";
+
 /// The variables of the installation's token limit, passed to every child that has them.
 const TOKEN_ENVIRONMENT: [&str; 7] = [
     clyote_core::product::env::TOKEN_LIMIT,
@@ -244,7 +257,7 @@ const TOKEN_ENVIRONMENT: [&str; 7] = [
 ];
 
 /// The environment of a `clyote` child and the mask over the secret values in it.
-fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
+fn environment(cli: &Cli, policy: &Policy) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     let mut variables = Vec::new();
     let mut secrets = Vec::new();
     for name in BASE_ENVIRONMENT
@@ -274,6 +287,14 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
             ));
         }
     }
+    if !cli
+        .server
+        .secret_ref
+        .iter()
+        .all(|reference| guard::names_a_store(reference))
+    {
+        return Err(refusal(confine::ARGUMENT_INVALID, NOT_A_REFERENCE));
+    }
     for name in &cli.server.pass_env {
         match std::env::var_os(name) {
             Some(value) => variables.push((OsString::from(name), value)),
@@ -299,6 +320,33 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
             }
         }
         variables.push((OsString::from(name), value));
+    }
+    // Only with `--secret-ref` is a store held to a list. It then holds, too, the references the
+    // operator gave the server itself, which its commands read. After everything passed on, so
+    // that it wins.
+    if !cli.server.secret_ref.is_empty() {
+        let location = [&policy.location, &policy.publish_to]
+            .into_iter()
+            .flatten()
+            .filter_map(|address| match &address.location {
+                Location::Postgres(server) => server.parameters.get("password_secret").cloned(),
+                _ => None,
+            });
+        let ledger = std::env::var(product::env::TOKEN_LEDGER_SECRET)
+            .ok()
+            .map(|reference| reference.trim().to_owned());
+        let references: Vec<String> = cli
+            .server
+            .secret_ref
+            .iter()
+            .cloned()
+            .chain(location)
+            .chain(ledger)
+            .collect();
+        variables.push((
+            OsString::from(product::env::SECRET_REFS),
+            OsString::from(references.join("\n")),
+        ));
     }
     // A name of a project's `.env` is taken only when it is listed, as a variable is. Last, so
     // that it wins over anything passed on.
@@ -519,7 +567,7 @@ fn start(cli: &Cli) -> Result<Server, String> {
     let workdir = open_workdir(cli)?;
     let policy = policy(cli, &workdir)?;
     let audit = open_audit_log(cli, &workdir, &policy)?;
-    let (environment, mask) = environment(cli)?;
+    let (environment, mask) = environment(cli, &policy)?;
     let unavailable = |reason: String| {
         refusal(
             CLYOTE_UNAVAILABLE,

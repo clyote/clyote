@@ -492,6 +492,10 @@ impl<'a> Arguments<'a> {
                 }
             }
         }
+        // `run` takes one part, and what the call may read is judged from that part.
+        if tool.name == "run" && arguments.contains_key("stage") && arguments.contains_key("step") {
+            return Err(invalid("step", "Not with `stage`.".into()));
+        }
         // Without `confirm` the call is answered with the plan, which spends nothing.
         if tool.name == "run"
             && run_spends(|name| arguments.get(name))
@@ -1122,7 +1126,8 @@ pub(super) fn name_part(
             argv.push("--".into());
             argv.push(one.clone());
         }
-        // Two parts are more than one position says. The command is given both and refuses them.
+        // Two parts are more than one position says. No tool takes two: the check of the
+        // arguments refuses `stage` with `step`.
         several => argv.extend(several.iter().map(|part| {
             let mut word = OsString::from("--select=");
             word.push(part);
@@ -1621,8 +1626,10 @@ mod tests {
                 [(clyote_core::product::env::DOTENV, "off"), (names, "")]
             );
         }
-        // Every child gets the folder the server checks paths against.
+        // Every child gets the folder the server checks paths against, and the list of
+        // `--secret-ref`.
         let folder = OsStr::new(clyote_core::product::env::CONFIG_DIR);
+        let references = OsStr::new(clyote_core::product::env::SECRET_REFS);
         for environment in [
             ChildEnvironment::Probe,
             ChildEnvironment::Clyote,
@@ -1631,6 +1638,7 @@ mod tests {
             ChildEnvironment::Companion,
         ] {
             assert!(environment.allows(folder));
+            assert!(environment.allows(references));
         }
         let adc = OsStr::new("GOOGLE_APPLICATION_CREDENTIALS");
         assert!(ChildEnvironment::Companion.allows(adc));

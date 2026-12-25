@@ -203,6 +203,60 @@ pub(super) fn get(text: &str, name: &str) -> Result<Option<Table>, &'static str>
     Ok(Some(table))
 }
 
+/// The keys of an inline table, `{ A = "1", B = "2" }`, whose values are strings.
+fn inline_keys(value: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut rest = value.trim_start().strip_prefix('{').unwrap_or_default();
+    loop {
+        let (key, after) = key_path(rest);
+        let Some(after) = after.strip_prefix('=') else {
+            return keys;
+        };
+        keys.push(key.join("."));
+        // The next pair starts after the first comma that no string holds.
+        let (mut quote, mut escaped, mut next) = (None, false, None);
+        for (at, character) in after.char_indices() {
+            match quote {
+                Some(_) if escaped => escaped = false,
+                Some('"') if character == '\\' => escaped = true,
+                Some(open) if character == open => quote = None,
+                Some(_) => {}
+                None if matches!(character, '"' | '\'') => quote = Some(character),
+                None if character == ',' => {
+                    next = Some(at + 1);
+                    break;
+                }
+                None => {}
+            }
+        }
+        let Some(next) = next else {
+            return keys;
+        };
+        rest = &after[next..];
+    }
+}
+
+/// The path of each key that the table of `name` and its subtables set. A variable of an inline
+/// `env` table has a path of its own, as one of the subtable has.
+pub(super) fn paths(text: &str, name: &str) -> Result<Vec<Vec<String>>, &'static str> {
+    let layout = checked(text, name)?;
+    let mut paths = Vec::new();
+    for entry in &layout.entries {
+        if !under(&entry.table, name) {
+            continue;
+        }
+        let mut path = entry.table[2..].to_vec();
+        path.extend(entry.key.iter().cloned());
+        if path == ["env"] {
+            let variables = inline_keys(&entry.value).into_iter();
+            paths.extend(variables.map(|variable| vec!["env".to_owned(), variable]));
+        } else {
+            paths.push(path);
+        }
+    }
+    Ok(paths)
+}
+
 fn join(lines: Vec<String>) -> String {
     let mut text = lines.join("\n");
     if !text.is_empty() {
@@ -319,6 +373,20 @@ mod tests {
         let edited = set(text, "n", &[("command", "\"new\"".to_owned())]).unwrap();
         assert_eq!(edited, text.replace("\"old\"", "\"new\""));
         assert_eq!(remove(text, "n").unwrap().unwrap(), "");
+    }
+
+    #[test]
+    fn every_key_of_a_table_and_of_its_subtables_has_a_path() {
+        let text = "[mcp_servers.n]\ncommand = \"c\"\nenv = { A = \"x, y = \\\"z\", \"B\" = 'w,' }\n[mcp_servers.n.tools.run]\nmode = \"m\"\n[mcp_servers.other]\ncwd = \"d\"\n";
+        assert_eq!(
+            paths(text, "n").unwrap(),
+            [
+                vec!["command"],
+                vec!["env", "A"],
+                vec!["env", "B"],
+                vec!["tools", "run", "mode"],
+            ]
+        );
     }
 
     #[test]

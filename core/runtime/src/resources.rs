@@ -27,7 +27,10 @@ const MAX_INSTANCE_BYTES: u64 = 1024 * clyote_core::execution::MIB * 1024;
 pub fn instance_limits() -> Option<InstanceLimits> {
     let memory_bytes = std::env::var(INSTANCE_MEMORY_ENV)
         .ok()
-        .and_then(|text| parse_environment_memory(&text))
+        .and_then(|text| {
+            warn_unread_memory(&text);
+            parse_environment_memory(&text)
+        })
         .or_else(cgroup_memory_limit)?;
     let cpus = std::thread::available_parallelism().map_or(1, |cpus| cpus.get() as u32);
     Some(InstanceLimits { memory_bytes, cpus })
@@ -54,6 +57,38 @@ fn parse_environment_memory(text: &str) -> Option<u64> {
     (MIN_INSTANCE_BYTES..=MAX_INSTANCE_BYTES)
         .contains(&bytes)
         .then_some(bytes)
+}
+
+/// What to say of a value of [`INSTANCE_MEMORY_ENV`] that is set and is not a number of bytes,
+/// such as `2Gi`.
+fn unread_memory_words(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty() && text.parse::<u64>().is_err()).then(|| {
+        format!(
+            "{INSTANCE_MEMORY_ENV} is not a whole number of bytes, so it is not read: the memory limit of the container is used, when there is one. Write it in bytes, such as 2147483648 for 2 GiB."
+        )
+    })
+}
+
+/// Say [`unread_memory_words`] once in a process: the limits are read more than once.
+fn warn_unread_memory(text: &str) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let Some(words) = unread_memory_words(text) else {
+        return;
+    };
+    if !crate::log::enabled("WARNING") {
+        return;
+    }
+    SAID.call_once(|| {
+        let event = serde_json::json!({"severity": "WARNING", "message": words});
+        if crate::view::for_logs() {
+            eprintln!("{}", crate::view::log_line(&event));
+        } else if crate::view::for_people() {
+            eprintln!("Warning: {words}");
+        } else {
+            eprintln!("{event}");
+        }
+    });
 }
 
 /// The limit a cgroup file states. `max`, an empty or unparsable file, a value under 64 MiB, and

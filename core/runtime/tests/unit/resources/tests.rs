@@ -210,6 +210,20 @@ fn the_instance_override_is_decimal_bytes_from_64_mib_to_1_tib() {
 }
 
 #[test]
+fn an_instance_override_that_is_not_a_number_of_bytes_is_said() {
+    for text in ["2Gi", "512MB", "1.5e9", "-1"] {
+        let words = unread_memory_words(text).unwrap();
+        assert!(
+            words.contains("CLYOTE_INSTANCE_MEMORY_BYTES") && words.contains("2147483648"),
+            "{words}"
+        );
+    }
+    for text in ["536870912\n", "1048576", "", "  "] {
+        assert_eq!(unread_memory_words(text), None, "{text:?}");
+    }
+}
+
+#[test]
 fn a_cgroup_limit_counts_only_when_it_is_a_real_limit() {
     let host = Some(16 * GIB);
     assert_eq!(parse_cgroup_limit("max\n", host), None);
