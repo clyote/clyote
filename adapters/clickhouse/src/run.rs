@@ -145,6 +145,8 @@ impl ClickHouseRuntime {
                 data_columns.push(name.clone());
             }
         }
+        // The columns of the destination's schema come first; the contract columns follow.
+        let declared = columns.len();
         columns.extend(contract_columns(config.use_json_type));
 
         // An incremental stream appends: a replacement would drop the rows an earlier run kept.
@@ -348,6 +350,10 @@ impl ClickHouseRuntime {
                         .collect()
                 })
                 .collect();
+            // The contract columns were written as their rows were encoded.
+            for rows in buffer.rows_by_stream.values_mut() {
+                crate::dates::write_instants(&columns[..declared], rows);
+            }
             let streams: Vec<StreamRows<'_>> = selected
                 .iter()
                 .zip(&primary_keys)

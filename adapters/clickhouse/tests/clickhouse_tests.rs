@@ -488,10 +488,10 @@ fn the_encoded_row_and_its_batch_carry_the_contract_values() {
     )
     .expect("encode row");
     assert_eq!(row[GENERATION_ID_COLUMN], json!(3));
-    assert_eq!(row[LOADED_AT_COLUMN], json!("2026-06-01T00:00:05.000000Z"));
+    assert_eq!(row[LOADED_AT_COLUMN], json!("2026-06-01 00:00:05.000000"));
     assert_eq!(
         row[EXTRACTED_AT_COLUMN],
-        json!("2026-06-01T00:00:00.000000Z")
+        json!("2026-06-01 00:00:00.000000")
     );
     // The offset of the record in the extraction moves its id.
     let (next, _) = encode_clickhouse_row(

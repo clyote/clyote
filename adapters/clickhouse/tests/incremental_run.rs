@@ -26,6 +26,7 @@ use clyote_clickhouse::run::ClickHouseRuntime;
 use clyote_core::commit::{RunFailure, RunManifest};
 use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
 use clyote_core::output_contract::META_COLUMN;
+use clyote_core::output_contract::{EXTRACTED_AT_COLUMN, LOADED_AT_COLUMN, PAYLOAD_COLUMN};
 use incremental_run::{
     Documents, LaggingClock, SourceHttp, failure_code, properties, record, run_attempt,
     run_attempt_with, succeeded,
@@ -401,6 +402,38 @@ fn a_resumed_run_reads_from_the_cursor_the_first_run_committed() {
         cursors[1]["generation"].as_i64() > cursors[0]["generation"].as_i64(),
         "a later run commits a higher generation"
     );
+}
+
+/// One first run that appends `records` into a table of `columns`: the rows of the target.
+fn appended_rows(columns: &Value, records: Vec<Value>) -> Vec<Value> {
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
+    let documents = Documents::new("clickhouse-instants");
+    let loaded = documents.load(&destination_with("append", columns, ""), true);
+    let state = Arc::new(Mutex::new(Server::default()));
+    succeeded(go(&loaded, &state, "run-1", "attempt-1", FIRST, records).result);
+    let server = state.lock().unwrap();
+    server.target.clone()
+}
+
+/// A server before 26.5 reads no `T...Z` and no offset in a date and time under its default
+/// settings, so each one is written in UTC without them. The record keeps the source's text.
+#[test]
+fn a_date_and_time_is_written_as_every_server_reads_it() {
+    let at = json!({"type": "string", "format": "date-time"});
+    let columns = json!({"id": {"type": "integer"}, "updated_at": {"type": "string"}, "at": at});
+    let sent =
+        json!({"id": 1, "updated_at": "2024-01-02", "at": "2024-01-02T03:04:05.000006+05:00"});
+
+    let rows = appended_rows(&columns, vec![sent.clone()]);
+
+    assert_eq!(rows[0]["at"], "2024-01-01 22:04:05.000006");
+    for column in [EXTRACTED_AT_COLUMN, LOADED_AT_COLUMN] {
+        let written = rows[0][column].as_str().unwrap();
+        assert_eq!((written.len(), &written[10..11]), (26, " "), "{written}");
+    }
+    let payload: Value = serde_json::from_str(rows[0][PAYLOAD_COLUMN].as_str().unwrap()).unwrap();
+    assert_eq!(payload, sent);
 }
 
 /// A source whose every answer takes 50 of the 60 seconds a run has.

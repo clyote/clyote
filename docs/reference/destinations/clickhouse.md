@@ -77,6 +77,10 @@ Every stream is validated before the first data statement of any stream is sent.
 - **Run lease**: Each run claims the pipeline in the insert-only log `<table_prefix>_lease_log` before it reads the control table, renews the claim before each stream becomes visible, and withdraws it when the run ends. The server's clock sets the start and the end of a claim, and the end is the run deadline plus 60 seconds. ClickHouse has no conditional write, so the claim is checked by a read that follows the writer's own insert: a writer that then finds a live claim of another run withdraws its claim and fails with `lease_held`. Two runs that start together can both fail; they cannot both proceed. A renewal that finds another live claim fails the run with `lease_lost` before anything becomes visible.
 - **Limits of the lease**: It assumes one server, where a finished insert is visible to the next read (no replicated tables, no `ON CLUSTER`). It is not fenced: a run that stalls for longer than its claim lasts can overlap a later run. A run that ends on a transport failure keeps its claim until the claim ends, because its last statement may still be running; a new run is refused with `lease_held` until then. The log is never pruned.
 
+## Date and time values
+
+Every `DateTime64(6, 'UTC')` value, of a control column or of a `date-time` column of the schema, is sent in UTC as `YYYY-MM-DD hh:mm:ss.ffffff`, which a server reads under its default settings before and after 26.5. A text with an offset is converted to UTC, one without an offset is read as UTC, and a text that is not a date and time goes as it is. `_clyote_record_json` keeps what the source sent.
+
 ## Schema drift
 
 ClickHouse takes no `schema_drift` value: `clyote validate` refuses the key. An `append` into a table whose columns differ from the declared ones, a new column included, is refused with `append_layout_mismatch` before any row is written; the refusal has run against a server. An overwrite replaces the table, so it takes the new columns. See [Schema drift](../schema-drift.md).
