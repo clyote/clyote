@@ -257,7 +257,7 @@
           "minimum": 500
         },
         {
-          "long": "--out-dir",
+          "long": "--out",
           "value_name": "DIR",
           "value_type": "path",
           "required": false,

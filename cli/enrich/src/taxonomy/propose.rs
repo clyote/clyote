@@ -6,7 +6,7 @@
 //! texts are read from the input and the result cache; a deterministic sample is taken; the engine
 //! maps it in chunks and merges the candidates with one reduce call; and the draft is written
 //! create-only to `enrich/<pipeline>/taxonomies/<name>/v<N>.draft.yaml` in the destination's
-//! store, and as a file to edit: beside the taxonomy file, or in `--out-dir`.
+//! store, and as a file to edit: beside the taxonomy file, or in `--out`.
 
 use clyote_runtime::exit::EXIT_SUCCESS;
 use clyote_runtime::invocation::{configured_pipeline_digest, pipeline_digest_matches};
@@ -66,7 +66,7 @@ pub struct ProposeArgs {
     /// Write the draft file to edit as `v<N>.draft.yaml` in this directory (created if needed).
     /// Default: beside the taxonomy file, as `<file name>.v<N>.draft.yaml`. A file that is there is
     /// kept.
-    #[arg(long, value_name = "DIR")]
+    #[arg(long = "out", value_name = "DIR")]
     pub out_dir: Option<PathBuf>,
     /// Say what would be sent to the model and what it may cost: no model call, and nothing is
     /// written.
@@ -81,7 +81,7 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// Where the file to edit goes: `--out-dir`, or beside the taxonomy file, named after it.
+/// Where the file to edit goes: `--out`, or beside the taxonomy file, named after it.
 fn draft_file(out_dir: Option<&Path>, taxonomy: &Path, version: u32) -> PathBuf {
     match out_dir {
         Some(dir) => dir.join(format!("v{version}.draft.yaml")),

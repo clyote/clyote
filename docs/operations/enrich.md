@@ -721,7 +721,7 @@ model or a store). `--json` prints the result as JSON; a refusal prints its diag
 
 ```sh
 clyote enrich taxonomy propose cli/enrich/examples/herbarium-memos/pipelines/herbarium-memos-enriched.yaml \
-  --seed 7 --sample-size 300 --out-dir /tmp/drafts
+  --seed 7 --sample-size 300 --out /tmp/drafts
 ```
 
 1. The pipeline's input is read from the start (the pipeline's cursor neither limits nor moves). For each row the
@@ -743,7 +743,7 @@ clyote enrich taxonomy propose cli/enrich/examples/herbarium-memos/pipelines/her
    `[<prefix>/]_clyote/control/enrich/<pipeline>/taxonomies/<name>/v<N>.draft.yaml` in the destination's store, as
    `status: draft` with `proposed: {reason: initial, model, sample_digest, cost_usd, at}` and `parent_version` when an
    approved file exists. With a `control` block it is written in the place the block names. It is also written as a file to edit, beside the taxonomy file as
-   `<file name>.v<N>.draft.yaml`, or in `--out-dir` as `v<N>.draft.yaml`; a file that is there is kept. The command
+   `<file name>.v<N>.draft.yaml`, or in `--out` as `v<N>.draft.yaml`; a file that is there is kept. The command
    ends with the `approve` command for that file.
 
 `<name>` is `--name`, else the name in the approved file, else the file's name; `<N>` is `--version`, else the approved
