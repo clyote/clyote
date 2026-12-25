@@ -422,6 +422,11 @@ Schema evolution (by column name):
   publication uses. The run's Parquet then takes the field IDs the catalog returned for the table, so a catalog
   that numbers a new table's fields itself cannot leave the run's files with IDs the table does not declare. A run
   that fails after the creation leaves an empty table; the next run loads it, creates nothing and appends to it.
+- Files written before `table: iceberg` was set have no field IDs, and a reader of the table finds no column in
+  them by ID. An `append_deduped` run that brings rows for the stream writes them again with the IDs. A run that
+  brings none can still publish the table with those files as they are, and `append` never writes an earlier file
+  again. Run once with new rows before the table is read, or set `table: iceberg` on a destination that holds no
+  files yet.
 Verification of the write modes against the development catalog:
 
 - `overwrite` and `overwrite_deduped` ran live. `overwrite_deduped` on the PokeAPI stream published

@@ -474,13 +474,24 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             let mut new_records = self.records.remove(&stream_index).unwrap_or_default();
             let by_object = input.by_object.remove(&stream_index);
             let run_rows = new_records.len();
+            // The incremental merge keeps files. One written before `table: iceberg` cannot be
+            // kept, so the whole table is written again.
+            let keeps = self.incremental.contains(&stream_index)
+                && match written_field_ids(
+                    self.iceberg_field_ids.as_deref(),
+                    stream_index,
+                    self.destination.schema_of(stream_index),
+                )? {
+                    Some(field_ids) => all_hold_field_ids(&committed, &field_ids)?,
+                    None => true,
+                };
             let whole = if by_object.as_ref().is_none_or(|by| by.whole_first) {
                 let before = self.retained.used();
                 let held = new_records.len();
                 match merge_whole(
                     format,
                     self.destination.schema_of(stream_index),
-                    self.incremental.contains(&stream_index),
+                    keeps,
                     &committed,
                     &mut new_records,
                     primary_key,
@@ -988,6 +999,19 @@ fn rule<'a>(
         digest: dedup_by_object::key_digest,
         field_ids: None,
     }
+}
+
+/// Whether every committed file has the IDs a table gives its columns.
+fn all_hold_field_ids(
+    committed: &[Vec<u8>],
+    field_ids: &BTreeMap<String, i64>,
+) -> Result<bool, ExecutionError> {
+    for bytes in committed {
+        if !dedup_by_object::holds_field_ids(bytes, field_ids)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The field ID each column of a stream takes in the files this sink writes, `None` for a stream
