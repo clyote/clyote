@@ -265,9 +265,11 @@ fn key_digest<'a>(
 /// columns Clyote adds, and in no other.
 ///
 /// The payload is the whole record, whatever columns are written beside it: a row written before
-/// `record_as` changed which ones are still equals the row read now.
+/// `record_as` changed which ones are still equals the row read now. A row that holds no payload is
+/// compared by its columns, so that two such rows are never equal for want of one.
 fn content_digest(row: &Value, payload: bool) -> Option<Digest> {
     let object = row.as_object()?;
+    let payload = payload && object.contains_key(PAYLOAD_COLUMN);
     let own = object
         .iter()
         .filter(|(name, _)| {
@@ -573,3 +575,7 @@ fn read_folder<S: RecordSink + ?Sized>(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/execution/runner/repair_dedup/tests.rs"]
+mod tests;
