@@ -20,7 +20,9 @@ use arrow::datatypes::{
     TimestampMicrosecondType, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
 };
 use parquet::arrow::ProjectionMask;
-use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use parquet::arrow::arrow_reader::{
+    ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
+};
 
 use crate::columns::Declared;
 
@@ -138,14 +140,60 @@ fn open(bytes: Vec<u8>, budget: DecodeBudget) -> Result<Opened, DecodeError> {
         return Err(DecodeError::Budget);
     }
     let held = bytes.len();
-    let builder = ParquetRecordBatchReaderBuilder::try_new(bytes::Bytes::from(bytes))
+    let data = bytes::Bytes::from(bytes);
+    let builder = ParquetRecordBatchReaderBuilder::try_new(data.clone())
         .map_err(|_| DecodeError::Unreadable)?;
     let rows = usize::try_from(builder.metadata().file_metadata().num_rows())
         .map_err(|_| DecodeError::Unreadable)?;
     if rows > budget.max_records {
         return Err(DecodeError::Budget);
     }
-    Ok((builder, rows, held))
+    Ok((with_views(builder, data), rows, held))
+}
+
+/// `builder` reading each top-level text or binary column as a view. A view points at the page
+/// that holds its value and copies nothing, a dictionary value shown by many rows included, so
+/// what a column takes is known before it is copied out. Pages of shared prefixes, and text
+/// inside lists and structs, are still copied as they are read. A schema the reader does not
+/// take leaves `builder` as it is.
+fn with_views(builder: Reader, data: bytes::Bytes) -> Reader {
+    let schema = builder.schema();
+    let fields: Vec<_> = schema
+        .fields()
+        .iter()
+        .map(|field| {
+            let view = match plain_type(field.data_type()) {
+                DataType::Utf8 => DataType::Utf8View,
+                DataType::Binary => DataType::BinaryView,
+                _ => return Arc::clone(field),
+            };
+            Arc::new(field.as_ref().clone().with_data_type(view))
+        })
+        .collect();
+    let supplied = Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone()));
+    let options = ArrowReaderOptions::new().with_schema(supplied);
+    match ArrowReaderMetadata::try_new(Arc::clone(builder.metadata()), options) {
+        Ok(metadata) => ParquetRecordBatchReaderBuilder::new_with_metadata(data, metadata),
+        Err(_) => builder,
+    }
+}
+
+/// The bytes the view columns of `batch` take once copied out, which is what they are cast to.
+/// A view holds its length in its low 32 bits. A null row counts as long as its view says: the
+/// cast reserves that much.
+fn viewed_bytes(batch: &RecordBatch) -> usize {
+    batch
+        .columns()
+        .iter()
+        .flat_map(|column| match column.data_type() {
+            DataType::Utf8View => Some(column.as_string_view().views().iter()),
+            DataType::BinaryView => Some(column.as_binary_view().views().iter()),
+            _ => None,
+        })
+        .flatten()
+        .fold(0_usize, |total, &view| {
+            total.saturating_add(view as u32 as usize)
+        })
 }
 
 /// The batches of one Parquet object, each normalized to `stream` (the stream's schema, when an
@@ -235,12 +283,12 @@ fn read(
     let mut memory = held;
     let mut decoded = 0_usize;
     for batch in reader {
-        let batch = conform(
-            &batch.map_err(|_| DecodeError::Unreadable)?,
-            schema,
-            cast,
-            required,
-        )?;
+        let batch = batch.map_err(|_| DecodeError::Unreadable)?;
+        // Before the views are copied into plain columns.
+        if memory.saturating_add(viewed_bytes(&batch)) > budget.memory_bytes {
+            return Err(DecodeError::Budget);
+        }
+        let batch = conform(&batch, schema, cast, required)?;
         decoded = decoded.saturating_add(batch.num_rows());
         memory = memory.saturating_add(batch.get_array_memory_size());
         if decoded > budget.max_records || memory > budget.memory_bytes {

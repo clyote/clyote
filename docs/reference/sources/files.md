@@ -285,7 +285,9 @@ a time besides the rows the transform buffers:
 - its decoded batches are at most the run's memory share, and at most 512 MiB.
 
 An object over one of them stops the run with `CLY-FILES-OBJECT-TOO-LARGE`, naming the object. For
-CSV, JSON, Avro and Excel the memory is counted before the rows are built. When it is what stops the
+CSV, JSON, Avro and Excel the memory is counted before the rows are built. For Parquet, the text and
+binary columns at the top level are counted before they are copied out, and text inside lists and
+structs as it is read. An ORC object is counted every 256 rows. When memory is what stops the
 run, declare in `columns` only the columns you need, or raise `--memory-limit-bytes`. An
 object that is not Parquet stops it with `CLY-FILES-OBJECT-UNREADABLE`. The transform then holds the
 batches of every stream against its own memory budget (`CLY-TRANSFORM-LIMIT-EXCEEDED`).
