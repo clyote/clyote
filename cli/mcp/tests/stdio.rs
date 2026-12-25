@@ -1064,6 +1064,32 @@ fn sample_and_list_streams_return_the_records_of_the_loopback_source() {
     assert!(!dir.join("work/pipelines/data").exists());
 }
 
+/// The guard checks `pipeline.yaml`. A file named `pipeline.yaml.extract` beside it is another
+/// document, which the step `extract` of the call does not name.
+#[test]
+fn a_step_is_a_part_of_the_checked_pipeline_and_never_another_file() {
+    let dir = scenario_dir("part-file");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    // Not a document any command takes: a call that reads it fails.
+    write(
+        &dir.join("work"),
+        "pipelines/pipeline.yaml.extract",
+        "kind: pipeline\nid: another\n",
+    );
+    let mut session = Session::start(
+        &dir,
+        &["--secret-env", "FASE1_SECRET", "--allow-effects"],
+        &[("FASE1_SECRET", BEARER_TOKEN)],
+    );
+    let planned = session.call(
+        "run",
+        json!({"pipeline": "pipelines/pipeline.yaml", "step": "extract", "plan": true}),
+    );
+    assert_eq!(planned["isError"], false, "{planned}");
+    assert!(!planned.to_string().contains("another"), "{planned}");
+}
+
 /// The manifest helpers hand back what the command printed: the description of a source, the result of the
 /// declared check, the derived manifest with its report, and, for the two helpers that read
 /// from the source, the manifest or the diagnostics of the command.

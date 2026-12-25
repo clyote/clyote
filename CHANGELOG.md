@@ -24,6 +24,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Fixed
 
 - **ClickHouse:** a column name with a backslash is quoted as the server reads it.
+- **MCP:** a call with `step`, `stage` or `stream` always works on the file the server checked.
 
 ### Security
 

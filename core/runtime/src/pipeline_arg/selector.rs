@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use clyote_core::product::env::PIPELINE_FILE;
 use clyote_core::transform::{Tool, stages};
 use serde_json::Value;
 
@@ -125,9 +126,32 @@ pub fn say_old_memory_option(bytes: usize, json: bool) {
 }
 
 /// One value of the selector: the pipeline as it is written, and the part after it. The longest
-/// pipeline name the value starts with wins, so a name with a dot is read whole.
+/// pipeline name the value starts with wins, so a name with a dot is read whole. A parent process
+/// that checked a file names it in [`PIPELINE_FILE`], and that file comes before both.
 #[must_use]
 pub fn split<'a>(
+    places: &Places,
+    known: &BTreeMap<String, PathBuf>,
+    value: &'a str,
+) -> (&'a str, Option<&'a str>) {
+    let checked = std::env::var(PIPELINE_FILE).ok();
+    split_after(checked.as_deref(), value).unwrap_or_else(|| split_found(places, known, value))
+}
+
+/// `value` split after the file `checked`, when it is that file or a part of it. What lies on the
+/// disk is not asked: a file called `orders.yaml.extract` is not the part `extract`.
+fn split_after<'a>(checked: Option<&str>, value: &'a str) -> Option<(&'a str, Option<&'a str>)> {
+    let checked = checked.filter(|file| !file.is_empty())?;
+    let rest = value.strip_prefix(checked)?;
+    if rest.is_empty() {
+        return Some((value, None));
+    }
+    let part = rest.strip_prefix('.')?;
+    Some((&value[..checked.len()], Some(part)))
+}
+
+/// [`split`] by the names and the files there are.
+fn split_found<'a>(
     places: &Places,
     known: &BTreeMap<String, PathBuf>,
     value: &'a str,
