@@ -25,7 +25,7 @@
 >
 > This destination was written against the published Pub/Sub REST reference. Its tests use a recording transport, and it has not been run against the live service.
 
-The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes each extracted record as one message to one topic. The message data is the lossless JSON text of the record. The message attributes carry the control values of the [output contract](../output-contract.md) (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`) and the stream in `clyote_stream` (its name, or `namespace/name`).
+The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes each extracted record as one message to one topic. The message data is the lossless JSON text of the record. The message attributes carry the control values of the [output contract](../output-contract.md) (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`) and the stream in `_clyote_stream` (its name, or `namespace/name`).
 
 ## Configuration
 

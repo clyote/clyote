@@ -194,7 +194,7 @@ const NOT_EVENTS: &[(&str, &str)] = &[
     ("clyote_staging_rows", "a reserved DuckDB table"),
     (
         "clyote_stream",
-        "a Kafka message header and a Pub/Sub attribute",
+        "a Kafka message header",
     ),
     (
         "clyote_table_owners",

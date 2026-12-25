@@ -394,7 +394,7 @@ pub fn encode_pubsub_message(
     );
     attributes.insert(META_COLUMN.to_owned(), Value::String(ctrl.meta.clone()));
     attributes.insert(
-        "clyote_stream".to_owned(),
+        "_clyote_stream".to_owned(),
         Value::String(clyote_core::commit::stream_label(stream_key)),
     );
     let data = base64::engine::general_purpose::STANDARD.encode(ctrl.payload.as_bytes());

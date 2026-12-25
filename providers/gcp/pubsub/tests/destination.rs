@@ -274,6 +274,7 @@ fn the_encoded_message_carries_the_contract_attributes() {
         json!(load.start_generation().to_string())
     );
     assert_eq!(attrs[META_COLUMN], json!(ctrl.meta));
+    assert_eq!(attrs["_clyote_stream"], json!("events"));
 }
 
 /// Two runs of the destination, which keeps no state of the stream, get the generation of their
