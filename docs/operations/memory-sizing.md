@@ -430,7 +430,9 @@ plus a record over one eighth of the limit) is refused as `resources_invalid`
 **Instance-derived defaults.** Without an explicit option, the defaults follow the memory
 and CPUs of the instance the process runs in. The instance is `CLYOTE_INSTANCE_MEMORY_BYTES`
 (see the [deployment contract](deployment-contract.md#environment-variables)), else the cgroup
-v2 `memory.max`, else the cgroup v1 `memory.limit_in_bytes`; with no limit found, every default
+v2 `memory.max`, else the cgroup v1 `memory.limit_in_bytes`, and no more than
+`resources.instance_memory_bytes` of [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml)
+when the variable is not set; with no limit found, every default
 stays at the figures above (run budget 256 MiB, dedup buffer 64 MiB, DuckDB its own defaults).
 The formulas are in `core/core/src/execution/profile.rs`. A quarter of the memory is
 the run budget, between 72 MiB (the smallest budget that validates with the default batch and

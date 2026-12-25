@@ -33,8 +33,10 @@ pub fn take_settings_collector(pipeline: &Path) -> bool {
     let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.trim().is_empty());
     // A command that `clyote mcp` started takes its collector from the server's environment only:
     // an agent can write the file, and a collector is sent the headers the file names.
-    let of_a_server = std::env::var_os(clyote_core::product::env::DOTENV_NAMES).is_some();
-    if of_a_server || COLLECTOR.get().is_some() || ENDPOINT_VARIABLES.iter().any(|name| set(name)) {
+    if crate::cli::started_by_mcp()
+        || COLLECTOR.get().is_some()
+        || ENDPOINT_VARIABLES.iter().any(|name| set(name))
+    {
         return false;
     }
     let Some(settings) = clyote_core::settings::noted() else {

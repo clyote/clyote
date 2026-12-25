@@ -11,6 +11,7 @@ pub(super) fn test_serve_args() -> ServeArgs {
         max_active_runs: 1,
         resources: ResourceArgs::default(),
         webhook: Default::default(),
+        given: Default::default(),
     }
 }
 
@@ -1150,6 +1151,41 @@ fn the_active_run_limit_defaults_to_one_and_rejects_zero() {
         3
     );
     assert!(Probe::try_parse_from(["probe", "--max-active-runs", "0"]).is_err());
+}
+
+#[test]
+fn serve_of_the_settings_counts_only_where_the_words_say_nothing() {
+    let settings = clyote_core::settings::Settings::parse(
+        b"api_version: clyote/v1\nkind: settings\nserve:\n  bind: 0.0.0.0\n  port: 9000\n  max_active_runs: 3\n",
+        std::path::Path::new("/work/settings.yaml"),
+    )
+    .unwrap();
+    let mut args = ServeArgs {
+        bind: None,
+        ..test_serve_args()
+    };
+    args.take_settings(&settings);
+    assert_eq!(
+        (args.bind.as_deref(), args.port, args.max_active_runs),
+        (Some("0.0.0.0"), 9000, 3)
+    );
+    let words = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+    let mut args = test_serve_args();
+    args.given = crate::given_to_serve(&words(&[
+        "clyote",
+        "serve",
+        "orders",
+        "--port=8080",
+        "--max-active-runs",
+        "1",
+    ]));
+    args.take_settings(&settings);
+    assert_eq!(
+        (args.bind.as_deref(), args.port, args.max_active_runs),
+        (Some("127.0.0.1"), 8080, 1)
+    );
+    let given = crate::given_to_serve(&words(&["clyote", "serve", "orders"]));
+    assert!(!given.port && !given.max_active_runs);
 }
 
 #[cfg(unix)]

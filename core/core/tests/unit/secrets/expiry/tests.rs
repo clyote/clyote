@@ -56,7 +56,7 @@ fn the_notice_starts_fourteen_days_before_and_goes_on_after() {
         reference: "env:ORDERS_KEY".to_owned(),
         expires_on: day("2031-03-15"),
     };
-    let said = |today: &str| secret.notice(day(today));
+    let said = |today: &str| secret.notice(day(today), NOTICE_DAYS);
     assert_eq!(said("2031-02-28"), None);
     assert_eq!(said("2031-03-01").unwrap(), "api_key expires in 14 days");
     assert_eq!(said("2031-03-06").unwrap(), "api_key expires in 9 days");
@@ -64,12 +64,23 @@ fn the_notice_starts_fourteen_days_before_and_goes_on_after() {
     assert_eq!(said("2031-03-15").unwrap(), "api_key expires today");
     assert_eq!(said("2031-03-16").unwrap(), "api_key expired 1 day ago");
     assert_eq!(said("2031-04-15").unwrap(), "api_key expired 31 days ago");
+    // The number of days a `settings.yaml` gives: zero starts on the date itself.
+    assert_eq!(secret.notice(day("2031-03-14"), 0), None);
+    assert_eq!(
+        secret.notice(day("2031-03-15"), 0).unwrap(),
+        "api_key expires today"
+    );
+    assert_eq!(
+        secret.notice(day("2031-02-13"), 30).unwrap(),
+        "api_key expires in 30 days"
+    );
+    assert_eq!(secret.notice(day("2031-02-12"), 30), None);
     let destination = Expiring {
         owner: "destination".to_owned(),
         ..secret
     };
     assert_eq!(
-        destination.notice(day("2031-03-06")).unwrap(),
+        destination.notice(day("2031-03-06"), NOTICE_DAYS).unwrap(),
         "destination api_key expires in 9 days"
     );
 }

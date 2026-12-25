@@ -21,6 +21,11 @@ Your data, state and documents stay where they are.
 - **`serve` without a token reads a `GET` only under `localhost` or an IP address.** A `GET /status` or `GET /webhooks` sent to another name of the machine is answered `403` (`host_refused`). Set [a token](deployment-contract.md) to call it by that name. `POST` requests and the health probes are not affected.
 - **An `enrich` stage with an operation of `kind: analysis` that has a `metadata` template asks the model once more for the rows it reads again,** and pays for them, because its answers are now kept per `metadata`. Other stages, and an analysis without `metadata`, keep their answers. It concerns rows that are read again: a backfill, a new version of a row, `clyote reset state`, or a window that ended at a limit on 0.4.2. New rows cost what they did. `clyote run --plan` gives the calls and the tokens before you pay. `budget.max_tokens` holds during that run as in any other: the run stops before the call that would pass it, with the status `limit_reached`, and what was paid is kept for the next run. With `mode: batch`, let the open jobs finish on 0.4.2 first, or their calls are paid twice.
 
+### Going back to 0.4.2
+
+- **Take `log`, `secrets`, `resources` and `serve` out of `settings.yaml` first.** 0.4.2 refuses a file with a key it does not know, and with it every Pipeline of the folder.
+- **Let 0.4.3 finish a run it left unfinished.** The receipt of a Databricks run holds a field 0.4.2 does not write.
+
 ## From 0.4.0 to 0.4.2
 
 This is for a Pipeline with an `enrich` stage and a `control` block, in its own file or from `settings.yaml`. Others have nothing to do.

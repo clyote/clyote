@@ -459,3 +459,44 @@ fn pipeline_resources_set_batching_and_ignore_memory_limit_bytes() {
     assert_eq!(shared_flagged.memory_bytes, 128 * MIB);
     assert_eq!(shared_flagged.parent_cache_bytes, 32 * MIB);
 }
+
+#[test]
+fn the_memory_of_the_file_is_the_most_the_process_may_use() {
+    let of = |file, container| memory_without_variable(file, container, false, Some(16 * GIB));
+    assert_eq!(of(None, None), None);
+    assert_eq!(of(None, Some(GIB)), Some(GIB));
+    assert_eq!(of(Some(2 * GIB), None), Some(2 * GIB));
+    assert_eq!(of(Some(2 * GIB), Some(GIB)), Some(GIB));
+    assert_eq!(of(Some(GIB), Some(2 * GIB)), Some(GIB));
+}
+
+#[test]
+fn under_the_mcp_server_the_memory_of_the_file_only_lowers() {
+    let of = |file, container, host| memory_without_variable(file, container, true, host);
+    assert_eq!(of(Some(GIB), None, Some(16 * GIB)), Some(GIB));
+    assert_eq!(of(Some(32 * GIB), None, Some(16 * GIB)), None);
+    assert_eq!(of(Some(2 * GIB), Some(GIB), Some(16 * GIB)), Some(GIB));
+    assert_eq!(of(Some(GIB), Some(2 * GIB), None), Some(GIB));
+    // Nothing to compare with: the file is not taken.
+    assert_eq!(of(Some(GIB), None, None), None);
+}
+
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
+#[test]
+fn the_spill_variable_wins_over_the_folder_of_the_file() {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    let file = || Some(PathBuf::from("/mnt/spill"));
+    assert_eq!(
+        named_spill_dir(Some(OsString::from("/var/spill")), file()),
+        Some(OsString::from("/var/spill"))
+    );
+    for variable in [None, Some(OsString::new())] {
+        assert_eq!(
+            named_spill_dir(variable, file()),
+            Some(OsString::from("/mnt/spill"))
+        );
+    }
+    assert_eq!(named_spill_dir(None, None), None);
+}

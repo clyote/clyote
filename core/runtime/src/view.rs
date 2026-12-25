@@ -18,6 +18,7 @@
 use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use clyote_core::product::event::{
     CURSOR_WARNING, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
@@ -62,6 +63,8 @@ pub fn query_is_inline() {
 }
 
 static ATTENDED: AtomicBool = AtomicBool::new(false);
+/// What the view was last settled from, and whether by [`settle`], for [`default_format`].
+static SETTLED: Mutex<Option<(Asked, bool)>> = Mutex::new(None);
 
 /// What a command was asked, as far as its view goes.
 #[derive(Clone, Copy, Debug, Default)]
@@ -78,6 +81,7 @@ pub struct Asked {
 
 /// Settles the view of the process. Without a call, everything is as a program reads it.
 pub fn settle(asked: Asked) {
+    *SETTLED.lock().unwrap_or_else(PoisonError::into_inner) = Some((asked, true));
     let terminal = std::io::stderr().is_terminal();
     VIEW.store(chooses(asked, terminal) as u8, Ordering::Relaxed);
     ATTENDED.store(attended(asked, terminal), Ordering::Relaxed);
@@ -146,10 +150,41 @@ pub fn settle_logs(level_named: bool) {
         json: program_asked(),
         ..Asked::default()
     };
+    *SETTLED.lock().unwrap_or_else(PoisonError::into_inner) = Some((asked, false));
     VIEW.store(
         chooses(asked, std::io::stderr().is_terminal()) as u8,
         Ordering::Relaxed,
     );
+}
+
+/// Takes the format of `settings.yaml`, when neither `--log-format` nor `--json` was given. The
+/// view is settled again, as the command settled it.
+pub(crate) fn default_format(format: LogFormat) {
+    let settled = *SETTLED.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some((asked, whole)) = settled else {
+        return;
+    };
+    // `--log-format auto` is a choice too, which `asked` cannot tell from none.
+    let named = std::env::args_os()
+        .map(|word| word.to_string_lossy().into_owned())
+        .take_while(|word| word != "--")
+        .any(|word| word == "--log-format" || word.starts_with("--log-format="));
+    let Some(asked) = with_format(asked, format, named) else {
+        return;
+    };
+    if whole {
+        settle(asked);
+    } else {
+        VIEW.store(
+            chooses(asked, std::io::stderr().is_terminal()) as u8,
+            Ordering::Relaxed,
+        );
+    }
+}
+
+/// `asked` with the format of a file; `None` when the command line gave one, or a program reads.
+fn with_format(asked: Asked, format: LogFormat, named: bool) -> Option<Asked> {
+    (!named && !asked.json && asked.format == LogFormat::Auto).then_some(Asked { format, ..asked })
 }
 
 fn chooses(asked: Asked, terminal: bool) -> View {

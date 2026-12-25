@@ -1,5 +1,6 @@
 //! `clyote serve`: authenticated on-demand HTTP run requests for a Cloud Run
 //! Service. Each accepted request runs a child `clyote run`.
+use clyote_core::settings::Settings;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{PipelineName, Refused, Takes};
 use std::collections::BTreeSet;
@@ -81,9 +82,41 @@ pub(crate) struct ServeArgs {
     /// The address and port of the listener a webhook stream needs; see `clyote run --help`.
     #[command(flatten)]
     webhook: super::webhook::WebhookArgs,
+    #[arg(skip)]
+    pub(crate) given: Given,
+}
+
+/// Which options with a default the command line gave: any other may come from `settings.yaml`.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Given {
+    pub(crate) port: bool,
+    pub(crate) max_active_runs: bool,
 }
 
 impl ServeArgs {
+    /// Where to listen: `--bind` and `--port`, else `serve` of `settings`, else what is built in.
+    fn address(&self, settings: Option<&Settings>) -> (Option<String>, u16) {
+        let bind = self
+            .bind
+            .clone()
+            .or_else(|| settings?.serve_bind().map(str::to_owned));
+        let port = settings
+            .and_then(Settings::serve_port)
+            .filter(|_| !self.given.port)
+            .unwrap_or(self.port);
+        (bind, port)
+    }
+
+    /// Takes `serve` of `settings` for what the command line did not say.
+    fn take_settings(&mut self, settings: &Settings) {
+        (self.bind, self.port) = self.address(Some(settings));
+        if let Some(runs) = settings.serve_max_active_runs()
+            && !self.given.max_active_runs
+        {
+            self.max_active_runs = runs;
+        }
+    }
+
     /// Takes the pipeline as every command does: by position, or the only one there is. A serve
     /// project lists its own.
     pub(crate) fn name_pipeline(
@@ -252,6 +285,15 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     }
     if let Some(path) = args.serve_project.clone() {
         return hosted::serve_project(args, &path);
+    }
+    // A file that cannot be used is refused by the load below.
+    if let Some(Ok(Some(settings))) = args
+        .pipeline
+        .as_deref()
+        .map(clyote_core::settings::of_pipeline)
+    {
+        clyote_runtime::cli::settings_log(&settings);
+        args.take_settings(&settings);
     }
     let loaded = match load_selected_pipeline(args.pipeline.as_deref()) {
         Ok(report) => report,
