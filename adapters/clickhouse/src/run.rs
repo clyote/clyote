@@ -222,6 +222,7 @@ impl ClickHouseRuntime {
                                 stream_key: stream.stream_key.clone(),
                                 target_table: marker.target_table,
                                 records: marker.rows,
+                                left_staging: None,
                             }),
                             _ => Err(RunFailure::Execution("control_state_invalid")),
                         },
@@ -456,6 +457,12 @@ impl ClickHouseRuntime {
                 // In the run's result, and in the log of a run that no person watches.
                 clyote_core::sources::warnings::note(warning.clone());
                 publication_warnings.push(warning);
+            }
+            if let Some(table) = output.left_staging {
+                publication_warnings.push(format!(
+                    "The rows are published, and the ClickHouse staging table {}.{table} was not dropped. Drop it by hand: no later run uses that name.",
+                    config.database
+                ));
             }
             external_outputs.push(ExternalCommittedOutput {
                 stream: output.stream_key,

@@ -9,7 +9,8 @@
 //! 3. count the staged rows, and stop when the count is not the number of rows read;
 //! 4. renew the run lease and record the `publishing` marker;
 //! 5. send the visibility statement;
-//! 6. record the `published` marker and drop the staging table.
+//! 6. record the `published` marker and drop the staging table. The rows are published by then,
+//!    so a drop that fails is a warning.
 //!
 //! Nothing is sent for any stream before every stream passed validation: an overwrite with an
 //! empty stream is refused, and an append into a table whose columns differ is refused.
@@ -46,6 +47,8 @@ pub struct PublishedStream {
     pub stream_key: String,
     pub target_table: String,
     pub records: u64,
+    /// The staging table that could not be dropped after the publication.
+    pub left_staging: Option<String>,
 }
 
 pub struct Publisher<'a> {
@@ -112,7 +115,7 @@ impl Publisher<'_> {
 
         let mut published = Vec::with_capacity(plans.len());
         for (stream, target, prior) in plans {
-            let records = match prior {
+            let (records, left_staging) = match prior {
                 PriorPublication::Published(marker) => {
                     // Visible already: only the staging tables of this stream are left to remove.
                     for (_, stale) in &markers {
@@ -120,7 +123,7 @@ impl Publisher<'_> {
                             self.drop_table(http, &stale.staging_table)?;
                         }
                     }
-                    marker.rows
+                    (marker.rows, None)
                 }
                 PriorPublication::Unconfirmed(intents) => {
                     let landed = if exchanges {
@@ -134,7 +137,7 @@ impl Publisher<'_> {
                         self.drop_table(http, &intent.staging_table)?;
                     }
                     match landed {
-                        Some(rows) => rows,
+                        Some(rows) => (rows, None),
                         None => self.publish_stream(http, stream, &target)?,
                     }
                 }
@@ -144,6 +147,7 @@ impl Publisher<'_> {
                 stream_key: stream.stream_key.to_owned(),
                 target_table: target,
                 records,
+                left_staging,
             });
         }
         Ok(published)
@@ -154,7 +158,7 @@ impl Publisher<'_> {
         http: &mut (impl HttpPort + ?Sized),
         stream: &StreamRows<'_>,
         target: &str,
-    ) -> Result<u64, &'static str> {
+    ) -> Result<(u64, Option<String>), &'static str> {
         let database = &self.control.database;
         let create_target = create_target_table_sql(
             database,
@@ -189,7 +193,7 @@ impl Publisher<'_> {
                 }
                 self.record(http, STATUS_PUBLISHED, &marker)?;
             }
-            return Ok(0);
+            return Ok((0, None));
         }
         // No marker names this table, so no exchange has moved a target under its name: what is
         // there, if anything, is what this same attempt staged before it was interrupted.
@@ -249,8 +253,14 @@ impl Publisher<'_> {
             self.version,
         )?;
         self.record(http, STATUS_PUBLISHED, &marker)?;
-        self.drop_table(http, &staging)?;
-        Ok(written)
+        let left = match self.drop_table(http, &staging) {
+            Ok(()) => None,
+            Err(code) => {
+                crate::refusal::warn_drop_failed(code);
+                Some(staging)
+            }
+        };
+        Ok((written, left))
     }
 
     /// Refuse an append into a table that exists with other columns, types or column order.

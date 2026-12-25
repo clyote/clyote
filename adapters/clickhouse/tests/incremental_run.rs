@@ -24,8 +24,8 @@ use std::time::Duration;
 use buffered_run::{NotCancelled, SOURCE_HOST};
 use clyote_clickhouse::run::ClickHouseRuntime;
 use clyote_core::commit::{RunFailure, RunManifest};
+use clyote_core::destinations::signals;
 use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
-use clyote_core::output_contract::META_COLUMN;
 use clyote_core::output_contract::{
     EXTRACTED_AT_COLUMN, LOADED_AT_COLUMN, META_COLUMN, PAYLOAD_COLUMN, RAW_ID_COLUMN,
 };
@@ -95,6 +95,8 @@ struct Server {
     layout: Option<Vec<(String, String)>>,
     /// A server before 26.7: a year past 2299 is put at 2299.
     clamps: bool,
+    /// Refuse to drop a staging table once a publication is recorded.
+    keeps_staging: bool,
 }
 
 /// The `(name, type)` of each column in the column list of a `CREATE TABLE` statement.
@@ -296,6 +298,12 @@ fn stream_of(payload: &str) -> String {
 fn answer(state: &Arc<Mutex<Server>>, request: &HttpRequest) -> (u16, Vec<u8>) {
     let (statement, body, params) = statement_of(request);
     let mut server = state.lock().unwrap();
+    if server.keeps_staging
+        && statement.starts_with("DROP TABLE IF EXISTS `db`.`clyote_stg_")
+        && server.control.iter().any(|row| row.status == "published")
+    {
+        return (500, b"Code: 999. DB::Exception: stand-in failure".to_vec());
+    }
     let seen = format!("{statement}\n{body}");
     let fault = server
         .faults
@@ -409,6 +417,38 @@ fn a_resumed_run_reads_from_the_cursor_the_first_run_committed() {
         cursors[1]["generation"].as_i64() > cursors[0]["generation"].as_i64(),
         "a later run commits a higher generation"
     );
+}
+
+/// The rows are published and recorded before the staging table is dropped, so a drop that fails
+/// leaves a table behind and nothing else: the run succeeds and names it.
+#[test]
+fn a_staging_table_left_after_the_publication_is_a_warning() {
+    let (_documents, loaded) = setup("clickhouse-staging-left");
+    let state = Arc::new(Mutex::new(Server {
+        keeps_staging: true,
+        ..Server::default()
+    }));
+
+    let (run, events) = signals::capture(|| {
+        go(
+            &loaded,
+            &state,
+            "run-1",
+            "attempt-1",
+            FIRST,
+            vec![record(1, "2024-01-02")],
+        )
+    });
+    let manifest = succeeded(run.result);
+    assert_eq!(state.lock().unwrap().target.len(), 1);
+    assert_eq!(manifest.publication_warnings.len(), 1);
+    assert!(
+        manifest.publication_warnings[0].contains("db.clyote_stg_"),
+        "{:?}",
+        manifest.publication_warnings
+    );
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["step"], "drop_staging");
 }
 
 /// What one first run did with the records it appended.
