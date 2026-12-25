@@ -126,10 +126,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .as_ref()
             .filter(|_| self.commits_between_pages(window))
             .and_then(|cursor| {
+                // A window of a lookback read can end behind the committed cursor, where no
+                // put-back goes.
                 let from = self
                     .cursor_candidates
                     .get(&index)
-                    .or_else(|| self.cursor_states.get(&index))
+                    .into_iter()
+                    .chain(self.cursor_states.get(&index))
+                    .max_by_key(|value| boundary_point(cursor, value))
                     .cloned()
                     .or_else(|| interval.get("start_time").cloned())
                     .or_else(|| configured_start(cursor))?;
@@ -229,16 +233,21 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .cursor_states
             .get(&index)
             .and_then(|value| boundary_point(cursor, value));
-        let past_the_window = self
+        let pages = self
             .commits
             .get(&index)
-            .and_then(|commits| commits.pages.as_ref())
+            .and_then(|commits| commits.pages.as_ref());
+        let before_the_window = pages
+            .and_then(|pages| boundary_point(cursor, &pages.from))
+            .is_some_and(|from| at < from);
+        let past_the_window = pages
             .and_then(|pages| pages.until)
             .is_some_and(|until| at > until);
-        // The cursor never goes behind the one the run began from, and never past the end of
-        // the window a source ignored.
+        // The cursor never goes behind the one the run began from, nor behind where the window
+        // began, which a put-back goes to, and never past the end of the window a source ignored.
         if next <= at
             || committed.is_some_and(|committed| at < committed)
+            || before_the_window
             || past_the_window
             || !self.commit_due(index)
         {

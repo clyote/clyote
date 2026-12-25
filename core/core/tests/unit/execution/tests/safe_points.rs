@@ -458,6 +458,54 @@ fn lookback_never_moves_the_cursor_back() {
 }
 
 #[test]
+fn a_source_that_ignores_the_start_gets_no_commit_below_it() {
+    let plan = plan_of(
+        json!({
+            "type":"CountCursor","cursor_field":"id","oldest_first":true,"start_value":100,
+            "start_value_option":{"type":"RequestOption","inject_into":"request_parameter","field_name":"since"}
+        }),
+        2,
+        |_| {},
+    );
+    let (outcome, sink, _) = read(
+        &plan,
+        pages(&[&[(50, 1), (60, 1)], &[(70, 1), (80, 1)], &[(5, 1)]]),
+        BTreeMap::new(),
+        false,
+    );
+    outcome.unwrap();
+    // A commit at 60 would have the put-back move the cursor forward, to 100.
+    assert!(sink.commits.is_empty(), "{:?}", sink.made());
+}
+
+#[test]
+fn a_put_back_never_goes_behind_the_committed_cursor() {
+    let mut cursor = dated();
+    cursor["step"] = json!("P10D");
+    cursor["cursor_granularity"] = json!("P1D");
+    cursor["lookback_window"] = json!("P14D");
+    cursor["end_time_option"] =
+        json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
+    let (outcome, sink, _) = read(
+        &plan_of(cursor, 2, |_| {}),
+        pages(&[
+            // Behind the committed cursor: the first window commits nothing.
+            &[(1, 2), (2, 3)],
+            &[],
+            &[(3, 16), (4, 17)],
+            &[(5, 18), (6, 19)],
+            &[(7, 12)],
+            &[],
+        ]),
+        BTreeMap::from([(0, json!("2026-09-15"))]),
+        false,
+    );
+    outcome.unwrap();
+    let cursors: Vec<Value> = sink.made().into_iter().map(|made| made.0).collect();
+    assert_eq!(cursors[..2], [json!("2026-09-17"), json!("2026-09-15")]);
+}
+
+#[test]
 fn a_streamed_page_is_never_cut() {
     let mut plan = plan_of(dated(), 5, |source| {
         source["streams"][0]["reader"]["decoder"] = json!({"type":"JsonlDecode"});

@@ -384,7 +384,8 @@ A commit writes rows and their cursor together. Where a stream can be committed 
 partitions, the place between two pages where every record of the next page is newer than every
 record read. Never inside a page. Records of one cursor value are never split between two commits, a
 record with no readable cursor value takes no part in the order, and the cursor never goes behind the
-one the run began from.
+one the run began from. No commit between pages is made below where its window began, so a source
+that answers with records older than the start it was asked for moves no cursor.
 
 **The pace.** `commit_granularity` of the Pipeline chooses it:
 
