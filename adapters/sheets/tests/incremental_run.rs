@@ -36,7 +36,7 @@ fn destination(control: &Path) -> String {
     json!({
         "type": "sheets",
         "spreadsheet_id": "sheet_1",
-        "api_root": "https://sheets.example/v4",
+        "endpoint": "https://sheets.example/v4",
         "access_token_secret": "env:CLYOTE_TEST_SHEETS_TOKEN",
         "write_mode": "append",
         "control": {"type": "local", "path": control.to_str().unwrap()},
@@ -132,7 +132,7 @@ fn go(
 const FIRST: i64 = 1_780_000_000;
 const LATER: i64 = 1_780_100_000;
 
-/// With no token of its own, the login of this machine would go to `api_root`: it goes to
+/// With no token of its own, the login of this machine would go to `endpoint`: it goes to
 /// Google's hosts only, so the run stops before a token is asked for.
 #[test]
 fn a_gateway_of_the_documents_own_gets_no_login_of_this_machine() {
@@ -415,7 +415,7 @@ fn an_incremental_selection_without_a_control_location_names_the_setting() {
     let destination = json!({
         "type": "sheets",
         "spreadsheet_id": "sheet_1",
-        "api_root": "https://sheets.example/v4",
+        "endpoint": "https://sheets.example/v4",
         "access_token_secret": "env:CLYOTE_TEST_SHEETS_TOKEN",
         "write_mode": "append",
         "schema": {"type": "object", "properties": properties()},

@@ -851,7 +851,7 @@ key, and a failed file is a status in its row, never a failed run.
 
 A stream whose `file_uploader` has a `list_extractor` (`files.list_path`) lands each
 element of the record's list as one file. The record keeps its row. The row carries
-one nullable column, `_clyote_files`, a JSON array as text, with one element per file in
+one nullable column, `_clyote_files_json`, a JSON array as text, with one element per file in
 list order. Each element has the keys `status`, `reason`, `http_status`, `path`,
 `generation`, `bytes`, `sha256` and `content_type`, the single-file columns without their
 `_clyote_file_` prefix. A stream that lists its files has this column instead of the eight

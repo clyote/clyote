@@ -278,6 +278,7 @@ fn the_encoded_message_carries_the_contract_attributes() {
         json!(load.start_generation().to_string())
     );
     assert_eq!(attrs[META_COLUMN], json!(ctrl.meta));
+    assert_eq!(attrs["_clyote_stream"], json!("events"));
 }
 
 /// Two runs of the destination, which keeps no state of the stream, get the generation of their
@@ -403,7 +404,7 @@ fn an_api_root_that_only_looks_like_a_loopback_host_is_refused() {
             "type": "pubsub",
             "project": "acme-gcp",
             "topic": "raw-events",
-            "api_root": root,
+            "endpoint": root,
         })
     };
     for root in [
@@ -413,7 +414,7 @@ fn an_api_root_that_only_looks_like_a_loopback_host_is_refused() {
     ] {
         assert_eq!(
             PubSubDestinationConfig::parse(&document(root)).err(),
-            Some("/api_root"),
+            Some("/endpoint"),
             "{root}"
         );
     }

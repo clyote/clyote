@@ -25,7 +25,7 @@
 >
 > This destination was written against the published Pub/Sub REST reference. Its tests use a recording transport, and it has not been run against the live service.
 
-The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes each extracted record as one message to one topic. The message data is the lossless JSON text of the record. The message attributes carry the control values of the [output contract](../output-contract.md) (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`) and the stream in `clyote_stream` (its name, or `namespace/name`).
+The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes each extracted record as one message to one topic. The message data is the lossless JSON text of the record. The message attributes carry the control values of the [output contract](../output-contract.md) (`_clyote_raw_id`, `_clyote_extracted_at`, `_clyote_loaded_at`, `_clyote_generation_id`, `_clyote_metadata_json`) and the stream in `_clyote_stream` (its name, or `namespace/name`).
 
 ## Configuration
 
@@ -33,7 +33,7 @@ The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes eac
 | --- | --- | --- |
 | `project` | Yes | The project that owns the topic. |
 | `topic` | Yes | The topic name. |
-| `api_root` | No | Another root for the Pub/Sub REST API (HTTPS, or loopback for tests). Without `access_token_secret`, the Application Default Credentials go only to `https` hosts of `googleapis.com`, to loopback, and to a host named in [`CLYOTE_IDENTITY_HOSTS`](../../operations/deployment-contract.md#environment-variables); any other root stops the run with `CLY-EXECUTION-IDENTITY-HOST-REFUSED`. |
+| `endpoint` | No | Another root for the Pub/Sub REST API (HTTPS, or loopback for tests). Without `access_token_secret`, the Application Default Credentials go only to `https` hosts of `googleapis.com`, to loopback, and to a host named in [`CLYOTE_IDENTITY_HOSTS`](../../operations/deployment-contract.md#environment-variables); any other root stops the run with `CLY-EXECUTION-IDENTITY-HOST-REFUSED`. |
 | `access_token_secret` | No | A secret reference to an OAuth bearer token. Without it, Application Default Credentials are used. |
 | `batch_size` | No | The largest number of messages in one `topics:publish` request (default 100, at most 1000). |
 | `ordering_key_field` | No | A record field whose value becomes the message's ordering key. |

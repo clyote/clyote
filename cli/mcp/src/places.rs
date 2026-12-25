@@ -9,9 +9,8 @@ use crate::confine::{Refusal, Workdir};
 use crate::guard::NOT_ALLOWED;
 
 /// The settings by which a destination sends to an address of its own, in place of its provider's.
-const ADDRESS_SETTINGS: [&str; 6] = [
+const ADDRESS_SETTINGS: [&str; 5] = [
     "endpoint",
-    "api_root",
     "url",
     "control.endpoint",
     "iceberg.catalog.uri",

@@ -20,7 +20,7 @@ The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `
 
 ## Another API root
 
-`config.api_root` names another root for the BigQuery REST API (HTTPS, or loopback for tests). Without `secrets.access_token`, the run sends the Application Default Credentials, and they go only to `https` hosts of `googleapis.com`, to loopback, and to a host named in [`CLYOTE_IDENTITY_HOSTS`](../../operations/deployment-contract.md#environment-variables). Any other root stops the run with `CLY-EXECUTION-IDENTITY-HOST-REFUSED`.
+`config.endpoint` names another root for the BigQuery REST API (HTTPS, or loopback for tests). Without `secrets.access_token`, the run sends the Application Default Credentials, and they go only to `https` hosts of `googleapis.com`, to loopback, and to a host named in [`CLYOTE_IDENTITY_HOSTS`](../../operations/deployment-contract.md#environment-variables). Any other root stops the run with `CLY-EXECUTION-IDENTITY-HOST-REFUSED`.
 
 ## Values
 

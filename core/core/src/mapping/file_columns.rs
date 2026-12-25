@@ -24,7 +24,7 @@ pub const FILE_HTTP_STATUS_COLUMN: &str = "_clyote_file_http_status";
 /// element per file in list order, each element holding the columns above without their prefix.
 /// Null when the list is missing or empty. A stream that lists its files has this column instead of
 /// the eight single-file columns.
-pub const FILE_LIST_COLUMN: &str = "_clyote_files";
+pub const FILE_LIST_COLUMN: &str = "_clyote_files_json";
 /// The prefix every single-file column shares. An element of [`FILE_LIST_COLUMN`] names its keys
 /// without it.
 pub const FILE_COLUMN_PREFIX: &str = "_clyote_file_";

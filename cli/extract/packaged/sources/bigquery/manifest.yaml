@@ -26,7 +26,7 @@ config_schema:
         - cdc
       default: standard
       description: "`standard` queries tables via snapshot or cursor. `cdc` reads a first snapshot as of ten minutes before the run and then table changes via BigQuery CHANGES() in intervals of at most one day that end ten minutes before the current time; it needs the table option enable_change_history and a committed position inside the time travel window, and a change committed exactly at an interval boundary may be delivered again (at-least-once)."
-    api_root:
+    endpoint:
       type: string
       minLength: 1
       maxLength: 512

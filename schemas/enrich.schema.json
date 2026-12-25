@@ -173,7 +173,7 @@
               "minimum": 0
             },
             "list": {
-              "description": "The column that lists the files of a row (`_clyote_files`). With it the stage reads one element of the list, chosen by pick, and path, sha256, content_type, size and status are not used. Goes with pick.",
+              "description": "The column that lists the files of a row (`_clyote_files_json`). With it the stage reads one element of the list, chosen by pick, and path, sha256, content_type, size and status are not used. Goes with pick.",
               "type": "string",
               "minLength": 1,
               "maxLength": 64,

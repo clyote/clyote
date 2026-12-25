@@ -74,7 +74,7 @@ impl SourceAdapter for BigQuerySource {
                         "default": "standard",
                         "description": "`standard` queries tables via snapshot or cursor. `cdc` reads a first snapshot as of ten minutes before the run and then table changes via BigQuery CHANGES() in intervals of at most one day that end ten minutes before the current time; it needs the table option enable_change_history and a committed position inside the time travel window, and a change committed exactly at an interval boundary may be delivered again (at-least-once)."
                     },
-                    "api_root": {
+                    "endpoint": {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 512,
@@ -208,14 +208,14 @@ fn compile_document(
                 "BigQuery dataset must be a valid identifier.",
             )
         })?;
-    if let Some(root) = config.get("api_root").and_then(Value::as_str)
+    if let Some(root) = config.get("endpoint").and_then(Value::as_str)
         && !valid_api_root(root)
     {
         return Err(diag(
             "CLY-BIGQUERY-CONFIG-INVALID",
             "pipeline",
-            "/config/api_root",
-            "api_root must be an HTTPS URL (or loopback HTTP for local testing).",
+            "/config/endpoint",
+            "endpoint must be an HTTPS URL (or loopback HTTP for local testing).",
         ));
     }
 
@@ -906,7 +906,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         .clone();
     let api_root = context
         .config
-        .get("api_root")
+        .get("endpoint")
         .and_then(Value::as_str)
         .unwrap_or(BIGQUERY_API_ROOT)
         .trim_end_matches('/')
@@ -1578,7 +1578,7 @@ mod tests {
                 "project": "acme-data",
                 "dataset": "sales",
                 "location": "US",
-                "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                "endpoint": "http://127.0.0.1:9050/bigquery/v2"
             },
             "secrets": { "access_token": "env:BQ_TOKEN" },
             "streams": [{ "name": "orders", "sync_mode": "incremental" }]
@@ -1711,7 +1711,7 @@ mod tests {
             "config": {
                 "project": "acme-data",
                 "dataset": "sales",
-                "api_root": "https://gateway.example/bigquery/v2"
+                "endpoint": "https://gateway.example/bigquery/v2"
             },
             "streams": [{ "name": "orders" }]
         });
@@ -1765,7 +1765,7 @@ mod tests {
             "config": {
                 "project": "acme-data",
                 "dataset": "sales",
-                "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                "endpoint": "http://127.0.0.1:9050/bigquery/v2"
             },
             "secrets": { "access_token": "env:BQ_TOKEN" },
             "streams": [{ "name": "orders" }, { "name": "events" }]
@@ -1930,7 +1930,7 @@ mod tests {
                 "config": {
                     "project": "acme-data",
                     "dataset": "sales",
-                    "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                    "endpoint": "http://127.0.0.1:9050/bigquery/v2"
                 },
                 "secrets": { "access_token": "env:BQ_TOKEN" },
                 "streams": [{ "name": "orders", "sync_mode": "full_refresh", "columns": columns }]
@@ -1991,7 +1991,7 @@ mod tests {
             "config": {
                 "project": "acme-data",
                 "dataset": "sales",
-                "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                "endpoint": "http://127.0.0.1:9050/bigquery/v2"
             },
             "secrets": { "access_token": "env:BQ_TOKEN" },
             "streams": [{ "name": "orders", "sync_mode": "incremental" }]

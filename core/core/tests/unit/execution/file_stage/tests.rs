@@ -1345,7 +1345,7 @@ fn listed_object(id: &str) -> String {
 }
 
 fn list_of_row(record: &Value) -> Vec<Value> {
-    let text = record["_clyote_files"]
+    let text = record["_clyote_files_json"]
         .as_str()
         .expect("a JSON array as text");
     serde_json::from_str::<Value>(text)
@@ -1387,7 +1387,7 @@ fn a_failed_file_is_a_status_in_its_own_element_and_the_record_and_its_other_fil
     // A listed row has no single-file columns, and no URL reaches the list.
     assert!(records[0].get("_clyote_file_status").is_none());
     assert!(
-        !records[0]["_clyote_files"]
+        !records[0]["_clyote_files_json"]
             .to_string()
             .contains("secret-token")
     );
@@ -1403,7 +1403,7 @@ fn a_listed_record_with_no_list_or_an_empty_one_lands_a_null_column_and_asks_not
     assert!(
         records
             .iter()
-            .all(|record| record["_clyote_files"].is_null())
+            .all(|record| record["_clyote_files_json"].is_null())
     );
     assert!(host.requests().is_empty());
     assert_eq!(report.count(FileStatus::Stored), 0);
@@ -1499,7 +1499,7 @@ fn a_listed_stream_adds_one_column_and_a_single_file_stream_adds_eight() {
 #[test]
 fn a_row_names_one_state_per_listed_file_and_none_for_a_null_list() {
     let listed = json!({
-        "_clyote_files": "[{\"status\":\"stored\",\"reason\":null},{\"status\":\"skipped\",\"reason\":\"no_url\"}]"
+        "_clyote_files_json": "[{\"status\":\"stored\",\"reason\":null},{\"status\":\"skipped\",\"reason\":\"no_url\"}]"
     });
     let states = file_states(listed.as_object().unwrap());
     assert_eq!(
@@ -1509,7 +1509,7 @@ fn a_row_names_one_state_per_listed_file_and_none_for_a_null_list() {
             ("skipped".to_owned(), Some("no_url".to_owned())),
         ]
     );
-    let none = json!({"_clyote_files": null});
+    let none = json!({"_clyote_files_json": null});
     assert!(file_states(none.as_object().unwrap()).is_empty());
 }
 

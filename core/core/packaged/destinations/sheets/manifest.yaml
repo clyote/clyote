@@ -35,7 +35,7 @@ config_schema:
       maxLength: 64
       default: ""
       description: Optional prefix of each tab name. The tab is the prefix, then the namespace and a dot when the stream has one, then the stream name.
-    api_root:
+    endpoint:
       type: string
       minLength: 1
       maxLength: 512

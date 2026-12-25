@@ -2958,8 +2958,8 @@ FROM pokemon"#;
             json!([]),
             "the input run commits no object"
         );
-        assert_eq!(result["bigquery_outputs"], json!([]));
-        assert_eq!(result["duckdb_outputs"], json!([]));
+        assert!(result.get("bigquery_outputs").is_none(), "{result}");
+        assert!(result.get("duckdb_outputs").is_none(), "{result}");
         assert!(result["error_code"].is_null());
         assert!(
             result.get("idempotency_key").is_none(),

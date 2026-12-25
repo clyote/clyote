@@ -1165,13 +1165,13 @@ fn a_skip_list_given_by_path_is_accepted() {
 fn audio_list_and_pick_read_one_file_of_the_list_column() {
     let pipeline = edited(|c| {
         c["enrich"]["audio"] = json!({
-            "list": "_clyote_files",
+            "list": "_clyote_files_json",
             "pick": {"content_type_prefix": "audio/"},
             "max_bytes": 1000,
         });
     });
     let block = parse(&pipeline).expect("a list and a pick are valid");
-    assert_eq!(block.audio.list.as_deref(), Some("_clyote_files"));
+    assert_eq!(block.audio.list.as_deref(), Some("_clyote_files_json"));
     assert_eq!(
         block
             .audio
@@ -1180,7 +1180,7 @@ fn audio_list_and_pick_read_one_file_of_the_list_column() {
             .map(|pick| pick.content_type_prefix.as_str()),
         Some("audio/")
     );
-    assert_eq!(block.audio.columns(), ["_clyote_files"]);
+    assert_eq!(block.audio.columns(), ["_clyote_files_json"]);
     // A stage without a list keeps the single-file columns and no pick.
     let plain = parse(&pipeline_of_example()).expect("the example is valid");
     assert!(plain.audio.list.is_none() && plain.audio.pick.is_none());
@@ -1195,20 +1195,20 @@ fn pipeline_of_example() -> Value {
 fn a_list_excludes_the_single_file_columns_and_goes_with_a_pick() {
     for (edit, at) in [
         (
-            json!({"list": "_clyote_files", "pick": {"content_type_prefix": "audio/"}, "path": "p"}),
+            json!({"list": "_clyote_files_json", "pick": {"content_type_prefix": "audio/"}, "path": "p"}),
             "/enrich/audio/path",
         ),
         (
-            json!({"list": "_clyote_files", "pick": {"content_type_prefix": "audio/"}, "status": "s"}),
+            json!({"list": "_clyote_files_json", "pick": {"content_type_prefix": "audio/"}, "status": "s"}),
             "/enrich/audio/status",
         ),
-        (json!({"list": "_clyote_files"}), "/enrich/audio/pick"),
+        (json!({"list": "_clyote_files_json"}), "/enrich/audio/pick"),
         (
             json!({"pick": {"content_type_prefix": "audio/"}}),
             "/enrich/audio/list",
         ),
         (
-            json!({"list": "_clyote_files", "pick": {}}),
+            json!({"list": "_clyote_files_json", "pick": {}}),
             "/enrich/audio/pick/content_type_prefix",
         ),
         (

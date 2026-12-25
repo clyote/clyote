@@ -127,8 +127,16 @@ def error_object(stderr: str) -> dict[str, Any] | None:
     return panic
 
 
+def table_outputs(result: dict[str, Any]) -> list[Any]:
+    """The tables a table destination wrote, which the result lists under `<type>_outputs`."""
+    for key, value in result.items():
+        if key.endswith("_outputs") and key != "checkpoint_outputs" and isinstance(value, list):
+            return value
+    return []
+
+
 def _records(result: dict[str, Any]) -> int:
-    outputs = result.get("outputs") or result.get("bigquery_outputs") or result.get("duckdb_outputs") or []
+    outputs = result.get("outputs") or table_outputs(result)
     return sum(int(item.get("records", 0)) for item in outputs if isinstance(item, dict))
 
 

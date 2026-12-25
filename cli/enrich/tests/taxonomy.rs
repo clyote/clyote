@@ -185,7 +185,7 @@ fn propose_samples_chunks_merges_and_writes_a_valid_create_only_draft() {
     let out = world.dir("drafts");
     let out_arg = out.display().to_string();
 
-    let (code, result, stderr) = proposed(&world, &fake, &["--out-dir", &out_arg]);
+    let (code, result, stderr) = proposed(&world, &fake, &["--out", &out_arg]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "proposed", "{result}");
     assert_eq!(result["version"], 1);
@@ -223,7 +223,7 @@ fn propose_samples_chunks_merges_and_writes_a_valid_create_only_draft() {
 
     // Create-only: the same version again changes nothing and calls nobody.
     let before = std::fs::read_to_string(out.join("v1.draft.yaml")).unwrap();
-    let (code, again, stderr) = proposed(&world, &fake, &["--out-dir", &out_arg]);
+    let (code, again, stderr) = proposed(&world, &fake, &["--out", &out_arg]);
     assert_eq!(code, Some(0), "{again} {stderr}");
     assert_eq!(again["status"], "exists", "{again}");
     assert_eq!(generate_calls(&fake), chunks + 1, "no new call");
@@ -240,7 +240,7 @@ fn a_plan_says_what_a_proposal_would_send_and_calls_nobody() {
     let out = world.dir("drafts");
     let out_arg = out.display().to_string();
 
-    let (code, plan, stderr) = proposed(&world, &fake, &["--plan", "--out-dir", &out_arg]);
+    let (code, plan, stderr) = proposed(&world, &fake, &["--plan", "--out", &out_arg]);
     assert_eq!(code, Some(0), "{plan} {stderr}");
     assert_eq!(plan["status"], "plan", "{plan}");
     assert_eq!(plan["items"], MEMOS, "{plan}");
@@ -264,7 +264,7 @@ fn a_plan_says_what_a_proposal_would_send_and_calls_nobody() {
     assert!(!out.exists(), "nothing was written");
 
     // The proposal itself has written nothing before, so it is still to be made.
-    let (code, result, stderr) = proposed(&world, &fake, &["--out-dir", &out_arg]);
+    let (code, result, stderr) = proposed(&world, &fake, &["--out", &out_arg]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(result["status"], "proposed", "{result}");
 }
@@ -317,7 +317,7 @@ fn nothing_cached_and_no_input_text_is_refused_before_any_call() {
 
 fn draft_of(world: &Cached, fake: &FakeVertex) -> PathBuf {
     let out = world.dir("drafts");
-    let (code, result, stderr) = proposed(world, fake, &["--out-dir", &out.display().to_string()]);
+    let (code, result, stderr) = proposed(world, fake, &["--out", &out.display().to_string()]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     out.join("v1.draft.yaml")
 }

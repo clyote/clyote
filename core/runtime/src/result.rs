@@ -518,10 +518,6 @@ pub fn describe_outputs(manifest: &RunManifest) -> RunOutputs {
     }
 }
 
-/// The `--json` keys every destination type carries. A runtime fills the ones it owns; the rest
-/// stay empty.
-const RESULT_KEYS: [&str; 2] = ["bigquery_outputs", "duckdb_outputs"];
-
 /// The manifest URI of the manifest's destination, `null` when its runtime keeps none. Uses
 /// `fallback` if no runtime is registered in the process.
 pub fn manifest_uri_of_with(
@@ -592,18 +588,16 @@ pub fn run_result_value_with(
     {
         result["code"] = serde_json::json!(code);
     }
-    for key in RESULT_KEYS {
-        result[key] = serde_json::json!([]);
-    }
     if manifest.idle.is_some() {
         result["idle"] = serde_json::json!(true);
         if let Some(published) = idle_published(manifest) {
             result["published"] = published;
         }
-    } else {
-        for (key, value) in describe_outputs(manifest).json {
-            result[key] = value;
-        }
+    }
+    // The list of the destination that ran, under `<type>_outputs`, and of no other. A destination
+    // that writes objects adds none: `outputs` names them.
+    for (key, value) in describe_outputs(manifest).json {
+        result[key] = value;
     }
     if let Some(diagnostic) = &manifest.http_error {
         result["http_error"] = serde_json::json!(diagnostic);

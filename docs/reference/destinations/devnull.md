@@ -1,6 +1,6 @@
 # devnull destination
 
-Reads the source and discards every record. Use it to test a manifest or to measure a source. Full refresh only.
+Reads the source and discards every record. Use it to test a manifest or to measure a source. Full refresh only. `clyote run --json` reports the total under `devnull_outputs`, a list of one row with `records`.
 
 ## At a glance
 

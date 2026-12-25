@@ -46,7 +46,7 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "type",
     "spreadsheet_id",
     "sheet_prefix",
-    "api_root",
+    "endpoint",
     "access_token_secret",
     "control",
     "control_secret",
@@ -98,12 +98,12 @@ impl SheetsDestinationConfig {
                 .ok_or("/sheet_prefix")?
                 .to_owned(),
         };
-        let api_root = match value.get("api_root") {
+        let api_root = match value.get("endpoint") {
             None => SHEETS_API_ROOT.to_owned(),
             Some(v) => v
                 .as_str()
                 .filter(|s| clyote_core::destinations::valid_api_root(s))
-                .ok_or("/api_root")?
+                .ok_or("/endpoint")?
                 .trim_end_matches('/')
                 .to_owned(),
         };
@@ -262,7 +262,7 @@ impl DestinationContract for SheetsDestinationContract {
                     "type": { "const": "sheets" },
                     "spreadsheet_id": { "type": "string", "minLength": 1, "maxLength": 128 },
                     "sheet_prefix": { "type": "string", "maxLength": 64, "default": "" },
-                    "api_root": { "type": "string", "minLength": 1, "maxLength": 512 },
+                    "endpoint": { "type": "string", "minLength": 1, "maxLength": 512 },
                     "access_token_secret": { "type": "string", "maxLength": 512, "secret": true },
                     "control": { "type": "object" },
                     "control_secret": { "type": "string", "maxLength": 512, "secret": true },
@@ -927,7 +927,7 @@ impl DestinationRuntime for SheetsDestinationRuntime {
     }
 }
 
-/// Refuses to send the login of this machine to an `api_root` it may not go to.
+/// Refuses to send the login of this machine to an `endpoint` it may not go to.
 fn machine_login_allowed(config: &SheetsDestinationConfig) -> Result<(), ExecutionError> {
     check_identity_host(
         GOOGLE_IDENTITY,
