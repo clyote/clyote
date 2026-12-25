@@ -68,6 +68,8 @@ mod requester_transport;
 mod retry_on_accepted;
 #[path = "tests/run_deadline.rs"]
 mod run_deadline;
+#[path = "tests/safe_points.rs"]
+mod safe_points;
 #[path = "tests/schema_observations.rs"]
 mod schema_observations;
 #[path = "tests/soft_stop.rs"]
