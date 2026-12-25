@@ -586,6 +586,23 @@ fn state_from_0_4_6_goes_on_in_0_4_5() {
 }
 
 #[test]
+fn window_commits_at_no_page() {
+    let days: [&[(u64, u32)]; 3] = [&[(1, 1), (2, 2)], &[(3, 3), (4, 4)], &[(5, 5)]];
+    for (pipeline, between_pages) in [
+        (json!({}), true),
+        (json!({"commit_granularity":"window"}), false),
+    ] {
+        let mut plan = plan_of(dated(), 2, |_| {});
+        plan.set_commit_pace(&pipeline);
+        // With no `step` there is no window to end, so `window` is refused.
+        assert_eq!(plan.can_checkpoint(0), between_pages, "{pipeline}");
+        let (outcome, sink, _) = read(&plan, pages(&days), BTreeMap::new(), false);
+        outcome.unwrap();
+        assert_eq!(!sink.commits.is_empty(), between_pages, "{pipeline}");
+    }
+}
+
+#[test]
 fn a_stream_not_marked_commits_only_where_it_did() {
     let mut cursor = dated();
     cursor.as_object_mut().unwrap().remove("oldest_first");

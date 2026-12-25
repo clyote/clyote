@@ -393,7 +393,7 @@ that answers with records older than the start it was asked for moves no cursor.
 | --- | --- |
 | left out | A single incremental stream that can be committed commits when a commit is due: `append` into a destination that takes checkpoints, and `append_deduped` into DuckDB, PostgreSQL, MySQL and SQL Server. With [quality checks](quality-checks.md), `append` commits after every window and each commit is judged; `append_deduped`, and every write mode of PostgreSQL, MySQL and SQL Server, commits once. Other pipelines commit once, with the run. |
 | `often` | Commits when a commit is due, between pages with quality checks too. Refused by `validate` for a stream with no safe point. |
-| `window` | Commits after every window. |
+| `window` | Commits at the end of every window, never between two pages. Refused by `validate` for a stream with no `step`. |
 | `run` | Commits once, when the run succeeds. |
 
 A commit is due when the rows written since the last one hold 16 MiB as JSON, or when they have

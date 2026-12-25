@@ -24,7 +24,7 @@ pub(in crate::execution) struct CommitPace {
     pub(in crate::execution) when_due: bool,
     /// The pipeline says `often`: it takes commits between pages with quality checks too.
     pub(in crate::execution) often: bool,
-    /// No commit between two pages.
+    /// No commit between two pages: the pipeline says `window`, which is the end of a window.
     pub(in crate::execution) windows_only: bool,
 }
 
@@ -37,7 +37,7 @@ impl CommitPace {
         Self {
             when_due: often || (word != Some("window") && !quality_checks),
             often,
-            windows_only: false,
+            windows_only: word == Some("window"),
         }
     }
 }

@@ -199,7 +199,7 @@ pub(super) fn finalize_validated_configuration(
             "CLY-COMMIT-GRANULARITY-INVALID",
             "pipeline",
             "/commit_granularity",
-            "commit_granularity window needs a stepped datetime cursor, or oldest_first and no quality checks, with no partitions or in a child of a stepped parent.",
+            "commit_granularity window needs a stepped datetime cursor and no partitions, or a child of a stepped parent. For commits between pages, write often.",
         )]));
     }
     let cursor_identities =
