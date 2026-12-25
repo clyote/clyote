@@ -30,10 +30,13 @@ struct KeptStream {
 
 /// The objects an entry added to its stream's view or, for an entry that replaced the view, the
 /// whole view it left. An `append_deduped` merge by file keeps objects by reference and only its
-/// commit record names them: the history holds what the run wrote.
+/// commit record names them: the history holds what the run wrote. An entry with no commit record
+/// of an object commit kept nothing.
 ///
 /// # Errors
-/// The store's error when the commit record cannot be read.
+/// The store's error when the commit record cannot be read, and
+/// [`CommitError::ManifestIntegrity`] when it is missing or is not the record of the entry: what
+/// the entry kept is then unknown, and its own objects may be a part of the view only.
 pub(crate) fn view_of_entry<S>(
     store: &mut S,
     pipeline_id: &str,
@@ -49,20 +52,22 @@ where
         .prepared_record
         .as_ref()
         .filter(|record| replaced && record.path.starts_with(&beside));
-    let kept = match record {
-        Some(record) => store
-            .read(&record.path, timeout)?
-            .and_then(|stored| serde_json::from_slice::<KeptRecord>(&stored.bytes).ok())
-            .filter(|read| read.run_id == entry.run_id && read.attempt_id == entry.attempt_id)
-            .and_then(|read| {
-                read.streams
-                    .into_iter()
-                    .find(|stream| stream.stream == entry.stream)
-            })
-            .map(|stream| stream.kept_objects),
-        None => None,
+    let Some(record) = record else {
+        return Ok(entry.objects.clone());
     };
-    let mut objects = kept.unwrap_or_default();
+    let stored = store
+        .read(&record.path, timeout)?
+        .ok_or(CommitError::ManifestIntegrity)?;
+    let mut objects = serde_json::from_slice::<KeptRecord>(&stored.bytes)
+        .ok()
+        .filter(|read| read.run_id == entry.run_id && read.attempt_id == entry.attempt_id)
+        .and_then(|read| {
+            read.streams
+                .into_iter()
+                .find(|stream| stream.stream == entry.stream)
+        })
+        .ok_or(CommitError::ManifestIntegrity)?
+        .kept_objects;
     objects.extend(entry.objects.iter().cloned());
     Ok(objects)
 }
@@ -128,7 +133,8 @@ where
 /// grows with the entries after the run, never with the whole history.
 ///
 /// # Errors
-/// The store's error when an archive segment cannot be read and verified.
+/// The store's error when an archive segment cannot be read and verified, and those of
+/// [`view_of_entry`].
 pub fn stream_view_before_run<S>(
     store: &mut S,
     pipeline_id: &str,

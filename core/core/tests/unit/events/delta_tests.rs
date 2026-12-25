@@ -604,6 +604,55 @@ fn the_keys_of_the_kept_files_are_carried_to_the_next_pending_run() {
     assert_eq!(accepted_keys(&publisher), ["5", "6"]);
 }
 
+/// Without its commit record, what a run kept is unknown: the objects it wrote are a part of the
+/// table only, and the rows of the kept ones would be named as new.
+#[test]
+fn row_events_wait_when_the_record_of_the_table_before_is_missing() {
+    let (mut control, mut decoder, mut pointer) = two_files_published();
+    let mut second = FakePublisher::accepting();
+    commit_two_merges_by_file(
+        &mut control,
+        &mut decoder,
+        &mut pointer,
+        |control, decoder| {
+            publish(control, decoder, &mut second, "run-2");
+            control
+                .objects
+                .remove(&format!("commits/{PIPELINE}/run-2/run-2-attempt.json"));
+        },
+    );
+    let mut third = FakePublisher::accepting();
+
+    let report = publish(&mut control, &mut decoder, &mut third, "run-3");
+
+    assert_eq!(report.error, Some(EventError::ReadFailed));
+    assert_eq!(third.calls, 0);
+    assert_eq!(control.cursor()["run_id"], "run-2");
+}
+
+#[test]
+fn a_record_written_before_kept_objects_leaves_the_entry_as_the_table() {
+    let (mut control, mut decoder, mut pointer) = two_files_published();
+    let path = format!("commits/{PIPELINE}/run-2/run-2-attempt.json");
+    let record = json!({
+        "run_id": "run-2",
+        "attempt_id": "run-2-attempt",
+        "streams": [{"stream": STREAM}],
+    });
+    control.put(&path, serde_json::to_vec(&record).expect("record json"));
+    pointer.record = Some(object_ref(&path, 0));
+    pointer.commit(&mut control, &mut decoder, "run-2", &[("o2", table(1, 5))]);
+    let mut second = FakePublisher::accepting();
+    publish(&mut control, &mut decoder, &mut second, "run-2");
+    pointer.commit(&mut control, &mut decoder, "run-3", &[("o3", table(1, 6))]);
+    let mut third = FakePublisher::accepting();
+
+    let report = publish(&mut control, &mut decoder, &mut third, "run-3");
+
+    assert!(report.error.is_none());
+    assert_eq!(accepted_keys(&third), ["6"]);
+}
+
 #[test]
 fn a_table_over_the_bound_has_no_events_and_the_cursor_moves_on() {
     let (mut control, mut decoder, mut pointer) = deduped();
