@@ -482,14 +482,15 @@ fn the_spill_cap_moves_the_stream_to_the_merge_by_object() {
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
-/// What happens to a run while it is under way, once.
+/// What happens to a run while it is under way, once unless the case says otherwise.
 #[derive(Clone)]
 enum Meanwhile {
     /// The first committed file takes longer to read than the lease lasts.
     LeaseRunsOut(Time),
     /// Another writer replaces the view just before the run publishes.
     ViewMoves,
-    /// The pointer cannot be written after the commit record was.
+    /// No write that ends the run reaches the pointer, though the commit record was written: the
+    /// publication, its retry and the record of the failure.
     PublicationFails,
 }
 
@@ -550,10 +551,7 @@ impl CommitControlPort for Interrupted {
         let publishes = path.ends_with("/commit-pointer.json")
             && serde_json::from_slice::<CommitPointer>(&bytes)
                 .is_ok_and(|pointer| pointer.active_run.is_none());
-        if matches!(self.meanwhile, Meanwhile::PublicationFails)
-            && publishes
-            && self.armed.swap(false, Ordering::SeqCst)
-        {
+        if matches!(self.meanwhile, Meanwhile::PublicationFails) && publishes {
             return Err(CommitError::StoreFailure);
         }
         if matches!(self.meanwhile, Meanwhile::ViewMoves)
