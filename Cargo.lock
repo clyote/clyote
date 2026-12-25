@@ -1065,7 +1065,6 @@ dependencies = [
  "clyote-core",
  "clyote-enrich-cli",
  "clyote-extract",
- "clyote-local",
  "clyote-mcp",
  "clyote-ops",
  "clyote-runtime",

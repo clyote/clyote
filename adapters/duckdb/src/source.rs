@@ -2389,7 +2389,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sort_that_does_not_fit_in_memory_spills_beside_the_file() {
+    fn rows_that_do_not_fit_in_memory_spill_beside_the_file() {
         let (path, config, _) = tables(
             "external-spill",
             "CREATE TABLE orders (id BIGINT);",
@@ -2398,16 +2398,20 @@ mod tests {
         );
         {
             let connection = open_source_connection(&config).expect("open");
-            // About 300 MB of rows under a limit of 128 MB.
+            // About 300 MB of rows under a limit of 64 MB.
             connection
                 .execute_batch(
-                    "SET memory_limit = '128MB'; SET threads = 1;
-                     SET preserve_insertion_order = false;
-                     CREATE TEMP TABLE sorted AS
-                     SELECT repeat(md5(i::VARCHAR), 32) AS pad FROM range(300000) t(i)
-                     ORDER BY pad;",
+                    "SET memory_limit = '64MB'; SET threads = 1;
+                     CREATE TEMP TABLE big AS
+                     SELECT i, repeat(md5(i::VARCHAR), 32) AS pad FROM range(300000) t(i);",
                 )
-                .expect("the sort spills");
+                .expect("the rows spill");
+            let read: i64 = connection
+                .query_row("SELECT sum(length(pad))::BIGINT FROM big", [], |row| {
+                    row.get(0)
+                })
+                .expect("the rows are read back");
+            assert_eq!(read, 300_000 * 1024);
             assert!(std::path::Path::new(&format!("{}.tmp", path.display())).is_dir());
         }
         let _ = std::fs::remove_file(&path);

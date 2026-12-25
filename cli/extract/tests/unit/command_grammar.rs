@@ -107,7 +107,7 @@ const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
 /// taking the server out of a client.
 const THINGS: &[&str] = &["show run", "mcp remove"];
 
-/// The commands whose position is not the pipeline, so `--pipeline` names it.
+/// The commands whose position is not the pipeline, so only `-s` names it.
 const NAMES_ANOTHER: &[&str] = &[
     "create stage",
     "remove stage",
@@ -292,6 +292,13 @@ fn the_pipeline_is_named_by_position_and_one_way() {
     let mut another = BTreeSet::new();
     for entry in tree() {
         let path = entry.path();
+        let takes = |long: &str| {
+            entry
+                .arguments
+                .iter()
+                .any(|argument| argument["long"] == long)
+        };
+        assert!(!takes("--pipeline"), "`{path}` shows `--pipeline`");
         // The help says what the name is, wherever a command takes one.
         for argument in &entry.arguments {
             if argument["positional"] == "name" {
@@ -304,11 +311,7 @@ fn the_pipeline_is_named_by_position_and_one_way() {
                 );
             }
         }
-        if entry
-            .arguments
-            .iter()
-            .any(|argument| argument["long"] == "--pipeline")
-        {
+        if NAMES_ANOTHER.contains(&path.as_str()) && takes("--select") {
             another.insert(path);
         }
     }
@@ -316,7 +319,7 @@ fn the_pipeline_is_named_by_position_and_one_way() {
         .iter()
         .map(|path| (*path).to_owned())
         .collect();
-    assert_eq!(another, expected, "these show `--pipeline`");
+    assert_eq!(another, expected, "these take `--select`");
 }
 
 /// `-s` is taken wherever the position is the pipeline: the one selector.
