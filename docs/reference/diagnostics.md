@@ -502,6 +502,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EVENTS-ROW-INVALID` | A row could not be read by the events templates, or has no version column, so the row was skipped and counted; the cursor moves past it. | Fix the events templates. |
 | `CLY-EVENTS-SCHEMA-MISMATCH` | The columns of a committed object do not match the current schema of its stream, so its rows cannot be decoded. | Restore the schema the named run committed with, or move the event cursor past that run to skip its events. |
 | `CLY-EVENTS-STREAM-REMOVED` | A pending run wrote a stream that the commit pointer no longer holds, so its events cannot be built. | Restore the stream to the pipeline, or move the event cursor past the named run to skip its events. |
+| `CLY-EVENTS-TABLE-TOO-LARGE` | An append_deduped table holds more than 2,000,000 rows, so a run's new rows cannot be told from the others and have no event. | Read the table itself for what changed, or load it in append mode, where every row a run writes has an event. |
 
 ## execution
 

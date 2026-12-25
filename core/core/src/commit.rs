@@ -167,6 +167,8 @@ pub use archive::{
 };
 pub use checkpoint::commit_checkpoint;
 #[cfg(feature = "events")]
+pub(crate) use committed_since::view_of_entry;
+#[cfg(feature = "events")]
 pub use committed_since::{
     HistoryAnchor, committed_runs_after, newest_committed_run, stream_view_before_run,
 };

@@ -509,3 +509,120 @@ fn a_kill_inside_the_second_pending_run_covers_the_first_and_resumes_in_the_seco
     assert_eq!(keys_accepted(&[&killed, &resumed]), numbers(6, 30));
     assert_eq!(control.cursor()["run_id"], "run-3");
 }
+
+/// The reference a commit writes for an object of `records` rows.
+fn object_ref(path: &str, records: u64) -> Value {
+    json!({
+        "path": path,
+        "generation": 1,
+        "sha256": crate::digest::sha256_hex(path.as_bytes()),
+        "bytes": 3,
+        "records": records,
+    })
+}
+
+/// The commit record of a run that merged by file and kept the objects of `kept`. The history
+/// entry of the run's next commit names it.
+fn keeping(control: &mut FakeControl, pointer: &mut Pointer, run: &str, kept: &[(&str, u64)]) {
+    let path = format!("commits/{PIPELINE}/{run}/{run}-attempt.json");
+    let kept = kept
+        .iter()
+        .map(|(path, records)| object_ref(path, *records))
+        .collect::<Vec<_>>();
+    let record = json!({
+        "run_id": run,
+        "attempt_id": format!("{run}-attempt"),
+        "streams": [{"stream": STREAM, "kept_objects": kept}],
+    });
+    control.put(&path, serde_json::to_vec(&record).expect("record json"));
+    pointer.record = Some(object_ref(&path, 0));
+}
+
+/// Run-2 changes key 1 and adds key 5, keeping the object of keys 3 and 4; run-3 changes key 3
+/// and adds key 6, keeping run-2's object.
+fn commit_two_merges_by_file(
+    control: &mut FakeControl,
+    decoder: &mut FakeDecoder,
+    pointer: &mut Pointer,
+    mut between: impl FnMut(&mut FakeControl, &mut FakeDecoder),
+) {
+    let mut second = table(1, 2);
+    second[0] = call(1, "inbound", "raw-1-updated");
+    second.push(call(5, "inbound", "raw-5"));
+    keeping(control, pointer, "run-2", &[("o1b", 2)]);
+    pointer.commit(control, decoder, "run-2", &[("o2", second)]);
+    between(control, decoder);
+    let mut third = table(3, 4);
+    third[0] = call(3, "inbound", "raw-3-updated");
+    third.push(call(6, "inbound", "raw-6"));
+    keeping(control, pointer, "run-3", &[("o2", 3)]);
+    pointer.commit(control, decoder, "run-3", &[("o3", third)]);
+}
+
+fn two_files_published() -> (FakeControl, FakeDecoder, Pointer) {
+    let (mut control, mut decoder, mut pointer) = deduped();
+    pointer.commit(
+        &mut control,
+        &mut decoder,
+        "run-1",
+        &[("o1a", table(1, 2)), ("o1b", table(3, 4))],
+    );
+    let mut first = FakePublisher::accepting();
+    publish(&mut control, &mut decoder, &mut first, "run-1");
+    (control, decoder, pointer)
+}
+
+#[test]
+fn row_events_after_a_kept_file_name_only_changed_rows() {
+    let (mut control, mut decoder, mut pointer) = two_files_published();
+    let mut second = FakePublisher::accepting();
+    commit_two_merges_by_file(
+        &mut control,
+        &mut decoder,
+        &mut pointer,
+        |control, decoder| {
+            publish(control, decoder, &mut second, "run-2");
+        },
+    );
+    let mut third = FakePublisher::accepting();
+
+    publish(&mut control, &mut decoder, &mut third, "run-3");
+
+    assert_eq!(accepted_keys(&second), ["5"]);
+    // The view before run-3 is read from the history: the object run-2 kept is part of it.
+    assert_eq!(accepted_keys(&third), ["6"]);
+}
+
+#[test]
+fn the_keys_of_the_kept_files_are_carried_to_the_next_pending_run() {
+    let (mut control, mut decoder, mut pointer) = two_files_published();
+    commit_two_merges_by_file(&mut control, &mut decoder, &mut pointer, |_, _| {});
+    let mut publisher = FakePublisher::accepting();
+
+    publish(&mut control, &mut decoder, &mut publisher, "run-3");
+
+    assert_eq!(accepted_keys(&publisher), ["5", "6"]);
+}
+
+#[test]
+fn a_table_over_the_bound_has_no_events_and_the_cursor_moves_on() {
+    let (mut control, mut decoder, mut pointer) = deduped();
+    pointer.claims.insert("o1".to_owned(), 3_000_000);
+    pointer.commit(&mut control, &mut decoder, "run-1", &[("o1", table(1, 3))]);
+    let mut first = FakePublisher::accepting();
+    // Nothing was before the first run, so every row of it is new.
+    assert_eq!(
+        publish(&mut control, &mut decoder, &mut first, "run-1").published,
+        3
+    );
+    pointer.commit(&mut control, &mut decoder, "run-2", &[("o2", table(1, 4))]);
+    let mut second = FakePublisher::accepting();
+
+    let report = publish(&mut control, &mut decoder, &mut second, "run-2");
+
+    assert_eq!(second.calls, 0);
+    assert_eq!(report.skipped, 4);
+    assert_eq!(report.skip_reason, Some(EventError::TableTooLarge));
+    assert!(report.error.is_none());
+    assert_eq!(control.cursor()["run_id"], "run-2");
+}
