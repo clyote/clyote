@@ -435,7 +435,7 @@ on aarch64-apple-darwin with Rust 1.98.1:
 | BigQuery deployment                     | `http,bigquery`     | 23,793,904 bytes (22.7 MiB)  |
 | Minimal (no adapter feature)            | none                | 20,059,952 bytes (19.1 MiB)  |
 
-The default build is the same size as before, within a few hundred bytes. Most of the size difference is
+The default build and the build with every adapter feature differ by a few hundred bytes. Most of the size difference is
 the Avro and Parquet writers (`gcs`): a BigQuery-only build is about 38% smaller
 than the full build. Leaving out BigQuery saves less, because the GCS control store
 already links the Google Cloud HTTP and auth stack. Sizes on the Linux container

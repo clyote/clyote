@@ -29,7 +29,7 @@ extract:
 ```
 
 `budget_group` is a name the operator chooses: a lowercase letter, then lowercase letters, digits,
-hyphens or underscores, at most 64 bytes. It sits in the `source` block, next to `config`. Without it a run keeps its own windows, as before.
+hyphens or underscores, at most 64 bytes. It sits in the `source` block, next to `config`. Without it a run keeps its own windows.
 
 ## What a group does
 

@@ -186,7 +186,7 @@ A streaming plan chains micro-batches for as long as its session lasts, so it is
 | `cancelled` | `4` | yes | a new key |
 | `panic` | `101` | yes | a new key |
 
-A failed run's JSON carries `retryable` and `retry_class` ([Can this failure be retried](run-status-and-logs.md#can-this-failure-be-retried)); the outcome keeps `retry_class`, and a failure that carries neither field is retryable as before.
+A failed run's JSON carries `retryable` and `retry_class` ([Can this failure be retried](run-status-and-logs.md#can-this-failure-be-retried)); the outcome keeps `retry_class`, and a failure that carries neither field is retryable.
 
 A step that runs stages alone (`PIPELINE.transform`, `PIPELINE.enrich` or a stage) prints `status` and `stages` and no `run_id`: each stage has its own. The classifier reads the stages.
 

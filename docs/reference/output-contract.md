@@ -438,9 +438,9 @@ destination. This is what the contract guarantees for them today, and the test t
   (an earlier version, or data and no version record) stops before it reads the input, calls a model
   or writes anything, with `control_state_invalid`, and the destination is left as it was.
   Held by `transform_run_refuses_a_destination_of_another_contract_and_writes_nothing` and
-  `enrich_run_refuses_a_destination_of_another_contract_and_writes_nothing`. When only an output
-  pipeline is of another contract, the run starts and stops at that output's run, which commits no
-  row to it (`transform_run_commits_no_row_to_an_output_pipeline_of_another_contract`).
+  `enrich_run_refuses_a_destination_of_another_contract_and_writes_nothing`. The stage's pipeline and every output
+  pipeline are read before the input, so one output of another contract refuses the whole run
+  (`transform_run_commits_no_row_to_an_output_pipeline_of_another_contract`).
 * **Names beyond the contract.** The ten row columns of `clyote enrich` are `_clyote_enrich_status`,
   `_clyote_enrich_errors_json`, `_clyote_enrich_model`, `_clyote_enrich_model_version`,
   `_clyote_enrich_digest`, `_clyote_enrich_mode`, `_clyote_enrich_input_tokens`,

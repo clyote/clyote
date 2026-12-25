@@ -658,7 +658,7 @@ holds and nothing more, after the same redaction. Without `--verbose` it leaves 
 prefix of the event name and the trace IDs, and shows the first eight characters of each hash.
 
 Anywhere else, such as a pipe, a scheduler, with `--json` or with `--log-format json`, standard error
-carries the same JSON lines and the output the same text as before.
+carries the JSON lines, and the output its plain text.
 
 At a terminal the answers are for reading too: `sample` shows the first 10 rows of each stream as a
 table (`--show N` chooses how many) and `export` without `--jsonl` or `--out` prints one; both leave
@@ -668,7 +668,7 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 - `--log-format auto|human|json` chooses. `auto` is the default. `human` without a terminal, or with
   `--json`, writes the short lines for people without colour.
 - `log.format` and `log.level` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml)
-  give the defaults to `run`, `serve`, `transform run` and `enrich run`.
+  give the defaults to `run`, its stages included, and to `serve`.
 - `--verbose` adds the hashes and memory estimates, which a program always gets.
 - Colour only repeats a word or a mark: violet for a finished step and `[INFO]`, red for an error,
   dim for details and `[DEBUG]`, bold for `Warning`. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.

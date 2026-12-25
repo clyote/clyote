@@ -1,4 +1,4 @@
-# BigQuery migration guide
+# BigQuery setup guide
 
 The BigQuery destination is configured through Clyote-owned YAML. A source is
 a Clyote `kind: manifest` document. This adapter implements
@@ -95,8 +95,8 @@ and Clyote orders them by name. With the default `direct` layout the table has
 columns, new `required` properties and changed nested records stay refused. A
 run that fails after the patch leaves the new columns in the table: a later run
 under the new schema finds them and proceeds, and a later run under the old
-schema is refused because the table has columns it lacks. A pointer written
-before this rule has no recorded schema document, so its changes stay refused.
+schema is refused because the table has columns it lacks. A pointer with no recorded schema document cannot be proved
+additive, so its changes are refused.
 The runtime identity needs `bigquery.tables.update` on the target dataset for
 the patch (see the deployment contract).
 
@@ -129,8 +129,7 @@ needs its separately provisioned table-write permissions.
 
 If a stream's committed table differs in any way (project, dataset, or table
 name) from its deployment-and-pipeline-scoped target, the run fails before
-any provider effect with `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a table
-written under an earlier naming scheme and a changed `project_id`,
+any provider effect with `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a changed `project_id`,
 `dataset_id`, or `table_prefix`. Clyote never renames, migrates, or silently
 re-points such a stream: keeping its cursor would move it onto an empty table
 and lose history. The only adoption step is `clyote reset state` for the

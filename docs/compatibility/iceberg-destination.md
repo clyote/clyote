@@ -381,7 +381,7 @@ Several streams (one table per stream):
 
 - `iceberg.table` is a plain identifier or a template with exactly one `{stream}` placeholder, with
   letters, digits, underscores or hyphens around it. A plain identifier is the table of the one selected
-  stream, exactly as before; more than one selected stream with a plain identifier is refused with
+  stream; more than one selected stream with a plain identifier is refused with
   `CLY-DESTINATION-ICEBERG-STREAM-COUNT`. A template gives each selected stream a table of its own in the
   one namespace, with the one catalog.
 - A stream's table name is the template with `{stream}` replaced by the stream's name, each character
@@ -510,7 +510,7 @@ Appends and the snapshot summary:
   generation already holds this origin commit. The publication reports `AlreadyPublished` and writes nothing, and the
   catalog keeps one snapshot per generation. The run ID is recorded beside the generation in the summary, for audit.
   A call that names the same generation with another run also writes nothing, because the generation already
-  fixes the view; the outcome is the same as before run IDs were recorded. A call that names a generation the catalog
+  fixes the view; the run ID does not change the outcome. A call that names a generation the catalog
   holds with a different view, by its file count and digest, is refused with `CLY-ICEBERG-PUBLICATION-VIEW-MISMATCH`
   and writes nothing. A table whose metadata is not format version 2 is refused with
   `CLY-ICEBERG-PUBLICATION-FORMAT-VERSION` before anything is written. The read-back after a lost commit reply
@@ -609,7 +609,7 @@ Herbarium derived as an Iceberg table (2026-11-21):
 
 Cargo features: `iceberg-rest` builds the REST catalog client, the snapshot publication and the SigV4 signer, with no Google Cloud crate, so
 `--features s3,iceberg-rest` and `--features azure,iceberg-rest` publish to a catalog of Amazon or Azure without compiling Google's code. `biglake` adds the
-BigLake client, Google's application default credentials and Cloud Storage (and enables `gcs`). `iceberg` is both, as it was before the split.
+BigLake client, Google's application default credentials and Cloud Storage (and enables `gcs`). `iceberg` is both.
 See [Build features](../operations/build-features.md).
 
 Maintenance:

@@ -103,7 +103,7 @@ report run state and safe error codes without URLs, headers, bodies, credentials
 or cursor values. BigQuery additionally records durable query intent and
 reconciles the stable provider job before publishing table references or
 cursors. See [run status and logs](operations/run-status-and-logs.md) and the
-[BigQuery migration and recovery guide](operations/bigquery-migration.md).
+[BigQuery setup and recovery guide](operations/bigquery-setup.md).
 
 A substream's cursor is kept per partition, in at most 64 KiB (several hundred
 partitions). Past that, Clyote drops the partitions the run did not resolve

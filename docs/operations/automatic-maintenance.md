@@ -1,7 +1,7 @@
 # Automatic maintenance of a pipeline's storage
 
-`clyote serve` can clean up after its pipeline on its own. Three collectors used to run only when
-someone called them; with the `maintenance` block they run inside the service, on a tick.
+`clyote serve` can clean up after its pipeline on its own. Three collectors run when someone calls
+them; with the `maintenance` block they run inside the service, on a tick.
 
 | Collector | Removes | By hand |
 | --- | --- | --- |

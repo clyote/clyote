@@ -411,7 +411,7 @@ retry attempts: `retry_exhausted` remains false. Authentication reasons use
 `oauth_token_endpoint`, `oauth_token_malformed`, `oauth_token_missing`, and the
 corresponding `session_login_endpoint`, `session_token_malformed`, and
 `session_token_missing` values. A token endpoint retry-delay budget now reports
-its actual budget stop rather than the former generic endpoint failure. A token
+its actual budget stop, not a generic endpoint failure. A token
 endpoint that answers 429 or a 5xx with `Retry-After` is waited for that long; a
 wait that does not fit the retry budget or the run deadline stops the run before
 sleeping with `stop_reason` `wait_exceeds_budget`, and one past 300 seconds with

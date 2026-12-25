@@ -595,7 +595,7 @@ table and batch number), so a retried batch finds its object and job. Nothing re
 target table before the fenced publication job, and a failure before publication
 deletes the attempt's staging tables. With `staging_method: load_job` every batch is its
 own load job and control-bucket object, up to a few hundred per stream at the 256 MiB run
-cap, where a run used to submit one per stream; BigQuery limits the load jobs a table
+cap; BigQuery limits the load jobs a table
 may receive per day, so check that quota before scheduling many large runs on `load_job`
 (`insert_all` has no such per-batch job). Two limits remain. An overwrite stream with the default
 `reject_empty_overwrite: true` holds its mapped rows until

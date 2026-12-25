@@ -354,13 +354,13 @@ The `state` of a `clyote_run_lifecycle` and a `clyote_run_terminal` event, and t
 
 `failed` and `unknown` events carry `component`, `step` and `diagnostic`, and the terminal event
 carries `error` and `transport_kind`. An `unknown` outcome whose step no component noted reads
-`component` `run` and `step` `unrecorded`, as a failed run does. `unknown` used to log at `INFO`
-without these fields. The outcome of a hosted run counted by `clyote.serve.runs` is `succeeded`,
-`failed` or `panicked`: `panicked` is a hosted run whose thread panicked, answered as `500
+`component` `run` and `step` `unrecorded`, as a failed run does. The outcome of a hosted run counted by
+`clyote.serve.runs` is `succeeded`, `failed` or `panicked`: `panicked` is a hosted run whose thread panicked, answered
+as `500
 runtime_unavailable`; the panic itself is the `clyote_panic` event.
 
 A command that cannot start ends with exit code `2` before any run exists, so no lifecycle or
-terminal event describes it. It now writes one ERROR event, `clyote_run_start_failed`, and counts one
+terminal event describes it. It writes one ERROR event, `clyote_run_start_failed`, and counts one
 `clyote.start_failures` (`clyote-transform` and `clyote enrich` count `clyote-transform.start_failures` and
 `clyote-enrich.start_failures`) by a closed class:
 
@@ -632,14 +632,14 @@ those series without the label.
 
 #### Downloads and token calls in the request series
 
-Two kinds of request that are not source requests count in the same two series, `clyote.http.requests` and `clyote.http.request.duration`, and are told apart by the closed label `purpose`. A series without `purpose` is a source request, as before, so existing queries keep their meaning.
+Two kinds of request that are not source requests count in the same two series, `clyote.http.requests` and `clyote.http.request.duration`, and are told apart by the closed label `purpose`. A series without `purpose` is a source request.
 
 | `purpose` | What it counts | `stream` |
 | --- | --- | --- |
 | `file_download` | One request of a raw-file download: the first request and each redirect hop of one attempt, so a file that is retried or redirected counts more than once. | the stream the file belongs to (same cap and `other` as above) |
 | `token_endpoint` | One attempt at a token endpoint: an OAuth grant or refresh, or a session login. A retried call counts for each attempt. | absent (a token belongs to the run, not to a stream) |
 
-`status_class` is `2xx`, `3xx`, `4xx`, `5xx` or `transport_error`; a call that got no answer (a timeout, a refused connection) is `transport_error`. The duration is the time to the response headers, the same as for a streaming source request; the body of a download is not in it. The span of each request is `clyote.request` with the `clyote.request.purpose` attribute. A source attempt that got no answer carries one more closed value, `cause` on both series (`status_class` stays `transport_error`) and `clyote.request.cause` on the span: `dns` (the name did not resolve), `connect` (the connection was refused or could not open), `tls` (the TLS handshake or session failed, a certificate refusal aside), `timeout`, `reset` (an open connection was reset or cut off) or `other`. The cause comes from the type of the client's error and never from its text; a file download or token call carries it on its span only. No URL, host, header, query, body, file name or token is in any of these values. These requests add no log event and no log field: a download that fails ends the file with its closed `reason` (event `clyote_file_retry` for the sink's repeats, `clyote.files{status="failed", reason}`) and a token call that fails ends the run with its `http_error` fields, both as before, so the log line is still the place to read why. The series and spans say how often and how slowly, and which class of answer came back.
+`status_class` is `2xx`, `3xx`, `4xx`, `5xx` or `transport_error`; a call that got no answer (a timeout, a refused connection) is `transport_error`. The duration is the time to the response headers, the same as for a streaming source request; the body of a download is not in it. The span of each request is `clyote.request` with the `clyote.request.purpose` attribute. A source attempt that got no answer carries one more closed value, `cause` on both series (`status_class` stays `transport_error`) and `clyote.request.cause` on the span: `dns` (the name did not resolve), `connect` (the connection was refused or could not open), `tls` (the TLS handshake or session failed, a certificate refusal aside), `timeout`, `reset` (an open connection was reset or cut off) or `other`. The cause comes from the type of the client's error and never from its text; a file download or token call carries it on its span only. No URL, host, header, query, body, file name or token is in any of these values. These requests add no log event and no log field: a download that fails ends the file with its closed `reason` (event `clyote_file_retry` for the sink's repeats, `clyote.files{status="failed", reason}`) and a token call that fails ends the run with its `http_error` fields, so the log line is the place to read why. The series and spans say how often and how slowly, and which class of answer came back.
 
 ```promql
 # Download answers by class, and the error rate of the token endpoint.
@@ -796,14 +796,14 @@ continues from there. One event and one counter say that it happened, once per s
   A pipeline that soft stops on every run does not catch up in one run per interval: raise
   `limits.deadline_seconds`, widen `incremental.step` so a window carries more, or run with
   `--max-runs` so one process chains the runs.
-- To read to the deadline as before, set `limits.soft_stop` to `1`.
+- To read to the deadline, set `limits.soft_stop` to `1`.
 
 ### A run that moved nothing
 
 A run ends `succeeded` when its source answered and its destination committed, even when it advanced no cursor
 and wrote no record. For a stream that has caught up that is the normal idle run. For a stream whose window the
-run cannot finish, or whose parent never closes its window, it repeats on every run and used to say nothing.
-A run now says so in its result (`progress: false`, see [Run output](../reference/cli.md#run-output)) and,
+run cannot finish, or whose parent never closes its window, it repeats on every run.
+The run says so in its result (`progress: false`, see [Run output](../reference/cli.md#run-output)) and,
 when a stream could have moved, in one event and one counter. The run still exits 0.
 
 | Event | Severity | Fields |
@@ -862,7 +862,7 @@ the rest of the window and never reads a committed partition again. The run succ
 - A window too long for one run is read to its end over several runs, each committing what it read.
   If every run commits only a few partitions, raise `limits.deadline_seconds` or `partitions.concurrency`,
   or narrow the parent's `incremental.step`.
-- A limit crossed inside one partition is a failure, not a partial window: the run ends as before and
+- A limit crossed inside one partition is a failure, not a partial window: the run ends and
   the partition is read again.
 
 No cursor value, window bound or partition key is in the event or on a label.
@@ -1169,9 +1169,8 @@ swallowed errors of the warehouses are in [Warehouse destinations](#warehouse-de
 
 ### Exporter self-metrics
 
-A collector that is down, slow or refusing used to cost telemetry without a trace: an export that
-failed produced the text `telemetry export failed` that nothing read, and a log record that did not
-fit the 2048-record queue was dropped by the SDK without a count. The exporters now count both.
+A collector that is down, slow or refusing costs telemetry. The exporters count both ways
+of losing it: an export that failed, and a log record that did not fit the 2048-record queue.
 The stderr line comes first; the counters say the same in numbers.
 
 `clyote_telemetry_exporter_failed` (`WARNING`) is written to stderr, never exported (the exporter
@@ -1225,7 +1224,7 @@ child's line like any other relayed event.
 
 A run that stops inside Snowflake, Databricks or BigQuery says where. The failed `clyote_run_terminal`
 and `clyote_run_lifecycle` events carry `component` (`snowflake`, `databricks` or `bigquery`) and
-`step`, and `error_code` is the run's own closed code, as before. The step is the last one the run entered; where the core
+`step`, and `error_code` is the run's own closed code. The step is the last one the run entered; where the core
 already noted a failure of its own (a source or a sink write), that note stays.
 
 | Step | What the run was doing |
@@ -1329,11 +1328,10 @@ jq -R -c 'fromjson? | select(.event == "clyote_destination_cleanup_failed") | {c
 
 ### Stream and sheet destination failures
 
-A run that fails while it writes to a topic, a message service or a spreadsheet used to end with
-one closed outcome code (`destination_write_failed`) that named neither the step nor the cause.
-The failed `clyote_run_terminal` and `clyote_run_lifecycle` events now carry the step and a closed
-`reason` class beside it. They are top-level keys of the stderr line and attributes of the OTLP
-record, like the other failed-run fields, so `jq` is enough.
+A run that fails while it writes to a topic, a message service or a spreadsheet ends with one closed outcome code
+(`destination_write_failed`). The failed `clyote_run_terminal` and `clyote_run_lifecycle` events carry the step and a
+closed `reason` class beside it. They are top-level keys of the stderr line and attributes of the OTLP record, like
+the other failed-run fields, so `jq` is enough.
 
 | `component` | Destination | `step` values |
 | --- | --- | --- |
@@ -1426,7 +1424,7 @@ error text is in any field.
 - No new metric instrument. A repeat of a call or a swallowed cleanup is counted by
   `clyote.destination.retries` and `clyote.destination.swallowed` (the same two counters as the
   warehouses); a repeat of a call to the object store while a file lands is counted by
-  `clyote.file.retries` as before.
+  `clyote.file.retries`.
 
 ```sh
 # Where destination runs stop, and why
@@ -1460,7 +1458,7 @@ The commands that reach a network or a destination run inside the span, so the s
 | `clyote.publish.config` | `clyote publish config` |
 | `clyote.serve.token_digest` | `clyote serve token-digest` |
 
-Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), `clyote create manifest --from-registry` (its own span, count and `clyote_source_pull_failed` event, below), and `help`, `completions` and `explain`, which only print. `clyote export`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. An old command name only refuses and is not a span. `sample`, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers; no new name. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
+Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), `clyote create manifest --from-registry` (its own span, count and `clyote_source_pull_failed` event, below), and `help`, `completions` and `explain`, which only print. `clyote export`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. `sample`, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers; no new name. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
 
 ### Source pull events
 
@@ -1553,7 +1551,7 @@ The process of each command surface starts the shared OpenTelemetry providers on
 
 ### `clyote enrich` log events
 
-`clyote enrich` writes what it used to print as `enrich: ...` text as structured events through the same
+`clyote enrich` writes what it says as structured events through the same
 emitter as `clyote`, so the level filter (`--log-level`) and the log export apply, and every field is a
 top-level key of the stderr line with the name it has as an OTLP attribute. No line holds a prompt, a model
 answer, a path, a key, a bucket or the text of an error: a field is a closed token, a registered `ENR-*` code, a

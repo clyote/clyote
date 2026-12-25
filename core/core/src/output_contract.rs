@@ -240,8 +240,7 @@ pub const FILES_COLUMN: &str = crate::mapping::file_columns::FILE_LIST_COLUMN;
 /// own; a final table never does.
 pub const RETIRED_ORDINAL_COLUMN: &str = "_clyote_row_ordinal";
 
-/// The name contract version 2 gave [`PAYLOAD_COLUMN`]. Nothing writes it since version 3, and the
-/// contract's definition lists it as retired.
+/// A retired name of [`PAYLOAD_COLUMN`], which the contract's definition lists. Nothing writes it.
 pub const RETIRED_PAYLOAD_COLUMN: &str = "_clyote_data_json";
 
 /// The lossless JSON text of a record: the value of `_clyote_record_json` and the seed of a content

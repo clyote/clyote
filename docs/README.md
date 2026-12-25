@@ -47,7 +47,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Backup observed attachment bytes](operations/attachment-backup.md)
 - [Destination operation capabilities](operations/destination-capabilities.md)
 - [Claim cost as terminal history grows](operations/commit-history-claim-scaling.md)
-- [Read the tables of a `gcs` destination with BigQuery](operations/bigquery-external-table.md) and the [BigQuery migration guide](operations/bigquery-migration.md)
+- [Read the tables of a `gcs` destination with BigQuery](operations/bigquery-external-table.md) and the [BigQuery setup guide](operations/bigquery-setup.md)
 
 ## Release and maintenance
 

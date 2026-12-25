@@ -124,7 +124,7 @@ These APIs are ready to use, by their name after `--source`:
 | [`stripe`](sources/stripe/README.md) | Customers, charges, invoices, subscriptions and refunds | Experimental |
 | [`zendesk`](sources/zendesk/README.md) | Tickets, users, organizations, ticket metrics and satisfaction ratings | Experimental |
 
-Experimental means not proven against the live service, above all the signing in. More manifests are in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+Experimental means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. More manifests are in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
 ## One file, from the API to the table
 

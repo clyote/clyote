@@ -391,7 +391,7 @@ streams:
         - secret.token
 ```
 
-A value of `add_fields` without a `value_type` takes the type it reads as: the text `123` becomes a number, `true` a boolean and `null` a null. When the column of the field takes text and not that type (`type: string`, nullable or not), the text is kept as it is. The column is the one the schema of the destination declares (the stream's `schema`, unless the Pipeline gives another); for a database or a warehouse, which converts the records itself, the stream's `schema` decides. A field that no schema declares is read as before. With a `value_type`, the value is converted to that type and a value it cannot be converted to stops the run. A null stays null, with or without a `value_type`. `value_type: string` takes one value, so a list or an object stops the run with `CLY-EXECUTION-CONFIGURATION` and a message that names the field. Join a list of texts or numbers into one text in the template, `{{ record.tags | join(',') }}`, or leave `value_type` out to keep the value as it is.
+A value of `add_fields` without a `value_type` takes the type it reads as: the text `123` becomes a number, `true` a boolean and `null` a null. When the column of the field takes text and not that type (`type: string`, nullable or not), the text is kept as it is. The column is the one the schema of the destination declares (the stream's `schema`, unless the Pipeline gives another); for a database or a warehouse, which converts the records itself, the stream's `schema` decides. A field that no schema declares takes the type it reads as. With a `value_type`, the value is converted to that type and a value it cannot be converted to stops the run. A null stays null, with or without a `value_type`. `value_type: string` takes one value, so a list or an object stops the run with `CLY-EXECUTION-CONFIGURATION` and a message that names the field. Join a list of texts or numbers into one text in the template, `{{ record.tags | join(',') }}`, or leave `value_type` out to keep the value as it is.
 
 `partitions.values` is a list written in the manifest, or a template over the config that renders to a list of strings or numbers, for example `values: "{{ config.queue_ids }}"` with `queue_ids` declared as an array in `config_schema`. The list then stays in the Pipeline and the manifest stays reusable. A list with no value is refused, as is a value that is neither a string nor a number: a stream never reads zero partitions in silence. A list has at most 10,000 values. `group_size` and `deduplicate` work with either form.
 
@@ -1024,7 +1024,7 @@ clock when the page arrives, so a record dated while the run reads is not one of
 | `clamp` (default) | The record is delivered and the cursor stops at the ceiling. |
 | `drop` | The record is discarded and counted. |
 | `fail` | The run fails with `CLY-EXECUTION-CURSOR-BEYOND-CEILING`. |
-| `allow` | The cursor follows the record, as before the ceiling existed. |
+| `allow` | The cursor follows the record, past the ceiling. |
 
 ```yaml
 incremental:
@@ -1086,7 +1086,7 @@ downloads of a page at once, each on its own forked connection, so a run downloa
 `concurrency` x `files.concurrency` files at once. The files go under the same paths as a serial
 read (a file already stored under its path is reused, see `files.reuse_existing`, so a window read
 again after a failed run repeats no file). A stream read in turn (`concurrency` 1, or any stream
-the list above keeps serial) lands the files of a page with the same pool, as before. A run whose
+the list above keeps serial) lands the files of a page with the same pool. A run whose
 cancellation port cannot be forked for threads keeps the files of a page on the worker's thread, and
 the reservation below is then larger than it needs. The files hold their memory together: `concurrency` x `files.concurrency` x
 (`files.upload_chunk_bytes` plus 1 MiB of read buffers) is reserved before the first request, and a
@@ -1109,7 +1109,7 @@ nothing is skipped. The run succeeds with `windows_remaining: true` and says so 
 Limits of the partial commit:
 
 - A run stops between two partitions (or two batches of a pool), never inside one. A limit crossed
-  inside one partition ends the run as before, and that partition is read again from its own
+  inside one partition ends the run, and that partition is read again from its own
   cursor.
 - A stream that retries its partitions (`partition_retry`) stops between windows, never inside
   one: it never commits a window in part.

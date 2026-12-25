@@ -30,7 +30,7 @@ a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another release wit
 A Pipeline holds its `clyote enrich` work as named stages under `enrich`, a map from a stage id to a stage.
 A stage names what it reads in `input`, `stream: <name>` for the rows `extract` committed, and holds the keys described below.
 `outputs.<table>.schema` is optional. Without it the table has the columns `clyote show pipeline PIPELINE.STAGE` prints, with the key
-columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `plan` and at
+columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `run --plan` and at
 the start of `run`, before any model call: a column with another type (`ENR-STREAM-SCHEMA-TYPE-MISMATCH`), a required
 column that can be null (`ENR-STREAM-SCHEMA-REQUIRED-NULLABLE`) and a column the stage does not write
 (`ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN`) are refused.
@@ -500,7 +500,7 @@ Pick the model for each task from your own labelled sample, not from its name. A
 }
 ```
 
-**What `plan` prints.** It prints the stage's totals, then for each operation its calls and, under them, the model it will call and its cost line, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
+**What `run --plan` prints.** It prints the stage's totals, then for each operation its calls and, under them, the model it will call and its cost line, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
 
 ```text
 Plan for <pipeline id>:
@@ -514,7 +514,7 @@ Plan for <pipeline id>:
     model and cost: gemini-2.5-flash, online <rates>; batch no price declared
 ```
 
-`plan --json` carries the same per operation as `model`, `cost`, `calls`, `cache_hits`, `input_tokens`, `audio_tokens`, `max_output_tokens` and `usd`, under `tables[].operations[]`.
+`run --plan --json` carries the same per operation as `model`, `cost`, `calls`, `cache_hits`, `input_tokens`, `audio_tokens`, `max_output_tokens` and `usd`, under `tables[].operations[]`.
 
 **Prices with two models.** `enrich.<stage>.model.pricing` is one list for the whole stage ([above](#the-model)), so the USD figures of `plan` and of the reports price every operation with the same three rates, whichever model it ran. With two models they are therefore not the cost of either. The token counts are what the model reported and are not affected. To keep the dollar figure an upper bound, put in `pricing` the highest of the rates of the models you use for each of the three prices, and take the real bill from your provider's invoice. A separate price per model is not yet a feature.
 
