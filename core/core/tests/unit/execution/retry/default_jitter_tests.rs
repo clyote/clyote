@@ -1,9 +1,9 @@
-//! Jitter on the default backoff (review decision D-06). The fake clock supplies the random draws
+//! Jitter on the default backoff. The fake clock supplies the random draws
 //! through the `Clock` port, so no test depends on chance.
 use super::status_table_tests::{Step, error_reply, fast, manifest, ok_step, reply};
 use super::*;
 
-// --- D-06: jitter on the default backoff ------------------------------------------------------
+// --- Jitter on the default backoff ------------------------------------------------------
 
 /// The fake clock, with a script for the random draws: one unit sample per draw, then zero.
 #[derive(Clone)]
@@ -55,7 +55,7 @@ fn jittered(draws: &[f64], handler: Option<Value>, steps: Vec<Step>) -> (Vec<f64
 }
 
 #[test]
-fn d06_the_default_backoff_adds_up_to_twenty_percent() {
+fn the_default_backoff_adds_up_to_twenty_percent() {
     // Default waits are 1 s then 2 s. A draw of 1.0 is the full twenty percent, 0.5 half of it.
     let steps = || vec![error_reply(503), error_reply(503), ok_step()];
     let (times, drawn) = jittered(&[1.0, 1.0], None, steps());
@@ -69,7 +69,7 @@ fn d06_the_default_backoff_adds_up_to_twenty_percent() {
 }
 
 #[test]
-fn d06_declared_waits_and_retry_after_are_not_jittered_and_draw_nothing() {
+fn declared_waits_and_retry_after_are_not_jittered_and_draw_nothing() {
     // A declared constant wait.
     let (times, drawn) = jittered(
         &[1.0, 1.0],
@@ -87,7 +87,7 @@ fn d06_declared_waits_and_retry_after_are_not_jittered_and_draw_nothing() {
 }
 
 #[test]
-fn d06_the_system_clock_draws_jitter_in_the_unit_interval_and_varies() {
+fn the_system_clock_draws_jitter_in_the_unit_interval_and_varies() {
     let clock = SystemClock::default();
     let draws: Vec<f64> = (0..256).map(|_| clock.jitter_unit()).collect();
     assert!(draws.iter().all(|unit| (0.0..=1.0).contains(unit)));
@@ -95,7 +95,7 @@ fn d06_the_system_clock_draws_jitter_in_the_unit_interval_and_varies() {
 }
 
 #[test]
-fn d06_a_clock_that_does_not_say_otherwise_draws_no_jitter() {
+fn a_clock_that_does_not_say_otherwise_draws_no_jitter() {
     // Fakes and wrappers that keep the port default stay deterministic.
     assert_eq!(TestClock::default().jitter_unit(), 0.0);
 }

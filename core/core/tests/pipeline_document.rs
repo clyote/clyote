@@ -65,7 +65,7 @@ fn yaml_files(directory: &Path, found: &mut Vec<PathBuf>) {
 /// `destination` as a block. The loader that read the old form is deleted, so a file left in it
 /// would be a fixture no test can load.
 #[test]
-fn u10_no_document_of_the_repository_is_in_the_retired_form() {
+fn no_document_of_the_repository_is_in_the_retired_form() {
     let repo = repo_root();
     let mut files = Vec::new();
     for root in DOCUMENT_ROOTS {
@@ -166,7 +166,7 @@ fn refused_with(path: &Path, code: &str, document: &str, pointer: &str) {
 /// A document of `kind: source` or `kind: destination` is no longer a document of its own: given as
 /// the Pipeline, or embedded in a block, it is refused with a diagnostic that says what to do.
 #[test]
-fn u1_t2_the_retired_kinds_are_refused_with_what_to_do() {
+fn the_retired_kinds_are_refused_with_what_to_do() {
     common::register_objects();
     let scratch = Scratch::new();
     write_manifest(&scratch.0, "pokeapi");
@@ -207,7 +207,7 @@ fn u1_t2_the_retired_kinds_are_refused_with_what_to_do() {
 /// `_clyote/config/` and a deeper nesting all find `manifests/<id>/manifest.yaml`; a Pipeline
 /// outside a `pipelines` folder is refused.
 #[test]
-fn u2_t3_the_bundle_root_is_the_parent_of_the_nearest_pipelines_folder() {
+fn the_bundle_root_is_the_parent_of_the_nearest_pipelines_folder() {
     common::register_objects();
     for (bundle, relative) in [
         ("create", "pipelines/pokeapi-example/pipeline.yaml"),
@@ -259,7 +259,7 @@ fn u2_t3_the_bundle_root_is_the_parent_of_the_nearest_pipelines_folder() {
 /// identifier (a path, a link prefix, capitals) is refused as an id; and a source id and a destination
 /// id never meet: the slot says which catalog is read, so an id both roles use is not ambiguous.
 #[test]
-fn u2_t5_missing_and_misplaced_ids_are_refused_where_they_are_written() {
+fn missing_and_misplaced_ids_are_refused_where_they_are_written() {
     common::register_objects();
     let scratch = Scratch::new();
     write_manifest(&scratch.0, "pokeapi");
@@ -366,7 +366,7 @@ fn a_string_link_is_refused_as_the_retired_form() {
 /// given to the commands that read a source, and a load that compiles what a destination writes
 /// refuses it with the code that says which commands need the block.
 #[test]
-fn g4_a_pipeline_without_a_destination_gives_its_source_and_refuses_a_full_load() {
+fn a_pipeline_without_a_destination_gives_its_source_and_refuses_a_full_load() {
     common::register_objects();
     let scratch = Scratch::new();
     write_manifest(&scratch.0, "pokeapi");
@@ -478,7 +478,7 @@ fn refusal_with_messages(path: &Path) -> Vec<(String, String, String)> {
 /// A Pipeline edited by hand after it was created is checked again on every load, so
 /// `validate` and `run` (both load the Pipeline) refuse it before any request is made.
 #[test]
-fn u5_t11_a_hand_edited_pipeline_is_refused_by_the_load() {
+fn a_hand_edited_pipeline_is_refused_by_the_load() {
     let scratch = Scratch::new();
     write_manifest(&scratch.0, "pokeapi");
     let mut document = pipeline_json();
@@ -512,7 +512,7 @@ fn u5_t11_a_hand_edited_pipeline_is_refused_by_the_load() {
 /// The two defects of a native manifest are refused at the pointer in the manifest, at every load
 /// of a Pipeline that names it.
 #[test]
-fn u5_a_manifest_with_an_open_schema_or_an_undeclared_key_is_refused() {
+fn a_manifest_with_an_open_schema_or_an_undeclared_key_is_refused() {
     let scratch = Scratch::new();
     write_manifest(&scratch.0, "pokeapi");
     let path = write_pipeline(&scratch.0, "pipelines/example.json", &pipeline_json());
@@ -544,7 +544,7 @@ fn u5_a_manifest_with_an_open_schema_or_an_undeclared_key_is_refused() {
     );
 }
 
-/// Review finding 5. The values of the destination block are checked against the destination
+/// The values of the destination block are checked against the destination
 /// manifest's `config_schema` before the two maps are flattened into the adapter's configuration:
 /// an ordinary value under `secrets` is refused where it is written, whatever the adapter would
 /// have done with it, and so is a value that breaks a rule of the schema.

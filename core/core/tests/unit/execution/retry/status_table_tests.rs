@@ -1,5 +1,5 @@
-//! The HTTP status table, one scripted `HttpPort` fake per case (matrix rows H03, H04, H08, H11,
-//! H14, H23, H25, H30, H38, H42, H43, H45 to H47, H49 to H52, H67 of the HTTP status matrix of 2026-11-18).
+//! The HTTP status table: what a run does with each status, body and transport failure, with one
+//! scripted `HttpPort` fake per case.
 //!
 //! The fake returns the exact response, or the exact transport error, named by each case.
 //! Every case asserts the diagnostic code, whether the request retried and how many times, and
@@ -204,10 +204,10 @@ pub(super) fn assert_diagnostic(
 use SourceHttpAction::{Fail, Retry};
 use SourceHttpFailureCategory::{SystemError, TransientError};
 
-// --- H08: 206 ---------------------------------------------------------------------------------
+// --- 206 --------------------------------------------------------------------------------------
 
 #[test]
-fn h08_a_206_partial_content_page_is_a_success_whose_records_are_kept() {
+fn a_206_partial_content_page_is_a_success_whose_records_are_kept() {
     let run = drive(
         None,
         vec![reply(206, &[("content-range", "bytes 0-29/30")], PAGE)],
@@ -216,10 +216,10 @@ fn h08_a_206_partial_content_page_is_a_success_whose_records_are_kept() {
     assert_eq!(run.records(), 2);
 }
 
-// --- H09 to H15: redirects are failures, never followed ---------------------------------------
+// --- Redirects are failures, never followed ---------------------------------------
 
 #[test]
-fn h11_redirects_fail_after_one_request_and_the_location_is_never_requested() {
+fn redirects_fail_after_one_request_and_the_location_is_never_requested() {
     for status in [301, 302, 303, 304, 307, 308] {
         // The targets a hostile or careless server could name: another origin, loopback, a
         // private network, and the cloud metadata address.
@@ -266,7 +266,7 @@ fn h11_redirects_fail_after_one_request_and_the_location_is_never_requested() {
 }
 
 #[test]
-fn h14_a_request_the_egress_policy_refuses_is_not_retried() {
+fn a_request_the_egress_policy_refuses_is_not_retried() {
     // The transport answers `EgressRefused` for a private or loopback destination.
     let run = drive(
         Some(fast()),
@@ -284,10 +284,10 @@ pub(super) fn ok_step() -> Step {
     reply(200, &[], PAGE)
 }
 
-// --- Statuses the fallback retries and the owner keeps ---------------------------------------------
+// --- Statuses the fallback retries -----------------------------------------------------------------
 
 #[test]
-fn h23_h25_h30_h31_h32_h38_fallback_statuses_stay_retried() {
+fn fallback_statuses_stay_retried() {
     // 406, 409, 411, 412, 422, 423, 425 and 501 are not in the default mapping, so they
     // take its RETRY / system_error fallback.
     for status in [406, 409, 411, 412, 422, 423, 425, 501] {
@@ -324,7 +324,7 @@ fn h23_h25_h30_h31_h32_h38_fallback_statuses_stay_retried() {
 }
 
 #[test]
-fn h42_cloudflare_520_to_530_retry_then_report_exhaustion() {
+fn cloudflare_520_to_530_retry_then_report_exhaustion() {
     for status in 520..=530 {
         let run = drive(Some(fast()), vec![error_reply(status), ok_step()]);
         assert_eq!(
@@ -346,7 +346,7 @@ fn h42_cloudflare_520_to_530_retry_then_report_exhaustion() {
 }
 
 #[test]
-fn h43_nonstandard_status_codes_follow_the_unmapped_rules() {
+fn nonstandard_status_codes_follow_the_unmapped_rules() {
     // 299 is a success. 499, 599, 600, 777 and 999 are unmapped: retried as system_error.
     let run = drive(Some(fast()), vec![reply(299, &[], PAGE)]);
     assert_eq!((run.requests(), run.retries(), run.records()), (1, 0, 2));
@@ -368,7 +368,7 @@ fn h43_nonstandard_status_codes_follow_the_unmapped_rules() {
     }
 }
 
-// --- H04: an error envelope in a 200 -----------------------------------------------------------
+// --- An error envelope in a 200 ----------------------------------------------------------------
 
 const ENVELOPE: &str = r#"{"error":{"code":"RATE_LIMIT","message":"slow down"},"items":[]}"#;
 
@@ -378,13 +378,13 @@ fn filtered(filter: Value) -> Value {
 }
 
 #[test]
-fn h04_a_200_error_envelope_is_a_normal_page_unless_a_filter_says_otherwise() {
+fn a_200_error_envelope_is_a_normal_page_unless_a_filter_says_otherwise() {
     let run = drive(None, vec![reply(200, &[], ENVELOPE)]);
     assert_eq!((run.requests(), run.retries(), run.records()), (1, 0, 0));
 }
 
 #[test]
-fn h04_a_predicate_filter_turns_a_200_error_envelope_into_a_failure() {
+fn a_predicate_filter_turns_a_200_error_envelope_into_a_failure() {
     let handler = filtered(json!({"type":"ResponseRule",
         "predicate":"{{ 'error' in response }}","action":"FAIL","failure_type":"config_error"}));
     let run = drive(
@@ -407,7 +407,7 @@ fn h04_a_predicate_filter_turns_a_200_error_envelope_into_a_failure() {
 }
 
 #[test]
-fn h04_a_predicate_filter_can_retry_a_200_error_envelope_and_recover() {
+fn a_predicate_filter_can_retry_a_200_error_envelope_and_recover() {
     let handler = filtered(json!({"type":"ResponseRule",
         "predicate":"{{ response.error.code == 'RATE_LIMIT' }}","action":"RETRY"}));
     let run = drive(
@@ -431,7 +431,7 @@ fn h04_a_predicate_filter_can_retry_a_200_error_envelope_and_recover() {
 }
 
 #[test]
-fn h04_error_message_contains_matches_the_body_of_a_200() {
+fn error_message_contains_matches_the_body_of_a_200() {
     let handler = filtered(json!({"type":"ResponseRule",
         "error_message_contains":"slow down","action":"RATE_LIMITED"}));
     let run = drive(
@@ -461,10 +461,10 @@ fn h04_error_message_contains_matches_the_body_of_a_200() {
     assert_eq!((run.requests(), run.records()), (1, 2));
 }
 
-// --- H03: a 200 that is not JSON (D-04: stays a hard failure) ---------------------------------
+// --- A 200 that is not JSON stays a hard failure ----------------------------------------------
 
 #[test]
-fn h03_a_200_whose_body_is_not_json_is_a_hard_failure_and_is_not_retried() {
+fn a_200_whose_body_is_not_json_is_a_hard_failure_and_is_not_retried() {
     for body in [
         "<html><body>Bad gateway</body></html>",
         "   ",
@@ -480,7 +480,7 @@ fn h03_a_200_whose_body_is_not_json_is_a_hard_failure_and_is_not_retried() {
 // --- Bodies the transport hands over -----------------------------------------------------------
 
 #[test]
-fn h50_a_gzip_body_that_does_not_decompress_fails_as_a_response_error_without_retry() {
+fn a_gzip_body_that_does_not_decompress_fails_as_a_response_error_without_retry() {
     // The adapter refuses any `Content-Encoding` other than identity (`Response`).
     let run = drive(
         Some(fast()),
@@ -500,7 +500,7 @@ fn h50_a_gzip_body_that_does_not_decompress_fails_as_a_response_error_without_re
 }
 
 #[test]
-fn h51_the_content_type_header_does_not_decide_whether_a_body_is_read() {
+fn the_content_type_header_does_not_decide_whether_a_body_is_read() {
     // Valid JSON under a wrong content type is read.
     let run = drive(
         None,
@@ -524,7 +524,7 @@ fn h51_the_content_type_header_does_not_decide_whether_a_body_is_read() {
 }
 
 #[test]
-fn h52_an_oversized_body_stops_the_run_at_the_byte_budget_without_retry() {
+fn an_oversized_body_stops_the_run_at_the_byte_budget_without_retry() {
     // The adapter refuses a body over the cap and names the status it arrived with.
     for status in [200, 503] {
         let run = drive(
@@ -559,10 +559,10 @@ fn h52_an_oversized_body_stops_the_run_at_the_byte_budget_without_retry() {
     assert_eq!(run.code(), "CLY-RUN-BUDGET");
 }
 
-// --- H45 to H49: a request that got no answer --------------------------------------------------
+// --- A request that got no answer --------------------------------------------------------------
 
 #[test]
-fn h45_h46_h47_h49_a_request_with_no_answer_retries_and_reports_no_status() {
+fn a_request_with_no_answer_retries_and_reports_no_status() {
     // The adapter reports each of these as `ExecutionError::Http`: a name that does not resolve,
     // a connect or read timeout, and a body that ends before its declared length.
     // `clyote-http` proves the adapter side (`transport_fault_tests`, `policy_tests`).
@@ -603,10 +603,10 @@ fn h45_h46_h47_h49_a_request_with_no_answer_retries_and_reports_no_status() {
     }
 }
 
-// --- H19: a 403 that is a rate limit; H57: a POST is retried like a GET ----------------------------
+// --- A 403 that is a rate limit; a POST is retried like a GET --------------------------------------
 
 #[test]
-fn h19_a_403_naming_a_secondary_rate_limit_waits_for_retry_after_and_any_other_403_fails() {
+fn a_403_naming_a_secondary_rate_limit_waits_for_retry_after_and_any_other_403_fails() {
     let handler = json!({"type":"ErrorRules","max_retries":2,
         "response_rules":[{"type":"ResponseRule",
             "error_message_contains":"secondary rate limit","action":"RATE_LIMITED"}],
@@ -646,7 +646,7 @@ fn h19_a_403_naming_a_secondary_rate_limit_waits_for_retry_after_and_any_other_4
 }
 
 #[test]
-fn h57_a_post_request_is_retried_like_a_get_and_sends_its_body_again() {
+fn a_post_request_is_retried_like_a_get_and_sends_its_body_again() {
     let (mut source, pipeline) = manifest(Some(fast()), false);
     let requester = &mut source["streams"][0]["reader"]["request"];
     requester["http_method"] = json!("POST");
@@ -667,10 +667,10 @@ fn h57_a_post_request_is_retried_like_a_get_and_sends_its_body_again() {
     assert_eq!(run.sent[1].body, Some(body));
 }
 
-// --- H66: error_message_contains matches the raw body -------------------------------------------
+// --- error_message_contains matches the raw body ------------------------------------------------
 
 #[test]
-fn h66_error_message_contains_matches_the_raw_body_not_a_parsed_message() {
+fn error_message_contains_matches_the_raw_body_not_a_parsed_message() {
     // A parsed message from known JSON keys would match narrower. Clyote matches the text anywhere in
     // the body: in another field, in a body that is not JSON, in text a server echoes back. This
     // is documented in `docs/compatibility/http-error-conformance.md` and is wider than a parsed message.

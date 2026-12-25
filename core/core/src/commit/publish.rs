@@ -730,7 +730,7 @@ impl CommitPointer {
     /// Apply the one-stream full-refresh transition before a conditional pointer write.
     pub fn prepare_full_refresh(&self, prepared: PreparedStream) -> Result<Self, CommitError> {
         self.validate_prepared(&prepared)?;
-        // A repair run only appends, window by window (R1 and R2 of the repair state contract).
+        // A repair run only appends, window by window.
         if prepared.source_mode != SourceSyncMode::FullRefresh
             || prepared.cursor_checkpoint.is_some()
             || self.repair_run_active()
@@ -821,7 +821,7 @@ impl CommitPointer {
     }
 
     /// The view append of one repair window: the rows join the stream's view and the history, and
-    /// the live cursor stays as it is (R1). The entry's progress is applied by the caller in the
+    /// the live cursor stays as it is. The entry's progress is applied by the caller in the
     /// same transition. For an `append_deduped` stream the prepared objects are the merge of the
     /// view and the window, and they replace the view, as an `append_deduped` run's do.
     pub(super) fn prepare_repair_window(
@@ -841,7 +841,7 @@ impl CommitPointer {
     /// becomes `kept` (the objects of the committed view the window leaves as they are, by
     /// reference and in view order) followed by the window's own objects. The objects the swap
     /// leaves out are the ones the period superseded; the caller deletes them after the swap lands.
-    /// The history records the window's objects, as every window's. The live cursor stays (R1).
+    /// The history records the window's objects, as every window's. The live cursor stays.
     pub(super) fn prepare_repair_replacement(
         &self,
         mut prepared: PreparedStream,

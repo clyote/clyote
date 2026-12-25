@@ -239,7 +239,7 @@ fn freshness_passes_fails_and_warns() {
 }
 
 #[test]
-fn r14_freshness_ignores_timestamps_beyond_the_clock_skew_allowance() {
+fn freshness_ignores_timestamps_beyond_the_clock_skew_allowance() {
     let future = json!({"t": "2026-12-10T12:05:01Z"});
     let stale = json!({"t": "2026-12-10T10:59:59Z"});
     let within_skew = json!({"t": "2026-12-10T14:05:00+02:00"});

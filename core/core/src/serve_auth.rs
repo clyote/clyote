@@ -1,4 +1,4 @@
-//! Inbound `clyote serve` authentication & bind security (`51-1`, `51-2`, `51-3`, `43-2`).
+//! Inbound `clyote serve` authentication & bind security.
 use std::{fmt, net::IpAddr};
 
 use serde::{Deserialize, Serialize};
@@ -225,7 +225,7 @@ impl LogLimiter {
     }
 }
 
-/// Multi-token rotatable bearer auth (`51-1`). It holds the SHA-256 digests of the active tokens,
+/// Multi-token rotatable bearer auth. It holds the SHA-256 digests of the active tokens,
 /// never a token: a presented token is hashed and its digest compared in constant time.
 #[derive(Clone)]
 pub struct RotatableBearerAuth {
@@ -303,7 +303,7 @@ impl RotatableBearerAuth {
     }
 }
 
-/// Generic OIDC JWT/JWKS verification policy (`51-2`).
+/// Generic OIDC JWT/JWKS verification policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OidcVerificationPolicy {
     pub issuer: String,
@@ -322,7 +322,7 @@ pub struct OidcTokenClaims {
     pub exp: u64,
 }
 
-/// Validate OIDC token claims against `policy` at `now_epoch_secs` (`51-2`).
+/// Validate OIDC token claims against `policy` at `now_epoch_secs`.
 pub fn validate_oidc_claims(
     policy: &OidcVerificationPolicy,
     claims: &OidcTokenClaims,
@@ -348,7 +348,7 @@ pub fn validate_oidc_claims(
     Ok(())
 }
 
-/// Fail-closed guard refusing non-loopback `serve` binds without authentication (`51-3`, `43-2`).
+/// Fail-closed guard refusing non-loopback `serve` binds without authentication.
 pub fn validate_serve_bind_security(bind_addr: IpAddr, has_auth: bool) -> Result<(), String> {
     if !bind_addr.is_loopback() && !has_auth {
         return Err(format!(

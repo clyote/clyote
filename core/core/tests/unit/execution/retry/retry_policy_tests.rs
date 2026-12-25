@@ -1,4 +1,4 @@
-//! The retry policy the owner set on 2026-11-18 (review decisions D-02, D-03 and D-06): a cap on
+//! The retry policy: a cap on
 //! retries per request and another per run, no retry of a failure that cannot recover, `Retry-After`
 //! honored by default, and jitter on the default backoff. The fake clock and a scripted source of
 //! randomness replace every real wait and every random draw.
@@ -9,10 +9,10 @@ use super::*;
 use SourceHttpAction::{Fail, Retry};
 use SourceHttpFailureCategory::{SystemError, TransientError};
 
-// --- D-03: a failure that cannot recover is not retried ---------------------------------------
+// --- A failure that cannot recover is not retried ---------------------------------------
 
 #[test]
-fn d03_410_413_414_and_415_fail_at_once_without_spending_the_retry_budget() {
+fn statuses_410_413_414_and_415_fail_at_once_without_spending_the_retry_budget() {
     for status in [410, 413, 414, 415] {
         let run = drive(Some(fast()), vec![error_reply(status), ok_step()]);
         assert_eq!(
@@ -31,7 +31,7 @@ fn d03_410_413_414_and_415_fail_at_once_without_spending_the_retry_budget() {
 }
 
 #[test]
-fn d03_a_manifest_filter_can_still_ask_for_a_retry_of_those_statuses() {
+fn a_manifest_filter_can_still_ask_for_a_retry_of_those_statuses() {
     let handler = json!({"type":"ErrorRules","max_retries":2,
         "response_rules":[{"type":"ResponseRule","http_codes":[410,413,414,415],"action":"RETRY"}],
         "backoffs":[{"type":"ConstantBackoff","backoff_time_in_seconds":1}]});
@@ -46,7 +46,7 @@ fn d03_a_manifest_filter_can_still_ask_for_a_retry_of_those_statuses() {
 }
 
 #[test]
-fn d03_a_certificate_error_is_not_retried() {
+fn a_certificate_error_is_not_retried() {
     // The adapter reports an unknown issuer, an expired certificate or a wrong host name as
     // `HttpCertificate`; each would fail again on the next attempt.
     let run = drive(
@@ -58,7 +58,7 @@ fn d03_a_certificate_error_is_not_retried() {
     assert!(run.error().source_http_diagnostic().is_none());
 }
 
-// --- D-02: five retries per request, twenty per run -------------------------------------------
+// --- Five retries per request, twenty per run -------------------------------------------
 
 fn flat(max_retries: u64) -> Value {
     json!({"type":"ErrorRules","max_retries":max_retries,
@@ -66,7 +66,7 @@ fn flat(max_retries: u64) -> Value {
 }
 
 #[test]
-fn d02_one_request_retries_at_most_five_times_whatever_the_manifest_declares() {
+fn one_request_retries_at_most_five_times_whatever_the_manifest_declares() {
     // 503 for ever: the manifest allows ten retries, the per-request cap is five.
     let steps = || (0..12).map(|_| error_reply(503)).collect::<Vec<_>>();
     let run = drive(Some(flat(10)), steps());
@@ -96,8 +96,8 @@ fn paged_manifest() -> (Value, Value) {
 }
 
 #[test]
-fn d02_a_run_retries_at_most_twenty_times_across_all_its_requests() {
-    // Every page needs one retry. With the old run cap of three the fourth page failed.
+fn a_run_retries_at_most_twenty_times_across_all_its_requests() {
+    // Every page needs one retry.
     let mut steps = Vec::new();
     for _ in 0..25 {
         steps.push(error_reply(503));
@@ -112,7 +112,7 @@ fn d02_a_run_retries_at_most_twenty_times_across_all_its_requests() {
 }
 
 #[test]
-fn d02_the_run_cap_and_the_delay_budget_stay_configurable() {
+fn the_run_cap_and_the_delay_budget_stay_configurable() {
     let limits = Limits {
         retries: 2,
         ..Limits::default()
@@ -141,7 +141,7 @@ fn d02_the_run_cap_and_the_delay_budget_stay_configurable() {
     assert_eq!(run.code(), "CLY-RUN-BUDGET");
 }
 
-// --- D-06: Retry-After by default -------------------------------------------------------------
+// --- Retry-After by default -------------------------------------------------------------
 
 /// 2026-09-27T00:00:00Z, the fake clock's start, was a Sunday.
 const SEVEN_SECONDS_LATER: &str = "Sun, 27 Sep 2026 00:00:07 GMT";
@@ -151,7 +151,7 @@ fn waits(run: &super::status_table_tests::Run) -> Vec<f64> {
 }
 
 #[test]
-fn d06_a_numeric_retry_after_sets_the_wait_for_429_and_503_without_a_declared_strategy() {
+fn a_numeric_retry_after_sets_the_wait_for_429_and_503_without_a_declared_strategy() {
     for (status, value, wait) in [
         (429, "3", 3.0),
         (503, "2", 2.0),
@@ -168,7 +168,7 @@ fn d06_a_numeric_retry_after_sets_the_wait_for_429_and_503_without_a_declared_st
 }
 
 #[test]
-fn d06_an_http_date_retry_after_sets_the_wait_too() {
+fn an_http_date_retry_after_sets_the_wait_too() {
     for status in [429, 503] {
         let run = drive(
             None,
@@ -182,7 +182,7 @@ fn d06_an_http_date_retry_after_sets_the_wait_too() {
 }
 
 #[test]
-fn d06_retry_after_does_not_apply_to_other_statuses_and_unusable_values_use_the_default() {
+fn retry_after_does_not_apply_to_other_statuses_and_unusable_values_use_the_default() {
     // Only 429 and 503 carry `Retry-After`: another status keeps the default backoff.
     for status in [500, 502, 504, 408] {
         let run = drive(
@@ -202,7 +202,7 @@ fn d06_retry_after_does_not_apply_to_other_statuses_and_unusable_values_use_the_
 }
 
 #[test]
-fn d06_a_declared_backoff_strategy_still_wins_over_retry_after() {
+fn a_declared_backoff_strategy_still_wins_over_retry_after() {
     let run = drive(
         Some(fast()),
         vec![reply(503, &[("retry-after", "9")], "{}"), ok_step()],
@@ -211,7 +211,7 @@ fn d06_a_declared_backoff_strategy_still_wins_over_retry_after() {
 }
 
 #[test]
-fn d06_a_retry_after_larger_than_the_remaining_budget_fails_the_request_at_once() {
+fn a_retry_after_larger_than_the_remaining_budget_fails_the_request_at_once() {
     // An hour is beyond the 30-second delay budget.
     for value in ["3600", "Sun, 27 Sep 2026 01:00:00 GMT"] {
         let run = drive(
@@ -252,10 +252,10 @@ fn d06_a_retry_after_larger_than_the_remaining_budget_fails_the_request_at_once(
     assert_eq!(run.diagnostic().status, Some(503));
 }
 
-// --- H33: the default backoff is 1, 2, 4, 8, 16 seconds ---------------------------
+// --- The default backoff is 1, 2, 4, 8, 16 seconds ---------------------------
 
 #[test]
-fn h33_the_default_backoff_waits_one_two_four_eight_seconds_and_the_next_does_not_fit() {
+fn the_default_backoff_waits_one_two_four_eight_seconds_and_the_next_does_not_fit() {
     // No handler: the default handler. A persistent 503 retries at 1, 2, 4 and 8 s; the fifth
     // wait, 16 s, would take the total to 31 s, past the 30-second budget, so the run stops there.
     let steps = (0..8).map(|_| error_reply(503)).collect::<Vec<_>>();
@@ -281,7 +281,7 @@ fn h33_the_default_backoff_waits_one_two_four_eight_seconds_and_the_next_does_no
 // --- A manifest may raise the retry-wait budget -----------------------------------------------
 
 #[test]
-fn d07_a_manifest_wait_budget_raises_the_default_and_the_pipeline_wins() {
+fn a_manifest_wait_budget_raises_the_default_and_the_pipeline_wins() {
     let handler = |budget: Option<u64>| {
         let mut handler = json!({"type":"ErrorRules","max_retries":5,
             "backoffs":[{"type":"ExponentialBackoff","factor":2}]});

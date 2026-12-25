@@ -1,5 +1,5 @@
 //! The commits of a repair, on the in-memory store: the claim, one window's rows and progress in a
-//! single swap, the live cursor left alone (R1), the crash cases with exact multiplicities, and
+//! single swap, the live cursor left alone, the crash cases with exact multiplicities, and
 //! abandon.
 use super::*;
 use crate::commit::ObjectRef;
@@ -254,7 +254,7 @@ fn a_claim_creates_the_entry_and_takes_the_lease_in_one_swap() {
     );
     assert_eq!(created.live_cursor_at_creation, LIVE_CURSOR);
     assert_eq!(created.counts, RepairCounts::default());
-    // R1: the claim leaves the live cursor and the view as they were.
+    // The claim leaves the live cursor and the view as they were.
     assert_eq!(cursor_bytes(&after), cursor_bytes(&before));
     assert_eq!(after.streams, before.streams);
 }
@@ -448,7 +448,11 @@ fn a_window_commits_its_rows_and_its_progress_in_one_swap_and_leaves_the_live_cu
     .unwrap();
     assert_eq!(store.objects[POINTER].generation, generation);
     let after = pointer(&store);
-    assert_eq!(cursor_bytes(&after), cursor_bytes(&before), "R1");
+    assert_eq!(
+        cursor_bytes(&after),
+        cursor_bytes(&before),
+        "the live cursor moved"
+    );
     assert_eq!(after.streams[KEY].objects.len(), 2);
     assert_eq!(view_windows(&after), [1]);
     let moved = entry(&after, "r1");
@@ -547,7 +551,7 @@ fn a_window_commit_refuses_what_would_break_the_rules() {
     let world = World::new();
     let (run, fence, id, _) = claimed(&world, &mut store);
     let held = store.objects[POINTER].clone();
-    // A cursor checkpoint would move the live cursor (R1).
+    // A cursor checkpoint would move the live cursor.
     let mut with_cursor = window(&run, 1, 2);
     with_cursor.cursor_checkpoint = Some(live_checkpoint());
     // A full refresh, an overwrite and a deduplicated append are not repair windows.
@@ -767,7 +771,7 @@ fn crash_table_case(stop: Stop) -> (MemoryStore, CommitPointer) {
     };
     let landed = matches!(stop, Stop::AnswerLost | Stop::AnswerLostAndSettled);
     let after = pointer(&store);
-    // R1 at every step: the live cursor is byte-identical to what it was before the repair.
+    // At every step the live cursor is byte-identical to what it was before the repair.
     assert_eq!(cursor_bytes(&after), cursor_bytes(&start), "{stop:?}");
     match stop {
         Stop::AnswerLostAndSettled => {
@@ -1359,7 +1363,7 @@ fn a_replacement_swaps_the_view_in_one_commit_and_deletes_nothing() {
     assert_eq!(paths[0], live.path);
     assert!(paths[1].ends_with("part-00002.avro"), "{paths:?}");
     assert!(!paths.contains(&first.path.as_str()));
-    // R1: the live cursor is what it was; the entry moved with the swap.
+    // The live cursor is what it was; the entry moved with the swap.
     assert_eq!(cursor_bytes(&after), cursor_bytes(&before));
     assert_eq!(entry(&after, "r1").windows_committed, 2);
     // The swap deletes nothing: the superseded part is still in the store.

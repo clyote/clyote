@@ -1,4 +1,4 @@
-//! Bounded inline run history for the pipeline commit pointer (AD-4).
+//! Bounded inline run history for the pipeline commit pointer.
 //!
 //! The pointer keeps only a recent window of `history`, `terminal_outcomes`,
 //! and `state_reset_audits` inline. When any of those lists grows past its

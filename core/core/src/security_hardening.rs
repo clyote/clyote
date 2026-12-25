@@ -1,6 +1,6 @@
 //! Security hardening primitives: the constant-time comparison the `serve` bearer check uses.
 
-/// Constant-time byte slice comparison (`43-6`).
+/// Constant-time byte slice comparison.
 pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;

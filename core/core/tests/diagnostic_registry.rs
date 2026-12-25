@@ -1,4 +1,4 @@
-//! Guards for the `CLY-*` diagnostic registry (NFR-11). The registry is data under
+//! Guards for the `CLY-*` diagnostic registry. The registry is data under
 //! `core/core/registry/`. These tests keep it in step with the source, the docs and
 //! the generated reference `docs/reference/diagnostics.md`. They use the public API and read
 //! files under the workspace root, and never run the code they describe.
