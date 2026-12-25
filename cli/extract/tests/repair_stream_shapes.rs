@@ -626,12 +626,17 @@ enum Shape {
     ChildrenBounded,
     /// `Children` with a parents' list from 30 days ago to 10 days ago, both read from the clock.
     ChildrenClock,
+    /// `Children` with a granularity of zero: a window's end is the next window's start.
+    ChildrenNoGranularity,
 }
 
 impl Shape {
     fn stream(self) -> &'static str {
         match self {
-            Self::Children | Self::ChildrenBounded | Self::ChildrenClock => "children",
+            Self::Children
+            | Self::ChildrenBounded
+            | Self::ChildrenClock
+            | Self::ChildrenNoGranularity => "children",
             Self::ClientSide => "items",
         }
     }
@@ -806,6 +811,10 @@ impl Workspace {
             Shape::Children => (CHILDREN_MANIFEST.to_owned(), both),
             Shape::ChildrenBounded => (bounded_manifest(), both),
             Shape::ChildrenClock => (clock_manifest(), both),
+            Shape::ChildrenNoGranularity => (
+                CHILDREN_MANIFEST.replacen("granularity: P1D", "granularity: PT0S", 1),
+                both,
+            ),
             Shape::ClientSide => (
                 CLIENT_SIDE_MANIFEST.to_owned(),
                 "    start_date: \"2026-02-01\"\n",
@@ -1366,6 +1375,44 @@ on_both!(
     replace_goes_on_past_an_ignored_404,
     local_replace_goes_on_past_an_ignored_404,
     duckdb_replace_goes_on_past_an_ignored_404
+);
+
+/// With no granularity, a partition's reads must still hold the rows on its own cursor: `p2`
+/// stands inside the range and `p3` exactly at its start, while `p1` is ahead of both.
+fn replace_keeps_the_rows_on_a_cursor_with_no_granularity(dest: &mut dyn Dest) {
+    let label = dest.label();
+    let shape = Shape::ChildrenNoGranularity;
+    let mut items = seeded_items(&[("p1", 1000), ("p2", 2000), ("p3", 3000)]);
+    items.retain(|item| match item.partition.as_str() {
+        "p2" => item.day <= day(4),
+        "p3" => item.day <= day(3),
+        _ => true,
+    });
+    let api = Source::start(items);
+    api.set_parents(&[
+        ("p1", PARENT_UPDATED_AT),
+        ("p2", PARENT_UPDATED_AT),
+        ("p3", PARENT_UPDATED_AT),
+    ]);
+    let ws = Workspace::new(dest, &api, shape);
+    let (code, live, err) = ws.live();
+    assert_eq!(code, Some(0), "{label}: live run: {live} {err}");
+    let seeded = dest.rows(shape.stream());
+    assert_eq!(seeded, api.served(), "{label}: the live run's rows");
+    let (code, repair, err) =
+        ws.exec(&ws.repair_args("run", "2026-02-03", "2026-02-05", "replace", &[]));
+    assert_eq!(code, Some(0), "{label}: repair: {repair} {err}");
+    assert_eq!(
+        dest.rows(shape.stream()),
+        seeded,
+        "{label}: the period holds every row once"
+    );
+}
+
+on_both!(
+    replace_keeps_the_rows_on_a_cursor_with_no_granularity,
+    local_replace_keeps_the_rows_on_a_cursor_with_no_granularity,
+    duckdb_replace_keeps_the_rows_on_a_cursor_with_no_granularity
 );
 
 // ---- A stream whose API takes no end bound ----

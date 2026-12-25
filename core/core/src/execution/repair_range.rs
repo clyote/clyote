@@ -251,8 +251,19 @@ impl RepairResolution {
     /// run committed for it inside the range, so a window that replaces its period replaces them
     /// all.
     pub fn read_limit(&self, live: DateTime<Utc>) -> DateTime<Utc> {
-        live.checked_add_months(Months::new(self.cursor.granularity_months))
-            .and_then(|at| at.checked_add_signed(self.cursor.granularity))
+        let (mut months, mut span) = (self.cursor.granularity_months, self.cursor.granularity);
+        // The limit is excluded, so with no granularity the row at `live` would not be read, and a
+        // window that replaces its period would delete it. One unit of the request format stands
+        // in: a shorter span is cut off when the end is written.
+        if months == 0 && span.is_zero() {
+            match format_unit(&self.cursor.format) {
+                Some(FormatUnit::Months(unit)) => months = unit,
+                Some(FormatUnit::Micros(unit)) => span = Duration::microseconds(unit),
+                None => {}
+            }
+        }
+        live.checked_add_months(Months::new(months))
+            .and_then(|at| at.checked_add_signed(span))
             .map_or(self.to, |at| at.min(self.to))
     }
 

@@ -567,6 +567,29 @@ fn the_reads_of_a_partition_end_one_granularity_after_its_cursor_or_at_the_range
         resolved.read_limit(at("2026-03-02T10:00:05Z")),
         at("2026-03-02T10:00:06Z")
     );
+    // With no granularity, one unit of the request format covers the cursor's own rows.
+    let seconds = plan_without_granularity("%Y-%m-%dT%H:%M:%SZ", "P1D");
+    let resolved = seconds
+        .resolve_repair(
+            &request("2026-03-01", "2026-03-04", "P1D"),
+            Some(&pointer_of_hour(&seconds)),
+        )
+        .unwrap();
+    assert_eq!(
+        resolved.read_limit(at("2026-03-02T10:00:05Z")),
+        at("2026-03-02T10:00:06Z")
+    );
+    assert_eq!(resolved.read_limit(at("2026-03-04")), at("2026-03-04"));
+    let days = plan_without_granularity("%Y-%m-%d", "P4D");
+    let resolved = days
+        .resolve_repair(
+            &request("2026-03-01", "2026-03-04", "P1D"),
+            Some(&pointer_of_day(&days)),
+        )
+        .unwrap();
+    assert_eq!(resolved.read_limit(at("2026-03-01")), at("2026-03-02"));
+    assert_eq!(resolved.read_limit(at("2026-03-02")), at("2026-03-03"));
+    assert_eq!(resolved.read_limit(at("2026-05-01")), at("2026-03-04"));
 }
 
 fn plan_with_hour_cursor() -> ExecutionPlan {
@@ -575,6 +598,14 @@ fn plan_with_hour_cursor() -> ExecutionPlan {
 
 fn pointer_of_hour(plan: &ExecutionPlan) -> CommitPointer {
     pointer(plan, "2026-05-01T00:00:00Z")
+}
+
+fn plan_without_granularity(format: &str, step: &str) -> ExecutionPlan {
+    plan(cursor(format, step, "PT0S"))
+}
+
+fn pointer_of_day(plan: &ExecutionPlan) -> CommitPointer {
+    pointer(plan, "2026-05-01")
 }
 
 fn tenant_digest(tenant: &str) -> String {

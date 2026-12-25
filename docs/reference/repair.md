@@ -462,7 +462,8 @@ whose partitions share one cursor are repaired through the partitions the live r
 - **One cursor for each partition.** A partition is read only as far as its own live cursor, one granularity on:
   the live run reads everything after that, and a repair that read it too would write those rows twice. The
   rows dated at the cursor itself are read again, so that a window that replaces its period replaces them with the
-  rest. The live cursor of the stream, for `--to` and for `CLY-REPAIR-TO-AHEAD-OF-CURSOR`, is the greatest of the
+  rest. A stream whose granularity is zero (`PT0S`, or no `step`) is read one unit of the cursor's format past the
+  cursor: a second for `%Y-%m-%dT%H:%M:%SZ`, a day for `%Y-%m-%d`. The live cursor of the stream, for `--to` and for `CLY-REPAIR-TO-AHEAD-OF-CURSOR`, is the greatest of the
   partitions' cursors. A partition the live run has not read yet (it has no cursor) is left to the live run, and the
   plan counts it as skipped.
 - **One cursor for all of them** (`partitions.resolve.scope: stream`, `global_substream_cursor`). The one cursor
