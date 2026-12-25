@@ -106,7 +106,7 @@ The database runs the condition, in every read of the stream, so the other rows 
 
 ## Ready-made APIs
 
-These APIs come with the binary, and `clyote create pipeline <name> --source <id>` starts from their manifest. They are all of the [`api`](api.md) type. **Experimental** means not proven against the live service, above all the signing in with a real account; `clyote show manifest <id>` says what a manifest reads and what it asks for.
+These APIs come with the binary, and `clyote create pipeline <name> --source <id>` starts from their manifest. They are all of the `api` type. **Experimental** means not proven against the live service, above all the signing in with a real account; `clyote show manifest <id>` says what a manifest reads and what it asks for.
 
 | Id | Reads | Sign-in | Stability |
 |---|---|---|---|

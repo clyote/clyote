@@ -1034,9 +1034,11 @@ fn malformed_nonempty_json_rejects_and_application_errors_need_a_predicate() {
         vec![json!({"id":7})],
     );
     assert_eq!(fixture.attempts(), 1);
-    let fixture = Fixture::new(vec![Reply::new(200, body)]);
+    // The rule's own words are shown; the body it matched is not.
+    let body = format!(r#"{{"error":"{CANARY}","items":[{{"id":7}}]}}"#);
+    let fixture = Fixture::new(vec![Reply::new(200, body.as_bytes())]);
     let mut handler = fast_handler();
-    handler["rules"] = json!([{"predicate": "{{ 'error' in response }}", "action": "fail", "error_message": CANARY}]);
+    handler["rules"] = json!([{"predicate": "{{ 'error' in response }}", "action": "fail", "error_message": "The service refused the request."}]);
     http_failure(
         &fixture.read(Some(handler), json!(["items"]), 1),
         200,

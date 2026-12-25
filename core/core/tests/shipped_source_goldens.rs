@@ -152,7 +152,7 @@ fn project(id: &str, version: &str, files: &[String], manifest: &Value) -> PathB
         .collect();
     let mut source = json!({"manifest": id, "config": sample_config(id)});
     for name in sample_secrets(id) {
-        source["secrets"][*name] = json!("env:EXAMPLE_SECRET");
+        source["secrets"][*name] = json!("projects/example/secrets/example/versions/1");
     }
     let pipeline = dir.join("pipelines/pipeline.json");
     std::fs::write(
