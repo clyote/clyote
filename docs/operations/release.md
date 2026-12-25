@@ -6,7 +6,7 @@ The workflow is `.github/workflows/release.yml`. Its header records that it has 
 
 ## Which number comes next
 
-Versions go up one at a time: 0.4.0, 0.4.1, 0.4.2. What a release asks of the person who upgrades decides which part goes up.
+Versions go up one at a time: 0.4.1, 0.4.2, 0.4.3. What a release asks of the person who upgrades decides which part goes up.
 
 | Goes up | When | What the person does |
 |---|---|---|
