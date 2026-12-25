@@ -47,10 +47,10 @@ const STREAMING_PEAK_CEILING_BYTES: usize = 16 * 1024 * 1024;
 const BUFFERING_MIN_RATIO: f64 = 3.0;
 
 const PROJECTION: &str = "SELECT id, upper(name) AS name_upper, updated_at, status, \
-    amount * 2 AS amount_dobro, CAST(length(description) AS BIGINT) AS description_len \
+    amount * 2 AS amount_twice, CAST(length(description) AS BIGINT) AS description_len \
     FROM items WHERE id IS NOT NULL";
-const AGGREGATION: &str = "SELECT coalesce(category, 'sem-categoria') AS category, \
-    CAST(count(*) AS BIGINT) AS itens, sum(amount) AS amount_total FROM items GROUP BY 1";
+const AGGREGATION: &str = "SELECT coalesce(category, 'uncategorized') AS category, \
+    CAST(count(*) AS BIGINT) AS tally, sum(amount) AS amount_total FROM items GROUP BY 1";
 
 // ---------------------------------------------------------------------------
 // Counting allocator
@@ -221,7 +221,7 @@ fn streaming_peak(rows: usize) -> usize {
         &inputs,
         &[
             ("items_clean", PROJECTION),
-            ("items_por_categoria", AGGREGATION),
+            ("items_in_categories", AGGREGATION),
         ],
         &limits(),
         None,
@@ -233,7 +233,7 @@ fn streaming_peak(rows: usize) -> usize {
     )
     .expect("the run succeeds");
     assert_eq!(received["items_clean"], rows);
-    assert_eq!(received["items_por_categoria"], 50);
+    assert_eq!(received["items_in_categories"], 50);
     peak_since(baseline)
 }
 
@@ -279,7 +279,7 @@ fn held_peak(rows: usize) -> usize {
         &inputs,
         &[
             ("items_clean", PROJECTION),
-            ("items_por_categoria", AGGREGATION),
+            ("items_in_categories", AGGREGATION),
         ],
         &limits(),
     )
