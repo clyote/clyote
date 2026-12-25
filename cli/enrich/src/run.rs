@@ -54,7 +54,7 @@ use clyote_runtime::limits;
 use clyote_runtime::resources::{self, ResourceArgs};
 use clyote_runtime::result::{
     self, Console, Process, RunLogEvent, committed_attempt, emit_run_log_events, idle_published,
-    resources_invalid, run_resources_event, start_failed,
+    mark_merged_by_file, resources_invalid, run_resources_event, start_failed, take_merged_by_file,
 };
 use clyote_runtime::{load, log, panic_hook};
 use serde_json::{Value, json};
@@ -849,6 +849,7 @@ pub fn execute<K: CancellationPort>(
         let _ = take_refusal();
         // Nor is a warning of the count of an earlier run.
         let _ = clyote_core::sources::warnings::take();
+        let _ = clyote_core::dedup::take_by_object();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let objects = ProcessStores::objects(&loaded, &bucket);
@@ -1036,6 +1037,8 @@ pub fn execute<K: CancellationPort>(
                 step_failure: None,
             },
         );
+        // The output tables merged one committed file at a time, of a run that committed.
+        let merged = take_merged_by_file(&run_id, &loaded.pipeline_id, &result);
         // The code of a failed run borrows from the result, which the match below takes apart.
         let failure_exit = run_failure_exit_code(terminal_state, error_code);
         match result {
@@ -1070,6 +1073,7 @@ pub fn execute<K: CancellationPort>(
                             &note(None),
                             None,
                             None,
+                            &merged,
                         );
                     }
                     continue;
@@ -1089,6 +1093,7 @@ pub fn execute<K: CancellationPort>(
                     value["runs"] = json!(runs);
                     add_totals(&mut value, &totals, &labels);
                     add_rows_waiting(&mut value, rows);
+                    mark_merged_by_file(&mut value, &merged);
                     mark_refusal(&mut value, &manifest, reused, refusal.as_ref());
                     add_message(&mut value, &manifest, reused, failed.as_ref());
                     console.out(&value.to_string());
@@ -1103,6 +1108,7 @@ pub fn execute<K: CancellationPort>(
                         &note(rows),
                         refusal.as_ref(),
                         failed.as_ref(),
+                        &merged,
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -1299,6 +1305,7 @@ fn print_result(
     wait: &Wait<'_>,
     refusal: Option<&Refusal>,
     failed: Option<&Failure>,
+    merged: &[clyote_core::dedup::ByObjectReport],
 ) {
     result::print_run_result_with(
         console,
@@ -1313,11 +1320,15 @@ fn print_result(
         |value| {
             add_totals(value, totals, wait.operations);
             add_rows_waiting(value, wait.rows);
+            mark_merged_by_file(value, merged);
             mark_refusal(value, manifest, reused, refusal);
             add_message(value, manifest, reused, failed);
         },
     );
     if !json {
+        for table in merged {
+            console.out(&table.sentence());
+        }
         // Rows that do not fit their table: say under the code what to change, and that a repeat
         // does not pay again.
         if manifest.safe_error_code.as_deref()

@@ -37,8 +37,8 @@ use clyote_runtime::invocation::{
 use clyote_runtime::limits;
 use clyote_runtime::resources::{self, ResourceArgs};
 use clyote_runtime::result::{
-    self, RunLogEvent, committed_attempt, emit_run_log_events, idle_published, resources_invalid,
-    run_resources_event, start_failed,
+    self, RunLogEvent, committed_attempt, emit_run_log_events, idle_published, mark_merged_by_file,
+    resources_invalid, run_resources_event, start_failed, take_merged_by_file,
 };
 pub use clyote_runtime::result::{Collect, Console, Process};
 use clyote_runtime::{load, log, panic_hook};
@@ -579,6 +579,7 @@ where
         let _ = clyote_core::sources::failure::take_failure();
         let _ = take_refusal();
         let _ = clyote_core::sources::warnings::take();
+        let _ = clyote_core::dedup::take_by_object();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let destination = StoreDestination {
@@ -635,6 +636,8 @@ where
             committed_records(&result),
             run_started.elapsed(),
         );
+        // The output tables merged one committed file at a time, of a run that committed.
+        let merged = take_merged_by_file(&run_id, &loaded.pipeline_id, &result);
         print_failure_step(console, &result, step_failure.as_ref());
         let committed_attempt_id = committed_attempt(&result);
         emit_run_log_events(
@@ -681,6 +684,7 @@ where
                             reused,
                             display_idempotency_key,
                             None,
+                            &merged,
                         );
                     }
                     continue;
@@ -693,6 +697,7 @@ where
                         object_manifest_uri,
                     );
                     value["runs"] = serde_json::json!(runs);
+                    mark_merged_by_file(&mut value, &merged);
                     mark_refusal(&mut value, &manifest, reused, refusal.as_ref());
                     console.out(&value.to_string());
                 } else {
@@ -703,6 +708,7 @@ where
                         reused,
                         display_idempotency_key,
                         refusal.as_ref(),
+                        &merged,
                     );
                 }
                 // A stored outcome returned for the same key keeps its own status.
@@ -833,6 +839,7 @@ fn print_transform_result(
     reused: bool,
     idempotency_key: Option<&str>,
     refusal: Option<&Refusal>,
+    merged: &[clyote_core::dedup::ByObjectReport],
 ) {
     result::print_run_result_with(
         console,
@@ -844,8 +851,16 @@ fn print_transform_result(
         &Default::default(),
         object_manifest_uri,
         object_output_lines,
-        |value| mark_refusal(value, manifest, reused, refusal),
+        |value| {
+            mark_merged_by_file(value, merged);
+            mark_refusal(value, manifest, reused, refusal);
+        },
     );
+    if !json {
+        for table in merged {
+            console.out(&table.sentence());
+        }
+    }
 }
 
 /// The result of a run that this process saw fail at a refusal of its stage names that refusal.

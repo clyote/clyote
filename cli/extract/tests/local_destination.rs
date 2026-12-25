@@ -1581,6 +1581,18 @@ mod over_the_limits {
     }
 
     #[test]
+    fn an_idle_run_says_nothing_of_the_table_it_read() {
+        let large = Large::new("idle-read");
+        large.commits(&[(5, "new", 5)]);
+
+        // A row the table already holds: every file is read, and nothing is committed.
+        let result = large.commits(&[(2, "seed", 2)]);
+
+        assert_eq!(result["idle"], true, "{result}");
+        assert!(result["merged_by_file"].is_null(), "{result}");
+    }
+
+    #[test]
     fn ops_clean_keeps_every_kept_file() {
         let large = Large::new("clean-kept");
         large.commits(&[(5, "new", 5)]);
