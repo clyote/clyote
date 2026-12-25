@@ -138,9 +138,9 @@ impl Template {
     /// scalars (`{{ config['categories'] }}`) gives one value per item, the
     /// rendered list is read and `requests` repeats the key; anything else is the one rendered text, and
     /// an empty text or an empty list is no value at all.
-    pub(crate) fn option_values(&self, ctx: &super::Context<'_>) -> super::Result<Vec<String>> {
+    pub(crate) fn option_values(&self, context: &super::Context<'_>) -> super::Result<Vec<String>> {
         const MAX_VALUES: usize = 64;
-        if let Ok(serde_json::Value::Array(items)) = self.value(ctx) {
+        if let Ok(serde_json::Value::Array(items)) = self.value(context) {
             if items.len() > MAX_VALUES {
                 return Err(super::invalid());
             }
@@ -155,7 +155,7 @@ impl Template {
                 })
                 .collect();
         }
-        Ok(match self.render_option(ctx)? {
+        Ok(match self.render_option(context)? {
             text if text.is_empty() => Vec::new(),
             text => vec![text],
         })

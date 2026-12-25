@@ -253,10 +253,14 @@ impl Template {
     }
 
     /// Render a scalar with the component's parameter bag as text, including numeric-looking text.
-    pub(crate) fn sync_token_render(&self, ctx: &Context<'_>, page: &Page<'_>) -> Result<String> {
+    pub(crate) fn sync_token_render(
+        &self,
+        context: &Context<'_>,
+        page: &Page<'_>,
+    ) -> Result<String> {
         match self.engine() {
-            Some(engine) => engine.render(ctx, Some(page)),
-            None => self.with_native_inputs(page, |page| self.render_page(ctx, page)),
+            Some(engine) => engine.render(context, Some(page)),
+            None => self.with_native_inputs(page, |page| self.render_page(context, page)),
         }
     }
 
@@ -289,14 +293,14 @@ impl Template {
     /// Evaluate a page template with a separate, caller-reserved allocation allowance.
     pub(crate) fn page_value_bounded(
         &self,
-        ctx: &Context<'_>,
+        context: &Context<'_>,
         page: &Page<'_>,
         allowance: usize,
     ) -> Result<Value> {
         match self.engine() {
-            Some(engine) => engine.evaluate_bounded(ctx, page, allowance),
+            Some(engine) => engine.evaluate_bounded(context, page, allowance),
             None => {
-                let value = self.with_native_inputs(page, |page| self.page_value(ctx, page))?;
+                let value = self.with_native_inputs(page, |page| self.page_value(context, page))?;
                 if crate::execution::retained_value_bytes(&value) > allowance {
                     return Err(crate::execution::ExecutionError::Budget);
                 }
@@ -337,9 +341,9 @@ impl Template {
     }
 
     /// The mixed template of [`Template::is_text_and_expressions`] rendered against one page.
-    pub(super) fn render_page(&self, ctx: &Context<'_>, page: &Page<'_>) -> Result<String> {
+    pub(super) fn render_page(&self, context: &Context<'_>, page: &Page<'_>) -> Result<String> {
         let mut out = String::new();
-        super::render_parts(&self.0, ctx, Some(page), &mut out, false)?;
+        super::render_parts(&self.0, context, Some(page), &mut out, false)?;
         Ok(out)
     }
 
@@ -376,7 +380,7 @@ impl Template {
     /// Whether a [`Template::parse_type_condition`] holds for one raw schema definition.
     pub(crate) fn type_condition_holds(
         &self,
-        ctx: &Context<'_>,
+        context: &Context<'_>,
         raw_schema: &Value,
     ) -> Result<bool> {
         let empty = Value::Null;
@@ -390,7 +394,7 @@ impl Template {
             page_size: None,
             parameters: &empty,
         };
-        Ok(truthy(&self.page_value(ctx, &page)?))
+        Ok(truthy(&self.page_value(context, &page)?))
     }
     /// Parse a cursor pagination field: exactly one expression, in the page
     /// grammar (response, headers, last record, page sizes, parameters, and
@@ -418,28 +422,28 @@ impl Template {
     /// Evaluate a predicate with the sanitized URL of the request that received the response.
     pub(crate) fn response_predicate_value(
         &self,
-        ctx: &Context<'_>,
+        context: &Context<'_>,
         page: &Page<'_>,
         request_url: &str,
     ) -> Result<Value> {
         match self.engine() {
-            Some(engine) => engine.evaluate_response_predicate(ctx, page, request_url),
+            Some(engine) => engine.evaluate_response_predicate(context, page, request_url),
             None if self.reads_request_url() => {
-                let mut partition = ctx.partition.clone();
+                let mut partition = context.partition.clone();
                 partition.insert(
                     REQUEST_URL.to_owned(),
                     Value::String(request_url.to_owned()),
                 );
                 let with_url = Context {
-                    config: ctx.config,
+                    config: context.config,
                     partition: &partition,
-                    interval: ctx.interval,
-                    state: ctx.state,
-                    now: ctx.now,
+                    interval: context.interval,
+                    state: context.state,
+                    now: context.now,
                 };
                 self.page_value(&with_url, page)
             }
-            None => self.page_value(ctx, page),
+            None => self.page_value(context, page),
         }
     }
     /// Whether the template reads `request_url`.
