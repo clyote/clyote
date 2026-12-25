@@ -862,6 +862,19 @@ fn a_files_source_is_not_offered_flat_and_a_view_source_is_not_asked() {
     assert!(script.asked.is_empty());
 }
 
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
+#[test]
+fn a_source_that_gives_objects_as_text_is_not_offered_flat() {
+    crate::register_for_validation().expect("destinations register");
+    let mut script = Script::new(&[("Record as", &["flat", "json"])]);
+    let word = guided::record_as(&mut script, "local", "duckdb")
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert_eq!(word.as_deref(), Some("json"));
+    assert_eq!(script.asked.len(), 2, "flat is not an answer here");
+    assert!(!script.told.join("\n").contains("  flat  "));
+}
+
 #[cfg(feature = "localfs")]
 #[test]
 fn the_equivalent_command_holds_record_as() {

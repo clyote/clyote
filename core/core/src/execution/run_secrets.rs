@@ -5,13 +5,23 @@ use super::{HttpRequest, HttpResponse, SourceMessage};
 use crate::recording::{MIN_SECRET_BYTES, SecretForms};
 use serde_json::Value;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The secrets a run has read or been handed, to take out of a message.
 #[derive(Default)]
-pub(super) struct RunSecrets(Mutex<BTreeSet<String>>);
+pub(super) struct RunSecrets {
+    values: Mutex<BTreeSet<String>>,
+    /// The run protects a field: a response may hold a value of it, which no mask finds.
+    protects: AtomicBool,
+}
 
 impl RunSecrets {
+    /// From now on, no message that reads a response is shown.
+    pub(super) fn protect(&self) {
+        self.protects.store(true, Ordering::Relaxed);
+    }
+
     pub(super) fn hide(&self, secret: &str) {
         if !secret.is_empty() {
             self.lock().insert(secret.to_owned());
@@ -39,14 +49,17 @@ impl RunSecrets {
         }
     }
 
-    /// The message of `rule` over the `response` to `request`, or `None` when the rule has none
-    /// or it does not render.
+    /// The message of `rule` over the `response` to `request`, or `None` when the rule has none,
+    /// it does not render, or it reads the response of a run that protects a field.
     pub(super) fn message(
         &self,
         rule: &Rule,
         response: &HttpResponse,
         request: &HttpRequest,
     ) -> Option<SourceMessage> {
+        if self.protects.load(Ordering::Relaxed) && rule.message_quotes_response() {
+            return None;
+        }
         let rendered = rule.message_for(response)?;
         let mut secrets: Vec<String> = self.lock().iter().cloned().collect();
         // An `Authorization` value may be made of secrets (`Basic`), and an answer may echo it.
@@ -69,6 +82,6 @@ impl RunSecrets {
     }
 
     fn lock(&self) -> MutexGuard<'_, BTreeSet<String>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.values.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

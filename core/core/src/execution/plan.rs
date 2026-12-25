@@ -333,6 +333,9 @@ pub struct ExecutionPlan {
     pub(super) streaming: super::streaming_read::StreamingSessions,
     /// The fields each stream protects (`protect`), by source index.
     pub(super) protection: crate::protect::Protection,
+    /// The plan reads for a Pipeline that protects a field without being the one that protects
+    /// it (the one that resolves dynamic streams): no rule message of it quotes a response.
+    pub(super) quotes_withheld: bool,
 }
 
 /// An object destination's compression codec. `Default` is the format's own default: Snappy for
@@ -447,6 +450,7 @@ impl ExecutionPlan {
             freshness_observer: None,
             request_observer: None,
             repair: None,
+            quotes_withheld: false,
             keep_idle_record: false,
             resources: super::ResourceLimits::default(),
             shared_memory: None,

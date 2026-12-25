@@ -928,12 +928,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             None
         };
         let empty = Map::new();
+        // An assertion is signed for the moment it is sent: a run can outlive its lifetime.
+        let now = if refresh.assertion.is_some() {
+            self.clock.now()
+        } else {
+            self.now
+        };
         let request = refresh.request(&Context {
             config: &self.config,
             partition: &empty,
             interval: &empty,
             state: &empty,
-            now: self.now,
+            now,
         });
         let (request, signed) = match request {
             Ok(request) => request,

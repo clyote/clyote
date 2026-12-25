@@ -29,7 +29,7 @@ stage reads rows that are already written. To keep a value out of them, use
 
 ## Protect a field before it is written
 
-`protect` on a stream removes a field, or replaces its value with a keyed hash, as each record is read. The original value then reaches no table, file, raw copy, `_clyote_record_json`, sample, export, log or state.
+`protect` on a stream removes a field, or replaces its value with a keyed hash, as each record is read. The original value then reaches no table, file, raw copy, `_clyote_record_json`, sample, export, log or state. An answer that refuses a request may quote such a value, so with `protect` the [`error_message`](../reference/clyote-manifest.md#the-message-of-a-rule) of a manifest's retry rule is not shown when it reads the response; one that is constant text is.
 
 ```yaml
 api_version: clyote/v1

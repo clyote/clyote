@@ -84,7 +84,7 @@ A name is never shortened and never changed. `clyote validate` refuses two field
 | A value other than `json`, `fields` and `flat` | `CLY-RECORD-AS-INVALID` |
 | `json` or `flat` with `kafka`, `pubsub` or `devnull`: a message holds the whole record | `CLY-RECORD-AS-UNSUPPORTED` |
 | `json` or `flat` with a `view` source: the table it reads has its columns already. Set `record_as` in the Pipeline that writes it | `CLY-RECORD-AS-UNSUPPORTED` |
-| `flat` with a `files` source: it gives an object as text, so there is nothing to open. `fields` and `json` work | `CLY-RECORD-AS-UNSUPPORTED` |
+| `flat` with a `files`, `duckdb` or `mssql` source: it gives an object as text, so there is nothing to open. `fields` and `json` work | `CLY-RECORD-AS-UNSUPPORTED` |
 | Two fields that give one column name, or an opened field that gives a `_clyote_` name | `CLY-RECORD-AS-NAME-TAKEN` |
 | A column name longer than the destination takes | `CLY-RECORD-AS-NAME-TOO-LONG` |
 | `json` when the streams of a destination with one schema give a key column types that one column cannot hold | `CLY-DESTINATION-SCHEMA-INCOMPATIBLE` |
@@ -105,7 +105,7 @@ The cursor and `_clyote_record_json` do not change. The columns do, and the next
 
 Old rows are not rewritten. You can fill their new columns from `_clyote_record_json` with SQL. For one table with only the new columns, write to a new one: give `output` another `table_prefix` (databases and warehouses) or another `prefix` (object stores), and read the stream again with `clyote reset state <pipeline>.<stream> --yes`.
 
-With `json` or `flat` on an object store, `clyote repair --dedup when_changed` compares `_clyote_record_json` too, so a change in a field that has no column, or an opened one, is seen.
+With `json` or `flat` on an object store, `clyote repair --dedup when_changed` compares `_clyote_record_json` instead of the columns, so a change in a field that has no column, or an opened one, is seen.
 
 ## `record_as`, `flatten` and `flatten_object`
 

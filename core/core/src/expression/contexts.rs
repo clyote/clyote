@@ -328,6 +328,11 @@ impl Template {
         Ok(template)
     }
 
+    /// Whether the template is text alone, the same whatever it is rendered over.
+    pub(crate) fn is_constant_text(&self) -> bool {
+        self.0.iter().all(|part| matches!(part, Part::Text(_)))
+    }
+
     /// Whether the template is text and expressions of the page grammar mixed (`{{ n + 1 }}/info`):
     /// such a field renders as one string, the expressions' text in place.
     pub(super) fn is_text_and_expressions(&self) -> bool {

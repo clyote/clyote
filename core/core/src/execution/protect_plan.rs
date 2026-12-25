@@ -169,6 +169,11 @@ impl ExecutionPlan {
         })
     }
 
+    /// Set the plan that resolves dynamic streams for a Pipeline that protects a field.
+    pub(crate) fn withhold_response_quotes(&mut self) {
+        self.quotes_withheld = true;
+    }
+
     /// [`bind_protection`](Self::bind_protection) for a source family, whose streams are the
     /// ones its document compiled. A family builds no request from a field and checks none, so
     /// only keys, cursors and the destination's partitioning are held.

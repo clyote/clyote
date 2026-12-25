@@ -1113,6 +1113,7 @@ pub(super) fn compile_with_declarations(
         freshness_observer: None,
         request_observer: None,
         repair: None,
+        quotes_withheld: false,
         keep_idle_record: false,
         resources: super::ResourceLimits::default(),
         shared_memory: None,

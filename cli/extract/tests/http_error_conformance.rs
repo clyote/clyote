@@ -125,6 +125,8 @@ struct Fixture {
     request_times: Arc<Mutex<Vec<Instant>>>,
     stop: Arc<AtomicBool>,
     server: Option<thread::JoinHandle<()>>,
+    /// The `protect` of the stream in the Pipeline, when it has one.
+    protect: Option<Value>,
 }
 impl Fixture {
     fn new(replies: Vec<Reply>) -> Self {
@@ -313,6 +315,7 @@ impl Fixture {
             request_times,
             stop,
             server: Some(server),
+            protect: None,
         }
     }
 
@@ -441,10 +444,14 @@ impl Fixture {
                 idx += 1;
             }
         }
+        let mut selection = json!({"name":"items", "sync_mode":"full_refresh"});
+        if let Some(protect) = &self.protect {
+            selection["protect"] = protect.clone();
+        }
         std::fs::write(
             self.dir.join("pipeline.json"),
             serde_json::to_vec(&json!({
-                "id":"http-conformance", "streams":[{"name":"items", "sync_mode":"full_refresh"}],
+                "id":"http-conformance", "streams":[selection],
                 "config":{"sensitive_canary":CANARY},
                 "limits": Value::Object(limits)
             }))
@@ -720,6 +727,45 @@ fn native_check_and_discover_json_preserve_http_diagnostics() {
         .collect();
     assert!(names.contains(&"item_7"), "{catalog}");
     assert_eq!(fixture.attempts(), 1, "discovery really lists the streams");
+}
+
+/// The MCP tools give what these commands print, so what is not here does not reach a model.
+#[test]
+fn under_protect_a_rule_message_that_reads_the_response_is_not_shown() {
+    let body = br#"{"message":"ana@example.com is not a valid contact"}"#;
+    let quoting = "Refused: {{ response.message }}";
+    let constant = "The contact was refused.";
+    // `discover` sends its request while the manifest loads, on another plan.
+    for operation in ["check", "discover", "read"] {
+        for (protected, message, said) in [
+            (true, quoting, None),
+            (true, constant, Some(constant)),
+            (
+                false,
+                quoting,
+                Some("Refused: ana@example.com is not a valid contact"),
+            ),
+        ] {
+            let mut retry = fast_handler();
+            retry["rules"] =
+                json!([{"action": "fail", "http_codes": [400], "error_message": message}]);
+            let mut fixture = Fixture::new(vec![Reply::new(400, body)]);
+            if protected {
+                fixture.protect = Some(json!({"email": "drop"}));
+            }
+            let output = fixture.command(Some(retry), json!(["items"]), 0, operation);
+            let stderr = failure(&output);
+            // `list streams` prints another code over the same request failure.
+            assert!(stderr.contains("status=400"), "{operation}: {stderr}");
+            if let Some(said) = said {
+                assert!(stderr.contains(said), "{operation}: {stderr}");
+            } else {
+                for hidden in ["ana@example.com", "Source message", "source_message"] {
+                    assert!(!stderr.contains(hidden), "{operation}: {stderr}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

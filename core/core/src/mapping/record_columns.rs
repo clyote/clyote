@@ -167,6 +167,13 @@ pub(crate) fn value_at<'a>(record: &'a Map<String, Value>, path: &[String]) -> O
         .try_fold(record.get(first)?, |value, name| value.get(name.as_str()))
 }
 
+/// Take the kept text out of a record that is shown and not written.
+pub(crate) fn drop_record_text(record: &mut Value) {
+    if let Some(object) = record.as_object_mut() {
+        object.remove(text_field());
+    }
+}
+
 /// The text a record had before its columns were opened, when they were.
 pub(crate) fn record_text(record: &Value) -> Option<&str> {
     record.get(text_field())?.as_str()

@@ -1797,6 +1797,38 @@ fn a_duckdb_database_of_another_name_is_ignored_by_git() {
     }
 }
 
+#[cfg(feature = "duckdb")]
+#[test]
+fn record_as_flat_over_a_duckdb_source_is_refused_and_writes_nothing() {
+    let workspace = Workspace::new();
+    let database = workspace.0.join("source.duckdb");
+    clyote_duckdb::open(&database)
+        .unwrap()
+        .execute_batch("CREATE TABLE orders (id INTEGER)")
+        .unwrap();
+    let source = format!("path={}", database.display());
+    let destination = format!("path={}", workspace.0.join("data").display());
+    let output = workspace.create(&[
+        "--source",
+        "duckdb",
+        "shop",
+        "--source-value",
+        &source,
+        "--stream",
+        "orders",
+        "--destination",
+        "local",
+        "--destination-value",
+        &destination,
+        "--record-as",
+        "flat",
+        "--yes",
+    ]);
+    let told = refused(&output);
+    assert!(told.contains("CLY-RECORD-AS-UNSUPPORTED"), "{told}");
+    assert!(!workspace.repo().join("pipelines").exists(), "{told}");
+}
+
 #[test]
 fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
     let workspace = Workspace::new();
