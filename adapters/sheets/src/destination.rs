@@ -927,6 +927,16 @@ impl DestinationRuntime for SheetsDestinationRuntime {
     }
 }
 
+/// Refuses to send the login of this machine to an `api_root` it may not go to.
+fn machine_login_allowed(config: &SheetsDestinationConfig) -> Result<(), ExecutionError> {
+    check_identity_host(
+        Identity::Google,
+        &config.api_root,
+        None,
+        "a token of your own in access_token_secret",
+    )
+}
+
 /// A full-refresh run with no control location: the rows go to the tabs and nothing else is
 /// kept.
 fn run_without_control(
