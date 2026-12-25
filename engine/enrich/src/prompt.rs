@@ -190,6 +190,9 @@ pub(crate) fn render_metadata(
     columns: &Map<String, Value>,
     allow: Option<&[String]>,
 ) -> Result<Option<String>, ItemError> {
+    if operation.metadata.is_none() {
+        return Ok(None);
+    }
     metadata_of(operation, &allowed(columns, allow))
 }
 

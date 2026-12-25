@@ -598,6 +598,34 @@ fn the_same_text_with_other_metadata_is_asked_again_and_kept() {
     assert_eq!(outcome.stats.cache_hits, 8);
 }
 
+/// Answers kept without the `metadata` of their row are not found again. The calls that ask once more
+/// count against the token limit as any call does.
+#[test]
+fn a_stage_that_asks_again_for_its_metadata_stops_at_its_token_limit() {
+    let cache = MemoryCache::new();
+    let mut without = analysis();
+    without["from"] = json!("input.message");
+    run(&block(without), &same_message(), &Fake::new(), &cache, None);
+    let kept = cache.len();
+
+    let mut asks_again = with_metadata(analysis());
+    asks_again.rate.max_concurrency = 1;
+    let budget = asks_again.budget.as_mut().unwrap();
+    // With an input cap the fake model counts 1000 tokens of input: a call reserves 2000 and is
+    // billed 1100.
+    budget.max_input_tokens_per_item = Some(200_000);
+    budget.max_output_tokens_per_item = Some(1000);
+    budget.max_tokens = Some(2500);
+    let fake = Fake::new();
+    let outcome = run(&asks_again, &same_message(), &fake, &cache, None);
+    assert_eq!(fake.call_count(), 1, "the second call would pass the limit");
+    let Some(StopReason::TokenLimit(reached)) = &outcome.stop else {
+        panic!("{:?}", outcome.stop);
+    };
+    assert_eq!(reached.used, 1100);
+    assert!(cache.len() > kept, "the answer that was paid is kept");
+}
+
 #[test]
 fn a_backfill_reads_the_entries_a_run_kept_under_its_metadata() {
     let cache = MemoryCache::new();
