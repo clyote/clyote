@@ -114,6 +114,15 @@ impl execution::ExecutionPlan {
                 kind,
             });
         };
+        if cursor.oldest_first
+            && self.selects_incremental(index)
+            && stream
+                .pagination
+                .as_ref()
+                .is_some_and(|pagination| pagination.counts_position())
+        {
+            note(CursorNoteKind::CountedPages);
+        }
         if seen.unreadable > 0 {
             note(CursorNoteKind::Unreadable {
                 records: seen.unreadable,
