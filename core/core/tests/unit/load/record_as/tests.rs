@@ -585,7 +585,7 @@ fn a_source_of_text_values_takes_json_and_refuses_flat() {
         refusal(json!({"type": "postgres"}), json!("flat"), &selection),
         (
             "CLY-RECORD-AS-UNSUPPORTED",
-            "A files source gives an object as text, so flat has nothing to open. Use record_as: fields or json."
+            "This source gives an object as text, so flat has nothing to open. Use record_as: fields or json."
         )
     );
     let mut destination = json!({"type": "postgres"});

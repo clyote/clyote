@@ -132,11 +132,11 @@ pub(super) fn apply(
     }
     if record_as == RecordAs::Flat
         && crate::sources::registered(selection.source_type)
-            .is_some_and(|adapter| adapter.nested_values_are_text())
+            .is_some_and(|adapter| adapter.gives_objects_as_text())
     {
         return Err(refuse(
             CODE_UNSUPPORTED,
-            "A files source gives an object as text, so flat has nothing to open. Use record_as: fields or json.",
+            "This source gives an object as text, so flat has nothing to open. Use record_as: fields or json.",
         ));
     }
     // A stage reads its source itself and writes only its own tables.

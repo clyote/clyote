@@ -45,6 +45,11 @@ impl SourceAdapter for DuckDbSource {
         clyote_core::sources::RecordShape::Table
     }
 
+    /// A `STRUCT`, `LIST`, `MAP` or `JSON` value is read as its text.
+    fn gives_objects_as_text(&self) -> bool {
+        true
+    }
+
     fn where_rules(&self) -> Option<clyote_core::sources::row_filter::WhereRules> {
         Some(crate::where_rules::RULES)
     }
