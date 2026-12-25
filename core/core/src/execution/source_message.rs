@@ -6,14 +6,15 @@ use super::{HttpRequest, HttpResponse, SourceHttpDiagnostic};
 use crate::recording::{MIN_SECRET_BYTES, SecretForms};
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 const MAX_CHARS: usize = 300;
 
 /// A message ready to be shown. `Debug` does not print it, so an error that is logged whole
-/// carries no text of a response.
+/// carries no text of a response. The text is behind one pointer: every diagnostic holds room for
+/// it, and errors are passed by value.
 #[derive(Clone, PartialEq, Eq)]
-pub struct SourceMessage(String);
+pub struct SourceMessage(Arc<String>);
 
 impl SourceMessage {
     #[must_use]
@@ -94,7 +95,7 @@ impl RunSecrets {
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
         let short: String = line.trim().chars().take(MAX_CHARS).collect();
-        (!short.is_empty()).then(|| SourceMessage(short))
+        (!short.is_empty()).then(|| SourceMessage(Arc::new(short)))
     }
 
     fn lock(&self) -> MutexGuard<'_, BTreeSet<String>> {
