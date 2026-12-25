@@ -575,6 +575,20 @@ impl<C: StorageClient> CommitControlPort for ObjectStore<C> {
         self.refuse_pointer_of_other_data(pipeline_id, prefixes, timeout)
     }
 
+    fn hold_tool_records(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        if self.elsewhere.is_none() {
+            return Ok(());
+        }
+        // The pointer is read first, so that every refusal of a place comes before a write.
+        let path = clyote_core::commit::pointer_path(pipeline_id);
+        CommitControlPort::read(self, &path, timeout)?;
+        self.mark_tool_records(pipeline_id, timeout)
+    }
+
     fn confirm_place(&mut self, pipeline_id: &str, timeout: Duration) -> Result<(), CommitError> {
         // The pointer was read before anything was found to delete.
         let path = clyote_core::commit::pointer_path(pipeline_id);

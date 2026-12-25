@@ -62,8 +62,8 @@ pub use block::{
 };
 pub use budget::{GlobalError, GlobalTokens, Level, LimitReached, Meter, MeterStop, SpendRecorder};
 pub use cache::{
-    CacheError, CacheKey, CachedResult, MAX_CACHED_RESULT_BYTES, MemoryCache, ResultCache,
-    result_id,
+    CacheError, CacheKey, CachedResult, MAX_CACHED_RESULT_BYTES, MAX_OUTPUT_TOKENS_PER_ITEM,
+    MemoryCache, ResultCache, result_id,
 };
 pub use classify::{
     CLASSIFY_MAX_OUTPUT_TOKENS, Classified, Classifier, ClassifierPlan, Verdict,

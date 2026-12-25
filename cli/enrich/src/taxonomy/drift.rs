@@ -499,7 +499,7 @@ pub fn execute_with(
         .unwrap_or_default();
     crate::store::remember_prefix(loaded, &prefix);
     let results = match ProcessStores::open(loaded, &bucket, &prefix) {
-        Ok(store) => Arc::new(ResultStore::for_process(store, &prefix)),
+        Ok(store) => Arc::new(ResultStore::of_stage(store, loaded, &prefix)),
         Err(code) => return start_failed(console, json, None, None, code, None),
     };
     let settings = Settings::of(args, &target);

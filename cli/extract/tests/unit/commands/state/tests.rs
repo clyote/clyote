@@ -253,6 +253,7 @@ fn a_start_over_says_what_restarts_and_what_to_move() {
         only_stages: Vec::new(),
         flat_parts: false,
         lost: false,
+        enrich_left: false,
     };
     assert!(
         started_over_line(&moved).starts_with("The next run of this Pipeline starts from"),
@@ -263,6 +264,12 @@ fn a_start_over_says_what_restarts_and_what_to_move() {
     assert_eq!(said["starts_over"], true);
     assert!(said.get("stream").is_none() && said.get("stages").is_none());
     assert!(!said["warning"].as_str().unwrap().contains("flat_parts"));
+    assert!(!said["warning"].as_str().unwrap().contains("enrich"));
+
+    moved.enrich_left = true;
+    let warning = start_over_warning(&moved);
+    assert!(warning.contains("_clyote/control/enrich/"), "{warning}");
+    moved.enrich_left = false;
 
     moved.only_stages = vec!["totals".to_owned(), "labels".to_owned()];
     moved.flat_parts = true;

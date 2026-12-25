@@ -18,12 +18,12 @@ const IAM_LABEL: &str = "575b67c1b18fd342117b05a03acfda11";
 const POSTGRES_SOURCE_RUNS: usize = 6;
 /// The cargo runs of the PostgreSQL script: the six source checks, the 38 destination checks of
 /// the adapter, the 3 end-to-end checks of the binary, the 4 reads of the server as a source by
-/// the binary (whole tables, a `where`, an integer cursor, a date cursor), the 6 checks of control
-/// records kept on the server, the 7 of a project published to it and the 3 stage checks (a Transform
+/// the binary (whole tables, a `where`, an integer cursor, a date cursor), the 7 checks of control
+/// records kept on the server (the last of an Enrich stage), the 7 of a project published to it and the 3 stage checks (a Transform
 /// and an Enrich stage writing a table, and the token ledger of `enrich`), each one exact ignored test. The logical-replication
 /// checks run only when `CLYOTE_TEST_PG_CDC_PORT` names a second server, which these tests do not
 /// set.
-const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 38 + 3 + 4 + 6 + 7 + 3;
+const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 38 + 3 + 4 + 7 + 7 + 3;
 /// The cargo runs of the MySQL script: 6 adapter checks (the two source tests included), 39
 /// destination checks, the 2 end-to-end checks of the binary, the 10 reads of the server as a
 /// source by the binary (whole tables, a `where`, an integer cursor, a date cursor, the binlog, a hashed key

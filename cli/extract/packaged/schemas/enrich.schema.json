@@ -481,7 +481,8 @@
             "max_output_tokens_per_item": {
               "description": "Most output tokens one call may produce. The model stops there; an answer cut there fails as output_truncated.",
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 262144
             },
             "max_tokens": {
               "description": "Most input and output tokens the stage may use across all its runs and every caller, in one period, or in all when there is no period. Required by `clyote validate`.",

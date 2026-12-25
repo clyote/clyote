@@ -9,6 +9,7 @@ use crate::block::{
     AudioConfig, AudioPick, BatchConfig, BudgetConfig, Capability, EnrichBlock, LimitsConfig, Mode,
     ModelConfig, OutputSpec, Period, Pricing, Provider, RateConfig, Recency, SkipConfig, Source,
 };
+use crate::cache::MAX_OUTPUT_TOKENS_PER_ITEM;
 use crate::diagnostics::Diagnostic;
 use crate::operations::read_operations;
 use crate::read::{INVALID, Reader, is_column_name, is_identifier, segment};
@@ -970,7 +971,13 @@ fn read_budget(reader: &mut Reader, value: Option<&Value>) -> Option<BudgetConfi
     };
     let budget = BudgetConfig {
         max_input_tokens_per_item: tokens(reader, "max_input_tokens_per_item"),
-        max_output_tokens_per_item: tokens(reader, "max_output_tokens_per_item"),
+        max_output_tokens_per_item: reader.integer(
+            map,
+            "max_output_tokens_per_item",
+            at,
+            1,
+            MAX_OUTPUT_TOKENS_PER_ITEM,
+        ),
         max_tokens: tokens(reader, "max_tokens"),
         period,
     };

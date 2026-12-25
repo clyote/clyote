@@ -141,10 +141,10 @@ fn the_local_cache_reads_lists_and_prunes_only_through_its_own_store() {
 #[test]
 fn an_entry_that_is_not_a_result_is_a_miss() {
     let store = ResultStore::new(Memory::default(), "");
-    store
-        .store()
-        .0
-        .insert(store.name(&cache_name(&key())), b"not json".to_vec());
+    store.store().0.insert(
+        store.current(&format!("enrich/{}", cache_name(&key()))),
+        b"not json".to_vec(),
+    );
     assert_eq!(store.get(&key()).unwrap(), None);
 }
 
@@ -220,4 +220,250 @@ fn a_taxonomy_lock_is_written_once_under_the_pipeline_in_the_hidden_area() {
         ensure_lock(&store, "surveys", &edited, "2026-11-22T00:00:00Z"),
         Err(clyote_enrich::LockError::Edited(_))
     ));
+}
+
+/// A store whose destination has a `control` block: the logical names are the declared place, and
+/// the names under `_clyote/control/` are what an earlier release left beside the data.
+mod control_place {
+    use std::sync::Arc;
+
+    use clyote_core::commit::ListedObject;
+
+    use super::*;
+    use crate::spend::{Spend, record_batch, spent_in};
+
+    const BEFORE: &str = "derived/_clyote/control/";
+
+    #[derive(Default)]
+    struct Rows {
+        objects: BTreeMap<String, (Vec<u8>, u64)>,
+        /// The stages the store was told keep their records in the declared place.
+        held: Vec<String>,
+    }
+
+    /// Both places in memory, shared by the stores of runs that go on at once.
+    #[derive(Clone, Default)]
+    struct Shared(Arc<Mutex<Rows>>);
+
+    impl Shared {
+        fn rows(&self) -> std::sync::MutexGuard<'_, Rows> {
+            self.0.lock().unwrap()
+        }
+
+        fn store(&self) -> ResultStore<Self> {
+            ResultStore::new(self.clone(), "derived").in_control_place("surveys")
+        }
+
+        fn left(&self, path: &str, text: &str) {
+            let row = (text.as_bytes().to_vec(), 1);
+            self.rows().objects.insert(format!("{BEFORE}{path}"), row);
+        }
+
+        fn text(&self, name: &str) -> Option<String> {
+            self.rows()
+                .objects
+                .get(name)
+                .map(|(bytes, _)| String::from_utf8_lossy(bytes).into_owned())
+        }
+    }
+
+    impl CommitControlPort for Shared {
+        fn read(
+            &mut self,
+            path: &str,
+            _: Duration,
+        ) -> Result<Option<VersionedObject>, CommitError> {
+            Ok(self
+                .rows()
+                .objects
+                .get(path)
+                .map(|(bytes, generation)| VersionedObject {
+                    bytes: bytes.clone(),
+                    generation: *generation,
+                }))
+        }
+
+        fn create_immutable(
+            &mut self,
+            path: &str,
+            bytes: Vec<u8>,
+            _: Duration,
+        ) -> Result<u64, CommitError> {
+            let mut rows = self.rows();
+            if rows.objects.contains_key(path) {
+                return Err(CommitError::ConcurrentModification);
+            }
+            rows.objects.insert(path.to_owned(), (bytes, 1));
+            Ok(1)
+        }
+
+        fn compare_and_swap(
+            &mut self,
+            path: &str,
+            expected: Option<u64>,
+            bytes: Vec<u8>,
+            _: Duration,
+        ) -> Result<CasResult, CommitError> {
+            let mut rows = self.rows();
+            let current = rows.objects.get(path).map(|(_, generation)| *generation);
+            if current != expected {
+                return Ok(CasResult::Conflict);
+            }
+            let generation = current.unwrap_or(0) + 1;
+            rows.objects.insert(path.to_owned(), (bytes, generation));
+            Ok(CasResult::Written { generation })
+        }
+
+        fn list_objects(
+            &mut self,
+            prefix: &str,
+            _: usize,
+            _: Duration,
+        ) -> Result<Vec<ListedObject>, CommitError> {
+            Ok(self
+                .rows()
+                .objects
+                .iter()
+                .filter(|(name, _)| name.starts_with(prefix))
+                .map(|(name, (bytes, generation))| ListedObject {
+                    path: name.clone(),
+                    generation: *generation,
+                    updated_at: chrono::DateTime::UNIX_EPOCH,
+                    bytes: bytes.len() as u64,
+                })
+                .collect())
+        }
+
+        fn delete_object_generation(
+            &mut self,
+            path: &str,
+            generation: u64,
+            _: Duration,
+        ) -> Result<bool, CommitError> {
+            let mut rows = self.rows();
+            if rows.objects.get(path).map(|(_, held)| *held) != Some(generation) {
+                return Ok(false);
+            }
+            rows.objects.remove(path);
+            Ok(true)
+        }
+
+        fn hold_tool_records(&mut self, id: &str, _: Duration) -> Result<(), CommitError> {
+            self.rows().held.push(id.to_owned());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn what_was_spent_before_and_after_the_move_is_counted_once_each() {
+        let shared = Shared::default();
+        let spend = r#"{"usd":0.5,"tokens":100}"#;
+        shared.left(
+            "enrich/surveys/spend/dt=2026-12-01/attempt-before.json",
+            spend,
+        );
+        let store = shared.store();
+        let day = "2026-12-01".parse().unwrap();
+        let paid = Spend {
+            usd: 0.25,
+            tokens: 7,
+        };
+        assert!(record_batch(&store, "surveys", day, "job", paid).unwrap());
+        let new = "enrich/surveys/spend/dt=2026-12-01/batch-job.json";
+        assert!(shared.text(new).is_some(), "written under its logical name");
+        assert_eq!(spent_in(&store, "surveys", None, day).unwrap(), (0.75, 107));
+
+        // A record that is in both places is one record.
+        let copy = "enrich/surveys/spend/dt=2026-12-01/attempt-before.json";
+        store.create_only(copy, spend.as_bytes().to_vec()).unwrap();
+        assert_eq!(spent_in(&store, "surveys", None, day).unwrap(), (0.75, 107));
+        assert_eq!(
+            shared.rows().held,
+            ["surveys"],
+            "told once, before the write"
+        );
+    }
+
+    #[test]
+    fn a_record_left_beside_the_data_is_not_created_again() {
+        let shared = Shared::default();
+        let job = "enrich/surveys/spend/dt=2026-12-01/batch-job.json";
+        shared.left(job, r#"{"usd":0.5,"tokens":100}"#);
+        let store = shared.store();
+        let paid = Spend {
+            usd: 0.5,
+            tokens: 100,
+        };
+        let day = "2026-12-01".parse().unwrap();
+        assert!(!record_batch(&store, "surveys", day, "job", paid).unwrap());
+        assert_eq!(store.swap_object(job, None, "{}").unwrap(), None);
+        assert_eq!(shared.text(job), None);
+        assert!(shared.rows().held.is_empty(), "nothing was written");
+    }
+
+    #[test]
+    fn of_two_runs_that_read_a_record_beside_the_data_one_writes_it() {
+        let shared = Shared::default();
+        let path = "enrich/surveys/waiting.json";
+        shared.left(path, "before");
+        let (first, second) = (shared.store(), shared.store());
+        let (text, seen_first) = first.read_versioned(path).unwrap().unwrap();
+        assert_eq!(text, "before");
+        let (_, seen_second) = second.read_versioned(path).unwrap().unwrap();
+        let written = first.swap_object(path, Some(seen_first), "first").unwrap();
+        assert!(written.is_some());
+        let refused = second
+            .swap_object(path, Some(seen_second), "second")
+            .unwrap();
+        assert_eq!(refused, None);
+        let (text, _) = second.read_versioned(path).unwrap().unwrap();
+        assert_eq!(text, "first");
+        assert_eq!(
+            shared.text(&format!("{BEFORE}{path}")).as_deref(),
+            Some("before"),
+            "what was beside the data is not touched"
+        );
+    }
+
+    #[test]
+    fn a_cached_answer_left_beside_the_data_is_used_and_a_run_copies_it() {
+        let shared = Shared::default();
+        let path = format!("enrich/{}", cache_name(&key()));
+        shared.left(&path, &result("paid").to_json().to_string());
+
+        let reader = shared.store();
+        assert_eq!(reader.get(&key()).unwrap(), Some(result("paid")));
+        assert_eq!(shared.text(&path), None, "a reader writes nothing");
+        assert!(shared.rows().held.is_empty());
+
+        let run = shared.store().carrying_over();
+        assert_eq!(run.get(&key()).unwrap(), Some(result("paid")));
+        assert!(shared.text(&path).is_some());
+        assert_eq!(shared.rows().held, ["surveys"]);
+
+        let listed = run.list_objects("enrich/shared/cache/summary/").unwrap();
+        assert_eq!(listed, [path.clone()]);
+        assert!(run.delete_object(&path).unwrap());
+        assert!(shared.rows().objects.is_empty(), "removed from both places");
+    }
+
+    #[test]
+    fn a_new_answer_is_written_to_the_declared_place_alone() {
+        let shared = Shared::default();
+        let store = shared.store();
+        store.put(&key(), &result("paid")).unwrap();
+        let names: Vec<String> = shared.rows().objects.keys().cloned().collect();
+        assert_eq!(names, [format!("enrich/{}", cache_name(&key()))]);
+        assert_eq!(store.get(&key()).unwrap(), Some(result("paid")));
+    }
+
+    #[test]
+    fn a_large_cache_of_a_declared_place_is_listed_in_pages() {
+        let scope = "enrich/shared/cache/analysis-field/";
+        let pages = Shared::default().store().cache_pages(scope);
+        assert_eq!(pages.len(), 16);
+        assert_eq!(pages[10], format!("{scope}a"));
+        let beside = ResultStore::new(Memory::default(), "");
+        assert_eq!(beside.cache_pages(scope), [scope]);
+    }
 }

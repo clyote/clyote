@@ -262,7 +262,7 @@ pub fn execute(args: &StatusArgs, console: &mut dyn Console) -> u8 {
         .map(|destination| (destination.bucket.clone(), destination.prefix.clone()))
         .unwrap_or_default();
     let results = match ProcessStores::open_existing(loaded, &bucket, &prefix) {
-        Ok(store) => store.map(|store| ResultStore::for_process(store, &prefix)),
+        Ok(store) => store.map(|store| ResultStore::of_stage(store, loaded, &prefix)),
         Err(code) => {
             return refuse(
                 console,

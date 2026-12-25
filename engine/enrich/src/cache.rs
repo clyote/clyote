@@ -15,6 +15,11 @@ use crate::model::{ModelResponse, Usage};
 /// The most a cached result may take, in bytes: the store's create-only write limit.
 pub const MAX_CACHED_RESULT_BYTES: usize = 1 << 20;
 
+/// The most output tokens a stage may ask of one call: at four bytes a token, the largest answer
+/// that still fits [`MAX_CACHED_RESULT_BYTES`]. It is refused with the document, before a call is
+/// paid for, and not when the answer cannot be kept.
+pub const MAX_OUTPUT_TOKENS_PER_ITEM: u64 = (MAX_CACHED_RESULT_BYTES / 4) as u64;
+
 /// Where a result lives: the operation's name and the id of its content.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CacheKey {

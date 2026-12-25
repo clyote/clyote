@@ -310,7 +310,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
             Ok(Some(store)) => match ProcessStores::open_existing(loaded, &bucket, &prefix) {
                 Ok(Some(second)) => (
                     Some(store),
-                    Arc::new(ResultStore::for_process(second, &prefix)),
+                    Arc::new(ResultStore::of_stage(second, loaded, &prefix)),
                 ),
                 _ => (None, Arc::new(MemoryCache::new())),
             },

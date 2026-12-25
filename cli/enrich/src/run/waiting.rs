@@ -339,7 +339,7 @@ pub(crate) fn standing(valid: &mut Valid, limits: &Limits, bucket: &str, prefix:
             .flatten()
     };
     let record = open(&valid.loaded)
-        .map(|store| ResultStore::for_process(store, prefix))
+        .map(|store| ResultStore::of_stage(store, &valid.loaded, prefix))
         .and_then(|results| read(&results, &valid.loaded.pipeline_id).ok())
         .map_or_else(Record::default, |(record, _)| record);
     let count = |valid: &mut Valid, from: Option<&Record>| {

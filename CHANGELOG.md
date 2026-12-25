@@ -7,6 +7,12 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Changed
+
+- **With a `control` block, what `enrich` keeps goes to the control place too,** a bucket or PostgreSQL: the cache of model answers, the spend and stats records, the taxonomy files and locks and the state of batch jobs. Only the files of a provider's batch job stay in the destination bucket. What 0.4.0 wrote beside the data is read from there, so nothing is paid again and no limit starts again from zero. See [What `enrich` keeps](docs/reference/destinations/README.md#what-enrich-keeps).
+- **Upgrade every process of such a Pipeline together: there is no way back.** The record of where records are takes version 2, and 0.4.0 and 0.4.1 are then refused for the stage (`CLY-CONTROL-MOVED`), because they would not see what is written now. See [From 0.4.0 to 0.4.2](docs/operations/upgrading.md#from-040-to-042).
+- `budget.max_output_tokens_per_item` of an `enrich` stage is at most 262144: a longer answer could not be kept, and was paid for before that was found.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
