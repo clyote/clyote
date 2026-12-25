@@ -497,7 +497,8 @@ A value that an optional output column cannot hold (a
 string in a `number` column, or a text that is not a date in a `date`, `time` or
 `date-time` column) is written as null, and the record's
 metadata column lists it: `{"change_type": "nulled", "field_name": <name>,
-"reason_type": "type_mismatch"}` added to `field_changes`. On GCS this applies
+"reason_type": "type_mismatch"}` added to `field_changes`. A date has a year of
+four digits or more: `25-12-24` is not a date. On GCS this applies
 only to a whole top-level value that is of the wrong JSON type or is not the date
 or time of its column; a constraint (`enum`, `minimum`, `pattern`, another
 `format`), a nested value, a required column, the primary key or the cursor

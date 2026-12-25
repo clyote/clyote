@@ -148,3 +148,20 @@ fn an_offset_without_its_colon_is_the_same_instant() {
         assert_eq!(parse_zoned_timestamp(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn a_date_or_timestamp_has_a_year_of_four_digits_or_more() {
+    for short in ["25-12-24", "825-01-01", "5-1-1", "+25-12-24", " 25-12-24"] {
+        assert_eq!(parse_date(short), None, "{short}");
+        let at = format!("{short}T10:00:00");
+        assert_eq!(parse_naive_timestamp(&at), None, "{at}");
+        assert_eq!(parse_datetime(&at), None, "{at}");
+        assert_eq!(parse_instant(&at), None, "{at}");
+    }
+    let day = |text| parse_date(text).map(|day| day.to_string());
+    assert_eq!(day("2024-1-5").as_deref(), Some("2024-01-05"));
+    assert_eq!(day("0825-01-01").as_deref(), Some("0825-01-01"));
+    assert_eq!(day("+12025-01-01").as_deref(), Some("+12025-01-01"));
+    assert!(parse_naive_timestamp("2024-1-5 10:00:00").is_some());
+    assert!(parse_datetime("2024-01-05T10:00:00").is_some());
+}

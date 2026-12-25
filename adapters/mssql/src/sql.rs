@@ -137,12 +137,13 @@ impl SqlType {
                     .ok()
                     .map(hex::encode)
             }
-            Self::Date => chrono::NaiveDate::parse_from_str(value.as_str()?, "%Y-%m-%d")
-                .ok()
+            Self::Date => clyote_core::time::parse_date(value.as_str()?)
                 .map(|date| date.format("%Y-%m-%d").to_string()),
             Self::NaiveTime => {
-                chrono::NaiveDateTime::parse_from_str(value.as_str()?, "%Y-%m-%dT%H:%M:%S%.f")
+                let text = value.as_str()?;
+                chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
                     .ok()
+                    .filter(|_| clyote_core::time::has_full_year(text))
                     .map(|date| date.format("%Y-%m-%dT%H:%M:%S%.6f").to_string())
             }
             Self::ZonedTime => chrono::DateTime::parse_from_rfc3339(value.as_str()?)

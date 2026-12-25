@@ -2,7 +2,7 @@
 //! and the control columns of the output contract, with the Snowflake type of each and the
 //! conversion of a record value into the text the loading statement casts.
 
-use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDateTime, Utc};
 use clyote_core::commit::CommitError;
 use clyote_core::output_contract::{
     CONTROL_COLUMNS, ContractColumn, LogicalType, PAYLOAD as PAYLOAD_CONTRACT,
@@ -179,8 +179,8 @@ impl Kind {
             Self::Decimal { precision, scale } => fixed_text(value, precision - scale, scale)?,
             Self::Text => value.as_str().ok_or(INVALID)?.to_owned(),
             Self::Date => {
-                let date = NaiveDate::parse_from_str(value.as_str().ok_or(INVALID)?, "%Y-%m-%d")
-                    .map_err(|_| INVALID)?;
+                let date =
+                    clyote_core::time::parse_date(value.as_str().ok_or(INVALID)?).ok_or(INVALID)?;
                 in_calendar(date.year())?;
                 date.format("%Y-%m-%d").to_string()
             }
@@ -192,11 +192,11 @@ impl Kind {
                 at.format("%Y-%m-%d %H:%M:%S%.9f +0000").to_string()
             }
             Self::LocalTimestamp => {
-                let at = NaiveDateTime::parse_from_str(
-                    value.as_str().ok_or(INVALID)?,
-                    "%Y-%m-%dT%H:%M:%S%.f",
-                )
-                .map_err(|_| INVALID)?;
+                let text = value.as_str().ok_or(INVALID)?;
+                let at = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
+                    .ok()
+                    .filter(|_| clyote_core::time::has_full_year(text))
+                    .ok_or(INVALID)?;
                 in_calendar(at.year())?;
                 at.format("%Y-%m-%d %H:%M:%S%.9f").to_string()
             }

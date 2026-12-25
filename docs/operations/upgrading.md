@@ -1,5 +1,11 @@
 # Upgrading
 
+## From 0.4.2 to 0.4.3
+
+Your data, state and documents stay where they are.
+
+- **A date needs a year of four digits.** A source that writes `25-12-24` in a column of type `date`, or in a timestamp without a zone, had these days stored in the year 25. They are now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or where a `files` stream declares it. To keep the text, declare the column as a string. Rows already loaded keep the day of the year 25.
+
 ## From 0.4.0 to 0.4.2
 
 This is for a Pipeline with an `enrich` stage and a `control` block, in its own file or from `settings.yaml`. Others have nothing to do.

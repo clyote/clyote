@@ -771,6 +771,14 @@ fn a_text_that_is_not_the_date_or_time_of_its_column_is_nulled_and_counted() {
         assert!(mapped.get(name).is_none(), "{name}");
     }
     assert_eq!(mapped["label"], "2026-01-01x");
+    // A year of two digits is no year: the day is not one of the year 26.
+    let short = json!({
+        "id": 1, "since": "2026-01-01T00:00:00Z", "day": "26-02-28", "at": "26-01-01T00:00:00"
+    });
+    let (_, nulled) = mapper
+        .map_record_with_metadata_counted(0, 0, &short, at, &["id", "updated"])
+        .unwrap();
+    assert_eq!(replaced_fields(&nulled), ["at", "day"]);
     let meta: Value =
         serde_json::from_str(mapped["_clyote_metadata_json"].as_str().unwrap()).unwrap();
     assert_eq!(meta["field_changes"][0]["field_name"], "at");

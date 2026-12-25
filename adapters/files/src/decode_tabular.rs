@@ -19,7 +19,7 @@ use arrow::array::{
     StringBuilder, TimestampMicrosecondArray, TimestampMicrosecondBuilder,
 };
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use clyote_core::execution::{NullReason, Replaced, RowNulls};
 use serde_json::{Map, Value};
 
@@ -684,7 +684,7 @@ fn value_as_bool(value: &Value) -> Option<bool> {
 
 fn value_as_date32(value: &Value) -> Option<i32> {
     let text = value.as_str()?.trim();
-    let date = NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?;
+    let date = clyote_core::time::parse_date(text)?;
     let epoch = NaiveDate::from_ymd_opt(1970, 1, 1)?;
     i32::try_from(date.signed_duration_since(epoch).num_days()).ok()
 }
@@ -697,14 +697,10 @@ fn value_as_timestamp_micros(value: &Value) -> Option<i64> {
     if let Ok(dt) = DateTime::parse_from_rfc3339(text) {
         return Some(dt.with_timezone(&Utc).timestamp_micros());
     }
-    if let Ok(naive) = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S")
-        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S"))
-        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f"))
-        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f"))
-    {
+    if let Some(naive) = clyote_core::time::parse_naive_timestamp(text) {
         return Some(naive.and_utc().timestamp_micros());
     }
-    if let Ok(date) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
+    if let Some(date) = clyote_core::time::parse_date(text) {
         return Some(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp_micros());
     }
     None

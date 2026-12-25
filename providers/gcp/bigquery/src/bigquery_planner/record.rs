@@ -1,5 +1,5 @@
 //! Mapping source records and their metadata to BigQuery REST row values.
-use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{Datelike, NaiveDateTime, NaiveTime, Utc};
 use clyote_core::execution::{NullReason, Replaced, RowNulls};
 use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{
@@ -274,7 +274,7 @@ fn map_value(kind: &str, nullable: bool, value: &Value) -> Result<Value, ()> {
         "BOOL" => value.as_bool().map(Value::Bool).ok_or(()),
         "DATE" => value
             .as_str()
-            .and_then(|value| NaiveDate::parse_from_str(value, "%Y-%m-%d").ok())
+            .and_then(clyote_core::time::parse_date)
             .map(|value| Value::String(value.format("%Y-%m-%d").to_string()))
             .ok_or(()),
         "TIME" => value
@@ -388,11 +388,7 @@ fn parse_time(value: &str) -> Option<NaiveTime> {
 }
 
 fn parse_datetime(value: &str) -> Option<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f")
-        .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f"))
-        .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S"))
-        .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S"))
-        .ok()
+    clyote_core::time::parse_naive_timestamp(value)
 }
 
 fn normalize_timestamp(value: &str) -> Option<Value> {

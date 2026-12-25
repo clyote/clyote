@@ -449,8 +449,8 @@ fn value_sql(column: &Column, value: &Value) -> Result<String, EncodeError> {
             _ => Err(refuse("not_a_boolean")),
         },
         ColumnKind::Date => {
-            let date = chrono::NaiveDate::parse_from_str(string()?, "%Y-%m-%d")
-                .map_err(|_| refuse("not_a_date"))?;
+            let date =
+                clyote_core::time::parse_date(string()?).ok_or_else(|| refuse("not_a_date"))?;
             Ok(cast_sql(&date.format("%Y-%m-%d").to_string(), column.kind))
         }
         ColumnKind::TimestampTz => {
@@ -465,9 +465,7 @@ fn value_sql(column: &Column, value: &Value) -> Result<String, EncodeError> {
             // A value with a zone designator is refused: the column has no zone, and the service
             // would drop it.
             let text = string()?;
-            let at = ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"]
-                .iter()
-                .find_map(|format| chrono::NaiveDateTime::parse_from_str(text, format).ok())
+            let at = clyote_core::time::parse_naive_timestamp(text)
                 .ok_or_else(|| refuse("not_a_local_timestamp"))?;
             Ok(cast_sql(
                 &at.format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
