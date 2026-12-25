@@ -152,7 +152,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             {
                 // Asked once: a sink that cannot drop rows now cannot at the next page either.
                 halvable = None;
-                if self.drop_to_halve(index)? {
+                if self.drop_to_halve(window, interval)? {
                     return Ok(WindowRead::Stop);
                 }
             }

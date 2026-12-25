@@ -103,17 +103,65 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .all(|((used, then), limit)| used.saturating_sub(then).saturating_mul(16) < limit)
     }
 
-    /// Drop what was read of stream `index` since its last commit, to read the window again in
-    /// shorter ones. False when the run cannot: the window is then read on.
-    pub(super) fn drop_to_halve(&mut self, index: usize) -> Result<bool> {
+    /// Drop what was read of the window's stream since its last commit, to read `interval` again
+    /// in shorter windows. False when the run cannot: the window is then read on.
+    pub(super) fn drop_to_halve(
+        &mut self,
+        window: &Window<'_>,
+        interval: &Map<String, Value>,
+    ) -> Result<bool> {
+        let index = window.index;
         if !self.can_go_back(index)
             || self.usage.partitions() >= self.limits.partitions
+            || !self.cut_passes_the_cursor(window, interval)?
             || !self.sink.discard_uncommitted(index)?
         {
             return Ok(false);
         }
         self.ask_to_halve(index);
         Ok(true)
+    }
+
+    /// Whether the shorter windows the run can still read end past the committed cursor. Ones
+    /// that do not would end the stream behind it.
+    fn cut_passes_the_cursor(
+        &self,
+        window: &Window<'_>,
+        interval: &Map<String, Value>,
+    ) -> Result<bool> {
+        let Some(cursor) = window.stream.cursor.as_ref() else {
+            return Ok(false);
+        };
+        let Some(committed) = window.state.get(&cursor.field) else {
+            return Ok(true);
+        };
+        let committed = parse_cursor_datetime(cursor, committed)?;
+        let from = match self.last_commit(window.index) {
+            Some((value, true)) => after(cursor, value)?,
+            Some((value, false)) => parse_cursor_datetime(cursor, value)?,
+            // Where the first window of the run starts.
+            None => {
+                self.client_side_window(cursor, window.partition, window.state, None)?
+                    .0
+            }
+        };
+        let Some(step) = shorter_step(cursor, interval, self.span_read(window.index)) else {
+            return Ok(false);
+        };
+        let left = self
+            .limits
+            .partitions
+            .saturating_sub(self.usage.partitions());
+        let next = i32::try_from(left)
+            .ok()
+            .and_then(|left| step.checked_mul(left))
+            .and_then(|span| from.checked_add_signed(span));
+        // Further than a date can say is past any cursor.
+        let apart = unit(cursor).unwrap_or(cursor.granularity);
+        Ok(next.is_none_or(|next| {
+            next.checked_sub_signed(apart)
+                .is_some_and(|end| end > committed)
+        }))
     }
 
     /// The windows left after [`drop_to_halve`](Self::drop_to_halve) dropped `interval`: from
@@ -201,10 +249,23 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     }
 }
 
-/// The instant one granularity after `value`, where the window after it starts.
+/// How far apart two windows are: one value of a format coarser than a second, and never less
+/// than the granularity. `None` for a format of months or years.
+fn unit(cursor: &Cursor) -> Option<TimeDelta> {
+    let written = match coarser_than_a_second(&cursor.format) {
+        None => TimeDelta::zero(),
+        Some("minute") => TimeDelta::minutes(1),
+        Some("hour") => TimeDelta::hours(1),
+        Some("day") => TimeDelta::days(1),
+        Some(_) => return None,
+    };
+    Some(written.max(cursor.granularity))
+}
+
+/// The instant one unit after `value`, where the window after it starts.
 fn after(cursor: &Cursor, value: &Value) -> Result<DateTime<Utc>> {
     parse_cursor_datetime(cursor, value)?
-        .checked_add_signed(cursor.granularity)
+        .checked_add_signed(unit(cursor).unwrap_or(cursor.granularity))
         .ok_or(ExecutionError::Configuration)
 }
 
@@ -224,18 +285,11 @@ fn shorter_step(
         CursorStep::Fixed(step) => step.min(day),
         CursorStep::Months(_) => day,
     };
-    let unit = match coarser_than_a_second(&cursor.format) {
-        None => TimeDelta::seconds(1),
-        Some("minute") => TimeDelta::minutes(1),
-        Some("hour") => TimeDelta::hours(1),
-        Some("day") => day,
-        Some(_) => return None,
-    }
-    .max(cursor.granularity);
+    let apart = unit(cursor)?;
     let at = |key: &str| parse_cursor_datetime(cursor, interval.get(key)?).ok();
     let length = at("end_time")?
         .signed_duration_since(at("start_time")?)
-        .checked_add(&cursor.granularity)?;
+        .checked_add(&apart)?;
     if length <= floor {
         return None;
     }
@@ -243,7 +297,11 @@ fn shorter_step(
         .map(|(low, high)| high.signed_duration_since(low) / 2)
         .filter(|half| *half > TimeDelta::zero())
         .map_or(length / 2, |half| half.min(length / 2));
-    let unit_micros = unit.num_microseconds().filter(|micros| *micros > 0)?;
+    // A step is whole seconds at least.
+    let unit_micros = apart
+        .max(TimeDelta::seconds(1))
+        .num_microseconds()
+        .filter(|micros| *micros > 0)?;
     let units = half.max(floor).num_microseconds()? / unit_micros;
     let step = TimeDelta::microseconds(units.max(1).checked_mul(unit_micros)?);
     (step < length).then_some(step)

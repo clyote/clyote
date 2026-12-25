@@ -382,9 +382,10 @@ A commit writes rows and their cursor together. Where a stream can be committed 
 **Safe points.** The end of a datetime window read in full, and, for a stream marked
 [`incremental.oldest_first`](clyote-manifest.md#a-source-that-lists-the-oldest-records-first) with no
 partitions, the place between two pages where every record of the next page is newer than every
-record read. Never inside a page. Records of one cursor value are never split between two commits, a
-record with no readable cursor value takes no part in the order, and the cursor never goes behind the
-one the run began from.
+record read. Never inside a page. A commit between two pages never splits the records of one cursor
+value, a record with no readable cursor value takes no part in the order, and the cursor never goes behind the
+one the run began from. No commit between pages is made below where its window began, so a source
+that answers with records older than the start it was asked for moves no cursor.
 
 **The pace.** `commit_granularity` of the Pipeline chooses it:
 
@@ -392,21 +393,26 @@ one the run began from.
 | --- | --- |
 | left out | A single incremental stream that can be committed commits when a commit is due: `append` into a destination that takes checkpoints, and `append_deduped` into DuckDB, PostgreSQL, MySQL and SQL Server. With [quality checks](quality-checks.md), `append` commits after every window and each commit is judged; `append_deduped`, and every write mode of PostgreSQL, MySQL and SQL Server, commits once. Other pipelines commit once, with the run. |
 | `often` | Commits when a commit is due, between pages with quality checks too. Refused by `validate` for a stream with no safe point. |
-| `window` | Commits after every window. |
+| `window` | Commits at the end of every window, never between two pages. Refused by `validate` for a stream with no `step`. |
 | `run` | Commits once, when the run succeeds. |
 
 A commit is due when the rows written since the last one hold 16 MiB as JSON, or when they have
 waited 60 seconds (tables) or 5 minutes (files and buckets), or a tenth of the run's deadline where
 that is shorter, or when a tenth of the run's requests, pages or records was used since the last
 commit. It never starts sooner than ten times as long as the last commit took after it, so commits
-take at most a tenth of a run. A window with no record makes no commit of its own. A run of a few
-rows commits once, at its end.
+take at most a tenth of a run. A window with no record then makes no commit of its own, and a run of
+a few rows commits once, at its end. Where every window is committed (`window`, and quality checks
+without `often`), an empty one commits its cursor too.
 
 **A source that is not oldest first.** The run checks the order it was promised. At the first record
 older than one already read it makes no more commits between pages, puts the cursor back where the
 window began if such a commit had moved it, reads to the end and warns once with
 `CLY-RUN-CURSOR-NOT-SORTED`. A run that fails after that reads those rows again, and `append` writes
-them twice.
+them twice. Putting the cursor back judges no row, so no quality check, undeclared field or time limit
+keeps it where it was: a directory or a bucket writes the cursor alone, and a database writes it with
+the rows it holds, which are judged at the next commit and stay if that one is refused. Where the
+cursor cannot be written, the run fails and its error names the command that reads the records left
+behind it.
 
 **Near a limit.** From the `limits.soft_stop` share (0.8 by default) of its deadline, requests, pages
 or records, a run commits at the next safe point and ends the stream there, with
@@ -427,7 +433,9 @@ half the time between the lowest and the highest cursor value read in it when th
 shrink is enough for records spread evenly. After a window that used less than a sixteenth of each of
 those limits the step doubles, never past the manifest's `step`. A shorter step never goes under one
 day, or under the manifest's `step` when that is shorter. What the run spent stays spent, and no row
-is written twice. It needs what going back to a commit needs; elsewhere the window is read whole.
+is written twice. It needs what going back to a commit needs; elsewhere the window is read whole. So
+is one, read again under a `lookback_window`, when the shorter windows the run has left would all end
+at or before the committed cursor.
 
 ## What a failed, cancelled or over-budget run leaves behind
 
@@ -725,7 +733,7 @@ in storage until then. Tests
 ## Several streams with window commits
 
 With no `commit_granularity`, a Pipeline with one selected stream, incremental
-with a stepped datetime cursor, commits during the run where the destination can:
+with a stepped datetime cursor or `incremental.oldest_first`, commits during the run where the destination can:
 `append` into a directory or a bucket, and `append` or `append_deduped` into
 DuckDB, PostgreSQL, MySQL and SQL Server. A Pipeline with quality checks judges
 each commit, so it keeps one commit per run into PostgreSQL, MySQL and SQL

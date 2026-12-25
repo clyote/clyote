@@ -130,7 +130,8 @@ and the cursor state does not move. The commit pointer, the run record and the c
 written in the same transaction. If the connection is lost after `COMMIT` was sent, the next attempt
 reads the run record by the run key and either finds the run committed or runs it again.
 
-An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits while it
+An incremental `append` or `append_deduped` stream with a stepped datetime cursor, or with
+`incremental.oldest_first`, commits while it
 reads, each time in one transaction with its rows, the cursor and the pointer: by default for a
 Pipeline with one selected stream and no quality checks, when
 [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with

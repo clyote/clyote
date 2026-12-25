@@ -191,7 +191,8 @@ committed outcome and publishes nothing a second time.
 
 ### Window commits
 
-An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits while it
+An incremental `append` or `append_deduped` stream with a stepped datetime cursor, or with
+`incremental.oldest_first`, commits while it
 reads: by default for a Pipeline with one selected stream and no quality checks, when
 [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
 `commit_granularity: window`. Each of these commits is one transaction with the steps

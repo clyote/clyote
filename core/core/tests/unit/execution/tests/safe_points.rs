@@ -60,6 +60,13 @@ pub(super) struct Committing {
     pub(super) commits: Vec<(CursorCheckpoint, usize)>,
     /// The sink cannot drop the rows it has not committed.
     pub(super) keeps_rows: bool,
+    /// The sink hands its commits to the run's control store.
+    pub(super) staged: bool,
+    /// The unit after this many is refused, as a quality check refuses one.
+    pub(super) refuses_after: Option<usize>,
+    /// Every commit after this many fails.
+    pub(super) fails_after: Option<usize>,
+    pub(super) units: usize,
 }
 
 impl RecordSink for Committing {
@@ -79,8 +86,25 @@ impl RecordSink for Committing {
         checkpoint: &CursorCheckpoint,
         _: Option<u64>,
     ) -> Result<Option<u64>> {
+        if self
+            .fails_after
+            .is_some_and(|after| self.commits.len() >= after)
+        {
+            return Err(ExecutionError::Sink);
+        }
         self.commits.push((checkpoint.clone(), self.ids.len()));
         Ok(Some(self.commits.len() as u64))
+    }
+
+    fn take_checkpoint_objects(
+        &mut self,
+        _: usize,
+    ) -> Result<Option<Vec<crate::commit::ObjectRef>>> {
+        if self.refuses_after.is_some_and(|after| self.units >= after) {
+            return Err(ExecutionError::QualityCheckFailed);
+        }
+        self.units += 1;
+        Ok(self.staged.then(Vec::new))
     }
 
     fn discard_uncommitted(&mut self, _: usize) -> Result<bool> {
@@ -283,6 +307,116 @@ fn a_lower_cursor_stops_page_commits_and_puts_the_cursor_back() {
     assert!(notes[0].message().contains("CLY-RUN-CURSOR-NOT-SORTED"));
 }
 
+/// Read `UNSORTED` into `sink`, with the run's control store when there is one.
+fn read_unsorted(
+    sink: &mut Committing,
+    control: Option<&mut dyn LeaseSupervisor>,
+) -> Result<ExecutionOutcome> {
+    let clock = Arc::new(Mutex::new(Duration::ZERO));
+    let mut source = Source {
+        pages: pages(&UNSORTED).into(),
+        clock: Arc::clone(&clock),
+        lines: false,
+    };
+    let _ = crate::cursor_notes::take();
+    plan_of(dated(), 2, |_| {}).execute_with_cursor_state(
+        &mut source,
+        &mut Secrets::default(),
+        &mut SharedTime(clock),
+        sink,
+        &limits(),
+        Mode::Extract,
+        &BTreeMap::new(),
+        BTreeMap::new(),
+        true,
+        control,
+        None,
+    )
+}
+
+#[test]
+fn no_refused_unit_keeps_the_cursor_past_unread_rows() {
+    let mut sink = Committing {
+        refuses_after: Some(1),
+        ..Committing::default()
+    };
+    read_unsorted(&mut sink, None).unwrap();
+    // The cursor goes back though the unit being read would be refused: it is judged later.
+    assert_eq!(
+        sink.made(),
+        [(json!("2026-09-02"), 2, 1), (json!("2026-09-01"), 4, 1)]
+    );
+}
+
+/// The cursor and the number of objects of every commit the control store is asked for.
+#[derive(Default)]
+struct Pointer {
+    commits: Vec<(Value, usize)>,
+}
+
+impl LeaseSupervisor for Pointer {
+    fn before_effect(&mut self, _: DateTime<Utc>) -> Result<()> {
+        Ok(())
+    }
+
+    fn bound_timeout(&self, _: DateTime<Utc>, timeout: Duration) -> Result<Duration> {
+        Ok(timeout)
+    }
+
+    fn record_secret_versions(
+        &mut self,
+        _: &BTreeMap<String, String>,
+        _: DateTime<Utc>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn commit_checkpoint(
+        &mut self,
+        _: &str,
+        _: &crate::mapping::OutputIdentity,
+        objects: Vec<crate::commit::ObjectRef>,
+        checkpoint: &CursorCheckpoint,
+        _: &dyn Fn() -> DateTime<Utc>,
+        _: &dyn Fn() -> Option<Duration>,
+    ) -> Result<Option<u64>> {
+        self.commits.push((checkpoint.value.clone(), objects.len()));
+        Ok(Some(self.commits.len() as u64))
+    }
+}
+
+#[test]
+fn the_cursor_goes_back_alone_where_the_control_store_publishes() {
+    let mut sink = Committing {
+        staged: true,
+        ..Committing::default()
+    };
+    let mut control = Pointer::default();
+    read_unsorted(&mut sink, Some(&mut control)).unwrap();
+    assert_eq!(
+        control.commits,
+        [(json!("2026-09-02"), 0), (json!("2026-09-01"), 0)]
+    );
+    // The put-back took no unit from the sink: its rows wait for the next commit.
+    assert_eq!(sink.units, 1);
+}
+
+#[test]
+fn a_cursor_that_cannot_go_back_says_how_to_read_the_rows() {
+    let mut sink = Committing {
+        fails_after: Some(1),
+        ..Committing::default()
+    };
+    let error = read_unsorted(&mut sink, None).err().unwrap();
+    assert_eq!(error.primary_error(), &ExecutionError::Sink);
+    let message = error.to_string();
+    assert!(
+        message.ends_with("`clyote repair <pipeline>.items --from 2026-09-01T00:00:00Z --plan`"),
+        "{message}"
+    );
+    assert!(message.len() <= 160, "{message}");
+}
+
 #[test]
 fn an_unsorted_source_still_ends_complete() {
     let (outcome, sink, _) = run(&UNSORTED);
@@ -321,6 +455,54 @@ fn lookback_never_moves_the_cursor_back() {
     outcome.unwrap();
     // Nothing is committed while the pages are still before the cursor the run began from.
     assert_eq!(sink.made(), [(json!("2026-09-05"), 4, 0)]);
+}
+
+#[test]
+fn a_source_that_ignores_the_start_gets_no_commit_below_it() {
+    let plan = plan_of(
+        json!({
+            "type":"CountCursor","cursor_field":"id","oldest_first":true,"start_value":100,
+            "start_value_option":{"type":"RequestOption","inject_into":"request_parameter","field_name":"since"}
+        }),
+        2,
+        |_| {},
+    );
+    let (outcome, sink, _) = read(
+        &plan,
+        pages(&[&[(50, 1), (60, 1)], &[(70, 1), (80, 1)], &[(5, 1)]]),
+        BTreeMap::new(),
+        false,
+    );
+    outcome.unwrap();
+    // A commit at 60 would have the put-back move the cursor forward, to 100.
+    assert!(sink.commits.is_empty(), "{:?}", sink.made());
+}
+
+#[test]
+fn a_put_back_never_goes_behind_the_committed_cursor() {
+    let mut cursor = dated();
+    cursor["step"] = json!("P10D");
+    cursor["cursor_granularity"] = json!("P1D");
+    cursor["lookback_window"] = json!("P14D");
+    cursor["end_time_option"] =
+        json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
+    let (outcome, sink, _) = read(
+        &plan_of(cursor, 2, |_| {}),
+        pages(&[
+            // Behind the committed cursor: the first window commits nothing.
+            &[(1, 2), (2, 3)],
+            &[],
+            &[(3, 16), (4, 17)],
+            &[(5, 18), (6, 19)],
+            &[(7, 12)],
+            &[],
+        ]),
+        BTreeMap::from([(0, json!("2026-09-15"))]),
+        false,
+    );
+    outcome.unwrap();
+    let cursors: Vec<Value> = sink.made().into_iter().map(|made| made.0).collect();
+    assert_eq!(cursors[..2], [json!("2026-09-17"), json!("2026-09-15")]);
 }
 
 #[test]
@@ -404,6 +586,23 @@ fn state_from_0_4_6_goes_on_in_0_4_5() {
 }
 
 #[test]
+fn window_commits_at_no_page() {
+    let days: [&[(u64, u32)]; 3] = [&[(1, 1), (2, 2)], &[(3, 3), (4, 4)], &[(5, 5)]];
+    for (pipeline, between_pages) in [
+        (json!({}), true),
+        (json!({"commit_granularity":"window"}), false),
+    ] {
+        let mut plan = plan_of(dated(), 2, |_| {});
+        plan.set_commit_pace(&pipeline);
+        // With no `step` there is no window to end, so `window` is refused.
+        assert_eq!(plan.can_checkpoint(0), between_pages, "{pipeline}");
+        let (outcome, sink, _) = read(&plan, pages(&days), BTreeMap::new(), false);
+        outcome.unwrap();
+        assert_eq!(!sink.commits.is_empty(), between_pages, "{pipeline}");
+    }
+}
+
+#[test]
 fn a_stream_not_marked_commits_only_where_it_did() {
     let mut cursor = dated();
     cursor.as_object_mut().unwrap().remove("oldest_first");
@@ -444,6 +643,59 @@ fn a_limit_after_a_commit_succeeds_with_windows_remaining() {
     assert_eq!(outcome.next_cursor_states[&0], json!("2026-09-02"));
     assert_eq!(sink.ids, [1, 2]);
     assert_eq!(sink.made(), [(json!("2026-09-02"), 2, 1)]);
+}
+
+/// The dated stream behind a state switch: with a cursor the run reads the incremental branch,
+/// whose dates the full branch cannot read.
+fn delegated(oldest_first: bool) -> ExecutionPlan {
+    plan_of(dated(), 2, |source| {
+        let mut full = source["streams"][0].clone();
+        full["cursor_sync"]["datetime_format"] = json!("%Y%m%d");
+        full["cursor_sync"]["start_datetime"] = json!("20260901");
+        let mut incremental = source["streams"][0].clone();
+        if !oldest_first {
+            incremental["cursor_sync"]["oldest_first"] = json!(false);
+        }
+        source["streams"][0] = json!({
+            "type":"StateSwitchStream",
+            "name": full["name"].clone(),
+            "full_refresh_stream": full,
+            "incremental_stream": incremental
+        });
+    })
+}
+
+#[test]
+fn a_limit_on_the_incremental_branch_goes_back_to_its_commit() {
+    let mut plan = delegated(true);
+    plan.set_interval_policy(&json!({"limits":{"soft_stop":1}}));
+    let (outcome, sink, _) = read_within(
+        &plan,
+        pages(&[&[(1, 1), (2, 2)], &[(3, 3), (4, 3)], &[(5, 3), (6, 3)]]),
+        BTreeMap::from([(0, json!("2026-09-01"))]),
+        false,
+        &Limits {
+            records: 5,
+            ..limits()
+        },
+    );
+    let outcome = outcome.unwrap();
+    assert!(outcome.report.windows_remaining);
+    assert_eq!(outcome.next_cursor_states[&0], json!("2026-09-02"));
+    assert_eq!(sink.ids, [1, 2]);
+}
+
+#[test]
+fn often_needs_a_safe_point_on_the_incremental_branch() {
+    for (oldest_first, accepted) in [(true, true), (false, false)] {
+        let mut plan = delegated(oldest_first);
+        plan.set_commit_pace(&json!({"commit_granularity":"often"}));
+        assert_eq!(
+            plan.refuse_often_without_a_safe_point().is_ok(),
+            accepted,
+            "oldest_first={oldest_first}"
+        );
+    }
 }
 
 #[test]

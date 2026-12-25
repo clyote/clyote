@@ -163,15 +163,17 @@ left; in `append` such a record is written again by the next run). Its Run
 Manifest says `windows_remaining: true` (as do `clyote run --json` and, on GCS, a
 progress event); the run that reads the last windows omits it. The next run
 starts there, so a backfill finishes over
-several runs, each succeeding, provided the partition limit is what stops each
-run: size `max_partitions` so a run's windows fit its deadline and, on
-BigQuery, the run's record and byte stage limits, since a run stopped by any
-other limit fails (and on BigQuery, PostgreSQL, MySQL, SQL Server, Snowflake and
-Redshift keeps nothing). `clyote run --max-runs N`
+several runs, each succeeding. A run that reaches its deadline or its request,
+page or record limit after a commit succeeds in the same way, and before its
+first commit it fails ([When a run commits](reference/delivery-guarantees.md#when-a-run-commits)).
+On BigQuery, Snowflake and Redshift, which commit a run's windows only with the
+run, a run that reaches one of those limits keeps nothing: size `max_partitions`
+so a run's windows fit its deadline and, on BigQuery, the run's record and byte
+stage limits. `clyote run --max-runs N`
 chains such runs in one process: while a run succeeds with `windows_remaining`,
 the next starts (its own run ID, derived from the idempotency key, and its own
 deadline), up to `N` runs; `--json` prints the last run's result with `runs`.
-On BigQuery, PostgreSQL, MySQL, SQL Server, Snowflake and Redshift, which commit a
+On BigQuery, Snowflake and Redshift, which commit a
 checkpointed run's windows only with the run, `max_partitions` is then the number of windows published together: with `1`
 (plus room for the window re-read, see above) each window is published as soon as
 it is read. Each run re-reads the window its
