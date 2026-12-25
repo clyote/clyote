@@ -12,6 +12,7 @@ CI has to check dependency vulnerabilities and licenses, update dependencies aut
 | Workflow policy | `cli/extract/tests/workflow_policy.rs`, run by `cargo test` | Every workflow in `.github/workflows/` |
 | zizmor 1.33.1 | job `zizmor` | Weaknesses of severity high and above in the workflows and in the Dependabot configuration |
 | grype 0.124.0, through [`dev/scripts/scan-image.sh`](../../dev/scripts/scan-image.sh) | job `grype`, and `.github/workflows/compose.yml` | Vulnerabilities of the image of severity high and above that have a fix |
+| OpenSSF Scorecard 2.6.0 | `.github/workflows/scorecard.yml`, on push to `main` and every Monday | Nothing: it publishes a [score from 0 to 10](https://scorecard.dev/viewer/?uri=github.com/clyote/clyote) |
 | `cargo fuzz`, the targets of [`dev/fuzz`](../../dev/fuzz/README.md) | job `fuzz`, on the weekly run and on demand only | Five minutes for each parser; a crash fails the job and its input is kept |
 | Audit record | this page, section of 2026-11-26 | The advisories found, fixed and accepted, with the follow-up that removes each acceptance |
 
@@ -22,6 +23,10 @@ The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow in
 ## CodeQL
 
 `codeql.yml` reads three languages, each without a build (`build-mode: none`): `actions` reads the workflows, `python` the Python files, and `rust` the Rust files of every package. Files of tests are left out (`paths-ignore`): the keys and addresses in them are test data. For Rust, CodeQL still runs the build scripts and macros of the dependencies, to read what they generate. It runs on every pull request, on push to `main`, every Monday at 04:41 UTC and on demand, and its results are in the code scanning alerts of the repository. The default setup of code scanning must be off in the settings of the repository: it does not take Rust, and while it is on GitHub refuses the results of this workflow.
+
+## Scorecard
+
+Some of its checks cannot pass here: `Code-Review` counts approvals of a second person and `Contributors` counts companies, and the project has one maintainer. `Maintained` is 0 until the repository is 90 days old. Read the reason of a check before acting on its number.
 
 ## The image
 
