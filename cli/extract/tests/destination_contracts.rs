@@ -231,7 +231,7 @@ fn types() -> [Type; 17] {
             compiled: cfg!(feature = "postgres-destination"),
             pairs: STANDARD,
             refuses_absent_mode_with: "",
-            checkpoint: "with_run",
+            checkpoint: "independent",
             control_columns: true,
             specification: true,
             needs_control_for_incremental: false,

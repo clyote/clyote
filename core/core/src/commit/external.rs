@@ -262,6 +262,77 @@ pub fn advance_external_checkpoint(
     Ok(())
 }
 
+/// What a destination that keeps the pointer in its own tables writes for one checkpoint, inside
+/// its transaction: the pointer of the row it holds locked, advanced by
+/// [`advance_external_checkpoint`] with the schema observed so far, and its bytes. `None` when
+/// the unit holds no record and the cursor is already there: there is nothing to commit.
+///
+/// # Errors
+/// [`CommitError::ConcurrentModification`] when the row is not at the generation the lease holder
+/// last saw, [`CommitError::LeaseExpired`], [`CommitError::InvalidPointer`],
+/// [`CommitError::PointerTooLarge`], and the errors of [`advance_external_checkpoint`].
+pub fn external_checkpoint_pointer(
+    row_generation: u64,
+    row_bytes: &[u8],
+    expected_generation: u64,
+    output: &ExternalCommittedOutput,
+    checkpoint: &CursorCheckpoint,
+    observation: Option<crate::execution::SourceSchemaObservation>,
+    now: DateTime<Utc>,
+) -> Result<Option<(CommitPointer, Vec<u8>)>, CommitError> {
+    if !super::pointer_bytes_ok(row_generation, row_bytes.len()) {
+        return Err(CommitError::InvalidPointer);
+    }
+    // The pointer moves whenever another holder claims or renews the run, so a holder that lost
+    // its lease still carries the old generation.
+    if row_generation != expected_generation {
+        return Err(CommitError::ConcurrentModification);
+    }
+    let mut pointer: CommitPointer =
+        serde_json::from_slice(row_bytes).map_err(|_| CommitError::InvalidPointer)?;
+    if pointer
+        .active_run
+        .as_ref()
+        .is_none_or(|active| active.lease_deadline <= now)
+    {
+        return Err(CommitError::LeaseExpired);
+    }
+    if output.records == 0
+        && pointer
+            .cursor_states
+            .get(&output.stream)
+            .is_some_and(|state| state.value == checkpoint.value)
+    {
+        return Ok(None);
+    }
+    advance_external_checkpoint(&mut pointer, output, checkpoint, now)?;
+    let active = pointer
+        .active_run
+        .as_mut()
+        .ok_or(CommitError::FencedOwner)?;
+    if let Some(observation) = observation {
+        if !observation.is_valid()
+            || !active
+                .manifest_inputs
+                .selected_stream_names
+                .contains(&output.stream)
+        {
+            return Err(CommitError::InvalidPreparedOutput);
+        }
+        active
+            .source_schema_observations
+            .insert(output.stream.clone(), observation);
+    }
+    if !active.source_schema_observations_are_valid() {
+        return Err(CommitError::InvalidPointer);
+    }
+    let bytes = serde_json::to_vec(&pointer).map_err(|_| CommitError::InvalidPointer)?;
+    if bytes.len() > MAX_POINTER_BYTES {
+        return Err(CommitError::PointerTooLarge);
+    }
+    Ok(Some((pointer, bytes)))
+}
+
 /// Publish outputs committed by an external table destination, their cursor
 /// checkpoints, and the destination's terminal record through one pointer CAS
 /// against the observed generation.

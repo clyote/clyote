@@ -24,6 +24,7 @@ use super::receipt::{
 use super::refusal;
 use super::sink::{StagedRun, StreamRun};
 use super::sql::{insert_staged_sql, insert_winners_sql, qualified, upsert_winners_sql};
+use super::types::Column;
 use clyote_core::commit::{
     ActiveRun, CommitError, CommitPointer, CursorCheckpoint, EvolutionProof,
     ExternalCommittedOutput, ExternalTableRef, POINTER_SCHEMA_VERSION, SourceSyncMode,
@@ -308,7 +309,17 @@ impl StagedRun {
                     .map_or(&[][..], |proof| proof.changes()),
             )?;
             // 4. The rows.
-            let records = self.move_rows(transaction, config, stream, write_mode)?;
+            move_rows(transaction, config, &self.columns, stream, write_mode)?;
+            // What the receipt says the stream holds: what the run brought, or for a
+            // deduplicating mode the rows of the table.
+            let records = if matches!(
+                write_mode,
+                WriteMode::AppendDeduped | WriteMode::OverwriteDeduped
+            ) {
+                count_rows(transaction, config, &stream.table)?
+            } else {
+                stream.staged + stream.checkpointed
+            };
             budget.check(active.lease_deadline)?;
             let table = stream.table.clone();
             outputs.push(ExternalCommittedOutput {
@@ -479,122 +490,126 @@ impl StagedRun {
             record,
         }))
     }
+}
 
-    /// Move one stream's staged rows into its table. Returns the number of rows the stream holds
-    /// for the receipt: what was staged, or for a deduplicating mode the rows of the table.
-    fn move_rows(
-        &self,
-        transaction: &mut Transaction<'_>,
-        config: &DestinationConfig,
-        stream: &StreamRun,
-        write_mode: WriteMode,
-    ) -> Result<u64, Failure> {
-        let target = qualified(&config.target_schema, &stream.table);
-        let write = |transaction: &mut Transaction<'_>, sql: String| -> Result<u64, Failure> {
-            transaction
-                .execute(sql.as_str(), &[])
-                .map_err(|error| super::refusal::saw(&error, "database_write_failed"))
-        };
-        let cursor = match stream.cursor_field.as_deref() {
+/// Move one stream's staged rows into its table, as its write mode says.
+pub(super) fn move_rows(
+    transaction: &mut Transaction<'_>,
+    config: &DestinationConfig,
+    columns: &[Column],
+    stream: &StreamRun,
+    write_mode: WriteMode,
+) -> Result<(), Failure> {
+    let target = qualified(&config.target_schema, &stream.table);
+    let write = |transaction: &mut Transaction<'_>, sql: String| -> Result<u64, Failure> {
+        transaction
+            .execute(sql.as_str(), &[])
+            .map_err(|error| super::refusal::saw(&error, "database_write_failed"))
+    };
+    let cursor = match stream.cursor_field.as_deref() {
+        Some(field)
+            if matches!(
+                write_mode,
+                WriteMode::AppendDeduped | WriteMode::OverwriteDeduped
+            ) =>
+        {
+            // The cursor ranks rows, so it must be a typed column the schema declares.
+            clyote_core::dedup::declared_cursor(&config.schema, field)
+                .ok_or("cursor_type_invalid")?;
             Some(field)
-                if matches!(
-                    write_mode,
-                    WriteMode::AppendDeduped | WriteMode::OverwriteDeduped
-                ) =>
-            {
-                // The cursor ranks rows, so it must be a typed column the schema declares.
-                clyote_core::dedup::declared_cursor(&config.schema, field)
-                    .ok_or("cursor_type_invalid")?;
-                Some(field)
-            }
-            _ => None,
-        };
-        match write_mode {
-            WriteMode::Append => {
-                write(
-                    transaction,
-                    insert_staged_sql(&target, stream.index, &self.columns),
-                )?;
-            }
-            WriteMode::Overwrite => {
-                write(transaction, format!("DELETE FROM {target}"))?;
-                write(
-                    transaction,
-                    insert_staged_sql(&target, stream.index, &self.columns),
-                )?;
-            }
-            WriteMode::AppendDeduped => {
-                write(
-                    transaction,
-                    upsert_winners_sql(
-                        &target,
-                        stream.index,
-                        &self.columns,
-                        &stream.key_columns,
-                        cursor,
-                    ),
-                )?;
-            }
-            WriteMode::OverwriteDeduped => {
-                write(transaction, format!("DELETE FROM {target}"))?;
-                write(
-                    transaction,
-                    insert_winners_sql(
-                        &target,
-                        stream.index,
-                        &self.columns,
-                        &stream.key_columns,
-                        cursor,
-                    ),
-                )?;
-            }
         }
-        if matches!(
-            write_mode,
-            WriteMode::AppendDeduped | WriteMode::OverwriteDeduped
-        ) {
-            let count: i64 = transaction
-                .query_one(format!("SELECT COUNT(*) FROM {target}").as_str(), &[])
-                .map_err(|error| super::refusal::saw(&error, "database_read_failed"))?
-                .get(0);
-            u64::try_from(count).map_err(|_| "database_read_failed")
-        } else {
-            Ok(stream.staged)
+        _ => None,
+    };
+    match write_mode {
+        WriteMode::Append => {
+            write(
+                transaction,
+                insert_staged_sql(&target, stream.index, columns),
+            )?;
+        }
+        WriteMode::Overwrite => {
+            write(transaction, format!("DELETE FROM {target}"))?;
+            write(
+                transaction,
+                insert_staged_sql(&target, stream.index, columns),
+            )?;
+        }
+        WriteMode::AppendDeduped => {
+            write(
+                transaction,
+                upsert_winners_sql(&target, stream.index, columns, &stream.key_columns, cursor),
+            )?;
+        }
+        WriteMode::OverwriteDeduped => {
+            write(transaction, format!("DELETE FROM {target}"))?;
+            write(
+                transaction,
+                insert_winners_sql(&target, stream.index, columns, &stream.key_columns, cursor),
+            )?;
         }
     }
+    Ok(())
+}
+
+/// The rows the stream's table holds.
+fn count_rows(
+    transaction: &mut Transaction<'_>,
+    config: &DestinationConfig,
+    table: &str,
+) -> Result<u64, Failure> {
+    let target = qualified(&config.target_schema, table);
+    let count: i64 = transaction
+        .query_one(format!("SELECT COUNT(*) FROM {target}").as_str(), &[])
+        .map_err(|error| super::refusal::saw(&error, "database_read_failed"))?
+        .get(0);
+    u64::try_from(count).map_err(|_| "database_read_failed")
 }
 
 fn terminal_record_path(pipeline_id: &str, run_id: &str, attempt_id: &str) -> String {
     format!("{COMMIT_PREFIX}/{pipeline_id}/{run_id}/{attempt_id}.json")
 }
 
-/// Decide, on a new connection, whether a commit that was sent landed. The old backend holds the
-/// pointer row's lock until it commits or dies, so locking the row here waits for it; the record
-/// of the attempt is then either there or never will be. `Err` when that could not be read.
+/// Read, on a new connection, what a commit that was sent left behind. The old backend holds
+/// the pointer row's lock until it commits or dies, so locking the row here waits for it: what
+/// `read` then sees, with the pointer's generation, is either there or never will be. `Err` when
+/// that could not be read.
+pub(super) fn after_lost_commit<T>(
+    session: &mut Session,
+    objects: &str,
+    pointer_path: &str,
+    read: impl FnOnce(&mut Transaction<'_>, Option<i64>) -> Result<T, postgres::Error>,
+) -> Result<T, ()> {
+    let client = session.client().map_err(|_| ())?;
+    let mut transaction = client.transaction().map_err(|_| ())?;
+    transaction
+        .batch_execute("SET LOCAL lock_timeout = 30000; SET LOCAL statement_timeout = 60000")
+        .map_err(|_| ())?;
+    let generation = transaction
+        .query_opt(
+            format!("SELECT generation FROM {objects} WHERE path = $1 FOR UPDATE").as_str(),
+            &[&pointer_path],
+        )
+        .map_err(|_| ())?
+        .map(|row| row.get::<_, i64>(0));
+    let value = read(&mut transaction, generation).map_err(|_| ())?;
+    transaction.rollback().map_err(|_| ())?;
+    Ok(value)
+}
+
+/// Decide whether the publication that was sent landed: the record of the attempt is in the same
+/// transaction as everything else, so its presence says so.
 fn reconcile(
     session: &mut Session,
     objects: &str,
     pointer_path: &str,
     terminal_path: &str,
 ) -> Result<bool, ()> {
-    let client = session.client().map_err(|_| ())?;
-    let mut transaction = client.transaction().map_err(|_| ())?;
-    transaction
-        .batch_execute("SET LOCAL lock_timeout = 30000; SET LOCAL statement_timeout = 60000")
-        .map_err(|_| ())?;
-    transaction
-        .query_opt(
-            format!("SELECT 1 FROM {objects} WHERE path = $1 FOR UPDATE").as_str(),
-            &[&pointer_path],
-        )
-        .map_err(|_| ())?;
-    let landed = transaction
-        .query_opt(
-            format!("SELECT 1 FROM {objects} WHERE path = $1").as_str(),
-            &[&terminal_path],
-        )
-        .map_err(|_| ())?
-        .is_some();
-    transaction.rollback().map_err(|_| ())?;
-    Ok(landed)
+    after_lost_commit(session, objects, pointer_path, |transaction, _| {
+        transaction
+            .query_opt(
+                format!("SELECT 1 FROM {objects} WHERE path = $1").as_str(),
+                &[&terminal_path],
+            )
+            .map(|row| row.is_some())
+    })
 }
