@@ -188,6 +188,11 @@ fn a_stage_keeps_its_records_in_postgres() {
     let beside = starting(&s3, &format!("stage-pg/{RECORDS}"));
     assert!(beside.is_empty(), "records beside the data: {beside:?}");
     assert_eq!(location(&s3, "stage-pg", "surveys-postgres")["version"], 2);
+    // The SQL view of what the model was paid reads the records of a `control` block too.
+    assert_eq!(
+        paid_runs(port, &schema, "surveys-postgres"),
+        ["pg-1 example-model"]
+    );
 
     // The same memos again: both answers come from the database.
     world.publish_origin("origin-2", &[Memo::stored("r1"), Memo::stored("r2")]);
@@ -206,4 +211,28 @@ fn a_stage_keeps_its_records_in_postgres() {
     assert_eq!(result["status"], "limit_reached", "{result}");
     assert_eq!(result["limit"]["used"], 4 * PAID, "{result}");
     assert_eq!(generate_calls(&fake), 2);
+}
+
+/// The runs of the stage `id` that paid the model, each with the model it asked, as
+/// `clyote_control_model_spend` of the schema gives them.
+#[cfg(feature = "postgres-destination")]
+fn paid_runs(port: u16, schema: &str, id: &str) -> Vec<String> {
+    let mut client = postgres::Config::new()
+        .host("127.0.0.1")
+        .port(port)
+        .user("clyote_test")
+        .password(std::env::var("CLYOTE_TEST_PG_PASSWORD").expect("CLYOTE_TEST_PG_PASSWORD"))
+        .dbname("clyote_test")
+        .connect(postgres::NoTls)
+        .expect("connect to the disposable server");
+    let sql = format!(
+        "SELECT run_id || ' ' || model FROM \"{schema}\".clyote_control_model_spend \
+         WHERE pipeline_id = $1 AND provider_calls > 0 ORDER BY run_id"
+    );
+    client
+        .query(&sql, &[&id])
+        .unwrap_or_else(|error| panic!("{sql}: {error}"))
+        .iter()
+        .map(|row| row.get(0))
+        .collect()
 }

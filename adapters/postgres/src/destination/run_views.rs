@@ -27,7 +27,7 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 /// The version of the relations. Raise it when a column is added at the end of one.
-const RELATIONS_VERSION: u32 = 1;
+const RELATIONS_VERSION: u32 = 2;
 
 /// The code of the line that says the views were not made.
 const NOT_MADE: &str = "CLY-POSTGRES-RUN-VIEWS-NOT-CREATED";
@@ -324,6 +324,7 @@ static RELATIONS: [Relation; 6] = [
             ),
             ("items", "{s}.{count}(j.doc -> 'items')"),
             ("recorded_at", "r.updated_at"),
+            ("model", "j.doc ->> 'model'"),
         ],
         from: r"{rows} AS r CROSS JOIN LATERAL (SELECT {s}.{json}(r.bytes) AS doc OFFSET 0) AS j WHERE r.logical ~ '^enrich/[^/]+/stats/dt=[^/]+/.+\.json$' AND j.doc ->> 'kind' = 'run-stats'",
     },
