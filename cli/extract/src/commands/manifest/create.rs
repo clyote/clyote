@@ -77,13 +77,11 @@ pub(crate) struct CreateArgs {
     /// Replace the manifest when its file exists.
     #[arg(long)]
     pub(crate) force: bool,
-    /// The name `--json` had here: the report on standard error, and a refusal as one JSON array
-    /// of diagnostics, each with `code`, `document`, `path` and `message`.
-    #[arg(long, hide = true)]
-    pub(crate) report_json: bool,
-    /// `--json`: the report is one JSON document on standard output, with the manifest in it.
+    /// `--json`: the report is one JSON document on standard output, with the manifest in it, and
+    /// a refusal is one JSON array of diagnostics, each with `code`, `document`, `path` and
+    /// `message`.
     #[arg(skip)]
-    pub(crate) document: bool,
+    pub(crate) report_json: bool,
 }
 
 /// One refusal in the document the manifest would be.
@@ -311,7 +309,7 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
         .map_err(|problems| render(&problems, report_json))?;
     let yaml = looked.as_ref().map_or(&yaml, |found| &found.yaml);
     // A plan of `--json` prints no YAML of its own: the document holds it.
-    if !(plan && args.document) {
+    if !(plan && report_json) {
         deliver(&target, yaml, args.force, plan).map_err(|undelivered| {
             match undelivered.problem(&target) {
                 Ok(problem) => render(&[problem], report_json),
@@ -325,11 +323,7 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
         if let Some(found) = &looked {
             report["looked_at"] = found.report();
         }
-        if args.document {
-            print_document(report, yaml, plan);
-        } else {
-            eprintln!("{report}");
-        }
+        print_document(report, yaml, plan);
     } else if let Some(found) = &looked {
         eprintln!("{}", found.closing(&target, id, args.force, plan));
     } else if plan {

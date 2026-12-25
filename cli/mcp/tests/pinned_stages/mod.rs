@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 const PIPELINE: &str = "pipelines/pipeline.yaml";
+/// The options of a run of the extraction of [`PIPELINE`] alone.
+const EXTRACTION: &[&str] = &["-s", "pipelines/pipeline.yaml.extract"];
 const MODEL_KEY: &str = "SYNTHETIC_MODEL_KEY_7C1E";
 const MISMATCH: &str = "CLY-RUN-PIPELINE-CONFIG-MISMATCH";
 
@@ -144,8 +146,10 @@ fn by_hand(work: &Path, options: &[&str], pin: &str, model_key: bool) -> (bool, 
         .env("FASE1_SECRET", BEARER_TOKEN)
         .args(["run", "--json"])
         .args(options)
-        .arg(PIPELINE)
         .stdin(Stdio::null());
+    if !options.contains(&"-s") {
+        command.arg(PIPELINE);
+    }
     if let Some(path) = std::env::var_os("PATH") {
         command.env("PATH", path);
     }
@@ -203,9 +207,9 @@ fn a_pinned_pipeline_runs_its_stages_and_its_model_key_stays_inside() {
     let mut printed = Vec::new();
 
     // The extraction alone, pinned: the approved file runs, another digest does not.
-    let (ran, said) = by_hand(&work, &["--step", "extract"], &wrong, false);
+    let (ran, said) = by_hand(&work, EXTRACTION, &wrong, false);
     assert!(!ran && said.contains(MISMATCH), "{said}");
-    let (ran, said) = by_hand(&work, &["--step", "extract"], &approved, false);
+    let (ran, said) = by_hand(&work, EXTRACTION, &approved, false);
     assert!(ran, "{said}");
 
     // Each stage alone: another digest stops it before the model is called.
@@ -304,7 +308,7 @@ fn a_proposal_is_planned_before_it_is_paid_and_its_labels_are_asked_for_first() 
     let source = MockSource::start();
     let model = ChatStandIn::start();
     let approved = write_pipeline(&work, &source, &stages(&model.endpoint, CLASSIFICATION));
-    let (ran, said) = by_hand(&work, &["--step", "extract"], &approved, false);
+    let (ran, said) = by_hand(&work, EXTRACTION, &approved, false);
     assert!(ran, "{said}");
 
     let mut session = server_for(&dir, &approved);

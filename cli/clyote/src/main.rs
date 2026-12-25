@@ -108,9 +108,6 @@ fn main() -> ExitCode {
         args.remove(1);
     } else if let Some(code) = clyote_runtime::cli::refuse_child_command(&args) {
         return code;
-    } else {
-        // Typed, so an old option is answered with its new form.
-        clyote_runtime::pipeline_arg::announce_old_options();
     }
     // Every surface may look a name up in a config location. The copy a surface reads goes when
     // this function returns.

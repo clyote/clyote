@@ -2402,7 +2402,7 @@ streams:
     let file = file.to_str().unwrap();
     let bundle = bundle.to_str().unwrap();
     for args in [
-        &["validate", file][..],
+        &["validate", "manifest", file][..],
         &["show", "manifest", file],
         &["show", "manifest", "example", "--dir", bundle],
     ] {
@@ -2495,34 +2495,32 @@ fn a_command_takes_the_pipeline_by_name_or_takes_the_only_one() {
         "{}",
         stderr(&only)
     );
-    let named = run(&["validate", "orders"]);
+    let named = run(&["validate", "pipeline", "orders"]);
     assert_eq!(named.status.code(), Some(2), "{}", stderr(&named));
     assert!(!stderr(&named).contains("CLY-CLI-PIPELINE-REQUIRED"));
 
-    let unknown = run(&["validate", "ordres"]);
+    let unknown = run(&["validate", "pipeline", "ordres"]);
     assert_eq!(unknown.status.code(), Some(64));
     assert!(
         stderr(&unknown).contains("no pipeline named `ordres`. Pipelines found: orders."),
         "{}",
         stderr(&unknown)
     );
-    let both = run(&["validate", "orders", "--pipeline", "x.yaml"]);
-    assert_eq!(both.status.code(), Some(64), "{}", stderr(&both));
 }
 
 #[test]
 fn validate_checks_a_manifest_alone_and_says_what_it_did_not_check() {
     let dir = FixtureDir::new();
     let manifest = dir.write("items.yaml", source_yaml("").as_bytes());
-    let run = |command: &str| {
+    let run = |command: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .arg(command)
+            .args(command)
             .arg(&manifest)
             .output()
             .expect("clyote starts")
     };
 
-    let checked = run("validate");
+    let checked = run(&["validate", "manifest"]);
     let stdout = String::from_utf8_lossy(&checked.stdout);
     assert_eq!(checked.status.code(), Some(0), "{stdout}");
     assert!(
@@ -2530,7 +2528,7 @@ fn validate_checks_a_manifest_alone_and_says_what_it_did_not_check() {
         "{stdout}"
     );
 
-    let refused = run("sample");
+    let refused = run(&["sample"]);
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(2), "{stderr}");
     assert!(
@@ -2566,7 +2564,7 @@ fn validate_says_once_where_the_keys_of_the_older_form_go() {
     .unwrap();
     let said = |pipeline: &PathBuf| {
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .arg("validate")
+            .args(["validate", "pipeline"])
             .arg(pipeline)
             .output()
             .expect("clyote starts");
@@ -2584,7 +2582,7 @@ fn validate_says_once_where_the_keys_of_the_older_form_go() {
     let wrong = bundle.join("pipelines/wrong.yaml");
     fs::write(&wrong, format!("{head}extract:\n  unknown: 1\n")).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["validate", "--json"])
+        .args(["validate", "pipeline", "--json"])
         .arg(&wrong)
         .output()
         .expect("clyote starts");

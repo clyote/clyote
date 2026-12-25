@@ -241,8 +241,8 @@ fn a_view_source_has_no_extraction_to_run_alone() {
     let (status, diagnostics) = validate(&pipeline);
     assert_eq!(status, Some(0), "{diagnostics:?}");
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["run", "--json", "--step", "extract", "--pipeline"])
-        .arg(&pipeline)
+        .args(["run", "--json", "-s"])
+        .arg(format!("{}.extract", pipeline.display()))
         .output()
         .expect("run the Clyote CLI");
     let stderr = String::from_utf8_lossy(&output.stderr);

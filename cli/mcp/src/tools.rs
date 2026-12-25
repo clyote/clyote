@@ -1520,11 +1520,6 @@ mod tests {
                     continue;
                 };
                 let boolean = declared["value_type"] == "boolean";
-                if declared["deprecated"] == true {
-                    wrong.push(format!(
-                        "{option} of `{name}` is deprecated: send the position"
-                    ));
-                }
                 if boolean && joined {
                     wrong.push(format!("{option} of `{name}` takes no value"));
                 } else if !boolean && !joined && rest.next().is_none() {

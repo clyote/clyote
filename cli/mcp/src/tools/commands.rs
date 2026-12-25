@@ -19,16 +19,13 @@ pub(super) fn validate(
         ("pipeline", None)
     };
     let mut argv = words(&["validate", word, "--json"]);
-    // A stage belongs to a Pipeline: the guard refuses it with the other two.
-    if word == "pipeline" {
-        arguments.flag("stage", "--stage", &mut argv);
-    }
     match file {
         Some(file) => {
             argv.push("--".into());
             argv.push(file.into());
         }
-        None => name_pipeline(&mut argv, admitted),
+        // A stage belongs to a Pipeline: the guard refuses it with the other two.
+        None => name_part(&mut argv, arguments, admitted, &["stage"]),
     }
     let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
     Ok(report(captured, Shape::Json))

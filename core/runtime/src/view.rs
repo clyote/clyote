@@ -126,9 +126,7 @@ fn asked_by(words: &[String]) -> Asked {
             _ => LogFormat::Auto,
         },
         has_view: true,
-        json: words
-            .iter()
-            .any(|word| word == "--json" || word == "--report-json"),
+        json: words.iter().any(|word| word == "--json"),
         level_named: ["--log-level", "--log_level"]
             .iter()
             .any(|option| value_of(words, option).is_some()),
@@ -139,7 +137,7 @@ fn asked_by(words: &[String]) -> Asked {
 /// Whether an option on the command line asks for output a program reads.
 #[must_use]
 pub fn program_asked() -> bool {
-    std::env::args_os().any(|word| word == "--json" || word == "--report-json")
+    std::env::args_os().any(|word| word == "--json")
 }
 
 /// [`settle`] for a command that has no steps of its own: a person at a terminal who named a

@@ -43,14 +43,6 @@ use clyote_runtime::pipeline_arg::{Part, PipelineName};
 use clyote_runtime::view;
 use std::collections::BTreeMap;
 
-/// One of the three steps of a run, which `--step` runs alone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum RunStep {
-    Extract,
-    Transform,
-    Enrich,
-}
-
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
     /// Pipeline document; it names its source and destination.
@@ -74,16 +66,6 @@ pub(crate) struct RunArgs {
     /// (1 to 32), in place of the Pipeline's `extract.parallel`. 1 does one at a time.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
     pub(super) parallel: Option<u32>,
-    /// Run one step alone: the extraction, or every stage of one tool over what is committed.
-    /// The enrich step calls a model, which costs money, and needs --with-enrich.
-    #[arg(
-        long,
-        value_enum,
-        value_name = "STEP",
-        conflicts_with = "stage",
-        hide = true
-    )]
-    pub(super) step: Option<RunStep>,
     /// Also run the enrich stages, which call a model and cost money.
     #[arg(long)]
     pub(super) with_enrich: bool,
@@ -97,7 +79,7 @@ pub(crate) struct RunArgs {
     /// With --all: run without asking.
     #[arg(long, requires = "all")]
     pub(super) yes: bool,
-    /// The parts `-s` or a former option named; none is the whole pipeline.
+    /// The parts `-s` or `--stage` named; none is the whole pipeline.
     #[arg(skip)]
     pub(super) parts: Vec<Part>,
     /// Say what would run and the most the enrich stages may cost. Nothing is written and no
@@ -238,7 +220,6 @@ pub(crate) fn hosted_run_args(
         resources,
         max_runs: 1,
         parallel: None,
-        step: None,
         with_enrich: false,
         stage: None,
         all: false,

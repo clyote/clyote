@@ -304,32 +304,11 @@ fn the_pipeline_is_named_by_position_and_one_way() {
                 );
             }
         }
-        let Some(option) = entry
+        if entry
             .arguments
             .iter()
-            .find(|argument| argument["long"] == clyote_runtime::renamed::HIDDEN_OPTION)
-        else {
-            continue;
-        };
-        // Shown only where the name is something else; elsewhere it is the option of 0.2.0, left
-        // out of the help, beside the position.
-        if option["deprecated"] == true {
-            // `validate` takes the kind as a word, so the Pipeline's position is after it.
-            let path_of_position = if path == "validate" {
-                "validate pipeline".to_owned()
-            } else {
-                path.clone()
-            };
-            assert!(
-                tree()
-                    .iter()
-                    .filter(|known| known.path() == path_of_position)
-                    .flat_map(|known| &known.arguments)
-                    .any(|argument| argument["positional"] == "name"
-                        && argument["value_name"] == "PIPELINE"),
-                "`{path}` hides {option} and takes no position"
-            );
-        } else {
+            .any(|argument| argument["long"] == "--pipeline")
+        {
             another.insert(path);
         }
     }

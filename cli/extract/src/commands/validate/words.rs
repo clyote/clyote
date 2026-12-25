@@ -1,6 +1,5 @@
 //! `clyote validate` and the word that says what is checked: `pipeline`, `manifest` or `project`.
-//! Without a word, everything in the bundle is checked. The form without the word and with a name
-//! or a file, of 0.3.x, still runs and says the new one.
+//! Without a word, everything in the bundle is checked.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -8,12 +7,12 @@ use std::process::ExitCode;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
     PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling, looked_in,
-    required_message, say_old, select, shell_word, split, take_former,
+    required_message, select, split, take_former,
 };
 
 use super::{
     check_stages, checked_line, checked_manifest, is_manifest_kind, load, manifest_line,
-    manifest_report, refuse, validate, validate_manifest, validate_named, validate_serve_project,
+    manifest_report, refuse, validate, validate_manifest, validate_serve_project,
 };
 
 const CLI: &str = clyote_core::product::command::CLI;
@@ -25,16 +24,15 @@ const NOTHING: &str = "There is no pipeline and no manifest to validate here.";
 pub(crate) struct ValidateArgs {
     #[command(subcommand)]
     kind: Option<ValidateKind>,
-    /// The form without the word, of 0.3.x: a pipeline, a manifest or a serve project.
+    /// The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream.
     #[arg(
-        id = "name",
-        value_name = "PIPELINE",
-        hide = true,
-        conflicts_with = "pipeline"
+        short = 's',
+        long = "select",
+        value_name = "PIPELINE[.PART]",
+        num_args = 1..,
+        action = clap::ArgAction::Append
     )]
-    name: Option<String>,
-    #[command(flatten)]
-    selector: Selector,
+    select: Vec<String>,
     /// Pipeline document; it names its source and destination.
     #[arg(long, hide = true)]
     pipeline: Option<PathBuf>,
@@ -101,18 +99,12 @@ impl ValidateArgs {
 pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
     let json = args.json() || global_json;
     let done = match args.kind {
-        Some(_)
-            if args.name.is_some()
-                || args.pipeline.is_some()
-                || !args.selector.select.is_empty() =>
-        {
-            Err(usage(
-                &format!(
-                    "name what to check after the word, as in `{CLI} validate pipeline PIPELINE`."
-                ),
-                json,
-            ))
-        }
+        Some(_) if args.pipeline.is_some() || !args.select.is_empty() => Err(usage(
+            &format!(
+                "name what to check after the word, as in `{CLI} validate pipeline PIPELINE`."
+            ),
+            json,
+        )),
         Some(ValidateKind::Pipeline {
             name,
             selector,
@@ -128,19 +120,13 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
         )),
         Some(ValidateKind::Manifest { name, .. }) => manifest_word(name, json),
         Some(ValidateKind::Project { file, .. }) => project_word(&file, json),
-        None => match (args.name, args.pipeline) {
-            (Some(name), _) => former(&name, json, args.stage.as_deref()),
+        None => match args.pipeline {
             // As `check` and `run` answer it: neither is left out in silence.
-            (None, Some(_)) if !args.selector.select.is_empty() => Err(usage(
+            Some(_) if !args.select.is_empty() => Err(usage(
                 "`--pipeline` and `-s` both name the pipeline: give one.",
                 json,
             )),
-            (None, Some(mut path)) => {
-                say_old(
-                    &format!("--pipeline {}", path.display()),
-                    &format!("-s {}", path.display()),
-                    json,
-                );
+            Some(mut path) => {
                 let written = [path.display().to_string()];
                 places(&written, json).and_then(|places| {
                     if !take_former(&places, &mut path, json) {
@@ -150,14 +136,16 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
                 })
             }
             // A stage belongs to one pipeline, so the only one there is is checked.
-            (None, None) if args.stage.is_some() || !args.selector.select.is_empty() => {
+            None if args.stage.is_some() || !args.select.is_empty() => {
                 let name = PipelineName {
                     name: None,
-                    selector: args.selector,
+                    selector: Selector {
+                        select: args.select,
+                    },
                 };
                 pipeline_word(name, json, args.stage)
             }
-            (None, None) => places(&[], json).map(|_| bundle(json)),
+            None => places(&[], json).map(|_| bundle(json)),
         },
     };
     ExitCode::from(done.unwrap_or_else(|code| code))
@@ -373,48 +361,6 @@ fn project_word(file: &Path, json: bool) -> Result<u8, u8> {
         }
     }
     Ok(validate_serve_project(file, json))
-}
-
-/// `clyote validate <name or file>`, the form of 0.3.x: what it names decides what is checked. One
-/// line on standard error gives the new form; with `--json` only after a success, so that the
-/// diagnostics of a refusal stay the one JSON document there.
-fn former(argument: &str, json: bool, stage: Option<&str>) -> Result<u8, u8> {
-    let places = places(&[argument.to_owned()], json)?;
-    let (word, path) = match select(&places, Some(argument)) {
-        Selection::Named(path) if is_file_spelling(&places.project, argument) => {
-            let word = match declared_kind(&path).as_deref() {
-                Some(kind) if is_manifest_kind(kind) => "manifest",
-                Some("serve") => "project",
-                _ => "pipeline",
-            };
-            (word, path)
-        }
-        Selection::Named(path) => ("pipeline", path),
-        Selection::Unknown { name, names } => {
-            return Err(no_pipeline(&places, &name, &names, json));
-        }
-        _ => unreachable!("an argument selects a file or a name"),
-    };
-    if let Some(stage) = stage {
-        let named = shell_word(argument);
-        say_old(
-            &format!("--stage {stage}"),
-            &format!("-s {named}.{stage}"),
-            json,
-        );
-    }
-    let moved = format!(
-        "`{CLI} validate {argument}` is now `{CLI} validate {word} {argument}`; the form \
-         without the word goes away in a later release."
-    );
-    if !json {
-        eprintln!("{moved}");
-    }
-    let code = validate_named(&path, json, stage);
-    if json && code == EXIT_SUCCESS {
-        eprintln!("{moved}");
-    }
-    Ok(code)
 }
 
 /// `clyote validate`: every pipeline with what it names and every manifest under `manifests/`.

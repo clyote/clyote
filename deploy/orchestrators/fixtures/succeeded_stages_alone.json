@@ -1,7 +1,7 @@
 {
   "name": "succeeded_stages_alone",
   "recorded": false,
-  "source": "written by hand from cli/extract/src/commands/stages/mod.rs: a `--step transform` run prints `status` and `stages` and no run id; not recorded from a binary",
+  "source": "written by hand from cli/extract/src/commands/stages/mod.rs: a `-s PIPELINE.transform` run prints `status` and `stages` and no run id; not recorded from a binary",
   "exit_code": 0,
   "stdout": "{\"stages\":[{\"stage\":\"items-clean\",\"tool\":\"transform\",\"status\":\"succeeded\",\"run_id\":\"f5b18211-17b4-5723-9dcf-28cfb9784dee\",\"reused\":false,\"outputs\":[{\"stream\":\"items\",\"records\":120}]}],\"status\":\"succeeded\"}\n",
   "stderr": "",

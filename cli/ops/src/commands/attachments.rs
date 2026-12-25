@@ -107,9 +107,6 @@ struct InventoryArgs {
         default_value_t = 134_217_728
     )]
     memory_bytes: usize,
-    /// The former name of --memory-limit-bytes.
-    #[arg(long = "memory-bytes", hide = true, conflicts_with = "memory_bytes")]
-    former_memory_bytes: Option<usize>,
     /// Maximum serialized size of retained parent summaries.
     #[arg(long, default_value_t = 16_777_216)]
     max_summary_bytes: usize,
@@ -121,10 +118,6 @@ struct InventoryArgs {
 impl InventoryArgs {
     /// Settles the pipeline, by position or the only one there is.
     fn locate(&mut self, command: &str, json: bool) -> Result<(), ExitCode> {
-        if let Some(bytes) = self.former_memory_bytes {
-            self.memory_bytes = bytes;
-            pipeline_arg::say_old_memory_option(bytes, json);
-        }
         let taken = Takes::Stream(&mut self.given_stream);
         self.name
             .apply_to(&mut self.pipeline, taken, command, json)?;

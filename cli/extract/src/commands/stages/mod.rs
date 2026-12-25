@@ -56,11 +56,11 @@ use super::run::{RunArgs, RunHost, Tail};
 
 /// The code of a run whose extraction committed and a stage failed.
 const STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
-/// The code of `--stage` or `--step enrich` without `--with-enrich`.
+/// The code of an enrich stage, or the part `enrich`, named without `--with-enrich`.
 const ENRICH_NOT_ALLOWED: &str = "CLY-RUN-ENRICH-NOT-ALLOWED";
-/// The code of `--step extract` on a source that only the stages read.
+/// The code of the part `extract` on a source that only the stages read.
 const NO_EXTRACTION: &str = "CLY-RUN-NO-EXTRACTION";
-/// The code of `--step` naming a step the Pipeline does not have.
+/// The code of a part naming a step the Pipeline does not have.
 const STEP_ABSENT: &str = "CLY-RUN-STEP-ABSENT";
 
 /// The stages of one Pipeline, as one `clyote run` applies them.
@@ -125,9 +125,9 @@ pub(crate) fn check_served(pipeline: &Path, listed: &[String]) -> Result<Vec<Str
 }
 
 /// The stages the run of `args` has to think about, or `None` for a Pipeline without any. A
-/// Pipeline that does not load is `None` too: the run's own load reports it. With `--plan`,
-/// `--stage` or `--step`, which must not fall back to a whole run, a Pipeline that loads is
-/// `Some` with or without stages.
+/// Pipeline that does not load is `None` too: the run's own load reports it. With `--plan` or a
+/// part named, which must not fall back to a whole run, a Pipeline that loads is `Some` with or
+/// without stages.
 pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
     let path = args.pipeline.as_deref()?;
     let document = clyote_core::read_document_value(path, "pipeline").ok()?;
@@ -144,8 +144,8 @@ pub(crate) fn of(args: &RunArgs) -> Option<Stages> {
     })
 }
 
-/// The refusal of `--plan`, `--stage` or `--step` on a Pipeline that does not load. None falls
-/// back to the run, which would extract and write.
+/// The refusal of `--plan` or of a part named on a Pipeline that does not load. Neither falls back
+/// to the run, which would extract and write.
 pub(crate) fn unreadable(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
     let failure = super::load_selected_pipeline(args.pipeline.as_deref()).err();
     let code = "configuration_invalid";
@@ -161,7 +161,7 @@ pub(crate) fn unreadable(args: &RunArgs, console: &mut dyn Console, host: &RunHo
     )
 }
 
-/// What `--plan`, `--stage` and `--step` do with a Pipeline that loaded.
+/// What `--plan` and a part named do with a Pipeline that loaded.
 pub(crate) fn asked(
     stages: &Stages,
     args: &RunArgs,
@@ -270,7 +270,7 @@ impl Stages {
         !self.in_place && (args.parts.is_empty() || args.parts.contains(&Part::Extract))
     }
 
-    /// The steps the Pipeline has, as `--step` names them.
+    /// The steps the Pipeline has, as `-s` names them.
     fn step_names(&self) -> Vec<&'static str> {
         let extract = (!self.in_place).then_some("extract");
         let tools = Tool::ALL
@@ -433,8 +433,8 @@ pub(crate) fn run(
     let mut key = None;
     let mut extraction = None;
     let mut tail = Tail::default();
-    // `--stage` and `--step` run stages over what is committed, and a `view` or `files` source has
-    // no extraction.
+    // A part named without `extract` runs stages over what is committed, and a `view` or `files`
+    // source has no extraction.
     let alone = !stages.extracts(args);
     if alone {
         let generated = args

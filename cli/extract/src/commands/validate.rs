@@ -297,31 +297,6 @@ const MANIFEST_NOT_CHECKED: &str = "what needs a pipeline's values, such as temp
 const SOURCE_TYPE_NOT_CHECKED: &str =
     "what needs a pipeline's values, such as where the source is, and requests to the source";
 
-/// `clyote validate <file>`, without the word: the kind the document declares decides what is
-/// checked.
-fn validate_named(path: &Path, json: bool, stage: Option<&str>) -> u8 {
-    match clyote_runtime::pipeline_arg::declared_kind(path).as_deref() {
-        Some(kind) if is_manifest_kind(kind) => validate_manifest(path, json),
-        Some("serve") => validate_serve_project(path, json),
-        kind => {
-            // A retired kind has a diagnostic that says so; any other one gets this sentence
-            // before the diagnostic that refuses it.
-            if !json
-                && let Some(kind) = kind
-                && !["pipeline", "source", "destination"].contains(&kind)
-            {
-                eprintln!(
-                    "{} declares `kind: {kind}`; `{} validate` reads a pipeline, a manifest or a \
-                     serve project.",
-                    path.display(),
-                    clyote_core::product::command::CLI
-                );
-            }
-            validate(Some(path), json, stage)
-        }
-    }
-}
-
 /// Whether a document of `kind` is a manifest: of an HTTP API, or of a source type.
 pub(super) fn is_manifest_kind(kind: &str) -> bool {
     // A view is a source type no table lists.

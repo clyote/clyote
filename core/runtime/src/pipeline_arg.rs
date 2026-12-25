@@ -1,6 +1,6 @@
 //! The pipeline a command works on: the `[PIPELINE]` argument, or the only pipeline there is.
-//! Every command that acts on a pipeline takes it this way, and takes the hidden `--pipeline` of
-//! 0.2.0 too ([`crate::renamed::HIDDEN_OPTION`]).
+//! Every command that acts on a pipeline takes it this way, and takes a hidden `--pipeline` too,
+//! by which one command passes its pipeline to another.
 //!
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
 //! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`, or
@@ -16,10 +16,7 @@ use crate::config_location;
 use crate::exit::EXIT_USAGE;
 
 mod selector;
-pub use selector::{
-    Chosen, Part, Refused, Selector, Takes, announce_old_options, choose, part, say_old,
-    say_old_memory_option, split,
-};
+pub use selector::{Chosen, Part, Refused, Selector, Takes, choose, part, split};
 
 /// The folder of the Pipeline documents, in a project and in a configuration bundle.
 pub const PIPELINES: &str = "pipelines";
@@ -84,7 +81,7 @@ impl PipelineName {
     /// the kind of the document.
     pub fn select_into(&self, pipeline: &mut Option<PathBuf>, json: bool) -> Result<(), ExitCode> {
         if let Some(given) = pipeline.as_mut() {
-            // The former `--pipeline` takes a name as the position does.
+            // `--pipeline` takes a name as the position does.
             if let Some(text) = given.to_str().map(str::to_owned)
                 && !take_former(&Places::of_values(&[text], json)?, given, json)
             {
@@ -123,7 +120,7 @@ pub fn name_to_file(places: &Places, given: &mut PathBuf) {
     }
 }
 
-/// [`name_to_file`] for the value of the former `--pipeline`. With a config location a name is
+/// [`name_to_file`] for the value of `--pipeline`. With a config location a name is
 /// looked up there only: one that no Pipeline there has is refused here, because left as written
 /// it would be read as a file of the folder one is in. `false` after that refusal is written.
 #[must_use]

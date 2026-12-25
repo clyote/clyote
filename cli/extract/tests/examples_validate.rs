@@ -133,7 +133,7 @@ pipelines:
 "#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["validate", "--json"])
+        .args(["validate", "project", "--json"])
         .arg(&serve)
         .output()
         .expect("run the Clyote CLI");
@@ -166,7 +166,7 @@ fn the_compose_project_validates() {
     let serve =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/compose/project/serve.yaml");
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["validate", "--json"])
+        .args(["validate", "project", "--json"])
         .arg(&serve)
         .output()
         .expect("run the Clyote CLI");

@@ -60,24 +60,6 @@
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
-          "deprecated": true
-        },
-        {
-          "long": "--stage",
-          "value_name": "STAGE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage of the Pipeline to evaluate: its key under `enrich`. Needed only when the Pipeline holds more than one",
-          "deprecated": true
-        },
-        {
           "long": "--table",
           "value_name": "TABLE",
           "value_type": "string",
@@ -127,10 +109,6 @@
       ],
       "experimental": true,
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
@@ -215,24 +193,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
-          "deprecated": true
-        },
-        {
-          "long": "--stage",
-          "value_name": "STAGE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage of the Pipeline: its key under `enrich`. Needed only when the Pipeline holds more than one",
-          "deprecated": true
         },
         {
           "long": "--operation",
@@ -322,10 +282,6 @@
       "experimental": true,
       "conflicts": [
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--select",
           "name"
         ]
@@ -361,24 +317,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
-          "deprecated": true
-        },
-        {
-          "long": "--stage",
-          "value_name": "STAGE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage of the Pipeline: its key under `enrich`. Needed only when the Pipeline holds more than one",
-          "deprecated": true
         },
         {
           "long": "--operation",
@@ -423,10 +361,6 @@
       "experimental": true,
       "conflicts": [
         [
-          "--pipeline",
-          "name"
-        ],
-        [
           "--select",
           "name"
         ]
@@ -463,24 +397,6 @@
           "required": false,
           "repeatable": true,
           "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--pipeline",
-          "value_name": "PIPELINE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Pipeline document that holds the `enrich` stage. It names its source and destination documents itself",
-          "deprecated": true
-        },
-        {
-          "long": "--stage",
-          "value_name": "STAGE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The stage of the Pipeline: its key under `enrich`. Needed only when the Pipeline holds more than one",
-          "deprecated": true
         },
         {
           "long": "--operation",
@@ -544,10 +460,6 @@
       ],
       "experimental": true,
       "conflicts": [
-        [
-          "--pipeline",
-          "name"
-        ],
         [
           "--select",
           "name"
