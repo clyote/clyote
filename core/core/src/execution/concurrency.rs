@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicU64, AtomicUsize, Ordering},
 };
 
 #[cfg(test)]
-use std::{collections::VecDeque, thread};
+use std::{collections::VecDeque, sync::atomic::AtomicBool, thread};
 
 pub(crate) const MAX_RUN_CONCURRENCY: usize = crate::parallel::MAX_PARALLEL;
 
