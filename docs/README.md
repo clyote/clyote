@@ -86,6 +86,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 ## Architecture
 
+- [Names in the code](architecture/names.md)
 - [Repository layout](architecture/repository-layout.md) and [product layout and configuration boundaries](architecture/product-layout-decisions-2026-11-26.md)
 - [Native Clyote manifest (`kind: manifest`)](architecture/native-clyote-manifest-migration-2026-11-28.md) and [template engine architecture (MiniJinja seam)](architecture/minijinja-replacement-note.md)
 - [Date partitioning](architecture/date-partitioning.md) and [checkpointing partitioned streams](architecture/checkpoint-partitioned-streams-2026-11-23.md)

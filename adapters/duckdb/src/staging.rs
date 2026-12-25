@@ -88,7 +88,7 @@ fn digest(
 
 /// Copy the completed temporary staging under `run_id`, replacing any earlier
 /// copy, in one transaction.
-pub(crate) fn persist(
+pub(crate) fn write(
     connection: &SharedConnection,
     run_id: &str,
     destination_identity: &str,

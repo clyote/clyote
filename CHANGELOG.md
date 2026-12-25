@@ -23,6 +23,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **The PostgreSQL connection over TLS** no longer needs `x509-cert` and `der`. It binds SCRAM to a server certificate signed with ECDSA and SHA-512 too.
 - **An `append_deduped` table in a directory or a bucket can hold more rows than a run may bring.** `limits.max_records` and `limits.max_total_bytes` bound the run, not the table: a table that does not fit them is merged one committed file at a time, the files with a changed key are written again and the others stay. Each such run still reads the whole table. The outputs of `transform` and `enrich` follow: their new rows count, not the table. A table with `date_partitioning`, one that holds a key more than once and a `repair` keep the earlier limits. See [Large deduplicated tables](docs/reference/delivery-guarantees.md#large-deduplicated-tables) and [From 0.4.4 to 0.4.5](docs/operations/upgrading.md#from-044-to-045).
 - **The row events of an `append_deduped` table stop at 2,000,000 rows** with `CLY-EVENTS-TABLE-TOO-LARGE`; the load goes on.
+- **Functions of the crates have one verb for one act,** as [Names in the code](docs/architecture/names.md) says: `DuckDbRecordSink::persist_staging` of `clyote-duckdb` is `write_staging`. No command, key, file or table changes its name.
 
 ### Fixed
 

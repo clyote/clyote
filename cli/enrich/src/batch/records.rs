@@ -215,7 +215,7 @@ impl BatchStore {
     ///
     /// # Errors
     /// The store's failure, or another writer.
-    pub fn save_state(
+    pub fn write_state(
         &self,
         state: &BatchState,
         generation: Option<u64>,

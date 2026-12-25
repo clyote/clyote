@@ -1005,13 +1005,13 @@ fn flush_and_save_parts<C: CommitControlPort, P: EventPublisher>(
         }
         batch.clear();
     }
-    if let Err(error) = save_cursor(control, blocks, scan, saver, next) {
+    if let Err(error) = write_progress(control, blocks, scan, saver, next) {
         scan.stop_error.get_or_insert(error);
         scan.halted = true;
     }
 }
 
-fn save_cursor<C: CommitControlPort>(
+fn write_progress<C: CommitControlPort>(
     control: &mut C,
     blocks: &[RunBlock<'_>],
     scan: &mut Scan,

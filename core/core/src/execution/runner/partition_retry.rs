@@ -288,7 +288,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             }
             None => return Ok(()),
         };
-        self.save_owed(index, stream, stored)?;
+        self.set_owed(index, stream, stored)?;
         self.note_owed_report(index, stream, report);
         Ok(())
     }
@@ -310,7 +310,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         self.report.partition_retries.insert(index, report);
     }
 
-    pub(super) fn save_owed(
+    pub(super) fn set_owed(
         &mut self,
         index: usize,
         stream: &Stream,

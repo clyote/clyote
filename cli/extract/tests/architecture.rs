@@ -3360,6 +3360,161 @@ fn all_rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// Verbs that `docs/architecture/names.md` replaces, each with the one to use.
+const VERBS_THAT_GO: &[(&str, &str)] = &[
+    (
+        "get_",
+        "`read_` for a disk, a store or a wire, `find_` when it may answer nothing, no verb for a getter",
+    ),
+    ("lookup_", "`find_`"),
+    ("persist_", "`write_`"),
+    ("save_", "`write_`, or `set_` for a value held in memory"),
+];
+
+/// Functions whose name is not ours: methods of a trait of another crate or of the standard
+/// library's habit, and a call of a cloud API.
+const NAMES_FROM_OUTSIDE: &[&str] = &[
+    "get_blob",
+    "get_mut",
+    "get_statement_result",
+    "get_store",
+    "get_table",
+    "get_value",
+];
+
+/// Short names that `docs/architecture/names.md` keeps out of signatures and fields.
+const SHORT_NAMES: &[(&str, &str)] = &[
+    ("cfg", "config"),
+    ("conn", "connection"),
+    ("ctx", "context"),
+    ("opts", "options"),
+    ("req", "request"),
+    ("resp", "response"),
+    ("stmt", "statement"),
+    ("val", "value"),
+];
+
+/// The production lines of every member, each with its place: `(path, line)`.
+fn production_lines() -> Vec<(String, String)> {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    for member in members() {
+        let src = member.dir.join("src");
+        if src.is_dir() {
+            source_files(&src, &mut files);
+        }
+    }
+    assert!(!files.is_empty(), "no sources found");
+    let declared_tests = declared_test_files(&files);
+    let mut found = Vec::new();
+    for file in files {
+        if declared_tests.contains(&file) {
+            continue;
+        }
+        let path = file.strip_prefix(&root).unwrap_or(&file);
+        let path = path.to_string_lossy().replace('\\', "/");
+        for line in non_test_source(&fs::read_to_string(&file).unwrap()) {
+            found.push((path.clone(), line.trim().to_owned()));
+        }
+    }
+    found
+}
+
+/// The name of the function a line declares.
+fn declared_function(line: &str) -> Option<&str> {
+    let at = line.find("fn ")?;
+    let before = &line[..at];
+    let only_qualifiers = before.split_whitespace().all(|word| {
+        word.starts_with("pub")
+            || matches!(word, "async" | "const" | "unsafe" | "extern" | "in")
+            || word.ends_with(')')
+    });
+    let name = &line[at + 3..];
+    let end = name
+        .find(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+        .unwrap_or(name.len());
+    (only_qualifiers && end > 0).then(|| &name[..end])
+}
+
+/// Whether a line gives `name` a type: a parameter, a field or a typed `let`. A comment and the
+/// text of a string do not count.
+fn gives_a_type_to(line: &str, name: &str) -> bool {
+    if line.starts_with("//") {
+        return false;
+    }
+    line.match_indices(name).any(|(at, _)| {
+        let before = &line[..at];
+        let word_starts = !before
+            .ends_with(|character: char| character.is_ascii_alphanumeric() || character == '_');
+        let in_text = before.matches('"').count() % 2 == 1;
+        word_starts && !in_text && line[at + name.len()..].starts_with(": ")
+    })
+}
+
+/// One act has one verb (`docs/architecture/names.md`).
+#[test]
+fn functions_use_the_verb_of_their_act() {
+    let mut problems = Vec::new();
+    for (path, line) in production_lines() {
+        let Some(name) = declared_function(&line) else {
+            continue;
+        };
+        if NAMES_FROM_OUTSIDE.contains(&name) {
+            continue;
+        }
+        for (verb, instead) in VERBS_THAT_GO {
+            if name.starts_with(verb) {
+                problems.push(format!("{path}: `{name}`: use {instead}"));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "functions named with a verb that docs/architecture/names.md replaces:\n{}",
+        problems.join("\n")
+    );
+}
+
+/// A signature and a field say the whole word (`docs/architecture/names.md`).
+#[test]
+fn short_names_stay_out_of_signatures_and_fields() {
+    let mut problems = Vec::new();
+    for (path, line) in production_lines() {
+        for (name, whole) in SHORT_NAMES {
+            if gives_a_type_to(&line, name) {
+                problems.push(format!("{path}: `{name}`: write `{whole}`: {line}"));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "short names that docs/architecture/names.md keeps out of signatures and fields:\n{}",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn the_scanners_of_names_read_declarations_only() {
+    assert_eq!(declared_function("fn save_state("), Some("save_state"));
+    assert_eq!(
+        declared_function("pub(crate) async fn get_rows<T>("),
+        Some("get_rows")
+    );
+    assert_eq!(
+        declared_function("pub(in crate::commands) fn read(&self)"),
+        Some("read")
+    );
+    assert_eq!(declared_function("// the fn save_state wrote it"), None);
+    assert_eq!(declared_function("run: fn(&str) -> bool,"), None);
+    assert!(gives_a_type_to("fn open(conn: &Connection) {", "conn"));
+    assert!(gives_a_type_to("pub cfg: Config,", "cfg"));
+    assert!(gives_a_type_to("let val: Value = parse()?;", "val"));
+    assert!(!gives_a_type_to("interval: Duration,", "val"));
+    assert!(!gives_a_type_to("let conn = open()?;", "conn"));
+    assert!(!gives_a_type_to("\"pipeline_id = conn: none\",", "conn"));
+    assert!(!gives_a_type_to("/// conn: the connection", "conn"));
+}
+
 #[test]
 fn core_source_never_names_a_destination_provider() {
     let root = workspace_root();

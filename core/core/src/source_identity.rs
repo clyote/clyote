@@ -68,7 +68,7 @@ pub(crate) fn bind_source_identity(
 
 /// Look up a local `#/...` pointer inside `root` using the manifest resolver's exact-key-first
 /// path rule.
-fn lookup_local_pointer<'a>(mut value: &'a Value, mut path: &str) -> Option<&'a Value> {
+fn find_local_pointer<'a>(mut value: &'a Value, mut path: &str) -> Option<&'a Value> {
     loop {
         if let Some(found) = value.as_object().and_then(|map| map.get(path)) {
             return Some(found);
@@ -105,7 +105,7 @@ pub(crate) fn stream_resolved_definition(source: &Value, declaration: &Value) ->
                 if !visited.insert(text.clone()) {
                     return;
                 }
-                if let Some(target) = lookup_local_pointer(source, &text[2..]) {
+                if let Some(target) = find_local_pointer(source, &text[2..]) {
                     referenced.insert(text.clone(), target.clone());
                     collect_refs(target, source, referenced, visited);
                 }

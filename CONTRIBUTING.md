@@ -204,6 +204,8 @@ Two tests of the `test` step hold part of the rule:
 - `cli/extract/tests/vocabulary.rs` reads the help of every `clyote` command, the schemas and the registered diagnostics; the `vocabulary` test of `cli/transform`, `cli/enrich` and `cli/ops` reads the help of its own binary. It fails on a term the glossary bans, and on the name of another tool's manifest format. Clyote is never described as a version, variant, derivative or alternative of another product.
 - `cli/extract/tests/readme_default_quickstart.rs` runs the commands of the README's quickstart as they are written. `cli/extract/tests/readme_quickstart.rs` does the same for the DuckDB quickstart of [Run locally](docs/operations/run-locally.md), and `cli/extract/tests/run_locally_guide.rs` and `cli/ops/tests/run_locally_guide.rs` for its local directory sections. Change a quickstart and its test together.
 
+[Names in the code](docs/architecture/names.md) says the word for each idea and the verb for each act in Rust code. Two tests of `architecture.rs` refuse the verbs and the short names it replaces.
+
 ## Unit tests
 
 Put the file of a new unit test under the crate's `tests/unit/`, at the path of the source file it tests: a test of `src/a/b.rs` goes in `tests/unit/a/b/tests.rs`. Declare it in `src/a/b.rs` with `#[cfg(test)]`, then `#[path = "../../tests/unit/a/b/tests.rs"]`, then `mod tests;`, where the path is relative to the directory of `src/a/b.rs`. A nested `mod` line in the test file needs its own `#[path]`, and its files and fixtures go beside it in the same layout. Do not add a `tests.rs`, a `*_tests.rs` file or a `tests/` directory under `src/`. See [repository layout](docs/architecture/repository-layout.md#unit-tests).

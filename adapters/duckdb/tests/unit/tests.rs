@@ -992,7 +992,7 @@ fn durable_staging_is_reused_only_when_its_digest_verifies() {
     .unwrap();
     let staged = sink.finish_selected(&BTreeMap::new()).unwrap();
     staged
-        .persist_staging("run-1", "identity", &boundaries, &BTreeMap::new())
+        .write_staging("run-1", "identity", &boundaries, &BTreeMap::new())
         .unwrap();
     assert_eq!(staging_rows(&control, "run-1"), 2);
 
@@ -1014,7 +1014,7 @@ fn durable_staging_is_reused_only_when_its_digest_verifies() {
     sink.page(0, &[serde_json::json!({"id":1})]).unwrap();
     sink.finish_selected(&BTreeMap::new())
         .unwrap()
-        .persist_staging("run-2", "identity", &boundaries, &BTreeMap::new())
+        .write_staging("run-2", "identity", &boundaries, &BTreeMap::new())
         .unwrap();
     control
         .connection()
@@ -1068,7 +1068,7 @@ fn staging_of_other_runs_is_discarded_and_a_commit_removes_its_own() {
         sink.windows_remaining(0);
         sink.finish_selected(&BTreeMap::new())
             .unwrap()
-            .persist_staging(run_id, "identity", &BTreeMap::new(), &BTreeMap::new())
+            .write_staging(run_id, "identity", &BTreeMap::new(), &BTreeMap::new())
             .unwrap();
     };
     persist("abandoned");

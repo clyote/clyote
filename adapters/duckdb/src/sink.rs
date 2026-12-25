@@ -766,14 +766,14 @@ impl StagedRun {
 
     /// Keep the completed extraction durably under `run_id`, so a publication
     /// that fails can be retried without extracting again.
-    pub fn persist_staging(
+    pub fn write_staging(
         &self,
         run_id: &str,
         destination_identity: &str,
         cursor_boundaries: &BTreeMap<String, String>,
         cursor_checkpoints: &BTreeMap<usize, clyote_core::commit::CursorCheckpoint>,
     ) -> Result<(), String> {
-        crate::staging::persist(
+        crate::staging::write(
             &self.connection,
             run_id,
             destination_identity,

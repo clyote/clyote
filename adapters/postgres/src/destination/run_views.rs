@@ -453,7 +453,7 @@ enum Outcome {
     },
 }
 
-fn make(client: &mut Client, schema: &str) -> Result<Outcome, postgres::Error> {
+fn create_views(client: &mut Client, schema: &str) -> Result<Outcome, postgres::Error> {
     let first = plan(&found(client, schema)?);
     if !first.writes() {
         // With every name held there is nothing of ours to find later: say which they are.
@@ -558,7 +558,7 @@ fn message(
 /// said once in the process, on standard error.
 pub(super) fn ensure(client: &mut Client, database: &str, schema: &str) {
     static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-    let outcome = make(client, schema);
+    let outcome = create_views(client, schema);
     let Some(said) = message(&outcome, database, schema) else {
         return;
     };

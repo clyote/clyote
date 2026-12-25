@@ -519,7 +519,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .map(crate::partition_retry::OwedLedger::snapshot)
             .transpose()?
             .flatten();
-        self.save_owed(index, child, stored)?;
+        self.set_owed(index, child, stored)?;
         let candidate = self.cursor_candidates[&index].clone();
         Ok(self
             .publish_checkpoint(index, candidate.clone())?

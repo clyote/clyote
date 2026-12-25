@@ -270,7 +270,7 @@ impl ConfigRemapField {
     fn apply(&self, config: &mut Value) -> Result<()> {
         let replacement = {
             let config_map = config.as_object().ok_or(ExecutionError::Configuration)?;
-            let Some(Value::String(key)) = get_config_object_path(config, &self.path) else {
+            let Some(Value::String(key)) = find_config_object_path(config, &self.path) else {
                 return Ok(());
             };
             let mapping = match &self.map {
@@ -317,7 +317,7 @@ impl ConfigRemapField {
     }
 }
 
-fn get_config_object_path<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
+fn find_config_object_path<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
     let (last, parents) = path.split_last()?;
     let mut current = value.as_object()?;
     for parent in parents {
