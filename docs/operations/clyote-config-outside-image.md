@@ -197,7 +197,7 @@ commits. `files.reuse_existing` is also a Pipeline setting. Log level remains a 
 `CLYOTE_LOG_LEVEL`, and `--log-format json` writes structured logs as JSON lines. To read a past period again, use
 [`clyote repair`](../reference/repair.md) with `--from` and `--to`.
 
-For the Herbarium example, upload your reviewed manifest under `_clyote/config/manifests/<id>/manifest.yaml` and name `<id>` in the `source` block of the Pipeline.
+To use a manifest of your own, upload the reviewed file under `_clyote/config/manifests/<id>/manifest.yaml` and name `<id>` in the `source` block of the Pipeline.
 
 Current command-only operational settings include `--max-active-runs`,
 `--max-runs`, `--bind`, `--port`, `--idempotency-key` and `--json`. They are not yet Pipeline
@@ -247,4 +247,4 @@ One layout applies to every process that shares a control root: Clyote, the tran
 `clyote ops`. Grant those processes object access on `_clyote/control/`, read access on
 `_clyote/location/` (object access when a `control` block is used), read access on
 `_clyote/config/` where they read configuration from the bucket, and the staging grants the run
-needs. Staged and published data keep their paths; only control records moved under `control/`.
+needs. Staged and published data are not under `control/`.

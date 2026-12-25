@@ -245,7 +245,7 @@ One rule applies to every tool, from the class of its effect. The server checks 
 | `time` | UTC, to the millisecond. |
 | `tool`, `arguments` | The tool and its arguments. Every `--secret-env` value is masked as in the results, in the whole text, before a string longer than 2048 bytes is cut. Of every tool, an argument named after a secret, such as `source_secret` or `enrich_api_key_secret`, is redacted whole, and so is the value of an entry named like a credential, such as `password`, `api_key` or `Authorization`, of any list. In an address, `user:password` and the parameters named like a credential are redacted. |
 | `intent` | On the line that ends a call with an effect: the id of its intent line. |
-| `effect` | `none`, `writes_destination`, `writes_files`, `changes_state`, `sends_notice`, `spends`, or the effect word of a tool of the delete class (`state_reset`, `start_over`, `gc`, `repair_replace` and the like); `unknown` for a name that is no tool. A call that depends on its arguments is recorded with the effect it had (`ops_iceberg` with `plan` is `none`). |
+| `effect` | `none`, `writes_destination`, `writes_files`, `publishes_config`, `changes_state`, `sends_notice`, `spends`, or the effect word of a tool of the delete class (`state_reset`, `start_over`, `gc`, `repair_replace` and the like); `unknown` for a name that is no tool. A call that depends on its arguments is recorded with the effect it had (`ops_iceberg` with `plan` is `none`). |
 | `network` | Whether the tool sends requests to the source or to a store. |
 | `outcome` | `status` (`completed`, `refused`, `timed_out`, `cancelled` or `unknown_tool`), the `exit_code` of the command, the `codes` of its diagnostics (those on standard error and, for a failed command, the codes in the error object it wrote to standard output: `code` and the `code` of each of its `diagnostics`; codes only, never a message), and for a run stopped by a token limit, the `limit` (`level`, `key`, `used`, `limit`). |
 | `duration_ms` | How long the call took. |
@@ -459,7 +459,7 @@ An agent writes the documents the server then reads, so the server treats every 
 
 ### What the server does not protect against
 
-The guard narrows what a client can do. It does not close these four paths.
+The guard narrows what a client can do. It does not close these five paths.
 
 | What a client can still do | Mitigation |
 | --- | --- |

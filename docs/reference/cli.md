@@ -205,7 +205,7 @@ An option written before the word (`clyote --json ops ...`) is read by `clyote`,
 
 `clyote --help` lists the commands under Describe, Check, Run, Share, Data, Tools and Help. `clyote help --json`
 lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
-with `experimental` a command that may change or go away. The `enrich` commands, `publish config` and `list config-versions` are experimental.
+with `experimental` a command that may change or go away. The `enrich` commands, `publish config`, `list config-versions`, `query`, `mcp install` and `mcp remove` are experimental.
 A surface's command names in `refused_global_arguments` the global options of `clyote` that it does not take.
 `clyote help ops clean` prints what `clyote ops clean --help` prints, and so for every command of a surface.
 
@@ -877,7 +877,7 @@ form:
 | Command | What it does |
 | --- | --- |
 | `clyote repair <file>.<name> --plan [--from] [--to] [--dedup] [--step] [--client-side-range] [--count] [--low-ratio] [--json]` | Resolves the defaults, prints the repair and its `run` arguments, and writes nothing. The only command that resolves a default. |
-| `clyote repair <file>.<name> --from <instant> --to <instant> --dedup <value> --step <duration> [--client-side-range] [--max-runs <n>] [--yes] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. Every argument is required. |
+| `clyote repair <file>.<name> --from <instant> --to <instant> --step <duration> [--dedup <value>] [--client-side-range] [--max-runs <n>] [--yes] [--json]` | Reads the range one window at a time (for a stream with partitions, one partition after the other), commits each window with its progress, and leaves the live cursor alone. `--from`, `--to` and `--step` are required. Without `--dedup`, a stream with a primary key takes `skip_existing` and any other `replace`; an `append_deduped` stream takes no value. |
 | `clyote list repairs <file> [--json]` | Lists the repairs of the pipeline with their progress. |
 | `clyote repair <file> --abandon <id> [--plan] [--yes] [--json]` | Ends a repair and keeps the windows it committed. |
 
@@ -894,7 +894,7 @@ would happen and writes nothing.
 
 ## Record and replay a source's HTTP exchanges
 
-`clyote sample` and `clyote check` take two flags that keep a source's HTTP exchanges as files, so a manifest can be tested again with no network and no credential. They are experimental and their tests have not been run (unverified).
+`clyote sample` and `clyote check` take two flags that keep a source's HTTP exchanges as files, so a manifest can be tested again with no network and no credential. They are experimental.
 
 - `--record <folder>` runs the command against the live source as usual and, when it succeeds, writes the folder: `index.json`, one `NNNN.request.json` and `NNNN.response.json` per exchange, and a copy of the pipeline document as `pipeline.yaml`. The folder must not exist. The last line of the command says that it holds the records the source returned. The index holds the SHA-256 digest of every file, and a replay refuses a file that does not match. `--record` writes files, so it is an effect of the command, and `clyote mcp` does not pass it.
 - `--replay <folder>` runs the same command against the recording: nothing leaves the machine, and secrets are answered with a placeholder. The run fails with `CLY-RECORDING-UNMATCHED` when it sends a request the recording does not hold, and with `CLY-RECORDING-UNUSED` when it leaves an exchange unasked for. A request matches on method, URL and body; the order of the query parameters and a fragment decide nothing, and headers are not compared. Each exchange answers once.

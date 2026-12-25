@@ -443,16 +443,17 @@ It refuses, with exit code 2 and a registered code before any effect: a pipeline
 (`CLY-TRANSFORM-STAGE-REQUIRED`, which names `clyote run`), or a destination type that has no writer for
 stage outputs yet (`CLY-DESTINATION-OPERATION-UNSUPPORTED`).
 
-The result and the exit codes are `clyote run`'s. The JSON result has the same keys (`run_id`, `status`, `reused`,
-`manifest`, `outputs`, `error_code`, and the optional ones). The run is the *input run*, which commits no object of
-its own, so `outputs` is empty; each output table is committed by its own run of the pipeline
-`<stage>--<table>`, reported on standard error as `transform output <table>: committed by run <id>`. A failed
+The exit codes are `clyote run`'s. The JSON result has `status` and `stages`: one entry for each stage, with `stage`, `tool`, `status`,
+what the stage's run reported (`run_id`, `reused`, `idle`, `error_code`, `code`) and, when it wrote tables,
+`outputs` (the `stream` and `records` of each). The stage's own run commits no row: each output table is committed by
+its own run of the pipeline `<stage>--<table>`, reported on standard error as
+`transform output <table>: committed by run <id>`. A failed
 run also prints where it stopped, in text and JSON modes, as `Failure: <component> step=<step> code=<code>`: the
 component is the source type (`view`, `files`) or the `derived` stage, the step a closed label (for
 example `origin_schema`, `object_read`, `query`, `output_run`) and the code the error's (`CLY-EXECUTION-SINK`), never
 a value; a failure no component noted prints `Failure: run step=unrecorded code=<outcome code>`. Exit codes:
 `0` for a succeeded, idle or reused-succeeded run, `2` for a run that could not start (the failure is printed first),
-`3` for a failed run, `4` for a cancelled one. SIGINT and SIGTERM cancel the run, as for `clyote run`: the commit
+`3` for a failed run, `4` for a cancelled one, `75` when another run holds the pipeline. SIGINT and SIGTERM cancel the run, as for `clyote run`: the commit
 protocol stops at its next check and the run is `cancelled`. The environment is `clyote run`'s too:
 `CLYOTE_PIPELINE_CONFIG_SHA256` (a configuration pin), `CLYOTE_LOCAL_SECRETS_FILE`, `CLYOTE_INSTANCE_MEMORY_BYTES`,
 `CLYOTE_DEDUP_SPILL_DIR` and `CLYOTE_DEDUP_SPILL_MAX_BYTES` (where the run spools its rows and spills the dedup merge of
@@ -560,11 +561,10 @@ pipelines:
 Measured on 2026-11-21 on macOS arm64 (10 CPUs, 16 GiB) with `clyote` and `clyote-transform` built in release without LTO, by
 an ignored test that is not in the repository, so the figures cannot be reproduced from this tree.
 
-The serve project holds the raw stage of a Orbital Herbarium pipeline in its shape (stream
-`survey_details_query` with its output columns, incremental, over a fake API on loopback) and a
-derived pipeline (its transform stage, its `survey_readings.sql` and its table schema), after it, both on local
+The serve project holds a raw Pipeline (one incremental stream over a fake API on loopback) and a
+derived Pipeline (its transform stage, its SQL and its table schema), after it, both on local
 destinations. Each of 20 iterations adds one
-survey (two observers, one session each, two segments each) and asks for one raw run; the time is
+nested record and asks for one raw run; the time is
 `since_commit_ms` of `clyote_serve_after_finished`, from the end of the committed raw run to the end of the derived run.
 
 | Run | Median, commit to end of derived | Max | Median of the stage's child process alone |
@@ -703,16 +703,15 @@ run time (`CLY-FILES-SCHEMA-MISMATCH`), not a validation failure.
 `CLY-TRANSFORM-SCHEMA-MISMATCH` at run time), and it does not check secrets, the configuration pin
 (`CLYOTE_PIPELINE_CONFIG_SHA256`) or anything that needs the cloud.
 
-## Prepare Herbarium survey_memos and calls
+## Two outputs from two inputs
 
-A survey_memos and calls project writes two
-independent derived outputs, each from one input: `survey_memos` from the raw survey_memos stream (with
+A project can write two
+independent derived outputs, each from one input: for example `memos` from a raw stream that lands files (with
 the `_clyote_file_*` columns, whose audio path is kept only for `stored` and `reused` rows) and
-`calls` from the raw surveys stream (queue, agent, times, media type, ANI and DNIS).
+`visits` from another raw stream.
 A transform sees only the rows each input consumed in the current run, so the project should not
-join the two inside a transform stage: a survey and its survey_memos usually arrive in different runs.
-Join the two derived tables on the survey id in a BigQuery view. Select no names or
-attributes in either query.
+join the two inside a transform stage: a record and the files that belong to it usually arrive in different runs.
+Join the two derived tables on their shared key in a view of the warehouse.
 
 Run `clyote validate pipeline <pipeline document>` in the project to plan it offline. Append
 deduplication keeps the newest row per key and does not retract rows.

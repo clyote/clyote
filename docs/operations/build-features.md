@@ -46,7 +46,7 @@ Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enric
 | Feature    | Adds                                                                    | Leaves out when off                                    |
 | ---------- | ----------------------------------------------------------------------- | ------------------------------------------------------ |
 | `gcp` | `secrets` and `cloud-control`: Secret Manager and the GCS control store | Bucket-based cloud inspection/mutation |
-| `secrets` | `clyote-secret-manager`: Secret Manager resolution and the cloud secret backend | `sm:` references fail at validation; only `env:` and local-file references resolve |
+| `secrets` | `clyote-secret-manager`: Secret Manager resolution and the cloud secret backend | Secret Manager references (`projects/<project>/secrets/<secret>/versions/<version>`) resolve only from a local secrets file; `env:` references resolve |
 | `aws-secrets` | `clyote-aws-secrets`: AWS Secrets Manager references (`awssm:`), read with one signed `GetSecretValue` call and the standard AWS credential chain, through `clyote-http` and the S3 client's signer (no AWS SDK); read-only: rotation of a refresh token still needs `secrets`; see [AWS Secrets Manager references](deployment-contract.md#aws-secrets-manager-references) | `awssm:` references fail at validation |
 | `cloud-control` | `clyote-gcs` with `clyote-gcs-client`: the GCS control store that `status`, `state` and `serve` read | Bucket-based inspection and mutation fail closed |
 | `local` | HTTP, DuckDB and the local directory destination, without GCP when defaults are disabled | Cloud destinations/control and managed secret rotation |
@@ -296,7 +296,7 @@ cargo build --locked --release -p clyote
 cargo build --locked --release -p clyote --no-default-features --features http,gcs,bigquery,postgres,iceberg
 ```
 
-The `http,gcs` examples omit Secret Manager; add `secrets` if the configuration uses `sm:` references.
+The `http,gcs` examples omit Secret Manager; add `secrets` if the configuration reads secrets from Secret Manager.
 
 A build without `http` rejects declarative API sources. The native PostgreSQL
 source requires `postgres` independently, and the PostgreSQL destination requires `postgres-destination`. `status` remains available with DuckDB Connections; bucket-based operations require `cloud-control`. A build without a destination feature rejects

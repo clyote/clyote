@@ -147,8 +147,7 @@ ask at, so it passes `--yes`.
 When a stream legitimately returns zero rows (such as reference lists empty in an organization),
 `layout: flat_parts` normally writes no object under `data/<raw_path>/<raw_name>/`, causing
 BigQuery external table queries over that folder to fail with `matched no files`. Setting
-`empty_part: true` on a GCS destination with `layout: flat_parts` and `format: parquet` (enabled in
-the Herbarium example destinations) makes `clyote run`, `clyote serve` maintenance, and
+`empty_part: true` on a GCS destination with `layout: flat_parts` and `format: parquet` makes `clyote run`, `clyote serve` maintenance, and
 `clyote ops flat-parts` publish one schema-only zero-row Parquet file when a stream's committed
 view is empty (`part-<sequence>.parquet`, or `dt=1970-01-01/part-<sequence>.parquet` for
 date-partitioned streams). `reject_empty_overwrite: true` still refuses empty overwrites before

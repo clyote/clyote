@@ -32,6 +32,8 @@ mod dockerfile_pins;
 mod docs_index;
 #[path = "documentation_blocks.rs"]
 mod documentation_blocks;
+#[path = "documented_facts.rs"]
+mod documented_facts;
 #[path = "duckdb_example_validate.rs"]
 mod duckdb_example_validate;
 #[path = "duckdb_relative_path.rs"]
