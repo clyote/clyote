@@ -43,7 +43,7 @@ jobs:
     env:
       DUCKDB_LIB_DIR: ${{ github.workspace }}/target/libduckdb
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install pinned Rust toolchain
@@ -58,7 +58,7 @@ jobs:
         # the Linux cache of the Gate. Pull requests read the one of `main`.
         id: platform-cache
         if: ${{ runner.os == 'macOS' }}
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -114,7 +114,7 @@ jobs:
             local_composition::local_cli_persists_output_reuses_run_and_inspects_control_without_cloud --exact
       - name: Save the macOS build cache
         if: runner.os == 'macOS' && github.ref == 'refs/heads/main' && steps.platform-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
