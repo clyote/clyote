@@ -30,7 +30,7 @@ a missing one exits 2 with `CLY-COMPANION-NOT-FOUND`, one of another release wit
 A Pipeline holds its `clyote enrich` work as named stages under `enrich`, a map from a stage id to a stage.
 A stage names what it reads in `input`, `stream: <name>` for the rows `extract` committed, and holds the keys described below.
 `outputs.<table>.schema` is optional. Without it the table has the columns `clyote show pipeline PIPELINE.STAGE` prints, with the key
-columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `plan` and at
+columns typed from the input stream. A declared schema is compared with those columns by `validate`, by `run --plan` and at
 the start of `run`, before any model call: a column with another type (`ENR-STREAM-SCHEMA-TYPE-MISMATCH`), a required
 column that can be null (`ENR-STREAM-SCHEMA-REQUIRED-NULLABLE`) and a column the stage does not write
 (`ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN`) are refused.
@@ -96,7 +96,7 @@ what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYP
 one to propose and approve, the model and `--enrich-max-tokens`. The model is `--enrich-model PROJECT/LOCATION/NAME` for
 `vertex`; for a [local model](#enrich-with-a-local-model-experimental) it is `--enrich-provider ollama --enrich-model NAME`; for a
 [chat-completions endpoint](#chat-completions-endpoints-experimental) it is `--enrich-provider chat_completions
---enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. `clyote enrich taxonomy approve` still writes its backfill as
+--enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. `clyote enrich taxonomy approve` writes its backfill as
 three files beside the Pipeline, described below, for a Pipeline in either form.
 
 ## What a run commits, and what stops it
@@ -500,7 +500,7 @@ Pick the model for each task from your own labelled sample, not from its name. A
 }
 ```
 
-**What `plan` prints.** It prints the stage's totals, then for each operation its calls and, under them, the model it will call and its cost line, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
+**What `run --plan` prints.** It prints the stage's totals, then for each operation its calls and, under them, the model it will call and its cost line, in the format of `cli/enrich/src/plan.rs` (no golden file holds a plan, so the numbers below are placeholders, not results):
 
 ```text
 Plan for <pipeline id>:
@@ -514,7 +514,7 @@ Plan for <pipeline id>:
     model and cost: gemini-2.5-flash, online <rates>; batch no price declared
 ```
 
-`plan --json` carries the same per operation as `model`, `cost`, `calls`, `cache_hits`, `input_tokens`, `audio_tokens`, `max_output_tokens` and `usd`, under `tables[].operations[]`.
+`run --plan --json` carries the same per operation as `model`, `cost`, `calls`, `cache_hits`, `input_tokens`, `audio_tokens`, `max_output_tokens` and `usd`, under `tables[].operations[]`.
 
 **Prices with two models.** `enrich.<stage>.model.pricing` is one list for the whole stage ([above](#the-model)), so the USD figures of `plan` and of the reports price every operation with the same three rates, whichever model it ran. With two models they are therefore not the cost of either. The token counts are what the model reported and are not affected. To keep the dollar figure an upper bound, put in `pricing` the highest of the rates of the models you use for each of the three prices, and take the real bill from your provider's invoice. A separate price per model is not yet a feature.
 
@@ -643,7 +643,7 @@ output table is written. An operation that reads audio is refused. Exit codes: `
 `ENR-EVAL-SELECTION-INVALID`), `3` stopped by a limit or a failure (`ENR-EVAL-STOPPED`).
 
 Agreement is a count over a small set: it says nothing about items outside it, and a set that a person labelled once carries that person's
-view. **Unverified.** The command calls a model; it has been written and has not been run against one, and no test runs it.
+view. **Unverified.** The command calls a model; it has not been run against one, and no test runs it.
 
 ## Analysis: fields cached one by one
 
@@ -702,8 +702,8 @@ cx:
 - `clyote run --plan` prints, for each analysis operation, each field's rows cached and rows missing.
 - Columns are `<op>_<property>`; arrays and objects are JSON text in `<op>_<property>_json`.
 
-The old kinds (`transcription`, `summary`, `sentiment`, `classification`, `structured`) are unchanged: their cache
-keys, columns and digests do not move, and an upgrade re-asks nothing.
+The other kinds (`transcription`, `summary`, `sentiment`, `classification`, `structured`) cache one result for each
+operation.
 
 ## Taxonomies: propose and approve
 

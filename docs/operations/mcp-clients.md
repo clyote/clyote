@@ -48,7 +48,7 @@ All on Linux `arm64`.
 
 ### The installer, without a login
 
-On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, with no login and no model call, from a build of commit `9022b93e5` and again from a build of commit `9671b04a1`. The server only read.
+On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, with no login and no model call, from two builds of `clyote`, one after the other. The server only read.
 
 | Client and version | Written and removed, user and `--project` | Did the client reach the server? |
 |---|---|---|
@@ -65,7 +65,7 @@ On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, wi
 
 ### The tools, with a scripted client
 
-With the build of commit `9671b04a1` and no model:
+With the second of those builds and no model:
 
 - One public API, from its OpenAPI document (a downloaded file, with `url`, `stream`, `records_path` and `primary_key`) and from its address, to exported rows with no correction by hand. Pagination was detected, the schema inferred, a `transform` stage run and its status read. The export of a Pipeline with two streams named the one it did not reach.
 - An `enrich` stage with a stand-in model and source on loopback: the plan, the typed confirmation, rows with their answers, a second run that called no model, a proposed and approved taxonomy, and the labels applied. The run needs the digest the operator approves (`--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256`). The key was in no answer, log or document.

@@ -148,7 +148,7 @@ opened, against the schema the source document declares for the stream:
 - an empty list, a repeated name, a name that is not a plain identifier or a list over 1000 names is
   refused with `CLY-COLUMNS-INVALID`.
 
-Without `columns` the stream reads every column, as before. With it, snapshot and cursor reads
+Without `columns` the stream reads every column. With it, snapshot and cursor reads
 select only the listed columns, the declared output schema carries only them, and the record JSON
 lacks the others; the output contract (the `_clyote_*` control columns) is unchanged. In change
 capture the database still sends the whole row image of a change (PostgreSQL logical decoding, the

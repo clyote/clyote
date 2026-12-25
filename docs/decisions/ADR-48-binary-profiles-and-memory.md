@@ -1,5 +1,7 @@
 # ADR-48: Binary Profiles, Thin-LTO, and Memory Budgeting
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 - **Status**: Accepted
 
 ## Decisions

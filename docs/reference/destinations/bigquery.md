@@ -41,5 +41,5 @@ For `postgres`, write `type: postgres` with the settings of a [control location 
 
 ## See also
 
-- [BigQuery migration](../../operations/bigquery-migration.md)
+- [BigQuery setup](../../operations/bigquery-setup.md)
 - [Delivery guarantees](../delivery-guarantees.md)

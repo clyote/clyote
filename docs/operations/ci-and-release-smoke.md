@@ -2,12 +2,8 @@
 
 The cloud release smoke writes to GCP, is opt-in, and never runs in CI.
 
-## Local API conformance replay (removed)
+## Script safety tests
 
-The `postman-replay` CI job and `dev/scripts/postman-conformance.sh` were removed on 2026-11-29.
-The job required a Fleetio simulation from the former `sources/fleetio/simulations/light-hardening/`
-directory. The simulation files had already been removed. The `clyote-ci postman` verifier and the
-ignored `postman_*` harnesses of `http_error_conformance` remain in the tree without a caller.
 The gate that runs in CI is `dev/scripts/gate.sh`; see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ```sh
@@ -15,9 +11,6 @@ cargo test --locked -p clyote-ci --features test-fixtures   # evidence and scrip
 ```
 
 The Rust tests also preserve the PostgreSQL script's exact ignored-test selection, passing-test accounting and cleanup. That disposable database gate now runs five correctness tests separately: snapshot/resume, JSON values/rejections, cursor boundaries, JSON budgets and committed-read retry. Adapter memory remains a separate measurement.
-
-The former simulation ran without a Postman login (checked with an empty home
-directory; the first start downloads dataset support for about 5 s).
 
 ## Cloud release smoke (operator-run, writes to GCP)
 

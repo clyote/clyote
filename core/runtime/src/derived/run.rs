@@ -306,7 +306,7 @@ pub fn run_derived<C: CommitControlPort + 'static>(
     // The contract version of the stage and of each output pipeline `<stage>--<table>` is read
     // before the origin is read, a query runs or a model is called. The nested run of an output
     // reaches its own check only after the producer has finished, so without this read an output
-    // still on an older version would refuse after the work was done, and after the outputs
+    // of another contract would refuse after the work was done, and after the outputs
     // before it had committed. Nothing is written.
     for pipeline_id in std::iter::once(&loaded.pipeline_id)
         .chain(stage.outputs.iter().map(|output| &output.pipeline_id))

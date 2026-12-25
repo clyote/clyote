@@ -1,5 +1,7 @@
 # BigQuery-readable raw data with a plain external table (2026-11-20)
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 Status: implemented as the opt-in GCS destination option `layout: flat_parts`, off by default, with
 `runnel-ops flat-parts` for publication, pruning and the compaction of closed days. Live proof in a
 development project: see "Evidence" below. Direct writes for append modes are analysed below and

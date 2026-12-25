@@ -14,7 +14,7 @@ The builder checks each manifest against the [SHA-256 allowlist](../../sources/i
 
 The runtime is a distroless Debian 13 base, pinned by digest: glibc, the certificate authorities and time zones, with `libgcc_s` and `tini` from the Debian image of the same release, pinned too. It has no shell and no package manager; to trust an authority of your own, see [a private certificate authority](egress.md#a-private-certificate-authority). It runs as `clyote` (UID and GID 65532), in the directory `/home/clyote`, which is its `HOME`.
 
-So `command` and a health check take the program and its arguments as a list: `run`, `serve` and `ops` work as before, and a line for `/bin/sh -c` does not. `docker exec` runs only what the image has, such as `docker exec <container> clyote --version`.
+So `command` and a health check take the program and its arguments as a list: `run`, `serve` and `ops` work, and a line for `/bin/sh -c` does not. `docker exec` runs only what the image has, such as `docker exec <container> clyote --version`.
 
 ## A shell on top of the image
 

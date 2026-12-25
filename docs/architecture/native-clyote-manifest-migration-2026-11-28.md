@@ -1,5 +1,7 @@
 # Native Runnel manifest (`api_version: runnel/v1`, `kind: manifest`)
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 Runnel's native HTTP source manifest format uses the same `api_version: runnel/v1` envelope, `snake_case` keys, and published JSON Schema conventions as the rest of Runnel's configuration documents (`pipeline`, `source`, `destination`, `serve`). Its schema lives at `schemas/runnel-manifest.schema.json`, and its field reference is [Runnel manifest reference](../reference/clyote-manifest.md).
 
 ## Format overview

@@ -1,5 +1,7 @@
 # ADR-44-49: Workspace Hygiene, Shared CLI Bootstrap, and Packaging
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 - **Status**: Accepted
 
 ## Decisions

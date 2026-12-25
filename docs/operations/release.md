@@ -133,7 +133,6 @@ The repository holds no secret for any step below.
 5. In a fork or a new repository that adopts the workflow, run `vX.Y.Z-rc.1` there first: the registry, the package visibility, the environment `release` and the OIDC permission are settings of each repository, and a dry run cannot prove them (see [Dry run](#dry-run)).
 6. Create the environment `release` (Settings, Environments) and, when a human should approve a release, add a required reviewer to it. The `publish` and `release` jobs name this environment and wait for that approval. No job before them writes to the registry.
 7. Once: create the public repository `clyote/homebrew-tap` and copy [`deploy/homebrew/update-formula.yml`](../../deploy/homebrew/update-formula.yml) to its `.github/workflows/`. It copies `clyote.rb` of the latest release into `Formula/` daily with the tap's own token; after a release, `gh workflow run update-formula.yml --repo clyote/homebrew-tap` does it at once.
-8. Decide the version policy text (semantic versioning); this page does not state one.
 
 ## Build images
 

@@ -18,8 +18,7 @@ destination as blocks that name a manifest by id. The service fetches the Pipeli
 `_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the project whose
 `pipelines/` folder holds the Pipeline. A destination is compiled into the binary, so nothing is
 fetched for it. A
-Pipeline in the retired form, which linked Source and Destination documents, is refused. A link
-cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
+manifest id cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
 
 ## Publish a version
 
@@ -106,7 +105,7 @@ The first publication creates the schema and the two tables, so its role also ne
 
 ### Published versions and the objects you upload yourself
 
-In a bucket, a run can also be given the full address of one Pipeline object that you uploaded, as the rest of this page describes. That works as before, and `publish config` never writes or changes those objects: its versions are under `_clyote/config/published/`. To move to versions, publish the project once and replace the full address by the name and the location: `clyote run <name> --config-location=gs://<bucket>`. A version adds what the objects lack: validation before anything is written, one change for all files, a number and a digest in each report, and a way back. When the bucket root still holds an uploaded object for a pipeline you publish, the command names it.
+In a bucket, a run can also be given the full address of one Pipeline object that you uploaded, as the rest of this page describes. `publish config` never writes or changes those objects: its versions are under `_clyote/config/published/`. To move to versions, publish the project once and replace the full address by the name and the location: `clyote run <name> --config-location=gs://<bucket>`. A version adds what the objects lack: validation before anything is written, one change for all files, a number and a digest in each report, and a way back. When the bucket root still holds an uploaded object for a pipeline you publish, the command names it.
 
 ## A bundle in Cloud Storage, Amazon S3 or Azure Blob Storage
 

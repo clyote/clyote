@@ -161,8 +161,8 @@ Cloud Scheduler delivers at least once. It sends
 `X-CloudScheduler-ScheduleTime`; Clyote normalizes that timestamp to UTC and
 uses it as the idempotency key. Redelivery of the same occurrence therefore
 maps to the same pipeline-scoped UUIDv5 Run ID. A malformed scheduler marker
-or missing timestamp receives HTTP 400 and does not start execution. Manual
-requests retain their existing explicit-key or fresh-key behavior.
+or missing timestamp receives HTTP 400 and does not start execution. A manual
+request runs under the key it sends, or under a fresh one.
 
 The configured retry policy retries a failed delivery for up to 15 minutes.
 A successful HTTP response reports the run result; operators should still
@@ -259,16 +259,15 @@ as a new invocation and needs no code. The bound is then the tick interval plus 
 `502`, so Pub/Sub redelivers it; a redelivery of a stored failure is acknowledged, so the retries end
 there. A message that keeps receiving a non-2xx answer (for example `503` while the service is busy, or
 `401`) is retried for the subscription's retention without a dead-letter topic. Clyote does not
-retry the same `messageId` on purpose. A retry of a stored failure would need a change to the run
-lifecycle, which is deferred; see [Considered and deferred](run-status-and-logs.md#considered-and-deferred). A run that ends
+retry the same `messageId` on purpose. A run that ends
 successfully answers `200`, including a run that writes no records. The route is behind the serve token like `/run`;
 a push subscription cannot send it (see [Pub/Sub push is not usable behind the token](#pubsub-push-is-not-usable-behind-the-token)). `POST /run`
-is unchanged and still refuses any request body.
+refuses any request body.
 
 Run a derived Service (the one that takes pushes) with `max-instances 1` and `concurrency 1`. This is
 recommended and inferred, not measured on derived. One extraction writes the commit pointer three times, so
-the bucket notification sends three messages within about a second. With `max-instances 2` the
-Cloud Run proof saw two instances run the same pipeline at once: the loser
+the bucket notification sends three messages within about a second. With `max-instances 2`, a
+trial on Cloud Run saw two instances run the same pipeline at once: the loser
 answered `502 pipeline_active`, and once `502 commit_failed`; Pub/Sub redelivered every one and all were
 acknowledged, at the cost of wasted invocations and a delay of 10 to 15 seconds for the last push. An
 extract service with `max-instances 1` and `concurrency 1` took two simultaneous requests by queueing the
@@ -279,14 +278,14 @@ only, so the prefix must be the exact object name of the raw pipeline's pointer,
 `_clyote/control/pipelines/<raw pipeline id>/commit-pointer.json`. A prefix of `_clyote/control/pipelines/` loops: the derived
 pipeline keeps its own `_clyote/control/pipelines/<derived pipeline id>/commit-pointer.json` in the same bucket,
 every derived run writes it, and each write would notify the topic and start another run. The exact name does
-not reduce the three notifications per extraction: the proof used the exact name and still saw three
+not reduce the three notifications per extraction: the trial used the exact name and still saw three
 `OBJECT_FINALIZE` messages for the three pointer writes of each run. They differ in object generation only,
 so a filter cannot tell them apart.
 
 A Cloud Scheduler job that publishes a tick takes the full topic path:
 `gcloud scheduler jobs create pubsub NAME --topic=projects/<project>/topics/<topic> --location=<region>
 --project=<project>`. A short topic name is resolved in the gcloud default project and the API refuses it
-when that is another project (in the proof the default was the production project; nothing was created).
+when that is another project.
 `gcloud scheduler jobs run NAME` needs an enabled job and fails with `Job.state must be ENABLED for RunJob`
 on a paused one: resume the job, run it, and pause it again, or wait for the schedule.
 
@@ -327,8 +326,7 @@ reapply Terraform after changing it.
 
 Billing stays request-based on Cloud Run (`min-instances` can stay zero or scale to zero when not
 handling a request): Cloud Scheduler opens one `/run` request every minute, and `clyote serve`
-runs `period / interval_seconds` iterations inside that request before answering. The
-`serve --interval-timer` in-process timer variant is not built.
+runs `period / interval_seconds` iterations inside that request before answering.
 
 Inside a scheduled `POST /run` request (`X-CloudScheduler: true`), `clyote serve` derives a
 deterministic per-pipeline jitter delay `hash(pipeline_id) mod min(5 s, interval / 4)` from
@@ -509,9 +507,9 @@ flight.
 | Probe reserve | 4 | Connections 65 to 68 are held for the probes. Any other request on one answers `503 {"code":"service_busy"}` with `Retry-After: 5` and closes. Connection 69 and later are answered `503 service_busy` and closed without being read. |
 | Request head size | 64 KiB | Request line and headers together; a larger head answers `431`. |
 
-The request handler pools are unchanged and counted apart from the connections: 64 request handlers, 8
-status lookups and 4 probe answers. A request beyond its pool answers `503 service_busy`. The body
-limits are unchanged: a Pub/Sub push body is read through a 64 KiB limit, and `POST /run` takes no body.
+The request handler pools are counted apart from the connections: 64 request handlers, 8
+status lookups and 4 probe answers. A request beyond its pool answers `503 service_busy`. A Pub/Sub
+push body is read through a 64 KiB limit, and `POST /run` takes no body.
 A graceful stop (SIGTERM) closes idle connections and connections still sending a head at once, answers
 each request in flight, and waits up to nine seconds for the runs.
 
@@ -588,8 +586,8 @@ livenessProbe:
 ```
 
 These values were deployed on a first-generation Cloud Run revision with 256 MiB and 1 vCPU (see
-[Measured: a 60-second cadence](#measured-a-60-second-cadence-on-cloud-run)). The earlier period of
-3 seconds was refused at deploy time with `startup_probe.timeout_seconds: must be less than
+[Measured: a 60-second cadence](#measured-a-60-second-cadence-on-cloud-run)). A period of
+3 seconds is refused at deploy time with `startup_probe.timeout_seconds: must be less than
 period_seconds`. Cloud Run's platform probes reached `/readyz` and `/healthz` on a service that allows
 only IAM-authenticated invocations, so the probes need no invoker grant.
 
@@ -614,8 +612,7 @@ the scheduler identity GCS, Secret Manager, or runtime service-account access.
 
 ## Measured: a 60-second cadence on Cloud Run
 
-Measured on 2026-11-20 in a development project in `us-central1`, with the Orbital Herbarium source
-(`sources/herbarium-cloud/manifest.yaml`). Only the `survey_details` stream was selected, with
+Measured on 2026-11-20 in a development project in `us-central1`, with the Orbital Herbarium source. Only the `survey_details` stream was selected, with
 `lookback_window: PT5M`, `requests_per_minute: 60`, `limits.deadline_seconds: 120` and an append GCS
 destination.
 
@@ -633,7 +630,7 @@ fat-LTO image through `gcloud run deploy --source` in 27 minutes 46 seconds, 25 
 it in `cargo build`. That is close to the 30-minute build timeout of a source deploy. For trials,
 [`dev/scripts/cloud-build-test-image/`](../../dev/scripts/cloud-build-test-image/cloudbuild.yaml)
 builds an amd64 test image without LTO and caches `target/`. Its first build took 5 minutes 29 seconds,
-and a rebuild from the cache took about a minute. The release image of all binaries is described in
+and a rebuild from the cache took about a minute. The release image is described in
 [release-image.md](release-image.md).
 [`dev/scripts/cloud-run-cadence-report.py`](../../dev/scripts/cloud-run-cadence-report.py) turned the
 service's Cloud Logging entries into the run figures below.
@@ -716,17 +713,17 @@ Measured details:
 - **Every run writes.** The lookback reads the last ten minutes again, so each run lands a part file in
   the current `dt=` partition even when no survey is new. Of the rows read per run about one
   survey in twenty is new (0.9 new surveys per run at this hour, 5.3 a minute in the
-  afternoon on the older layout). Deduplicate on `surveyId`, for example with a `ROW_NUMBER()` over
+  afternoon). Deduplicate on `surveyId`, for example with a `ROW_NUMBER()` over
   `_clyote_extracted_at`.
 - **Resources.** Memory stayed at about half of the 256 MiB instance or less (the 99th-percentile
   utilization bucket began at 0.51) and CPU under 0.1.
-- **Layout.** With `layout: flat_parts`, `prefix: herbarium` and `raw_path: herbarium`, data landed as
-  `herbarium/raw/herbarium/surveys/dt=YYYY-MM-DD/part-NNNNNNNN.parquet` (the stream's `raw_name` is
+- **Layout.** With `layout: flat_parts`, `prefix: herbarium` and `raw_path: herbarium`, data lands as
+  `herbarium/data/herbarium/surveys/dt=YYYY-MM-DD/part-NNNNNNNN.parquet` (the stream's `raw_name` is
   `surveys`; an unpartitioned stream has no `dt=` folder), one part file per run, and the control
   records (staging, commits, pipelines, manifests, raw owners) under `herbarium/_clyote/`. This trial
   used a prefix; a persistent deployment uses none, see
   [Persistent layout: one bucket, no prefix](#persistent-layout-one-bucket-no-prefix). A BigQuery
-  external table with hive partitioning over `raw/herbarium/surveys/` read the landed rows and
+  external table with hive partitioning over the stream's folder read the landed rows and
   distinct surveys in about 1.7 seconds, and a view that keeps the newest row of each
   `surveyId` (`ROW_NUMBER()` over `_clyote_extracted_at`) answered in about 1.9 seconds.
 - **Survey shape.** Across about 1,000 surveys read in one afternoon and evening, 1 percent
@@ -754,7 +751,7 @@ hourly group of Orbital Herbarium pipelines: 192 streams (every list the OAuth c
 read, except the four short-interval streams, the 12 lists that answer `403` and the per-survey
 `surveys`), `requests_per_minute: 20`, reference lists replaced on each run (`write_mode:
 overwrite`), `survey_details` appended by `dt=`, `limits.deadline_seconds: 1700`, and the
-destination at the root of the bucket with no prefix (`raw/herbarium/<raw_name>/` and `_clyote/`).
+destination at the root of the bucket with no prefix.
 
 The service had 1 vCPU, 1 GiB, concurrency 1, minimum instances 0, maximum instances 1, a first-generation
 revision with CPU only during requests, and a request timeout of 3600 seconds. Cloud Scheduler posts
@@ -782,10 +779,10 @@ the pipeline documents were baked into it.
   per-queue streams alone are 198 of the requests, about ten minutes. A faster pass needs a larger share of
   the client's 300 a minute, or those two streams in a group of their own.
 - **Layout.** With no prefix, the control records (`_clyote/control/pipelines/herbarium-hourly/`, commits, manifests,
-  staging, the raw owners) and `raw/herbarium/` sit at the bucket's root, and the short-interval service writes to
-  the same root since it moved to the empty prefix (see "Persistent layout: one bucket, no prefix" below).
+  staging, the raw owners) and the data folders sit at the bucket's root, and the short-interval service writes to
+  the same root (see "Persistent layout: one bucket, no prefix" below).
   The two pipelines tell their folders apart by raw name: a raw owner marker names the pipeline that
-  claimed each `raw/herbarium/<raw_name>/`.
+  claimed the folder of each `raw_name`.
 - **BigQuery.** An external table over each of
   the 85 folders with rows was created; each read back its committed row count exactly. A table over a folder with no
   file cannot infer a schema, so a list that starts to return rows needs its table then.
@@ -799,15 +796,15 @@ Jobs and Services that read their bundle from a bucket can share defaults in [`s
 ## Persistent layout: one bucket, no prefix
 
 A persistent deployment, in development as in production, keeps every source in one bucket and sets no
-`output.prefix` on its pipelines. The data lands at `raw/<raw_path>/<raw_name>/` (with `dt=` folders
+`output.prefix` on its pipelines. The data lands at `data/<raw_path>/<raw_name>/` (with `dt=` folders
 under a partitioned stream) and the control records at `_clyote/` in the bucket's root. Sources are told
 apart by `raw_path`, and pipelines by their ID: each pipeline keeps its commit pointer at
 `_clyote/control/pipelines/<pipeline id>/`, and each raw folder has one owner marker,
-`_clyote/control/owners/<raw_path>/<raw_name>.json`. Two pipelines can share `raw/herbarium/` without
+`_clyote/control/owners/<raw_path>/<raw_name>.json`. Two pipelines can share `data/herbarium/` without
 colliding as long as no two of them write the same `raw_name`; a run that finds another pipeline's
 marker is refused (`raw_folder_owned`).
 
-The destination of the short-interval pipelines in the measurement above is such a destination. To move a running
+To move a running
 pipeline from a prefixed layout to this one:
 
 1. Change the destination, validate it with `clyote validate`, and bake it into the image.
@@ -822,7 +819,7 @@ pipeline from a prefixed layout to this one:
 3. Test the new image on a tagged revision with `--no-traffic`, a destination that has a throwaway
    `prefix` (for example `_<name>-test`) in the same bucket and a lower `requests_per_minute`, then move
    the traffic and keep the previous revision for rollback. Leave the Scheduler job as it is.
-4. Point the external tables at `raw/<raw_path>/<raw_name>/` and keep the old tables and the old prefix
+4. Point the external tables at `data/<raw_path>/<raw_name>/` and keep the old tables and the old prefix
    until you have confirmed the new tables. Delete the old prefix last.
 
 The old prefix keeps its objects and its pointer, so rolling back to the previous revision resumes from

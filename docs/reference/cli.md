@@ -2,7 +2,7 @@
 
 `clyote` is one executable that holds extract and load, the transform stages, `clyote enrich`, the operator commands
 and the MCP server. Transform stages run under `clyote run`; the other three are `clyote enrich ...`, `clyote ops ...` and
-`clyote mcp ...`: the word after `clyote` is the only spelling, and there is no other executable. See [Commands of the other surfaces](#commands-of-the-other-surfaces).
+`clyote mcp ...`. See [Commands of the other surfaces](#commands-of-the-other-surfaces).
 
 ## Exit codes
 
@@ -658,7 +658,7 @@ holds and nothing more, after the same redaction. Without `--verbose` it leaves 
 prefix of the event name and the trace IDs, and shows the first eight characters of each hash.
 
 Anywhere else, such as a pipe, a scheduler, with `--json` or with `--log-format json`, standard error
-carries the same JSON lines and the output the same text as before.
+carries the JSON lines, and the output its plain text.
 
 At a terminal the answers are for reading too: `sample` shows the first 10 rows of each stream as a
 table (`--show N` chooses how many) and `export` without `--jsonl` or `--out` prints one; both leave
@@ -668,7 +668,7 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 - `--log-format auto|human|json` chooses. `auto` is the default. `human` without a terminal, or with
   `--json`, writes the short lines for people without colour.
 - `log.format` and `log.level` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml)
-  give the defaults to `run`, `serve`, `transform run` and `enrich run`.
+  give the defaults to `run`, its stages included, and to `serve`.
 - `--verbose` adds the hashes and memory estimates, which a program always gets.
 - Colour only repeats a word or a mark: violet for a finished step and `[INFO]`, red for an error,
   dim for details and `[DEBUG]`, bold for `Warning`. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
@@ -747,8 +747,7 @@ at all, `--json` lists such streams in `empty_streams` and the text output print
 `Empty at the source: <stream>`. A run that commits also stores the assessment in its run record as
 `run_progress` (`progress`, `streams` and `empty_streams`, the same fields). `clyote show run <run
 record>` shows it, `clyote show run <run-id>` adds the same `progress` fields to its result, and a stored
-outcome returned for the same idempotency key reports it. A record without `run_progress` was written
-before the field existed, or by a destination whose record does not keep it, and its progress is
+outcome returned for the same idempotency key reports it. The progress of a record without `run_progress` is
 unknown: nothing is reported, never `progress: false`. A run that stores no record (an idle run, by
 design: see [the idle run](../architecture/idle-run-note.md)) leaves nothing to read later, so the
 result, the event and the counter of the run itself are the only places its signal appears. Only the

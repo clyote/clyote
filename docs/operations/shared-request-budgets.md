@@ -29,7 +29,7 @@ extract:
 ```
 
 `budget_group` is a name the operator chooses: a lowercase letter, then lowercase letters, digits,
-hyphens or underscores, at most 64 bytes. It sits in the `source` block, next to `config`. Without it a run keeps its own windows, as before.
+hyphens or underscores, at most 64 bytes. It sits in the `source` block, next to `config`. Without it a run keeps its own windows.
 
 ## What a group does
 
@@ -60,7 +60,7 @@ A group is shared within one process. It does not reach:
 
 - another `clyote serve` service, or another Cloud Run instance of the same service;
 - the run children of a single-pipeline `clyote serve`: each run is its own `clyote run` process;
-- any other client of the same credential, such as an older extractor.
+- any other client of the same credential, such as another extractor.
 
 A serve project (`clyote serve --serve-project`, see [Cloud Run
 scheduling](cloud-run-scheduling.md#several-pipelines-in-one-service)) runs the runs of all its

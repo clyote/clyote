@@ -3,7 +3,7 @@
 Claiming a run ID must prove the ID is not already terminal. A fresh ID is absent from the
 pointer's inline window and from every archive segment. Without a run index the proof reads the
 pointer and then the **entire** archive chain; each segment names its parent, so the reads are
-strictly sequential. Since 2026-11-20 the archive writer keeps a run index, and the
+strictly sequential. The archive writer keeps a run index, and with it the
 proof reads the pointer, the index root and one page, whatever the chain's length (see
 [Run index](commit-pointer-archive.md#run-index) and the
 [run index note](../architecture/run-index-note.md)). This page records what both cost and what
@@ -20,8 +20,7 @@ was and was not measured.
 | Oldest published run | 5 | 1 + every archive segment |
 
 A run ID with outcomes in several segments (expired attempts) reads each of them. A pointer
-without a current index (a chain archived before the index, or one whose index was dropped or
-removed) walks: run `clyote ops history index` to build it. Every index failure falls back to
+without a current index (one whose index was dropped or removed) walks: run `clyote ops history index` to build it. Every index failure falls back to
 the walk, never to "fresh".
 
 A segment holds the outcomes moved out when the inline window passes 256 outcomes (128 are
@@ -55,8 +54,7 @@ claiming.
 
 ### Measured with the run index (2026-11-20)
 
-Same command, same fixture, debug build, on the in-memory fake store, after the run index was
-built. "Index KiB" is the index the pointer reaches (root, pages and directory); "stored" counts
+Same command, same fixture, debug build, on the in-memory fake store. "Index KiB" is the index the pointer reaches (root, pages and directory); "stored" counts
 every index object the writer created, superseded ones included. The walk columns are the same
 history with the index taken out.
 
@@ -68,8 +66,8 @@ history with the index taken out.
 | 50,000 | 386 | 3,195 | 609,452 | 73.0 | 3 | 21 | 5 | 387 | 1,403 | 387 |
 | 100,000 | 774 | 6,420 | 2,411,160 | 280.6 | 3 | 21 | 5 | 775 | 2,806 | 775 |
 
-Run on 2026-11-20 on one local machine, debug profile. The pointer and chain sizes match the earlier
-table. At 100,000 runs the index has 32 pages (the writer doubled them past 65,536 run IDs).
+Run on 2026-11-20 on one local machine, debug profile. The pointer and chain sizes match the table
+of the measurement without the index, below. At 100,000 runs the index has 32 pages (the writer doubled them past 65,536 run IDs).
 
 The fresh claim stays at 3 reads and the oldest hit at 5 while the walk grows by one read per
 about 128 runs; its CPU is the root and one page (up to 4,096 run IDs) instead of the whole chain.
@@ -102,12 +100,12 @@ keeps the pointer's generation and the one before it, so it holds twice the reac
 whatever the history length. At 100,000 runs it holds 12.2 MiB against 2.3 GiB without it.
 
 Each archive batch still writes the pages it touches (about 6.4 MiB at 100,000 runs, which is
-why the generation two back is worth deleting) but the bytes it leaves behind no longer pile up.
-A page-size cap was not adopted: a batch of about 128 run IDs touches `min(128, P)` of the `P`
+why the generation two back is worth deleting) but the bytes it leaves behind do not pile up.
+There is no page-size cap: a batch of about 128 run IDs touches `min(128, P)` of the `P`
 pages, so smaller pages only reduce the bytes written per batch once `P` passes 128, while each
 touched page costs one read and one write on the claim's or commit's 10-second budget. At 100,000
 runs, 64 KiB pages would mean 128 pages, about 81 touched per batch (4.1 MiB, against 6.4 MiB
-now) for about 166 reads and writes instead of about 68 (32 pages, all touched), which is a
+without a cap) for about 166 reads and writes instead of about 68 (32 pages, all touched), which is a
 worse trade than the collection.
 
 Reproduce:
@@ -116,7 +114,7 @@ Reproduce:
 RUNS=10000,50000 cargo test --release -p clyote-core --lib commit::history_scaling::measure_claim_growth -- --ignored --nocapture
 ```
 
-### Measured before the index: in-memory CPU, debug build, synthetic history
+### Measured without the index: in-memory CPU, debug build, synthetic history
 
 Reproduce (any machine; about 50 seconds):
 
@@ -142,14 +140,12 @@ inside the same wall-clock budget, so debug figures are an upper bound for this 
 
 The measurement was repeated on 2026-10-28 with debug assertions enabled and debug symbols
 disabled. All read counts and chain sizes matched the table; the fresh-claim CPU times were
-0, 51, 591, 2,103 and 3,551 ms respectively. The raw output is preserved in
-`audit-claim-measurement.log`.
-These are two local samples, not a provider-latency measurement or a statistical benchmark.
+0, 51, 591, 2,103 and 3,551 ms respectively. These are two local samples, not a provider-latency measurement or a statistical benchmark.
 
 ### Modeled, not measured: sequential latency
 
-`reads x assumed round trip`, with the round trip an **assumption** (this change had no cloud
-project, so no GCS latency was measured). The walk cannot overlap reads, so latency is the sum:
+`reads x assumed round trip`, with the round trip an **assumption** (no cloud
+project was used, so no GCS latency was measured). The walk cannot overlap reads, so latency is the sum:
 
 | Assumed round trip per segment read | Largest chain inside a 10 s claim budget | Runs at about 128 per segment |
 | ---: | ---: | ---: |
@@ -166,7 +162,7 @@ optimistic one; hourly pipelines take 24 times longer.
 ## Operating envelope
 
 With a current run index the claim no longer depends on the chain's length, so the envelope below
-applies only to a pipeline that walks: a chain archived before the index, or one whose index was
+applies only to a pipeline that walks: one whose index was
 dropped or removed. For such a pipeline, until a real provider measurement says otherwise, plan
 for **about 6,000 runs of history per pipeline (about 50 segments)** as the point to act, half of
 the pessimistic ceiling. Watch
@@ -176,46 +172,3 @@ claim timeout; build the index with `clyote ops history index` (it is not bounde
 budget: one walk under its own `--timeout-seconds`, 600 by default). Per-pipeline history that
 has exceeded the ceiling without an index fails every claim closed, so it is an outage, not a
 slowdown.
-
-## Earlier decision and recommended design (superseded)
-
-The decision below was taken on 2026-10-27; the run index was added on 2026-11-20 (pointer
-version 9, older binaries refuse it). The design as built differs in the points the
-[run index note](../architecture/run-index-note.md) lists in section 7.
-
-Decision then: no index. The evidence is one modeled latency and one in-memory CPU measurement. It
-proves the cost is linear and the ceiling exists, not where a real deployment sits, and an index
-needs a pointer format change that older binaries must tolerate.
-
-Recommended index design then:
-
-1. **Never an authority for absence on its own.** Publication proof stays the exact terminal
-   ref in the pointer's inline window or an archive segment. An index only says *where to look*
-   for a present ID and *which segments cannot contain* an absent one.
-2. **Complete-through marker.** A new immutable, content-addressed, generation-pinned
-   `run-index` object (or a few, sorted, paged by digest prefix) lists a 16-byte truncated
-   SHA-256 of each archived terminal run ID with the sequence of its segment, and records
-   `covers_through_sequence`. The pointer references it with path, generation, size and digest,
-   as it references archive segments.
-3. **Fresh claim:** check the inline window; read the one index page for the ID's digest. Absent
-   and the index covers the whole chain below the pointer's head: still walk only the segments
-   newer than `covers_through_sequence` (a bounded lag). Present: read the one indicated
-   segment and verify the exact ref (a truncated-digest collision then costs one read, never a
-   wrong answer).
-4. **Fail closed.** An index that is missing, corrupt, mismatched or not complete falls back to
-   the full walk today's code does, never to skipping history. Both orders keep the claim's
-   fencing and the exact terminal-ref proof unchanged.
-5. **Migration without trust.** A separate read-only-then-write command (`clyote ops history index`)
-   walks the chain once, writes the index create-if-absent, and advances the pointer by CAS under
-   the normal fence; extending it appends. New pointer field means a schema-version decision as
-   with archive and view segments: every binary must be able to read it before any writer
-   emits it. Do not index `manifests/<pipeline>/<run>.json`: a manifest can exist for a run
-   that never published.
-6. **Cheaper first option to evaluate:** pack archive segments fuller. The measured segments
-   average 80 KiB against a 1 MiB cap, so merging the newest partial segment into the next
-   overflow (as view segments already do) could cut the chain length by about 13 times for this
-   workload with no new lookup structure. It changes how the chain is written, so it needs its
-   own compatibility and crash-safety review.
-
-Before building either: measure real GCS read latency and segment sizes for a production-like
-history with a release build, and set the pipeline run rate the envelope must cover.

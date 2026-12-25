@@ -1351,14 +1351,6 @@ mod tests {
             "It changes the configuration of an AI client on the person's machine: the person runs it.",
         ),
         (
-            "clyote transform completions",
-            "Shell setup is performed outside MCP.",
-        ),
-        (
-            "clyote transform help",
-            "It is the help of a command that `clyote` covers with its own verbs.",
-        ),
-        (
             "clyote enrich eval",
             "It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell.",
         ),
@@ -1368,11 +1360,11 @@ mod tests {
         ),
     ];
 
-    /// The leaf commands of `clyote`, `clyote-transform`, `clyote enrich`, `clyote ops` and
+    /// The leaf commands of `clyote`, `clyote enrich`, `clyote ops` and
     /// `clyote mcp` against the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
     /// The binaries are crates of their own with no library, so the server cannot call their
-    /// `Cli::command()`. It reads the five `help --json` goldens instead. Each binary's own help
+    /// `Cli::command()`. It reads the four `help --json` goldens instead. Each binary's own help
     /// test compares its real `help --json` (the walk of its clap tree, hidden commands left out)
     /// with its golden, so a command added to a tree changes the golden, and the golden then
     /// reaches this test. The chain is a gap in a build that turns off the golden comparison
@@ -1381,7 +1373,6 @@ mod tests {
     fn every_golden_command_has_one_tool_or_an_exclusion() {
         let trees = [
             include_str!("../../extract/tests/fixtures/help/clyote-help.golden.json"),
-            include_str!("../../transform/tests/fixtures/help/transform-help.golden.json"),
             include_str!("../../enrich/tests/fixtures/help/enrich-help.golden.json"),
             include_str!("../../ops/tests/fixtures/help/clyote-ops-help.golden.json"),
             include_str!("../tests/fixtures/help/clyote-mcp-help.golden.json"),
@@ -1425,7 +1416,6 @@ mod tests {
                 let verb = path.join("_").replace('-', "_");
                 let (prefix, companion) = match binary {
                     "clyote" => ("", None),
-                    "clyote transform" => ("transform_", Some(Companion::Transform)),
                     "clyote enrich" => ("enrich_", Some(Companion::Enrich)),
                     "clyote ops" => ("ops_", Some(Companion::Ops)),
                     "clyote mcp" => ("mcp_", None),

@@ -136,9 +136,9 @@ time, with no setting:
 Three tables are refused with `CLY-RUN-BUDGET`, and nothing is committed: one that holds some key more than once (it
 was loaded with `append` before, its key changed, or `compact_every_runs` above 1 left rows to merge) and is too large
 to merge whole: raise `limits.max_records` for one run; one too large to check with the
-buffer at hand; and one whose files one commit record cannot list. A run whose own rows do not fit its limits is refused
-as before. A table with `date_partitioning` is not merged file by file, so the limits of a run still bound it, and
-`clyote repair` merges in memory, as before.
+buffer at hand; and one whose files one commit record cannot list. A run whose own rows do not fit its limits is
+refused. A table with `date_partitioning` is not merged file by file, so the limits of a run still bound it, and
+`clyote repair` merges in memory.
 
 ### The matrix
 
@@ -419,7 +419,7 @@ or records, a run commits at the next safe point and ends the stream there, with
 `windows_remaining: true`. A run that reaches the limit itself with a commit behind it leaves out what
 it read since that commit and succeeds in the same way. Finished windows with no rows count as one:
 the run succeeds and writes only their cursor, once, so the empty years before an account began are not
-asked for again. With neither it fails, with the same code as before. A response over
+asked for again. With neither it fails. A response over
 `limits.max_response_bytes`, or a page the memory limit cannot hold, is no limit a later run gets past:
 it fails the run at once, commits or not. Going back needs one selected
 stream and, when rows were read since, a destination that can leave them out: a directory, a bucket,
@@ -496,9 +496,8 @@ never passes a window it did not read. The window being read is not cut short (a
 `oldest_first` may end between two of its pages, see [When a run commits](#when-a-run-commits)), and a
 stream reads at least one window, so a run that stops always moves its cursor forward and the next run does not repeat
 it. It applies to every destination, whether the windows are committed one by one (a stream with
-`commit_granularity: window`) or with the run. In the second case a run that reached its deadline in
-the middle of a backfill used to fail and commit nothing, and the next run started from the same
-cursor with the same budget; now it commits the windows it read. A child stream of an incremental
+`commit_granularity: window`) or with the run. In the second case a run that reaches its deadline in
+the middle of a backfill commits the windows it read. A child stream of an incremental
 parent also soft stops: between two parent windows, and between two partitions of the window it is
 reading, where it commits the partitions it read in full and the next run reads only the rest of the
 window (see [partial parent windows](../operations/observability.md#partial-parent-windows)). A

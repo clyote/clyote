@@ -2,7 +2,7 @@
 
 Reads the repositories of one GitHub user or organisation, and the issues, pull requests, commits and releases of the repositories you name. Public ones need no account. It is a bundled manifest of the `api` type, and the one the README's quickstart and [Run locally](../../docs/operations/run-locally.md) load.
 
-Evidence: Tested, as the `api` type. The tests of those guides that read the public GitHub API, without a token, are ignored unless asked for.
+Evidence: Tested, as the `api` type, without a token. Reading with a token is not proven against GitHub. The tests of those guides that read the public GitHub API, without a token, are ignored unless asked for.
 
 `clyote show manifest github` prints the manifest's description, with its settings, limits and streams.
 

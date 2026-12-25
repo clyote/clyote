@@ -28,9 +28,10 @@ A repair never resets the live cursor, never runs the pipeline from zero, and ne
 
 ## Support by destination and operation
 
-The repair has four commands, `plan`, `run`, `list` and `abandon` (and the MCP tools `repair`, with `plan` or
-`abandon`, and `list_repairs`). A repair that stopped is resumed by running the same `run` again, which
-continues at the first window that is not committed; there is no separate command. A destination declares its repair
+This page calls the four things a repair does `plan`, `run`, `list` and `abandon`. They are
+`clyote repair --plan`, `clyote repair`, `clyote list repairs` and `clyote repair --abandon ID` (over MCP, the
+tools `repair`, with `plan` or `abandon`, and `list_repairs`). A repair that stopped is resumed by running the
+same `run` again, which continues at the first window that is not committed; there is no separate command. A destination declares its repair
 once, in the `repair` block of its manifest and in its runtime, so every command takes part together or is refused
 together: no destination plans a repair that it cannot run.
 
@@ -472,7 +473,7 @@ it uses the same rule as a normal run of that stream, and it needs the stream's 
 - `rows.written` counts the rows the window handed to the merge, not the rows that changed.
 - **Not repaired.** `snowflake` and `redshift` do not list `append_deduped` among their write modes, so their
   repair stays `append` only. `bigquery`, `databricks`, `clickhouse` and the other destinations that take no part in
-  a repair refuse as before with `CLY-REPAIR-DESTINATION-UNSUPPORTED`.
+  a repair refuse with `CLY-REPAIR-DESTINATION-UNSUPPORTED`.
 
 ## Streams with partitions
 

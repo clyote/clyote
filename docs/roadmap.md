@@ -1,6 +1,6 @@
 # Roadmap: adapters that are planned and not built
 
-This page lists sources, destinations and provider integrations that Clyote does not have yet. Nothing listed as planned here is compiled into the binary, and no file in `sources/` or `destinations/` stands for it. Everything that merged for 0.1.0-rc.1 is listed in the [changelog](../CHANGELOG.md), not here. The destinations a build can write to are the ones `clyote list destinations` shows as available; the source families are in the table of the [README](../README.md#what-is-supported).
+This page lists sources, destinations and provider integrations that Clyote does not have yet. Nothing listed as planned here is compiled into the binary, and no file in `sources/` or `destinations/` stands for it. What Clyote has is in the [changelog](../CHANGELOG.md), not here. The destinations a build can write to are the ones `clyote list destinations` shows as available; the source families are in the table of the [README](../README.md#what-is-supported).
 
 The names below are connectors that people ask for. An entry moves off this page when its adapter, its tests and its documentation land together.
 

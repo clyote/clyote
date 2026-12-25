@@ -123,7 +123,7 @@ When a successful extraction evicts per-partition cursor entries to respect the
 64 KiB state bound, its report records `partition_states_evicted` and safe
 per-stream counts. GCS, BigQuery and DuckDB persist the total in the successful
 run record, so recovery and reused invocation results retain it. Zero is omitted
-from durable records for compatibility with earlier readers and golden records.
+from durable records.
 `clyote run --json` includes the count and `partition_state_warning`; `clyote sample`
 prints a safe warning.
 GCS progress emits a warning event after extraction. `clyote serve` preserves the
@@ -150,11 +150,8 @@ and its pointer-reachable outcome, not from a log line alone.
 
 Numeric partition identifiers used for incremental state that would change value
 under RFC 8785 identity canonicalization fail with a configuration error before child source access or
-candidate-state publication. Supply identifiers as JSON strings when needed;
-safe historical hashes remain unchanged. The guard does not repair previously
-collided state or reset it automatically. See
-[numeric partition and job identifiers](async-source-jobs.md#numeric-partition-and-job-identifiers)
-for the compatibility and replay guidance.
+candidate-state publication. Supply identifiers as JSON strings when needed. See
+[numeric partition and job identifiers](async-source-jobs.md#numeric-partition-and-job-identifiers).
 
 ## Listing the newest runs
 
@@ -206,7 +203,7 @@ What an idle run reports:
   `published` with `iceberg_snapshots` and `events` counts; the run stays `idle`.
 
 Recovery before a run reads the newest terminal record's stored run record instead of rebuilding
-it, so a run no longer re-reads the previous run's output objects. A manifest that is missing, or that
+it, so a run does not re-read the previous run's output objects. A manifest that is missing, or that
 belongs to another attempt, is still materialized.
 
 ## Log levels
@@ -233,7 +230,7 @@ An event prints when its `severity` is at or above the level:
 
 The severity of each event maps to its level: `ERROR` to `error`, `WARNING` to `warn`,
 `NOTICE` and `INFO` to `info`, `DEBUG` to `debug`. An unknown severity counts as `info`. The
-field stays named `severity`, so existing filters keep working. At `error`, a successful run
+field is named `severity`. At `error`, a successful run
 prints no lifecycle line and a failed run prints its `ERROR` line.
 
 Once per run, before its `started` lifecycle event, a `DEBUG` event named
@@ -356,31 +353,11 @@ with 2 seconds of tolerated clock skew. After that, recovery records the run `fa
 Run ID runs again, up to three attempts (see [Run status](#run-status-and-cloud-run-logs)).
 A commit that completed before the panic keeps its committed outcome, and `clyote status` shows it.
 
-## Considered and deferred
+## Redelivery of a stored failure
 
-### Re-run a stored failure on redelivery
-
-Option considered: answer `502` on a redelivery of a stored `failed` or `cancelled` run, and run it again as a new attempt,
-so a transient failure heals without a later raw commit. It was deferred, because the existing rule does not cover it.
-The facts, from the code:
-
-- The only re-run rule is for an attempt that ended by an expired lease, recorded by recovery:
-  `core/core/src/commit/recovery.rs` writes `ended_by_expiry` only for destinations whose
-  `retries_expired_runs` flag is set (GCS and DuckDB; BigQuery is not).
-- A stored `failed` or `cancelled` run is reused: `core/core/src/commit/run.rs:294` returns it unless
-  `ended_by_expiry` is set.
-- The claim refuses a stored terminal run unless it is expiry-retriable:
-  `core/core/src/commit/lease.rs:205-215`.
-- A new attempt replaces the stored manifest only when that manifest ended by expiry:
-  `core/core/src/commit/run_manifest.rs:631-640`.
-- Expiry re-runs stop after `MAX_EXPIRED_ATTEMPTS = 3`, counted over the run's expired outcomes:
-  `core/core/src/commit/recovery.rs`.
-
-Such a change would need: a rule scoped to `pubsub-` idempotency keys (the serve parent passes a flag to its run child),
-BigQuery left out, a rerun gate at the claim, at the reuse decision and at the manifest replacement, the three-attempt
-count over `failed` and `cancelled` outcomes, and a `run_already_failed` ack after the third attempt, with a dead-letter
-topic on the subscription. A generic rule would also change scheduler retries and contradicts the `cancelled` rule above,
-so it is out of scope.
+A redelivery of a stored `failed` or `cancelled` run does not run it again, so a transient failure does not
+heal without a later raw commit. The only run that starts again under the same Run ID is one that ended by an
+expired lease, at most three attempts, and never on BigQuery (see [Run status](#run-status-and-cloud-run-logs)).
 
 ## Source HTTP failures
 
@@ -394,7 +371,7 @@ diagnostics. The fields are `status` (numeric, or null when no response arrived)
 the provider's request ID from the response that ended the request: the first usable of the
 headers `x-request-id`, `cf-ray` and `x-amzn-requestid`, visible ASCII, at most 128 bytes. No other
 header is kept, and a failure with no response, or a response without one of these headers,
-omits the field. A binary that predates the field refuses a run record that carries it.
+omits the field.
 Beside `http_error`, the output of the command that ran can carry `source_message`, the
 [message of the manifest's retry rule](../reference/clyote-manifest.md#the-message-of-a-rule)
 that ended it. It is not part of `http_error`, run records, `status` or lifecycle events.
@@ -411,7 +388,7 @@ retry attempts: `retry_exhausted` remains false. Authentication reasons use
 `oauth_token_endpoint`, `oauth_token_malformed`, `oauth_token_missing`, and the
 corresponding `session_login_endpoint`, `session_token_malformed`, and
 `session_token_missing` values. A token endpoint retry-delay budget now reports
-its actual budget stop rather than the former generic endpoint failure. A token
+its actual budget stop, not a generic endpoint failure. A token
 endpoint that answers 429 or a 5xx with `Retry-After` is waited for that long; a
 wait that does not fit the retry budget or the run deadline stops the run before
 sleeping with `stop_reason` `wait_exceeds_budget`, and one past 300 seconds with
@@ -424,8 +401,8 @@ budget stop, not the earlier 503. Until the body is accepted, the diagnostic use
 the status-derived default action and does not evaluate body predicates.
 Stops before any request have no fabricated HTTP evidence.
 Cancellation and lease failures keep their existing handling. Rotated OAuth
-refresh tokens are stored before reporting a pending stop. Records without a
-`stop_reason` remain readable, and the field is omitted for plain HTTP failures.
+refresh tokens are stored before reporting a pending stop. The `stop_reason` field
+is omitted for plain HTTP failures.
 
 Provider bodies, headers, URLs and manifest-defined error messages are never
 retained in these diagnostics.
@@ -461,8 +438,8 @@ again. They are written to the output only; nothing about them is stored in the 
 | `retry_class` | `transient`: no response, 408, 429, a 5xx, a retry-wait or run budget, the run deadline, a token endpoint that stayed unavailable. `config`: 401, 403, a refused or missing token, a secret that failed. `input`: another 4xx, a redirect, an invalid manifest or configuration. `unknown`: anything else. |
 | `retryable` | `false` for `config` and `input`, where running the same input again cannot succeed; `true` for `transient` and `unknown`. |
 
-Exit codes do not change: a failed run still exits `3`. A failure with no `retry_class` (a build before
-this field, or a stored failure that predates it) is read as `retryable`, as before. The
+Exit codes do not depend on these fields: a failed run exits `3`. A failure with no `retry_class` is read
+as `retryable`. The
 [result classifier](orchestrators.md#the-result-classifier) reads the field, so a `config` or `input`
 failure is not retried with a new key.
 
@@ -474,8 +451,7 @@ or code. It forwards `file_key` only when it is 1 to 256 bytes of printable ASCI
 names its `step` and a closed `reason` class the same way; see
 [Stream and sheet destination failures](observability.md#stream-and-sheet-destination-failures).
 The failing stream name and the transport cause are not in the terminal event: a failure
-is written once per selected stream, and the persisted record does not keep the cause (that
-needs a record change, which is deferred). The cause of each attempt that got no answer is in
+is written once per selected stream, and the persisted record does not keep the cause. The cause of each attempt that got no answer is in
 the telemetry instead: the `cause` attribute of `clyote.http.requests` and
 `clyote.http.request.duration` and the `clyote.request.cause` attribute of the request span,
 one of `dns`, `connect`, `tls`, `timeout`, `reset` or `other` (see
@@ -497,8 +473,8 @@ lifecycle events of such a run carry up to four more fields beside `component`, 
 - `storage_class`, the class of the object store's answer behind a `sink_storage` or `sink_deadline`
   (see [File landing signals](observability.md#file-landing-signals)): `unauthenticated`,
   `forbidden`, `not_found`, `precondition`, `rate_limited`, `server`, `timeout`, `transport` or
-  `other`. It is present when the sink could tell, and it is a second field, not a new `reason`: the
-  `reason` tokens of the table below are unchanged.
+  `other`. It is present when the sink could tell, and it is a second field, not one of the `reason`
+  values of the table below.
 - `worker_errors`, how many of the file workers of the page ended in an error. The event keeps the
   first error; this says whether it was the only one.
 
@@ -683,16 +659,15 @@ schema-only Parquet part for an empty replacement.
 Source-schema observations report `examined`, `matching`, and `mismatching`
 counts per stream. They observe rows after source normalization, before pipeline
 filtering or destination mapping, and count only successful page handoffs.
-`schemas_validated` retains its existing meaning: matching source rows. A stream
+`schemas_validated` counts matching source rows. A stream
 without a usable source validator has no observations; it does not accumulate
 mismatches. Mismatches do not reject source rows; destination types remain strict.
 
 Run records and run JSON output preserve these counts by stream key; the readable output names each stream by its name, or `namespace/name`.
-Source exercise/check JSON reports use safe source indexes. Source reads report
+The JSON reports of `sample` and `check` use safe source indexes. Source reads report
 counts on stderr, without record values. Checkpoints store cumulative snapshots: a failed run reports its latest
 published snapshot, while a completed run reports its full extraction. DuckDB
 staging and BigQuery query intents retain observations through publication retries.
-Old records without observations remain readable and do not invent counts.
 
 ### Schema validation of a run
 

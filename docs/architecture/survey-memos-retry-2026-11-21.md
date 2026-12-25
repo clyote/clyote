@@ -1,5 +1,7 @@
 # Retrying unready child partitions (`partition_retry`)
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 An incremental child stream driven by a parent stream (`ParentPartitions` with `incremental_dependency`) advances the parent cursor floor once a parent window has been read. If the child endpoint answers HTTP `202` (still preparing), returns no rows for a newly created parent record, or produces a file download ending in `deferred`, `failed`, `expired`, or `skipped`/`no_url`, a narrow lookback window would never ask for that partition again.
 
 `partition_retry` keeps those unsettled child partitions in an **owed set** inside the stream's committed cursor state so later runs re-read only the partitions that are still pending, with exponential backoff and hard bounds.

@@ -1,5 +1,7 @@
 # ADR-24-6: Apache DataFusion as Runnel Transform's SQL engine
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 - **Status**: Accepted
 
 ## Decision

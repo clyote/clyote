@@ -1,5 +1,7 @@
 # ADR 50-3 — Serverless container runtime contracts
 
+*A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
+
 **Status** Proposed. The repository provides the Cloud Run deployment templates. The ECS Fargate and Azure Container Apps Jobs templates, their runbooks and the AWS, Azure and GCP provider-interface modules of the core were removed before any client used them; the rows for those targets below record the intended contract, and the [roadmap](../roadmap.md) lists the work. Live acceptance is pending.
 
 ## Decision
