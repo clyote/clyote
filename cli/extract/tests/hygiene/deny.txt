@@ -150,3 +150,14 @@ exact driver-list
 # recognises an old store). `anywhere` also catches it inside a longer word, a path or an identifier.
 anywhere runnel
 exact RNL-
+
+# Portuguese. Code, comments, documents and test data are written in English. These are words and
+# endings that no other text of the repository has: accented test data for Unicode stays free.
+exact ção
+exact ções
+word não
+word você
+word também
+word então
+word até
+word já

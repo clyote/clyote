@@ -361,10 +361,11 @@ note: an epic of 24 chapters, a sprint to the line, topic 7 and depict3
 //
 // Clyote is a general tool: everything specific to one API exists only as a filled-in manifest that
 // a user supplies. No tracked text file names a business domain, a vendor, the layer names of one
-// architecture or an old tool name. The terms live in `tests/hygiene/deny.txt`. Files that still
-// offend are listed in `tests/hygiene/pending.txt` and leave it as they are cleaned; files that
-// offend for good are in `tests/hygiene/allow.txt`, each with a reason. A pending entry that no
-// longer offends fails the test, and so does an offending file that is on neither list.
+// architecture or an old tool name, and none is written in Portuguese. The terms live in
+// `tests/hygiene/deny.txt`. Files that still offend are listed in `tests/hygiene/pending.txt` and
+// leave it as they are cleaned; files that offend for good are in `tests/hygiene/allow.txt`, each
+// with a reason. A pending entry that no longer offends fails the test, and so does an offending
+// file that is on neither list.
 // `write_the_pending_list` (ignored) regenerates the pending list from today's offenders.
 
 const HYGIENE_DIR: &str = "cli/extract/tests/hygiene/";
@@ -372,7 +373,8 @@ const HYGIENE_DIR: &str = "cli/extract/tests/hygiene/";
 const USER_MANIFESTS: &str = "sources/";
 const RULE_SENTENCE: &str = "Source code, tests, fixtures and examples carry no knowledge of a particular API, vendor or \
      business domain, and name data by what Clyote does with it (raw, derived, enriched), never by an \
-     architecture's layer names; tools are named clyote transform and clyote enrich.";
+     architecture's layer names; tools are named clyote transform and clyote enrich. Everything is \
+     written in English.";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Rule {
@@ -719,6 +721,10 @@ fn the_domain_guard_matches_words_exact_names_top_level_keys_and_vendors() {
     assert!(hits("x/src/a.md", "// like Mailgun does").is_empty());
     assert!(hits("x/src/a.rs", "// Linear's tokens, `ramp` too").len() == 2);
     assert!(hits("x/src/a.rs", "// a linear scan on Monday").is_empty());
+    // Portuguese: an ending anywhere, a word alone. Other accented text stays free.
+    assert!(hits("a.md", "a configuração").contains(&"ção".to_owned()));
+    assert!(hits("a.rs", "// não repita").contains(&"não".to_owned()));
+    assert!(hits("a.md", "Pokémon, São Paulo, café, città").is_empty());
     // Entries match a file, a folder or a prefix and suffix.
     assert!(path_matches("LICENSE", "LICENSE"));
     assert!(path_matches("docs/x/", "docs/x/y.md"));
