@@ -27,7 +27,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 50] = [
     clyote_core::product::event::RUN_DEDUP_REFUSED,
     "clyote_run_soft_stop",
     "clyote_run_no_progress",
-    "clyote_run_merged_by_file",
+    clyote_core::product::event::RUN_MERGED_BY_FILE,
     "clyote_child_window_partial",
     "clyote_iceberg_full_listing",
     "clyote_iceberg_publication_pending",

@@ -258,7 +258,7 @@ fn summarize_event(
         "clyote_serve_backoff_skipped" => summarize_backoff(fields, &mut parts),
         "clyote_partition_retries" => summarize_partition_retries(fields, &mut parts),
         "clyote_run_resources" => summarize_resources(fields, &mut parts),
-        "clyote_run_merged_by_file" => {
+        clyote_core::product::event::RUN_MERGED_BY_FILE => {
             push_str(fields, "stream", "stream", &mut parts);
             push_u64(fields, "rows_read", "rows_read", &mut parts);
             push_u64(fields, "files_read", "files_read", &mut parts);

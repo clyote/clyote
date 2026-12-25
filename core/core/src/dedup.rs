@@ -118,8 +118,8 @@ pub fn key_rule_digest(paths: &[Vec<String>], schema: &Value) -> String {
                 (
                     crate::mapping::declared_scalar(schema, property).map(|(kind, _)| kind),
                     crate::mapping::declared_format(schema, property),
-                    property.get("x-clyote-precision"),
-                    property.get("x-clyote-scale"),
+                    property.get(crate::product::header::DECIMAL_PRECISION),
+                    property.get(crate::product::header::DECIMAL_SCALE),
                 )
             })
         })

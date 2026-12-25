@@ -208,8 +208,9 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-/// Seven of them name their event with a constant of `product::event`, which the scan of literals
-/// below does not see: `MORE_PAGES`, `CURSOR_WARNING` and `RUN_DEDUP_REFUSED` are run-scoped, as
+/// Eight of them name their event with a constant of `product::event`, which the scan of literals
+/// below does not see: `MORE_PAGES`, `CURSOR_WARNING`, `RUN_DEDUP_REFUSED` and
+/// `RUN_MERGED_BY_FILE` are run-scoped, as
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
 /// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING` and `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are
 /// process-scoped.
@@ -329,11 +330,19 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
         // The two partition-state events are built with `"message": name` from a table, so they
         // have no `"message": "…"` literal and are found as a quoted literal.
         let quoted = format!("\"{name}\"");
-        // `product` defines the name of this one, and the sources use the constant.
-        let constant = name == clyote_core::product::event::RUN_DEDUP_REFUSED
-            && texts
-                .iter()
-                .any(|text| text.contains("event::RUN_DEDUP_REFUSED"));
+        // `product` defines the names of these, and the sources use the constants.
+        let constant = [
+            (
+                clyote_core::product::event::RUN_DEDUP_REFUSED,
+                "event::RUN_DEDUP_REFUSED",
+            ),
+            (
+                clyote_core::product::event::RUN_MERGED_BY_FILE,
+                "event::RUN_MERGED_BY_FILE",
+            ),
+        ]
+        .iter()
+        .any(|(event, path)| name == *event && texts.iter().any(|text| text.contains(path)));
         assert!(
             constant || names.contains(name) || texts.iter().any(|text| text.contains(&quoted)),
             "{name} is not in the source; the scan or the list is stale"

@@ -107,7 +107,7 @@ pub(crate) fn emit_merged_by_file(
     for table in merged {
         log::emit(&serde_json::json!({
             "severity": "INFO",
-            "message": "clyote_run_merged_by_file",
+            "message": clyote_core::product::event::RUN_MERGED_BY_FILE,
             "run_id": run_id,
             "pipeline_id": pipeline_id,
             "stream": table.stream,
