@@ -496,6 +496,7 @@ impl ExecutionPlan {
                 result
             }
         };
+        control.record_owed_protection(clock.now());
         let mut outcome = match execution_result {
             Ok(outcome) => outcome,
             Err(error) => {

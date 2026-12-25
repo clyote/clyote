@@ -430,6 +430,7 @@ impl ExecutionPlan {
                     result = Err(error);
                 }
             }
+            supervisor.record_owed_protection(clock.now());
             // A failure a retry would repeat ends the generation: the next attempt starts over.
             if result
                 .as_ref()
