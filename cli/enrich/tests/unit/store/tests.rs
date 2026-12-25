@@ -442,7 +442,7 @@ mod control_place {
         assert_eq!(shared.rows().held, ["surveys"]);
 
         let listed = run.list_objects("enrich/shared/cache/summary/").unwrap();
-        assert_eq!(listed, [path.clone()]);
+        assert_eq!(listed, std::slice::from_ref(&path));
         assert!(run.delete_object(&path).unwrap());
         assert!(shared.rows().objects.is_empty(), "removed from both places");
     }
