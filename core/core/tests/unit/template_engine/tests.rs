@@ -553,6 +553,50 @@ fn the_render_is_bounded() {
 }
 
 #[test]
+fn replace_join_and_regex_replace_are_measured_before_they_build() {
+    assert_eq!(
+        run("{{ 'aaaa'.replace('a', 'bb', 2) }}", &[]),
+        json!("bbbbaa")
+    );
+    assert_eq!(run("{{ 'ab'.replace('', '-') }}", &[]), json!("-a-b-"));
+    assert_eq!(run("{{ '-'.join(['a', 'b', 'c']) }}", &[]), json!("a-b-c"));
+    assert_eq!(
+        run(
+            "{{ 'a1-b2' | regex_replace('([a-z])(\\\\d)', '\\\\2\\\\1$') }}",
+            &[]
+        ),
+        json!("1a$-2b$")
+    );
+    assert_eq!(
+        run(
+            "{{ 'ab' | regex_replace('(?P<x>a)', '\\\\g<x>\\\\g<x>\\\\g<none>') }}",
+            &[]
+        ),
+        json!("aab")
+    );
+    for source in [
+        "{{ ('a' * 65000).replace('a', 'b' * 65000) }}",
+        "{{ ('b' * 65000).join(['a'] * 1000) }}",
+        "{{ ('a' * 65000) | regex_replace('(a+)', '\\\\1' * 1000) }}",
+    ] {
+        assert!(
+            program(source).evaluate(&inputs(&[])).is_err(),
+            "{source} must not build the text"
+        );
+    }
+}
+
+#[test]
+fn a_day_delta_out_of_range_is_a_failure() {
+    let vars = [("record", json!({"days": i64::MAX}))];
+    assert!(
+        program("{{ day_delta(record.days) }}")
+            .evaluate(&inputs(&vars))
+            .is_err()
+    );
+}
+
+#[test]
 fn a_failure_names_no_value() {
     // The error of a failed render is a unit kind; the program prints only the keys it reads.
     let secret = "s3cr3t-value";

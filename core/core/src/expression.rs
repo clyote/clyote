@@ -104,7 +104,7 @@ fn day_delta_call(args: &str) -> Result<Expr> {
         return Err(invalid());
     }
     let days: i64 = days.parse().map_err(|_| invalid())?;
-    if days.abs() > 36_500 {
+    if days.unsigned_abs() > 36_500 {
         return Err(invalid());
     }
     let format = match format {
