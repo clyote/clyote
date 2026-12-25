@@ -16,6 +16,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **DuckDB destination:** a column whose name holds a control character, such as a tab, holds its values. It was null in every row.
 - **DuckDB source:** `ENUM`, lists, `STRUCT`, `MAP`, `UNION`, `INTERVAL`, `UHUGEINT` and `GEOMETRY` columns are read as their values, nested ones as JSON text. They were stored as an internal text. Discovery calls a list, a struct, a map, a union and an enum a string.
 - **Avro in the `files` source:** decimals, times and durations are read as their exact text. Before, the column held an internal text such as `Decimal(Decimal { value: 12345, len: 2 })`. A value that cannot be read this way, such as a decimal of more than 38 digits, stops the run.
 - **Excel in the `files` source:** dates of workbooks that count from 1904, text with a Japanese reading aid, empty shared strings and empty cells written without a reference are read right. A cell that names a shared string the workbook does not have, or a workbook of several sheets that does not say which file holds the one read, stops the run.
