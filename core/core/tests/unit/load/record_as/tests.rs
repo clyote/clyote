@@ -807,6 +807,45 @@ fn protect_reaches_the_columns_opened_through_a_reference() {
 }
 
 #[test]
+fn two_streams_of_one_name_open_their_schema_once_with_the_keys_of_both() {
+    let deep = object(
+        json!({"b": object(json!({"c": object(json!({"d": object(json!({
+            "e": object(json!({"f": {"type": "string"}}))
+        }))}))}))}),
+    );
+    let schema = object(json!({
+        "a": deep,
+        "id": {"type": "integer"},
+        "key": object(json!({"part": {"type": "string"}}))
+    }));
+    let read = json!({"type": "postgres", "stream_schemas": {"orders": schema}});
+    let both = || {
+        selection(vec![
+            stream("orders", None, &["id"]),
+            stream("orders", None, &["key"]),
+        ])
+    };
+
+    let mut destination = read.clone();
+    assert!(flatten(&mut destination, &both(), usize::MAX).is_empty());
+    let columns: Vec<&String> = destination["stream_schemas"]["orders"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert_eq!(columns, ["a_b_c_d_e", "id", "key"]);
+
+    let mut destination = read;
+    apply(&mut destination, Some(json!("json")), &both()).unwrap();
+    let columns: Vec<&String> = destination["stream_schemas"]["orders"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert_eq!(columns, ["id", "key"]);
+}
+
+#[test]
 fn a_refusal_of_an_opened_column_points_at_the_field_it_comes_from() {
     let destination = json!({"schema": object(json!({
         "customer_first-name": {"type": "string", "x-clyote-path": ["customer", "first-name"]},

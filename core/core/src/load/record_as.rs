@@ -252,6 +252,24 @@ fn subschemas(schema: &mut Value) -> Vec<&mut Value> {
     found
 }
 
+/// The selected streams that one schema of `stream_schemas` is written for: two namespaces may
+/// each hold a stream of the name.
+fn named<'a>(selection: &'a Selection<'_>, name: &str) -> Vec<&'a Stream> {
+    selection
+        .streams
+        .iter()
+        .filter(|stream| stream.name == name)
+        .collect()
+}
+
+/// The keys and cursors of all of `streams`.
+fn keys_of(streams: &[&Stream]) -> BTreeSet<String> {
+    streams
+        .iter()
+        .flat_map(|stream| stream.keys.iter().cloned())
+        .collect()
+}
+
 /// `json`: each schema keeps the columns of the keys and cursors. A destination that takes one
 /// schema for all streams gets the columns of all of them.
 fn keys_only_schemas(
@@ -267,7 +285,7 @@ fn keys_only_schemas(
                 .and_then(|schemas| schemas.get(&stream.name))
                 .or_else(|| destination.get("schema"))
                 .or(stream.declared.as_ref());
-            keys_only(written, &stream.keys)
+            keys_only(written, &keys_of(&named(selection, &stream.name)))
         })
         .collect();
     let (Some(first), Some(object)) = (kept.first(), destination.as_object_mut()) else {
@@ -401,9 +419,16 @@ fn flatten(destination: &mut Value, selection: &Selection<'_>, limit: usize) -> 
         .get_mut("stream_schemas")
         .and_then(Value::as_object_mut)
     {
+        let mut done = BTreeSet::new();
         for stream in &selection.streams {
+            // Once for each schema: a second pass would open what the first left closed.
+            if !done.insert(stream.name.as_str()) {
+                continue;
+            }
             if let Some(schema) = schemas.get_mut(&stream.name) {
-                open_schema(schema, &stream.keys, &[stream], limit, &kind, &mut errors);
+                let streams = named(selection, &stream.name);
+                let keys = keys_of(&streams);
+                open_schema(schema, &keys, &streams, limit, &kind, &mut errors);
             }
         }
     }
