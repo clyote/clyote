@@ -18,6 +18,9 @@ enrich:
   token_limit: 1000000
   token_limit_period: month
   token_ledger: gs://acme-control/tokens
+log:
+  level: warn
+  format: json
 ";
 
 const HEAD: &str = "api_version: clyote/v1\nkind: settings\n";
@@ -74,6 +77,8 @@ fn every_key_is_read() {
         Some("gs://acme-control/tokens".to_owned())
     );
     assert_eq!(settings.token_variable("CLYOTE_CONTROL_BUCKET"), None);
+    assert_eq!(settings.log_level(), Some("warn"));
+    assert_eq!(settings.log_format(), Some("json"));
     // A file with no default at all is a file of settings too.
     assert!(parse(HEAD).unwrap().control().is_none());
 }
@@ -342,6 +347,30 @@ fn the_control_settings_are_those_of_the_destination_manifests_and_the_schema() 
     let top: std::collections::BTreeSet<String> =
         TOP_FIELDS.iter().map(|name| (*name).to_owned()).collect();
     assert_eq!(keys(&schema["properties"]), top);
+}
+
+#[test]
+fn a_log_word_that_is_not_one_and_a_key_the_block_does_not_know_are_refused() {
+    let block = |lines: &str| format!("{HEAD}log:\n{lines}");
+    for (lines, path) in [
+        ("  level: WARN\n", "/log/level"),
+        ("  level: 2\n", "/log/level"),
+        ("  format: text\n", "/log/format"),
+    ] {
+        assert_eq!(
+            codes(&block(lines)),
+            [("CLY-SETTINGS-INVALID", path.to_owned())],
+            "{lines}"
+        );
+    }
+    assert_eq!(
+        codes(&block("  colour: none\n")),
+        [("CLY-DOCUMENT-UNKNOWN-FIELD", "/log/colour".to_owned())]
+    );
+    assert_eq!(
+        codes(&format!("{HEAD}log: warn\n")),
+        [("CLY-SETTINGS-INVALID", "/log".to_owned())]
+    );
 }
 
 #[test]

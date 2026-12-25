@@ -253,6 +253,7 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     if let Some(path) = args.serve_project.clone() {
         return hosted::serve_project(args, &path);
     }
+    clyote_runtime::cli::take_settings_log(args.pipeline.as_deref());
     let loaded = match load_selected_pipeline(args.pipeline.as_deref()) {
         Ok(report) => report,
         Err(failure) => {

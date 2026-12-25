@@ -9,6 +9,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Added
 
+- **`settings.yaml` takes `log`:** `level` and `format`, the defaults of `--log-level` and `--log-format` for `run`, `serve`, `transform run` and `enrich run` of the folder. Flags and variables win over them. See [Shared settings](docs/operations/deployment-contract.md#shared-settings-settingsyaml).
 - **MCP: name the secrets of a store a document may read,** with `--secret-ref REFERENCE`, once for each. Once one is given, no other secret of Secret Manager, `awssm:` or the local secrets file is read, and `validate` says which one is missing (`CLY-SECRET-REFERENCE-NOT-ALLOWED`). `mcp install` writes the option into the entry. Without it nothing changes. See [Start-up options](docs/operations/mcp.md#start-up-options).
 
 ### Changed

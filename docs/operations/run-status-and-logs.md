@@ -215,7 +215,9 @@ The structured events on stderr share one process-wide level. Set it with the gl
 `--log-level` flag, which may come before or after the subcommand, or with `CLYOTE_LOG_LEVEL`;
 the flag wins. The names are `error`, `warn`, `info` (the default) and `debug`, in any letter
 case. Any other value, and an empty one, makes `clyote` exit 2 with `CLY-LOG-LEVEL-INVALID`
-before any other effect.
+before any other effect. With neither, `log.level` of
+[`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml) names it for the commands
+that run a Pipeline.
 
 The global `--quiet` flag (`-q`), or `CLYOTE_QUIET=1`, sets the level to `error`. Either one wins
 over `CLYOTE_LOG_LEVEL`, and `--log-level` on the command line wins over both.

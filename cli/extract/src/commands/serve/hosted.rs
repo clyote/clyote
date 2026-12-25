@@ -571,6 +571,18 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
             "clyote serve --serve-project refuses CLYOTE_MANIFEST_SHA256: a single manifest pin cannot select several pipelines",
         );
     }
+    // What is the whole process's is in the file beside the serve project, not in a Pipeline's.
+    let beside = match project::settings_beside(path) {
+        Ok(settings) => settings,
+        Err(failure) => {
+            eprintln!("clyote serve configuration is invalid");
+            eprint!("{}", failure.stderr_text());
+            return ExitCode::from(EXIT_NOT_STARTED);
+        }
+    };
+    if let Some(settings) = &beside {
+        clyote_runtime::cli::settings_log(settings);
+    }
     let load = |pipeline: &Path| super::load_selected_pipeline(Some(pipeline));
     let project = match project::read(path, &load, &args.resources) {
         Ok(project) => project,

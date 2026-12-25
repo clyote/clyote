@@ -189,6 +189,21 @@
           "minLength": 1
         }
       }
+    },
+    "log": {
+      "description": "The structured events of clyote run, with its stages, and clyote serve.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "description": "The level of the events, as --log-level, which wins over it, as --quiet and the CLYOTE_LOG_LEVEL and CLYOTE_QUIET variables do.",
+          "enum": ["error", "warn", "info", "debug"]
+        },
+        "format": {
+          "description": "How events and errors are written, as --log-format, which wins over it. With --json it is not read.",
+          "enum": ["auto", "human", "json"]
+        }
+      }
     }
   }
 }

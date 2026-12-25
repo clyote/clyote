@@ -217,6 +217,9 @@ enrich:
   token_limit: 1000000
   token_limit_period: month
   token_ledger: gs://acme-control/tokens
+log:
+  level: warn
+  format: json
 ```
 
 A value is taken from the first of these that gives it: a flag, the environment, the Pipeline, `settings.yaml`, the built-in default. The file holds references to secrets, never a value, and a key it does not know is refused. A file that is wrong stops every Pipeline of the folder; `validate` refuses its manifests with it, and `publish config` publishes nothing. `clyote validate pipeline <name>` prints the file and says which file gave each value that is not a default; `--json` has the same under `settings`. The shape is [`clyote-settings.schema.json`](../../schemas/clyote-settings.schema.json).
@@ -227,6 +230,10 @@ A value is taken from the first of these that gives it: a flag, the environment,
 | `telemetry.endpoint`, `telemetry.headers_secret` | Where `clyote run`, with its transform and enrich stages, and `clyote serve` send [telemetry](observability.md) when no `OTEL_EXPORTER_OTLP_*ENDPOINT` variable is set. `headers_secret` is read from the environment or a secret manager, not from `.env`. A command that the MCP server starts does not take telemetry from this file. When `headers_secret` cannot be read, the command goes on without it and writes the warning `clyote_telemetry_settings_secret_unavailable`. |
 | `notify` | The [targets](notify.md) of a Pipeline that has no `notify` key. |
 | `enrich.token_limit`, `token_limit_period`, `token_ledger` | `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD` and `CLYOTE_TOKEN_LEDGER`, when the variable is not set. `token_ledger` takes every address the variable takes; the user, password, schema and TLS mode of a `postgres://` ledger stay in [their variables](enrich.md#where-the-ledger-lives). |
+| `log.level` | `CLYOTE_LOG_LEVEL`: `error`, `warn`, `info` or `debug`, for `clyote run` with its stages, `clyote serve`, `transform run` and `enrich run`. `--log-level`, `--quiet` and the level and quiet variables win over it (also `CLYOTE_TRANSFORM_*` and `CLYOTE_ENRICH_*`). At a terminal it does not turn the steps into log lines. |
+| `log.format` | `--log-format`, for the same commands: `auto`, `human` or `json`. The flag wins over it, and with `--json` it is not read. `serve NAME --rules FILE` takes the level and not the format. |
+
+`log` is taken once the command knows its Pipeline: what it says before that follows the flags and the variables. A command that the MCP server starts takes neither key. `serve --serve-project FILE` takes `log` from the `settings.yaml` beside `FILE`, when there is one, not from those of its Pipelines.
 
 **`control` and other destination types.** `bigquery`, `databricks`, `pubsub`, `sheets`, `kafka` and the database types do not take `control` from this file, and that is no error: `validate` says so once, with the reason. A directory of a machine (`type: local`) is refused here.
 

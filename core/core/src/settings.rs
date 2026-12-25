@@ -1,6 +1,6 @@
 //! The optional `settings.yaml` of a configuration folder: beside `pipelines/` and `manifests/`,
-//! the defaults its Pipelines share for `control`, `telemetry`, `notify` and the token limit of
-//! enrich. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
+//! the defaults its Pipelines share for `control`, `telemetry`, `notify`, the token limit of
+//! enrich and the `log` of a process. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
 //! default only.
 //!
 //! The file holds names of secrets, never a value, and a key it does not know is refused. No
@@ -29,7 +29,7 @@ pub const KIND: &str = "settings";
 /// The name diagnostics give the document.
 const DOCUMENT: &str = "settings";
 
-const TOP_FIELDS: [&str; 7] = [
+const TOP_FIELDS: [&str; 8] = [
     "api_version",
     "kind",
     CONTROL_FIELD,
@@ -37,7 +37,9 @@ const TOP_FIELDS: [&str; 7] = [
     "telemetry",
     crate::notify::KEY_FIELD,
     "enrich",
+    "log",
 ];
+const LOG_FIELDS: [&str; 2] = ["level", "format"];
 const TELEMETRY_FIELDS: [&str; 2] = ["endpoint", "headers_secret"];
 const ENRICH_FIELDS: [&str; 3] = ["token_limit", "token_limit_period", "token_ledger"];
 
@@ -85,6 +87,8 @@ pub struct Settings {
     token_limit: Option<u64>,
     token_limit_period: Option<String>,
     token_ledger: Option<String>,
+    log_level: Option<String>,
+    log_format: Option<String>,
 }
 
 /// Whether the `control` of `settings.yaml` is the default of a destination of this type: one
@@ -359,6 +363,7 @@ impl Settings {
         let (telemetry_endpoint, telemetry_headers) = telemetry_of(document, &mut errors);
         let notify = notify_of(&value, &mut errors);
         let (token_limit, token_limit_period, token_ledger) = enrich_of(document, &mut errors);
+        let (log_level, log_format) = log_of(document, &mut errors);
         if !errors.is_empty() {
             return Err(ValidationFailure(errors));
         }
@@ -372,6 +377,8 @@ impl Settings {
             token_limit,
             token_limit_period,
             token_ledger,
+            log_level,
+            log_format,
         })
     }
 
@@ -422,6 +429,18 @@ impl Settings {
         } else {
             None
         }
+    }
+
+    /// The level of the structured events: `error`, `warn`, `info` or `debug`.
+    #[must_use]
+    pub fn log_level(&self) -> Option<&str> {
+        self.log_level.as_deref()
+    }
+
+    /// How events and errors are written: `auto`, `human` or `json`.
+    #[must_use]
+    pub fn log_format(&self) -> Option<&str> {
+        self.log_format.as_deref()
     }
 
     /// Give the merged values of a destination the `control` of the file, when its type takes
@@ -663,6 +682,49 @@ fn notify_of(value: &Value, errors: &mut Vec<Diagnostic>) -> Option<Value> {
         error.document = DOCUMENT;
     }
     (errors.len() == before).then(|| notify.clone())
+}
+
+/// The value of `key` of the section at `at`, when it is one of `words`.
+fn word_of(
+    section: &Value,
+    at: &str,
+    key: &str,
+    words: &[&str],
+    message: &'static str,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<String> {
+    let value = section.get(key)?;
+    let word = value.as_str().filter(|word| words.contains(word));
+    if word.is_none() {
+        errors.push(invalid(format!("/{at}/{key}"), message));
+    }
+    word.map(str::to_owned)
+}
+
+fn log_of(
+    document: &Map<String, Value>,
+    errors: &mut Vec<Diagnostic>,
+) -> (Option<String>, Option<String>) {
+    let Some(log) = section(document, "log", &LOG_FIELDS, errors) else {
+        return (None, None);
+    };
+    let level = word_of(
+        log,
+        "log",
+        "level",
+        &["error", "warn", "info", "debug"],
+        "level is error, warn, info or debug.",
+        errors,
+    );
+    let format = word_of(
+        log,
+        "log",
+        "format",
+        &["auto", "human", "json"],
+        "format is auto, human or json.",
+        errors,
+    );
+    (level, format)
 }
 
 type TokenLimit = (Option<u64>, Option<String>, Option<String>);

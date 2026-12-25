@@ -51,6 +51,8 @@ pub(crate) fn listen(args: &ServeArgs, events: &CommitEvents) -> ExitCode {
     let pipeline = snapshot
         .as_ref()
         .map_or(&pipeline, |snapshot| &snapshot.pipeline);
+    // The listener is given this process's level.
+    clyote_runtime::cli::take_settings_log(Some(pipeline));
     let surface = stages::surface_of(Tool::Transform);
     let located = match companion::installed(surface) {
         Ok(located) => located,

@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::{
     Asked, LogFormat, Look, Tone, View, asked_by, chooses, code_text, error_text, line_of,
-    log_text, look_of, paint, skipped_text, step_text, ticked,
+    log_text, look_of, paint, skipped_text, step_text, ticked, with_format,
 };
 
 const PLAIN: Look = Look {
@@ -386,4 +386,28 @@ fn a_query_typed_on_the_command_line_names_no_query_file() {
     super::query_is_inline();
     let said = super::diagnostics_text(std::slice::from_ref(&diagnostic));
     assert!(!said.contains("query file"), "{said}");
+}
+
+#[test]
+fn the_format_of_a_file_counts_only_where_the_command_line_says_nothing() {
+    let asked = Asked {
+        has_view: true,
+        ..Asked::default()
+    };
+    let taken = with_format(asked, LogFormat::Json, false).unwrap();
+    assert_eq!(chooses(taken, true), View::Program);
+    // The view of a person who named no level is still steps.
+    let auto = with_format(asked, LogFormat::Auto, false).unwrap();
+    assert_eq!(chooses(auto, true), View::Steps);
+    assert!(with_format(asked, LogFormat::Json, true).is_none());
+    let program = Asked {
+        json: true,
+        ..asked
+    };
+    assert!(with_format(program, LogFormat::Human, false).is_none());
+    let flag = Asked {
+        format: LogFormat::Human,
+        ..asked
+    };
+    assert!(with_format(flag, LogFormat::Json, false).is_none());
 }

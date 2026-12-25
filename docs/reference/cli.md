@@ -673,6 +673,8 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
 
 - `--log-format auto|human|json` chooses. `auto` is the default. `human` without a terminal, or with
   `--json`, writes the short lines for people without colour.
+- `log.format` and `log.level` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml)
+  give the defaults to `run`, `serve`, `transform run` and `enrich run`.
 - `--verbose` adds the hashes and memory estimates, which a program always gets.
 - Colour only repeats a word or a mark: violet for a finished step and `[INFO]`, red for an error,
   dim for details and `[DEBUG]`, bold for `Warning`. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.

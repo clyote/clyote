@@ -65,6 +65,14 @@ fn read(
     } else if settings.notify().is_some() {
         sources.value("notify", settings::FILE);
     }
+    if environment(env::LOG_LEVEL).is_some() || environment(env::QUIET).as_deref() == Some("1") {
+        sources.value("log.level", ENVIRONMENT);
+    } else if settings.log_level().is_some() {
+        sources.value("log.level", settings::FILE);
+    }
+    if settings.log_format().is_some() {
+        sources.value("log.format", settings::FILE);
+    }
     let endpoints = [
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",

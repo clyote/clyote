@@ -75,3 +75,22 @@ fn what_the_pipeline_says_wins_and_a_type_that_takes_no_control_says_so_once() {
             .any(|line| line.starts_with("Notice: ")),
     );
 }
+
+#[test]
+fn the_log_of_the_file_and_of_the_environment_is_said() {
+    let settings = Settings::parse(
+        b"api_version: clyote/v1\nkind: settings\nlog:\n  level: warn\n  format: json\n",
+        Path::new("/work/settings.yaml"),
+    )
+    .unwrap();
+    let report = read(&settings, &json!({}), "orders.yaml", |_| None).json();
+    assert_eq!(
+        report["values"],
+        json!({"log.level": "settings.yaml", "log.format": "settings.yaml"})
+    );
+    let report = read(&settings, &json!({}), "orders.yaml", |variable| {
+        (variable == "CLYOTE_QUIET").then(|| "1".to_owned())
+    })
+    .json();
+    assert_eq!(report["values"]["log.level"], "environment");
+}

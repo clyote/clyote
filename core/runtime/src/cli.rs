@@ -11,10 +11,12 @@
 //! telemetry providers, which a process has once. Its arguments are given to it, not read from the
 //! process, because the `clyote` binary runs a surface from the arguments after its word.
 use std::ffi::OsString;
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
 use clyote_core::product::env;
+use clyote_core::settings::Settings;
 
 use crate::exit::{EXIT_NOT_STARTED, EXIT_USAGE, format_cli_error};
 use crate::log;
@@ -185,20 +187,24 @@ pub fn start_logging(
     flag: Option<&str>,
     quiet: bool,
 ) -> Result<(), ExitCode> {
-    let level = match log::resolve_level(flag, std::env::var(environment.level).ok().as_deref()) {
+    let variable = std::env::var(environment.level).ok();
+    let level = match log::resolve_level(flag, variable.as_deref()) {
         Ok(level) => level,
         Err(()) => {
             eprintln!("{}", log::INVALID_LEVEL_CODE);
             return Err(ExitCode::from(EXIT_NOT_STARTED));
         }
     };
-    let lowered =
-        (quiet || std::env::var(environment.quiet).ok().as_deref() == Some("1")) && flag.is_none();
+    let quieted = quiet || std::env::var(environment.quiet).ok().as_deref() == Some("1");
+    let lowered = quieted && flag.is_none();
     log::set_level(if lowered {
         log::resolve_level(Some("error"), None).unwrap_or(level)
     } else {
         level
     });
+    if flag.is_some() || variable.is_some() || quieted {
+        log::keep_level();
+    }
     // A person at a terminal who names a level reads log lines, on every surface.
     crate::view::settle_logs(
         flag.is_some()
@@ -206,6 +212,48 @@ pub fn start_logging(
     );
     clyote_core::commit::set_run_index_warning_sink(log::emit);
     Ok(())
+}
+
+/// Whether `clyote mcp` started this process. Such a command takes from `settings.yaml` only what
+/// cannot reach further than the server's own start: an agent can write the file.
+pub(crate) fn started_by_mcp() -> bool {
+    std::env::var_os(env::DOTENV_NAMES).is_some()
+}
+
+/// Takes `log` of the `settings.yaml` beside `pipeline`, for what no flag and no variable gave. A
+/// file that cannot be used is left to the load of the Pipeline to refuse.
+pub fn take_settings_log(pipeline: Option<&Path>) {
+    if let Some(Ok(Some(settings))) = pipeline.map(clyote_core::settings::of_pipeline) {
+        settings_log(&settings);
+    }
+}
+
+/// [`take_settings_log`] of a file that was read already.
+pub fn settings_log(settings: &Settings) {
+    let (level, format) = log_of_file(settings, started_by_mcp());
+    if let Some(level) = level {
+        log::default_level(level);
+    }
+    if let Some(format) = format {
+        crate::view::default_format(format);
+    }
+}
+
+/// The level and the format a process takes from the file: neither under `clyote mcp`.
+fn log_of_file(
+    settings: &Settings,
+    of_a_server: bool,
+) -> (Option<log::LogLevel>, Option<crate::view::LogFormat>) {
+    if of_a_server {
+        return (None, None);
+    }
+    let level = settings.log_level().and_then(log::LogLevel::parse);
+    let format = match settings.log_format() {
+        Some("json") => Some(crate::view::LogFormat::Json),
+        Some("human") => Some(crate::view::LogFormat::Human),
+        _ => None,
+    };
+    (level, format)
 }
 
 /// Start the shared telemetry providers of the process named `service`, once. `service` is the
@@ -217,13 +265,14 @@ pub fn start_telemetry(service: &'static str, version: &'static str) -> ProcessT
 }
 
 /// The exporters of the collector that the `settings.yaml` beside `pipeline` names, for a command
-/// that runs that Pipeline and found no endpoint in its environment. Hold the result until the
-/// command ends.
+/// that runs that Pipeline and found no endpoint in its environment, and the `log` of that file.
+/// Hold the result until the command ends.
 pub fn settings_telemetry(
     pipeline: Option<&std::path::Path>,
     service: &'static str,
     version: &'static str,
 ) -> Option<ProcessTelemetry> {
+    take_settings_log(pipeline);
     pipeline
         .is_some_and(crate::telemetry::take_settings_collector)
         .then(|| ProcessTelemetry::from_environment(service, version))
