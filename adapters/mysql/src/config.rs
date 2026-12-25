@@ -252,10 +252,9 @@ fn capabilities() -> destinations::OperationCapabilities {
         mode_pairs: destinations::STANDARD_MODE_PAIRS,
         default_write_mode: Some(WriteMode::Overwrite),
         control_columns: true,
-        // One commit unit: the run. `commit_granularity: window` makes the run read its datetime
-        // windows on demand, as many as its limits hold, and publish them with the run, in the same
-        // transaction.
-        checkpoint: destinations::CheckpointBehavior::WithRun,
+        // `commit_granularity: window` commits each datetime window in one transaction, its rows,
+        // the cursor and the pointer, while the run goes; `run` is one transaction at the end.
+        checkpoint: destinations::CheckpointBehavior::Independent,
         checkpoint_write_modes: &[WriteMode::Append, WriteMode::AppendDeduped],
         unsupported_config_fields: &[],
     }
