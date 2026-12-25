@@ -89,7 +89,7 @@
           "value_type": "path",
           "required": true,
           "repeatable": false,
-          "help": "The labelled set: a JSON Lines file of `{\"id\", \"input\", \"label\"}` objects. A relative path is read from the current folder, and from the Pipeline's when no file is there"
+          "help": "The labelled set: a JSON Lines file of `{\"id\", \"input\", \"label\"}` objects. A relative path is read from the current folder"
         },
         {
           "long": "--models",

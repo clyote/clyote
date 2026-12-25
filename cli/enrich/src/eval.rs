@@ -78,7 +78,7 @@ pub struct EvalArgs {
     #[arg(long, value_name = "COLUMN")]
     pub column: Option<String>,
     /// The labelled set: a JSON Lines file of `{"id", "input", "label"}` objects. A relative path
-    /// is read from the current folder, and from the Pipeline's when no file is there.
+    /// is read from the current folder.
     #[arg(long = "set", value_name = "FILE")]
     pub set: PathBuf,
     /// The models to compare, at least two, separated by commas. Each replaces the model of the
@@ -382,21 +382,14 @@ fn table_of(block: &EnrichBlock, args: &EvalArgs) -> Result<String, Diagnostic> 
     }
 }
 
-fn read_set(path: &Path, base: &Path) -> Result<Vec<Labelled>, Diagnostic> {
-    // A path typed on the command line is read from the current folder; the Pipeline's folder is
-    // where earlier releases read it, so it is tried next.
-    let path = if path.is_absolute() || path.is_file() {
-        path.to_path_buf()
-    } else {
-        base.join(path)
-    };
-    let meta = std::fs::metadata(&path).map_err(|e| set_invalid(format!("{}", e.kind())))?;
+fn read_set(path: &Path) -> Result<Vec<Labelled>, Diagnostic> {
+    let meta = std::fs::metadata(path).map_err(|e| set_invalid(format!("{}", e.kind())))?;
     if !meta.is_file() || meta.len() > MAX_SET_BYTES {
         return Err(set_invalid(format!(
             "the set is a file of at most {MAX_SET_BYTES} bytes"
         )));
     }
-    let text = std::fs::read_to_string(&path).map_err(|e| set_invalid(format!("{}", e.kind())))?;
+    let text = std::fs::read_to_string(path).map_err(|e| set_invalid(format!("{}", e.kind())))?;
     parse_set(&text).map_err(set_invalid)
 }
 
@@ -521,13 +514,7 @@ pub fn execute(args: &EvalArgs, console: &mut dyn Console) -> u8 {
         .column
         .clone()
         .unwrap_or_else(|| args.operation.clone());
-    let base = loaded
-        .pipeline_dir
-        .as_deref()
-        .or_else(|| args.pipeline.as_deref().and_then(Path::parent))
-        .unwrap_or(Path::new("."))
-        .to_path_buf();
-    let items = match read_set(&args.set, &base) {
+    let items = match read_set(&args.set) {
         Ok(items) => items,
         Err(diagnostic) => return refuse(console, json, &diagnostic),
     };

@@ -802,9 +802,9 @@ ends with no usage from the provider, for example after a timeout, counts as zer
 | Per stage | `budget.max_tokens`, with an optional `period: day` or `month` (UTC) | Everything the stage spends. Without a `period` the total never restarts. `clyote validate` refuses a stage without `max_tokens` (`ENR-TOKEN-LIMIT-REQUIRED`). |
 | Per installation | `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD`, `CLYOTE_TOKEN_LEDGER` | Everything every Pipeline of the installation spends. Optional. |
 
-The per-run caps (`max_tokens_per_run`) and every USD cap are gone, because one run is not a bound and a price list is
-not a unit of account: the old keys are refused with a message that says where each one went. `enrich.<stage>.limits.max_calls_per_run`
-and `enrich.<stage>.limits.max_items_per_run` stay, as `limits`, and stop the run as before.
+There is no per-run token cap and no USD cap, because one run is not a bound and a price list is
+not a unit of account. `enrich.<stage>.limits.max_calls_per_run` and `enrich.<stage>.limits.max_items_per_run` bound one
+run, and stop it.
 
 **What a stop does.** When the stage or the installation total would be passed, the window publishes nothing, the input
 cursor stays, results already paid for stay in the cache and are not paid again, and the run ends with exit code 0,

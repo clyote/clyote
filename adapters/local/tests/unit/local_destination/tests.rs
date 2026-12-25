@@ -241,37 +241,6 @@ fn a_store_outside_a_project_is_kept_for_the_folder_of_its_first_pipeline() {
 }
 
 #[test]
-fn a_run_that_left_the_former_store_behind_says_so() {
-    use clyote_core::commit::CommitControlPort as _;
-    let folder = std::env::temp_dir().join(format!("clyote-former-store-{}", std::process::id()));
-    let store = folder.join("control/orders");
-    let destination =
-        json!({"type": "local", "path": store, "data_root": folder, "document_folder": folder});
-    let holds_state = |directory: &Path| {
-        crate::LocalObjectStore::new(directory.to_path_buf())
-            .unwrap()
-            .compare_and_swap(
-                &clyote_core::commit::pointer_path("orders"),
-                None,
-                b"{}".to_vec(),
-                std::time::Duration::from_secs(5),
-            )
-            .unwrap();
-    };
-    std::fs::create_dir_all(&folder).unwrap();
-    assert_eq!(former_store_warning(&destination, "orders"), None);
-    holds_state(&folder.join("data/raw"));
-    let line = former_store_warning(&destination, "orders").unwrap();
-    assert!(line.contains("`path: data/raw`"), "{line}");
-    assert_eq!(former_store_warning(&destination, "customers"), None);
-    // Once the new store holds the Pipeline, there is nothing to say.
-    holds_state(&store);
-    assert_eq!(former_store_warning(&destination, "orders"), None);
-    assert_eq!(former_store_warning(&document(), "orders"), None);
-    std::fs::remove_dir_all(folder).unwrap();
-}
-
-#[test]
 fn a_data_root_that_is_not_the_stores_is_refused() {
     let mut chosen = document();
     chosen["data_root"] = json!("/srv/elsewhere");

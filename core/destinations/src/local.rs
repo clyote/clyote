@@ -64,9 +64,6 @@ impl DestinationRuntime for LocalRuntime {
         if let Some(document) =
             clyote_core::destinations::destination_document(&loaded.destination_bytes)
         {
-            if let Some(line) = clyote_local::former_store_warning(&document, &loaded.pipeline_id) {
-                clyote_core::errln!("{line}");
-            }
             clyote_local::claim_store(&document)
                 .map_err(|code| refused(COMPONENT, step::STORE_OPEN, code))?;
         }

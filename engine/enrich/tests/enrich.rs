@@ -870,40 +870,6 @@ fn the_three_levels_of_limits_parse() {
 }
 
 #[test]
-fn a_removed_cap_is_refused_and_names_where_it_went() {
-    for (key, value, hint) in [
-        ("max_usd_per_run", json!(25), "budget.max_tokens"),
-        ("max_usd_per_day", json!(100), "period: day"),
-        ("max_tokens_per_run", json!(1000), "budget.max_tokens"),
-        ("max_tokens_per_day", json!(1000), "period: day"),
-        (
-            "max_calls_per_run",
-            json!(5),
-            "enrich.<stage>.limits.max_calls_per_run",
-        ),
-        (
-            "max_items_per_run",
-            json!(5),
-            "enrich.<stage>.limits.max_items_per_run",
-        ),
-    ] {
-        let pipeline = edited(|c| c["enrich"]["budget"][key] = value.clone());
-        let found = parse_enrich(enrich_of(&pipeline), &pipeline, None).unwrap_err();
-        let removed: Vec<_> = found
-            .iter()
-            .filter(|d| d.path == format!("/enrich/budget/{key}"))
-            .collect();
-        assert_eq!(removed.len(), 1, "{key}: {found:?}");
-        assert_eq!(removed[0].code, "ENR-UNKNOWN-KEY");
-        assert!(
-            removed[0].message.contains(hint),
-            "{key}: {}",
-            removed[0].message
-        );
-    }
-}
-
-#[test]
 fn a_period_needs_a_total_to_restart() {
     let pipeline = edited(|c| {
         c["enrich"]["budget"] = json!({"max_output_tokens_per_item": 100, "period": "day"});

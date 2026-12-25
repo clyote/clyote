@@ -498,18 +498,3 @@ fn run_and_plan_load_through_the_same_check() {
         );
     }
 }
-
-#[test]
-fn the_removed_caps_are_refused_and_say_where_they_went() {
-    let project = Project::new("removed-caps");
-    project.edit(
-        "      max_tokens: 50000000\n      period: day\n",
-        "      max_tokens: 50000000\n      max_usd_per_day: 100\n",
-    );
-    let findings = failure(&project.validate_json());
-    assert_eq!(codes(&findings), ["ENR-UNKNOWN-KEY"]);
-    assert_eq!(
-        findings[0]["path"],
-        "/enrich/herbarium-memos-enriched/budget/max_usd_per_day"
-    );
-}

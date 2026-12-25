@@ -339,10 +339,6 @@ state that binary would drop, so the removal keeps its version and the older bin
 on refusing it. Note that a removal sets version 8 even on a pointer whose content would
 need less, so binaries older than maintenance (version 8) still refuse it.
 
-In 0.3.0 and 0.3.1 the removal wrote version 8 whatever the pointer held, and every
-command then refused the pipeline as `control_state_invalid`. Nothing was lost: from 0.3.2
-such a pointer is read at the version its content needs, and the next write stores it.
-
 A binary built before view segments accepts versions 1 and 2 only, so it refuses a
 version 3 pointer for that pipeline (fail closed, no data lost) until a binary
 with view segments is redeployed.
