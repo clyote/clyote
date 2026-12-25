@@ -1703,18 +1703,28 @@ fn local_replace_holds_each_row_once_when_a_cursor_in_epoch_seconds_falls_back()
     replace_finds_rows_filed_under_the_day_of_their_extraction("%s", epoch_seconds);
 }
 
-#[test]
-fn local_replace_reads_no_folder_outside_the_range_when_the_policy_does_not_fall_back() {
+/// Each row lies in the folder of its cursor's day, so a folder outside the range is not read: a
+/// repair that read the damaged object would fail.
+fn replace_reads_no_folder_outside_the_range(format: &str, fallback_invalid: bool) {
     let mut dest = Local::new();
-    let (_api, ws, seeded) = dated(&mut dest, "%Y-%m-%dT%H:%M:%SZ", with_a_zone, false);
+    let (_api, ws, seeded) = dated(&mut dest, format, with_a_zone, fallback_invalid);
     let outside = dest
         .view_paths("items")
         .into_iter()
         .find(|path| path.contains("partition_date=2026-02-01"))
         .expect("an object of the first day");
-    // A repair that read this object would fail.
     let (file, held) = dest.damage(&outside);
     replace_two_days(&ws);
     fs::write(file, held).expect("put the object back");
     assert_eq!(dest.rows("items"), seeded, "each row once");
+}
+
+#[test]
+fn local_replace_reads_no_folder_outside_the_range_when_the_policy_does_not_fall_back() {
+    replace_reads_no_folder_outside_the_range("%Y-%m-%dT%H:%M:%SZ", false);
+}
+
+#[test]
+fn local_replace_reads_no_folder_outside_the_range_when_the_policy_reads_every_cursor_value() {
+    replace_reads_no_folder_outside_the_range("%Y-%m-%dT%H:%M:%S%z", true);
 }

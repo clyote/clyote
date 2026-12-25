@@ -364,8 +364,7 @@ before what replaces it is committed:
    read. An object that holds only rows of the period is superseded. An object that also holds rows of other
    periods is rewritten, under the schema it was written with, without the period's rows, and the original is
    superseded. A `dt=` folder of the stream's date partitioning is read only when it can hold rows of the period:
-   a folder outside the range is not read when the partition day is the cursor's day and the policy does not have
-   `fallback_invalid: true`.
+   a folder outside the range is not read when the partition day is the cursor's day.
 2. **Record.** The objects the commit will remove from the view are written to the repair's record,
    `pipelines/<pipeline id>/repair-superseded.json` in the destination's control location, before the commit.
 3. **Commit.** One write of the commit pointer swaps the view: it gains the window's parts and the rewrites, and it
@@ -399,9 +398,14 @@ What a failure leaves behind:
 - A row of the period the destination holds without a cursor value is kept: it cannot be told to belong to the
   period.
 - A stream whose `dt=` folders come from another field than the cursor prunes no folder: every object of the view
-  is read. So does a stream whose date partitioning has `fallback_invalid: true`: a row whose value cannot be read
-  as a date (a date-time without a zone, epoch seconds) lies in the folder of the day it was extracted. A repair of
-  such a stream takes longer the larger its view, inside the run's deadline.
+  is read.
+- With `fallback_invalid: true`, a row whose value the date partitioning cannot read lies in the folder of the day
+  it was extracted. So every object is read when the partitioning cannot read one of the forms of the cursor
+  (`incremental.format` and each of `read_formats`), such as a date-time without a zone, epoch seconds or
+  milliseconds, or a date alone under `source_type: date-time`. The same holds when a transformation of the stream
+  does more than remove fields, because the partitioning reads the row before it. Such a repair takes longer the
+  larger its view, inside the run's deadline. A row with no value, or with one that is no date, is kept wherever it
+  lies, as above.
 - The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.

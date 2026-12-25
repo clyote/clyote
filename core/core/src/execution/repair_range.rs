@@ -8,7 +8,7 @@
 //! The bounds never go through `config`. The runner receives them as the explicit interval of each
 //! window, so the stream keeps the output identity of the live stream.
 use super::cursor::{
-    Cursor, CursorKind, CursorStep, FormatUnit, format_unit, parse_cursor_datetime,
+    Cursor, CursorKind, CursorStep, FormatUnit, format_unit, parse_cursor_datetime, write_at,
     write_cursor_datetime,
 };
 use super::{ExecutionPlan, SyncMode};
@@ -18,7 +18,7 @@ use crate::commit::{
 };
 use crate::expression::Context;
 use crate::mapping::OutputIdentity;
-use chrono::{DateTime, Duration, Months, NaiveDate, Utc};
+use chrono::{DateTime, Duration, FixedOffset, Months, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration as StdDuration;
@@ -343,6 +343,16 @@ impl RepairResolution {
     /// The stream's cursor field name.
     pub fn cursor_field(&self) -> &str {
         &self.cursor.field
+    }
+
+    /// `at` as a record could hold it, one value for each format the cursor reads records in.
+    /// `None` when one of them cannot be written.
+    pub(super) fn in_read_formats(&self, at: DateTime<FixedOffset>) -> Option<Vec<Value>> {
+        self.cursor
+            .input_formats
+            .iter()
+            .map(|format| write_at(format, at).map(Value::String))
+            .collect()
     }
 
     /// The UTC day of a cursor value in the cursor's formats, or `None` if it cannot be parsed.
