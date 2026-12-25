@@ -237,7 +237,7 @@ pub(super) fn attach_stream_schemas(
 }
 
 /// `schema` with the file columns a stream that lands files adds, each nullable: the eight
-/// `_clyote_file_*` columns, or the one `_clyote_files` list column when the stream lists its files.
+/// `_clyote_file_*` columns, or the one `_clyote_files_json` list column when the stream lists its files.
 /// A schema that already declares one of them is refused, so a source field never takes the name.
 fn with_file_columns(schema: &Value, path: &str, listed: bool) -> Result<Value, ValidationFailure> {
     let refusal = |message: &'static str| {

@@ -371,7 +371,7 @@ pub(super) fn build(
                     "--enrich-input files: needs a content type prefix, such as files:audio/",
                 ));
             }
-            audio = Some(json!({"list": "_clyote_files", "pick": {"content_type_prefix": prefix}}));
+            audio = Some(json!({"list": "_clyote_files_json", "pick": {"content_type_prefix": prefix}}));
             classification.insert("from".to_owned(), json!("audio"));
         }
         text if text.starts_with("text:") => {

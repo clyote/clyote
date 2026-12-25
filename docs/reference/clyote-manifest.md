@@ -291,7 +291,7 @@ says the same.
 
 `files.list_path` lists several files in one record. Each element of the list at that path is one
 file: `url_path` reads its URL from the element, and `filename` reads the element. It takes
-`url_path`, not `request`. The record's row holds the outcome of every file in one `_clyote_files`
+`url_path`, not `request`. The record's row holds the outcome of every file in one `_clyote_files_json`
 column, a JSON array as text. A reader parses it and reads one element per file, in list order.
 [Raw file landing](delivery-guarantees.md#raw-file-landing) gives the element keys and the limits.
 A file URL template starts with a literal `https://` (or `http://` for a loopback host), has a

@@ -107,7 +107,7 @@ greatest `order_by` wins; `_clyote_enrich_enriched_at` by default). The origin c
 
 - Rows whose audio status (`audio.status`, `_clyote_file_status` by default) is not in `audio.status_in` are skipped
   and counted. A stream without that column has no status gate.
-- A record that lands several files (`_clyote_files`, a JSON array as text) is read with `audio.list: _clyote_files` and
+- A record that lands several files (`_clyote_files_json`, a JSON array as text) is read with `audio.list: _clyote_files_json` and
   `audio.pick.content_type_prefix`, for example `audio/`. The first element whose `content_type` starts with the
   prefix and whose `status` is in `audio.status_in` is the audio of the row. A row with no such element is skipped and
   counted as `no_file`. `list` and `pick` go together, and with them the single-file columns (`path`, `sha256`,

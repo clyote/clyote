@@ -36,7 +36,7 @@ from the stream's schema.
 | `_clyote_generation_id` | always | integer | The generation counter of the stream. |
 | `_clyote_metadata_json` | always | JSON | The object described in [The metadata object](#the-metadata-object). |
 | `_clyote_file_path`, `_clyote_file_generation`, `_clyote_file_bytes`, `_clyote_file_sha256`, `_clyote_file_content_type`, `_clyote_file_status`, `_clyote_file_reason`, `_clyote_file_http_status` | file landing | text, integer | The file a record owns. Present only on a stream whose pipeline declares `files`. |
-| `_clyote_files` | file landing | text | The files of a record that lists several (`list_path`): a JSON array as text, in place of the eight single-file columns. Clyote writes it; do not declare a schema column with this name. |
+| `_clyote_files_json` | file landing | text | The files of a record that lists several (`list_path`): a JSON array as text, in place of the eight single-file columns. Clyote writes it; do not declare a schema column with this name. |
 | `_clyote_cdc_op`, `_clyote_cdc_cursor`, `_clyote_cdc_deleted_at` | change capture streams | text | The change fields of a record from a `replication_method: cdc` stream. See [Change capture fields](#change-capture-fields). |
 | `_clyote_cdc_` prefix | reserved | | Reserved for Clyote: do not declare a schema column with this prefix. |
 
