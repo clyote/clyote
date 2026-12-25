@@ -491,8 +491,8 @@ fn jwt_unusable_keys_fail_without_values() {
     }
 }
 
-/// The passphrase of the encrypted fixtures, as they were encrypted: the name of the product before
-/// 0.2.0, then `-test`. It is written in pieces so that no tracked file spells that name.
+/// The passphrase of the encrypted fixtures, as they were encrypted: the former name of the
+/// product, then `-test`. It is written in pieces so that no tracked file spells that name.
 const PASSPHRASE: &str = concat!("run", "nel-test");
 
 /// Encrypted PKCS#8 keys, decrypted with the passphrase [`PASSPHRASE`], and their unencrypted

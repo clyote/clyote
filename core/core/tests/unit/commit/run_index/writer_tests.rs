@@ -521,11 +521,11 @@ fn removal_keeps_the_version_that_what_a_current_run_wrote_needs() {
 }
 
 #[test]
-fn a_pointer_that_the_removal_of_0_3_0_lowered_is_read_again() {
+fn a_pointer_that_an_index_removal_lowered_to_version_8_is_read_again() {
     let mut store = MemoryStore::default();
     commit_as_a_current_run_does(&mut store, "one-run");
     let written = pointer_of(&store);
-    // What 0.3.0 and 0.3.1 stored: everything the pointer held, at version 8.
+    // A lowered pointer: everything it held, at version 8.
     let mut lowered = written.clone();
     lowered.schema_version = POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE;
     put_pointer(&mut store, &lowered);

@@ -9,10 +9,9 @@
 //! `clyote_core::raw_names`), and only committed objects ever appear there. The commit pointer stays the one source of truth:
 //! the published prefix mirrors each stream's committed view.
 //!
-//! A release before 0.4.0 published under `raw/` instead of `data/`, with the two names as they
-//! are. A stream that was published there stays there ([`Area`]): its record says where it is, and
-//! a stream with no record yet joins the rest of its pipeline, so nothing moves and no table is
-//! ever half in each.
+//! A stream may be published under `raw/` instead of `data/`, with the two names as they are. It
+//! stays there ([`Area`]): its record says where it is, and a stream with no record yet joins the
+//! rest of its pipeline, so nothing moves and no table is ever half in each.
 //!
 //! Names are deterministic. The `<number>` counts within its folder: the stream's root, or one `dt=`
 //! day. A stream's view is a list of objects, oldest first; an append adds to its end and every other
@@ -57,7 +56,7 @@ pub const FLAT_PARTS_LAYOUT: &str = "flat_parts";
 pub const EMPTY_PART_FIELD: &str = "empty_part";
 /// The directory published data lies under, beside the hidden area.
 pub const DATA_AREA: &str = "data";
-/// The directory releases before 0.4.0 published under, which a stream published there keeps.
+/// The other directory published data lies under, which a stream published there keeps.
 pub const RAW_AREA: &str = "raw";
 /// The hive partition key of a date-partitioned stream's published objects.
 pub const DAY_KEY: &str = "dt";
@@ -186,7 +185,7 @@ pub struct FlatStream {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Area {
-    /// `raw/<raw_path>/<raw_name>/`, where releases before 0.4.0 published.
+    /// `raw/<raw_path>/<raw_name>/`.
     #[default]
     Raw,
     /// `data/<raw_path>/<raw_name>/`, the readable folders.

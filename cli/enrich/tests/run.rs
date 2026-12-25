@@ -1440,8 +1440,8 @@ fn a_limit_without_a_ledger_does_not_start() {
     assert_eq!(generate_calls(&fake), 0);
 }
 
-/// An output pipeline as 0.1.7 left it: a commit pointer that holds a view and no version record,
-/// which reads as output contract version 2.
+/// An output pipeline of output contract version 2: a commit pointer that holds a view and no
+/// version record.
 fn commit_version_two_output(world: &World, pipeline: &str) {
     use clyote_core::commit::{
         CasResult, CommitControlPort, CommitPointer, ObjectRef, POINTER_SCHEMA_VERSION, StreamView,

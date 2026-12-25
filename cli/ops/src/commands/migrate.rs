@@ -188,7 +188,7 @@ fn failed(stage: &'static str, error: &CommitError) -> Failure {
     match error {
         // A run holds the pipeline: nothing was changed, and the command runs again when it ends.
         CommitError::LeaseAlreadyHeld => Failure::refused(json!({"code": "pipeline_active"})),
-        // The destination holds a store a 0.1.x release wrote: nothing is moved, as for a newer one.
+        // The destination holds a store under the former name: nothing is moved, as for a newer one.
         CommitError::FormerNameStore => {
             Failure::refused(json!({"code": commit::FORMER_NAME_STORE}))
         }

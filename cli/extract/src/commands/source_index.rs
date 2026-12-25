@@ -6,7 +6,7 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// A release number, `x.y.z`. A pre-release suffix of the running binary (`0.1.8-rc.1`) is dropped
+/// A release number, `x.y.z`. A pre-release suffix of the running binary (`0.1.0-rc.1`) is dropped
 /// before the comparison: a release candidate supports what its release supports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Version(u64, u64, u64);

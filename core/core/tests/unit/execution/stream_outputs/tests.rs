@@ -113,7 +113,7 @@ fn golden_declarations_sha256_is_fixed_for_record_and_scope_composition() {
     );
     let got = [declarations(&record_plan), declarations(&scope_plan)];
     // Both digests hash the transformation declarations and the stream's resolved definition,
-    // which carry Clyote's own component names (0.1.6). The test pins a digest on purpose: a
+    // which carry Clyote's own component names. The test pins a digest on purpose: a
     // change of what the digest covers must be seen, so it is not computed from the document here.
     assert_eq!(
         got,

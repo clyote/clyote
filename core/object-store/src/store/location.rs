@@ -7,9 +7,9 @@
 //! the pipeline away from. A place is `null` for the destination itself. It holds no credential.
 //!
 //! The version is 2 once a tool keeps records of its own for the pipeline in a declared place, as
-//! `clyote enrich` does with the model answers it paid for and what it spent. The releases before
-//! 0.4.2 read them beside the data, where the new ones are not, so they would pay again and count
-//! a limit from less than was spent: they know version 1 alone and refuse the record.
+//! `clyote enrich` does with the model answers it paid for and what it spent. A binary that reads
+//! them beside the data only would not see the ones there, pay again and count a limit from less
+//! than was spent: it knows version 1 alone and refuses the record.
 //!
 //! It is written before the first commit pointer goes to a declared place, without `committed`.
 //! Every write of the pointer there then makes sure the record says `committed`, so a process that

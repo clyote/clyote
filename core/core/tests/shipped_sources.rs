@@ -444,7 +444,7 @@ fn the_image_ships_the_newest_listed_version_of_each_id() {
 fn a_published_entry_that_changed_or_disappeared_is_found() {
     let entry = |digest: &str| {
         serde_json::json!({
-            "version": "0.1.0", "min_clyote": "0.1.7", "date": "2026-12-18",
+            "version": "0.1.0", "min_clyote": "0.1.0", "date": "2026-12-18",
             "files": [{"path": "items/0.1.0/manifest.yaml", "sha256": digest}],
         })
     };

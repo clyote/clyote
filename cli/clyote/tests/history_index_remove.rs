@@ -1,6 +1,5 @@
 //! `ops history index --remove` over a pipeline an ordinary run committed: every command after it
-//! still reads the pipeline. In 0.3.0 and 0.3.1 it lowered the pointer past what the run had
-//! written, and none did.
+//! still reads the pipeline, because the pointer is not lowered past what the run wrote.
 
 use std::path::Path;
 use std::process::{Command, Stdio};

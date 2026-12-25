@@ -87,8 +87,7 @@ pub struct OperationRunStats {
     pub items: u64,
     /// Present for a classification.
     pub classification: Option<ClassificationStats>,
-    /// The model the operation asked, as the document names it. Records of the releases before
-    /// 0.4.2 have none.
+    /// The model the operation asked, as the document names it. A record may have none.
     pub model: Option<String>,
 }
 

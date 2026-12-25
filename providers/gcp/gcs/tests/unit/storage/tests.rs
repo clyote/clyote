@@ -1803,7 +1803,7 @@ fn a_record_that_a_tool_names_in_full_stays_beside_the_data() {
     use clyote_core::commit::hidden_area::{control_object_name, hidden_root};
 
     let second = Duration::from_secs(1);
-    // The name `clyote enrich` gives an entry of its cache, as in 0.3.3.
+    // The name `clyote enrich` gives an entry of its cache.
     let name = control_object_name(&hidden_root("base"), "enrich/shared/cache/summary/a.json")
         .into_owned();
     assert_eq!(

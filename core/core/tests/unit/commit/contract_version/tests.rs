@@ -1081,12 +1081,7 @@ fn the_refusal_has_one_registered_code_and_a_hint_that_fits_the_rule() {
     assert_eq!(entry.family, "contract");
     assert!(entry.action.chars().count() <= 160, "{}", entry.action);
     // The hint names the cause, what Clyote does not do, and both ways out.
-    for needle in [
-        "0.1.x",
-        "does not read or migrate",
-        "binary",
-        "new location",
-    ] {
+    for needle in ["former name", "does not read or migrate", "new location"] {
         assert!(entry.action.contains(needle), "{}", entry.action);
     }
 }

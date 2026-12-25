@@ -2330,8 +2330,8 @@ FROM pokemon"#;
         (world, loaded)
     }
 
-    /// An output pipeline as 0.1.7 left it: a commit pointer that holds a view and no version
-    /// record, which reads as output contract version 2.
+    /// An output pipeline of output contract version 2: a commit pointer that holds a view and no
+    /// version record.
     fn write_version_two_output(world: &World, table: &str) {
         let mut store = world.store.clone();
         let output = world.output_id(table);

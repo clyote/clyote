@@ -867,7 +867,7 @@ fn an_open_job_that_keeps_a_schema_for_each_call_is_collected() {
             .unwrap(),
     );
     rig.waiting(&items, 0);
-    // The record as 0.4.2 wrote it: the schema under each call's key, none under the operation.
+    // A record with the schema under each call's key and none under the operation.
     let (mut record, generation) = rig.store.jobs().unwrap().remove(0);
     record.schemas = sent;
     rig.store.update_job(&record, generation).unwrap();

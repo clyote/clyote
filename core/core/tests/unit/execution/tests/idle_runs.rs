@@ -594,9 +594,9 @@ fn a_run_with_data_writes_what_it_wrote_before_the_idle_path() {
             output_reads: 2
         }
     );
-    // The commit, run and pointer records changed with 0.1.6 (the cursor identity of a checkpoint
-    // now holds the meaning of its cursor, `cursor_meaning`, and its digest and `manifest_sha256`
-    // follow the renamed components); the digests below are the ones the Gate recorded.
+    // The commit, run and pointer records hold the cursor identity of a checkpoint: the meaning of
+    // its cursor (`cursor_meaning`), its digest and `manifest_sha256`. The digests below are the
+    // ones the Gate recorded.
     assert_eq!(digests, golden_digests());
 }
 

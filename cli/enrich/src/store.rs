@@ -15,13 +15,13 @@
 //!   operation did in one committed run, written create-only after the commit (see [`crate::stats`]).
 //!
 //! With a `control` block, the records are in the place it names, under the same names with the
-//! block's `prefix`; the store of the destination takes the logical path `enrich/...` there. The
-//! releases before 0.4.2 wrote them beside the data even so. What is not in the declared place is
-//! read from there, so that no answer is paid for twice and no limit starts again from zero; it is
-//! never moved, only copied when a run uses a cached answer. Before the first record is written to
-//! the declared place, the store marks the record of where records are, which those releases then
-//! refuse: they would not see what is written there. The large files of a provider's batch job
-//! stay in the destination bucket, where the provider reads them ([`crate::batch::blobs`]).
+//! block's `prefix`; the store of the destination takes the logical path `enrich/...` there. What
+//! is not in the declared place is read from beside the data, so that no answer is paid for twice
+//! and no limit starts again from zero; it is never moved, only copied when a run uses a cached
+//! answer. Before the first record is written to the declared place, the store marks the record of
+//! where records are: a binary that reads only beside the data then refuses, because it would not
+//! see what is written there. The large files of a provider's batch job stay in the destination
+//! bucket, where the provider reads them ([`crate::batch::blobs`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};

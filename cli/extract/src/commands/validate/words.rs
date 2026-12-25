@@ -1,6 +1,6 @@
 //! `clyote validate` and the word that says what is checked: `pipeline`, `manifest` or `project`.
 //! Without a word, everything in the bundle is checked. The form without the word and with a name
-//! or a file, of 0.3.x, still runs and says the new one.
+//! or a file, still runs and says the new one.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -25,7 +25,7 @@ const NOTHING: &str = "There is no pipeline and no manifest to validate here.";
 pub(crate) struct ValidateArgs {
     #[command(subcommand)]
     kind: Option<ValidateKind>,
-    /// The form without the word, of 0.3.x: a pipeline, a manifest or a serve project.
+    /// The form without the word: a pipeline, a manifest or a serve project.
     #[arg(
         id = "name",
         value_name = "PIPELINE",
@@ -375,7 +375,7 @@ fn project_word(file: &Path, json: bool) -> Result<u8, u8> {
     Ok(validate_serve_project(file, json))
 }
 
-/// `clyote validate <name or file>`, the form of 0.3.x: what it names decides what is checked. One
+/// `clyote validate <name or file>`, the form without the word: what it names decides what is checked. One
 /// line on standard error gives the new form; with `--json` only after a success, so that the
 /// diagnostics of a refusal stay the one JSON document there.
 fn former(argument: &str, json: bool, stage: Option<&str>) -> Result<u8, u8> {

@@ -367,7 +367,7 @@ def main(arguments):
                     continue
                 reason = f"`{program}` is written `clyote {program.removeprefix('clyote-')}`"
             else:
-                # Output such as `clyote 0.3.0` or `clyote: error` is no command.
+                # Output such as `clyote 0.1.0` or `clyote: error` is no command.
                 if tokens and (
                     re.match(r"v?\d+\.\d+|X\.Y", tokens[0])
                     or tokens[0].endswith(":")

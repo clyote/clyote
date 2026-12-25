@@ -1,6 +1,6 @@
 //! The pipeline a command works on: the `[PIPELINE]` argument, or the only pipeline there is.
-//! Every command that acts on a pipeline takes it this way, and takes the hidden `--pipeline` of
-//! 0.2.0 too ([`crate::renamed::HIDDEN_OPTION`]).
+//! Every command that acts on a pipeline takes it this way, and takes the hidden `--pipeline` too
+//! ([`crate::renamed::HIDDEN_OPTION`]).
 //!
 //! An argument that is an existing file, has a path separator or ends in `.yaml`, `.yml` or
 //! `.json` is a file. Anything else is a name, looked up as `pipelines/<name>/pipeline.yaml`, or

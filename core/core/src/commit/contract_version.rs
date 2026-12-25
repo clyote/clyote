@@ -31,14 +31,12 @@ pub const MIGRATION_REQUIRED: &str = "CLY-CONTRACT-MIGRATION-REQUIRED";
 
 /// The code a run, a repair or a companion reports when the destination holds data of a newer
 /// output contract version than this build writes. Nothing is written and nothing is migrated: the
-/// hint says to upgrade this binary to the release that wrote the destination. Releases 0.1.8 and
-/// 0.1.9 refuse such data as `control_state_invalid`, which carries no such hint.
+/// hint says to upgrade this binary to the release that wrote the destination.
 pub const VERSION_NEWER: &str = "CLY-CONTRACT-VERSION-NEWER";
 
 /// The code a run, a repair, a view read or a companion reports when the destination holds the
-/// control state of a store that a release under the product's former name wrote (0.1.x) and holds
-/// none of its own. Nothing is written and nothing is migrated: the hint says to read the store
-/// with a 0.1.x binary or to write to a new location. The names it recognises are spelled in
+/// control state of a store under the product's former name and holds none of its own. Nothing is
+/// written and nothing is migrated: the hint says to write to a new location. The names it recognises are spelled in
 /// [`crate::legacy_store`].
 pub const FORMER_NAME_STORE: &str = "CLY-CONTRACT-FORMER-NAME-STORE";
 
@@ -132,8 +130,7 @@ pub fn read_data_version(
         || !pointer.history.is_empty()
         || pointer.archive_head.is_some()
         || !pointer.terminal_outcomes.is_empty();
-    // Builds before contract version 3 recorded no version in an object store, and the version
-    // they wrote is 2 (the baseline of 0.1.7).
+    // An object store with data and no recorded version holds version 2.
     if holds_data {
         Ok(DataVersion::Version(2))
     } else {

@@ -104,10 +104,9 @@ impl CommitPointer {
             || self.version_lost_to_index_removal().is_some()
     }
 
-    /// `ops history index --remove` of 0.3.0 and 0.3.1 lowered a pointer to version 8 whatever
-    /// else it held, so that a pointer with `_clyote_loaded_at` or repair state was then refused.
-    /// Everything it held is still there: the version this pointer needs, when it is one of those.
-    /// Nothing else writes these fields at version 8, since every writer of them raises it.
+    /// A pointer at version 8 that holds `_clyote_loaded_at` or repair state was lowered by an index
+    /// removal and has everything it held: the version it needs, when it is one of those. Nothing
+    /// else writes these fields at version 8, since every writer of them raises it.
     fn version_lost_to_index_removal(&self) -> Option<u32> {
         if self.schema_version != super::POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE
             || self.run_index.is_some()
