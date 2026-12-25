@@ -470,6 +470,17 @@ fn the_process_cap_holds_and_a_tick_without_a_slot_is_skipped() {
 }
 
 #[test]
+fn a_tick_without_a_free_slot_is_a_warning_that_names_the_entry() {
+    let busy = skipped_event("daily", Skip::Busy);
+    assert_eq!(busy["severity"], "WARNING");
+    assert_eq!(busy["pipeline_id"], "daily");
+    assert_eq!(busy["reason"], "skipped_busy");
+    for skip in [Skip::Running, Skip::Backoff] {
+        assert_eq!(skipped_event("daily", skip)["severity"], "INFO");
+    }
+}
+
+#[test]
 fn a_class_cap_keeps_the_other_slots_for_a_frequent_loop() {
     let backfill = Behavior::Succeed(Duration::from_secs(1_000));
     let rig = rig(

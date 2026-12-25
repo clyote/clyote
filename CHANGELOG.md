@@ -9,6 +9,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
+- **In a serve project, a tick that finds no free slot is logged at `WARNING`,** with the entry, where it was `INFO`. For a daily entry such a tick is a day without a run. See [Several pipelines in one service](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service).
 - **A CSV file with a row longer than its header, a quote that is never closed, or a column name twice now stops the run of a `files` source,** with the file and the line. Before, cells or whole rows were left out without a word. A column name twice stops an Excel worksheet too. A shorter row is still read with nulls, and the run now says how many. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A date whose year has fewer than four digits is not a date.** `25-12-24` was kept as a day of the year 25. In a column of type `date`, or a timestamp without a zone, it is now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or in a declared column of a `files` source. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 

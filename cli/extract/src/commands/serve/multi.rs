@@ -782,10 +782,16 @@ fn after_finished_event(
     })
 }
 
-/// The event of a tick that started no run.
+/// The event of a tick that started no run. A tick with no free slot is a warning: nothing runs
+/// for the entry until its next tick, which for a daily entry is a day later.
 pub(super) fn skipped_event(pipeline_id: &str, skip: Skip) -> Value {
+    let severity = if skip == Skip::Busy {
+        "WARNING"
+    } else {
+        "INFO"
+    };
     json!({
-        "severity": "INFO",
+        "severity": severity,
         "message": "clyote_serve_interval_skipped",
         "pipeline_id": pipeline_id,
         "reason": skip.reason(),
