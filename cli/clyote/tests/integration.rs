@@ -125,7 +125,7 @@ fn each_word_runs_its_surface_with_no_other_executable_beside() {
         text(&run(&clyote, &["--version"], &[]).stdout),
         format!("clyote {VERSION}\n")
     );
-    // `transform` is not a word a person types: it answers with the new command.
+    // `transform` is not a word a person types: the verbs of `clyote` run a transform stage.
     for word in held().into_iter().filter(|word| *word != "transform") {
         let output = run(&clyote, &[word, "--version"], &[]);
         assert_eq!(
@@ -160,20 +160,17 @@ fn a_file_named_after_a_surface_is_still_the_whole_command() {
 }
 
 #[test]
-fn an_old_command_name_answers_with_the_new_one() {
-    let directory = scratch("renamed");
+fn a_command_only_a_child_runs_is_unknown_when_typed() {
+    let directory = scratch("child-only");
     let clyote = alone(&directory, "clyote");
-    for (line, expected) in [
-        (
-            &["pipeline", "create"][..],
-            "`pipeline create` is now `create pipeline`",
-        ),
-        (&["ops", "export"][..], "`ops export` is now `export`"),
+    for (line, word) in [
+        (&["ops", "export"][..], "export"),
+        (&["enrich", "plan"][..], "plan"),
     ] {
         let output = run(&clyote, line, &[]);
         assert_eq!(output.status.code(), Some(64), "{line:?}");
         assert!(
-            text(&output.stderr).contains(expected),
+            text(&output.stderr).contains(&format!("unrecognized subcommand '{word}'")),
             "{}",
             text(&output.stderr)
         );

@@ -1036,18 +1036,16 @@ fn the_chat_completions_stage_that_create_writes_passes_its_own_check() {
 }
 
 #[test]
-fn the_old_words_of_a_stage_answer_with_the_new_command() {
-    let bundle = Bundle::new("old", "SELECT id, name FROM items", "string", "");
-    for (old, new) in [
-        (
-            ["transform", "run"],
-            "`transform run` is now `run -s PIPELINE.STAGE`",
-        ),
-        (["enrich", "plan"], "`enrich plan` is now `run --plan`"),
+fn the_words_only_a_child_runs_are_unknown_when_typed() {
+    let bundle = Bundle::new("child-only", "SELECT id, name FROM items", "string", "");
+    for (typed, word) in [
+        (["transform", "run"], "transform"),
+        (["enrich", "plan"], "plan"),
     ] {
-        let (code, _, stderr) = bundle.clyote(&old);
+        let (code, _, stderr) = bundle.clyote(&typed);
         assert_eq!(code, Some(64), "{stderr}");
-        assert!(stderr.contains(new), "{stderr}");
+        let refused = format!("unrecognized subcommand '{word}'");
+        assert!(stderr.contains(&refused), "{stderr}");
     }
     assert!(bundle.source.seen().is_empty());
 }

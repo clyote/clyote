@@ -1,6 +1,6 @@
 //! The grammar of the `clyote` command, proven on the tree a person sees: a verb first, one verb per
-//! action, no synonym, no vendor name, one meaning per option, one visible way to name the pipeline,
-//! and an answer for each old name.
+//! action, no synonym, no vendor name, one meaning per option, and one visible way to name the
+//! pipeline.
 //!
 //! The tree of `clyote` comes from the parser. The commands another surface runs come from that
 //! surface's golden `help --json`, filtered as `help` filters them.
@@ -361,32 +361,6 @@ fn every_command_that_takes_a_pipeline_takes_select() {
 }
 
 #[test]
-fn each_old_name_answers_with_a_command_that_exists() {
-    let paths: BTreeSet<String> = tree().iter().map(Entry::path).collect();
-    // A word that only groups others, such as `show`, is a command too.
-    let exists = |words: &[&str]| {
-        let path = words.join(" ");
-        paths
-            .iter()
-            .any(|known| *known == path || known.starts_with(&format!("{path} ")))
-    };
-    for (old, new) in clyote_runtime::renamed::RENAMED {
-        let words: Vec<&str> = new
-            .split_whitespace()
-            .take_while(|word| !word.starts_with('-'))
-            .collect();
-        assert!(
-            exists(&words),
-            "`{old}` answers `{new}`, which is no command"
-        );
-        assert!(
-            !paths.contains(*old),
-            "`{old}` is in the table and is still a command"
-        );
-    }
-}
-
-#[test]
 fn plan_is_the_only_option_that_writes_nothing() {
     let tree = tree();
     for entry in &tree {
@@ -397,19 +371,6 @@ fn plan_is_the_only_option_that_writes_nothing() {
                 entry.path()
             );
         }
-    }
-    for (command, old, new) in clyote_runtime::renamed::RENAMED_OPTIONS {
-        let entry = tree
-            .iter()
-            .find(|entry| entry.path() == *command)
-            .unwrap_or_else(|| panic!("no command `{command}`"));
-        let has = |long: &str| {
-            entry
-                .arguments
-                .iter()
-                .any(|argument| argument["long"].as_str() == Some(long))
-        };
-        assert!(has(new) && !has(old), "`{command} {old}`");
     }
 }
 

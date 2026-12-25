@@ -15,10 +15,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
-use clyote_core::product::env;
+use clyote_core::product::{command, env};
 use clyote_core::settings::Settings;
 
-use crate::exit::{EXIT_NOT_STARTED, EXIT_USAGE, format_cli_error};
+use crate::exit::{EXIT_NOT_STARTED, EXIT_USAGE, format_cli_error, format_help_command};
 use crate::log;
 use crate::telemetry::{
     CommandTable, CommandTelemetry, ProcessTelemetry, invoked_path, observed_command, telemetry_of,
@@ -66,6 +66,77 @@ pub const ENRICH_LOG: LogEnvironment = LogEnvironment {
     level: env::ENRICH_LOG_LEVEL,
     quiet: env::ENRICH_QUIET,
 };
+
+/// The commands of a surface that only a child of `clyote` runs, by their words: what the verbs of
+/// `clyote` do over a stage or a destination. Help lists none of them.
+const CHILD_ONLY: [&[&str]; 8] = [
+    &["transform"],
+    &["enrich", "run"],
+    &["enrich", "plan"],
+    &["enrich", "validate"],
+    &["enrich", "describe"],
+    &["enrich", "status"],
+    &["enrich", "cache"],
+    &["ops", "export"],
+];
+
+/// The words of [`CHILD_ONLY`] that the command line `args`, the program name first, names: the
+/// leading words, past the global options and `help`.
+fn child_only(args: &[OsString]) -> Option<&'static [&'static str]> {
+    let mut words = Vec::new();
+    let mut rest = args.iter().skip(1).map(|argument| argument.to_str());
+    while let Some(Some(argument)) = rest.next() {
+        match argument {
+            "--json" | "-q" | "--quiet" | "--verbose" | "--dotenv" => {}
+            "--log-level" | "--log_level" | "--log-format" | "--config-location" => {
+                let _ = rest.next();
+            }
+            "help" if words.is_empty() => {}
+            _ if [
+                "--log-level=",
+                "--log_level=",
+                "--log-format=",
+                "--config-location=",
+            ]
+            .iter()
+            .any(|flag| argument.starts_with(flag)) => {}
+            _ if argument.starts_with('-') => break,
+            _ => {
+                words.push(argument);
+                if words.len() == 2 {
+                    break;
+                }
+            }
+        }
+    }
+    CHILD_ONLY
+        .into_iter()
+        .find(|command| words.starts_with(command))
+}
+
+/// Refuses a typed command line that names a command only a child of `clyote` runs, as any unknown
+/// subcommand is refused. `None` for every other line.
+#[must_use]
+pub fn refuse_child_command(args: &[OsString]) -> Option<ExitCode> {
+    let (unknown, known) = child_only(args)?.split_last()?;
+    let known: Vec<String> = known.iter().map(|word| (*word).to_owned()).collect();
+    let help = format_help_command(command::CLI, &known);
+    let message = format!("unrecognized subcommand '{unknown}'\n\nRun '{help}' for its arguments.");
+    if args.iter().any(|argument| argument == "--json") {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "error": "usage",
+                "message": message,
+                "help": known,
+                "help_command": help,
+            })
+        );
+    } else {
+        eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
+    }
+    Some(ExitCode::from(EXIT_USAGE))
+}
 
 /// `args`, the program name first, with `binary` as the program name: what usage lines and refusals
 /// call the command, whatever name or word the process was started with.

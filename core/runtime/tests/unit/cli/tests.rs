@@ -111,6 +111,32 @@ fn an_error_that_is_not_an_unknown_argument_is_not_explained() {
 }
 
 #[test]
+fn a_command_only_a_child_runs_is_unknown_when_it_is_typed() {
+    let line = |list: &[&str]| -> Vec<OsString> { list.iter().map(OsString::from).collect() };
+    for typed in [
+        &["clyote", "transform"][..],
+        &["clyote", "transform", "run", "--help"],
+        &["clyote", "--json", "enrich", "run", "orders"],
+        &["clyote", "--log-level", "debug", "enrich", "cache", "prune"],
+        &["clyote", "help", "enrich", "plan"],
+        &["clyote", "ops", "export"],
+    ] {
+        assert!(refuse_child_command(&line(typed)).is_some(), "{typed:?}");
+    }
+    for typed in [
+        &["clyote"][..],
+        &["clyote", "enrich"],
+        &["clyote", "enrich", "eval", "orders"],
+        &["clyote", "enrich", "--help"],
+        &["clyote", "ops", "history"],
+        &["clyote", "export", "orders"],
+        &["clyote", "run", "transform"],
+    ] {
+        assert!(refuse_child_command(&line(typed)).is_none(), "{typed:?}");
+    }
+}
+
+#[test]
 fn the_log_variables_of_each_executable_are_its_own() {
     use clyote_core::product::env;
     assert_eq!(RUNTIME_LOG.level, env::LOG_LEVEL);
@@ -168,13 +194,6 @@ fn no_hint_of_the_registry_names_a_removed_flag_or_command() {
                 "{}: {text}",
                 entry.code
             );
-            for (old, new) in crate::renamed::RENAMED {
-                let typed = format!("clyote {old}");
-                let named = text
-                    .match_indices(&typed)
-                    .any(|(at, _)| !text[at + typed.len()..].starts_with(part));
-                assert!(!named, "{}: {typed} is now clyote {new}", entry.code);
-            }
         }
     }
 }

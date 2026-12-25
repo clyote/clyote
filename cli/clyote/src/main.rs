@@ -103,10 +103,10 @@ fn main() -> ExitCode {
     companion::declare_own_surfaces(OWN);
     let mut args: Vec<OsString> = std::env::args_os().collect();
     // Another command of this executable started it; anything else is what a person or a
-    // program typed, where an old command name is answered with the new one.
+    // program typed, which reaches no command that only such a child runs.
     if args.get(1).is_some_and(|word| word == forward::CHILD) {
         args.remove(1);
-    } else if let Some(code) = clyote_runtime::renamed::refusal(&args) {
+    } else if let Some(code) = clyote_runtime::cli::refuse_child_command(&args) {
         return code;
     } else {
         // Typed, so an old option is answered with its new form.

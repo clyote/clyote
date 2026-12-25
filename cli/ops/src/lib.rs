@@ -64,7 +64,7 @@ enum Command {
     /// Inventory attachment metadata, or copy it with `sync`, from one pinned committed stream.
     Attachments(AttachmentsArgs),
     /// Export committed parts to a directory, or decode committed rows as JSON Lines.
-    // `clyote export` runs it. A person who types it is answered with that name.
+    // `clyote export` runs it; a person does not type it.
     #[command(hide = true)]
     Export(ExportArgs),
     /// Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names.

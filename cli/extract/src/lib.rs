@@ -860,7 +860,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     clyote_runtime::panic_hook::install();
     // A refusal of the words themselves is worded for whoever reads it.
     view::settle_words(&args, clyote_core::product::env::LOG_LEVEL);
-    if let Some(code) = clyote_runtime::renamed::refusal(&args) {
+    if let Some(code) = clyote_runtime::cli::refuse_child_command(&args) {
         return code;
     }
     if let Some(code) = commands::kinds::refusal(&args) {
