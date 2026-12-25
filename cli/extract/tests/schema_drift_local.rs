@@ -258,6 +258,15 @@ impl Flow {
         );
     }
 
+    /// The source declares `id` as text from now on.
+    fn declare_text_id(&self) {
+        let source = api_source(self.api.port, "[id]", "updated_at");
+        self.workspace.write(
+            "source.yaml",
+            &source.replace("id: {type: integer}", "id: {type: string}"),
+        );
+    }
+
     /// Run the pipeline with `schema` and the destination-wide `drift` policy (a YAML mapping, or
     /// empty), and the stream's own `stream_drift` (the same).
     fn run(&mut self, schema: &str, drift: &str, stream_drift: &str) -> Output {
@@ -625,6 +634,7 @@ fn a_widened_key_column_leaves_one_row_for_the_key_in_a_table_merged_by_file() {
         succeeded(&flow.run(DEDUPED, "", ""));
         *flow.api.rows.lock().unwrap() =
             vec![json!({"id": "2", "name": "again", "updated_at": "2026-03-01T00:00:00Z"})];
+        flow.declare_text_id();
 
         let result = succeeded(&flow.run(DEDUPED_TEXT_ID, "{widening: apply}", ""));
 

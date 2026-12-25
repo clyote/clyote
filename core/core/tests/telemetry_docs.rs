@@ -136,6 +136,7 @@ const DOCUMENTED_ONLY: &[(&str, &str)] = &[];
 /// literal). Add one when an event reaches the emitter through a helper no pattern knows.
 const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_run_dedup_refused", "core/core/src/product.rs"),
+    ("clyote_run_merged_by_file", "core/core/src/product.rs"),
     ("clyote_more_pages", "core/core/src/product.rs"),
     ("clyote_cursor_warning", "core/core/src/product.rs"),
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),
@@ -164,6 +165,10 @@ const NOT_EVENTS: &[(&str, &str)] = &[
     (
         "clyote_existing",
         "the alias of the stored row in a repair statement",
+    ),
+    (
+        "clyote_dedup_delta",
+        "a temporary DuckDB table of the rows a run brings",
     ),
     ("clyote_json", "a SQL function the views of the runs call"),
     (
