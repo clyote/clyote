@@ -1,8 +1,7 @@
 #![cfg(all(feature = "http", feature = "localfs"))]
-//! Raw-file landing through the binary (slice 4 of the raw-files design): `clyote run` reads a
-//! fake API of survey_memos, downloads each memo from a fake file host and lands it as a plain
-//! file beside the committed rows, with the local destination. Each row of the committed view
-//! carries the outcome of its file in the `_clyote_file_*` columns. A rerun with the files in place
+//! Raw-file landing through the binary: `clyote run` reads a fake API of survey_memos, downloads
+//! each memo from a fake file host and lands it as a plain file beside the committed rows, with the
+//! local destination. Each row of the committed view carries the outcome of its file in the `_clyote_file_*` columns. A rerun with the files in place
 //! calls the file host no more, and a file the host no longer has is a status, not a failed run.
 
 #[path = "support/document_args.rs"]

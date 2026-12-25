@@ -1,6 +1,6 @@
 # Clyote validation language and release readiness
 
-This migration moves Clyote-owned Python verification and script safety tests to Rust. It does not relax PRD NFR-6, the PRD addendum's language decision, or architecture AD-1/AD-9. Product logic, evidence assertions and regression tests belong in Rust. Shell remains orchestration of Cargo, containers and external CLIs; JSON/evidence/ownership decisions formerly embedded in shell Python now live in [`dev/tools/clyote-ci`](../../dev/tools/clyote-ci/README.md).
+This migration moves Clyote-owned Python verification and script safety tests to Rust. Product logic, evidence assertions and regression tests belong in Rust. Shell remains orchestration of Cargo, containers and external CLIs; JSON/evidence/ownership decisions formerly embedded in shell Python now live in [`dev/tools/clyote-ci`](../../dev/tools/clyote-ci/README.md).
 
 ## Ownership inventory
 

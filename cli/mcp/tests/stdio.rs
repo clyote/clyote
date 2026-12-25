@@ -2935,7 +2935,7 @@ fn run_of_an_enrich_stage_returns_its_configuration_refusal_before_any_model_cal
     session.finish();
 }
 
-/// T28: `reset_state` through MCP with `--allow-effects` and the typed `confirm` reaches `clyote
+/// `reset_state` through MCP with `--allow-effects` and the typed `confirm` reaches `clyote
 /// reset state` with its real arguments (`--stream`, `--yes` and the Pipeline), not
 /// removed location flags. The destination is a local directory, so the command stops at its own
 /// refusal and nothing leaves this machine.
@@ -3423,7 +3423,7 @@ fn assert_no_child_ran(result: &Value) {
     );
 }
 
-/// Guardrail (a): without `--allow-effects` no tool with an effect is offered, and each one is
+/// Without `--allow-effects` no tool with an effect is offered, and each one is
 /// refused when called by name, whatever its arguments. Each refusal is in the audit log.
 #[test]
 fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
@@ -3505,7 +3505,7 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
     }
 }
 
-/// Guardrail (b): every destructive tool takes `confirm`, `<pipeline id>:<effect>:<stream>`, and
+/// Every destructive tool takes `confirm`, `<pipeline id>:<effect>:<stream>`, and
 /// refuses a missing, wrong, partial or boolean value before any child starts. The bound on
 /// destructive calls refuses the call after the last one allowed.
 #[test]
@@ -3846,7 +3846,7 @@ fn repair_replacement_requires_confirmation_and_spends_the_destructive_budget() 
     session.finish();
 }
 
-/// Guardrail (c), T65: a Pipeline or a destination location off the lists is refused before any
+/// A Pipeline or a destination location off the lists is refused before any
 /// child starts, so the source sees no request. The lists are server options, not arguments.
 #[test]
 fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
@@ -3974,7 +3974,7 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
     session.finish();
 }
 
-/// Guardrail (d), T66: one line per call, appended, with the secrets masked, for a call that ran,
+/// One line per call, appended, with the secrets masked, for a call that ran,
 /// a call that was refused and a call to a tool that does not exist.
 #[test]
 fn every_call_writes_one_audit_line_with_secrets_masked() {
@@ -4191,7 +4191,7 @@ fn audit_masks_the_secret_before_a_string_is_truncated() {
     );
 }
 
-/// Guardrail (d), T67: the server refuses to start with `--allow-effects` and no audit log, and
+/// The server refuses to start with `--allow-effects` and no audit log, and
 /// with a log it cannot open for append.
 #[test]
 fn the_server_refuses_to_start_with_effects_and_no_usable_audit_log() {
@@ -4372,7 +4372,7 @@ fn scripted_companion(dir: &Path, product: &str, code: i32, stdout: &str, stderr
     path
 }
 
-/// Guardrail (e): the installation's token limit reaches the `clyote run` that runs an enrich
+/// The installation's token limit reaches the `clyote run` that runs an enrich
 /// stage, and a stop or a refusal by a limit comes back as a structured result, never as a crash
 /// of the server. A stand-in takes the place of `clyote`.
 #[test]

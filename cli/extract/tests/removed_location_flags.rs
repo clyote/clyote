@@ -1,4 +1,4 @@
-//! T27: removed location flags exit 64 (`EXIT_USAGE`), name `--pipeline` as the replacement,
+//! Removed location flags exit 64 (`EXIT_USAGE`), name `--pipeline` as the replacement,
 //! and name the command's help path.
 use std::process::Command;
 

@@ -9,7 +9,7 @@
   warning. Builds with `--no-default-features` can omit both `otel` and `otel-otlp`.
   See [build features](build-features.md).
 - Export uses OTLP over HTTP with protobuf bodies. HTTPS uses the shared TLS stack.
-- D-01: the exporter stays vendor-neutral OTLP/HTTP with protobuf bodies. Endpoint and
+- The exporter stays vendor-neutral OTLP/HTTP with protobuf bodies. Endpoint and
   authentication configuration use standard `OTEL_EXPORTER_OTLP_*` variables. No vendor SDK or
   vendor-specific code is compiled in. Headers are credentials: inject them through the platform's
   secret mechanism, never a pipeline document or a log. Exporter failures emit fixed warnings
@@ -615,7 +615,7 @@ without committed cursor state produce no sample. Partitioned streams use the ne
 cursor; future cursor timestamps clamp to zero. Native datetime states use RFC3339; declarative
 HTTP streams use their cursor's declared input formats. Cursor values stay inside core.
 
-D-09: stream names are included with a bound per pipeline and a hard maximum. Each pipeline keeps
+Stream names are included with a bound per pipeline and a hard maximum. Each pipeline keeps
 the first 64 distinct stream names it reports; every later name of that pipeline is exported as
 `other`, and a name seen before keeps its label. A pipeline counts its own streams only, so one
 wide pipeline does not push the streams of another into `other`. The hard maximum is 512 stream

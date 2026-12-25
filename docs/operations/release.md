@@ -83,7 +83,7 @@ For a pushed tag the `promote` job looks for a successful manual run of this wor
 | `verify` | The tag (the pushed tag, or for a manual run the tag the workspace version would get) equals the workspace `version`, or the tag without its `-rc.N` suffix does. `CHANGELOG.md` has a non-empty section named after the tag (`## [X.Y.Z-rc.N]`) or after the tag without the suffix (`## [X.Y.Z]`); an `-rc` tag may use `## [Unreleased]` instead. `Cargo.lock` resolves with `--locked`. The section becomes the release notes. |
 | `require-gate` | For a tag push, the checks `gate`, `feature-matrix`, `postgres`, `mysql`, `mssql` and `repair-emulators` of the Gate workflow (`gate.yml`) concluded `success` on the tagged commit. The job reads them with the workflow token (`checks: read`) and names each check that is missing, still running or not successful. `gcs-emulator` has no `continue-on-error` and fails the Gate workflow when it fails, but it is not in this list and is not read here. A manual dry run passes without a query. |
 | `promote` | For a tag push, names a successful dry run of the same commit that still holds every artifact, or none. See [Promoting a dry run](#promoting-a-dry-run). |
-| `memory-gate` | The hosted cgroup gate at 512 MiB and 1 GiB passes, the same workflow as `.github/workflows/memory-gate.yml` (NFR-9). It runs beside the builds, and nothing is published before it passes. |
+| `memory-gate` | The hosted cgroup gate at 512 MiB and 1 GiB passes, the same workflow as `.github/workflows/memory-gate.yml`. It runs beside the builds, and nothing is published before it passes. |
 | `build` | On native amd64 and arm64 runners: the runtime image of `deploy/Dockerfile`, checked in the local image store (the image as shipped runs a Pipeline, with no network) and written as an OCI archive with an SBOM and provenance; the Linux archive; the binary size. Fails when the executable needs a glibc above 2.34. Publishes nothing. |
 | `macos` | On the macOS runner: the `darwin-arm64` archive, built with `deploy/build-binaries.sh`, installed with `install.sh` and with the Homebrew formula from a loopback server. Records what macOS does with a downloaded executable. |
 | `assemble` | Rehearses the publication against a local registry, writes the sha256 list of every artifact and attests it and the archives (`id-token: write`, `attestations: write`). |
@@ -141,7 +141,7 @@ The `build` job pulls two images that never become part of a release image: Buil
 
 ## Base images
 
-NFR-10 requires each release's base images to be pinned by digest. The production `deploy/Dockerfile` has three external base images. Each `FROM` line names the readable tag, then the digest, in the form `name:tag@sha256:<digest>`. Docker builds from the digest; the tag stays readable for people and for Dependabot.
+The base images of each release are pinned by digest. The production `deploy/Dockerfile` has three external base images. Each `FROM` line names the readable tag, then the digest, in the form `name:tag@sha256:<digest>`. Docker builds from the digest; the tag stays readable for people and for Dependabot.
 
 | Stage | Reference | Digest read |
 |---|---|---|

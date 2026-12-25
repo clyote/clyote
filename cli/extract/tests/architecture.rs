@@ -609,7 +609,7 @@ const CLI_FORBIDDEN_ORCHESTRATION: &[&str] = &[
 /// exception can be recorded (with its splitting unit) instead of raising the limit.
 const SIZE_ALLOWLIST: &[(&str, usize, &str)] = &[];
 
-/// Provider words the core never names outside test code (AD-14 rule 6). A word matches
+/// Provider words the core never names outside test code. A word matches
 /// whole tokens: any non-alphanumeric character splits tokens, so `cloud_run` is the phrase
 /// `cloud run`. Lines are matched in lowercase.
 const CORE_PROVIDER_WORDS: &[&str] = &[
