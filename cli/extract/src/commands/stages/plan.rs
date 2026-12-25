@@ -199,28 +199,23 @@ pub(super) fn plan(
 /// One line for each stream whose every run reads the whole table it writes: `append_deduped`
 /// into files. It names no size: the plan does not read the destination.
 fn whole_table_lines(loaded: &ValidatedConfiguration) -> Vec<String> {
-    let kind = loaded.destination_type.as_str();
-    let destination = loaded.plan.destination();
-    if !matches!(kind, "local" | "gcs" | "s3" | "azure_blob")
-        || destination.is_some_and(|to| to.compact_every_runs > 1)
-    {
+    // Only a destination that writes files has this configuration.
+    let Some(destination) = loaded
+        .plan
+        .destination()
+        .filter(|to| to.compact_every_runs <= 1)
+    else {
         return Vec::new();
-    }
-    let planned = loaded.plan.selected_destination_write_modes();
+    };
     loaded
         .plan
         .selected_stream_descriptors()
         .iter()
-        .enumerate()
-        .filter(|(at, stream)| {
-            let mode = destination.map_or_else(
-                || planned.get(*at).copied(),
-                |to| Some(to.write_mode_of(stream.source_index)),
-            );
+        .filter(|stream| {
             stream.source_mode == SourceSyncMode::Incremental
-                && mode == Some(WriteMode::AppendDeduped)
+                && destination.write_mode_of(stream.source_index) == WriteMode::AppendDeduped
         })
-        .map(|(_, stream)| {
+        .map(|stream| {
             format!(
                 "{}: each run reads the whole table to keep one row per key.",
                 stream_label(&stream.stream_key)
