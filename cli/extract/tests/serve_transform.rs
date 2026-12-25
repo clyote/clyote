@@ -579,6 +579,54 @@ fn the_derived_pipeline_runs_after_each_committed_raw_run_and_never_after_an_idl
 }
 
 #[test]
+fn the_derived_pipeline_runs_after_a_raw_run_that_committed_by_window() {
+    let workspace = Workspace::new("windows");
+    let api = Api::start("updated_at");
+    raw_pipeline(&workspace, &api);
+    // A stepped cursor with `append` commits window by window. The step is longer than the time
+    // since `start`: one window, so the API, which takes no window end, answers each row once.
+    workspace.write(
+        "../manifests/raw-source/manifest.yaml",
+        &manifest(api.port, "items", "updated_at", ITEM_SCHEMA).replace(
+            "start_param: since\n",
+            "start_param: since\n      end_param: until\n      step: P3650D\n      granularity: PT1S\n",
+        ),
+    );
+    derived_pipeline(&workspace, "SELECT id, name, updated_at FROM items");
+    let path = project(&workspace, LIMITS);
+    let mut service = Service::start(&path, &transform_binary());
+
+    api.push(item(1, "alpha", "2026-01-02T00:00:00Z"));
+    let (status, first) = service.run_raw("raw-1");
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["outputs"], json!([]), "{first}");
+    assert_eq!(first["checkpoint_outputs"][0]["records"], 1, "{first}");
+    service.wait_for("clyote_serve_after_finished", 1);
+
+    // Nothing new: the window is committed with no row, and no follow-up starts.
+    let (status, empty) = service.run_raw("raw-2");
+    assert_eq!(status, 200, "{empty}");
+    let windows = empty["checkpoint_outputs"].as_array().into_iter().flatten();
+    assert!(
+        windows.into_iter().all(|output| output["records"] == 0),
+        "{empty}"
+    );
+    thread::sleep(Duration::from_millis(500));
+
+    let (code, events) = service.terminate();
+    assert_eq!(code, Some(0));
+    let summary = summary(&events);
+    assert_eq!(
+        summary["pipelines"]["derived-items"]["started"], 1,
+        "{summary}"
+    );
+    assert_eq!(
+        summary["pipelines"]["raw-items"]["succeeded"], 2,
+        "{summary}"
+    );
+}
+
+#[test]
 fn a_pinned_project_runs_its_stage_and_refuses_another_digest() {
     let workspace = Workspace::new("pinned");
     let api = Api::start("updated_at");

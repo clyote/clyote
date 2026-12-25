@@ -1065,16 +1065,18 @@ pub(super) fn service_child_output(
 }
 
 /// Whether a key of a run result lists what the run wrote: `outputs` for the object stores,
-/// `<type>_outputs` for the other destinations. `checkpoint_outputs` repeats rows that a run
-/// published on the way.
+/// `<type>_outputs` for the other destinations. `checkpoint_outputs` lists the objects a run
+/// committed window by window, which `outputs` does not hold.
 fn is_output_key(key: &str) -> bool {
-    key == "outputs" || (key.ends_with("_outputs") && key != "checkpoint_outputs")
+    key == "outputs" || key.ends_with("_outputs")
 }
 
 /// The fields of one row of the list `key` that leave the service.
 fn output_fields(key: &str) -> &'static [&'static str] {
     match key {
-        "outputs" => &["stream", "uri", "generation", "sha256", "bytes", "records"],
+        "outputs" | "checkpoint_outputs" => {
+            &["stream", "uri", "generation", "sha256", "bytes", "records"]
+        }
         "duckdb_outputs" => &["stream", "table", "records"],
         "bigquery_outputs" => &["stream", "project", "dataset", "table", "records"],
         _ => &[
