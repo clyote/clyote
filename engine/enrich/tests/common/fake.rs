@@ -300,6 +300,19 @@ pub fn only_operations(keep: &[&str]) -> EnrichBlock {
     })
 }
 
+/// The block with one analysis of the audio, asked with the visitor's name as `metadata`.
+pub fn analysis_with_metadata() -> EnrichBlock {
+    block_with(|c| {
+        *c.pointer_mut("/enrich/outputs/memo_enrichment/operations")
+            .unwrap() = json!({"analysis": {
+            "kind": "analysis",
+            "from": "audio",
+            "automatic": ["summary"],
+            "metadata": "Visitor: {{ visitor_name }}",
+        }});
+    })
+}
+
 pub fn errors_of(row: &clyote_enrich::EnrichedRow) -> Vec<(String, String, bool)> {
     let text = row.columns["_clyote_enrich_errors_json"].as_str().unwrap();
     let list: Vec<Value> = serde_json::from_str(text).unwrap();

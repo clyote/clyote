@@ -62,6 +62,28 @@ fn a_run_leaves_a_warm_cache_that_the_estimate_reads_as_no_calls() {
 }
 
 #[test]
+fn a_run_with_metadata_leaves_a_cache_that_the_estimate_reads_as_no_calls() {
+    let block = fake::analysis_with_metadata();
+    let exec = executor(&block);
+    let fake = Fake::new();
+    let cache = MemoryCache::new();
+    let cancel = AtomicBool::new(false);
+    let clock = VirtualClock::new();
+    let make = || fake.model();
+    let ctx = RunContext {
+        make_model: &make,
+        cache: &cache,
+        clock: &clock,
+        spend: None,
+        cancel: &cancel,
+    };
+    let window = items(3);
+    assert_eq!(exec.run(&window, &ctx, &mut |_| Ok(())).stop, None);
+    let estimate = exec.estimate(&window, &cache, None).expect("an estimate");
+    assert_eq!(estimate.calls(), 0);
+}
+
+#[test]
 fn a_model_measures_the_input_with_count_tokens() {
     let block = fake::only_operations(&["transcript"]);
     let fake = Fake::new();

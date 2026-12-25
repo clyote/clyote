@@ -564,3 +564,54 @@ fn a_prompt_file_is_refused_on_an_analysis() {
         "{found:?}"
     );
 }
+
+/// [`analysis`] of the input column `message`, asked with the visitor's name as `metadata`.
+fn with_metadata(mut operation: Value) -> EnrichBlock {
+    operation["from"] = json!("input.message");
+    operation["metadata"] = json!("Visitor: {{ visitor_name }}");
+    block(operation)
+}
+
+/// Two items that say the same, of two visitors.
+fn same_message() -> Vec<ExecItem> {
+    let mut items = items(2);
+    for item in &mut items {
+        item.columns
+            .insert("message".to_owned(), json!("call me back"));
+    }
+    items
+}
+
+#[test]
+fn the_same_text_with_other_metadata_is_asked_again_and_kept() {
+    let block = with_metadata(analysis());
+    let items = same_message();
+    let cache = MemoryCache::new();
+    let fake = Fake::new();
+    run(&block, &items[..1], &fake, &cache, None);
+    run(&block, &items[1..], &fake, &cache, None);
+    assert_eq!(fake.call_count(), 2, "one answer for each visitor");
+
+    let again = Fake::new();
+    let outcome = run(&block, &items, &again, &cache, None);
+    assert_eq!(again.call_count(), 0, "both answers are kept");
+    assert_eq!(outcome.stats.cache_hits, 8);
+}
+
+#[test]
+fn a_backfill_reads_the_entries_a_run_kept_under_its_metadata() {
+    let cache = MemoryCache::new();
+    let items = same_message();
+    let before = with_metadata(with_fields(&["mood", "reason"]));
+    run(&before, &items, &Fake::new(), &cache, None);
+
+    let after = with_metadata(analysis());
+    let mut options = RunOptions::new("herbarium-memos-enriched", ENRICHED_AT);
+    options.backfill = Some(names(&["mood"]));
+    let executor = Executor::new(&after, "memo_enrichment", plans(&after), options).unwrap();
+    // `mood` is held and `tone` is not: writing the row again would empty `tone`.
+    assert_eq!(
+        executor.backfill_visits(&items, &cache).unwrap(),
+        [false, false]
+    );
+}

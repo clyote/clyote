@@ -465,6 +465,30 @@ impl Executor {
             .is_some_and(|budget| budget.max_tokens.is_some())
     }
 
+    /// What the cache entries of the analysis `plan` are kept under for `item`, which reads `text`
+    /// when it does not read audio: `None` when there is nothing to analyse, or the `metadata`
+    /// template does not render. A run, a batch job, an estimate and a backfill all ask here, so
+    /// that each finds what another paid for.
+    fn analysis_input(
+        &self,
+        plan: &PlannedOperation,
+        item: &ExecItem,
+        text: Option<&str>,
+    ) -> Option<String> {
+        let metadata = prompt::render_metadata(
+            &plan.operation,
+            &item.columns,
+            self.block.allow_input.as_deref(),
+        )
+        .ok()?;
+        let (audio_sha, text) = if matches!(plan.operation.from, Source::Audio) {
+            (item.audio.as_ref().map(|a| a.sha256.as_str()), None)
+        } else {
+            (None, text)
+        };
+        analysis::input_key(audio_sha, text, metadata.as_deref())
+    }
+
     /// Runs `items`. The checkpoint callback runs after each item that finishes: it is where the
     /// caller renews its lease. A callback that fails stops the run.
     pub fn run(
@@ -1043,13 +1067,7 @@ impl Shared<'_, '_> {
     ) -> Option<OpOutcome> {
         let exec = self.exec;
         let plan = &exec.plans[task.plan];
-        let input = if matches!(plan.operation.from, Source::Audio) {
-            audio.and_then(|a| analysis::input_key(Some(&a.sha256), None))
-        } else {
-            task.text
-                .as_deref()
-                .and_then(|text| analysis::input_key(None, Some(text)))
-        };
+        let input = exec.analysis_input(plan, &self.items[task.item], task.text.as_deref());
         let Some(input) = input else {
             return Some(OpOutcome::Failed(ItemError::permanent(CODE_INPUT_MISSING)));
         };

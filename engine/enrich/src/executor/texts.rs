@@ -129,27 +129,22 @@ impl Executor {
                 let Some(units) = self.units[index].as_deref() else {
                     continue;
                 };
-                let input = if matches!(plan.operation.from, Source::Audio) {
-                    item.audio
-                        .as_ref()
-                        .and_then(|a| crate::analysis::input_key(Some(&a.sha256), None))
-                } else {
-                    let text = match &plan.operation.from {
-                        Source::Input(column) => item
-                            .columns
-                            .get(column)
-                            .and_then(serde_json::Value::as_str)
-                            .map(str::to_owned),
-                        _ => {
-                            let cached =
-                                self.cached_input_text(item, &plan.operation.name, cache)?;
-                            emptied |= cached.is_none();
-                            cached
-                        }
-                    };
-                    text.and_then(|t| crate::analysis::input_key(None, Some(&t)))
+                let text = match &plan.operation.from {
+                    Source::Audio => None,
+                    Source::Input(column) => item
+                        .columns
+                        .get(column)
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                    Source::Operation(_) => {
+                        let cached = self.cached_input_text(item, &plan.operation.name, cache)?;
+                        emptied |= cached.is_none();
+                        cached
+                    }
                 };
-                let Some(input) = input else { continue };
+                let Some(input) = self.analysis_input(plan, item, text.as_deref()) else {
+                    continue;
+                };
                 let mut missing = Vec::new();
                 for (unit_index, unit) in units.iter().enumerate() {
                     let held = match cache.get(&crate::analysis::field_key(&unit.digest, &input))? {

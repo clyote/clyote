@@ -667,7 +667,8 @@ cx:
 ```
 
 - Each field is cached on its own under its digest (name, properties, required flags, instruction text, model,
-  generation and group) and the input (the audio's SHA-256 or the input text's). A row asks one call for the fields
+  generation and group) and the input (the audio's SHA-256 or the input text's, with the text of `metadata` for that
+  row when the operation has it). A row asks one call for the fields
   its cache lacks; a row with nothing missing makes no call.
 - Adding a field asks it for the rows the run visits from then on. Old rows keep their values, and their new field
   stays null until a backfill.
