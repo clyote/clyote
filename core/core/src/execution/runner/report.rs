@@ -182,6 +182,9 @@ pub struct ExecutionReport {
     /// part of the report's serialized form: `windows_remaining` says the same to a reader.
     #[serde(skip)]
     pub(crate) soft_stops: BTreeMap<usize, usize>,
+    /// The streams behind [`Self::windows_remaining`], by source index.
+    #[serde(skip)]
+    pub(crate) streams_left: BTreeSet<usize>,
     /// What a repair run did. Absent for every other run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repair: Option<RepairRunReport>,
@@ -286,6 +289,7 @@ impl ExecutionReport {
             // Set from the soft stops below: a worker takes no checkpoints.
             windows_remaining: _,
             soft_stops,
+            streams_left,
             // A repair reads its windows in turn, on the run itself.
             repair: _,
             // Set only by a checkpointed child stream, which no worker reads.
@@ -347,6 +351,7 @@ impl ExecutionReport {
         }
         self.incomplete_sampling |= incomplete_sampling;
         self.sampled_streams.extend(sampled_streams);
+        self.streams_left.extend(streams_left);
         for (stream, windows_left) in soft_stops {
             self.soft_stops.insert(stream, windows_left);
             self.windows_remaining = true;

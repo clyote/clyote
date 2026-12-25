@@ -365,9 +365,15 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         };
         parse_cursor_datetime(cursor, &end).map_err(|_| ExecutionError::Budget)?;
         self.cursor_candidates.insert(index, end);
-        self.report.windows_remaining = true;
-        self.sink.windows_remaining(index);
+        self.leave_windows(index);
         Ok(())
+    }
+
+    /// Stream `index` ends with windows left for a later run.
+    pub(super) fn leave_windows(&mut self, index: usize) {
+        self.report.windows_remaining = true;
+        self.report.streams_left.insert(index);
+        self.sink.windows_remaining(index);
     }
 
     pub(super) fn read_child_checkpoints(
@@ -533,8 +539,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             if !stopped && !progressed {
                 return Err(ExecutionError::CheckpointNoProgress);
             }
-            self.report.windows_remaining = true;
-            self.sink.windows_remaining(index);
+            self.leave_windows(index);
         }
         // A run that stopped has no request to spend on the owed partitions' retry pass.
         if !stopped && !retried_owed {
@@ -611,7 +616,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if let Some(retries) = retries {
             self.note_owed_report(index, child, retries);
         }
-        self.sink.windows_remaining(index);
+        self.leave_windows(index);
         Ok(())
     }
 

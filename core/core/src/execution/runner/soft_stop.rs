@@ -19,7 +19,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     fn soft_stop_applies(&self, window: &Window<'_>) -> bool {
         self.plan.soft_stop < 1.0
             && matches!(self.mode, Mode::Extract)
-            && self.selects_incremental(window.index)
+            && self.plan.selects_incremental(window.index)
             && !window.parent
             && !window.auxiliary
             && !window.schema_sample
@@ -27,17 +27,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             && window.partition.is_empty()
             && window.stream.cursor.as_ref().is_some_and(|cursor| {
                 cursor.kind == CursorKind::Datetime && cursor.step.is_some() && !cursor.data_feed
-            })
-    }
-
-    /// Whether the run reads stream `index` from its cursor on, not whole.
-    fn selects_incremental(&self, index: usize) -> bool {
-        self.plan
-            .selected
-            .iter()
-            .position(|selected| *selected == index)
-            .is_some_and(|position| {
-                self.plan.selected_modes.get(position) == Some(&SyncMode::Incremental)
             })
     }
 
@@ -89,5 +78,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.report.soft_stops.insert(window.index, windows_left);
         }
         Ok(true)
+    }
+}
+
+impl execution::ExecutionPlan {
+    /// Whether the run reads stream `index` from its cursor on, not whole.
+    pub(in crate::execution) fn selects_incremental(&self, index: usize) -> bool {
+        self.selected
+            .iter()
+            .position(|selected| *selected == index)
+            .is_some_and(|position| {
+                self.selected_modes.get(position) == Some(&SyncMode::Incremental)
+            })
     }
 }

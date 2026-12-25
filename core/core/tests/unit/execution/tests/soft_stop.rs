@@ -98,6 +98,15 @@ fn run_for(
     checkpoints: bool,
     request_seconds: u64,
 ) -> (Result<ExecutionOutcome>, Reporting, usize) {
+    run_within(plan, checkpoints, request_seconds, Limits::default())
+}
+
+fn run_within(
+    plan: &ExecutionPlan,
+    checkpoints: bool,
+    request_seconds: u64,
+    limits: Limits,
+) -> (Result<ExecutionOutcome>, Reporting, usize) {
     let clock = Arc::new(Mutex::new(Duration::ZERO));
     let mut http = Timed {
         inner: Http::new(
@@ -119,7 +128,7 @@ fn run_for(
     };
     let limits = Limits {
         elapsed: Duration::from_secs(100),
-        ..Limits::default()
+        ..limits
     };
     let result = plan.execute_with_cursor_state(
         &mut http,
@@ -205,6 +214,49 @@ fn a_full_refresh_is_read_whole_or_fails() {
     assert!(result.is_err(), "the deadline ends the run");
     assert!(sink.stopped.is_empty());
     assert!(sink.remaining.is_empty());
+
+    // Each window is one request, one page and one record. At six of them the soft share is
+    // passed after the fifth and all are read; at five the run fails.
+    let limited: [fn(usize) -> Limits; 3] = [
+        |requests| Limits {
+            requests,
+            ..Limits::default()
+        },
+        |pages| Limits {
+            pages,
+            ..Limits::default()
+        },
+        |records| Limits {
+            records,
+            ..Limits::default()
+        },
+    ];
+    for limits in limited {
+        let (result, sink, _) = run_within(&plan, false, 0, limits(6));
+        assert!(!result.expect("six fit").report.windows_remaining);
+        assert_eq!(sink.ids, [1, 2, 3, 4, 5, 6]);
+        let (result, sink, _) = run_within(&plan, false, 0, limits(5));
+        let error = result.err().expect("the sixth does not fit");
+        assert_eq!(error.primary_error(), &ExecutionError::Budget);
+        assert!(sink.remaining.is_empty());
+    }
+}
+
+#[test]
+fn a_full_refresh_with_windows_left_is_not_published() {
+    // Only a sink that takes checkpoints gets the windows its partition limit holds: no full
+    // refresh has one, and the run refuses the part all the same.
+    let mut plan = plan_in_mode("full_refresh", None);
+    plan.set_commit_pace(&json!({}));
+    let limits = Limits {
+        partitions: 3,
+        ..Limits::default()
+    };
+    let (result, sink, requests) = run_within(&plan, true, 0, limits);
+    assert_eq!(requests, 3);
+    assert_eq!(sink.remaining, [0]);
+    let error = result.err().expect("three windows of six");
+    assert_eq!(error.primary_error(), &ExecutionError::Budget);
 }
 
 #[test]

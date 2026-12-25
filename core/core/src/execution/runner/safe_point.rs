@@ -20,7 +20,7 @@ use super::{ExecutionReport, Runner};
 use crate::cursor_notes::{CursorNote, CursorNoteKind};
 use crate::execution::cursor::{Cursor, CursorKind, integer_cursor_value};
 use crate::execution::cursor_boundary::{BoundaryPoint, CursorBoundary, boundary_point};
-use crate::execution::{Clock, ExecutionError, HttpPort, Mode, RecordSink, Result, SyncMode};
+use crate::execution::{Clock, ExecutionError, HttpPort, Mode, RecordSink, Result};
 use crate::product::env::{TEST_ABORT_AT, crash_point};
 use serde_json::{Map, Value};
 
@@ -109,14 +109,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 .cursor
                 .as_ref()
                 .is_some_and(|cursor| cursor.oldest_first && cursor.kind != CursorKind::SyncToken)
-            && self
-                .plan
-                .selected
-                .iter()
-                .position(|index| *index == window.index)
-                .is_some_and(|position| {
-                    self.plan.selected_modes.get(position) == Some(&SyncMode::Incremental)
-                })
+            && self.plan.selects_incremental(window.index)
             && self.sink.wants_checkpoints()
     }
 
@@ -523,7 +516,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         self.go_back(index, &kept);
         // The sink of a commit the control store published still holds the rows after it.
         self.report.discard_checkpoint_tail = kept.control;
-        self.sink.windows_remaining(index);
+        self.leave_windows(index);
         Ok(())
     }
 

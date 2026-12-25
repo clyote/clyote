@@ -1084,6 +1084,17 @@ impl ExecutionPlan {
                 .first()
                 .and_then(|index| next_cursor_states.get(index).cloned());
             let mut report = report;
+            // A full refresh is published as the whole table, so with windows left it is not
+            // published, whatever ended it. `resume_full_refresh` keeps its pages apart and
+            // fails the run.
+            if matches!(mode, Mode::Extract)
+                && report
+                    .streams_left
+                    .iter()
+                    .any(|&index| !self.selects_incremental(index))
+            {
+                return Err(ExecutionError::Budget);
+            }
             super::conditional_get::note_not_modified(&report.not_modified);
             report.memory = usage.memory().metrics();
             // The last commit unit of each stream ends here: `schema_drift.undeclared` judges it
