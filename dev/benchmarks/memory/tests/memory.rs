@@ -617,6 +617,29 @@ impl<S: CompletingRecordSink> CompletingRecordSink for MeteredSink<S> {
             .sum::<usize>();
         self.inner.finish_deduplicated(input)
     }
+
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        self.inner.rows_for_object_merge(stream_index)
+    }
+
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.inner.discard_spilled_committed(stream_index)
+    }
+
+    fn finish_deduplicated_supervised_with_metrics(
+        self,
+        input: DeduplicationInput,
+        progress: &mut dyn clyote_core::execution::DeduplicationProgress,
+    ) -> Result<clyote_core::execution::SinkCompletion, ExecutionError> {
+        self.counters.lock().unwrap().committed_object_bytes += input
+            .committed_objects
+            .values()
+            .flatten()
+            .map(Vec::len)
+            .sum::<usize>();
+        self.inner
+            .finish_deduplicated_supervised_with_metrics(input, progress)
+    }
 }
 
 // ---------------------------------------------------------------------------

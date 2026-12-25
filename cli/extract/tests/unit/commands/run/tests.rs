@@ -2763,6 +2763,23 @@ impl<S: clyote_core::execution::CompletingRecordSink> clyote_core::execution::Co
         *self.compaction.borrow_mut() = Some(result.as_ref().map(|_| ()).map_err(Clone::clone));
         result
     }
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        self.inner.rows_for_object_merge(stream_index)
+    }
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.inner.discard_spilled_committed(stream_index)
+    }
+    fn finish_deduplicated_supervised_with_metrics(
+        self,
+        input: clyote_core::execution::DeduplicationInput,
+        progress: &mut dyn clyote_core::execution::DeduplicationProgress,
+    ) -> Result<clyote_core::execution::SinkCompletion, ExecutionError> {
+        let result = self
+            .inner
+            .finish_deduplicated_supervised_with_metrics(input, progress);
+        *self.compaction.borrow_mut() = Some(result.as_ref().map(|_| ()).map_err(Clone::clone));
+        result
+    }
 }
 
 #[cfg(all(feature = "gcs", feature = "http"))]

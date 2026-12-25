@@ -8645,6 +8645,24 @@ impl<S: CompletingRecordSink> CompletingRecordSink for CancelAfterStaging<S> {
     fn finish(self) -> Result<Vec<crate::commit::ObjectRef>> {
         self.inner.finish()
     }
+
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        self.inner.rows_for_object_merge(stream_index)
+    }
+
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.inner.discard_spilled_committed(stream_index)
+    }
+
+    // A sink that merges by object answers with the kept files here, so the two go together.
+    fn finish_deduplicated_supervised_with_metrics(
+        self,
+        input: crate::execution::DeduplicationInput,
+        progress: &mut dyn crate::execution::DeduplicationProgress,
+    ) -> Result<crate::execution::SinkCompletion> {
+        self.inner
+            .finish_deduplicated_supervised_with_metrics(input, progress)
+    }
 }
 
 struct CancelWhenSinkFinished(Rc<Cell<bool>>);
