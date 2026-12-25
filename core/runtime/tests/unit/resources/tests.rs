@@ -475,6 +475,9 @@ fn under_the_mcp_server_the_memory_of_the_file_only_lowers() {
     let of = |file, container, host| memory_without_variable(file, container, true, host);
     assert_eq!(of(Some(GIB), None, Some(16 * GIB)), Some(GIB));
     assert_eq!(of(Some(32 * GIB), None, Some(16 * GIB)), None);
+    // With no limit of the container, no more than 4 GiB: a larger value would give a transform
+    // more than it has without the key.
+    assert_eq!(of(Some(15 * GIB), None, Some(16 * GIB)), Some(4 * GIB));
     assert_eq!(of(Some(2 * GIB), Some(GIB), Some(16 * GIB)), Some(GIB));
     assert_eq!(of(Some(GIB), Some(2 * GIB), None), Some(GIB));
     // Nothing to compare with: the file is not taken.
