@@ -185,6 +185,46 @@ fn rows_read_before_a_window_is_halved_arrive_once() {
 }
 
 #[test]
+fn shorter_windows_of_dates_share_no_day() {
+    // The dates a request says are days, the granularity of the manifest a second.
+    let mut cursor = dated();
+    cursor.as_object_mut().unwrap().remove("oldest_first");
+    cursor["step"] = json!("P8D");
+    cursor["cursor_granularity"] = json!("PT1S");
+    cursor["end_datetime"] = json!("2026-09-24");
+    cursor["end_time_option"] =
+        json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
+    let mut records = vec![0; 24];
+    records[0] = 1;
+    records[7] = 1;
+    records[8..16].fill(2);
+    let mut source = Daily {
+        records,
+        asked: Vec::new(),
+    };
+    let mut sink = Committing::default();
+    extract(
+        &plan_of(cursor, 2, |_| {}),
+        &mut source,
+        &mut sink,
+        &Limits {
+            pages: 32,
+            ..limits()
+        },
+        BTreeMap::new(),
+    );
+    let mut windows = source.asked;
+    windows.dedup();
+    // Each shorter window starts the day after the one before it ends.
+    assert!(
+        windows[2..].windows(2).all(|two| two[1].0 == two[0].1 + 1),
+        "{windows:?}"
+    );
+    assert_eq!(windows[2].0, 9, "{windows:?}");
+    assert!(once_each(&sink.ids), "{:?}", sink.ids);
+}
+
+#[test]
 fn a_shortened_step_grows_back_and_never_passes_the_manifest() {
     // Forty records, all in the first eight days.
     let (_, sink, asked) = read("P8D", 26, vec![5; 8], 64, false);

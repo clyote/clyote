@@ -157,8 +157,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .and_then(|left| step.checked_mul(left))
             .and_then(|span| from.checked_add_signed(span));
         // Further than a date can say is past any cursor.
+        let apart = unit(cursor).unwrap_or(cursor.granularity);
         Ok(next.is_none_or(|next| {
-            next.checked_sub_signed(cursor.granularity)
+            next.checked_sub_signed(apart)
                 .is_some_and(|end| end > committed)
         }))
     }
@@ -248,10 +249,23 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     }
 }
 
-/// The instant one granularity after `value`, where the window after it starts.
+/// How far apart two windows are: one value of a format coarser than a second, and never less
+/// than the granularity. `None` for a format of months or years.
+fn unit(cursor: &Cursor) -> Option<TimeDelta> {
+    let written = match coarser_than_a_second(&cursor.format) {
+        None => TimeDelta::zero(),
+        Some("minute") => TimeDelta::minutes(1),
+        Some("hour") => TimeDelta::hours(1),
+        Some("day") => TimeDelta::days(1),
+        Some(_) => return None,
+    };
+    Some(written.max(cursor.granularity))
+}
+
+/// The instant one unit after `value`, where the window after it starts.
 fn after(cursor: &Cursor, value: &Value) -> Result<DateTime<Utc>> {
     parse_cursor_datetime(cursor, value)?
-        .checked_add_signed(cursor.granularity)
+        .checked_add_signed(unit(cursor).unwrap_or(cursor.granularity))
         .ok_or(ExecutionError::Configuration)
 }
 
@@ -271,18 +285,11 @@ fn shorter_step(
         CursorStep::Fixed(step) => step.min(day),
         CursorStep::Months(_) => day,
     };
-    let unit = match coarser_than_a_second(&cursor.format) {
-        None => TimeDelta::seconds(1),
-        Some("minute") => TimeDelta::minutes(1),
-        Some("hour") => TimeDelta::hours(1),
-        Some("day") => day,
-        Some(_) => return None,
-    }
-    .max(cursor.granularity);
+    let apart = unit(cursor)?;
     let at = |key: &str| parse_cursor_datetime(cursor, interval.get(key)?).ok();
     let length = at("end_time")?
         .signed_duration_since(at("start_time")?)
-        .checked_add(&cursor.granularity)?;
+        .checked_add(&apart)?;
     if length <= floor {
         return None;
     }
@@ -290,7 +297,11 @@ fn shorter_step(
         .map(|(low, high)| high.signed_duration_since(low) / 2)
         .filter(|half| *half > TimeDelta::zero())
         .map_or(length / 2, |half| half.min(length / 2));
-    let unit_micros = unit.num_microseconds().filter(|micros| *micros > 0)?;
+    // A step is whole seconds at least.
+    let unit_micros = apart
+        .max(TimeDelta::seconds(1))
+        .num_microseconds()
+        .filter(|micros| *micros > 0)?;
     let units = half.max(floor).num_microseconds()? / unit_micros;
     let step = TimeDelta::microseconds(units.max(1).checked_mul(unit_micros)?);
     (step < length).then_some(step)
