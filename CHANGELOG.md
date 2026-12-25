@@ -18,6 +18,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **MCP:** a run into a table of any destination names its streams as `stream` arguments take them, as one into BigQuery or DuckDB does.
 - **MCP:** `run` takes `stage` or `step`, not both: a call with both is refused with `CLY-MCP-ARGUMENT-INVALID`.
 - The MCP page says where a secret can go: to the host of the `source` or the `destination` block, also for a secret of a store that the login of the server can read, which is not masked. See [Safety](docs/operations/mcp.md#safety).
 
