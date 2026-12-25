@@ -338,4 +338,8 @@ fn a_uniform_schedule_names_its_period_and_the_offset_of_its_first_firing() {
     assert_eq!(uniform_schedule(Some("0 9 * * 1-5")), None);
     assert_eq!(uniform_schedule(Some("0,10 * * * *")), None);
     assert_eq!(schedule_period_seconds(Some("17 */6 * * *")), Some(21_600));
+    // A step after a single number goes on to the end of the field.
+    assert_eq!(uniform_schedule(Some("0/15 * * * *")), Some((900, 0)));
+    assert_eq!(uniform_schedule(Some("5/15 * * * *")), Some((900, 300)));
+    assert_eq!(uniform_schedule(Some("10 0/4 * * *")), Some((14_400, 600)));
 }

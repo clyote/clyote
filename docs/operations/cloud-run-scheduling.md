@@ -414,7 +414,8 @@ pipelines:
 Check a serve project offline with `clyote validate project serve.yaml`. With `--json`, each entry
 has `schedule`, `schedule_time_zone`, `next_runs` (the next three, in UTC) and `catch_up_seconds`;
 `cadence_seconds` and `phase_seconds` are numbers for a timer at a constant interval in UTC and
-`null` otherwise. Without `--serve-project`, `clyote serve` keeps no timer. The design and a local
+`null` otherwise. An entry timed by `interval_seconds` has `schedule` and `schedule_time_zone`
+`null`. Without `--serve-project`, `clyote serve` keeps no timer. The design and a local
 load test are in [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
 
 ### Schedules and time zones
@@ -433,7 +434,8 @@ schedule_time_zone: America/Sao_Paulo
 `--json` `schedule` holds `expression`, `time_zone` and `next_runs`. With `interval_seconds` these
 are the times of the `schedule`; in a serve project the runs repeat every `interval_seconds`.
 
-- The five fields are read in the time zone. The syntax accepted does not change.
+- The five fields are read in the time zone. The syntax accepted does not change. A step after a
+  single number starts there and goes on to the end of the field: `5/15` is `5,20,35,50`.
 - Day of month and day of week: when both are limited, a day that matches either one fires (the
   usual rule of cron). A field that lists every value counts as not limited. `7` is Sunday, like
   `0`.

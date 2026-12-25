@@ -33,6 +33,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **A refused date format names its key.** A format such as `%.3f` in the `incremental` block of a manifest was refused at the block, with a code and no more. The path now ends at `format`, `read_formats/<n>`, `start/format` or `end/format`, and the message lists the formats.
 - **A PostgreSQL source names a listed column the table does not have.** It stopped with `CLY-EXECUTION-CONFIGURATION`, or for the snapshot of change capture with `CLY-SOURCE-HTTP`, and no name. It is `CLY-COLUMNS-UNKNOWN` with the table and the column, as with the other database sources. Change an alert that matches the old code.
 - **Row events of a run that kept files in the table,** as with `incremental_merge: true`, no longer tell an updated row as a new one in a later run.
+- **A schedule with a step after a single number keeps its step.** `0/15 * * * *` was accepted and fired once an hour, as `0 * * * *`; it fires at 0, 15, 30 and 45, and `0 9/4 * * *` at 9, 13, 17 and 21.
 
 ## [0.4.4] - 2026-12-26
 

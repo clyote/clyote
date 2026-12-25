@@ -43,6 +43,7 @@ pub(crate) fn expand_cron_field(field: &str, min: u32, max: u32) -> Option<Vec<b
             }
             None => 1,
         };
+        let stepped = item.contains('/');
         if step_parts.next().is_some() {
             return None;
         }
@@ -60,7 +61,10 @@ pub(crate) fn expand_cron_field(field: &str, min: u32, max: u32) -> Option<Vec<b
             if value < min || value > max {
                 return None;
             }
-            (value, value)
+            // `5/15` starts at 5 and goes on to the end of the field. The day of the week ends at 6:
+            // `7` is Sunday again.
+            let last = if max == 7 { 6 } else { max };
+            (value, if stepped { last.max(value) } else { value })
         };
         let mut v = start;
         while v <= end {

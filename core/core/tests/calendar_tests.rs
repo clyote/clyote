@@ -75,6 +75,33 @@ fn weekdays_at_nine_skip_the_weekend() {
 }
 
 #[test]
+fn a_step_after_a_number_starts_there_and_goes_on() {
+    // 2026-01-05 is a Monday.
+    assert_next(
+        &calendar("0 9/4 * * *", "UTC"),
+        "2026-01-05T00:00:00Z",
+        &[
+            "2026-01-05T09:00:00Z",
+            "2026-01-05T13:00:00Z",
+            "2026-01-05T17:00:00Z",
+            "2026-01-05T21:00:00Z",
+            "2026-01-06T09:00:00Z",
+        ],
+    );
+    // Monday, Wednesday and Friday: the step does not reach `7`, the other name of Sunday.
+    assert_next(
+        &calendar("0 9 * * 1/2", "UTC"),
+        "2026-01-05T00:00:00Z",
+        &[
+            "2026-01-05T09:00:00Z",
+            "2026-01-07T09:00:00Z",
+            "2026-01-09T09:00:00Z",
+            "2026-01-12T09:00:00Z",
+        ],
+    );
+}
+
+#[test]
 fn first_of_the_month_crosses_the_year() {
     assert_next(
         &calendar("0 6 1 * *", "UTC"),
