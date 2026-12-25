@@ -516,8 +516,7 @@ fn a_local_manifest_of_another_kind_under_the_id_of_a_source_type_is_ambiguous()
 
 #[test]
 fn an_experimental_source_is_named_by_create_and_validate() {
-    let notice =
-        "source github is experimental: no run of it against the live service is recorded.";
+    let notice = "source github is experimental: it was run against the live service without a token only, never signed in.";
     let flags = [
         "--source",
         "github",

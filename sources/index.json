@@ -29,7 +29,7 @@
     },
     "github": {
       "stability": "experimental",
-      "experimental_reason": "no run of it against the live service is recorded.",
+      "experimental_reason": "it was run against the live service without a token only, never signed in.",
       "versions": [
         {
           "version": "0.1.0",
