@@ -1584,3 +1584,148 @@ fn an_avro_value_that_cannot_be_read_stops_only_a_stream_that_reads_it() {
         Ok(vec![json!({"id": 1})])
     );
 }
+
+/// A workbook of exactly these parts.
+fn zip_of(parts: &[(&str, &str)]) -> Vec<u8> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        for (name, xml) in parts {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+/// A workbook of one worksheet and its shared strings, `items` being the `si` elements.
+fn worksheet_with_strings(rows: &str, items: &str) -> Vec<u8> {
+    zip_of(&[
+        ("xl/sharedStrings.xml", &format!("<sst>{items}</sst>")),
+        (
+            "xl/worksheets/sheet1.xml",
+            &format!("<worksheet><sheetData>{rows}</sheetData></worksheet>"),
+        ),
+    ])
+}
+
+fn read_xlsx(bytes: Vec<u8>) -> Result<Vec<Value>, DecodeError> {
+    read_bytes(crate::format::Format::Xlsx, bytes, None, 16 << 20)
+}
+
+#[test]
+fn an_xlsx_empty_shared_string_keeps_the_places_of_the_others() {
+    let items = "<si><t>id</t></si><si><t>name</t></si><si/><si><t>b</t></si>";
+    let rows = r#"<row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row><row><c><v>1</v></c><c t="s"><v>3</v></c></row><row><c><v>2</v></c><c t="s"><v>2</v></c></row>"#;
+    assert_eq!(
+        read_xlsx(worksheet_with_strings(rows, items)),
+        Ok(vec![
+            json!({"id": 1, "name": "b"}),
+            json!({"id": 2, "name": ""})
+        ])
+    );
+}
+
+#[test]
+fn an_xlsx_reading_aid_is_no_part_of_the_text() {
+    let reading = r#"<rPh sb="0" eb="2"><t>トウキョウ</t></rPh><phoneticPr fontId="1"/>"#;
+    let items = format!("<si><t>city</t></si><si><t>東京</t>{reading}</si>");
+    let rows = format!(
+        r#"<row><c t="s"><v>0</v></c></row><row><c t="s"><v>1</v></c></row><row><c t="inlineStr"><is><t>京都</t>{reading}</is></c></row>"#
+    );
+    assert_eq!(
+        read_xlsx(worksheet_with_strings(&rows, &items)),
+        Ok(vec![json!({"city": "東京"}), json!({"city": "京都"})])
+    );
+}
+
+#[test]
+fn an_xlsx_empty_cell_without_a_reference_takes_its_column() {
+    let rows = format!(r#"{XLSX_HEADER}<row><c/><c t="inlineStr"><is><t>Ann</t></is></c></row>"#);
+    assert_eq!(
+        read_xlsx(xlsx_with_rows(&rows)),
+        Ok(vec![json!({"id": null, "name": "Ann"})])
+    );
+}
+
+#[test]
+fn an_xlsx_workbook_that_counts_from_1904_reads_its_dates() {
+    for flag in ["1", "true"] {
+        let workbook = format!(
+            r#"<workbook><workbookPr date1904="{flag}"/><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+        );
+        let bytes = zip_of(&[
+            ("xl/workbook.xml", &workbook),
+            (
+                "xl/styles.xml",
+                r#"<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetData><row><c t="inlineStr"><is><t>day</t></is></c></row><row><c s="1"><v>44561</v></c></row><row><c s="1"><v>0</v></c></row></sheetData></worksheet>"#,
+            ),
+        ]);
+        assert_eq!(
+            read_xlsx(bytes),
+            Ok(vec![
+                json!({"day": "2026-01-01"}),
+                json!({"day": "1904-01-01"})
+            ]),
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+fn an_xlsx_cell_past_the_shared_strings_is_refused() {
+    for index in ["2", "x"] {
+        let rows =
+            format!(r#"<row><c t="s"><v>0</v></c></row><row><c t="s"><v>{index}</v></c></row>"#);
+        assert_eq!(
+            read_xlsx(worksheet_with_strings(
+                &rows,
+                "<si><t>id</t></si><si><t>a</t></si>"
+            )),
+            Err(DecodeError::Damaged(
+                "a cell names a shared string the workbook does not have".to_owned()
+            )),
+            "{index}"
+        );
+    }
+}
+
+#[test]
+fn an_xlsx_sheet_with_no_relationship_is_not_guessed() {
+    let workbook = r#"<workbook><sheets><sheet name="A" sheetId="1" r:id="rId1"/><sheet name="B" sheetId="2" r:id="rId2"/></sheets></workbook>"#;
+    let bytes = zip_of(&[
+        ("xl/workbook.xml", workbook),
+        (
+            "xl/worksheets/sheet1.xml",
+            "<worksheet><sheetData/></worksheet>",
+        ),
+    ]);
+    assert_eq!(
+        read_xlsx(bytes),
+        Err(DecodeError::Damaged(
+            "the workbook does not say which file holds the sheet".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn xlsx_shared_strings_are_counted_as_they_are_read() {
+    let items = format!("<si><t>id</t></si>{}", "<si/>".repeat(10_000));
+    let rows = r#"<row><c t="s"><v>0</v></c></row>"#;
+    let read = |memory| {
+        read_bytes(
+            crate::format::Format::Xlsx,
+            worksheet_with_strings(rows, &items),
+            None,
+            memory,
+        )
+    };
+    // About 50 KB of XML and 480 KB of strings.
+    assert_eq!(read(256 << 10), Err(DecodeError::Budget));
+    assert_eq!(read(16 << 20), Ok(Vec::new()));
+}

@@ -269,6 +269,12 @@ a value to the right of the last header cell has no column to go to, so the obje
 white space are ignored. Add the missing header cell, or remove the stray values. A column name that appears
 twice in the header row is refused the same way, unless `columns` leaves it out.
 
+Dates are counted from 1900, or from 1904 where the workbook says so. A cell formatted as a time only is read
+as that time on the first day the workbook counts from (`1899-12-31` or `1904-01-01`). The reading aid of a
+Japanese text is not part of the text. A cell that names a shared string the workbook does not have, or a
+workbook of several sheets that does not say which file holds the one read, stops the run with
+`CLY-FILES-OBJECT-UNREADABLE`.
+
 ## Budget
 
 Each object is read and decoded under its own budget, so the run holds one object's bytes and batches at

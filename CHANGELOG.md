@@ -15,6 +15,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Fixed
 
 - **Avro in the `files` source:** decimals, times and durations are read as their exact text. Before, the column held an internal text such as `Decimal(Decimal { value: 12345, len: 2 })`. A value that cannot be read this way, such as a decimal of more than 38 digits, stops the run.
+- **Excel in the `files` source:** dates of workbooks that count from 1904, text with a Japanese reading aid, empty shared strings and empty cells written without a reference are read right. A cell that names a shared string the workbook does not have, or a workbook of several sheets that does not say which file holds the one read, stops the run.
+- **Memory:** an Excel file whose shared strings pass the memory limit is refused before they are all kept.
 
 ## [0.4.2] - 2026-12-25
 
