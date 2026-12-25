@@ -583,7 +583,7 @@ fn a_lost_commit_reply_is_recovered_by_reading_the_catalog() {
     assert_eq!(catalog.commits.len(), 2);
 }
 
-/// Finding 2 of the lease review, Iceberg: the catalog applied the commit and neither the reply nor the
+/// The catalog applied the commit and neither the reply nor the
 /// read-back that follows it reached the publisher (the budget ended the calls). The publication is
 /// reported as failed, and the run that finishes it finds the snapshot in place: it commits nothing, the
 /// table holds one snapshot of the view, and every file is there once.
