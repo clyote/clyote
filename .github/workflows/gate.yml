@@ -317,6 +317,10 @@ jobs:
       - name: Stop the logical-replication PostgreSQL
         if: always()
         run: docker rm --force clyote-postgres-cdc >/dev/null 2>&1 || true
+      - name: TLS and SCRAM channel binding against a PostgreSQL that takes only hostssl
+        env:
+          CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: dev/scripts/test-postgres-tls.sh 2>&1 | tee target/ci/postgres/tls-tests.log
       - name: Repair proof on PostgreSQL (the table_repair cells, ignored without a server)
         env:
           CLYOTE_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
