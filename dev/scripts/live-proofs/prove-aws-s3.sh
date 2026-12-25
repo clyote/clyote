@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AWS_REGION required. Uses the AWS CLI credential chain and a new versioned bucket.
-# Verifies S3's provider primitives for 40-7. Requires a current AWS CLI and jq.
+# Verifies S3's provider primitives. Requires a current AWS CLI and jq.
 set -euo pipefail
 : "${AWS_REGION:?Set AWS_REGION to the approved proof region}"
 export AWS_PAGER=""
