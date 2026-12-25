@@ -559,7 +559,7 @@ impl Refusal {
 fn id_name(world: &World, order: &str) -> Vec<(String, String)> {
     world
         .rows(&format!(
-            "SELECT id::text, name FROM {} ORDER BY {order}",
+            "SELECT id::text AS id_text, name FROM {} ORDER BY {order}",
             world.table("clyote_items")
         ))
         .into_iter()
@@ -1902,7 +1902,7 @@ fn committed_cursor(world: &World) -> Option<(Value, BTreeMap<String, u32>)> {
     let pointer: CommitPointer = serde_json::from_slice(&row.get::<_, Vec<u8>>(0)).unwrap();
     pointer
         .cursor_states
-        .get("items")
+        .get("[null,\"items\"]")
         .map(|state| (state.value.clone(), state.boundary_records.clone()))
 }
 
@@ -2049,7 +2049,10 @@ fn a_failed_run_keeps_its_window_commits_and_says_so() {
         .iter()
         .map(|rows| (rows.stream.as_str(), rows.records, rows.cursor.clone()))
         .collect();
-    assert_eq!(committed, [("items", 2, Some(json!("2024-01-02")))]);
+    assert_eq!(
+        committed,
+        [("[null,\"items\"]", 2, Some(json!("2024-01-02")))]
+    );
 }
 
 #[test]
