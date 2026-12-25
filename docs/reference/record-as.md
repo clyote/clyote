@@ -105,7 +105,7 @@ The cursor and `_clyote_record_json` do not change. The columns do, and the next
 
 Old rows are not rewritten. You can fill their new columns from `_clyote_record_json` with SQL. For one table with only the new columns, write to a new one: give `output` another `table_prefix` (databases and warehouses) or another `prefix` (object stores), and read the stream again with `clyote reset state <pipeline>.<stream> --yes`.
 
-With `json` or `flat` on an object store, `clyote repair --dedup when_changed` compares `_clyote_record_json` instead of the columns, so a change in a field that has no column, or an opened one, is seen.
+With `json` or `flat` on an object store, `clyote repair --dedup when_changed` compares `_clyote_record_json` instead of the columns, so a change in a field that has no column, or an opened one, is seen. A database or warehouse destination compares it whatever `record_as` says. So after a change to `json` or `flat`, and after any change on a database, `when_changed` writes nothing for a record that did not change and fills no column: use `--dedup replace`. The record is compared as text: the same instant written another way counts as a change.
 
 ## `record_as`, `flatten` and `flatten_object`
 

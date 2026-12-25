@@ -312,7 +312,11 @@ manifest declares it, in the same folder of the destination.
 | `skip_existing` | its key is not already in the folder. | Yes. |
 | `when_changed` | no row with the same key and the same content is in the folder. | Yes. |
 
-- The content is the row's own columns. With [`record_as`](record-as.md) `json` or `flat` on an object store, `_clyote_record_json` is compared instead of the columns, as databases do.
+- The content is the row's own columns. With [`record_as`](record-as.md) `json` or `flat` on an object store,
+  `_clyote_record_json` is compared instead of the columns, as databases do. Two things follow. A change to
+  one of these values leaves the record as it was, so `when_changed` writes nothing for it and fills no column:
+  use `replace`. And the text of the record is compared as it is, without the normalisation described below: the same
+  instant written another way, or a `null` sent for a field that was left out, counts as a change.
 - "In the folder" counts the rows committed before the window and the rows the repair wrote earlier, so a key
   that the source returns twice is written once.
 - The folder is the `dt=` day the row is written to, for a date-partitioned stream, or the whole stream
