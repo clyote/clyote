@@ -1,6 +1,12 @@
 use super::*;
+use crate::dedup::{deduplicate_current, merge_output_records_with_progress};
+use crate::{BatchLimits, ConfiguredRecordSink, StagedObject};
+use clyote_core::dedup::CursorType;
+use clyote_core::execution::{Compression, DestinationConfig, ObjectPort, RecordSink, WriteMode};
 use serde_json::json;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::Duration;
 
 /// The committed objects, by path.
@@ -39,28 +45,30 @@ fn row(id: u64, v: &str) -> Value {
     json!({"id": id, "v": v})
 }
 
+/// A JSON Lines object of `rows` at `path`.
+fn object(reads: &mut Reads, path: String, rows: &[Value]) -> ObjectRef {
+    let bytes = rows
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect::<String>()
+        .into_bytes();
+    let reference = ObjectRef {
+        path: path.clone(),
+        generation: 1,
+        sha256: "0".repeat(64),
+        bytes: bytes.len() as u64,
+        records: rows.len() as u64,
+    };
+    reads.0.insert(path, bytes);
+    reference
+}
+
 /// A view of JSON Lines objects, one for each of `objects`.
 fn view(reads: &mut Reads, objects: &[Vec<Value>]) -> ByObjectStream {
     let objects = objects
         .iter()
         .enumerate()
-        .map(|(number, rows)| {
-            let path = format!("part-{number}");
-            let bytes = rows
-                .iter()
-                .map(|row| format!("{row}\n"))
-                .collect::<String>()
-                .into_bytes();
-            let reference = ObjectRef {
-                path: path.clone(),
-                generation: 1,
-                sha256: "0".repeat(64),
-                bytes: bytes.len() as u64,
-                records: rows.len() as u64,
-            };
-            reads.0.insert(path, bytes);
-            reference
-        })
+        .map(|(number, rows)| object(reads, format!("part-{number}"), rows))
         .collect();
     ByObjectStream {
         name: "orders".to_owned(),
@@ -137,4 +145,402 @@ fn a_key_in_two_objects_is_found_among_colliding_digests() {
     );
 
     assert_eq!(refused, Err(ExecutionError::Budget));
+}
+
+fn rule<'a>(
+    format: DestinationFormat,
+    schema: &'a Value,
+    key: &'a [Vec<String>],
+    cursor: Option<&'a CursorColumn>,
+) -> Rule<'a> {
+    Rule {
+        format,
+        schema,
+        primary_key: key,
+        columns: KeyColumns::of(schema),
+        cursor,
+        digest: key_digest,
+    }
+}
+
+/// Merges `rows`, one for each key, into `stream`: what it did and the rows it wrote.
+fn run(
+    rule: &Rule<'_>,
+    stream: &ByObjectStream,
+    reads: &mut Reads,
+    rows: Vec<Value>,
+) -> (Merged, Vec<Value>) {
+    let mut meter = RetainedMeter::unbounded();
+    let winners = Winners::in_memory(rule, rows, &mut meter).unwrap();
+    let mut written = Vec::new();
+    let merged = merge(rule, stream, winners, &mut meter, reads, &mut |_, row| {
+        written.push(row);
+        Ok(())
+    })
+    .unwrap();
+    (merged, written)
+}
+
+fn two_objects(reads: &mut Reads) -> ByObjectStream {
+    view(
+        reads,
+        &[
+            vec![row(1, "a"), row(2, "b")],
+            vec![row(3, "c"), row(4, "d")],
+        ],
+    )
+}
+
+#[test]
+fn only_the_file_of_a_changed_key_is_written_again() {
+    let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
+    let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
+    let mut reads = Reads::default();
+    let stream = two_objects(&mut reads);
+
+    let (merged, written) = run(&rule, &stream, &mut reads, vec![row(3, "changed")]);
+
+    assert_eq!(merged.replaced, [1]);
+    assert_eq!(written, [row(4, "d"), row(3, "changed")]);
+    assert_eq!((merged.read_objects, merged.read_rows), (2, 4));
+}
+
+#[test]
+fn a_run_of_new_keys_keeps_every_file() {
+    let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
+    let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
+    let mut reads = Reads::default();
+    let stream = two_objects(&mut reads);
+
+    let (merged, written) = run(&rule, &stream, &mut reads, vec![row(5, "e")]);
+
+    assert!(merged.replaced.is_empty());
+    assert_eq!(written, [row(5, "e")]);
+}
+
+#[test]
+fn an_equal_row_touches_no_file() {
+    let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
+    let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
+    let mut reads = Reads::default();
+    let stream = two_objects(&mut reads);
+
+    let (merged, written) = run(&rule, &stream, &mut reads, vec![row(3, "c")]);
+
+    assert!(merged.replaced.is_empty());
+    assert!(written.is_empty());
+}
+
+#[test]
+fn a_lower_cursor_loses_and_touches_no_file() {
+    let schema = json!({"type": "object", "properties": {
+        "id": {"type": "integer"},
+        "at": {"type": "integer"},
+    }});
+    let key = vec![vec!["id".to_owned()]];
+    let cursor = CursorColumn {
+        field: "at".to_owned(),
+        kind: CursorType::Integer,
+    };
+    let rule = rule(DestinationFormat::Jsonl, &schema, &key, Some(&cursor));
+    let mut reads = Reads::default();
+    let stream = view(&mut reads, &[vec![json!({"id": 1, "at": 5})]]);
+
+    let (merged, written) = run(&rule, &stream, &mut reads, vec![json!({"id": 1, "at": 4})]);
+
+    assert!(merged.replaced.is_empty());
+    assert!(written.is_empty());
+}
+
+#[test]
+fn a_file_left_without_rows_leaves_the_table() {
+    let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
+    let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
+    let mut reads = Reads::default();
+    let stream = view(&mut reads, &[vec![row(1, "a")], vec![row(2, "b")]]);
+
+    let (merged, written) = run(&rule, &stream, &mut reads, vec![row(1, "changed")]);
+
+    assert_eq!(merged.replaced, [0]);
+    assert_eq!(written, [row(1, "changed")]);
+    assert_eq!(merged.copied_rows, 0);
+}
+
+#[test]
+fn a_schema_change_writes_every_file_once() {
+    let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
+    let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
+    let mut reads = Reads::default();
+    let mut stream = two_objects(&mut reads);
+    stream.schema_changed = true;
+
+    let (merged, written) = run(&rule, &stream, &mut reads, Vec::new());
+
+    assert_eq!(merged.replaced, [0, 1]);
+    assert_eq!(written.len(), 4);
+    assert_eq!(merged.copied_rows, 4);
+}
+
+#[test]
+fn a_delete_row_of_change_capture_wins_its_key() {
+    let schema = json!({"type": "object", "properties": {
+        "id": {"type": "integer"},
+        "v": {"type": "string"},
+        "_clyote_cdc_op": {"type": "string"},
+    }});
+    let key = vec![vec!["id".to_owned()]];
+    let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
+    let mut reads = Reads::default();
+    let stream = two_objects(&mut reads);
+    let delete = json!({"id": 1, "v": "a", "_clyote_cdc_op": "d"});
+
+    let (merged, written) = run(&rule, &stream, &mut reads, vec![delete.clone()]);
+
+    assert_eq!(merged.replaced, [0]);
+    assert_eq!(written.last(), Some(&delete));
+}
+
+#[test]
+fn small_files_are_written_together_and_their_count_stays_bounded() {
+    let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
+    let rule = rule(DestinationFormat::Jsonl, &schema, &key, None);
+    let mut reads = Reads::default();
+    let first = (0..100).map(|id| row(id, "seed")).collect::<Vec<_>>();
+    let mut stream = view(&mut reads, &[first]);
+    for number in 0..500_u64 {
+        let (merged, written) = run(&rule, &stream, &mut reads, vec![row(100 + number, "new")]);
+        let mut objects = stream
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(place, _)| !merged.replaced.contains(place))
+            .map(|(_, object)| object.clone())
+            .collect::<Vec<_>>();
+        objects.push(object(&mut reads, format!("run-{number}"), &written));
+        stream.objects = objects;
+        // At most 17 small files, and each other file holds half the rows of the first.
+        assert!(
+            stream.objects.len() <= SMALL_OBJECTS_KEPT + 1 + 600 / 50,
+            "run {number} left {} files",
+            stream.objects.len()
+        );
+    }
+    let rows = stream
+        .objects
+        .iter()
+        .map(|object| object.records)
+        .sum::<u64>();
+    assert_eq!(rows, 600);
+}
+
+/// Objects written by a sink, by path.
+#[derive(Clone, Default)]
+struct Written(Rc<RefCell<BTreeMap<String, Vec<u8>>>>);
+
+impl ObjectPort for Written {
+    fn put(&mut self, path: &str, data: Vec<u8>, _: Duration) -> Result<u64, ExecutionError> {
+        self.0.borrow_mut().insert(path.to_owned(), data);
+        Ok(1)
+    }
+}
+
+/// Writes `rows` as the objects of one run, at most `per_object` in each.
+fn write(
+    reads: &mut Reads,
+    format: DestinationFormat,
+    schema: &Value,
+    name: &str,
+    rows: &[Value],
+    per_object: usize,
+) -> Vec<ObjectRef> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let written = Written::default();
+    let destination = DestinationConfig {
+        date_partitioning: None,
+        bucket: "bucket".to_owned(),
+        prefix: "prefix".to_owned(),
+        format,
+        write_mode: WriteMode::Append,
+        schema: schema.clone(),
+        stream_overrides: BTreeMap::new(),
+        stream_schemas: BTreeMap::new(),
+        stream_dirs: BTreeMap::new(),
+        compact_every_runs: 1,
+        incremental_merge: false,
+        compression: Compression::Default,
+        reject_empty_overwrite: false,
+    };
+    let mut sink = ConfiguredRecordSink::new(
+        written.clone(),
+        &destination,
+        "conn".to_owned(),
+        name.to_owned(),
+        "attempt".to_owned(),
+        BatchLimits {
+            records: per_object,
+            bytes: 1 << 20,
+            upload_timeout: Duration::from_secs(1),
+        },
+    )
+    .unwrap()
+    .with_buffer_limit(1 << 22)
+    .unwrap();
+    for chunk in rows.chunks(per_object) {
+        sink.page(0, chunk).unwrap();
+    }
+    let objects = sink
+        .finish()
+        .unwrap()
+        .objects
+        .into_iter()
+        .map(StagedObject::object_ref)
+        .collect::<Vec<_>>();
+    for object in &objects {
+        let bytes = written.0.borrow()[&object.path].clone();
+        reads.0.insert(object.path.clone(), bytes);
+    }
+    objects
+}
+
+/// The rows of a view by key, which no two of its rows may share.
+fn rows_by_key(rule: &Rule<'_>, reads: &mut Reads, objects: &[ObjectRef]) -> BTreeMap<u64, Value> {
+    let mut rows = BTreeMap::new();
+    for object in objects {
+        let bytes = reads.0[&object.path].clone();
+        visit_object(
+            rule,
+            &bytes,
+            &mut RetainedMeter::unbounded(),
+            reads,
+            &mut |_, row| {
+                let id = row["id"].as_u64().unwrap();
+                assert!(
+                    rows.insert(id, row).is_none(),
+                    "key {id} is twice in a view"
+                );
+                Ok(())
+            },
+        )
+        .unwrap();
+    }
+    rows
+}
+
+#[test]
+fn by_object_equals_the_whole_merge_over_random_runs() {
+    let schema = json!({"type": "object", "required": ["id"], "properties": {
+        "id": {"type": "integer"},
+        "at": {"type": "integer"},
+        "v": {"type": "string"},
+    }});
+    let key = vec![vec!["id".to_owned()]];
+    let cursor = CursorColumn {
+        field: "at".to_owned(),
+        kind: CursorType::Integer,
+    };
+    let formats = [
+        DestinationFormat::Parquet,
+        DestinationFormat::Avro,
+        DestinationFormat::Orc,
+        DestinationFormat::Csv,
+        DestinationFormat::Jsonl,
+    ];
+    for (number, format) in formats.into_iter().enumerate() {
+        let mut state = (number as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut next = move |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound
+        };
+        for sequence in 0..200 {
+            let cursor = (sequence % 2 == 0).then_some(&cursor);
+            let rule = rule(format, &schema, &key, cursor);
+            let mut reads = Reads::default();
+            let (mut whole, mut by_object) = (Vec::new(), Vec::new());
+            for step in 0..5 {
+                let count = next(6);
+                let rows = (0..count)
+                    .map(|_| {
+                        let at = next(5);
+                        json!({
+                            "id": next(12),
+                            "at": (at < 4).then_some(at),
+                            "v": format!("v{}", next(3)),
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let name = format!("{sequence}-{step}");
+
+                let committed = whole
+                    .iter()
+                    .map(|object: &ObjectRef| reads.0[&object.path].clone())
+                    .collect::<Vec<_>>();
+                let merged = merge_output_records_with_progress(
+                    format,
+                    &schema,
+                    &committed,
+                    &mut rows.clone(),
+                    &key,
+                    cursor,
+                    1_000,
+                    1 << 20,
+                    &mut reads,
+                    &mut RetainedMeter::unbounded(),
+                )
+                .unwrap();
+                whole = write(
+                    &mut reads,
+                    format,
+                    &schema,
+                    &format!("whole-{name}"),
+                    &merged.rows,
+                    1_000,
+                );
+
+                let winners = deduplicate_current(
+                    &schema,
+                    rows,
+                    &key,
+                    cursor,
+                    1_000,
+                    1 << 20,
+                    &mut reads,
+                    &mut RetainedMeter::unbounded(),
+                )
+                .unwrap();
+                let stream = ByObjectStream {
+                    name: "orders".to_owned(),
+                    objects: by_object,
+                    proven: true,
+                    schema_changed: false,
+                    whole_first: false,
+                };
+                let (merged, written) = run(&rule, &stream, &mut reads, winners.rows);
+                by_object = stream
+                    .objects
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(place, _)| !merged.replaced.contains(place))
+                    .map(|(_, object)| object)
+                    .collect();
+                by_object.extend(write(
+                    &mut reads,
+                    format,
+                    &schema,
+                    &format!("object-{name}"),
+                    &written,
+                    3,
+                ));
+
+                assert_eq!(
+                    rows_by_key(&rule, &mut reads, &by_object),
+                    rows_by_key(&rule, &mut reads, &whole),
+                    "{format:?}, sequence {sequence}, step {step}"
+                );
+            }
+        }
+    }
 }

@@ -68,6 +68,11 @@ path = "tests/date_partitioning.rs"
 name = "incremental_merge_commit"
 path = "tests/incremental_merge_commit.rs"
 
+# standalone: reads CLYOTE_DATE_PARTITION_EVIDENCE_DIR through `date_partitioning/support.rs`
+[[test]]
+name = "merge_by_object"
+path = "tests/merge_by_object.rs"
+
 # standalone: dev/tools/clyote-ci/src/provider_conformance.rs runs three of its tests with
 # `--test object_publication --exact`
 [[test]]

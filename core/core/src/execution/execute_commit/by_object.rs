@@ -176,3 +176,7 @@ fn too_many_objects(candidate: &Candidate<'_>) -> ExecutionError {
     ));
     error
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/execution/execute_commit/by_object_tests.rs"]
+mod tests;
