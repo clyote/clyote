@@ -583,6 +583,7 @@ where
         // A note left by an earlier run of this process is not this run's.
         let _ = clyote_core::sources::failure::take_failure();
         let _ = take_refusal();
+        let _ = clyote_core::sources::warnings::take();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let destination = StoreDestination {
@@ -627,6 +628,11 @@ where
         })();
         let step_failure = clyote_core::sources::failure::take_failure();
         let refusal = take_refusal();
+        // What the source warns about, such as short CSV rows read as null: standard error, so a
+        // reader of the JSON result gets it too.
+        for warning in clyote_core::sources::warnings::take() {
+            console.err(&format!("Warning: {warning}"));
+        }
         let (terminal_state, error_code) = clyote_core::commit::run_outcome_state(&result);
         crate::telemetry::run_finished(
             &loaded.pipeline_id,

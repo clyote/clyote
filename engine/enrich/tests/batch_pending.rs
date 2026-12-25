@@ -117,6 +117,39 @@ fn the_keys_are_the_ones_a_run_looks_up_so_a_run_over_a_full_cache_calls_nobody(
 }
 
 #[test]
+fn a_collected_analysis_with_metadata_is_found_again_and_paid_once() {
+    let block = fake::analysis_with_metadata();
+    let executor = executor(&block);
+    let cache = MemoryCache::new();
+    let items = items(2);
+    let pending = executor.pending_calls(&items, &cache).unwrap();
+    assert_eq!(pending.len(), 2);
+    for call in &pending {
+        let response =
+            fake::response_for(&call.request, serde_json::json!({"summary": "a summary"}));
+        for (key, entry) in clyote_enrich::answer_entries(&call.units, &response).unwrap() {
+            cache.put(&key, &entry).unwrap();
+        }
+    }
+    assert!(executor.pending_calls(&items, &cache).unwrap().is_empty());
+
+    let model = Fake::new();
+    let make = || model.model();
+    let cancel = AtomicBool::new(false);
+    let clock = VirtualClock::new();
+    let ctx = RunContext {
+        make_model: &make,
+        cache: &cache,
+        clock: &clock,
+        spend: None,
+        cancel: &cancel,
+    };
+    let outcome = executor.run(&items, &ctx, &mut |_| Ok(()));
+    assert_eq!(model.call_count(), 0, "a model call was made");
+    assert!(outcome.rows.iter().all(|row| row.status() == "succeeded"));
+}
+
+#[test]
 fn an_item_over_the_audio_cap_has_no_call() {
     let mut block = fake::only_operations(&["transcript"]);
     block.audio.max_bytes = 10;

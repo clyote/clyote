@@ -44,6 +44,20 @@ const INTERVAL_KEY_PREFIX: &str = "interval:";
 /// The prefix of the idempotency key of a run that follows a committed run of another pipeline.
 const AFTER_KEY_PREFIX: &str = "after:";
 
+/// The code of a service that did not start because the system refused a thread for one of its
+/// loops.
+const LOOP_NOT_STARTED: &str = "CLY-SERVE-LOOP-NOT-STARTED";
+
+/// What the thread of a loop runs.
+type LoopBody = Box<dyn FnOnce() + Send>;
+
+/// The message of a service that did not start because the system refused the thread of `what`.
+pub(super) fn loop_refused(what: &str) -> String {
+    format!(
+        "{LOOP_NOT_STARTED}: the system refused a thread for {what}, so the service did not start. Raise the limit of processes and threads of the service, or its memory, and start it again."
+    )
+}
+
 /// Wall time as the loops see it: since the Unix epoch. Tests drive a virtual one.
 pub(super) trait WallClock: Send + Sync {
     fn now(&self) -> Duration;
@@ -607,19 +621,25 @@ impl Host {
     }
 
     /// Start one loop thread per pipeline that has its own timer. They end when the stop flag is
-    /// set.
-    pub(super) fn spawn_loops(self: &Arc<Self>) -> Vec<thread::JoinHandle<()>> {
+    /// set. `Err` names a pipeline whose thread the system refused: it would never run.
+    pub(super) fn spawn_loops(self: &Arc<Self>) -> Result<Vec<thread::JoinHandle<()>>, String> {
+        self.spawn_loops_with(|name, body| thread::Builder::new().name(name).spawn(body))
+    }
+
+    /// [`Self::spawn_loops`], with what starts a thread.
+    fn spawn_loops_with(
+        self: &Arc<Self>,
+        spawn: impl Fn(String, LoopBody) -> std::io::Result<thread::JoinHandle<()>>,
+    ) -> Result<Vec<thread::JoinHandle<()>>, String> {
         self.pipelines
             .iter()
             .enumerate()
             .filter(|(_, pipeline)| pipeline.after.is_none())
-            .filter_map(|(index, pipeline)| {
+            .map(|(index, pipeline)| {
                 let host = Arc::clone(self);
-                let pipeline = Arc::clone(pipeline);
-                thread::Builder::new()
-                    .name(format!("clyote-loop-{index}"))
-                    .spawn(move || host.pipeline_loop(&pipeline))
-                    .ok()
+                let looped = Arc::clone(pipeline);
+                let body: LoopBody = Box::new(move || host.pipeline_loop(&looped));
+                spawn(format!("clyote-loop-{index}"), body).map_err(|_| pipeline.id.clone())
             })
             .collect()
     }
@@ -712,9 +732,6 @@ fn lease_held(status: u16, body: &[u8]) -> bool {
         })
 }
 
-/// The keys of a run result that list what the run wrote.
-const OUTPUT_KEYS: [&str; 3] = ["outputs", "duckdb_outputs", "bigquery_outputs"];
-
 /// The run ID of a run that committed a new generation: answered `200`, `succeeded`, neither idle
 /// nor reused, and, for a Clyote run (`clyote-transform` false), with rows written: a run that read
 /// nothing new leaves the view as it was. A `clyote-transform` result lists no output of its own (each table is
@@ -726,12 +743,13 @@ fn committed_run_id(status: u16, body: &[u8], transform: bool) -> Option<String>
     }
     let value: Value = serde_json::from_slice(body).ok()?;
     let wrote = || {
-        OUTPUT_KEYS.iter().any(|key| {
-            value[key].as_array().is_some_and(|outputs| {
-                outputs
-                    .iter()
-                    .any(|output| output["records"].as_u64() != Some(0))
-            })
+        value.as_object().is_some_and(|fields| {
+            fields
+                .iter()
+                .filter(|(key, _)| super::is_output_key(key))
+                .filter_map(|(_, outputs)| outputs.as_array())
+                .flatten()
+                .any(|output| output["records"].as_u64() != Some(0))
         })
     };
     let committed = value["status"] == "succeeded"
@@ -784,10 +802,16 @@ fn after_finished_event(
     })
 }
 
-/// The event of a tick that started no run.
+/// The event of a tick that started no run. A tick with no free slot is a warning: nothing runs
+/// for the entry until its next tick, which for a daily entry is a day later.
 pub(super) fn skipped_event(pipeline_id: &str, skip: Skip) -> Value {
+    let severity = if skip == Skip::Busy {
+        "WARNING"
+    } else {
+        "INFO"
+    };
     json!({
-        "severity": "INFO",
+        "severity": severity,
         "message": "clyote_serve_interval_skipped",
         "pipeline_id": pipeline_id,
         "reason": skip.reason(),

@@ -105,7 +105,7 @@ A pipeline with no `limits` block runs with `max_requests` 100, `max_pages` 100,
 and `max_partitions` 1,000; the ceilings the loader accepts are 10,000, 10,000, 1,000,000 and 10,000.
 A fan-out over more than 1,000 parents (or more requests than the limit) therefore reads what the
 budget allows and then stops with this event, `limit: partitions` or `requests`, and `remedy` naming
-the setting and its value. `sample` and `check` warn before that, when the first page of a stream states more pages than a run may read. It is not a quiet end of the run: set `limits.max_partitions` and `limits.max_requests`
+the setting and its value, with the number of partitions the stream needs. `sample` and `check` warn before that, when the first page of a stream states more pages than a run may read. It is not a quiet end of the run: set `limits.max_partitions` and `limits.max_requests`
 for a stream that has a large parent. A parent state larger than the 64 KiB a stream keeps for its
 partitions is trimmed (first the partitions the parent no longer lists, then those with the oldest cursor), and `clyote_partition_states_evicted` says so; the
 partition read again after that starts from its first page, so its records can repeat, not vanish.

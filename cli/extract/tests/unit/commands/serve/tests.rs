@@ -134,6 +134,42 @@ fn without_a_token_a_request_from_a_web_page_starts_nothing() {
 }
 
 #[test]
+fn without_a_token_a_get_is_answered_only_under_localhost_or_an_address() {
+    let get = |host: &str| {
+        service_response(
+            &format!("GET /webhooks HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+            |_, _| panic!("a GET starts no run"),
+        )
+    };
+    // The service has no webhook, so a `GET` that gets through answers `404`.
+    for host in [
+        "localhost",
+        "localhost:8080",
+        "127.0.0.1:8080",
+        "[::1]:8080",
+        "[::1]",
+        "192.0.2.1",
+    ] {
+        let response = get(host);
+        assert!(response.starts_with("HTTP/1.1 404"), "{host}: {response}");
+    }
+    for host in ["rebind.example", "rebind.example:8080", "localhost.example"] {
+        let response = get(host);
+        assert!(response.starts_with("HTTP/1.1 403"), "{host}: {response}");
+        assert!(response.contains("host_refused"), "{response}");
+    }
+}
+
+#[test]
+fn without_a_token_a_post_is_answered_under_any_name() {
+    let response = service_response(
+        "POST /run HTTP/1.1\r\nHost: host.docker.internal:8080\r\nContent-Length: 0\r\n\r\n",
+        |_, _| (200, br#"{"status":"succeeded"}"#.to_vec()),
+    );
+    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+}
+
+#[test]
 fn service_rejects_invalid_key_without_starting_execution() {
     let response = service_response(
         "POST /run HTTP/1.1\r\nHost: localhost\r\nx-clyote-idempotency-key: bad key\r\n\r\n",
@@ -539,6 +575,24 @@ fn service_success_projection_keeps_only_duckdb_output_fields() {
     assert_eq!(output["stream"], "users");
     assert_eq!(output["table"], "clyote_users");
     assert_eq!(output["records"], 3);
+}
+
+#[test]
+fn service_success_projection_keeps_where_each_other_destination_wrote() {
+    let raw = br#"{"run_id":"run-1","status":"succeeded","postgres_outputs":[{"stream":"orders","schema":"public","table":"orders","records":3,"diagnostics":"private"}],"sheets_outputs":[{"stream":"orders","spreadsheet_id":"private","tab":"orders","records":3}],"checkpoint_outputs":[{"stream":"orders"}]}"#;
+    let (status, body) = project_service_output(true, raw, b"");
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        value["postgres_outputs"],
+        serde_json::json!([{"stream":"orders","schema":"public","table":"orders","records":3}])
+    );
+    assert_eq!(
+        value["sheets_outputs"],
+        serde_json::json!([{"stream":"orders","tab":"orders","records":3}])
+    );
+    assert!(value.get("checkpoint_outputs").is_none());
+    assert!(!String::from_utf8(body).unwrap().contains("private"));
 }
 
 #[test]

@@ -796,10 +796,16 @@ pub struct BudgetRefusal {
     pub requests: usize,
     /// The value of the limit that ended the run, when the limit is a count of `limits`.
     pub ceiling: Option<usize>,
+    /// The least value of that limit that would have let the run go on, when the run knows it: the
+    /// partitions of a stream are counted before the first is read.
+    pub needed: Option<usize>,
     /// Of `max_pages` and `max_requests`, the other one allows no more than `ceiling`: raising
     /// the first alone would stop the run at the same place.
     pub paired: bool,
 }
+
+/// The most `limits.max_partitions` may be.
+const MAX_PARTITIONS: usize = 10_000;
 
 impl BudgetRefusal {
     /// The limit that ended the run, its value and what raises it.
@@ -814,6 +820,19 @@ impl BudgetRefusal {
         let Some(ceiling) = self.ceiling else {
             return self.limit.remedy().to_owned();
         };
+        match self.needed {
+            Some(needed) if needed <= MAX_PARTITIONS => {
+                return format!(
+                    "The stream has at least {needed} partitions and {key} is {ceiling}. Raise {key} to {needed} or more (at most {MAX_PARTITIONS}) or read fewer parents"
+                );
+            }
+            Some(needed) => {
+                return format!(
+                    "The stream has at least {needed} partitions and a run reads at most {MAX_PARTITIONS}, so raising {key} ({ceiling}) is not enough. Read fewer parents"
+                );
+            }
+            None => {}
+        }
         if !self.paired {
             return format!("The run reached {key} ({ceiling}). {}", self.limit.remedy());
         }

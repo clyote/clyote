@@ -252,10 +252,16 @@ pub fn take_refused_host() -> Option<String> {
     REFUSED_HOST.with(|refused| refused.borrow_mut().take())
 }
 
-/// The line of a database source's refusal noted on this thread, taken: the terminal line of a
-/// run gives the table, the column and what to do, which the failure's code alone does not.
+/// The line of a database source's refusal, or of another one that says what to do, noted on this
+/// thread, taken: the terminal line of a run gives it, which the failure's code alone does not.
 pub fn take_refused_source() -> Option<String> {
     REFUSED_SOURCE.with(|refused| refused.borrow_mut().take())
+}
+
+/// Keeps `line`, which starts with the code of the failure it explains, for
+/// [`take_refused_source`].
+pub(crate) fn note_refused_line(line: String) {
+    REFUSED_SOURCE.with(|refused| *refused.borrow_mut() = Some(line));
 }
 
 /// Notes that `component` stopped at `step` with commit `error`, unless the run already noted a

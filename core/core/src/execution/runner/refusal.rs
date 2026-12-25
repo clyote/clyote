@@ -60,6 +60,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let refusal = execution::BudgetRefusal {
                 limit,
                 ceiling,
+                needed: None,
                 paired,
                 memory_limit_bytes: metrics.limit_bytes,
                 memory_held_bytes: memory.used(),
@@ -91,13 +92,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         error: ExecutionError,
     ) -> ExecutionError {
         if matches!(error.primary_error(), ExecutionError::Budget)
-            && self.usage.take_fan_out_refusal()
+            && let Some(partitions) = self.usage.take_fan_out_refusal()
         {
             let memory = Arc::clone(self.usage.memory());
             let metrics = memory.metrics();
             let refusal = execution::BudgetRefusal {
                 limit: execution::BudgetLimit::Partitions,
                 ceiling: Some(self.limits.partitions),
+                needed: Some(partitions),
                 paired: false,
                 memory_limit_bytes: metrics.limit_bytes,
                 memory_held_bytes: memory.used(),
@@ -113,6 +115,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 requests: self.report.requests,
             };
             self.sink.budget_refused(index, &refusal);
+            // Not every destination logs the event: the terminal line says it for all.
+            crate::sources::failure::note_refused_line(format!(
+                "{}: {}.",
+                error.code(),
+                refusal.remedy()
+            ));
         }
         error
     }

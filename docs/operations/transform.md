@@ -518,7 +518,7 @@ pipelines:
 ```
 
 - **`after: <pipeline_id>`.** The entry has no timer of its own. It runs once after each run of the named
-  pipeline that committed a new generation: a Clyote run that wrote rows, or a transform run that is not idle; never
+  pipeline that committed a new generation: a Clyote run that wrote rows, to any destination, or a transform run that is not idle; never
   a run that read nothing new, an idle run or a reused one. Its idempotency key is `after:<run ID of that run>`, so two
   processes that saw one commit derive one run ID, and the lease refuses the second.
 - **One at a time, coalesced.** A follow-up that finds the pipeline running, or no slot free, is held: one per

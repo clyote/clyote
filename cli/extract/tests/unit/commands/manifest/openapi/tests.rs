@@ -265,3 +265,32 @@ fn records_path_and_primary_key_are_for_one_stream_of_several() {
     let (manifest, _) = made("all", &two_lists(), &[]);
     assert_eq!(manifest["streams"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn a_text_of_the_document_reaches_a_gap_or_a_refusal_as_one_line() {
+    let odd = |text: &str| {
+        text.chars()
+            .any(|one| one.is_control() || matches!(one, '\u{2028}' | '\u{2029}'))
+    };
+    let path = "/zz\ninjected: \u{1b}[2J\u{2028}\u{2029}{id}";
+    let mut document = one_list();
+    document["paths"][path] = listing("zz", record());
+    let (manifest, gaps) = made("one-line-gaps", &document, &[]);
+    assert!(manifest.get("injected").is_none(), "{manifest}");
+    assert!(
+        gaps.iter()
+            .any(|gap| gap.contains("GET /zz injected:  [2J  {id}")),
+        "{gaps:?}"
+    );
+    assert!(!gaps.iter().any(|gap| odd(gap)), "{gaps:?}");
+
+    // A refusal lists each reason on its own line, and names a reference it cannot follow.
+    let skipped = no_stream(&["skipped GET /a\u{1b}b: deprecated".to_owned()]);
+    assert!(
+        skipped.ends_with("\n  skipped GET /a b: deprecated"),
+        "{skipped}"
+    );
+    let reference = json!({"$ref": "#/a\u{1b}b"});
+    let unresolved = resolve_ref(&document, &reference, &mut Vec::new()).unwrap_err();
+    assert_eq!(unresolved, "unresolved $ref `#/a b`");
+}

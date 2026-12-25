@@ -26,6 +26,8 @@ pub trait Blobs: Send + Sync {
     fn put(&self, name: &str, bytes: &[u8]) -> Result<(), String>;
     /// The object, or `None` when there is none. An object over `max_bytes` is an error.
     fn read(&self, name: &str, max_bytes: usize) -> Result<Option<Vec<u8>>, String>;
+    /// The size of the object in bytes, or `None` when there is none.
+    fn size(&self, name: &str) -> Result<Option<u64>, String>;
     /// The names of the objects below the folder `prefix` (which ends in `/`), in name order.
     fn list(&self, prefix: &str) -> Result<Vec<String>, String>;
     /// The object name a URI of this store names, or `None` for any other URI.
@@ -90,6 +92,14 @@ impl Blobs for LocalBlobs {
         std::fs::read(&path)
             .map(Some)
             .map_err(|error| format!("read failed: {error}"))
+    }
+
+    fn size(&self, name: &str) -> Result<Option<u64>, String> {
+        match std::fs::metadata(self.path(name)?) {
+            Ok(metadata) => Ok(Some(metadata.len())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("read failed: {error}")),
+        }
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<String>, String> {
@@ -178,6 +188,17 @@ impl Blobs for GcsBlobs {
         self.client()
             .read_generation(&self.bucket, name, object.generation, max_bytes, TIMEOUT)
             .map_err(|error| format!("read failed: {error:?}"))
+    }
+
+    fn size(&self, name: &str) -> Result<Option<u64>, String> {
+        let listed = self
+            .client()
+            .list_sized_objects(&self.bucket, name, MAX_LISTED, TIMEOUT)
+            .map_err(|error| format!("list failed: {error:?}"))?;
+        Ok(listed
+            .iter()
+            .find(|object| object.path == name)
+            .map(|object| object.bytes))
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<String>, String> {

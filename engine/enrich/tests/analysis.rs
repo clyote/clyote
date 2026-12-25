@@ -564,3 +564,82 @@ fn a_prompt_file_is_refused_on_an_analysis() {
         "{found:?}"
     );
 }
+
+/// [`analysis`] of the input column `message`, asked with the visitor's name as `metadata`.
+fn with_metadata(mut operation: Value) -> EnrichBlock {
+    operation["from"] = json!("input.message");
+    operation["metadata"] = json!("Visitor: {{ visitor_name }}");
+    block(operation)
+}
+
+/// Two items that say the same, of two visitors.
+fn same_message() -> Vec<ExecItem> {
+    let mut items = items(2);
+    for item in &mut items {
+        item.columns
+            .insert("message".to_owned(), json!("call me back"));
+    }
+    items
+}
+
+#[test]
+fn the_same_text_with_other_metadata_is_asked_again_and_kept() {
+    let block = with_metadata(analysis());
+    let items = same_message();
+    let cache = MemoryCache::new();
+    let fake = Fake::new();
+    run(&block, &items[..1], &fake, &cache, None);
+    run(&block, &items[1..], &fake, &cache, None);
+    assert_eq!(fake.call_count(), 2, "one answer for each visitor");
+
+    let again = Fake::new();
+    let outcome = run(&block, &items, &again, &cache, None);
+    assert_eq!(again.call_count(), 0, "both answers are kept");
+    assert_eq!(outcome.stats.cache_hits, 8);
+}
+
+/// Answers kept without the `metadata` of their row are not found again. The calls that ask once more
+/// count against the token limit as any call does.
+#[test]
+fn a_stage_that_asks_again_for_its_metadata_stops_at_its_token_limit() {
+    let cache = MemoryCache::new();
+    let mut without = analysis();
+    without["from"] = json!("input.message");
+    run(&block(without), &same_message(), &Fake::new(), &cache, None);
+    let kept = cache.len();
+
+    let mut asks_again = with_metadata(analysis());
+    asks_again.rate.max_concurrency = 1;
+    let budget = asks_again.budget.as_mut().unwrap();
+    // With an input cap the fake model counts 1000 tokens of input: a call reserves 2000 and is
+    // billed 1100.
+    budget.max_input_tokens_per_item = Some(200_000);
+    budget.max_output_tokens_per_item = Some(1000);
+    budget.max_tokens = Some(2500);
+    let fake = Fake::new();
+    let outcome = run(&asks_again, &same_message(), &fake, &cache, None);
+    assert_eq!(fake.call_count(), 1, "the second call would pass the limit");
+    let Some(StopReason::TokenLimit(reached)) = &outcome.stop else {
+        panic!("{:?}", outcome.stop);
+    };
+    assert_eq!(reached.used, 1100);
+    assert!(cache.len() > kept, "the answer that was paid is kept");
+}
+
+#[test]
+fn a_backfill_reads_the_entries_a_run_kept_under_its_metadata() {
+    let cache = MemoryCache::new();
+    let items = same_message();
+    let before = with_metadata(with_fields(&["mood", "reason"]));
+    run(&before, &items, &Fake::new(), &cache, None);
+
+    let after = with_metadata(analysis());
+    let mut options = RunOptions::new("herbarium-memos-enriched", ENRICHED_AT);
+    options.backfill = Some(names(&["mood"]));
+    let executor = Executor::new(&after, "memo_enrichment", plans(&after), options).unwrap();
+    // `mood` is held and `tone` is not: writing the row again would empty `tone`.
+    assert_eq!(
+        executor.backfill_visits(&items, &cache).unwrap(),
+        [false, false]
+    );
+}

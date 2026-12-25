@@ -554,3 +554,43 @@ fn a_total_the_calls_would_pass_stops_the_step_before_it_submits() {
     assert_eq!(rig.calls("POST"), 0);
     assert!(rig.jobs().is_empty());
 }
+
+#[test]
+fn a_job_takes_no_more_request_bytes_than_its_limit() {
+    let mut rig = rig("stage-bytes", Ops::TranscriptOnly, FAST, None);
+    // Every request is larger than a byte, so each goes in a job of its own.
+    rig.stage = stage_of(&rig.valid, &rig.results, &rig.store).with_byte_limits(1, usize::MAX);
+    let items = rig.items(0, 3);
+    let first = rig.waiting(&items, 0);
+    assert!(first.submitted.is_some(), "{first:?}");
+    assert_eq!(first.queued_calls, 2);
+    assert_eq!(rig.jobs().len(), 1);
+    assert_eq!(rig.jobs()[0].calls, 1);
+    assert_eq!(rig.waiting(&items, 10_000).queued_calls, 1);
+    assert!(rig.jobs().iter().all(|job| job.calls == 1));
+    assert_eq!(rig.jobs().len(), 2);
+}
+
+#[test]
+fn an_output_file_over_the_limit_is_left_for_a_run_that_can_read_it() {
+    let mut rig = rig(
+        "stage-unread",
+        Ops::TranscriptOnly,
+        "    poll_interval_seconds: 10\n    submit_interval_seconds: 60\n",
+        None,
+    );
+    rig.batch.lock().unwrap().running_polls = 0;
+    rig.stage = stage_of(&rig.valid, &rig.results, &rig.store).with_byte_limits(usize::MAX, 16);
+    let items = rig.items(0, 2);
+    rig.waiting(&items, 0);
+    assert!(rig.advance(&items, 10).is_err());
+    let message = rig.stage.take_unread().expect("a message");
+    assert!(message.contains(".jsonl"), "{message}");
+    assert!(message.contains("at most 16"), "{message}");
+    assert_eq!(rig.jobs()[0].phase, JobPhase::Open);
+
+    // A run that may read the file collects the same job.
+    rig.stage = stage_of(&rig.valid, &rig.results, &rig.store);
+    assert!(matches!(rig.advance(&items, 20).unwrap(), Step::Ready(_)));
+    assert_eq!(rig.calls("POST"), 1);
+}

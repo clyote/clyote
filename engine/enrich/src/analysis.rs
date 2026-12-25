@@ -263,13 +263,22 @@ pub fn resolve_instructions(
     Ok(())
 }
 
-/// The key of a unit's entry for one input: the input is the audio's SHA-256 or the text's.
-pub fn input_key(audio_sha256: Option<&str>, text: Option<&str>) -> Option<String> {
-    match (audio_sha256, text) {
-        (Some(sha), _) => Some(format!("audio:{sha}")),
-        (None, Some(text)) => Some(format!("text:{}", text_digest(text))),
-        (None, None) => None,
-    }
+/// The key of a unit's entry for one input: the input is the audio's SHA-256 or the text's, with the
+/// rendered `metadata` of the operation when it has one, because the model is asked with it.
+pub fn input_key(
+    audio_sha256: Option<&str>,
+    text: Option<&str>,
+    metadata: Option<&str>,
+) -> Option<String> {
+    let input = match (audio_sha256, text) {
+        (Some(sha), _) => format!("audio:{sha}"),
+        (None, Some(text)) => format!("text:{}", text_digest(text)),
+        (None, None) => return None,
+    };
+    Some(match metadata {
+        Some(metadata) => format!("{input};metadata:{}", text_digest(metadata)),
+        None => input,
+    })
 }
 
 /// Where a unit's entry for one input is kept.
@@ -849,3 +858,7 @@ pub fn all_properties(analysis: &Analysis) -> Vec<(String, Value)> {
         .flat_map(|unit| unit.properties.iter().map(|(n, s)| (n.clone(), s.clone())))
         .collect()
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/analysis/tests.rs"]
+mod tests;

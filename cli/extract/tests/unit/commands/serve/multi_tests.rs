@@ -282,7 +282,7 @@ fn started_rig(
         &clock,
         &stopping,
     );
-    let loops = host.spawn_loops();
+    let loops = host.spawn_loops().unwrap();
     let rig = Rig {
         clock,
         stopping,
@@ -467,6 +467,17 @@ fn the_process_cap_holds_and_a_tick_without_a_slot_is_skipped() {
     assert_eq!(total("skipped_busy"), 12);
     assert_eq!(total("skipped_running"), 0);
     rig.stop();
+}
+
+#[test]
+fn a_tick_without_a_free_slot_is_a_warning_that_names_the_entry() {
+    let busy = skipped_event("daily", Skip::Busy);
+    assert_eq!(busy["severity"], "WARNING");
+    assert_eq!(busy["pipeline_id"], "daily");
+    assert_eq!(busy["reason"], "skipped_busy");
+    for skip in [Skip::Running, Skip::Backoff] {
+        assert_eq!(skipped_event("daily", skip)["severity"], "INFO");
+    }
 }
 
 #[test]
@@ -847,6 +858,74 @@ fn only_a_succeeded_run_that_wrote_and_is_neither_idle_nor_reused_committed() {
     // A run ID that is not a UUID still gets a follow-up, under a key of its own.
     let generated = after_key("");
     assert!(generated.starts_with("after:") && crate::commands::valid_idempotency_key(&generated));
+}
+
+#[test]
+fn a_run_into_any_destination_is_followed_when_it_wrote_rows() {
+    let id = "00000000-0000-4000-8000-000000000007";
+    for destination in clyote_core::destinations::catalog_ids() {
+        let key = match destination {
+            // Discards its rows: there is nothing to follow.
+            "devnull" => continue,
+            "azure_blob" | "gcs" | "local" | "s3" => "outputs".to_owned(),
+            other => format!("{other}_outputs"),
+        };
+        for (records, followed) in [(2, true), (0, false)] {
+            let mut result = json!({"run_id": id, "status": "succeeded"});
+            result[key.as_str()] =
+                json!([{"stream": "orders", "records": records, "spreadsheet_id": "kept out"}]);
+            // The answer of the service, as a child run and a hosted run both give it.
+            let (status, body) = crate::commands::serve::project_service_output(
+                true,
+                result.to_string().as_bytes(),
+                b"",
+            );
+            let answer: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                answer[key.as_str()],
+                json!([{"stream": "orders", "records": records}]),
+                "{destination}"
+            );
+            assert_eq!(
+                committed_run_id(status, &body, false),
+                followed.then(|| id.to_owned()),
+                "{destination}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_loop_the_system_refuses_a_thread_for_is_named() {
+    let clock = VirtualClock::new();
+    // Stopped, so that the loop that does start ends at once.
+    let stopping = Arc::new(AtomicBool::new(true));
+    let runner = FakeRunner::new(&clock, &stopping, BTreeMap::new());
+    let host = host(
+        vec![
+            HostedPipeline::new("orders".into(), "default".into(), SECOND),
+            HostedPipeline::new("customers".into(), "default".into(), SECOND),
+        ],
+        &[],
+        1,
+        &runner,
+        &clock,
+        &stopping,
+    );
+    let refused = host.spawn_loops_with(|name, body| {
+        if name == "clyote-loop-1" {
+            Err(std::io::Error::from(std::io::ErrorKind::WouldBlock))
+        } else {
+            thread::Builder::new().name(name).spawn(body)
+        }
+    });
+    assert_eq!(refused.err(), Some("customers".to_owned()));
+    let message = loop_refused("the timer of `customers`");
+    assert!(
+        message.starts_with("CLY-SERVE-LOOP-NOT-STARTED: "),
+        "{message}"
+    );
+    assert!(message.contains("`customers`"), "{message}");
 }
 
 #[test]

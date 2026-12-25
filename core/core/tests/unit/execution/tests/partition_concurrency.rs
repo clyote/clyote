@@ -141,6 +141,7 @@ fn partitions_past_the_ceiling_are_refused_before_the_first_is_read_and_say_so()
         partitions: 4,
         ..Limits::default()
     };
+    let _ = crate::sources::failure::take_refused_source();
     let (result, sink, http) = fan_out(1, false, None, &limits);
     assert!(result.is_err());
     assert_eq!(http.maximum.load(Ordering::Acquire), 0);
@@ -148,6 +149,24 @@ fn partitions_past_the_ceiling_are_refused_before_the_first_is_read_and_say_so()
     assert_eq!(
         sink.refusals[0].limit,
         crate::execution::BudgetLimit::Partitions
+    );
+    let mut refusal = sink.refusals[0].clone();
+    assert_eq!(
+        refusal.remedy(),
+        "The stream has at least 6 partitions and limits.max_partitions is 4. Raise \
+         limits.max_partitions to 6 or more (at most 10000) or read fewer parents"
+    );
+    // The terminal line of the run says it too, whatever the destination.
+    assert_eq!(
+        crate::sources::failure::take_refused_source().unwrap(),
+        format!("CLY-RUN-BUDGET: {}.", refusal.remedy())
+    );
+    // A number that the setting does not take is not advised.
+    refusal.needed = Some(10_001);
+    assert_eq!(
+        refusal.remedy(),
+        "The stream has at least 10001 partitions and a run reads at most 10000, so raising \
+         limits.max_partitions (4) is not enough. Read fewer parents"
     );
 }
 

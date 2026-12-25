@@ -308,6 +308,10 @@ pub(crate) fn bootstrap_manifest(
             .into(),
     );
     gaps.push("cursor_sync: not derived from OpenAPI; add a cursor for incremental streams".into());
+    // A gap holds words of the document, and goes into a comment of the draft and to the terminal.
+    for gap in &mut gaps {
+        *gap = one_line(gap);
+    }
 
     let mut manifest = Map::new();
     manifest.insert(
@@ -493,12 +497,21 @@ fn no_stream(gaps: &[String]) -> String {
     }
     for reason in skipped.iter().take(SHOWN) {
         text.push_str("\n  ");
-        text.push_str(reason);
+        text.push_str(&one_line(reason));
     }
     if skipped.len() > SHOWN {
         text.push_str(&format!("\n  and {} more", skipped.len() - SHOWN));
     }
     text
+}
+
+/// `text` of the document on one line: each control character, and each of the two Unicode line
+/// ends that older YAML readers take as one, is a space.
+fn one_line(text: &str) -> String {
+    text.replace(
+        |character: char| character.is_control() || matches!(character, '\u{2028}' | '\u{2029}'),
+        " ",
+    )
 }
 
 fn check_depth(value: &Value, depth: usize) -> Result<(), String> {
@@ -823,15 +836,18 @@ fn resolve_ref<'a>(
             return Err("openapi $ref chain exceeds maximum depth".into());
         }
         if visited.iter().any(|seen| seen == reference) {
-            return Err(format!("openapi $ref cycle detected at {reference}"));
+            return Err(format!(
+                "openapi $ref cycle detected at {}",
+                one_line(reference)
+            ));
         }
         let pointer = reference
             .strip_prefix('#')
-            .ok_or_else(|| format!("unsupported external $ref `{reference}`"))?;
+            .ok_or_else(|| format!("unsupported external $ref `{}`", one_line(reference)))?;
         visited.push(reference.to_owned());
         current = doc
             .pointer(pointer)
-            .ok_or_else(|| format!("unresolved $ref `{reference}`"))?;
+            .ok_or_else(|| format!("unresolved $ref `{}`", one_line(reference)))?;
     }
     Ok(current)
 }
