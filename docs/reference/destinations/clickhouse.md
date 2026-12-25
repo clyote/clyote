@@ -4,7 +4,7 @@
 
 | Fact | clickhouse |
 |---|---|
-| Evidence | The write modes ran against a ClickHouse 25.8 server; the rest against stand-ins. |
+| Evidence | The write modes and a run with date columns run against ClickHouse servers; the rest against stand-ins. |
 | Stability | Experimental |
 | Cargo feature | `clickhouse` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
@@ -17,14 +17,14 @@
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: reads the control table. `reset state`: not verified for this destination. `ops clean`: no. `repartition`: no. |
 | Required settings | `url`, `database`, `user_secret`, `password_secret` |
-| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The lease, the cursor and a whole `clyote run` did not, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
+| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The sweep also runs one whole run of the destination, in `append`, with `date` and `date-time` columns, against 25.8 and 26.8. The cursor and `clyote run` did not run, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
 
 
 > [!WARNING]
 > **Experimental.** The ClickHouse destination is experimental: its write modes are proven against one ClickHouse server, and the rest against stand-ins only; behaviour and settings may change in a later release.
 >
 > The adapter's tests check the exact statements it sends and their order against a transport fake.
-> One more test writes to a disposable ClickHouse server and reads the tables back. It runs in the
+> Two more tests write to a disposable ClickHouse server and read the tables back. They run in the
 > full sweep before a release, not on every pull request.
 
 `type: clickhouse` writes extracted streams into ClickHouse over the HTTP interface using `clyote-http` (rustls).
@@ -81,6 +81,15 @@ Every stream is validated before the first data statement of any stream is sent.
 
 Every `DateTime64(6, 'UTC')` value, of a control column or of a `date-time` column of the schema, is sent in UTC as `YYYY-MM-DD hh:mm:ss.ffffff`, which a server reads under its default settings before and after 26.5. A text with an offset is converted to UTC, one without an offset is read as UTC, and a text that is not a date and time goes as it is. `_clyote_record_json` keeps what the source sent.
 
+## Dates outside 1900 to 2299
+
+A `date` column of the schema is a `Date32` column and a `date-time` column a `DateTime64(6, 'UTC')` column. A server before 26.8 (`Date32`) or 26.7 (`DateTime64`) holds only the years 1900 to 2299 in them, and puts another year at the nearest end without an error: `9999-12-31` becomes `2299-12-31`. When a row holds such a year, the run asks the server what it does with one, and a later server keeps the value. On an earlier server:
+
+- in an optional column that is not the primary key or the cursor, the value is written as null, and the row lists it in `field_changes` of `_clyote_metadata_json` (`nulled`, `type_mismatch`);
+- in a required column, the primary key or the cursor, the value goes as it is and the server stores its nearest date. The row says nothing of it. Servers 26.5 and 26.6 refuse a date-time before 1900 there, and the run fails.
+
+The run warns, in `publication_warnings` of its result and in the log, with the number of such values of each column of a table. `_clyote_record_json` keeps what the source sent.
+
 ## Schema drift
 
 ClickHouse takes no `schema_drift` value: `clyote validate` refuses the key. An `append` into a table whose columns differ from the declared ones, a new column included, is refused with `append_layout_mismatch` before any row is written; the refusal has run against a server. An overwrite replaces the table, so it takes the new columns. See [Schema drift](../schema-drift.md).
@@ -128,6 +137,11 @@ Against ClickHouse 25.8 in a container, with a table of one `Int64` and one `Str
 - `overwrite_deduped` drops a key that is no longer in the origin, read with `FINAL`.
 - `append` adds the rows of a new run, adds nothing when a published run is repeated, and refuses a
   table with another layout with `append_layout_mismatch`, before any row is written.
+
+Against 25.8 and 26.8, one whole run of the destination (the run claim, the control table, staging
+and an `append`, not `clyote run`) with `date` and `date-time` columns, optional and required
+(`dates_far_from_today_are_kept_or_named` in the same file): instants read back as sent, and dates
+outside 1900 to 2299 are handled as [above](#dates-outside-1900-to-2299).
 
 ## What was not verified
 

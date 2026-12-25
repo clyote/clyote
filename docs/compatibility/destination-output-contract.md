@@ -510,3 +510,8 @@ is still refused). On both, the stream's primary-key and cursor columns, which
 rank deduplicated rows, are never nulled. DuckDB stages source records
 unchanged, so it nulls no value. The mapping identity is unchanged: column
 shapes are the same, and appends stay compatible with history written before.
+
+A ClickHouse server before 26.7 (`date-time`) or 26.8 (`date`) holds only the years 1900 to 2299.
+There a date outside them in an optional column outside the primary key and the cursor is `nulled`,
+with `type_mismatch`
+([ClickHouse](../reference/destinations/clickhouse.md#dates-outside-1900-to-2299)).

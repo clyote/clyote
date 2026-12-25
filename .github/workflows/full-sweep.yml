@@ -232,6 +232,16 @@ jobs:
         options: >-
           --health-cmd "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping"
           --health-interval 5s --health-timeout 5s --health-retries 24
+      clickhouse-new:
+        # A server that holds every year of a date; the one above holds 1900 to 2299.
+        image: clickhouse/clickhouse-server:26.8@sha256:2f548b4632e55e93297649ce2f2a0ce3074b75cace2a8e160dc44d42674634e2
+        env:
+          CLICKHOUSE_SKIP_USER_SETUP: '1'
+        ports:
+          - 8123/tcp
+        options: >-
+          --health-cmd "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping"
+          --health-interval 5s --health-timeout 5s --health-retries 24
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -245,6 +255,18 @@ jobs:
           mkdir -p target/ci/sweep
           cargo test --locked -p clyote-clickhouse --test clickhouse_tests -- --ignored --exact integration_write_modes_and_recovery_against_clickhouse --nocapture 2>&1 | tee target/ci/sweep/clickhouse.log
           dev/scripts/count-executed-tests.sh 'ClickHouse integration' target/ci/sweep/clickhouse.log 1
+      - name: ClickHouse dates against the server that clamps them
+        env:
+          CLYOTE_TEST_CLICKHOUSE_URL: http://127.0.0.1:${{ job.services.clickhouse.ports['8123'] }}
+        run: |
+          cargo test --locked -p clyote-clickhouse --test clickhouse_tests -- --ignored --exact dates_far_from_today_are_kept_or_named --nocapture 2>&1 | tee target/ci/sweep/clickhouse-dates.log
+          dev/scripts/count-executed-tests.sh 'ClickHouse dates' target/ci/sweep/clickhouse-dates.log 1
+      - name: ClickHouse dates against the server that keeps them
+        env:
+          CLYOTE_TEST_CLICKHOUSE_URL: http://127.0.0.1:${{ job.services.clickhouse-new.ports['8123'] }}
+        run: |
+          cargo test --locked -p clyote-clickhouse --test clickhouse_tests -- --ignored --exact dates_far_from_today_are_kept_or_named --nocapture 2>&1 | tee target/ci/sweep/clickhouse-dates-new.log
+          dev/scripts/count-executed-tests.sh 'ClickHouse dates, 26.8' target/ci/sweep/clickhouse-dates-new.log 1
       - name: Retain the ClickHouse logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
