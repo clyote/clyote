@@ -660,7 +660,6 @@ extract:
     config:
       url: {url}
       database: default
-      table_prefix: {prefix}
       allow_insecure_http_loopback: true
     secrets:
       user_secret: env:CLYOTE_TEST_CLICKHOUSE_USER
@@ -670,6 +669,7 @@ extract:
       sync_mode: full_refresh
   output:
     write_mode: overwrite_deduped
+    table_prefix: {prefix}
 "
             ),
         )
