@@ -1625,13 +1625,19 @@ fn with_a_zone(n: u32) -> String {
     format!("{}T00:00:00Z", day(n))
 }
 
-/// What the dated stream adds to its records: nothing, or `seen_at`, a copy of `updated_at` that
-/// is or is not the cursor.
+/// An `add_fields` that writes the cursor the source sends, on a stream that leaves
+/// `transform_before_filtering` unset.
+const WRITES_CURSOR: &str =
+    "    transformations:\n      add_fields:\n        updated_at: \"{{ record['updated_at'] }}\"\n";
+
+/// What the dated stream adds to its records: nothing, `seen_at`, a copy of `updated_at` that is
+/// or is not the cursor, or `updated_at` over itself without `transform_before_filtering`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Adds {
     Nothing,
     Cursor,
     AnotherField,
+    OverCursor,
 }
 
 /// One live run into a `local` destination partitioned by the day of the cursor: two rows on each
@@ -1674,23 +1680,26 @@ fn dated(
     let mut pipeline = fs::read_to_string(ws.dir.join(PIPELINE_FILE))
         .expect("read the pipeline")
         .replacen("\"2026-02-01\"", &format!("\"{}\"", stamp(1)), 1);
-    let manifest = if adds == Adds::Nothing {
-        manifest
-    } else {
-        let column = "      val: { type: string }\n";
-        pipeline = pipeline.replacen(
-            column,
-            &format!("{column}      seen_at: {{ type: string }}\n"),
-            1,
-        );
-        let column = "        val: { type: string }\n";
-        manifest
-            .replacen(column, &format!("{column}        seen_at: {{ type: string }}\n"), 1)
-            .replacen(
-                "    records_path: [items]\n",
-                "    records_path: [items]\n    transform_before_filtering: true\n    transformations:\n      add_fields:\n        seen_at: \"{{ record['updated_at'] }}\"\n",
+    let records = "    records_path: [items]\n";
+    let manifest = match adds {
+        Adds::Nothing => manifest,
+        Adds::OverCursor => manifest.replacen(records, &format!("{records}{WRITES_CURSOR}"), 1),
+        Adds::Cursor | Adds::AnotherField => {
+            let column = "      val: { type: string }\n";
+            pipeline = pipeline.replacen(
+                column,
+                &format!("{column}      seen_at: {{ type: string }}\n"),
                 1,
-            )
+            );
+            let column = "        val: { type: string }\n";
+            manifest
+                .replacen(column, &format!("{column}        seen_at: {{ type: string }}\n"), 1)
+                .replacen(
+                    records,
+                    "    records_path: [items]\n    transform_before_filtering: true\n    transformations:\n      add_fields:\n        seen_at: \"{{ record['updated_at'] }}\"\n",
+                    1,
+                )
+        }
     };
     fs::write(ws.dir.join("manifests/shape/manifest.yaml"), manifest).expect("write the manifest");
     // The pipeline ends inside its `output` block, so the policy goes at its end.
@@ -1789,3 +1798,69 @@ fn local_replace_holds_each_row_once_when_add_fields_makes_the_cursor() {
     replace_two_days(&ws);
     assert_eq!(dest.rows("items"), seeded, "each row once");
 }
+
+/// The period's rows are found in date folders by the value `add_fields` wrote, and the records of
+/// the source are judged by the value they were sent with: refused before anything happens.
+#[test]
+fn local_replace_is_refused_when_add_fields_writes_the_cursor_of_a_date_partitioned_stream() {
+    let mut dest = Local::new();
+    let format = "%Y-%m-%dT%H:%M:%SZ";
+    let (api, ws, seeded) = dated(&mut dest, format, with_a_zone, false, Adds::OverCursor);
+    let requests = api.requests();
+    for operation in ["plan", "run"] {
+        let refused = ws.exec(&ws.repair_args(
+            operation,
+            "2026-02-03",
+            "2026-02-05",
+            "replace",
+            &["--client-side-range"],
+        ));
+        assert_eq!(refused.0, Some(2), "{operation}: {}", printed(&refused));
+        assert!(
+            printed(&refused).contains("CLY-REPAIR-REPLACE-ADDED-CURSOR"),
+            "{operation}: {}",
+            printed(&refused)
+        );
+    }
+    assert_eq!(api.requests(), requests, "nothing was requested");
+    assert_eq!(dest.rows("items"), seeded, "nothing was removed");
+}
+
+/// Without date folders the repair runs, and says once, not once for each window, that the cursor
+/// is written after the records are judged by it.
+fn replace_warns_once_where_add_fields_writes_the_cursor(dest: &mut dyn Dest) {
+    let label = dest.label();
+    let stream = Shape::Children.stream();
+    let api = Source::start(seeded_items(&[("p1", 1000), ("p2", 2000)]));
+    let ws = Workspace::new(dest, &api, Shape::Children);
+    let path = ws.dir.join("manifests/shape/manifest.yaml");
+    let after = "        incremental_dependency: true\n";
+    let manifest = fs::read_to_string(&path)
+        .expect("read the manifest")
+        .replacen(after, &format!("{after}{WRITES_CURSOR}"), 1);
+    fs::write(&path, manifest).expect("write the manifest");
+    let (code, live, err) = ws.live();
+    assert_eq!(code, Some(0), "{label}: live run: {live} {err}");
+    let seeded = dest.rows(stream);
+    for (operation, said) in [
+        ("plan", "add_fields_writes_cursor"),
+        ("run", "add_fields writes the cursor"),
+    ] {
+        let answer =
+            ws.exec(&ws.repair_args(operation, "2026-02-03", "2026-02-05", "replace", &[]));
+        assert_eq!(answer.0, Some(0), "{label}: {}", printed(&answer));
+        let warnings = answer.1["warnings"].to_string();
+        assert_eq!(warnings.matches(said).count(), 1, "{label}: {warnings}");
+    }
+    assert_eq!(
+        dest.rows(stream),
+        seeded,
+        "{label}: the same values, each row once"
+    );
+}
+
+on_both!(
+    replace_warns_once_where_add_fields_writes_the_cursor,
+    local_replace_warns_once_where_add_fields_writes_the_cursor,
+    duckdb_replace_warns_once_where_add_fields_writes_the_cursor
+);

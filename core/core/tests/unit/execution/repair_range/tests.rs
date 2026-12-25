@@ -1415,3 +1415,43 @@ fn a_window_bound_the_cursor_column_cannot_hold_is_refused_naming_the_type_and_t
     let refusal = end_only.check_bounds_representable(&date).unwrap_err();
     assert!(refusal.detail.contains("2026-03-02T12:00:00Z"), "{refusal}");
 }
+
+/// `add_fields` writes the cursor, and a record of the source is judged by the one it was sent with.
+#[test]
+fn a_replace_over_a_cursor_that_add_fields_writes_is_refused_by_date_and_warned_elsewhere() {
+    let (mut source, pipeline) = with_cursor(day_cursor());
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":[
+        {"type":"FieldSpec","path":["date"],"value":"{{ record['modified'] }}"}
+    ]}]);
+    let partitioned = DestinationConfig {
+        date_partitioning: Some(
+            crate::date_partitioning::DatePartitionPolicy::new(
+                vec!["date".into()],
+                crate::date_partitioning::DateFieldKind::DateTime,
+            )
+            .unwrap(),
+        ),
+        ..destination(DestinationFormat::Parquet, WriteMode::Append)
+    };
+    let asked = request("2026-03-01", "2026-03-04", "P1D");
+    let by_date = plan_for(&source, &pipeline, partitioned.clone());
+    let refused = by_date.resolve_repair(&asked, Some(&pointer(&by_date, "2026-05-01")));
+    assert_eq!(code_of(refused), RepairRefusalCode::ReplaceAddedCursor);
+
+    let whole = plan_for(
+        &source,
+        &pipeline,
+        destination(DestinationFormat::Parquet, WriteMode::Append),
+    );
+    let resolved = whole
+        .resolve_repair(&asked, Some(&pointer(&whole, "2026-05-01")))
+        .unwrap();
+    assert!(resolved.replace_warning().is_some());
+
+    source["streams"][0]["reader"]["record_select"]["transform_before_filtering"] = json!(true);
+    let judged_after = plan_for(&source, &pipeline, partitioned);
+    let resolved = judged_after
+        .resolve_repair(&asked, Some(&pointer(&judged_after, "2026-05-01")))
+        .unwrap();
+    assert_eq!(resolved.replace_warning(), None);
+}

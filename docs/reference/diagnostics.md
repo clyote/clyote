@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1021 codes in 117 families.
+1022 codes in 117 families.
 
 ## adapter
 
@@ -1210,6 +1210,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-REPAIR-NOT-FOUND` | No repair of the pipeline has the given ID, so nothing is abandoned. | Check the ID with clyote list repairs. |
 | `CLY-REPAIR-OVERLAP` | A repair's range overlaps an open repair of the same stream. | Continue that repair, or abandon it. |
 | `CLY-REPAIR-PARTITION-STATE-FULL` | The saved position is full and may have dropped partitions, so --dedup replace cannot tell which to read again and would delete their rows. | Abandon an open replacing repair first, then use --dedup skip_existing or when_changed, which delete nothing and need a primary key. |
+| `CLY-REPAIR-REPLACE-ADDED-CURSOR` | A replacing repair of a date partitioned stream whose add_fields writes the cursor cannot tell which rows of a period to remove. | Use --dedup skip_existing or when_changed, with a primary key, or transform_before_filtering: true in a Pipeline with a new id and destination. |
 | `CLY-REPAIR-REPLACE-IGNORED` | A replacing repair got an ignored error that is not a 404 or 410 from a partition or parent, so nothing of the window was committed or deleted. | Run it again when the source answers, or leave a partition or parent that never answers out of the list, which deletes its rows of the period. |
 | `CLY-REPAIR-REPLACE-MEMORY` | The objects holding rows of a replacing window do not fit the memory budget to be rewritten, so nothing of the window was committed or deleted. | Raise --memory-limit-bytes and run the repair again. |
 | `CLY-REPAIR-REPLACE-READ` | The objects that hold rows of a replacing repair's window could not be read, so nothing of the window was committed or deleted. | Run the repair again once storage is readable. |
