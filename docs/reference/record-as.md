@@ -45,7 +45,7 @@ Beside these, every table has the five control columns and `_clyote_record_json`
 
 The top-level fields that the primary key and the cursor name are columns with every value, as they are with `fields`. `json` keeps them and `flat` never opens them: a key such as `["customer", "id"]` keeps `customer` as one JSON column. Deduplication and [repair](repair.md) need those columns, and a table does not change its columns when you change its write mode. A stream with neither has, with `json`, only the control columns and `_clyote_record_json`.
 
-With `json`, a stream does not need a declared schema.
+With `json`, the columns of the keys and cursors come from the schema, and a stream does not need one for its other fields. A key or cursor that no schema declares has no column, and `clyote validate` warns: `append` and `overwrite` run, but the deduplicating write modes and [repair](repair.md) need that column. Declare it in the schema of the stream.
 
 ## What `flat` opens
 

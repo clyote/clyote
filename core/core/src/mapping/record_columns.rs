@@ -29,6 +29,8 @@ pub(crate) struct RecordColumns {
     /// The word of `record_as`; none with `fields`.
     word: Option<&'static str>,
     streams: BTreeMap<usize, StreamColumns>,
+    /// With `json`, the streams whose key or cursor fields have no column.
+    without_columns: Vec<(String, Vec<String>)>,
 }
 
 impl RecordColumns {
@@ -60,7 +62,20 @@ impl RecordColumns {
         Self {
             word: Some(word),
             streams,
+            without_columns: Vec::new(),
         }
+    }
+
+    /// The same, saying which streams have key or cursor fields that got no column.
+    pub(crate) fn without_columns(self, without_columns: Vec<(String, Vec<String>)>) -> Self {
+        Self {
+            without_columns,
+            ..self
+        }
+    }
+
+    pub(crate) fn keys_without_column(&self) -> &[(String, Vec<String>)] {
+        &self.without_columns
     }
 
     pub(crate) fn word(&self) -> &'static str {
@@ -81,6 +96,7 @@ impl RecordColumns {
                 .filter(|(index, columns)| !columns.opened.is_empty() && keep(**index))
                 .map(|(index, columns)| (*index, columns.clone()))
                 .collect(),
+            without_columns: Vec::new(),
         }
     }
 

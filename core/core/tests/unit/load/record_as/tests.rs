@@ -173,6 +173,23 @@ fn json_takes_a_stream_that_declares_no_schema() {
 }
 
 #[test]
+fn json_names_the_keys_and_cursors_that_get_no_column() {
+    let declared = object(json!({"id": {"type": "integer"}, "note": {"type": "string"}}));
+    let selection = selection(vec![stream(
+        "orders",
+        Some(declared),
+        &["id", "updated_at"],
+    )]);
+    let mut destination = json!({"type": "postgres"});
+    let (word, _) = apply(&mut destination, Some(json!("json")), &selection).unwrap();
+    assert_eq!(
+        keys_without_column(word, &destination, &selection),
+        [("orders".to_owned(), vec!["updated_at".to_owned()])]
+    );
+    assert!(keys_without_column(RecordAs::Fields, &destination, &selection).is_empty());
+}
+
+#[test]
 fn json_always_writes_properties() {
     assert_eq!(
         json_of(Some(json!({"type": "object"})), &[]),

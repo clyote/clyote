@@ -815,16 +815,14 @@ fn load_resolved_documents(
     };
     // The run reads what the schemas were: see `ExecutionPlan::authored_schema_of`.
     let authored = record_as_word.is_some().then(|| destination.clone());
-    let (record_as, recast) = record_as::apply(
-        &mut destination,
-        record_as_word,
-        &record_as::Selection {
-            source_type: sources::SourceType::API.as_str(),
-            stage: pipeline.get("transform").is_some() || pipeline.get("enrich").is_some(),
-            per_stream,
-            streams,
-        },
-    )?;
+    let selection = record_as::Selection {
+        source_type: sources::SourceType::API.as_str(),
+        stage: pipeline.get("transform").is_some() || pipeline.get("enrich").is_some(),
+        per_stream,
+        streams,
+    };
+    let (record_as, recast) = record_as::apply(&mut destination, record_as_word, &selection)?;
+    let keyless = record_as::keys_without_column(record_as, &destination, &selection);
     let destination_bytes = if derived || protect_rewrote || recast {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     } else {
@@ -987,12 +985,13 @@ fn load_resolved_documents(
         record_as == record_as::RecordAs::Json,
     )?;
     if let Some(authored) = authored.filter(|_| record_as != record_as::RecordAs::Fields) {
-        plan.set_record_columns(crate::mapping::RecordColumns::new(
+        let columns = crate::mapping::RecordColumns::new(
             record_as.word(),
             &schema_drift::names_of(&source),
             &authored,
             &destination,
-        ));
+        );
+        plan.set_record_columns(columns.without_columns(keyless));
     }
     plan.bind_protection(protected, &source, &pipeline, Some(&destination))
         .map_err(ValidationFailure)?;

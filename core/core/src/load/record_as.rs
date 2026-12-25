@@ -169,6 +169,36 @@ pub(super) fn apply(
     Ok((record_as, true))
 }
 
+/// With `json`, each selected stream with its key and cursor fields that have no column in
+/// `destination` as [`apply`] wrote it: no schema declares them.
+pub(super) fn keys_without_column(
+    record_as: RecordAs,
+    destination: &Value,
+    selection: &Selection<'_>,
+) -> Vec<(String, Vec<String>)> {
+    if record_as != RecordAs::Json {
+        return Vec::new();
+    }
+    selection
+        .streams
+        .iter()
+        .filter_map(|stream| {
+            let columns = destination
+                .get("stream_schemas")
+                .and_then(|schemas| schemas.get(&stream.name))
+                .or_else(|| destination.get("schema"))
+                .and_then(|schema| schema.get("properties"));
+            let missing: Vec<String> = stream
+                .keys
+                .iter()
+                .filter(|key| columns.is_none_or(|columns| columns.get(key.as_str()).is_none()))
+                .cloned()
+                .collect();
+            (!missing.is_empty()).then(|| (stream.name.clone(), missing))
+        })
+        .collect()
+}
+
 fn refuse(code: &'static str, message: &'static str) -> ValidationFailure {
     ValidationFailure(vec![diagnostic(code, "destination", AT, message)])
 }
