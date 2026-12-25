@@ -310,7 +310,7 @@ no new row replaces is a committed row that the replacement still has to write. 
 merge, which a view that is already deduplicated takes, does keep only keys for the committed
 objects it does not rewrite. The buffer therefore admits about `buffer / (3.3 x JSON bytes per
 row)` rows in all: at the default 64 MiB and 1.09 KB rows, about 19,000 rows, which is why 10,000
-committed and 10,000 new rows are refused and 5,000 + 5,000 are not (31 MiB; the gate's refusal case is 40,000 + 10,000). Size from the largest
+committed and 10,000 new rows do not fit and 5,000 + 5,000 do (31 MiB). Size from the largest
 row, not the average.
 
 What a user sees when the buffer is exceeded, with no spill directory: while the run's rows arrive,
@@ -692,7 +692,7 @@ through `SSL_CERT_FILE`); the cgroup counts the child, the provider that feeds i
 | `gate_cli_gzip_jsonl`, `gate_cli_dense_json` | the shipped `clyote sample` on gzip JSON lines (40 and 160 pages) and on the dense ordinary-JSON page |
 | `gate_cli_run_gcs` | the shipped `clyote run` of the default build on the same gzip JSON lines as `gate_cli_gzip_jsonl` (40 and 160 pages): extraction, Avro staging, publication and commit to a fake Cloud Storage in the same cgroup (`CLYOTE_GCS_LOOPBACK_ENDPOINT`, anonymous credentials) |
 | `gate_dedup_overwrite_avro`, `gate_dedup_overwrite_refused` | the bounded dedup mode at 10,000 rows (a tenth repeating keys) and at 40,000 rows, which the default budget refuses |
-| `gate_dedup_append_avro`, `gate_dedup_append_refused` | `append_deduped` at the 512 MiB instance budgets (128 MiB run, 64 MiB buffer), in memory: a committed view of 5,000 rows merged with 5,000 new rows, a tenth of them replacing committed ids; and a view of 40,000 rows with 10,000 new rows, which the buffer refuses |
+| `gate_dedup_append_avro`, `gate_dedup_append_refused`, `gate_dedup_append_by_file` | `append_deduped` at the 512 MiB instance budgets (128 MiB run, 64 MiB buffer), in memory: a committed view of 5,000 rows merged with 5,000 new rows, a tenth of them replacing committed ids; a view of 40,000 rows that holds one key twice with 10,000 new rows, which is refused; and a view of 40,000 rows with 10,000 new rows under a limit of 20,000 rows a run, merged one file at a time |
 | `gate_async_export`, `gate_async_export_refused` | an asynchronous export whose 40,000-row report is held whole, and the same at 160,000 rows, refused |
 | `gate_dense_json_page`, `gate_json_items_page` | a 4 MiB response of tiny objects, one selected record, through ordinary JSON (the audit's unchanged manifest) and through `JsonItemsDecode` |
 | `gate_gzip_json_page`, `gate_wide_skipped_object_page` | the dense page under `GzipDecode`, and a page whose skipped part is one object of 100,000 keys |

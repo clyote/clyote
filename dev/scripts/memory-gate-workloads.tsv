@@ -33,6 +33,7 @@ gate_dedup_overwrite_avro	single	extracted	test-binary
 gate_dedup_overwrite_refused	single	refused	test-binary
 gate_dedup_append_avro	single	extracted	test-binary
 gate_dedup_append_refused	single	refused	test-binary
+gate_dedup_append_by_file	single	extracted	test-binary
 gate_async_export	single	extracted	test-binary
 gate_async_export_refused	single	refused	test-binary
 gate_gzip_json_page	single	extracted	test-binary
