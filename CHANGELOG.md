@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Fixed
+
+- **A DuckDB table larger than the limits of a run takes the next `append_deduped` run.** The destination counted the whole table after the merge against `limits.max_records` and `limits.max_total_bytes`, so a table with more rows (100,000 by default) took no further run. It counts the rows the run brings, one for each key. `overwrite_deduped` is bounded as before, because its rows are the whole new table. If you used these limits as a ceiling for the table, they are not one now. See [Size of a deduplicated table](docs/reference/destinations/duckdb.md#size-of-a-deduplicated-table).
+
 ## [0.4.4] - 2026-12-26
 
 ### Added

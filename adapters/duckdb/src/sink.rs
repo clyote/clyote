@@ -15,7 +15,7 @@ use crate::*;
 mod repair_window;
 #[path = "sink_tables.rs"]
 mod sink_tables;
-use crate::apply::{apply_stage, ensure_output_table, payload_name};
+use crate::apply::{apply_stage, ensure_output_table};
 use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{ControlValues, RowInput, canonical_json};
 use sink_tables::{ensure_state_table, write_cursor_state};
@@ -975,7 +975,7 @@ impl StagedRun {
             {
                 return Err("empty_overwrite_rejected".to_owned());
             }
-            apply_stage(
+            let winners = apply_stage(
                 &transaction,
                 config,
                 &durable,
@@ -1007,28 +1007,18 @@ impl StagedRun {
                 table: config.table_name(stream),
                 records: published_records.max(0) as u64,
             };
-            if matches!(
-                write_mode,
-                WriteMode::AppendDeduped | WriteMode::OverwriteDeduped
-            ) {
-                deduplicated_rows = deduplicated_rows
-                    .checked_add(published.records)
-                    .ok_or("deduplication_limit_exceeded")?;
-                let stream_bytes: i64 = transaction
-                    .query_row(
-                        &format!("SELECT COALESCE(SUM(strlen(CAST({} AS VARCHAR))), 0) FROM {output_table}", payload_name()),
-                        [],
-                        |row| row.get(0),
-                    )
-                    .map_err(|_| "database_read_failed".to_owned())?;
-                deduplicated_bytes = deduplicated_bytes
-                    .checked_add(u64::try_from(stream_bytes).map_err(|_| "database_read_failed")?)
-                    .ok_or("deduplication_limit_exceeded")?;
-                if deduplicated_rows > limits.records as u64
-                    || deduplicated_bytes > limits.total_bytes as u64
-                {
-                    return Err("deduplication_limit_exceeded".to_owned());
-                }
+            // The limits of a run bound what the run brings, not what the table holds: the merge
+            // is the engine's, and the rows already there are not read into the run.
+            deduplicated_rows = deduplicated_rows
+                .checked_add(winners.rows)
+                .ok_or("deduplication_limit_exceeded")?;
+            deduplicated_bytes = deduplicated_bytes
+                .checked_add(winners.bytes)
+                .ok_or("deduplication_limit_exceeded")?;
+            if deduplicated_rows > limits.records as u64
+                || deduplicated_bytes > limits.total_bytes as u64
+            {
+                return Err("deduplication_limit_exceeded".to_owned());
             }
             external_outputs.push(ExternalCommittedOutput {
                 stream: stream.clone(),
