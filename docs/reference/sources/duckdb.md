@@ -25,6 +25,8 @@ The `duckdb` source type reads tables of a DuckDB database file. DuckDB neither 
 folder it runs. When no file is at the path beside the Pipeline and one is at the same path of the current folder,
 where releases before 0.3.2 looked, the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places.
 
+A view can read other files of this machine, so read a file from somebody else only through its tables.
+
 ## Values
 
 | Type in DuckDB | In the record |
