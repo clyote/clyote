@@ -14,7 +14,7 @@ use clyote_core::{
 };
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::{self, Places, Refused, Selection, Selector};
+use clyote_runtime::pipeline_arg::{self, PipelineOption, Places, Refused, Selection, Selector};
 use serde_json::{Value, json};
 
 use super::{
@@ -64,9 +64,8 @@ enum RemoveCommand {
         /// The id of the stage.
         #[arg(id = "name", value_name = "STAGE")]
         id: String,
-        /// The pipeline of the stage, by name or file; not needed when there is only one.
-        #[arg(long)]
-        pipeline: Option<PathBuf>,
+        #[command(flatten)]
+        pipeline: PipelineOption,
         #[command(flatten)]
         consent: Consent,
     },
@@ -134,12 +133,13 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
         RemoveCommand::Manifest { id, dir, consent } => (plan_manifest(&dir, &id), consent),
         RemoveCommand::Stage {
             id,
-            mut pipeline,
+            pipeline,
             consent,
         } => {
             const COMMAND: &str = "remove stage";
-            let path = match pipeline_arg::resolve_flag(&mut pipeline, COMMAND, json)
-                .and_then(|()| pipeline_arg::require_option(pipeline, COMMAND))
+            let path = match pipeline
+                .resolve(COMMAND, json)
+                .and_then(|pipeline| pipeline_arg::require_option(pipeline, COMMAND))
             {
                 Ok(path) => path,
                 Err(code) => return code,

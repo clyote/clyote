@@ -116,7 +116,7 @@ The comparison above sees only the schema you declared. A source can start to se
 
 A commit unit ends at each checkpoint and at the end of the run. A report lists at most 64 names, each cut to 128 bytes; further occurrences are counted, not listed. Only top-level fields count, in line with "Only top-level fields are columns". The check reads the records after the source's transformations (`remove_fields`, `add_fields`, renames) and before the mapping to the destination, and it applies to the streams a source reads: a transform or enrich stage writes its own tables and has no such check. The key `additionalProperties` of the JSON Schema stays informative (it only changes the `mismatching` count of the source schema observation); it is not read as `refuse`.
 
-To learn the new field, run `clyote infer schema --pipeline <file>` and let `additive: apply` add the column on the next run.
+To learn the new field, run `clyote infer schema -s <file>` and let `additive: apply` add the column on the next run.
 
 ## What a refusal does
 

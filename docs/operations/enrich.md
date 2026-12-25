@@ -91,7 +91,7 @@ The tests in `cli/clyote/tests/stages.rs` run `clyote run --with-enrich` over su
 
 `clyote run --with-enrich`, `clyote validate pipeline`, `clyote run --plan` and the `clyote enrich taxonomy` commands take one stage as `PIPELINE.STAGE`, needed where the
 Pipeline holds more than one `clyote enrich` stage (`CLY-STAGE-REQUIRED`) and refused when it names none
-(`CLY-STAGE-NOT-FOUND`). `clyote create stage --pipeline FILE --kind enrich` adds a stage from flags: the stream,
+(`CLY-STAGE-NOT-FOUND`). `clyote create stage -s FILE --kind enrich` adds a stage from flags: the stream,
 what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYPE_PREFIX`), the taxonomy or the default
 one to propose and approve, the model and `--enrich-max-tokens`. The model is `--enrich-model PROJECT/LOCATION/NAME` for
 `vertex`; for a [local model](#enrich-with-a-local-model-experimental) it is `--enrich-provider ollama --enrich-model NAME`; for a

@@ -101,7 +101,7 @@ A `transform` stage is held by the same Pipeline, under its `transform` key. `cl
 
 ```sh
 # 4. Add a transform stage to the Pipeline. The default is one output table for the one selected stream.
-clyote create stage --pipeline github-issues --kind transform
+clyote create stage -s github-issues --kind transform
 ```
 
 The lines it adds to `pipeline.yaml` begin with these; `properties` goes on with every column of the stream:

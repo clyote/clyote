@@ -217,8 +217,7 @@ fn manifest_helper(
     }
     let manifest = admitted.path("manifest");
     if manifest.as_os_str().is_empty() {
-        argv.push("--pipeline".into());
-        argv.push(admitted.pipeline().into());
+        argv.push(path_flag("--select", admitted.pipeline()));
     } else {
         // A manifest named alone gets the values of this call and no other. The directory of the
         // project is the file itself, which holds no Pipeline whose secrets could be taken.

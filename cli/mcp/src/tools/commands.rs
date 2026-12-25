@@ -370,7 +370,7 @@ pub(super) fn show_run(
     let mut argv = words(&["show", "run", "--json"]);
     let pipeline = admitted.pipeline();
     if !pipeline.as_os_str().is_empty() {
-        argv.push(path_flag("--pipeline", pipeline));
+        argv.push(path_flag("--select", pipeline));
     }
     argv.push("--".into());
     let file = admitted.path("run");
@@ -437,8 +437,8 @@ pub(super) fn create_stage(
             .workdir
             .inside(directory, taxonomy, &pointer("enrich_taxonomy"))?;
     }
-    let mut argv = words(&["create", "stage", "--json", "--pipeline"]);
-    argv.push(path.into());
+    let mut argv = words(&["create", "stage", "--json"]);
+    argv.push(path_flag("--select", path));
     for name in STAGE_OPTIONS {
         // The stream a stage reads is `--stream` for both kinds of stage.
         let flag = match *name {

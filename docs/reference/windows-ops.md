@@ -73,7 +73,7 @@ bucket and the prefix of the destination from the Pipeline.
 $pipeline = 'PIPELINE_FILE'
 $runId = '00000000-0000-0000-0000-000000000001'
 
-& $clyote show run $runId --pipeline $pipeline --json
+& $clyote show run $runId -s $pipeline --json
 & $clyote ops history audit $pipeline --json
 & $clyote ops clean $raw --plan --json
 ```
@@ -84,10 +84,10 @@ needs `--yes` without a terminal.
 If you use a DuckDB destination, use executables built with the `duckdb`
 feature. For dynamically linked executables, copy the matching Windows x86_64
 `duckdb.dll` into the executable directory before running them. Pass the DuckDB
-Pipeline document to the command (`show run` takes it with `--pipeline`):
+Pipeline document to the command (`show run` takes it with `-s`):
 
 ```powershell
-& $clyote show run $runId --pipeline $pipeline --json
+& $clyote show run $runId -s $pipeline --json
 & $clyote ops history audit $pipeline --json
 ```
 

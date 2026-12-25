@@ -1978,7 +1978,7 @@ mod tests {
         let schema = input_schema(tool, true);
         assert_eq!(schema["required"], json!(["pipeline", "kind"]));
         assert_eq!(schema["properties"]["transform_input"]["type"], "array");
-        // Every option of the command but `--pipeline` is an argument of the same name, beside
+        // Every option of the command but `--select` is an argument of the same name, beside
         // the stage's `name`.
         for name in STAGE_OPTIONS {
             assert!(schema["properties"].get(*name).is_some(), "{name}");

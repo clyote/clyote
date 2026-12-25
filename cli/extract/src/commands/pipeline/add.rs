@@ -24,9 +24,8 @@ pub(crate) struct AddArgs {
     /// The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`.
     #[arg(value_name = "STAGE")]
     name: Option<String>,
-    /// The pipeline to add the stage to, by name or file; not needed when there is only one.
-    #[arg(long)]
-    pipeline: Option<PathBuf>,
+    #[command(flatten)]
+    pipeline: clyote_runtime::pipeline_arg::PipelineOption,
     /// What the stage does: `transform` (SQL over the committed view) or `enrich` (model classification).
     #[arg(long, value_parser = ["transform", "enrich"])]
     kind: String,
@@ -103,10 +102,12 @@ struct Done {
 }
 
 pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
-    use clyote_runtime::pipeline_arg::{require_option, resolve_flag};
+    use clyote_runtime::pipeline_arg::require_option;
     const COMMAND: &str = "create stage";
-    let pipeline = match resolve_flag(&mut args.pipeline, COMMAND, json)
-        .and_then(|()| require_option(args.pipeline.clone(), COMMAND))
+    let pipeline = match args
+        .pipeline
+        .resolve(COMMAND, json)
+        .and_then(|pipeline| require_option(pipeline, COMMAND))
     {
         Ok(path) => path,
         Err(code) => return code,
