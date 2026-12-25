@@ -7,6 +7,7 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use clyote_core::Diagnostic;
 use clyote_core::commit::{
     ManifestCounts, ManifestInputs, RunFailure, RunManifest, SourceSyncMode, TerminalStatus,
     WriteMode,
@@ -20,7 +21,6 @@ use clyote_core::execution::{ExecutionError, Mode, RecordSink};
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::output_contract::{ControlValues, RowInput, RunLoad, canonical_json};
 use clyote_core::sources::{SourceRunContext, execute_selected};
-use clyote_core::{Diagnostic, ValidatedConfiguration};
 use serde_json::{Value, json};
 
 const DESTINATION_TYPE: &str = "devnull";
@@ -457,13 +457,4 @@ pub fn register_devnull() -> Result<(), &'static str> {
     .map_err(|_| "devnull contract registration rejected")?;
     destinations::register_runtime(DESTINATION_TYPE, Arc::new(DevNullRuntime));
     Ok(())
-}
-
-pub fn devnull_config(loaded: &ValidatedConfiguration) -> Option<&DevNullConfig> {
-    loaded
-        .external_destination
-        .as_ref()?
-        .as_any()
-        .downcast_ref::<LoadedDevNull>()
-        .map(|l| &l.0)
 }

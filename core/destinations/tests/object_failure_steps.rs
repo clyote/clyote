@@ -1,7 +1,7 @@
 //! A failing runtime: each object-store runtime refuses a destination document it cannot use, and
 //! the refusal names its component and step (the terminal event's `component` and `step`) with a
 //! registered code and nothing of the document.
-#![allow(unused_imports, dead_code)]
+#![cfg(any(feature = "s3", feature = "azure", feature = "localfs"))]
 use std::time::Duration;
 
 use clyote_core::destinations::DestinationRuntime;
@@ -16,7 +16,6 @@ fn no_secrets() -> Result<Box<dyn SecretBackend>, &'static str> {
 }
 
 /// Checks `document` with `runtime` and returns the code it refuses with and the step it noted.
-#[cfg(any(feature = "s3", feature = "azure", feature = "localfs"))]
 fn refusal(
     runtime: &dyn DestinationRuntime,
     document: &serde_json::Value,
