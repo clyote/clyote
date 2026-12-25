@@ -648,6 +648,22 @@ impl RecordSink for Staging {
         self.repair.is_some() || self.window_commits.is_some()
     }
 
+    fn discard_uncommitted(&mut self, stream_index: usize) -> SinkResult<bool> {
+        if self.window_commits.is_none() {
+            return Ok(false);
+        }
+        let stage = self
+            .tables
+            .get_mut(&stream_index)
+            .ok_or(ExecutionError::Sink)?;
+        // A new session has none of the staging tables, so the statement fails on one.
+        self.session
+            .batch(&format!("TRUNCATE TABLE {}", stage.name), TIMEOUT)
+            .map_err(|_| ExecutionError::Sink)?;
+        stage.count = 0;
+        Ok(true)
+    }
+
     fn source_schema_observations(
         &mut self,
         observations: &BTreeMap<usize, SourceSchemaObservation>,
@@ -724,6 +740,20 @@ impl RecordSink for Staging {
             .get(&stage.layout.stream)
             .cloned()
             .ok_or(ExecutionError::Sink)?;
+        // Refused before the bulk insert starts: a session dropped in the middle of one takes the
+        // staged rows with it, and a run that stops at its last commit still has to clear them.
+        for record in records {
+            // Admission covers a conservative allowance for field encoding, the TDS UTF-16 copy
+            // and the negotiated packet scratch, one row at a time.
+            let estimate = clyote_core::execution::retained_value_bytes(record)
+                .saturating_mul(16)
+                .saturating_add(stage.layout.columns.len().saturating_mul(128))
+                .saturating_add(128 * 1024);
+            if estimate > self.buffer.limit_bytes {
+                return Err(ExecutionError::Budget);
+            }
+            self.buffer.peak_buffered_bytes = self.buffer.peak_buffered_bytes.max(estimate);
+        }
         let (runtime, client) = self.session.existing().map_err(|_| ExecutionError::Sink)?;
         let result = runtime.block_on(async {
             tokio::time::timeout(TIMEOUT, async {
@@ -732,20 +762,10 @@ impl RecordSink for Staging {
                     .await
                     .map_err(|_| ExecutionError::Sink)?;
                 for record in records {
-                    // Admission covers a conservative allowance for field encoding, the TDS
-                    // UTF-16 copy and the negotiated packet scratch, one row at a time.
-                    let estimate = clyote_core::execution::retained_value_bytes(record)
-                        .saturating_mul(16)
-                        .saturating_add(stage.layout.columns.len().saturating_mul(128))
-                        .saturating_add(128 * 1024);
-                    if estimate > self.buffer.limit_bytes {
-                        return Err(ExecutionError::Budget);
-                    }
                     if !record.is_object() {
                         refusal::note("value_refused");
                         return Err(ExecutionError::Sink);
                     }
-                    self.buffer.peak_buffered_bytes = self.buffer.peak_buffered_bytes.max(estimate);
                     let row = stage.row(stream_index, stage.count as usize, record, &context)?;
                     bulk.send(row).await.map_err(|_| ExecutionError::Sink)?;
                     stage.count = stage.count.checked_add(1).ok_or(ExecutionError::Sink)?;

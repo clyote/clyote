@@ -191,15 +191,17 @@ committed outcome and publishes nothing a second time.
 
 ### Window commits
 
-An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits each
-window as it is read: that is the default for a Pipeline with one selected stream and no quality
-checks, and `commit_granularity: window` asks for it. Each window is one transaction with the steps
+An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits while it
+reads: by default for a Pipeline with one selected stream and no quality checks, when
+[a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
+`commit_granularity: window`. Each of these commits is one transaction with the steps
 above, except that the run stays active and leaves no run record: its staged rows move into the
 table, the staging is emptied, and the cursor and the pointer advance with them. A reader sees the
-rows of a window as soon as it commits. When the answer to such a commit is lost, the destination
+rows of a commit as soon as it lands. When the answer to such a commit is lost, the destination
 reads the pointer back; the staging went with the connection, so the run stops there and the next
 one goes on from the pointer. A table created or widened for a committed window stays when the run
-fails later. `commit_granularity: run` publishes once, at the end.
+fails later. A run that reaches a limit after a commit empties the staging and succeeds, with
+windows remaining. `commit_granularity: run` publishes once, at the end.
 
 ## Schema evolution
 

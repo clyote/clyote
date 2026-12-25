@@ -726,6 +726,30 @@ impl clyote_core::execution::RecordSink for PostgresRecordSink {
         self.repair.is_some() || self.window_commits.is_some()
     }
 
+    fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool, ExecutionError> {
+        if self.window_commits.is_none() {
+            return Ok(false);
+        }
+        let state = self
+            .streams
+            .get_mut(&stream_index)
+            .ok_or(ExecutionError::Sink)?;
+        let mut guard = lock(&self.session).map_err(|_| ExecutionError::Sink)?;
+        guard.client().map_err(|_| ExecutionError::Sink)?;
+        // A new connection has none of the staging tables: the rows went with the old one.
+        if guard.epoch != self.epoch {
+            return Err(ExecutionError::Sink);
+        }
+        guard
+            .client()
+            .map_err(|_| ExecutionError::Sink)?
+            .batch_execute(&format!("TRUNCATE {}", stage_qualified(stream_index)))
+            .map_err(|_| ExecutionError::Sink)?;
+        self.records = self.records.saturating_sub(state.next_ordinal);
+        state.next_ordinal = 0;
+        Ok(true)
+    }
+
     fn checkpoint(
         &mut self,
         stream_index: usize,

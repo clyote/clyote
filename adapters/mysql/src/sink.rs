@@ -832,6 +832,27 @@ impl RecordSink for Sink {
         self.repair.is_some() || self.window_commits.is_some()
     }
 
+    fn discard_uncommitted(
+        &mut self,
+        stream_index: usize,
+    ) -> std::result::Result<bool, ExecutionError> {
+        if self.window_commits.is_none() {
+            return Ok(false);
+        }
+        let stream = self
+            .streams
+            .get_mut(&stream_index)
+            .ok_or(ExecutionError::Sink)?;
+        // Whatever the count says: a page that failed may have left some of its rows.
+        self.db
+            .lock()
+            .map_err(|_| ExecutionError::Sink)?
+            .text(&format!("DELETE FROM {}", quote(&stream.stage)), IO)
+            .map_err(|_| ExecutionError::Sink)?;
+        stream.rows = 0;
+        Ok(true)
+    }
+
     fn checkpoint(
         &mut self,
         stream_index: usize,
