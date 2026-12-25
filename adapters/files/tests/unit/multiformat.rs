@@ -1785,3 +1785,31 @@ fn xlsx_shared_strings_are_counted_as_they_are_read() {
     assert_eq!(read(256 << 10), Err(DecodeError::Budget));
     assert_eq!(read(16 << 20), Ok(Vec::new()));
 }
+
+#[test]
+fn an_xlsx_integer_is_read_digit_by_digit() {
+    let column = |values: &[&str]| {
+        let mut rows = format!(r#"<row r="1">{}</row>"#, inline_cell("A1", "id"));
+        for (index, value) in values.iter().enumerate() {
+            let row = index + 2;
+            rows.push_str(&format!(
+                r#"<row r="{row}"><c r="A{row}"><v>{value}</v></c></row>"#
+            ));
+        }
+        let read = read_xlsx(xlsx_with_rows(&rows)).expect("rows");
+        read.into_iter()
+            .map(|record| record["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        column(&["9007199254740993", "9223372036854775807", "1E3", "42.0"]),
+        [
+            json!(9_007_199_254_740_993_i64),
+            json!(i64::MAX),
+            json!(1000),
+            json!(42)
+        ]
+    );
+    // One past the last integer of 64 bits is a rounded number, not the last integer.
+    assert_ne!(column(&["9223372036854775808"]), [json!(i64::MAX)]);
+}

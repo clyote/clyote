@@ -31,6 +31,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **Excel in the `files` source:** an integer is read digit by digit. Past 2^53, such as an id of 18 digits, its last digits were rounded.
 - **`ndjson` streaming sources** read the last line of a response the server ends without a line feed, when it is a whole JSON object. It was dropped.
 - A run stopped because the windows of a parent stream pass `limits.max_partitions` says how many are needed.
 - A cursor of format `%Y-%m-%dT%H:00:00.0000000%z` is read. No value in it was read before.

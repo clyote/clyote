@@ -658,7 +658,7 @@ fn value_as_i64(value: &Value) -> Option<i64> {
                 return None;
             }
             let f = n.as_f64()?;
-            (f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64)
+            (f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f < i64::MAX as f64)
                 .then_some(f as i64)
         }),
         Value::String(s) => s.trim().parse::<i64>().ok(),
