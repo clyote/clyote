@@ -6,7 +6,6 @@
 //! that starts meanwhile is refused before any request.
 
 #[path = "unit/tests.rs"]
-#[allow(dead_code)]
 mod support;
 
 use chrono::{DateTime, Utc};
@@ -22,11 +21,6 @@ use clyote_formats::{BatchLimits, ConfiguredRecordSink};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 use support::{FixtureDir, Store};
-
-// The shared support module checks this constant against the BigQuery adapter by crate path, as
-// the other tests that include it do.
-#[allow(dead_code)]
-const BIGQUERY_COMMIT_PREFIX: &str = "bigquery-commits";
 
 const PIPELINE: &str = "survey-memos-retry-commit";
 const STREAM: &str = "[null,\"survey_memos\"]";

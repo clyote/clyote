@@ -1,7 +1,6 @@
 #![cfg(all(feature = "otel-otlp", feature = "http", feature = "localfs"))]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]
 mod otlp;
-#[allow(dead_code)]
 #[path = "audit_regression/source.rs"]
 mod source;
 
@@ -233,7 +232,7 @@ fn the_commands_that_read_a_source_export_its_request_metrics() {
             receiver.metric_total(
                 "clyote",
                 "clyote.http.requests",
-                Some(("pipeline_id", "fase1-nativo"))
+                Some(("pipeline_id", "fase1-native"))
             ),
             requests,
             "{name}: every request series carries the pipeline"

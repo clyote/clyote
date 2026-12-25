@@ -4,7 +4,7 @@
 //! destination prefix.
 //!
 //! Every scenario starts with phase A committed (25 rows, cursor 2026-01-26); the source moves
-//! to phase B (40 ids) and the fault hits the run with key `lote-2`. "Expected" is set B.
+//! to phase B (40 ids) and the fault hits the run with key `batch-2`. "Expected" is set B.
 
 use super::fake_gcs::{Action, Rule};
 use super::scenario::{BACKENDS, Backend, Fixture, Scenario, wait_lease_expiry, wait_until};
@@ -45,7 +45,7 @@ fn assert_phase_b(scenario: &Scenario, context: &str) {
 // Failures without process death
 // ---------------------------------------------------------------------------------------------
 
-/// `f-fonte500`: the source answers 500 from the second page on. The run fails with exit 3,
+/// `f-source500`: the source answers 500 from the second page on. The run fails with exit 3,
 /// the view and the cursor stay the ones of A, the lease is free, and the same key returns the
 /// recorded failure without reading the source again.
 #[test]
@@ -59,7 +59,7 @@ fn a_source_failure_keeps_the_view_and_the_same_key_returns_the_recorded_failure
             times: 100,
         });
         let context = format!("{backend:?}");
-        let failed = scenario.run(&["--idempotency-key", "lote-2", "--max-retries=2"]);
+        let failed = scenario.run(&["--idempotency-key", "batch-2", "--max-retries=2"]);
         failed.assert_failed_with("execution_failed", &context);
         assert!(!failed.reused(), "{context}");
         assert_eq!(failed.json()["http_error"]["status"], 500, "{context}");
@@ -70,7 +70,7 @@ fn a_source_failure_keeps_the_view_and_the_same_key_returns_the_recorded_failure
         assert!(recon.orphans.is_empty(), "{context}: {recon:?}");
 
         let requests = scenario.source.request_count();
-        let again = scenario.run_key("lote-2");
+        let again = scenario.run_key("batch-2");
         again.assert_failed_with("execution_failed", &context);
         assert!(again.reused(), "{context}: {again:?}");
         assert_eq!(scenario.source.request_count(), requests, "{context}");
@@ -91,13 +91,13 @@ fn a_refused_part_upload_fails_the_run_and_keeps_the_view() {
         )
         .times(100_000),
     ]);
-    let failed = scenario.run_key("lote-2");
+    let failed = scenario.run_key("batch-2");
     failed.assert_failed_with("execution_failed", "upload 503");
     scenario.fake().rules(Vec::new());
     assert_still_phase_a(&scenario, "upload 503");
     let recon = scenario.recon(Phase::B);
     assert!(!recon.active && recon.orphans.is_empty(), "{recon:?}");
-    let again = scenario.run_key("lote-2");
+    let again = scenario.run_key("batch-2");
     again.assert_failed_with("execution_failed", "upload 503, same key");
     assert!(again.reused(), "{again:?}");
 }
@@ -123,7 +123,7 @@ fn a_lost_acknowledgement_of_an_applied_write_neither_loses_nor_repeats() {
         let scenario = Scenario::new(name, Backend::Gcs, Fixture::Native);
         scenario.commit_phase_a_then_b();
         scenario.fake().rules(vec![rule(&scenario)]);
-        let run = scenario.run_key("lote-2");
+        let run = scenario.run_key("batch-2");
         run.assert_succeeded(name);
         assert_eq!(run.records(), 17, "{name}");
         scenario.fake().rules(Vec::new());
@@ -133,7 +133,7 @@ fn a_lost_acknowledgement_of_an_applied_write_neither_loses_nor_repeats() {
             !recon.active && recon.orphans.is_empty(),
             "{name}: {recon:?}"
         );
-        let again = scenario.run_key("lote-2");
+        let again = scenario.run_key("batch-2");
         again.assert_succeeded(name);
         assert!(again.reused(), "{name}: {again:?}");
         assert_phase_b(&scenario, name);
@@ -152,7 +152,7 @@ fn open_an_unavailable_pointer_write_is_a_storage_failure_and_frees_the_lease() 
             .nth(3)
             .times(2),
     ]);
-    let failed = scenario.run_key("lote-2");
+    let failed = scenario.run_key("batch-2");
     assert_eq!(failed.exit, Some(3), "{failed:?}");
     assert!(failed.has_code("CLY-COMMIT-STORE-FAILURE"), "{failed:?}");
     assert!(!failed.has_code("CLY-COMMIT-CONCURRENT-MODIFICATION"));
@@ -173,7 +173,7 @@ fn cli_reports_unknown_publication_and_the_same_key_converges() {
             Rule::pointer_write(scenario.prefix(), Action::AppliedThenRejectReadback).nth(3),
         ]);
         let outcome = if json {
-            scenario.run_key("lote-2")
+            scenario.run_key("batch-2")
         } else {
             scenario.exec(
                 &[],
@@ -182,7 +182,7 @@ fn cli_reports_unknown_publication_and_the_same_key_converges() {
                     "--pipeline",
                     "pipeline.yaml",
                     "--idempotency-key",
-                    "lote-2",
+                    "batch-2",
                 ],
             )
         };
@@ -207,7 +207,7 @@ fn cli_reports_unknown_publication_and_the_same_key_converges() {
             );
         }
         scenario.fake().rules(Vec::new());
-        let again = scenario.run_key("lote-2");
+        let again = scenario.run_key("batch-2");
         again.assert_succeeded("same key after unknown commit");
         assert!(again.reused(), "{again:?}");
         assert_phase_b(&scenario, "same key after unknown commit");
@@ -230,16 +230,16 @@ fn error_on_stdout(outcome: &super::scenario::Outcome, code: &str) -> serde_json
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KillPoint {
-    /// `k-extracao`: the source holds the second page; SIGKILL.
+    /// `k-extraction`: the source holds the second page; SIGKILL.
     Extraction,
     /// `k-upload`: `CLYOTE_TEST_ABORT_AT=after_upload`, the process aborts itself.
     AfterUpload,
     /// `k-precommit`: the store holds the prepared record; SIGKILL.
     BeforeCommit,
-    /// `k-poscommit-gcs`: the store applies the commit write of the pointer and holds the
+    /// `k-postcommit-gcs`: the store applies the commit write of the pointer and holds the
     /// answer; SIGKILL.
     AfterCommit,
-    /// `k-poscommit-local` and `k-poscommit3-local`: SIGSTOP when this many new files are in
+    /// `k-postcommit-local` and `k-postcommit3-local`: SIGSTOP when this many new files are in
     /// the local store, then SIGKILL.
     LocalFiles(usize),
 }
@@ -253,7 +253,7 @@ enum Durable {
     Committed,
 }
 
-/// Kill the run with key `lote-2` at `point` and check what is durable at once: either the
+/// Kill the run with key `batch-2` at `point` and check what is durable at once: either the
 /// view and cursor of A under the dead run's lease, where a new attempt is refused with
 /// `pipeline_active`, or set B complete, where the same key is reused. Nothing in between.
 fn kill_at(name: &str, backend: Backend, point: KillPoint) -> (Scenario, Instant, Durable) {
@@ -263,7 +263,7 @@ fn kill_at(name: &str, backend: Backend, point: KillPoint) -> (Scenario, Instant
     let killed_at = match point {
         KillPoint::Extraction => {
             scenario.source.fault(Fault::Hang { page: 2 });
-            let mut run = scenario.spawn_key("lote-2");
+            let mut run = scenario.spawn_key("batch-2");
             assert!(scenario.source.wait_hung(POINT_TIMEOUT), "{context}");
             run.kill();
             scenario.source.release();
@@ -272,7 +272,7 @@ fn kill_at(name: &str, backend: Backend, point: KillPoint) -> (Scenario, Instant
         KillPoint::AfterUpload => {
             let run = scenario.run_env(
                 &[("CLYOTE_TEST_ABORT_AT", "after_upload")],
-                &["--idempotency-key", "lote-2"],
+                &["--idempotency-key", "batch-2"],
             );
             assert_eq!(run.exit, None, "{context}: the process aborts: {run:?}");
             Instant::now()
@@ -288,7 +288,7 @@ fn kill_at(name: &str, backend: Backend, point: KillPoint) -> (Scenario, Instant
                 Rule::pointer_write(scenario.prefix(), Action::HangAfterApply).nth(3)
             };
             scenario.fake().rules(vec![rule]);
-            let mut run = scenario.spawn_key("lote-2");
+            let mut run = scenario.spawn_key("batch-2");
             let held = scenario.fake().wait_held(POINT_TIMEOUT);
             assert!(held.is_some(), "{context}: the run reached the point");
             run.kill();
@@ -307,7 +307,7 @@ fn kill_at(name: &str, backend: Backend, point: KillPoint) -> (Scenario, Instant
                     .collect()
             };
             let before = names();
-            let mut run = scenario.spawn_key("lote-2");
+            let mut run = scenario.spawn_key("batch-2");
             let reached = wait_until(POINT_TIMEOUT, || {
                 names().difference(&before).count() >= count
             });
@@ -328,7 +328,7 @@ fn kill_at(name: &str, backend: Backend, point: KillPoint) -> (Scenario, Instant
         assert_phase_b(&scenario, &context);
         Durable::Committed
     };
-    let again = scenario.run_key("lote-2");
+    let again = scenario.run_key("batch-2");
     match durable {
         Durable::LeaseHeld if recon.active => {
             again.assert_retry_later("pipeline_active", &context);
@@ -438,16 +438,16 @@ fn recover_after_the_lease(
     context: &str,
 ) {
     wait_lease_expiry(killed_at);
-    let same_key = scenario.run_key("lote-2");
+    let same_key = scenario.run_key("batch-2");
     same_key.assert_succeeded(context);
     assert_eq!(same_key.records(), 17, "{context}: {same_key:?}");
     if durable == Durable::Committed {
         assert!(same_key.reused(), "{context}: {same_key:?}");
     }
     assert_phase_b(scenario, context);
-    scenario.run_key("lote-3").assert_succeeded(context);
+    scenario.run_key("batch-3").assert_succeeded(context);
     assert_phase_b(scenario, context);
-    scenario.run_key("lote-4").assert_succeeded(context);
+    scenario.run_key("batch-4").assert_succeeded(context);
     assert_phase_b(scenario, context);
     assert!(!scenario.recon(Phase::B).active, "{context}");
 }
@@ -510,7 +510,7 @@ fn a_staged_object_removed_or_corrupted_before_the_commit_fails_closed() {
             format!("{}/_clyote/staging/", scenario.prefix()),
             Action::Hang,
         )]);
-        let run = scenario.spawn_key("lote-2");
+        let run = scenario.spawn_key("batch-2");
         let held = scenario
             .fake()
             .wait_held(POINT_TIMEOUT)
@@ -535,7 +535,7 @@ fn a_staged_object_removed_or_corrupted_before_the_commit_fails_closed() {
             "{name}: {recon:?}"
         );
 
-        scenario.run_key("lote-3").assert_succeeded(name);
+        scenario.run_key("batch-3").assert_succeeded(name);
         assert_phase_b(&scenario, name);
     }
 }
@@ -554,7 +554,7 @@ fn the_pointer_sha256_exposes_a_committed_object_corrupted_later() {
         1
     );
     scenario
-        .run_key("lote-2")
+        .run_key("batch-2")
         .assert_succeeded("after corruption");
     let recon = scenario.recon(Phase::B);
     // Every finding is about the one corrupted object, and its digest is among them. The object
@@ -652,12 +652,12 @@ fn the_first_run_reads_only_its_own_pointer_before_it_takes_the_lease() {
     // The former-store probe: a destination that holds no control state of its own is asked for
     // this one object.
     let former = format!(
-        "{}/{}/control/pipelines/fase1-nativo/commit-pointer.json",
+        "{}/{}/control/pipelines/fase1-native/commit-pointer.json",
         scenario.prefix(),
         clyote_core::legacy_store::HIDDEN_AREA
     );
     let location = format!(
-        "{}/_clyote/location/fase1-nativo/place.json",
+        "{}/_clyote/location/fase1-native/place.json",
         scenario.prefix()
     );
     // Its pointer, the records of the output contract version of its own data, its location

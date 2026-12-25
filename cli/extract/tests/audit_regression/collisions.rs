@@ -41,7 +41,7 @@ fn assert_exactly_one_won(first: &Outcome, second: &Outcome, context: &str) {
     assert_refused_as_active(loser, context);
 }
 
-/// `c-simultaneo`: B starts while A extracts from a slow source. B is refused with
+/// `c-during`: B starts while A extracts from a slow source. B is refused with
 /// `pipeline_active` and A finishes: 25 rows, none repeated.
 #[test]
 fn a_run_started_while_another_extracts_is_refused() {
@@ -66,7 +66,7 @@ fn a_run_started_while_another_extracts_is_refused() {
     }
 }
 
-/// `c-largada`: six simultaneous starts with different keys. In each round one run wins and
+/// `c-start`: six simultaneous starts with different keys. In each round one run wins and
 /// the other is refused; six commits leave fencing epoch 6 and no id missing.
 #[test]
 fn of_two_simultaneous_starts_exactly_one_wins_each_round() {
@@ -96,7 +96,7 @@ fn of_two_simultaneous_starts_exactly_one_wins_each_round() {
     }
 }
 
-/// `c-mesmachave`: a simultaneous start with the same idempotency key. One run executes, the
+/// `c-same-key`: a simultaneous start with the same idempotency key. One run executes, the
 /// other is refused, and the rows are written once.
 #[test]
 fn of_two_simultaneous_starts_with_one_key_exactly_one_executes() {

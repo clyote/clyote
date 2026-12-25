@@ -190,7 +190,7 @@ fn sources_json(rows: &[(&str, Value)], local: &[&'static str]) -> Value {
 }
 
 #[test]
-fn u7_t16_source_list_text_and_json() {
+fn source_list_text_and_json() {
     let empty = Scratch::new("empty");
     let output = clyote(&empty.0, &["list", "manifests"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -246,7 +246,7 @@ fn u7_t16_source_list_text_and_json() {
 }
 
 #[test]
-fn u7_t16_a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
+fn a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
     let scratch = Scratch::new("copy");
     write(
         &scratch.0,
@@ -282,7 +282,7 @@ fn a_local_copy_of_an_earlier_published_version_does_not_shadow() {
 }
 
 #[test]
-fn u7_t16_source_list_reads_the_bundle_that_dir_names() {
+fn source_list_reads_the_bundle_that_dir_names() {
     let bundle = bundle();
     let elsewhere = Scratch::new("elsewhere");
     let output = clyote(
@@ -305,7 +305,7 @@ fn u7_t16_source_list_reads_the_bundle_that_dir_names() {
 }
 
 #[test]
-fn u7_t16_source_describe_json_names_the_values_the_schema_asks_for() {
+fn source_describe_json_names_the_values_the_schema_asks_for() {
     let bundle = bundle();
     let output = clyote(&bundle.0, &["--json", "show", "manifest", "tickets"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -342,7 +342,7 @@ fn u7_t16_source_describe_json_names_the_values_the_schema_asks_for() {
 }
 
 #[test]
-fn u7_t16_source_describe_text() {
+fn source_describe_text() {
     let bundle = bundle();
     let output = clyote(&bundle.0, &["show", "manifest", "tickets"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -363,7 +363,7 @@ fn u7_t16_source_describe_text() {
 }
 
 #[test]
-fn u7_t16_a_shipped_source_describes_offline() {
+fn a_shipped_source_describes_offline() {
     let empty = Scratch::new("shipped");
     let output = clyote(&empty.0, &["--json", "show", "manifest", "pokeapi"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -383,7 +383,7 @@ fn u7_t16_a_shipped_source_describes_offline() {
 }
 
 #[test]
-fn u7_t16_an_unknown_source_id_is_refused_with_the_code() {
+fn an_unknown_source_id_is_refused_with_the_code() {
     let empty = Scratch::new("unknown");
     let output = clyote(&empty.0, &["show", "manifest", "nothing"]);
     assert_eq!(output.status.code(), Some(2));
@@ -395,7 +395,7 @@ fn u7_t16_an_unknown_source_id_is_refused_with_the_code() {
 }
 
 #[test]
-fn u7_t16_destination_list_and_describe() {
+fn destination_list_and_describe() {
     let empty = Scratch::new("destinations");
     let output = clyote(&empty.0, &["--json", "list", "destinations"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -483,7 +483,7 @@ fn u7_t16_destination_list_and_describe() {
 }
 
 #[test]
-fn u7_t16_a_destination_secret_has_its_own_flag_and_pointer() {
+fn a_destination_secret_has_its_own_flag_and_pointer() {
     let empty = Scratch::new("postgres");
     let output = clyote(&empty.0, &["--json", "show", "destination", "postgres"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -506,7 +506,7 @@ fn u7_t16_a_destination_secret_has_its_own_flag_and_pointer() {
 }
 
 #[test]
-fn u7_t16_an_unknown_destination_id_is_refused_with_the_code() {
+fn an_unknown_destination_id_is_refused_with_the_code() {
     let empty = Scratch::new("no-destination");
     let output = clyote(&empty.0, &["show", "destination", "nothing"]);
     assert_eq!(output.status.code(), Some(2));
@@ -519,7 +519,7 @@ fn u7_t16_an_unknown_destination_id_is_refused_with_the_code() {
 
 /// One refusal test per removed command: exit 64 and the new name, with nothing run.
 #[test]
-fn u7_t17_removed_commands_leave_a_stub_that_names_the_new_path() {
+fn removed_commands_leave_a_stub_that_names_the_new_path() {
     let empty = Scratch::new("removed");
     let cases: &[(&[&str], &str, &str, &str)] = &[
         (
@@ -597,7 +597,7 @@ fn pipelines_bundle() -> Scratch {
 }
 
 #[test]
-fn u7_t16_pipeline_list_text_and_json() {
+fn pipeline_list_text_and_json() {
     let empty = Scratch::new("no-pipelines");
     let output = clyote(&empty.0, &["list", "pipelines"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -646,7 +646,7 @@ fn u7_t16_pipeline_list_text_and_json() {
 }
 
 #[test]
-fn u7_t16_pipeline_list_reads_the_bundle_that_dir_names() {
+fn pipeline_list_reads_the_bundle_that_dir_names() {
     let scratch = pipelines_bundle();
     let elsewhere = Scratch::new("elsewhere");
     let dir = scratch.0.to_str().unwrap();

@@ -8,20 +8,17 @@
 //! signal cancellation discarding the open batch, and incremental-only validation.
 
 #[cfg(feature = "gcs")]
-#[allow(dead_code)]
 #[path = "audit_regression/fake_gcs.rs"]
 mod fake_gcs;
 #[cfg(any(feature = "s3", feature = "azure"))]
 #[path = "support/object_doubles.rs"]
 mod object_doubles;
 // What the conformance tests below read back from the local destination, and the receiver of the
-// telemetry test. Neither is used in full by every build of this file.
+// telemetry test.
 #[cfg(all(feature = "otel-otlp", feature = "localfs"))]
-#[allow(dead_code)]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]
 mod otlp;
 #[cfg(feature = "localfs")]
-#[allow(dead_code)]
 #[path = "support/output_contract_check.rs"]
 mod output_contract_check;
 

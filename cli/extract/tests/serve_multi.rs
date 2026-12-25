@@ -422,6 +422,35 @@ fn two_pipelines_in_one_process_share_their_budget_group_and_stop_cleanly() {
 }
 
 #[test]
+fn serve_listens_on_the_port_of_settings_yaml_and_the_flag_wins_over_it() {
+    let workspace = Workspace::new("settings-port");
+    // No run starts, so the source needs no server.
+    pipeline(&workspace, "frequent", 9, "shared", 30, EVERY_MINUTE);
+    // Held while the flag is given: a service that took the port of the file could not bind it.
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    workspace.write(
+        "../settings.yaml",
+        &format!("api_version: clyote/v1\nkind: settings\nserve:\n  port: {port}\n"),
+    );
+    let serve = |flags: &[&str]| {
+        let mut command = clyote();
+        command
+            .current_dir(workspace.0.join(".."))
+            .args(["serve", "frequent", "--bind", "127.0.0.1"])
+            .args(flags);
+        serve_port::Serve::start(command)
+    };
+
+    let flagged = serve(&["--port", "0"]);
+    assert_ne!(flagged.port(), port);
+    drop(flagged);
+
+    drop(held);
+    assert_eq!(serve(&[]).port(), port);
+}
+
+#[test]
 fn a_project_refuses_a_single_global_manifest_pin() {
     let output = clyote()
         .env("CLYOTE_MANIFEST_SHA256", "0".repeat(64))

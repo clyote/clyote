@@ -4,7 +4,7 @@ use clyote_runtime::help::{top_level_subcommands, verify_tree};
 use crate::{COMMAND_ANNOTATIONS, Cli};
 
 #[test]
-fn u12_t19_clap_tree_and_json_tree_have_no_drift() {
+fn clap_tree_and_json_tree_have_no_drift() {
     let cmd = Cli::command();
     let tree = verify_tree(&cmd, COMMAND_ANNOTATIONS).unwrap_or_else(|errors| {
         panic!("help tree drifted from Clap parser:\n{}", errors.join("\n"))
@@ -31,7 +31,7 @@ fn u12_t19_clap_tree_and_json_tree_have_no_drift() {
 }
 
 #[test]
-fn u12_t19_missing_annotation_fails_drift_check() {
+fn missing_annotation_fails_drift_check() {
     let cmd = Cli::command();
     let err = verify_tree(&cmd, &COMMAND_ANNOTATIONS[..COMMAND_ANNOTATIONS.len() - 1])
         .expect_err("omitting an annotation must fail the drift check");

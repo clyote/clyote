@@ -3,10 +3,12 @@
 //!
 //! Data routes:
 //!   `GET /api/v2/items?offset=&limit=&updated_since=&updated_until=`  `{"results": [...], "count": N}`
-//!   `GET /secure/items`  needs `Authorization: Bearer TOKEN_SINTETICO_FASE1`
-//!   `GET /keyed/items?api_key=CHAVE_SINTETICA_FASE1`  the credential is in the URL
+//!   `GET /secure/items`  needs `Authorization: Bearer SYNTHETIC_TOKEN_PHASE1`
+//!   `GET /keyed/items?api_key=SYNTHETIC_KEY_PHASE1`  the credential is in the URL
 //! A refused `/keyed/items` echoes the request target in the error body, so a wrong key travels
 //! back to the client in a response the product must not repeat.
+// Several test binaries include this file, and none of them uses all of it.
+#![allow(dead_code)]
 
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -15,8 +17,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-pub const BEARER_TOKEN: &str = "TOKEN_SINTETICO_FASE1";
-pub const URL_KEY: &str = "CHAVE_SINTETICA_FASE1";
+pub const BEARER_TOKEN: &str = "SYNTHETIC_TOKEN_PHASE1";
+pub const URL_KEY: &str = "SYNTHETIC_KEY_PHASE1";
 
 /// The data set the source serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

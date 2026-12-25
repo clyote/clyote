@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     fn every_response_passes_the_mask() {
-        let secret = "TOKEN_SINTETICO_FASE1";
+        let secret = "SYNTHETIC_TOKEN_PHASE1";
         let server = server(false, &[secret]);
         let mut lines = handshake();
         // The value comes back in an echo of the request id and inside a refusal.

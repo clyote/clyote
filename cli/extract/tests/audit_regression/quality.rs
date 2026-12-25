@@ -172,7 +172,7 @@ fn a_failed_check_leaves_the_cursor_and_the_previous_result_untouched() {
     for backend in BACKENDS {
         let scenario = Scenario::new("q-cursor", backend, Fixture::Native);
         let context = format!("{backend:?}");
-        scenario.run_key("lote-1").assert_succeeded(&context);
+        scenario.run_key("batch-1").assert_succeeded(&context);
         let before = scenario.recon(Phase::A);
         before.assert_no_loss(&context);
         assert_eq!(before.rows, 25, "{context}: {before:?}");
@@ -180,7 +180,7 @@ fn a_failed_check_leaves_the_cursor_and_the_previous_result_untouched() {
 
         scenario.source.set_phase(Phase::B);
         declare(&scenario, INCREMENTAL, "min_records:\n  count: 100");
-        let failed = scenario.run_key("lote-2");
+        let failed = scenario.run_key("batch-2");
         failed.assert_failed_with(FAILED, &context);
         let after = scenario.recon(Phase::A);
         after.assert_no_loss(&context);
@@ -191,7 +191,7 @@ fn a_failed_check_leaves_the_cursor_and_the_previous_result_untouched() {
         );
 
         scenario.edit("pipeline.yaml", &block("min_records:\n  count: 100"), "");
-        scenario.run_key("lote-3").assert_succeeded(&context);
+        scenario.run_key("batch-3").assert_succeeded(&context);
         let moved = scenario.recon(Phase::B);
         moved.assert_no_loss(&context);
         assert_ne!(moved.cursor, before.cursor, "{context}: {moved:?}");
@@ -257,7 +257,7 @@ fn a_manifest_default_applies_until_the_pipeline_replaces_it() {
             "  - name: items\n",
             "  - name: items\n    quality:\n      min_records:\n        count: 26\n",
         );
-        let run = scenario.run_key("lote-1");
+        let run = scenario.run_key("batch-1");
         run.assert_failed_with(FAILED, &context);
         assert_eq!(
             results(&run),
@@ -270,7 +270,7 @@ fn a_manifest_default_applies_until_the_pipeline_replaces_it() {
             INCREMENTAL,
             "min_records:\n  count: 25\nnot_null:\n  fields: [id]",
         );
-        let run = scenario.run_key("lote-2");
+        let run = scenario.run_key("batch-2");
         run.assert_succeeded(&context);
         assert_eq!(
             results(&run),

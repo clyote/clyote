@@ -5,7 +5,6 @@
 mod fake_vertex;
 #[path = "../../enrich/tests/support/responder.rs"]
 mod responder;
-#[allow(dead_code)]
 #[path = "../../extract/tests/support/serve_port.rs"]
 mod serve_port;
 

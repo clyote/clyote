@@ -1,6 +1,9 @@
 //! Fixtures shared by the command modules' unit tests. Most serve the GCS and
 //! BigQuery run tests, which a build without those features (or without `http`,
 //! which every configuration needs to validate) leaves out.
+// Several test binaries include this file, and none of them uses all of it.
+#![allow(dead_code)]
+
 #[cfg(all(test, feature = "http", any(feature = "gcs", feature = "bigquery")))]
 use std::path::Path;
 use std::path::PathBuf;
@@ -49,7 +52,6 @@ impl FixtureDir {
         path
     }
     #[cfg(all(test, feature = "http", any(feature = "gcs", feature = "bigquery")))]
-    #[allow(dead_code)]
     pub(crate) fn count(&self) -> usize {
         fs::read_dir(&self.0).unwrap().count()
     }

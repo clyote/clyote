@@ -10,7 +10,6 @@ use super::*;
 use clyote_gcs_client::StorageClient;
 
 #[cfg(any(feature = "s3", feature = "azure"))]
-#[allow(dead_code)]
 #[path = "../support/serve_port.rs"]
 mod serve_port;
 

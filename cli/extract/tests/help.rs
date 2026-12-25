@@ -21,7 +21,7 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
+fn help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
     for path in [
         &[][..],
         &["list"][..],
@@ -141,7 +141,7 @@ fn u12_t19_help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
 }
 
 #[test]
-fn u12_t19_help_json_subtree_filtering_and_unknown_help_path() {
+fn help_json_subtree_filtering_and_unknown_help_path() {
     let group = clyote(&["help", "create", "--json"]);
     assert_eq!(group.status.code(), Some(0), "stderr: {}", stderr(&group));
     let tree: Value = serde_json::from_str(&stdout(&group)).expect("valid JSON");
@@ -205,7 +205,7 @@ fn u12_t19_help_json_subtree_filtering_and_unknown_help_path() {
 }
 
 #[test]
-fn u12_t20_golden_help_json() {
+fn golden_help_json() {
     let output = clyote(&["help", "--json"]);
     assert_eq!(
         output.status.code(),
@@ -357,7 +357,7 @@ fn u12_t20_golden_help_json() {
 }
 
 #[test]
-fn u12_t21_missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
+fn missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
     // Missing required argument on nested and top-level commands.
     for (args, expected_path) in [
         (&["show", "destination"][..], "show destination"),
@@ -476,7 +476,7 @@ fn u12_t21_missing_argument_unknown_argument_and_missing_verb_name_the_help_path
 }
 
 #[test]
-fn u14_companions_section_lists_found_commands_and_missing_install_hint() {
+fn companions_section_lists_found_commands_and_missing_install_hint() {
     let dir = std::env::temp_dir().join(format!(
         "clyote-help-companions-{}-{}",
         std::process::id(),

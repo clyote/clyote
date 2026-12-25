@@ -1,6 +1,6 @@
 # Clyote validation language and release readiness
 
-This migration moves Clyote-owned Python verification and script safety tests to Rust. It does not relax PRD NFR-6, the PRD addendum's language decision, or architecture AD-1/AD-9. Product logic, evidence assertions and regression tests belong in Rust. Shell remains orchestration of Cargo, containers and external CLIs; JSON/evidence/ownership decisions formerly embedded in shell Python now live in [`dev/tools/clyote-ci`](../../dev/tools/clyote-ci/README.md).
+This migration moves Clyote-owned Python verification and script safety tests to Rust. Product logic, evidence assertions and regression tests belong in Rust. Shell remains orchestration of Cargo, containers and external CLIs; JSON/evidence/ownership decisions formerly embedded in shell Python now live in [`dev/tools/clyote-ci`](../../dev/tools/clyote-ci/README.md).
 
 ## Ownership inventory
 
@@ -15,7 +15,7 @@ This migration moves Clyote-owned Python verification and script safety tests to
 | Cloud smoke JSON, evidence, scoped table discovery and HTTPS source | `clyote-ci json-get`, `smoke-*`; local token generation uses existing OpenSSL CLI |
 | `tests/provider-conformance/conformance.py` and `test_conformance.py` | `clyote-ci provider-conformance`; Rust provider conformance unit and CLI tests |
 
-The two workflows run Rust verifier/safety tests. No Clyote-owned Python code or invocation remains under `dev/scripts/`, `dev/tools/` or `.github/workflows/`. The old sources and one-time Python differential drivers live only in ignored local `target/` directories as migration evidence; they are not a build or test dependency. Historical reports retain their original commands and counts.
+The two workflows run Rust verifier/safety tests. The Python files in the table above are gone, but other Clyote-owned Python remains: scripts under `dev/scripts/` for publishing, packaging, documentation checks and cloud proofs, and calls to Python in some workflows and shell scripts. The old sources and one-time Python differential drivers live only in ignored local `target/` directories as migration evidence; they are not a build or test dependency. Historical reports retain their original commands and counts.
 
 Installed `.agents/`, skills and third-party agent utilities belong to the development environment, not Clyote product/CI. Their Python implementations are outside this migration and have not been rewritten. Postman/Google CLIs, Docker, OpenSSL, native DuckDB and their implementation languages remain third-party tools. Existing non-CI Ruby manifest-generation utilities are unchanged; this note does not claim every repository file or external executable is Rust.
 

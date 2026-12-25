@@ -21,16 +21,16 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-const BEARER: &str = "TOKEN_SINTETICO_F3";
-const API_KEY: &str = "CHAVE_SINTETICA_F3";
-const PASSWORD: &str = "SENHA_SINTETICA_F3";
-const CLIENT_SECRET: &str = "SEGREDO_CLIENTE_F3";
-const REFRESH_TOKEN: &str = "REFRESH_SINTETICO_F3";
-const HMAC_SECRET: &str = "SEGREDO_HMAC_F3";
+const BEARER: &str = "SYNTHETIC_TOKEN_F3";
+const API_KEY: &str = "SYNTHETIC_KEY_F3";
+const PASSWORD: &str = "SYNTHETIC_PASSWORD_F3";
+const CLIENT_SECRET: &str = "CLIENT_SECRET_F3";
+const REFRESH_TOKEN: &str = "SYNTHETIC_REFRESH_F3";
+const HMAC_SECRET: &str = "HMAC_SECRET_F3";
 /// What the signer of `/hmac` signs: the method, the request target, the time and the body digest.
 const HMAC_TEXT: &str = "{{ request.method }}\n{{ request.path_and_query }}\n{{ timestamp }}\n{{ request.body_sha256 }}";
-const PATH_KEY: &str = "CHAVE_NO_CAMINHO_F3";
-const WRONG: &str = "ERRADA_F3_9f3a7c";
+const PATH_KEY: &str = "KEY_IN_PATH_F3";
+const WRONG: &str = "WRONG_F3_9f3a7c";
 
 // ---------------------------------------------------------------------------------------------
 // The fake API
@@ -50,14 +50,14 @@ struct ApiState {
 /// The fake API of the matrix: 25 rows behind each mechanism, at `GET <mechanism>/items`.
 ///
 ///   `/none`      anonymous
-///   `/bearer`    `Authorization: Bearer TOKEN_SINTETICO_F3`
-///   `/apikey-h`  `X-Api-Key: CHAVE_SINTETICA_F3`      `/apikey-q`  `?api_key=CHAVE_SINTETICA_F3`
-///   `/basic`     Basic `usuario_f3:SENHA_SINTETICA_F3`
+///   `/bearer`    `Authorization: Bearer SYNTHETIC_TOKEN_F3`
+///   `/apikey-h`  `X-Api-Key: SYNTHETIC_KEY_F3`      `/apikey-q`  `?api_key=SYNTHETIC_KEY_F3`
+///   `/basic`     Basic `user_f3:SYNTHETIC_PASSWORD_F3`
 ///   `/cc`, `/rt` a bearer issued by `POST /oauth/token`, valid for the configured time;
 ///                `POST /oauth/basic-token` issues it too, but accepts the client only by Basic
 ///   `/sess`      `X-Session-Token` issued by `POST /session/login`
 ///   `/hmac`      `X-Signature`, the HMAC-SHA256 of the method, the target, `X-Timestamp` and the body digest
-///   `/path/<CHAVE_NO_CAMINHO_F3>/items`  the credential is a path segment
+///   `/path/<KEY_IN_PATH_F3>/items`  the credential is a path segment
 ///   `/redir/items`  302 to `/bearer/items`
 /// A refused request echoes its target in the error body.
 struct AuthApi {
@@ -175,7 +175,7 @@ fn serve(state: &Mutex<ApiState>, mut request: tiny_http::Request) {
                     None if basic_only => (None, None),
                     None => (field("client_id"), field("client_secret")),
                 };
-                if client != Some("cliente_f3") || secret != Some(CLIENT_SECRET) {
+                if client != Some("client_f3") || secret != Some(CLIENT_SECRET) {
                     state.bump("token_denied");
                     return respond(request, 401, &json!({"error": "invalid_client"}));
                 }
@@ -199,7 +199,7 @@ fn serve(state: &Mutex<ApiState>, mut request: tiny_http::Request) {
                 )
             }
             "/session/login" => {
-                if field("username") != Some("usuario_f3") || field("password") != Some(PASSWORD) {
+                if field("username") != Some("user_f3") || field("password") != Some(PASSWORD) {
                     state.bump("login_denied");
                     return respond(request, 401, &json!({"error": "bad login"}));
                 }
@@ -221,10 +221,7 @@ fn serve(state: &Mutex<ApiState>, mut request: tiny_http::Request) {
             "apikey-q" => Some(query.get("api_key") == Some(&API_KEY)),
             "basic" => Some(
                 authorization
-                    == format!(
-                        "Basic {}",
-                        STANDARD.encode(format!("usuario_f3:{PASSWORD}"))
-                    ),
+                    == format!("Basic {}", STANDARD.encode(format!("user_f3:{PASSWORD}"))),
             ),
             "cc" | "rt" => Some(
                 authorization
@@ -440,7 +437,7 @@ impl Mechanism {
                 vec![],
             ),
             Self::Basic => (
-                json!({"type": "basic", "username": "usuario_f3", "password": "{{ config.password }}"}),
+                json!({"type": "basic", "username": "user_f3", "password": "{{ config.password }}"}),
                 items,
                 vec![("password", PASSWORD)],
                 vec![],
@@ -449,7 +446,7 @@ impl Mechanism {
                 oauth("oauth2_client_credentials"),
                 items,
                 vec![("client_secret", CLIENT_SECRET)],
-                vec![("client_id", "cliente_f3")],
+                vec![("client_id", "client_f3")],
             ),
             Self::ClientCredentialsBasic => {
                 let mut auth = oauth("oauth2_client_credentials");
@@ -459,7 +456,7 @@ impl Mechanism {
                     auth,
                     items,
                     vec![("client_secret", CLIENT_SECRET)],
-                    vec![("client_id", "cliente_f3")],
+                    vec![("client_id", "client_f3")],
                 )
             }
             Self::RefreshToken => {
@@ -472,7 +469,7 @@ impl Mechanism {
                         ("refresh_token", REFRESH_TOKEN),
                         ("client_secret", CLIENT_SECRET),
                     ],
-                    vec![("client_id", "cliente_f3")],
+                    vec![("client_id", "client_f3")],
                 )
             }
             Self::Session => (
@@ -483,7 +480,7 @@ impl Mechanism {
                         "path": "session/login",
                         "method": "POST",
                         "body": {
-                            "username": "usuario_f3",
+                            "username": "user_f3",
                             "password": "{{ config['password'] }}",
                         },
                     },

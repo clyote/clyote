@@ -23,7 +23,6 @@ use serde_json::{Value, json};
 #[path = "support/companion_binary.rs"]
 mod companion_binary;
 #[cfg(feature = "otel-otlp")]
-#[allow(dead_code)]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]
 mod otlp;
 

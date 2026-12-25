@@ -1,6 +1,6 @@
 # Supply-chain checks
 
-NFR-10 asks CI to check dependency vulnerabilities and licenses, to update dependencies automatically, and to keep workflows safe. This page covers the first and third parts. No CI job checks the minimum supported Rust version yet; `rust-version` in `Cargo.toml` declares it (see [CONTRIBUTING.md](../../CONTRIBUTING.md#toolchain)).
+CI has to check dependency vulnerabilities and licenses, update dependencies automatically, and keep workflows safe. This page covers the first and third parts. No CI job checks the minimum supported Rust version yet; `rust-version` in `Cargo.toml` declares it (see [CONTRIBUTING.md](../../CONTRIBUTING.md#toolchain)).
 
 ## What runs
 

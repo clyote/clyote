@@ -116,7 +116,7 @@ fn collect_code(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) {
     }
 }
 
-/// The one environment variable prefix of each product (decision D-P23).
+/// The one environment variable prefix of each product.
 const PRODUCT_PREFIXES: [&str; 3] = ["CLYOTE_", "CLYOTE_TRANSFORM_", "CLYOTE_ENRICH_"];
 
 /// Literals with a product prefix that are not environment variables: the value names clap shows

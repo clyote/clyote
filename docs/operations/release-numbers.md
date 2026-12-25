@@ -22,8 +22,8 @@ overstates `clyote` by that amount. The child RSS is the process's own peak.
 
 Only the hosted gate can decide an instance size. A local host run, a local container, or the
 `memory_estimate` counters in command output are not release figures. A host RSS is not a
-cgroup measurement, and the repository does not present one as a guarantee. NFR-9 sets the
-target: a representative `clyote run` peaks below 80% of a 512 MiB limit (409 MiB). The gate
+cgroup measurement, and the repository does not present one as a guarantee. The target is that a
+representative `clyote run` peaks below 80% of a 512 MiB limit (409 MiB). The gate
 margin at 512 MiB is 350 MiB (68%). That margin is provisional, see
 [memory sizing](memory-sizing.md).
 

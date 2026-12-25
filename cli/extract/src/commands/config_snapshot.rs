@@ -716,7 +716,7 @@ mod tests {
     }
 
     #[test]
-    fn u2_t4_a_snapshot_of_a_pipeline_with_blocks_fetches_the_manifest_by_id() {
+    fn a_snapshot_of_a_pipeline_with_blocks_fetches_the_manifest_by_id() {
         let objects = blocks_fixture("gcs");
         let mut fetched = Vec::new();
         let snapshot = build(

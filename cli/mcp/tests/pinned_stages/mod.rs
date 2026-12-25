@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 const PIPELINE: &str = "pipelines/pipeline.yaml";
-const MODEL_KEY: &str = "CHAVE_SINTETICA_DO_MODELO_7C1E";
+const MODEL_KEY: &str = "SYNTHETIC_MODEL_KEY_7C1E";
 const MISMATCH: &str = "CLY-RUN-PIPELINE-CONFIG-MISMATCH";
 
 /// The stages, over the model at `endpoint`. The labels of `topic` are not written.
