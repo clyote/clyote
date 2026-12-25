@@ -663,7 +663,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if !commits.due.holds_rows() {
             return false;
         }
-        if self.near_a_limit() {
+        // A test that stops the process at the Nth commit between pages cannot count on how long
+        // the commit before it took.
+        let stops_at_one =
+            crash_point(TEST_ABORT_AT).is_some_and(|point| point.starts_with("page_commit_"));
+        if stops_at_one || self.near_a_limit() {
             return true;
         }
         let a_tenth = self
