@@ -1,0 +1,230 @@
+{
+  "id": "google-analytics",
+  "lowered_sha256": "0f82199aa80e2219c120fa29dce639ce4868d7d2ce233c5ae5139133f470901c",
+  "manifest_sha256": "5f372420c987edc014626013b00bc667990bad073892b3e6c4ea10b214eb47a1",
+  "streams": [
+    {
+      "cursor_definition_sha256": "db14d039e7667f76971447c8eb537ff6211926bcb5a27465dbba1414753feec3",
+      "cursor_field": "date",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "date",
+          "format": "%Y-%m-%d",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"daily_overview\"]",
+        "version": 1
+      },
+      "definition_sha256": "57916ad59188160241498de90cd680c7813a3c406214257feecb40604f007c6b",
+      "name": "daily_overview",
+      "namespace": null,
+      "primary_key": [
+        [
+          "property_id"
+        ],
+        [
+          "date"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "4cd3453549b9c94065f270ed09501e9482f75d888ab3d6d09408ab1d78432332",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "beee427f0102fd5c45a49cfef44407e6306a6d19b82d5d49a099bb01227fe626",
+      "cursor_field": "date",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "date",
+          "format": "%Y-%m-%d",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"traffic_sources\"]",
+        "version": 1
+      },
+      "definition_sha256": "e6fcb4f0795c3f758500e289f8a1411835947599cd950f853c74c48415371054",
+      "name": "traffic_sources",
+      "namespace": null,
+      "primary_key": [
+        [
+          "property_id"
+        ],
+        [
+          "date"
+        ],
+        [
+          "sessionDefaultChannelGroup"
+        ],
+        [
+          "sessionSource"
+        ],
+        [
+          "sessionMedium"
+        ],
+        [
+          "sessionCampaignName"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "541f949af018dd3c2d00182fa209e52c62680ba275f6dbba2d66599215126205",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "9859dd89dc3b33090b3de90a45e7b12002c30204d91330b59d9ddec5ae2396d4",
+      "cursor_field": "date",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "date",
+          "format": "%Y-%m-%d",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"pages\"]",
+        "version": 1
+      },
+      "definition_sha256": "c93061f74c43d5b4bb52da94386e2799712ec4faa837763e9f5cbcb1efe6b58f",
+      "name": "pages",
+      "namespace": null,
+      "primary_key": [
+        [
+          "property_id"
+        ],
+        [
+          "date"
+        ],
+        [
+          "hostName"
+        ],
+        [
+          "pagePath"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "0d1b3dfc0108ef156772123ab519d3505224073bc9b0af954fd7a21efc69f8ee",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "32a7a674c7c0332a7e67de06b9ecb3a41347f769f9eb1aa15101de984e826b13",
+      "cursor_field": "date",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "date",
+          "format": "%Y-%m-%d",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"events\"]",
+        "version": 1
+      },
+      "definition_sha256": "aaeebf94af4afda92f2e3dcfad2727804839b76158b07729e802d37184ae0571",
+      "name": "events",
+      "namespace": null,
+      "primary_key": [
+        [
+          "property_id"
+        ],
+        [
+          "date"
+        ],
+        [
+          "eventName"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "2c625f5b9e648de75eb0e807115faa11b0f7423d5128558befd0d201c3f48864",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "3374d43e2fb98a55ab93f26c229305a3b2cc633358a7dd9cdb97c292313258c0",
+      "cursor_field": "date",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "date",
+          "format": "%Y-%m-%d",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"countries\"]",
+        "version": 1
+      },
+      "definition_sha256": "2f882936770d2e4b78ad51d5f9900dfbb18e121a74a9c03bbe53ab2fd98bf616",
+      "name": "countries",
+      "namespace": null,
+      "primary_key": [
+        [
+          "property_id"
+        ],
+        [
+          "date"
+        ],
+        [
+          "countryId"
+        ],
+        [
+          "country"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "3795e3c9df1c0088daffcd60765c8db334c6dbd650ebca39dcb0125cc3c1b19e",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "f7d069850d5173cbb9244314f2360fb1ab79ea0c6aaf9a3b0c2349e167696286",
+      "cursor_field": "date",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "date",
+          "format": "%Y-%m-%d",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"devices\"]",
+        "version": 1
+      },
+      "definition_sha256": "8e4bd31202672f0dba06913c9ba80d65db12fda7d78a3f0a287a6f706e1c950a",
+      "name": "devices",
+      "namespace": null,
+      "primary_key": [
+        [
+          "property_id"
+        ],
+        [
+          "date"
+        ],
+        [
+          "deviceCategory"
+        ],
+        [
+          "operatingSystem"
+        ],
+        [
+          "browser"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "4f038fd86b76a1ca9c3296d2c151cdd86a2b40398a7597ab19a8bf07def5ecd3",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    }
+  ],
+  "version": "0.1.0"
+}
