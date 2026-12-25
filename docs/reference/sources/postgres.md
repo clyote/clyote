@@ -271,9 +271,10 @@ changes that arrived without a value. `ALTER TABLE orders REPLICA IDENTITY FULL`
 send it from then on.
 
 A run is refused with `CLY-EXECUTION-SOURCE-CURSOR-INVALID` when the slot is missing, when it
-was advanced past a committed position, or when the committed token belongs to another slot or
-was written before positions were commit positions. The changes in between cannot be read
-again; reset the stream's state to take a new snapshot.
+was advanced past a committed position, when the server's log ends before a committed position
+(the database was restored, or its log was dropped), or when the committed token belongs to
+another slot or was written before positions were commit positions. The changes in between
+cannot be read; reset the stream's state to take a new snapshot.
 
 Delivery is at-least-once: a run that fails after the destination published and before the
 position was committed reads the same transactions again.
