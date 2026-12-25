@@ -22,8 +22,9 @@ The first run that opens the store to write makes them, and says once, on standa
   ```
 
 - The role that made a view owns it. A later release that adds a column must run once with that role.
-- `clyote_runs`, `clyote_run_streams`, `clyote_cursors`, `clyote_checks`, `clyote_running` and `clyote_model_spend` are names Clyote takes in that schema, with the functions `clyote_json`, `clyote_time`, `clyote_count` and `clyote_stream`. A table that already has one of the view names is left as it is, and that view is not made. The data comes first: when a `postgres` destination has to create the table of a stream under one of the names (a stream called `runs` with the default `table_prefix`), it drops the view and creates the table.
-- A release before 0.4.1 does not know the views. When one has to create the table of a stream under one of the names, in a schema that has the view, the run is refused with `CLY-POSTGRES-DESTINATION-TABLE-NOT-OWNED`. Give the destination another `table_prefix`, or run that pipeline with 0.4.1 or later.
+- `clyote_control_runs`, `clyote_control_run_streams`, `clyote_control_cursors`, `clyote_control_checks`, `clyote_control_running` and `clyote_control_model_spend` are names Clyote takes in that schema, with the functions `clyote_json`, `clyote_time`, `clyote_count` and `clyote_stream`. Each view is named after the table it reads.
+- A table or a view of yours that already has one of the view names is left as it is: that view is not made, and the line that says where the views are says which.
+- No stream table takes a view name, as none takes the name of the control table. With the default `table_prefix` that is a stream called `control_runs`, `control_run_streams`, `control_cursors`, `control_checks`, `control_running` or `control_model_spend`: it is refused with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`. A table an earlier release wrote under such a name is not changed; give the destination another `table_prefix` to go on writing.
 - The views depend on the control table: `DROP TABLE clyote.clyote_control_objects` now needs `CASCADE`, which drops the views too.
 
 ## Give a role read access
@@ -33,18 +34,18 @@ A reader needs the views and not the table under them:
 ```sql
 GRANT USAGE ON SCHEMA clyote TO reporting;
 GRANT SELECT ON
-  clyote.clyote_runs,
-  clyote.clyote_run_streams,
-  clyote.clyote_cursors,
-  clyote.clyote_checks,
-  clyote.clyote_running,
-  clyote.clyote_model_spend
+  clyote.clyote_control_runs,
+  clyote.clyote_control_run_streams,
+  clyote.clyote_control_cursors,
+  clyote.clyote_control_checks,
+  clyote.clyote_control_running,
+  clyote.clyote_control_model_spend
 TO reporting;
 ```
 
 Do not use `GRANT SELECT ON ALL TABLES IN SCHEMA`: it includes the control table. PostgreSQL lets every role execute a new function. A database that revokes that needs `GRANT EXECUTE` on the four functions too.
 
-No view holds a row of your source, a password, a token of your configuration or the text of an error. One thing in them is data of the source: the **cursor value**, in `clyote_cursors.value` and `clyote_run_streams.cursor_after`. It is what the source gave for the field the stream reads by, such as a date, a number or a sync token. It was already in the control records, and whoever can read these two views can read it. Leave them out of the `GRANT` for a role that must not.
+No view holds a row of your source, a password, a token of your configuration or the text of an error. One thing in them is data of the source: the **cursor value**, in `clyote_control_cursors.value` and `clyote_control_run_streams.cursor_after`. It is what the source gave for the field the stream reads by, such as a date, a number or a sync token. It was already in the control records, and whoever can read these two views can read it. Leave them out of the `GRANT` for a role that must not.
 
 ## What a view shows
 
@@ -52,7 +53,7 @@ Every view has `control_prefix`: the `prefix` of the `control` block whose recor
 
 A run that finds nothing new on an object destination keeps no record ([Runs with nothing new](run-status-and-logs.md#runs-with-nothing-new)), so it is in no view. A pipeline that is quiet is not a pipeline that failed.
 
-### `clyote_runs`
+### `clyote_control_runs`
 
 One row for each attempt of a run that ended, stages included. A stage is a pipeline of its own here.
 
@@ -80,7 +81,7 @@ One row for each attempt of a run that ended, stages included. A stage is a pipe
 | `source_sha256` | text | The digest of the source document. |
 | `recorded_at` | timestamptz | When the record was written to the table, by the clock of the server. |
 
-### `clyote_run_streams`
+### `clyote_control_run_streams`
 
 One row for each stream of a succeeded attempt: `control_prefix`, `pipeline_id`, `run_id`, `attempt_id`, then:
 
@@ -92,11 +93,11 @@ One row for each stream of a succeeded attempt: `control_prefix`, `pipeline_id`,
 | `table_name` | text | The table or topic of a table destination. `NULL` for an object destination. |
 | `cursor_after` | jsonb | The cursor after the run, when the record of the run keeps it, as a `postgres` destination does. `NULL` otherwise. |
 | `finished_at` | timestamptz | When the attempt ended. |
-| `recorded_at` | timestamptz | As in `clyote_runs`. |
+| `recorded_at` | timestamptz | As in `clyote_control_runs`. |
 
 A repartition of an object destination writes no stream row.
 
-### `clyote_cursors`
+### `clyote_control_cursors`
 
 One row for each stream that has a cursor now.
 
@@ -111,7 +112,7 @@ One row for each stream that has a cursor now.
 
 `value #>> '{}'` gives a text value without its JSON quotes.
 
-### `clyote_checks`
+### `clyote_control_checks`
 
 One row for each [quality check](../reference/quality-checks.md) of each commit unit that the records keep.
 
@@ -129,15 +130,15 @@ One row for each [quality check](../reference/quality-checks.md) of each commit 
 | `observed` | jsonb | What the check counted. It holds no value of the source: the `newest` time of a freshness check is left out, its `age_seconds` stays. |
 | `expected` | jsonb | What the check asked for. |
 | `outcome` | text | `committed`, or `stopped` when a failed check stopped the commit. |
-| `recorded_at` | timestamptz | As in `clyote_runs`. |
+| `recorded_at` | timestamptz | As in `clyote_control_runs`. |
 
 **What is kept differs by destination.** An object destination keeps the results of every run that evaluated checks. The `postgres`, BigQuery, Databricks, Pub/Sub, Google Sheets and Kafka destinations keep them only when a check stopped the run: the results of a run that committed are in the run's output and its events, and not in the database.
 
-### `clyote_running`
+### `clyote_control_running`
 
 The runs that hold a lease now: `control_prefix`, `pipeline_id`, `run_id`, `attempt_id`, `started_at`, `lease_until`, `destination_type`, `pipeline_sha256`, `source_sha256`. A run renews its lease while it works. A process that died holds it until `lease_until`, and then the row leaves the view.
 
-### `clyote_model_spend`
+### `clyote_control_model_spend`
 
 One row for each operation of each table of an [`enrich`](enrich.md) run that committed.
 
@@ -151,7 +152,7 @@ One row for each operation of each table of an [`enrich`](enrich.md) run that co
 | `input_tokens`, `output_tokens` | bigint | What the run paid for. |
 | `cost_usd` | numeric | The estimate the run used. |
 | `items` | bigint | Rows that got a result. |
-| `recorded_at` | timestamptz | As in `clyote_runs`. |
+| `recorded_at` | timestamptz | As in `clyote_control_runs`. |
 
 The records name no model, so there is no column for it. What a failed run paid is not here: [the spend records](enrich.md) count it, without the run.
 
@@ -161,7 +162,7 @@ The runs that failed in the last day:
 
 ```sql
 SELECT pipeline_id, run_id, attempt_id, state, finished_at, error_code, failed_step, http_status
-FROM clyote.clyote_runs
+FROM clyote.clyote_control_runs
 WHERE recorded_at > now() - interval '1 day'
   AND state <> 'succeeded'
 ORDER BY finished_at DESC;
@@ -174,7 +175,7 @@ SELECT pipeline_id,
        count(*) AS runs,
        round(avg(seconds), 1) AS average_seconds,
        max(seconds) AS longest_seconds
-FROM clyote.clyote_runs
+FROM clyote.clyote_control_runs
 WHERE recorded_at > now() - interval '7 days'
   AND state = 'succeeded'
 GROUP BY pipeline_id
@@ -185,7 +186,7 @@ Rows for each table and day:
 
 ```sql
 SELECT pipeline_id, stream, table_name, finished_at::date AS day, sum(records) AS records
-FROM clyote.clyote_run_streams
+FROM clyote.clyote_control_run_streams
 WHERE recorded_at > now() - interval '30 days'
 GROUP BY pipeline_id, stream, table_name, day
 ORDER BY day DESC, pipeline_id, stream;
@@ -196,7 +197,7 @@ Pipelines with no success in 24 hours:
 ```sql
 SELECT pipeline_id,
        max(finished_at) FILTER (WHERE state = 'succeeded') AS last_success
-FROM clyote.clyote_runs
+FROM clyote.clyote_control_runs
 GROUP BY pipeline_id
 HAVING coalesce(max(finished_at) FILTER (WHERE state = 'succeeded'), '-infinity')
        < now() - interval '24 hours'
@@ -207,7 +208,7 @@ Where each cursor is:
 
 ```sql
 SELECT pipeline_id, stream, mode, value #>> '{}' AS value, run_id, committed_at
-FROM clyote.clyote_cursors
+FROM clyote.clyote_control_cursors
 ORDER BY pipeline_id, stream;
 ```
 
@@ -219,7 +220,7 @@ SELECT date_trunc('week', day::timestamp)::date AS week,
        sum(input_tokens) AS input_tokens,
        sum(output_tokens) AS output_tokens,
        round(sum(cost_usd), 2) AS usd
-FROM clyote.clyote_model_spend
+FROM clyote.clyote_control_model_spend
 GROUP BY week, pipeline_id
 ORDER BY week DESC, pipeline_id;
 ```

@@ -136,14 +136,14 @@ fn the_views_tell_what_the_stage_did(port: u16, schema: &str) {
             .collect()
     };
     let ran = keys(format!(
-        "SELECT run_id FROM \"{schema}\".clyote_runs \
+        "SELECT run_id FROM \"{schema}\".clyote_control_runs \
          WHERE pipeline_id = 'surveys-tables' AND state = 'succeeded' ORDER BY run_id"
     ));
     for run in ["tables-1", "tables-3"] {
         assert!(ran.iter().any(|ran| ran == run), "{run}: {ran:?}");
     }
     let paid = keys(format!(
-        "SELECT run_id FROM \"{schema}\".clyote_model_spend \
+        "SELECT run_id FROM \"{schema}\".clyote_control_model_spend \
          WHERE pipeline_id = 'surveys-tables' AND provider_calls > 0 AND input_tokens IS NOT NULL \
          GROUP BY run_id ORDER BY run_id"
     ));

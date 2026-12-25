@@ -149,7 +149,6 @@ destination_tests=(
   a_role_without_create_still_runs_and_no_view_is_made
   a_reader_granted_the_views_cannot_read_the_control_table
   the_run_views_are_made_once_and_left_to_a_newer_release
-  a_stream_table_takes_the_name_of_a_view
 )
 for test in "${destination_tests[@]}"; do
   check destination "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres --features destination --test destination_db "$test" -- --ignored --exact --nocapture

@@ -7,6 +7,10 @@
 //! `terminal_outcomes`; a record alone under `commits/` may belong to a run that lost, so every
 //! view of the attempts starts from the references.
 //!
+//! Each view is named after the table it reads, so that no stream table of an ordinary stream meets
+//! one. No stream table may take a view's name (see [`holds_name`]), and a relation that already has
+//! one is left as it is.
+//!
 //! The names and the columns are a contract: a later version may add columns at the end of a
 //! relation, and never renames, removes or reorders one. The version is the comment of each view;
 //! a release that finds a higher one leaves the relations as they are.
@@ -15,7 +19,8 @@
 //! grant, and the run goes on.
 use super::config::CONTROL_TABLE;
 use super::sql::{qualified, quote_ident};
-use clyote_core::commit::hidden_area::CONTROL_ROOTS;
+use clyote_core::commit::hidden_area::{CONTROL_DIR, CONTROL_ROOTS, HIDDEN_AREA};
+use clyote_core::product::run_views::{self as names, MARKER};
 use postgres::error::SqlState;
 use postgres::{Client, GenericClient};
 use std::collections::BTreeSet;
@@ -24,50 +29,50 @@ use std::sync::Mutex;
 /// The version of the relations. Raise it when a column is added at the end of one.
 const RELATIONS_VERSION: u32 = 1;
 
-/// The start of the comment of a view this module made; the version follows.
-const MARKER: &str = "clyote:run-view:v";
+/// The code of the line that says the views were not made.
+const NOT_MADE: &str = "CLY-POSTGRES-RUN-VIEWS-NOT-CREATED";
 
 /// The functions the views call, by name, with the text that makes each. None of them raises: a
 /// record, a time or a number that cannot be read is NULL in its own row.
 const FUNCTIONS: [(&str, &str); 4] = [
     (
-        "clyote_json",
-        r"CREATE OR REPLACE FUNCTION {s}.clyote_json(document bytea) RETURNS jsonb
-LANGUAGE plpgsql STABLE STRICT AS $clyote_body$
+        names::JSON_FUNCTION,
+        r"CREATE OR REPLACE FUNCTION {s}.{json}(document bytea) RETURNS jsonb
+LANGUAGE plpgsql STABLE STRICT AS $run_view$
 BEGIN
   RETURN convert_from(document, 'UTF8')::jsonb;
 EXCEPTION WHEN others THEN
   RETURN NULL;
 END
-$clyote_body$",
+$run_view$",
     ),
     (
-        "clyote_time",
-        r"CREATE OR REPLACE FUNCTION {s}.clyote_time(written text) RETURNS timestamptz
-LANGUAGE plpgsql STABLE STRICT AS $clyote_body$
+        names::TIME_FUNCTION,
+        r"CREATE OR REPLACE FUNCTION {s}.{time}(written text) RETURNS timestamptz
+LANGUAGE plpgsql STABLE STRICT AS $run_view$
 BEGIN
   RETURN written::timestamptz;
 EXCEPTION WHEN others THEN
   RETURN NULL;
 END
-$clyote_body$",
+$run_view$",
     ),
     (
-        "clyote_count",
-        r"CREATE OR REPLACE FUNCTION {s}.clyote_count(value jsonb) RETURNS bigint
-LANGUAGE sql IMMUTABLE STRICT AS $clyote_body$
+        names::COUNT_FUNCTION,
+        r"CREATE OR REPLACE FUNCTION {s}.{count}(value jsonb) RETURNS bigint
+LANGUAGE sql IMMUTABLE STRICT AS $run_view$
 SELECT CASE WHEN jsonb_typeof(value) = 'number' THEN
   CASE WHEN (value::text)::numeric BETWEEN 0 AND 9223372036854775807
   THEN trunc((value::text)::numeric)::bigint END
 END
-$clyote_body$",
+$run_view$",
     ),
     (
-        "clyote_stream",
-        r"CREATE OR REPLACE FUNCTION {s}.clyote_stream(stream_key text) RETURNS text
-LANGUAGE plpgsql STABLE STRICT AS $clyote_body$
+        names::STREAM_FUNCTION,
+        r"CREATE OR REPLACE FUNCTION {s}.{stream_name}(stream_key text) RETURNS text
+LANGUAGE plpgsql STABLE STRICT AS $run_view$
 DECLARE
-  parts jsonb := {s}.clyote_json(convert_to(stream_key, 'UTF8'));
+  parts jsonb := {s}.{json}(convert_to(stream_key, 'UTF8'));
 BEGIN
   IF jsonb_typeof(parts) IS DISTINCT FROM 'array' THEN
     RETURN stream_key;
@@ -77,7 +82,7 @@ BEGIN
   END IF;
   RETURN concat_ws('/', parts ->> 0, parts ->> 1);
 END
-$clyote_body$",
+$run_view$",
     ),
 ];
 
@@ -91,22 +96,22 @@ struct Relation {
 /// Every row of the control table with its path split: `root` is `[<prefix>/]_clyote/control/`
 /// for a row of a `control` block and empty otherwise, `logical` is the path the core wrote.
 const ROWS: &str = r"(SELECT o.bytes, o.updated_at, p.root,
-    rtrim(regexp_replace(p.root, '_clyote/control/$', ''), '/') AS control_prefix,
+    rtrim(regexp_replace(p.root, '{hidden}$', ''), '/') AS control_prefix,
     substr(o.path, length(p.root) + 1) AS logical
   FROM {t} AS o
-  CROSS JOIN LATERAL (SELECT coalesce(substring(o.path FROM '^(.*_clyote/control/)'), '') AS root) AS p)";
+  CROSS JOIN LATERAL (SELECT coalesce(substring(o.path FROM '^(.*{hidden})'), '') AS root) AS p)";
 
 /// The commit pointer of each pipeline, parsed.
 const POINTERS: &str = r"(SELECT r.root, r.control_prefix, split_part(r.logical, '/', 2) AS pipeline_id, j.doc
   FROM {rows} AS r
-  CROSS JOIN LATERAL (SELECT {s}.clyote_json(r.bytes) AS doc OFFSET 0) AS j
+  CROSS JOIN LATERAL (SELECT {s}.{json}(r.bytes) AS doc OFFSET 0) AS j
   WHERE r.logical ~ '^pipelines/[^/]+/commit-pointer\.json$')";
 
 /// The commit pointer and the segments of its archive. `segment` is NULL for the pointer.
 const DOCUMENTS: &str = r"(SELECT r.root, r.control_prefix, split_part(r.logical, '/', 2) AS pipeline_id,
     substring(split_part(r.logical, '/', 4) FROM '^([0-9]+)-')::numeric AS segment, j.doc
   FROM {rows} AS r
-  CROSS JOIN LATERAL (SELECT {s}.clyote_json(r.bytes) AS doc OFFSET 0) AS j
+  CROSS JOIN LATERAL (SELECT {s}.{json}(r.bytes) AS doc OFFSET 0) AS j
   WHERE r.logical ~ '^pipelines/[^/]+/(commit-pointer|pointer-archive/[^/]+)\.json$')";
 
 /// The records of the attempts that ended, as the pointer and its archive reference them.
@@ -127,7 +132,7 @@ const ATTEMPTS: &str = r"(SELECT f.root, f.control_prefix, f.pipeline_id,
   FROM {references} AS f
   LEFT JOIN {t} AS o ON o.path = CASE WHEN split_part(f.record, '/', 1) IN ({roots})
     THEN f.root || f.record ELSE f.record END
-  CROSS JOIN LATERAL (SELECT {s}.clyote_json(o.bytes) AS doc OFFSET 0) AS j)";
+  CROSS JOIN LATERAL (SELECT {s}.{json}(o.bytes) AS doc OFFSET 0) AS j)";
 
 /// The last committed history entry of each stream. A repair never moves the live cursor.
 const LAST_COMMITS: &str = r"(SELECT DISTINCT ON (d.root, d.pipeline_id, h.entry ->> 'stream')
@@ -143,7 +148,7 @@ const LAST_COMMITS: &str = r"(SELECT DISTINCT ON (d.root, d.pipeline_id, h.entry
 
 static RELATIONS: [Relation; 6] = [
     Relation {
-        name: "clyote_runs",
+        name: names::RUNS,
         columns: &[
             ("control_prefix", "a.control_prefix"),
             ("pipeline_id", "a.pipeline_id"),
@@ -165,7 +170,7 @@ static RELATIONS: [Relation; 6] = [
             ),
             (
                 "records",
-                "CASE WHEN a.family <> 'outcomes' THEN {s}.clyote_count(a.records) END",
+                "CASE WHEN a.family <> 'outcomes' THEN {s}.{count}(a.records) END",
             ),
             (
                 "tables_written",
@@ -183,7 +188,7 @@ static RELATIONS: [Relation; 6] = [
             ("failure_kind", "a.doc -> 'execution_failure' ->> 'kind'"),
             (
                 "http_status",
-                "{s}.clyote_count(a.doc -> 'http_error' -> 'status')",
+                "{s}.{count}(a.doc -> 'http_error' -> 'status')",
             ),
             (
                 "ended_by_expiry",
@@ -200,20 +205,20 @@ static RELATIONS: [Relation; 6] = [
             ("source_sha256", "nullif(t.inputs ->> 'source_sha256', '')"),
             ("recorded_at", "a.updated_at"),
         ],
-        from: "{attempts} AS a CROSS JOIN LATERAL (SELECT {s}.clyote_time(a.doc ->> 'created_at') AS started_at, {s}.clyote_time(a.doc ->> 'finished_at') AS finished_at, coalesce(a.doc -> 'manifest_inputs', a.doc -> 'inputs') AS inputs OFFSET 0) AS t",
+        from: "{attempts} AS a CROSS JOIN LATERAL (SELECT {s}.{time}(a.doc ->> 'created_at') AS started_at, {s}.{time}(a.doc ->> 'finished_at') AS finished_at, coalesce(a.doc -> 'manifest_inputs', a.doc -> 'inputs') AS inputs OFFSET 0) AS t",
     },
     Relation {
-        name: "clyote_run_streams",
+        name: names::RUN_STREAMS,
         columns: &[
             ("control_prefix", "a.control_prefix"),
             ("pipeline_id", "a.pipeline_id"),
             ("run_id", "a.run_id"),
             ("attempt_id", "a.attempt_id"),
-            ("stream", "{s}.clyote_stream(e.entry ->> 'stream')"),
+            ("stream", "{s}.{stream_name}(e.entry ->> 'stream')"),
             ("write_mode", "e.entry ->> 'mode'"),
             (
                 "records",
-                "CASE WHEN a.family = 'commits' THEN (SELECT coalesce(sum({s}.clyote_count(w.object -> 'records')), 0)::bigint FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.entry -> 'objects') = 'array' THEN e.entry -> 'objects' ELSE '[]'::jsonb END) AS w(object)) ELSE {s}.clyote_count(e.entry -> 'records') END",
+                "CASE WHEN a.family = 'commits' THEN (SELECT coalesce(sum({s}.{count}(w.object -> 'records')), 0)::bigint FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.entry -> 'objects') = 'array' THEN e.entry -> 'objects' ELSE '[]'::jsonb END) AS w(object)) ELSE {s}.{count}(e.entry -> 'records') END",
             ),
             (
                 "table_name",
@@ -223,28 +228,28 @@ static RELATIONS: [Relation; 6] = [
                 "cursor_after",
                 "a.doc -> 'cursor_states' -> (e.entry ->> 'stream') -> 'value'",
             ),
-            ("finished_at", "{s}.clyote_time(a.doc ->> 'finished_at')"),
+            ("finished_at", "{s}.{time}(a.doc ->> 'finished_at')"),
             ("recorded_at", "a.updated_at"),
         ],
         from: "{attempts} AS a CROSS JOIN LATERAL (SELECT CASE WHEN a.family = 'commits' THEN a.doc -> 'streams' WHEN a.family LIKE '%-commits' THEN a.doc -> 'outputs' END AS list OFFSET 0) AS l CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(l.list) = 'array' THEN l.list ELSE '[]'::jsonb END) AS e(entry)",
     },
     Relation {
-        name: "clyote_cursors",
+        name: names::CURSORS,
         columns: &[
             ("control_prefix", "p.control_prefix"),
             ("pipeline_id", "p.pipeline_id"),
-            ("stream", "{s}.clyote_stream(c.key)"),
+            ("stream", "{s}.{stream_name}(c.key)"),
             ("mode", "c.value ->> 'sync_mode'"),
             ("kind", "c.value ->> 'kind'"),
             ("value", "c.value -> 'value'"),
             ("run_id", "m.run_id"),
             ("attempt_id", "m.attempt_id"),
-            ("committed_at", "{s}.clyote_time(j.doc ->> 'finished_at')"),
+            ("committed_at", "{s}.{time}(j.doc ->> 'finished_at')"),
         ],
-        from: "{pointers} AS p CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(p.doc -> 'cursor_states') = 'object' THEN p.doc -> 'cursor_states' ELSE '{}'::jsonb END) AS c(key, value) LEFT JOIN {last_commits} AS m ON m.root = p.root AND m.pipeline_id = p.pipeline_id AND m.stream = c.key LEFT JOIN {t} AS o ON o.path = CASE WHEN split_part(m.record, '/', 1) IN ({roots}) THEN p.root || m.record ELSE m.record END CROSS JOIN LATERAL (SELECT {s}.clyote_json(o.bytes) AS doc OFFSET 0) AS j",
+        from: "{pointers} AS p CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(p.doc -> 'cursor_states') = 'object' THEN p.doc -> 'cursor_states' ELSE '{}'::jsonb END) AS c(key, value) LEFT JOIN {last_commits} AS m ON m.root = p.root AND m.pipeline_id = p.pipeline_id AND m.stream = c.key LEFT JOIN {t} AS o ON o.path = CASE WHEN split_part(m.record, '/', 1) IN ({roots}) THEN p.root || m.record ELSE m.record END CROSS JOIN LATERAL (SELECT {s}.{json}(o.bytes) AS doc OFFSET 0) AS j",
     },
     Relation {
-        name: "clyote_checks",
+        name: names::CHECKS,
         columns: &[
             ("control_prefix", "r.control_prefix"),
             ("pipeline_id", "split_part(r.logical, '/', 2)"),
@@ -253,19 +258,16 @@ static RELATIONS: [Relation; 6] = [
                 "attempt_id",
                 r"regexp_replace(split_part(r.logical, '/', 4), '\.json$', '')",
             ),
-            ("stream", "{s}.clyote_stream(c.entry ->> 'stream')"),
+            ("stream", "{s}.{stream_name}(c.entry ->> 'stream')"),
             ("check_name", "c.entry ->> 'check'"),
-            ("unit", "{s}.clyote_count(c.entry -> 'unit')"),
+            ("unit", "{s}.{count}(c.entry -> 'unit')"),
             ("status", "c.entry ->> 'status'"),
             ("on_fail", "c.entry ->> 'on_fail'"),
             ("code", "c.entry ->> 'code'"),
-            (
-                "records",
-                "{s}.clyote_count(c.entry -> 'observed' -> 'records')",
-            ),
+            ("records", "{s}.{count}(c.entry -> 'observed' -> 'records')"),
             (
                 "invalid_records",
-                "{s}.clyote_count(c.entry -> 'observed' -> 'invalid_records')",
+                "{s}.{count}(c.entry -> 'observed' -> 'invalid_records')",
             ),
             // `newest`, of a freshness check, is a value of the source: it stays in the record.
             (
@@ -276,20 +278,17 @@ static RELATIONS: [Relation; 6] = [
             ("outcome", "j.doc ->> 'outcome'"),
             ("recorded_at", "r.updated_at"),
         ],
-        from: r"{rows} AS r CROSS JOIN LATERAL (SELECT {s}.clyote_json(r.bytes) AS doc OFFSET 0) AS j CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(j.doc -> 'report' -> 'results') = 'array' THEN j.doc -> 'report' -> 'results' ELSE '[]'::jsonb END) AS c(entry) WHERE r.logical ~ '^quality/[^/]+/[^/]+/[^/]+\.json$' AND split_part(r.logical, '/', 4) <> 'nulls.json'",
+        from: r"{rows} AS r CROSS JOIN LATERAL (SELECT {s}.{json}(r.bytes) AS doc OFFSET 0) AS j CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(j.doc -> 'report' -> 'results') = 'array' THEN j.doc -> 'report' -> 'results' ELSE '[]'::jsonb END) AS c(entry) WHERE r.logical ~ '^quality/[^/]+/[^/]+/[^/]+\.json$' AND split_part(r.logical, '/', 4) <> 'nulls.json'",
     },
     Relation {
-        name: "clyote_running",
+        name: names::RUNNING,
         columns: &[
             ("control_prefix", "p.control_prefix"),
             ("pipeline_id", "p.pipeline_id"),
             ("run_id", "l.lease ->> 'run_id'"),
             ("attempt_id", "l.lease ->> 'attempt_id'"),
-            ("started_at", "{s}.clyote_time(l.lease ->> 'created_at')"),
-            (
-                "lease_until",
-                "{s}.clyote_time(l.lease ->> 'lease_deadline')",
-            ),
+            ("started_at", "{s}.{time}(l.lease ->> 'created_at')"),
+            ("lease_until", "{s}.{time}(l.lease ->> 'lease_deadline')"),
             (
                 "destination_type",
                 "nullif(l.lease -> 'manifest_inputs' ->> 'destination_type', '')",
@@ -303,36 +302,30 @@ static RELATIONS: [Relation; 6] = [
                 "nullif(l.lease -> 'manifest_inputs' ->> 'source_sha256', '')",
             ),
         ],
-        from: "{pointers} AS p CROSS JOIN LATERAL (SELECT p.doc -> 'active_run' AS lease OFFSET 0) AS l WHERE jsonb_typeof(l.lease) = 'object' AND {s}.clyote_time(l.lease ->> 'lease_deadline') > now()",
+        from: "{pointers} AS p CROSS JOIN LATERAL (SELECT p.doc -> 'active_run' AS lease OFFSET 0) AS l WHERE jsonb_typeof(l.lease) = 'object' AND {s}.{time}(l.lease ->> 'lease_deadline') > now()",
     },
     Relation {
-        name: "clyote_model_spend",
+        name: names::MODEL_SPEND,
         columns: &[
             ("control_prefix", "r.control_prefix"),
             ("pipeline_id", "split_part(r.logical, '/', 2)"),
             ("run_id", "j.doc ->> 'run_id'"),
             ("table_name", "j.doc ->> 'table'"),
             ("operation", "j.doc ->> 'operation'"),
-            ("day", "({s}.clyote_time(j.doc ->> 'day'))::date"),
-            ("made_at", "{s}.clyote_time(j.doc ->> 'at')"),
-            (
-                "provider_calls",
-                "{s}.clyote_count(j.doc -> 'provider_calls')",
-            ),
-            ("cache_hits", "{s}.clyote_count(j.doc -> 'cache_hits')"),
-            ("input_tokens", "{s}.clyote_count(j.doc -> 'input_tokens')"),
-            (
-                "output_tokens",
-                "{s}.clyote_count(j.doc -> 'output_tokens')",
-            ),
+            ("day", "({s}.{time}(j.doc ->> 'day'))::date"),
+            ("made_at", "{s}.{time}(j.doc ->> 'at')"),
+            ("provider_calls", "{s}.{count}(j.doc -> 'provider_calls')"),
+            ("cache_hits", "{s}.{count}(j.doc -> 'cache_hits')"),
+            ("input_tokens", "{s}.{count}(j.doc -> 'input_tokens')"),
+            ("output_tokens", "{s}.{count}(j.doc -> 'output_tokens')"),
             (
                 "cost_usd",
                 "CASE WHEN jsonb_typeof(j.doc -> 'cost_usd') = 'number' THEN (j.doc ->> 'cost_usd')::numeric END",
             ),
-            ("items", "{s}.clyote_count(j.doc -> 'items')"),
+            ("items", "{s}.{count}(j.doc -> 'items')"),
             ("recorded_at", "r.updated_at"),
         ],
-        from: r"{rows} AS r CROSS JOIN LATERAL (SELECT {s}.clyote_json(r.bytes) AS doc OFFSET 0) AS j WHERE r.logical ~ '^enrich/[^/]+/stats/dt=[^/]+/.+\.json$' AND j.doc ->> 'kind' = 'run-stats'",
+        from: r"{rows} AS r CROSS JOIN LATERAL (SELECT {s}.{json}(r.bytes) AS doc OFFSET 0) AS j WHERE r.logical ~ '^enrich/[^/]+/stats/dt=[^/]+/.+\.json$' AND j.doc ->> 'kind' = 'run-stats'",
     },
 ];
 
@@ -351,6 +344,11 @@ fn expand(text: &str, schema: &str) -> String {
         .replace("{pointers}", POINTERS)
         .replace("{rows}", ROWS)
         .replace("{roots}", &roots)
+        .replace("{hidden}", &format!("{HIDDEN_AREA}/{CONTROL_DIR}/"))
+        .replace("{json}", names::JSON_FUNCTION)
+        .replace("{time}", names::TIME_FUNCTION)
+        .replace("{count}", names::COUNT_FUNCTION)
+        .replace("{stream_name}", names::STREAM_FUNCTION)
         .replace("{t}", &qualified(schema, CONTROL_TABLE))
         .replace("{s}", &quote_ident(schema))
 }
@@ -376,9 +374,13 @@ fn version_of(comment: Option<&str>) -> Option<u32> {
     comment?.strip_prefix(MARKER)?.parse().ok()
 }
 
-/// Whether a relation of `relkind` with `comment` is one of these views, which gives way to a
-/// stream table of the same name.
-pub(super) fn is_run_view(relkind: &str, comment: Option<&str>) -> bool {
+/// Whether `table` is the name of one of the views, which no stream table may take.
+pub(super) fn holds_name(table: &str) -> bool {
+    RELATIONS.iter().any(|relation| relation.name == table)
+}
+
+/// Whether a relation of `relkind` with `comment` is one of these views, of any version.
+fn is_run_view(relkind: &str, comment: Option<&str>) -> bool {
     relkind == "v" && version_of(comment).is_some()
 }
 
@@ -439,7 +441,7 @@ fn found<C: GenericClient>(client: &mut C, schema: &str) -> Result<Vec<Found>, p
 
 /// What making the relations did.
 enum Outcome {
-    /// Nothing to say: they are there, or a newer release made them, or the names are taken.
+    /// Nothing to say: they are there, or a newer release made them.
     Current,
     Made {
         taken: Vec<&'static str>,
@@ -451,8 +453,14 @@ enum Outcome {
 }
 
 fn make(client: &mut Client, schema: &str) -> Result<Outcome, postgres::Error> {
-    if !plan(&found(client, schema)?).writes() {
-        return Ok(Outcome::Current);
+    let first = plan(&found(client, schema)?);
+    if !first.writes() {
+        // With every name held there is nothing of ours to find later: say which they are.
+        return Ok(if first.taken.len() == RELATIONS.len() {
+            Outcome::Made { taken: first.taken }
+        } else {
+            Outcome::Current
+        });
     }
     let row = client.query_one(
         "SELECT has_schema_privilege($1::text, 'CREATE'), current_user::text",
@@ -467,7 +475,7 @@ fn make(client: &mut Client, schema: &str) -> Result<Outcome, postgres::Error> {
     // Its own key: the key of the other DDL is held for as long as a publication lasts.
     transaction.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        &[&format!("clyote:views:{schema}")],
+        &[&format!("{}:views:{schema}", clyote_core::product::NAME)],
     )?;
     let plan = plan(&found(&mut transaction, schema)?);
     if !plan.writes() {
@@ -507,7 +515,8 @@ fn message(
     database: &str,
     schema: &str,
 ) -> Option<String> {
-    let not_made = "Warning: CLY-POSTGRES-RUN-VIEWS-NOT-CREATED: the SQL views of the runs were not made in schema";
+    let not_made =
+        format!("Warning: {NOT_MADE}: the SQL views of the runs were not made in schema");
     match outcome {
         Ok(Outcome::Current) => None,
         Ok(Outcome::Made { taken }) => {
@@ -516,6 +525,12 @@ fn message(
                 .map(|relation| relation.name)
                 .filter(|name| !taken.contains(name))
                 .collect();
+            if made.is_empty() {
+                return Some(format!(
+                    "{not_made} {schema}, and the run goes on: something else has each of their names: {}.",
+                    taken.join(", ")
+                ));
+            }
             let mut said = format!(
                 "The runs can now be read with SQL in database {database}, schema {schema}: {} (docs/operations/run-tables.md).",
                 made.join(", ")

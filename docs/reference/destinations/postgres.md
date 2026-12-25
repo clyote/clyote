@@ -68,8 +68,7 @@ All tables live in `target_schema`.
   other control records. It is created with `CREATE TABLE IF NOT EXISTS`, under a transaction
   advisory lock that serializes only this DDL. The lease never depends on that lock.
 * **Views of the runs.** Six read-only views beside the control table answer how the runs went, with
-  SQL: [Read the runs with SQL](../../operations/run-tables.md). A stream whose table would have the
-  name of one of them takes the name.
+  SQL: [Read the runs with SQL](../../operations/run-tables.md).
 * **`<table_prefix>_<stream>`** holds one stream. For a stream with a namespace the name is
   `<table_prefix>_<namespace>_<stream>`. It has one typed column per top-level property of the
   schema, a `_clyote_record_json jsonb` column that holds the whole record, and the control columns
@@ -219,7 +218,7 @@ these.
 | `CLY-POSTGRES-DESTINATION-TYPE-CONFLICT` | A column has another type than the schema declares. |
 | `CLY-POSTGRES-DESTINATION-COLUMN-UNFILLABLE` | The table has a `NOT NULL` column the schema does not declare. |
 | `CLY-POSTGRES-DESTINATION-KEY-CONFLICT` | The unique index of a deduplicating mode cannot be created. |
-| `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would take the control table's name or another stream's. |
+| `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT` | A stream table would take the control table's name, the name of a view of the runs or another stream's. |
 | `CLY-POSTGRES-DESTINATION-TABLE-NAME-INVALID` | A table name is not a safe identifier, or is over 63 bytes. |
 | `CLY-POSTGRES-DESTINATION-CURSOR-INVALID` | A deduplicating stream's cursor is not a declared, typed column. |
 | `CLY-POSTGRES-DESTINATION-VALUE-REFUSED` | A value cannot be written to its column; the step names the reason. |
@@ -289,7 +288,8 @@ to temporary files.
 * The destination keeps no staging between processes. A run that fails before its commit is
   recorded as failed and the next run extracts again.
 * One table per stream. A stream that flattens to the name of another stream, or to
-  `clyote_control_objects`, is refused with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`; a name
+  `clyote_control_objects` or of a [view of the runs](../../operations/run-tables.md), is refused
+  with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`; a name
   that is not a safe identifier or is over 63 bytes, with `CLY-POSTGRES-DESTINATION-TABLE-NAME-INVALID`.
 * A primary key of several columns or of a nested path, and a `jsonb` key, are refused in the
   deduplicating modes.

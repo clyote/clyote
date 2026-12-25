@@ -5,7 +5,7 @@ use super::*;
 /// here; never remove, rename or move one.
 const RELEASED: [(&str, &[&str]); 6] = [
     (
-        "clyote_runs",
+        "clyote_control_runs",
         &[
             "control_prefix",
             "pipeline_id",
@@ -31,7 +31,7 @@ const RELEASED: [(&str, &[&str]); 6] = [
         ],
     ),
     (
-        "clyote_run_streams",
+        "clyote_control_run_streams",
         &[
             "control_prefix",
             "pipeline_id",
@@ -47,7 +47,7 @@ const RELEASED: [(&str, &[&str]); 6] = [
         ],
     ),
     (
-        "clyote_cursors",
+        "clyote_control_cursors",
         &[
             "control_prefix",
             "pipeline_id",
@@ -61,7 +61,7 @@ const RELEASED: [(&str, &[&str]); 6] = [
         ],
     ),
     (
-        "clyote_checks",
+        "clyote_control_checks",
         &[
             "control_prefix",
             "pipeline_id",
@@ -82,7 +82,7 @@ const RELEASED: [(&str, &[&str]); 6] = [
         ],
     ),
     (
-        "clyote_running",
+        "clyote_control_running",
         &[
             "control_prefix",
             "pipeline_id",
@@ -96,7 +96,7 @@ const RELEASED: [(&str, &[&str]); 6] = [
         ],
     ),
     (
-        "clyote_model_spend",
+        "clyote_control_model_spend",
         &[
             "control_prefix",
             "pipeline_id",
@@ -147,6 +147,11 @@ fn every_part_of_a_view_is_put_in() {
             "{pointers}",
             "{rows}",
             "{roots}",
+            "{hidden}",
+            "{json}",
+            "{time}",
+            "{count}",
+            "{stream_name}",
             "{t}",
             "{s}",
         ] {
@@ -158,8 +163,10 @@ fn every_part_of_a_view_is_put_in() {
         );
         assert!(sql.ends_with("IS 'clyote:run-view:v1'"), "{sql}");
     }
-    for (_, function) in FUNCTIONS {
-        assert!(!expand(function, "clyote").contains("{s}"));
+    for (name, function) in FUNCTIONS {
+        let sql = expand(function, "clyote");
+        assert!(!sql.contains("{s}"), "{sql}");
+        assert!(sql.contains(&format!("\"clyote\".{name}(")), "{sql}");
     }
 }
 
@@ -197,12 +204,12 @@ fn an_empty_schema_gets_every_view_and_a_current_one_nothing() {
 
 #[test]
 fn an_older_view_is_made_again_and_a_newer_one_is_left_with_the_rest() {
-    let older = plan(&[view("clyote_runs", 0)]);
-    assert_eq!(older.replace, ["clyote_runs"]);
+    let older = plan(&[view("clyote_control_runs", 0)]);
+    assert_eq!(older.replace, ["clyote_control_runs"]);
     assert_eq!(older.create.len(), RELATIONS.len() - 1);
 
     // One view of a later release: this one changes nothing, not even what is missing.
-    let newer = plan(&[view("clyote_runs", RELATIONS_VERSION + 1)]);
+    let newer = plan(&[view("clyote_control_runs", RELATIONS_VERSION + 1)]);
     assert_eq!(newer, Plan::default());
 }
 
@@ -210,21 +217,51 @@ fn an_older_view_is_made_again_and_a_newer_one_is_left_with_the_rest() {
 fn a_table_or_a_foreign_view_with_a_name_is_left_as_it_is() {
     let held = plan(&[
         (
-            "clyote_runs".to_owned(),
+            "clyote_control_runs".to_owned(),
             "r".to_owned(),
             Some("clyote:v1:orders".to_owned()),
         ),
-        ("clyote_checks".to_owned(), "v".to_owned(), None),
+        ("clyote_control_checks".to_owned(), "v".to_owned(), None),
     ]);
-    assert_eq!(held.taken, ["clyote_runs", "clyote_checks"]);
-    assert!(!held.create.contains(&"clyote_runs"));
-    assert!(!held.create.contains(&"clyote_checks"));
+    assert_eq!(held.taken, ["clyote_control_runs", "clyote_control_checks"]);
+    assert!(!held.create.contains(&"clyote_control_runs"));
+    assert!(!held.create.contains(&"clyote_control_checks"));
     assert!(held.replace.is_empty());
 
     assert!(is_run_view("v", Some("clyote:run-view:v1")));
     assert!(!is_run_view("r", Some("clyote:run-view:v1")));
     assert!(!is_run_view("v", Some("clyote:v1:orders")));
     assert!(!is_run_view("v", None));
+}
+
+#[test]
+fn every_view_is_named_after_the_control_table() {
+    for relation in &RELATIONS {
+        assert!(
+            relation.name.starts_with("clyote_control_"),
+            "{}",
+            relation.name
+        );
+        assert!(holds_name(relation.name));
+    }
+    assert!(!holds_name("clyote_runs"));
+}
+
+#[test]
+fn names_that_are_all_held_are_said() {
+    let said = message(
+        &Ok(Outcome::Made {
+            taken: every_name(),
+        }),
+        "warehouse",
+        "public",
+    )
+    .unwrap();
+    assert!(
+        said.starts_with("Warning: CLY-POSTGRES-RUN-VIEWS-NOT-CREATED: "),
+        "{said}"
+    );
+    assert!(said.contains("clyote_control_model_spend"), "{said}");
 }
 
 #[test]
@@ -252,18 +289,20 @@ fn a_role_that_may_not_create_is_told_the_grant() {
 fn the_first_making_says_where_the_views_are() {
     let said = message(
         &Ok(Outcome::Made {
-            taken: vec!["clyote_checks"],
+            taken: vec!["clyote_control_checks"],
         }),
         "warehouse",
         "clyote",
     )
     .unwrap();
     assert!(
-        said.contains("database warehouse, schema clyote: clyote_runs, clyote_run_streams,"),
+        said.contains(
+            "database warehouse, schema clyote: clyote_control_runs, clyote_control_run_streams,"
+        ),
         "{said}"
     );
     assert!(
-        said.ends_with("something else has the name: clyote_checks."),
+        said.ends_with("something else has the name: clyote_control_checks."),
         "{said}"
     );
     assert_eq!(message(&Ok(Outcome::Current), "warehouse", "clyote"), None);

@@ -2813,12 +2813,12 @@ fn a_postgres_control_location_lets_the_bucket_be_cleaned() {
 
 /// The six relations `docs/operations/run-tables.md` describes.
 const RUN_VIEWS: [&str; 6] = [
-    "clyote_runs",
-    "clyote_run_streams",
-    "clyote_cursors",
-    "clyote_checks",
-    "clyote_running",
-    "clyote_model_spend",
+    "clyote_control_runs",
+    "clyote_control_run_streams",
+    "clyote_control_cursors",
+    "clyote_control_checks",
+    "clyote_control_running",
+    "clyote_control_model_spend",
 ];
 
 /// The rows of `columns` of one view, every column as text. `view` may carry a `WHERE` after
@@ -2858,7 +2858,7 @@ fn the_run_views_tell_the_runs_their_streams_and_the_cursor() {
         view_rows(
             &world,
             "stream, mode, value #>> '{}', run_id, (committed_at IS NOT NULL)::text",
-            "clyote_cursors",
+            "clyote_control_cursors",
             "stream",
         )
     };
@@ -2887,7 +2887,7 @@ fn the_run_views_tell_the_runs_their_streams_and_the_cursor() {
         &world,
         "run_id, state, kind, destination_type, (error_code IS NOT NULL)::text, \
          (finished_at >= started_at)::text",
-        "clyote_runs",
+        "clyote_control_runs",
         "run_id",
     );
     let succeeded = |run| {
@@ -2918,7 +2918,7 @@ fn the_run_views_tell_the_runs_their_streams_and_the_cursor() {
     let counts = view_rows(
         &world,
         "records::text, tables_written::text",
-        "clyote_runs WHERE run_id = 'run-1'",
+        "clyote_control_runs WHERE run_id = 'run-1'",
         "run_id",
     );
     assert_eq!(counts, [texts(&[Some("2"), Some("1")])]);
@@ -2926,7 +2926,7 @@ fn the_run_views_tell_the_runs_their_streams_and_the_cursor() {
         &world,
         "run_id, stream, write_mode, records::text, (table_name LIKE '%clyote_items')::text, \
          (cursor_after IS NOT NULL)::text",
-        "clyote_run_streams WHERE run_id = 'run-1'",
+        "clyote_control_run_streams WHERE run_id = 'run-1'",
         "stream",
     );
     assert_eq!(
@@ -2940,7 +2940,7 @@ fn the_run_views_tell_the_runs_their_streams_and_the_cursor() {
             Some("true"),
         ])]
     );
-    assert!(view_rows(&world, "run_id", "clyote_running", "run_id").is_empty());
+    assert!(view_rows(&world, "run_id", "clyote_control_running", "run_id").is_empty());
 }
 
 #[test]
@@ -2969,7 +2969,7 @@ fn the_run_views_show_the_lease_and_both_attempts_of_a_retried_run() {
     let running = view_rows(
         &world,
         "run_id, attempt_id, (lease_until > now())::text",
-        "clyote_running",
+        "clyote_control_running",
         "run_id",
     );
     assert_eq!(
@@ -2992,7 +2992,7 @@ fn the_run_views_show_the_lease_and_both_attempts_of_a_retried_run() {
         )
         .unwrap();
     assert_eq!(expired, 1);
-    assert!(view_rows(&world, "run_id", "clyote_running", "run_id").is_empty());
+    assert!(view_rows(&world, "run_id", "clyote_control_running", "run_id").is_empty());
 
     relay.reachable.store(true, Ordering::SeqCst);
     let (manifest, _) = run_with(
@@ -3008,7 +3008,7 @@ fn the_run_views_show_the_lease_and_both_attempts_of_a_retried_run() {
     let attempts = view_rows(
         &world,
         "attempt_id, state, ended_by_expiry::text",
-        "clyote_runs",
+        "clyote_control_runs",
         "attempt_id",
     );
     assert_eq!(
@@ -3050,7 +3050,7 @@ fn the_run_views_keep_the_checks_that_stopped_a_run() {
         &world,
         "check_name, stream, status, records::text, (code IS NOT NULL)::text, \
          (observed ? 'newest')::text, outcome",
-        "clyote_checks",
+        "clyote_control_checks",
         "check_name",
     );
     let stopped = |check| {
@@ -3068,7 +3068,7 @@ fn the_run_views_keep_the_checks_that_stopped_a_run() {
     let runs = view_rows(
         &world,
         "run_id, state, (error_code IS NOT NULL)::text",
-        "clyote_runs",
+        "clyote_control_runs",
         "run_id",
     );
     assert_eq!(
@@ -3101,8 +3101,8 @@ fn the_run_views_follow_the_archive_and_pass_over_a_record_they_cannot_read() {
         ))
     };
     let all = [texts(&[Some("270"), Some("270")])];
-    assert_eq!(counted("clyote_runs"), all);
-    assert_eq!(counted("clyote_run_streams"), all);
+    assert_eq!(counted("clyote_control_runs"), all);
+    assert_eq!(counted("clyote_control_run_streams"), all);
 
     // A record that is no text, and a pointer that is no JSON: every view still answers.
     let mut client = admin();
@@ -3114,11 +3114,11 @@ fn the_run_views_follow_the_archive_and_pass_over_a_record_they_cannot_read() {
              VALUES ('pipelines/broken/commit-pointer.json', 1, convert_to('not json', 'UTF8'))"
         ))
         .unwrap();
-    assert_eq!(counted("clyote_runs"), all);
+    assert_eq!(counted("clyote_control_runs"), all);
     let broken = view_rows(
         &world,
         "state, (started_at IS NULL)::text",
-        "clyote_runs WHERE run_id = 'run-3'",
+        "clyote_control_runs WHERE run_id = 'run-3'",
         "run_id",
     );
     assert_eq!(broken, [texts(&[Some("succeeded"), Some("true")])]);
@@ -3153,7 +3153,7 @@ fn the_run_views_answer_over_fifty_thousand_runs() {
              ANALYZE {control}"
         ))
         .unwrap();
-    let runs = world.table("clyote_runs");
+    let runs = world.table("clyote_control_runs");
     let started = std::time::Instant::now();
     let counted = world.rows(&format!(
         "SELECT count(*)::text, sum(seconds)::bigint::text FROM {runs} WHERE pipeline_id = 'big'"
@@ -3325,14 +3325,14 @@ fn the_run_views_are_made_once_and_left_to_a_newer_release() {
     client
         .batch_execute(&format!(
             "{}; DROP VIEW {}",
-            mark("clyote_runs", 99),
-            world.table("clyote_checks")
+            mark("clyote_control_runs", 99),
+            world.table("clyote_control_checks")
         ))
         .unwrap();
     drop(PgControlStore::connect(&config, &password()).unwrap());
-    assert!(!world.table_exists("clyote_checks"));
+    assert!(!world.table_exists("clyote_control_checks"));
     assert_eq!(
-        comment("clyote_runs").as_deref(),
+        comment("clyote_control_runs").as_deref(),
         Some("clyote:run-view:v99")
     );
 
@@ -3340,70 +3340,19 @@ fn the_run_views_are_made_once_and_left_to_a_newer_release() {
     client
         .batch_execute(&format!(
             "{}; DROP VIEW {1}; CREATE TABLE {1} (kept text)",
-            mark("clyote_runs", 0),
-            world.table("clyote_model_spend")
+            mark("clyote_control_runs", 0),
+            world.table("clyote_control_model_spend")
         ))
         .unwrap();
     drop(PgControlStore::connect(&config, &password()).unwrap());
     assert_eq!(
-        comment("clyote_runs").as_deref(),
+        comment("clyote_control_runs").as_deref(),
         Some("clyote:run-view:v1")
     );
-    assert!(world.table_exists("clyote_checks"));
+    assert!(world.table_exists("clyote_control_checks"));
     let kept = world.rows(&format!(
         "SELECT count(kept)::text FROM {}",
-        world.table("clyote_model_spend")
+        world.table("clyote_control_model_spend")
     ));
     assert_eq!(kept, [texts(&[Some("0")])]);
-}
-
-#[test]
-#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
-fn a_stream_table_takes_the_name_of_a_view() {
-    let world = World::new("viewname");
-    let properties = plain_properties();
-    let required = ["id", "name"];
-    // A stream called `runs` writes the table `clyote_runs`.
-    let source = world.dir.join("source.yaml");
-    let pipeline = world.dir.join("pipeline.yaml");
-    let destination = world.dir.join("destination.yaml");
-    std::fs::write(
-        &source,
-        source_yaml(&properties, &required, false)
-            .replace("stream_names: [items]", "stream_names: [runs]")
-            .replace("- name: items", "- name: runs"),
-    )
-    .unwrap();
-    std::fs::write(
-        &pipeline,
-        "id: items-pipeline\nstreams:\n  - name: runs\n    sync_mode: full_refresh\nconfig: {}\n",
-    )
-    .unwrap();
-    let schema = json!({"type": "object", "properties": properties, "required": required});
-    std::fs::write(
-        &destination,
-        format!(
-            "type: postgres\nhost: 127.0.0.1\nport: {}\ndatabase: clyote_test\nusername: clyote_test\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntarget_schema: {}\ntable_prefix: clyote\nwrite_mode: append\nschema: {schema}\n",
-            world.port, world.schema
-        ),
-    )
-    .unwrap();
-    let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
-        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
-    let rows = records(vec![record(1, "one")]);
-    for serial in ["run-1", "run-2"] {
-        let (manifest, _) = run(&loaded, serial, &rows).unwrap();
-        assert_eq!(manifest.status, TerminalStatus::Succeeded, "{serial}");
-    }
-    let written = world.rows(&format!(
-        "SELECT count(*)::text FROM {}",
-        world.table("clyote_runs")
-    ));
-    assert_eq!(written, [texts(&[Some("2")])]);
-    let kind = world.rows(&format!(
-        "SELECT relkind::text FROM pg_class WHERE oid = to_regclass('{}')",
-        world.table("clyote_runs")
-    ));
-    assert_eq!(kind, [texts(&[Some("r")])]);
-    assert!(world.table_exists("clyote_run_streams"));
 }

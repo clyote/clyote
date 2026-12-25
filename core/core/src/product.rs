@@ -106,6 +106,26 @@ pub mod telemetry {
     pub const LIST_CONFIG_VERSIONS: &str = "clyote.list.config_versions";
 }
 
+/// What a PostgreSQL control store keeps beside its table so that a person reads the runs in SQL:
+/// the views, named after the table they read, the functions they call, and the comment that marks
+/// a view and gives its version. A release never renames one.
+pub mod run_views {
+    pub const RUNS: &str = "clyote_control_runs";
+    pub const RUN_STREAMS: &str = "clyote_control_run_streams";
+    pub const CURSORS: &str = "clyote_control_cursors";
+    pub const CHECKS: &str = "clyote_control_checks";
+    pub const RUNNING: &str = "clyote_control_running";
+    pub const MODEL_SPEND: &str = "clyote_control_model_spend";
+
+    pub const JSON_FUNCTION: &str = "clyote_json";
+    pub const TIME_FUNCTION: &str = "clyote_time";
+    pub const COUNT_FUNCTION: &str = "clyote_count";
+    pub const STREAM_FUNCTION: &str = "clyote_stream";
+
+    /// The start of the comment of a view; the version of the relations follows.
+    pub const MARKER: &str = "clyote:run-view:v";
+}
+
 /// The identifiers of the documents a user writes.
 pub mod document {
     /// The only `api_version` a document may declare.
