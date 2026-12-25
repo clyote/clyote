@@ -29,6 +29,8 @@ use crate::decode::{DecodeBudget, DecodeError, EXACT_INTEGER_LIMIT};
 /// What one column takes besides its values: its name, its field and its array.
 const COLUMN_BYTES: usize = 256;
 
+const REPEATED_NAME: &str = "An object names two columns alike, so the run stopped before it committed. Rename one, or declare columns without it.";
+
 /// One value of a row, as a reader gives it.
 pub(crate) enum Cell {
     Value(Value),
@@ -121,8 +123,15 @@ impl<'a> Columns<'a> {
             return Err(DecodeError::Budget);
         }
         let position = self.names.len();
-        self.wanted.push(self.declares(&name));
-        // The last of two columns with one name is the one read.
+        let wanted = self.declares(&name);
+        // Two columns of one name: only one of them could be read.
+        if wanted && self.index.contains_key(&name) {
+            return Err(DecodeError::Row {
+                message: REPEATED_NAME,
+                detail: format!("the header has column {name} twice"),
+            });
+        }
+        self.wanted.push(wanted);
         self.index.insert(name.clone(), position);
         self.names.push(name);
         Ok(position)

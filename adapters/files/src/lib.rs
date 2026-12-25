@@ -759,6 +759,10 @@ fn execute_steps(
         pending.sort_by(|a, b| processing_order(a, b));
         let mut schema = None;
         let mut read = BTreeSet::new();
+        // The CSV rows of the stream with fewer cells than their header.
+        let mut short_rows = 0_usize;
+        let mut short_files = 0_usize;
+        let mut first_short = None;
         for object in pending {
             if cancellation.is_some_and(|cancellation| cancellation.is_cancelled()) {
                 return Err(ExecutionError::Cancelled);
@@ -790,6 +794,7 @@ fn execute_steps(
             at.set(step::OBJECT_DECODE);
             // Forget what an earlier decode on this thread left behind.
             let _ = decode_tabular::take_replaced();
+            let _ = decode_csv::take_short_rows();
             let decoded = match &columns {
                 Some(declared) => {
                     decode::decode_declared_format(stream.format, bytes, declared, &options, budget)
@@ -805,14 +810,20 @@ fn execute_steps(
                     return Err(too_large(step::OBJECT_DECODE, &path, named()));
                 }
                 Err(DecodeError::Unreadable) => {
+                    return Err(unreadable(&path, named()));
+                }
+                Err(DecodeError::Damaged(what)) => {
+                    return Err(unreadable(&path, format!("{}: {what}", named())));
+                }
+                Err(DecodeError::Row { message, detail }) => {
                     refuse(
-                        "CLY-FILES-OBJECT-UNREADABLE",
+                        "CLY-FILES-SCHEMA-MISMATCH",
                         step::OBJECT_DECODE,
                         &path,
-                        "An object under a stream's prefix could not be decoded in the declared format, so the run stopped before it committed.",
-                        Some(named()),
+                        message,
+                        Some(format!("{}: {detail}", named())),
                     );
-                    return Err(ExecutionError::SourceObjectIntegrity);
+                    return Err(ExecutionError::SourceOriginMismatch);
                 }
                 Err(DecodeError::Mismatch(difference)) => {
                     let message = if stream.columns.is_some() {
@@ -830,6 +841,11 @@ fn execute_steps(
                     return Err(ExecutionError::SourceOriginMismatch);
                 }
             };
+            if let Some(short) = decode_csv::take_short_rows() {
+                short_rows += short.count;
+                short_files += 1;
+                first_short.get_or_insert_with(|| (short.first_line, object.path.clone()));
+            }
             at.set(step::ROWS_EMIT);
             let mut replaced = decode_tabular::take_replaced();
             if matches!(mode, clyote_core::execution::Mode::Discover) {
@@ -851,6 +867,18 @@ fn execute_steps(
             }
             schema.get_or_insert(object_schema);
             read.insert(object_id(&object.path, object.generation));
+        }
+        if let Some((line, object)) = first_short {
+            let (rows, have) = if short_rows == 1 {
+                ("row", "has")
+            } else {
+                ("rows", "have")
+            };
+            let files = if short_files == 1 { "file" } else { "files" };
+            sources::warnings::note(format!(
+                "Stream {}: {short_rows} {rows} in {short_files} CSV {files} {have} fewer cells than the header, and the missing cells are null. The first is line {line} of {object}.",
+                stream.name
+            ));
         }
         at.set(step::CURSOR_WRITE);
         if let Some(lease) = lease_supervisor.as_deref_mut() {
@@ -971,6 +999,17 @@ fn emit_batch(
     report.note_replaced(sink, index, replaced);
     sink.owned_page(index, records)?;
     Ok(next_total)
+}
+
+fn unreadable(path: &str, detail: String) -> ExecutionError {
+    refuse(
+        "CLY-FILES-OBJECT-UNREADABLE",
+        step::OBJECT_DECODE,
+        path,
+        "An object under a stream's prefix could not be decoded in the declared format, so the run stopped before it committed.",
+        Some(detail),
+    );
+    ExecutionError::SourceObjectIntegrity
 }
 
 fn too_large(at: &'static str, path: &str, object: String) -> ExecutionError {

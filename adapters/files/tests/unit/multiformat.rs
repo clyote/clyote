@@ -1328,3 +1328,132 @@ fn an_xlsx_shared_string_reads_its_references_and_cdata() {
     .expect("a workbook");
     assert_eq!(records[0]["name"], json!("a & b A <x>"));
 }
+
+#[test]
+fn a_csv_row_longer_than_the_header_is_refused() {
+    for (text, detail) in [
+        (
+            "id,note\n1,a,b\n",
+            "line 2 has 3 cells where the header has 2",
+        ),
+        (
+            "id,note\n1,a,\n",
+            "line 2 has 3 cells where the header has 2",
+        ),
+        (
+            "id,note\r\n1,a\r\n\r\n2,b,c\r\n",
+            "line 4 has 3 cells where the header has 2",
+        ),
+    ] {
+        match csv(text, None) {
+            Err(DecodeError::Row { detail: found, .. }) => assert_eq!(found, detail, "{text:?}"),
+            other => panic!("{text:?}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_csv_quote_that_is_never_closed_is_refused() {
+    for (text, line) in [
+        ("id,note\n1,\"a\n2,b\n", 2),
+        ("id,\"note\n", 1),
+        ("id,note\r\n1,a\r\n2,\"b", 3),
+        ("id\n\"", 2),
+    ] {
+        assert_eq!(
+            csv(text, None).err(),
+            Some(DecodeError::Damaged(format!(
+                "the row that starts on line {line} opens a quote that is never closed"
+            ))),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_csv_file_that_ends_where_its_quotes_are_closed_is_read() {
+    for text in [
+        "id,note\n1,a",
+        "id,note\n1,a\n\n",
+        "id,note\r\n1,a\r\n",
+        "id,note\r1,a\r",
+        "id,note\n1,\"a\"",
+    ] {
+        let (_, records) = csv(text, None).expect(text);
+        assert_eq!(records, [json!({"id": 1, "note": "a"})], "{text:?}");
+    }
+    let (_, records) = csv("id,note\n1,5\" pipe\n2,clyote-end-of-file\n", None).expect("cells");
+    assert_eq!(records[0]["note"], json!("5\" pipe"));
+    assert_eq!(records[1]["note"], json!("clyote-end-of-file"));
+    for text in ["", "\n", "\r\n\r\n"] {
+        assert_eq!(
+            csv(text, None).err(),
+            Some(DecodeError::Unreadable),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_csv_header_without_a_name_says_which_column() {
+    assert_eq!(
+        csv("id,,note\n1,2,3\n", None).err(),
+        Some(DecodeError::Damaged(
+            "column 2 of the header has no name".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn a_repeated_column_name_is_refused_only_when_it_is_read() {
+    use crate::columns::ColumnType;
+    use crate::format::Format;
+
+    let text = "id,amount,amount\n1,10,20\n";
+    let repeated = Some("the header has column amount twice".to_owned());
+    let detail = |error: Option<DecodeError>| match error {
+        Some(DecodeError::Row { detail, .. }) => Some(detail),
+        _ => None,
+    };
+    assert_eq!(detail(csv(text, None).err()), repeated);
+    let read = |columns: &[(&str, ColumnType)]| {
+        read_bytes(
+            Format::Csv,
+            text.as_bytes().to_vec(),
+            Some(columns),
+            1 << 20,
+        )
+    };
+    assert_eq!(
+        detail(read(&[("amount", ColumnType::Integer)]).err()),
+        repeated
+    );
+    assert_eq!(
+        read(&[("id", ColumnType::Integer)]).expect("one column"),
+        [json!({"id": 1})]
+    );
+}
+
+#[test]
+fn short_csv_rows_are_null_and_warned_once_for_each_stream() {
+    let store = MemStore::default();
+    store.put("exports/short/a.csv", b"id,note\n1,a\n".to_vec());
+    store.put("exports/short/b.csv", b"id,note\r\n2,b\r\n3\r\n".to_vec());
+    store.put("exports/short/c.csv", b"id,note\n4\n".to_vec());
+    let doc = json!({
+        "api_version": "clyote/v1",
+        "kind": "files",
+        "format": "csv",
+        "streams": [{"name": "orders", "path": "gs://raw/exports/short/"}]
+    });
+    let _ = clyote_core::sources::warnings::take();
+    let (sink, _) = execute_mem(&doc, &store, Mode::Extract).expect("short rows");
+    assert_eq!(sink.records[&0].len(), 4);
+    assert_eq!(sink.records[&0][2]["note"], Value::Null);
+    assert_eq!(
+        clyote_core::sources::warnings::take(),
+        [
+            "Stream orders: 2 rows in 2 CSV files have fewer cells than the header, and the missing cells are null. The first is line 3 of exports/short/b.csv."
+        ]
+    );
+}

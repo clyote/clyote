@@ -240,12 +240,18 @@ blank cell is null. A later object whose cells do not fit the type stops the run
 a ZIP code or an account number, in [`columns`](#declared-columns): `type: string` keeps the text, and
 `type: integer` or `type: number` reads `00123` as 123.
 
+A row with more cells than the header, also when the extra cells are empty, a quote that is never closed or
+a column name that appears twice stops the run, with the line, and nothing is committed. A repeated name
+that `columns` leaves out is no problem. A row with fewer cells has null in the missing ones, and the run
+says once for each stream how many there were. Empty lines are skipped.
+
 ### Worksheet columns
 
 An `xlsx` worksheet takes its columns from its first row that holds a value. A later row that holds
 a value to the right of the last header cell has no column to go to, so the object is refused with
 `CLY-FILES-SCHEMA-MISMATCH` and the run commits nothing. Cells there that are empty or hold only
-white space are ignored. Add the missing header cell, or remove the stray values.
+white space are ignored. Add the missing header cell, or remove the stray values. A column name that appears
+twice in the header row is refused the same way, unless `columns` leaves it out.
 
 ## Budget
 

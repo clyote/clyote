@@ -34,6 +34,8 @@ const MAX_XML_UNPACK_MULTIPLIER: usize = 8;
 /// The columns a worksheet has, `A` to `XFD`.
 const MAX_COLUMNS: usize = 16_384;
 
+const STRAY_CELL: &str = "A row of an object does not fit its header, so the run stopped before it committed. Name the missing column in the header, or clear the cell.";
+
 pub(crate) fn decode_xlsx(
     bytes: Vec<u8>,
     stream: Option<&SchemaRef>,
@@ -581,10 +583,13 @@ impl TableReader for Worksheet {
                             .range(width..)
                             .find(|(_, value)| !is_blank_cell(value))
                         {
-                            return Err(DecodeError::Mismatch(format!(
-                                "data row {data_rows} holds a value in column {}, beyond the {width} header columns",
-                                idx + 1,
-                            )));
+                            return Err(DecodeError::Row {
+                                message: STRAY_CELL,
+                                detail: format!(
+                                    "data row {data_rows} holds a value in column {}, beyond the {width} header columns",
+                                    idx + 1,
+                                ),
+                            });
                         }
                         cells.clear();
                         cells.extend(

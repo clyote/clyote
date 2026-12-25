@@ -4,6 +4,7 @@
 
 Your data, state and documents stay where they are.
 
+- **CSV files of a `files` source are checked row by row.** A row with more cells than the header, a quote that is never closed and a column name that appears twice stop the run, and nothing is committed. Put quotes around a cell that holds the delimiter. If every row ends with one more delimiter than the header, add a name for that column. For a repeated name, in a CSV file or an Excel worksheet, rename one, or declare `columns` without it. Rows that an earlier release read this way are already in your table: correct the file and it is read again, because a changed file counts as a new one.
 - **A date needs a year of four digits.** A source that writes `25-12-24` in a column of type `date`, or in a timestamp without a zone, had these days stored in the year 25. They are now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or where a `files` stream declares it. To keep the text, declare the column as a string. Rows already loaded keep the day of the year 25.
 
 ## From 0.4.0 to 0.4.2

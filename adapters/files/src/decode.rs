@@ -44,6 +44,13 @@ pub enum DecodeError {
     Unreadable,
     /// Its columns are not the stream's.
     Mismatch(String),
+    /// Unreadable, and what is wrong with it can be said.
+    Damaged(String),
+    /// A row or a header the columns cannot take: the refusal's message and where.
+    Row {
+        message: &'static str,
+        detail: String,
+    },
 }
 
 /// The plain type of a column: a dictionary is its values, any string is `Utf8`, any binary is
