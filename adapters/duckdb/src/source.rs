@@ -617,9 +617,13 @@ pub(crate) fn open_source_connection(
         // Before any other statement, so nothing in the file, such as a view, reads another file.
         // Set on the open database and not with the open flag: what stays allowed (the file, its
         // WAL and the spill folder) is then what the engine opened, also behind a symbolic link.
-        // The engine refuses to turn it on again.
+        // The engine refuses to turn it on again. The proxy settings start from the machine's
+        // environment, and a view could copy them, password included, into the rows.
         connection
-            .execute_batch("SET enable_external_access = false")
+            .execute_batch(
+                "SET enable_external_access = false; SET http_proxy = ''; \
+                 SET http_proxy_username = ''; SET http_proxy_password = ''",
+            )
             .map_err(refused)?;
     }
     Ok(connection)
@@ -2298,6 +2302,42 @@ mod tests {
             let _ = std::fs::remove_file(&path);
         }
         let _ = std::fs::remove_file(&csv);
+    }
+
+    #[test]
+    fn a_file_reads_the_proxy_of_the_machine_only_with_external_files() {
+        const PROXY: &str = "http://user:word@proxy.example:3128";
+        if std::env::var("HTTP_PROXY").as_deref() != Ok(PROXY) {
+            // The engine takes the proxy from the environment, so the test runs again with one.
+            let (_, module) = module_path!().split_once("::").unwrap();
+            let name =
+                format!("{module}::a_file_reads_the_proxy_of_the_machine_only_with_external_files");
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name])
+                .env("HTTP_PROXY", PROXY)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{said}");
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+        let (path, mut config, _) = tables(
+            "external-proxy",
+            "CREATE TABLE orders (id BIGINT);",
+            json!([{ "name": "orders" }]),
+            json!([{ "name": "orders" }]),
+        );
+        let seen = |config: &Map<String, Value>| -> String {
+            open_source_connection(config)
+                .expect("open")
+                .query_row("SELECT current_setting('http_proxy')", [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(seen(&config), "");
+        config.insert("external_files".to_owned(), json!(true));
+        assert_eq!(seen(&config), PROXY);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
