@@ -14,6 +14,7 @@ use clyote_core::execution::{
     SyncMode, check_cursor_column, check_cursor_nulls, parse_cursor_time,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
+use clyote_core::sources::columns::refuse_missing;
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
@@ -701,6 +702,38 @@ fn send_request(
     Ok(resp)
 }
 
+/// `error` of a query, or the refusal that names a column of `listed` that the table does not
+/// have, when the service refused the query and the table's metadata says so.
+pub(crate) fn name_missing_column(
+    context: &mut SourceRunContext<'_>,
+    api_root: &str,
+    token: &str,
+    query: &Value,
+    listed: Option<&[String]>,
+    error: ExecutionError,
+    requests_used: &mut usize,
+) -> ExecutionError {
+    let (Some(listed), ExecutionError::Http) = (listed, &error) else {
+        return error;
+    };
+    let metadata = table_url(api_root, query)
+        .and_then(|url| send_json(context, HttpMethod::Get, url, token, None, requests_used));
+    let named = metadata.ok().and_then(|metadata| {
+        let held: Vec<String> = metadata["schema"]["fields"]
+            .as_array()?
+            .iter()
+            .filter_map(|field| field["name"].as_str().map(str::to_owned))
+            .collect();
+        let shown = format!(
+            "{}.{}",
+            query["dataset"].as_str()?,
+            query["table"].as_str()?
+        );
+        refuse_missing(listed, &held, &shown)
+    });
+    named.unwrap_or(error)
+}
+
 /// Try the stream's `where` as a dry run, which checks names and types and runs no job, so a
 /// column or a value the service refuses stops here.
 fn try_where(
@@ -1120,6 +1153,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             column_type = column.type_name;
         }
 
+        let listed = clyote_core::sources::columns::from_plan(query)?;
         let mut body = build_query_request(
             project,
             dataset,
@@ -1130,7 +1164,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             &column_type,
             max_results,
             location.as_deref(),
-            clyote_core::sources::columns::from_plan(query)?.as_deref(),
+            listed.as_deref(),
             condition,
         )?;
         // A page of a sample is 512 rows, whatever a page of the service holds.
@@ -1153,7 +1187,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .date_cursor(selected.source_index, committed, delivered)
         });
         let sink_index = selected.source_index;
-        run_query_job(
+        let read = run_query_job(
             &mut context,
             &api_root,
             project,
@@ -1234,7 +1268,18 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 pages_used += 1;
                 Ok(())
             },
-        )?;
+        );
+        if let Err(error) = read {
+            return Err(name_missing_column(
+                &mut context,
+                &api_root,
+                &token,
+                query,
+                listed.as_deref(),
+                error,
+                &mut requests_used,
+            ));
+        }
 
         if let Some(dates) = dates {
             dates.finish(selected.source_index, &mut outcome)?;
@@ -1802,6 +1847,87 @@ mod tests {
                 body: serde_json::to_vec(&payload).unwrap(),
             })
         }
+    }
+
+    /// A table of one column `id`, whose service refuses every query.
+    struct RefusingHttp;
+
+    impl HttpPort for RefusingHttp {
+        fn send(
+            &mut self,
+            request: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            let fields = json!([{ "name": "id", "type": "INT64" }]);
+            Ok(HttpResponse {
+                status: if request.body.is_some() { 400 } else { 200 },
+                headers: BTreeMap::new(),
+                body: serde_json::to_vec(&json!({ "schema": { "fields": fields } })).unwrap(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_listed_column_the_table_lacks_is_named_when_the_query_is_refused() {
+        let _ = register_source();
+        let doc = json!({
+            "api_version": "clyote/v1",
+            "kind": "bigquery",
+            "streams": [{ "name": "orders" }]
+        });
+        let read = |columns: Value| {
+            let conn_doc = json!({
+                "config": {
+                    "project": "acme-data",
+                    "dataset": "sales",
+                    "api_root": "http://127.0.0.1:9050/bigquery/v2"
+                },
+                "secrets": { "access_token": "env:BQ_TOKEN" },
+                "streams": [{ "name": "orders", "sync_mode": "full_refresh", "columns": columns }]
+            });
+            let plan = compile_document(&doc, &conn_doc).expect("compile");
+            let cfg = conn_doc["config"].as_object().unwrap().clone();
+            let secret_refs = BTreeMap::from([(
+                "access_token".into(),
+                clyote_core::secrets::SecretRef::from_backend("env:BQ_TOKEN".into()),
+            )]);
+            let limits = Limits::default();
+            execute(SourceRunContext {
+                config: &cfg,
+                secret_references: &secret_refs,
+                selected_streams: vec![SelectedStreamDescriptor {
+                    source_index: 0,
+                    stream_key: "[sales,\"orders\"]".into(),
+                    source_mode: SourceSyncMode::FullRefresh,
+                    primary_key_paths: Vec::new(),
+                    cursor_field: None,
+                }],
+                adapter_plan: Some(&plan.adapter_plan),
+                committed_cursor_states: BTreeMap::new(),
+                limits: &limits,
+                mode: Mode::Read,
+                allow_incremental: false,
+                pins: &BTreeMap::new(),
+                http: &mut RefusingHttp,
+                secrets: &mut FixedSecret,
+                clock: &mut FixedClock,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut CollectSink::default(),
+                    &clyote_core::protect::UNPROTECTED,
+                ),
+                lease_supervisor: None,
+                cancellation: None,
+            })
+            .map(|_| ())
+        };
+        let Err(ExecutionError::SourceRefused(refusal)) = read(json!(["id", "nope"])) else {
+            panic!("the column is named");
+        };
+        assert_eq!(refusal.code, "CLY-COLUMNS-UNKNOWN");
+        assert_eq!(refusal.detail, "Table sales.orders has no column nope.");
+        // A query refused for another reason stays what it was.
+        assert!(matches!(read(json!(["id"])), Err(ExecutionError::Http)));
     }
 
     #[test]
