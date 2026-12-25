@@ -383,10 +383,14 @@ impl RecordSink for QualitySink<'_> {
 pub(crate) fn execute_checked<T>(
     plan: &QualityPlan,
     opened: RecordColumns,
+    record_columns: &RecordColumns,
     context: SourceRunContext<'_>,
     execute: impl FnOnce(SourceRunContext<'_>) -> Result<T>,
 ) -> Result<T> {
-    let run = plan.begin(context.clock.now());
+    let mut run = plan.begin(context.clock.now());
+    for (index, names) in record_columns.opened_names() {
+        run.opened_columns(index, names);
+    }
     let SourceRunContext {
         config,
         secret_references,

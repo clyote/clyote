@@ -66,8 +66,9 @@ Set the source sync mode under `streams` and the destination write mode in
 
 Incremental overwrite modes and full-refresh append-deduped are rejected.
 Deduplicated streams need simple top-level primary-key columns that are
-required and non-nullable. The adapter allows up to three primary-key columns;
-the partition timestamp occupies the fourth BigQuery clustering column.
+required and non-nullable. The table is clustered by the partition timestamp and
+the first three key columns, the four that BigQuery allows; a longer key still
+decides which rows are the same.
 
 ## Schema and control columns
 

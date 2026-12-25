@@ -45,7 +45,7 @@ Beside these, every table has the five control columns and `_clyote_record_json`
 
 The top-level fields that the primary key and the cursor name are columns with every value, as they are with `fields`. `json` keeps them and `flat` never opens them: a key such as `["customer", "id"]` keeps `customer` as one JSON column. Deduplication and [repair](repair.md) need those columns, and a table does not change its columns when you change its write mode. A stream with neither has, with `json`, only the control columns and `_clyote_record_json`.
 
-With `json`, a stream does not need a declared schema.
+With `json`, the columns of the keys and cursors come from the schema, and a stream does not need one for its other fields. A key or cursor that no schema declares has no column, and `clyote validate` warns: `append` and `overwrite` run, but the deduplicating write modes and [repair](repair.md) need that column. Declare it in the schema of the stream.
 
 ## What `flat` opens
 
@@ -105,7 +105,7 @@ The cursor and `_clyote_record_json` do not change. The columns do, and the next
 
 Old rows are not rewritten. You can fill their new columns from `_clyote_record_json` with SQL. For one table with only the new columns, write to a new one: give `output` another `table_prefix` (databases and warehouses) or another `prefix` (object stores), and read the stream again with `clyote reset state <pipeline>.<stream> --yes`.
 
-With `json` or `flat` on an object store, `clyote repair --dedup when_changed` compares `_clyote_record_json` instead of the columns, so a change in a field that has no column, or an opened one, is seen.
+With `json` or `flat` on an object store, `clyote repair --dedup when_changed` compares `_clyote_record_json` instead of the columns, so a change in a field that has no column, or an opened one, is seen. A database or warehouse destination compares it whatever `record_as` says. So after a change to `json` or `flat`, and after any change on a database, `when_changed` writes nothing for a record that did not change and fills no column: use `--dedup replace`. The record is compared as text: the same instant written another way counts as a change.
 
 ## `record_as`, `flatten` and `flatten_object`
 

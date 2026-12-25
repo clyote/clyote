@@ -5,12 +5,13 @@ use opentelemetry::metrics::{Counter, Meter};
 
 /// The events of a tick, a request or a chained follow-up that count as starts; the others are run
 /// outcomes.
-const START_EVENTS: [&str; 5] = [
+const START_EVENTS: [&str; 6] = [
     "started",
     "skipped_running",
     "skipped_busy",
     "skipped_backoff",
     "coalesced",
+    "held",
 ];
 
 pub(super) struct ServeMetrics {
@@ -26,7 +27,7 @@ impl ServeMetrics {
                 .u64_counter("clyote.serve.starts")
                 .with_unit("{start}")
                 .with_description(
-                    "Ticks, requests and follow-ups of hosted pipelines, started, skipped or coalesced ({start})",
+                    "Ticks, requests and follow-ups of hosted pipelines, started, skipped, coalesced or held ({start})",
                 )
                 .build(),
             runs: meter

@@ -4,6 +4,12 @@
 
 Your data, state and documents stay where they are.
 
+- **A serve project keeps every `schedule`.** One that does not fire at a constant interval, such as `0 9 * * 1-5`, was refused with `CLY-SERVE-CADENCE-UNSUPPORTED`. That code is now for a schedule that never fires. A schedule that fires at a constant interval, read in UTC, ticks as before, with the same idempotency keys.
+- **A tick of an entry timed by `schedule` alone is held, not skipped,** when no slot is free or its previous run goes. This is so for every such entry, the one with no `schedule` (`*/15 * * * *`) too. It counts as `held` and logs `clyote_serve_tick_held`, and no longer as `skipped_busy` or `skipped_running` with `clyote_serve_interval_skipped`. An alert on skipped ticks now sees entries with `interval_seconds` only: add one on `clyote_serve_tick_held` at `WARNING`, a tick that never ran ([A due run waits](cloud-run-scheduling.md#a-due-run-waits)).
+- **`clyote validate` says the next runs.** `validate pipeline` prints a `Next runs:` line for a Pipeline with a `schedule`, and `--json` has `schedule`. In `validate project --json`, `cadence_seconds` and `phase_seconds` are `null` for an entry whose schedule does not fire at a constant interval in UTC.
+- **`limits.max_records` and `limits.max_total_bytes` no longer hold back the size of a DuckDB table.** An `append_deduped` run was refused when the table had more rows than the limit after the merge. They count what the run brings. If you relied on that as a cap, count the rows of the table after the run.
+- **A listed column that a PostgreSQL table does not have is `CLY-COLUMNS-UNKNOWN`.** It was `CLY-EXECUTION-CONFIGURATION`, or `CLY-SOURCE-HTTP` in the snapshot of change capture. Change an alert or a script that matches the old code.
+- **New keys, both optional:** `schedule_time_zone` of a Pipeline and `catch_up_seconds` of a serve project entry ([Schedules and time zones](cloud-run-scheduling.md#schedules-and-time-zones)).
 - **`limits.max_records` and `limits.max_total_bytes` no longer cap an `append_deduped` table in a directory or a bucket.** They bound what one run brings. A table that does not fit them is merged one file at a time, with no setting. If you used one of them as a ceiling for the table, there is none now: watch the size of the table where you read it.
 - **A table that had grown too large for a run takes its next run** with nothing done by hand. That run reads the table twice, once to check that each key has one row. A table that holds a key more than once, or has `date_partitioning`, is still refused ([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
 - **The same holds for the outputs of `transform` and `enrich`:** `limits.max_records` bounds the new rows of an output, no longer its table.
@@ -11,13 +17,16 @@ Your data, state and documents stay where they are.
 
 ### Going back to 0.4.4
 
+- **Take `schedule_time_zone` out of every Pipeline first.** 0.4.4 refuses a Pipeline with the key (`CLY-DOCUMENT-UNKNOWN-FIELD`).
+- **Take `catch_up_seconds` out of the serve project** (`CLY-SERVE-PROJECT-INVALID`).
+- **A serve project with a schedule that does not fire at a constant interval is refused** (`CLY-SERVE-CADENCE-UNSUPPORTED`). Remove the entry and start its runs with a scheduler outside.
 - **The tables stay readable.** 0.4.4 merges a table that fits its limits, and refuses a larger one with `CLY-RUN-BUDGET` before it writes anything. After 0.4.4 has written to a large table, the next run of 0.4.5 checks its keys again.
 
 ## From 0.4.3 to 0.4.4
 
 Your data, state and documents stay where they are.
 
-- **Seven names are taken: `google-analytics`, `hubspot`, `jira`, `salesforce`, `shopify`, `slack` and `stripe`.** These sources now come with the binary. `create manifest <name>`, and `create pipeline <name>` with `--url` or `--from-openapi`, refuse a new draft of one of these names (`CLY-MANIFEST-ID-AMBIGUOUS`): a script that does this needs another name. A manifest your project already has under one of them is still used.
+- **Seven names are taken: `google-analytics`, `hubspot`, `jira`, `salesforce`, `shopify`, `slack` and `stripe`.** These sources now come with the binary. `create manifest <name>`, and `create pipeline <name>` with `--url` or `--from-openapi`, refuse a new draft of one of these names (`CLY-MANIFEST-ID-AMBIGUOUS`): a script that does this needs another name. A manifest your project already has under one of them is still used. If its `version` is later than the packaged one, it is shown as `experimental`, as the packaged source is.
 - **A manifest of your project wins over the packaged one of its id.** `create pipeline --source <id>` uses `manifests/<id>/manifest.yaml` of the project when there is one, and says so, where it refused before. In a project with a `stripe` manifest of your own, that command writes a Pipeline of yours, not of the packaged source. For the packaged one, give yours another id.
 - **`list manifests` has a new last column, `STABILITY`,** and `--json` a `stability` field. A script that takes the last column of the table reads another one now: read `--json`. `create pipeline` and `validate` also print a notice for an experimental source, `github` and `gtfs-realtime` among them.
 - **The `error_message` of a manifest you already have is now shown,** under the error on a line `Source message:` and in `source_message` with `--json`. With `protect`, one that reads the response is not ([The message of a rule](../reference/clyote-manifest.md#the-message-of-a-rule)).

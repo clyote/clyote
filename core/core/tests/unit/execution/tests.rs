@@ -3872,6 +3872,30 @@ fn an_added_null_is_null_whatever_the_value_type() {
 }
 
 #[test]
+fn a_list_added_as_a_string_names_the_field_and_what_to_write() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_source");
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":[
+        added_c(json!(["meta", "tags"]), Some("string"))
+    ]}]);
+    let plan = compile(&source, &pipeline).unwrap();
+    for value in [json!(["a", "b"]), json!({"a": 1})] {
+        let mut http = Http::new(vec![(200, json!({"items":[{"id":1,"c":value}]}))]);
+        let (result, _) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+        let Err(error) = result else {
+            panic!("{value} was added as a string");
+        };
+        assert_eq!(error.code(), "CLY-EXECUTION-CONFIGURATION");
+        let said = error.to_string();
+        assert!(said.contains("add_fields `meta.tags`"), "{said}");
+        assert!(said.contains("{{ record.tags | join(',') }}"), "{said}");
+    }
+}
+
+#[test]
 fn an_untyped_added_text_stays_text_in_a_column_that_takes_only_text() {
     let (mut source, pipeline) = documents();
     source["streams"][0]["schema_source"]["schema"] = json!({"type":"object","properties":{

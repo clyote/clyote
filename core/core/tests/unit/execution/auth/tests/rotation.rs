@@ -171,6 +171,8 @@ fn a_rotated_refresh_token_is_written_pinned_and_never_leaked() {
     );
     let outcome = outcome.unwrap();
     assert_eq!(sink.0, vec![vec![json!({"id":1})]]);
+    // The new token is hidden as any credential the run obtains is.
+    assert!(http.obtained.iter().any(|value| value == ROTATED));
     // The new version belongs to the referenced secret, not a version of it.
     assert_eq!(
         vault.writes,
@@ -839,6 +841,11 @@ fn the_claimed_latest_credential_replaces_a_stale_run_pin_before_exchange() {
     assert!(
         http.form(0)
             .contains(&("refresh_token".into(), "NEWEST-CREDENTIAL".into()))
+    );
+    assert!(
+        http.obtained
+            .iter()
+            .any(|value| value == "NEWEST-CREDENTIAL")
     );
     assert_eq!(
         lease.recorded.last().unwrap()["refresh_token"],

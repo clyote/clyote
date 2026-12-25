@@ -494,7 +494,7 @@ Meter `clyote`.
 | `clyote.budget_group.waits` | counter | `{wait}` | `budget_group` |
 | `clyote.budget_group.wait.duration` | counter | `s` | `budget_group` |
 | `clyote.stream.freshness.lag` | gauge | `s` | `pipeline_id`, `stream` |
-| `clyote.serve.starts` | counter | `{start}` | `pipeline_id`, `class`, `outcome` (`started`, `skipped_running`, `skipped_busy`, `skipped_backoff`, `coalesced`) |
+| `clyote.serve.starts` | counter | `{start}` | `pipeline_id`, `class`, `outcome` (`started`, `skipped_running`, `skipped_busy`, `skipped_backoff`, `coalesced`, `held`) |
 | `clyote.serve.runs` | counter | `{run}` | `pipeline_id`, `outcome` (`succeeded`, `failed`, `panicked`) |
 | `clyote.commit.conflicts` | counter | `{conflict}` | `pipeline_id`, `stage` (`claim`, `reserve`, `publish_rebase`) |
 | `clyote.serve.requests` | counter | `{request}` | `outcome` (`ok`, `unauthorized`, `service_busy`, `shutting_down`, `runtime_unavailable`, `not_found`, `invalid_request`, `timeout`, `run_failed`, `other`) |

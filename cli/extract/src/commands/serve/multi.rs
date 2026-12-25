@@ -1,15 +1,22 @@
 //! Several pipelines in one `clyote serve`: one loop per pipeline on its own cadence, one
 //! admission for the whole process, and runs that never stop one another.
 //!
-//! - **Cadence.** Tick `k` of a pipeline is at the wall boundary `floor(now / cadence) × cadence`,
-//!   plus the per-pipeline jitter of the interval loop. A tick that falls behind is dropped: the
-//!   next run reads from the committed cursor. Its idempotency key is `interval:<tick>`, so two
-//!   processes on one tick derive one run ID and the lease refuses the second.
+//! - **Cadence.** A tick of a pipeline with `interval_seconds` is at a wall boundary of that
+//!   interval; one of any other timed pipeline is an occurrence of its `schedule` in its time zone.
+//!   Each starts after the per-pipeline jitter of the interval loop. A tick that falls behind is
+//!   dropped: the next run reads from the committed cursor. Its idempotency key is
+//!   `interval:<tick>`, so two processes on one tick derive one run ID and the lease refuses the
+//!   second.
 //! - **Skip if running.** A pipeline never has two runs at once: a tick that finds its previous
 //!   run going is skipped (`skipped_running`).
 //! - **Admission.** A run takes a slot of the process and a slot of its class, or the tick is
-//!   skipped (`skipped_busy`). Nothing waits, so no queue grows; class caps keep a long backfill
-//!   from taking the slots of a frequent loop.
+//!   skipped (`skipped_busy`). No queue grows; class caps keep a long backfill from taking the
+//!   slots of a frequent loop.
+//! - **A due run waits.** A pipeline timed by its `schedule` alone does not skip such a tick: it
+//!   holds it (`held`), one at most and the latest, and starts it when a run of the process ends.
+//! - **Catch up.** A pipeline with `catch_up_seconds` runs, when the process starts, the last
+//!   occurrence if it is at most that old, under that occurrence's own key. After a long sleep, as
+//!   of a suspended machine, it runs only the latest occurrence, under the same rule.
 //! - **Isolation.** A run executes on a thread of its own inside `catch_unwind`: a failure or a
 //!   panic is counted for its pipeline and the loop goes on.
 //! - **Chains.** A pipeline that runs `after` another has no loop: each run of the other that
@@ -30,10 +37,19 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use chrono::{DateTime, TimeDelta, Utc};
+use clyote_core::calendar::Calendar;
+use clyote_core::product::telemetry::SERVE_TICK_HELD_EVENT;
 use serde_json::{Value, json};
 
 use super::interval::{FailureBackoffPolicy, backoff_for_streak, pipeline_jitter};
 use super::log;
+
+/// A loop that wakes this long after a run was due has slept through it.
+const LATE_AFTER: Duration = Duration::from_secs(60);
+
+/// The gap taken for a schedule with no further occurrence, which a served pipeline never has.
+const DAY: Duration = Duration::from_secs(86_400);
 
 /// The longest a loop sleeps before it looks at the stop flag again.
 const STOP_POLL_SLICE: Duration = Duration::from_millis(100);
@@ -100,13 +116,23 @@ pub(super) fn next_tick(now: Duration, cadence: Duration) -> Duration {
     }
 }
 
+/// The instant `at` of the wall clock, as the calendar reads it.
+fn instant(at: Duration) -> DateTime<Utc> {
+    DateTime::from_timestamp(
+        i64::try_from(at.as_secs()).unwrap_or(i64::MAX),
+        at.subsec_nanos(),
+    )
+    .unwrap_or_default()
+}
+
+/// The wall clock's time of an occurrence, which falls on a whole second.
+fn since_epoch(at: DateTime<Utc>) -> Duration {
+    Duration::from_secs(u64::try_from(at.timestamp()).unwrap_or(0))
+}
+
 /// The idempotency key of the run of the tick at `tick`: `interval:<RFC 3339 UTC>`.
 pub(super) fn interval_key(tick: Duration) -> String {
-    let at = chrono::DateTime::<chrono::Utc>::from_timestamp(
-        i64::try_from(tick.as_secs()).unwrap_or(i64::MAX),
-        0,
-    )
-    .unwrap_or_default();
+    let at = instant(tick);
     format!(
         "{INTERVAL_KEY_PREFIX}{}",
         at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
@@ -126,6 +152,8 @@ pub(super) struct Counts {
     pub(super) skipped_backoff: AtomicU64,
     /// Requests of a chained pipeline held for later: it was running, or no slot was free.
     pub(super) coalesced: AtomicU64,
+    /// Ticks of a pipeline timed by its schedule held for later, for the same reasons.
+    pub(super) held: AtomicU64,
 }
 
 impl Counts {
@@ -149,6 +177,7 @@ impl Counts {
             "skipped_busy": read(&self.skipped_busy),
             "skipped_backoff": read(&self.skipped_backoff),
             "coalesced": read(&self.coalesced),
+            "held": read(&self.held),
         })
     }
 }
@@ -164,6 +193,14 @@ pub(super) struct FollowUp {
     pub(super) committed_at: Duration,
 }
 
+/// What waits for a slot, or for the previous run, of one pipeline.
+enum Pending {
+    /// The follow-up of a chained pipeline.
+    FollowUp(FollowUp),
+    /// The idempotency key of the held tick of a pipeline timed by its schedule.
+    Tick(String),
+}
+
 /// One hosted pipeline.
 pub(super) struct HostedPipeline {
     pub(super) id: String,
@@ -172,14 +209,20 @@ pub(super) struct HostedPipeline {
     /// Where the ticks fall within the cadence: the schedule's first firing after midnight UTC.
     pub(super) phase: Duration,
     pub(super) jitter: Duration,
+    /// The schedule a timer follows; `cadence`, `phase` and `jitter` are then not read.
+    calendar: Option<Calendar>,
     /// The pipeline whose committed runs start this one; it then has no loop.
     pub(super) after: Option<String>,
     /// A `clyote-transform` pipeline: its result lists no output of its own, so a run that is not idle
     /// committed. A Clyote run committed when it wrote rows.
     pub(super) transform: bool,
     running: AtomicBool,
-    /// The one follow-up held while this pipeline could not start.
-    pending: Mutex<Option<FollowUp>>,
+    /// The one follow-up or tick held while this pipeline could not start.
+    pending: Mutex<Option<Pending>>,
+    /// How old the last occurrence may be to still run when the process starts.
+    catch_up: Option<Duration>,
+    /// The tick the loop waits for, in seconds since the epoch; 0 for none.
+    next_run: AtomicU64,
     /// The failure backoff of the timer after a failed run; `None` when a failure does not delay
     /// the next tick.
     failure_backoff: Option<FailureBackoffPolicy>,
@@ -197,10 +240,13 @@ impl HostedPipeline {
             cadence,
             phase: Duration::ZERO,
             jitter,
+            calendar: None,
             after: None,
             transform: false,
             running: AtomicBool::new(false),
             pending: Mutex::new(None),
+            catch_up: None,
+            next_run: AtomicU64::new(0),
             failure_backoff: None,
             streak: Mutex::new(FailureStreak::default()),
             counts: Counts::default(),
@@ -226,9 +272,114 @@ impl HostedPipeline {
         Self { phase, ..self }
     }
 
+    /// The same pipeline, ticking where `calendar` fires.
+    pub(super) fn with_calendar(self, calendar: Calendar) -> Self {
+        Self {
+            calendar: Some(calendar),
+            ..self
+        }
+    }
+
+    /// The same pipeline, which runs a missed occurrence at most `window` old.
+    pub(super) fn with_catch_up(self, window: Option<Duration>) -> Self {
+        Self {
+            catch_up: window,
+            ..self
+        }
+    }
+
+    /// The last tick of this pipeline at or before `now`.
+    fn latest_tick(&self, now: Duration) -> Option<Duration> {
+        match &self.calendar {
+            None => {
+                let cadence = self.cadence.as_secs().max(1);
+                let since = now.checked_sub(self.phase)?.as_secs();
+                Some(Duration::from_secs(since / cadence * cadence) + self.phase)
+            }
+            Some(calendar) => calendar.latest_at_or_before(instant(now)).map(since_epoch),
+        }
+    }
+
+    /// The occurrence to catch up with in a process that starts at `now`. One that falls on `now`
+    /// itself is the loop's first tick.
+    fn missed(&self, now: Duration) -> Option<Duration> {
+        let window = self.catch_up?;
+        self.latest_tick(now)
+            .filter(|tick| *tick < now && now - *tick <= window)
+    }
+
+    /// The tick to run when the loop wakes at `now` for the one at `tick`, and whether it runs.
+    /// Without `catch_up_seconds`, or close to its time, it is the tick itself. After a long sleep
+    /// only the latest occurrence counts, when it is young enough.
+    fn woken(&self, tick: Duration, now: Duration) -> (Duration, bool) {
+        let due = tick + self.jitter_of(tick);
+        let Some(window) = self
+            .catch_up
+            .filter(|_| now.saturating_sub(due) >= LATE_AFTER)
+        else {
+            return (tick, true);
+        };
+        let latest = self
+            .latest_tick(now)
+            .map_or(tick, |latest| latest.max(tick));
+        (latest, now.saturating_sub(latest) <= window)
+    }
+
+    /// The time of the next run of a timed pipeline, as RFC 3339 UTC.
+    fn next_run_at(&self) -> Option<String> {
+        let seconds = self.next_run.load(Ordering::SeqCst);
+        (seconds > 0).then(|| {
+            instant(Duration::from_secs(seconds)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        })
+    }
+
     /// The first tick of this pipeline at or after `now`.
-    fn next_tick(&self, now: Duration) -> Duration {
-        next_tick(now.saturating_sub(self.phase), self.cadence) + self.phase
+    fn next_tick(&self, now: Duration) -> Option<Duration> {
+        match &self.calendar {
+            None => Some(next_tick(now.saturating_sub(self.phase), self.cadence) + self.phase),
+            Some(calendar) => calendar
+                .next_after(instant(now) - TimeDelta::nanoseconds(1))
+                .map(since_epoch),
+        }
+    }
+
+    /// The tick after the one at `tick`.
+    fn following(&self, tick: Duration) -> Option<Duration> {
+        match &self.calendar {
+            None => Some(tick + self.cadence),
+            Some(calendar) => calendar.next_after(instant(tick)).map(since_epoch),
+        }
+    }
+
+    /// The time from the tick at `tick` to the one after it.
+    fn gap(&self, tick: Duration) -> Duration {
+        match &self.calendar {
+            None => self.cadence,
+            Some(_) => self
+                .following(tick)
+                .map_or(DAY, |next| next.saturating_sub(tick)),
+        }
+    }
+
+    /// How long after the tick at `tick` its run starts.
+    fn jitter_of(&self, tick: Duration) -> Duration {
+        match &self.calendar {
+            None => self.jitter,
+            Some(_) => pipeline_jitter(&self.id, self.gap(tick).as_secs()),
+        }
+    }
+
+    /// The gap of the tick `now` falls after.
+    fn gap_at(&self, now: Duration) -> Duration {
+        match &self.calendar {
+            None => self.cadence,
+            Some(calendar) => {
+                let tick = calendar
+                    .latest_at_or_before(instant(now))
+                    .map_or(now, since_epoch);
+                self.gap(tick)
+            }
+        }
     }
 
     /// Whether no run of this pipeline is going: the maintenance tick runs only then.
@@ -236,7 +387,7 @@ impl HostedPipeline {
         !self.running.load(Ordering::SeqCst)
     }
 
-    fn pending(&self) -> std::sync::MutexGuard<'_, Option<FollowUp>> {
+    fn pending(&self) -> std::sync::MutexGuard<'_, Option<Pending>> {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -257,15 +408,16 @@ impl HostedPipeline {
         self.streak().wait_until.is_some_and(|until| now < until)
     }
 
-    /// A run of this pipeline failed at `now`: the timer waits one cadence, twice as long after
-    /// each further failure in a row, up to the policy's cap.
+    /// A run of this pipeline failed at `now`: the timer waits one cadence (the gap between two
+    /// occurrences of its schedule), twice as long after each further failure in a row, up to the
+    /// policy's cap.
     fn record_failure(&self, now: Duration) {
         let Some(policy) = self.failure_backoff else {
             return;
         };
         let mut streak = self.streak();
         streak.failures = streak.failures.saturating_add(1);
-        let wait = backoff_for_streak(self.cadence, streak.failures, policy.max_backoff);
+        let wait = backoff_for_streak(self.gap_at(now), streak.failures, policy.max_backoff);
         streak.wait_until = Some(now + wait);
     }
 
@@ -378,8 +530,8 @@ pub(super) struct Host {
     clock: Arc<dyn WallClock>,
     stopping: Arc<AtomicBool>,
     events: Box<HostEvents>,
-    /// Held while a follow-up is asked for or started, so a request held just as the run that
-    /// blocked it ends is still seen by that run's look at the held follow-ups.
+    /// Held while a follow-up or a tick is held or started, so one held just as the run that
+    /// blocked it ends is still seen by that run's look at what is held.
     chain: Mutex<()>,
 }
 
@@ -451,15 +603,61 @@ impl Host {
     /// Take the right to run `pipeline` on a tick of its timer, or say why not. A tick inside the
     /// failure backoff of the pipeline is skipped first.
     fn try_tick(&self, pipeline: &Arc<HostedPipeline>) -> Result<Ticket, Skip> {
-        if pipeline.waiting_after_failures(self.clock.now()) {
+        if self.backs_off(pipeline) {
+            return Err(Skip::Backoff);
+        }
+        self.try_start(pipeline)
+    }
+
+    /// Whether a tick of `pipeline` falls inside its failure backoff; the skip is counted.
+    fn backs_off(&self, pipeline: &HostedPipeline) -> bool {
+        let waits = pipeline.waiting_after_failures(self.clock.now());
+        if waits {
             pipeline
                 .counts
                 .skip_counter(Skip::Backoff)
                 .fetch_add(1, Ordering::SeqCst);
             (self.events)(pipeline, Skip::Backoff.reason());
-            return Err(Skip::Backoff);
         }
-        self.try_start(pipeline)
+        waits
+    }
+
+    /// Run `pipeline` for the tick at `tick`, or say in the event returned why it does not start
+    /// now. A pipeline timed by its schedule holds a tick that finds no slot, or its previous run
+    /// going; a later tick that finds the same replaces it.
+    fn fire(self: &Arc<Self>, pipeline: &Arc<HostedPipeline>, tick: Duration) -> Option<Value> {
+        let key = interval_key(tick);
+        if pipeline.calendar.is_none() {
+            return match self.try_tick(pipeline) {
+                Ok(ticket) => {
+                    self.spawn_run(ticket, key, None);
+                    None
+                }
+                Err(skip) => Some(skipped_event(&pipeline.id, skip)),
+            };
+        }
+        if self.backs_off(pipeline) {
+            return Some(skipped_event(&pipeline.id, Skip::Backoff));
+        }
+        let _chain = self.chain.lock().unwrap_or_else(PoisonError::into_inner);
+        let replaced = match pipeline.pending().take() {
+            Some(Pending::Tick(key)) => Some(key),
+            _ => None,
+        };
+        match self.admit(pipeline) {
+            Ok(ticket) => {
+                pipeline.counts.started.fetch_add(1, Ordering::SeqCst);
+                (self.events)(pipeline, "started");
+                self.spawn_run(ticket, key, None);
+                None
+            }
+            Err(skip) => {
+                *pipeline.pending() = Some(Pending::Tick(key.clone()));
+                pipeline.counts.held.fetch_add(1, Ordering::SeqCst);
+                (self.events)(pipeline, "held");
+                Some(held_event(&pipeline.id, &key, skip, replaced.as_deref()))
+            }
+        }
     }
 
     fn admit(&self, pipeline: &Arc<HostedPipeline>) -> Result<Ticket, Skip> {
@@ -574,11 +772,11 @@ impl Host {
             if self.stopping.load(Ordering::SeqCst) {
                 return;
             }
-            *dependent.pending() = Some(FollowUp {
+            *dependent.pending() = Some(Pending::FollowUp(FollowUp {
                 key: after_key(run_id),
                 after: upstream.id.clone(),
                 committed_at,
-            });
+            }));
             if !self.start_pending(dependent) {
                 dependent.counts.coalesced.fetch_add(1, Ordering::SeqCst);
                 (self.events)(dependent, "coalesced");
@@ -587,8 +785,8 @@ impl Host {
         }
     }
 
-    /// Start every held follow-up that can start now: a run just ended, so its pipeline and its
-    /// slots may be free.
+    /// Start every held follow-up and tick that can start now: a run just ended, so its pipeline
+    /// and its slots may be free.
     fn start_held(self: &Arc<Self>) {
         let _chain = self.chain.lock().unwrap_or_else(PoisonError::into_inner);
         if self.stopping.load(Ordering::SeqCst) {
@@ -599,22 +797,27 @@ impl Host {
         }
     }
 
-    /// Start `pipeline`'s held follow-up, or keep holding it; `false` when one is still held.
+    /// Start what `pipeline` holds, or keep holding it; `false` when something is still held.
     /// Called with the chain lock held.
     fn start_pending(self: &Arc<Self>, pipeline: &Arc<HostedPipeline>) -> bool {
-        let Some(follow_up) = pipeline.pending().take() else {
+        let Some(pending) = pipeline.pending().take() else {
             return true;
         };
         match self.admit(pipeline) {
             Ok(ticket) => {
                 pipeline.counts.started.fetch_add(1, Ordering::SeqCst);
                 (self.events)(pipeline, "started");
-                let key = follow_up.key.clone();
-                self.spawn_run(ticket, key, Some(follow_up));
+                match pending {
+                    Pending::FollowUp(follow_up) => {
+                        let key = follow_up.key.clone();
+                        self.spawn_run(ticket, key, Some(follow_up));
+                    }
+                    Pending::Tick(key) => self.spawn_run(ticket, key, None),
+                }
                 true
             }
             Err(_) => {
-                *pipeline.pending() = Some(follow_up);
+                *pipeline.pending() = Some(pending);
                 false
             }
         }
@@ -645,23 +848,31 @@ impl Host {
     }
 
     fn pipeline_loop(self: &Arc<Self>, pipeline: &Arc<HostedPipeline>) {
-        let mut tick = pipeline.next_tick(self.clock.now());
-        loop {
+        let now = self.clock.now();
+        if !self.stopping.load(Ordering::SeqCst)
+            && let Some(tick) = pipeline.missed(now)
+            && let Some(event) = self.fire(pipeline, tick)
+        {
+            log::emit(&event);
+        }
+        let mut upcoming = pipeline.next_tick(now);
+        while let Some(tick) = upcoming {
+            pipeline.next_run.store(tick.as_secs(), Ordering::SeqCst);
             if !self
                 .clock
-                .sleep_until(tick + pipeline.jitter, &self.stopping)
+                .sleep_until(tick + pipeline.jitter_of(tick), &self.stopping)
                 || self.stopping.load(Ordering::SeqCst)
             {
                 return;
             }
-            match self.try_tick(pipeline) {
-                Ok(ticket) => self.spawn_run(ticket, interval_key(tick), None),
-                Err(skip) => log::emit(&skipped_event(&pipeline.id, skip)),
+            let (tick, runs) = pipeline.woken(tick, self.clock.now());
+            if runs && let Some(event) = self.fire(pipeline, tick) {
+                log::emit(&event);
             }
-            tick += pipeline.cadence;
+            upcoming = pipeline.following(tick);
             let now = self.clock.now();
-            if tick + pipeline.jitter < now {
-                tick = pipeline.next_tick(now);
+            if upcoming.is_some_and(|next| next + pipeline.jitter_of(next) < now) {
+                upcoming = pipeline.next_tick(now);
             }
         }
     }
@@ -712,12 +923,18 @@ impl Host {
         *active
     }
 
-    /// The counts of every pipeline, by pipeline ID.
+    /// The counts of every pipeline, by pipeline ID, and the next run of each timed one.
     pub(super) fn counts(&self) -> Value {
         Value::Object(
             self.pipelines
                 .iter()
-                .map(|pipeline| (pipeline.id.clone(), pipeline.counts.value()))
+                .map(|pipeline| {
+                    let mut counts = pipeline.counts.value();
+                    if let Some(at) = pipeline.next_run_at() {
+                        counts["next_run_at"] = json!(at);
+                    }
+                    (pipeline.id.clone(), counts)
+                })
                 .collect(),
         )
     }
@@ -800,6 +1017,31 @@ fn after_finished_event(
         "outcome": outcome,
         "since_commit_ms": u64::try_from(since_commit.as_millis()).unwrap_or(u64::MAX),
     })
+}
+
+/// The event of a tick held for later. A tick it replaces never runs, which is a warning.
+pub(super) fn held_event(
+    pipeline_id: &str,
+    key: &str,
+    skip: Skip,
+    replaced: Option<&str>,
+) -> Value {
+    let severity = if replaced.is_some() {
+        "WARNING"
+    } else {
+        "INFO"
+    };
+    let mut event = json!({
+        "severity": severity,
+        "message": SERVE_TICK_HELD_EVENT,
+        "pipeline_id": pipeline_id,
+        "idempotency_key": key,
+        "reason": skip.reason(),
+    });
+    if let Some(replaced) = replaced {
+        event["replaced"] = json!(replaced);
+    }
+    event
 }
 
 /// The event of a tick that started no run. A tick with no free slot is a warning: nothing runs

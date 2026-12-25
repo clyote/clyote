@@ -24,6 +24,7 @@ mod dedup;
 mod dedup_by_object;
 mod dedup_sink;
 mod dedup_spill;
+mod earlier_schema;
 mod file_references;
 mod format_sink;
 pub mod iceberg;

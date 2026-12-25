@@ -295,6 +295,11 @@ fn invalid_documents_are_rejected() {
             pipeline_with("schedule", json!("every day")),
         ),
         (
+            "schedule_time_zone that is not a text",
+            "pipeline",
+            pipeline_with("schedule_time_zone", json!(-3)),
+        ),
+        (
             "interval_seconds below minimum",
             "pipeline",
             pipeline_with("interval_seconds", json!(0)),

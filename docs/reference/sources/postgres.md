@@ -164,9 +164,11 @@ longer listed: new rows carry null there, under the destination's schema-drift `
 (default `keep`; see [schema drift](../schema-drift.md)). Adding a column to the list later is a
 column addition under the same policy.
 
-When the source document omits `streams` (dynamic catalog), there is no declared schema, so the
-offline check cannot see an unknown column or a missing key: the live `check` and the run find it and
-refuse with a configuration error, which has no registered code of its own.
+A name the declared schema holds and the table does not is refused when the read starts, with
+`CLY-COLUMNS-UNKNOWN`, naming the table and the column. PostgreSQL tells names apart by case, so
+`Email` is not `email`. When the source document omits `streams` (dynamic catalog), there is no
+declared schema to check offline: the live `check` and the run find an unknown column and name it in
+the same way.
 
 ## JSON and JSONB values
 

@@ -4095,7 +4095,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "stored",
-        446,
+        444,
         "a stored name: a column, table, marker, metadata key, hashed identity or schema extension that users' data already holds, and that keeps its own definition beside its code",
     ),
     (
@@ -4770,6 +4770,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "serve_contract",
     "adapters",
     "attachments",
+    "calendar",
     "candidate",
     "commit",
     "config_versions",

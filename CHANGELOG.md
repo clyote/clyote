@@ -7,17 +7,28 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- **`clyote serve --serve-project` keeps every `schedule`,** such as `0 9 * * 1-5` or `0 6 1 * *`. It took only one that fires at a constant interval. See [Schedules and time zones](docs/operations/cloud-run-scheduling.md#schedules-and-time-zones).
+- **`schedule_time_zone` of a Pipeline** names the time zone its `schedule` is read in, such as `America/Sao_Paulo`. The default is UTC.
+- **`catch_up_seconds` of a serve project entry** runs, when the process starts, the last occurrence that passed while it was down, if it is at most that old.
+- **`validate` says the next runs** of a `schedule`, warns of one that never fires, and `validate project --json` has them for each entry.
+- **A run says what it did to a table it merged file by file:** the rows and files read, the files replaced, kept and written, as a sentence, as `merged_by_file` in `run --json` and the MCP tool `run`, and as the event `clyote_run_merged_by_file`. `run --plan` says that such a table is read whole by each run.
+
 ### Changed
 
+- **A due run waits for a slot.** A tick of an entry timed by `schedule` alone that finds no free slot, or its previous run going, is held and starts when a run ends, where it was skipped. It counts as `held` and logs `clyote_serve_tick_held`. See [From 0.4.4 to 0.4.5](docs/operations/upgrading.md#from-044-to-045).
+- **The `failure_message` of a manifest's `split_window` is shown** with the error that ends a run whose window cannot be split further, as `Source message:` and in `source_message` with `--json`, as the `error_message` of a retry rule is. See [The message of a rule](docs/reference/clyote-manifest.md#the-message-of-a-rule).
 - **An `append_deduped` table in a directory or a bucket can hold more rows than a run may bring.** `limits.max_records` and `limits.max_total_bytes` bound the run, not the table: a table that does not fit them is merged one committed file at a time, the files with a changed key are written again and the others stay. Each such run still reads the whole table. The outputs of `transform` and `enrich` follow: their new rows count, not the table. A table with `date_partitioning`, one that holds a key more than once and a `repair` keep the earlier limits. See [Large deduplicated tables](docs/reference/delivery-guarantees.md#large-deduplicated-tables) and [From 0.4.4 to 0.4.5](docs/operations/upgrading.md#from-044-to-045).
 - **The row events of an `append_deduped` table stop at 2,000,000 rows** with `CLY-EVENTS-TABLE-TOO-LARGE`; the load goes on.
 
-### Added
-
-- **A run says what it did to a table it merged file by file:** the rows and files read, the files replaced, kept and written, as a sentence, as `merged_by_file` in `run --json` and the MCP tool `run`, and as the event `clyote_run_merged_by_file`. `run --plan` says that such a table is read whole by each run.
-
 ### Fixed
 
+- **A DuckDB table larger than the limits of a run takes the next `append_deduped` run.** The destination counted the whole table after the merge against `limits.max_records` and `limits.max_total_bytes`, so a table with more rows (100,000 by default) took no further run. It counts the rows the run brings, one for each key. `overwrite_deduped` is bounded as before, because its rows are the whole new table. If you used these limits as a ceiling for the table, they are not one now. See [Size of a deduplicated table](docs/reference/destinations/duckdb.md#size-of-a-deduplicated-table).
+- **`ops clean` removes what a repair of an `append_deduped` stream staged and never published.** A window that failed or was cut off left files in a `merge-NNNNN/` folder that no command removed. The files a view or the history names stay, as do those of a running attempt and those younger than `--min-age-hours`.
+- **A list added with `value_type: string` says what to write.** An `add_fields` value that evaluated to a list or an object stopped the run with `CLY-EXECUTION-CONFIGURATION` and no more. The code is the same, and the message names the field: join a list into one text with `{{ record.tags | join(',') }}`, or leave `value_type` out.
+- **A refused date format names its key.** A format such as `%.3f` in the `incremental` block of a manifest was refused at the block, with a code and no more. The path now ends at `format`, `read_formats/<n>`, `start/format` or `end/format`, and the message lists the formats.
+- **A PostgreSQL source names a listed column the table does not have.** It stopped with `CLY-EXECUTION-CONFIGURATION`, or for the snapshot of change capture with `CLY-SOURCE-HTTP`, and no name. It is `CLY-COLUMNS-UNKNOWN` with the table and the column, as with the other database sources. Change an alert that matches the old code.
 - **Row events of a run that kept files in the table,** as with `incremental_merge: true`, no longer tell an updated row as a new one in a later run.
 
 ## [0.4.4] - 2026-12-26
@@ -37,12 +48,15 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **A file destination still reads after a column leaves or changes type.** `query`, `transform`, `enrich`, `ops export` and an incremental `append_deduped` run failed on the files written before a field left the schema, or changed to a wider type the drift policy applied: `CLY-QUERY-READ-FAILED` or `CLY-EXECUTION-UNSUPPORTED`. In all five formats a removed column is now left out and a widened one is given in its new type. See [Support by destination](docs/reference/schema-drift.md#support-by-destination).
 - **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged. `ops attachments` reads such a stream too.
 - **A hidden parent stream is no stream to select.** For a manifest with `parent_streams`, `create pipeline` wrote such a parent among the streams and then stopped with `CLY-STREAM-UNDECLARED`. It is left out, and `list streams` and `add stream` no longer offer it.
 - **A value only the selected sign-in reads is asked for by name.** With `auth.type: selective`, `create pipeline` refused a missing one as `CLY-MANIFEST-COMPONENT-UNSUPPORTED`. It is `CLY-VALUE-REQUIRED` now, with the flag that gives it: `--source-secret` for a secret. See [From 0.4.3 to 0.4.4](docs/operations/upgrading.md#from-043-to-044).
 - **A run into files that `protect` stops ends with its code.** It printed `CLY-PROTECT-FIELD-MISMATCH` and then "The commit operation failed. Check the operation logs and control store" (`commit_failed`), and the run got no end in the state. It reports `CLY-PROTECT-FIELD-MISMATCH` now, with the stream, the field and what to do, and is recorded as `execution_failed`. A `CLY-PROTECT-KEY-INVALID` met during a run goes the same way. See [From 0.4.3 to 0.4.4](docs/operations/upgrading.md#from-043-to-044).
 - **`protect` on a field inside an object, over a DuckDB or SQL Server source, says why it cannot work.** `validate` said only that the schema does not declare the field, or nothing where the schema did, and the run then stopped. `validate`, `run --plan` and `sample` now warn with `CLY-PROTECT-FIELD-IN-TEXT`: the source gives an object as text, so protect the whole column. The setting is still accepted.
+- **Hardens how a run handles the credentials it renews.**
 - **A database source names a listed column the table does not have, instead of `CLY-SOURCE-HTTP`.** A DuckDB, MySQL, SQL Server or BigQuery stream whose `columns` named such a column ended with "fix the credentials on a 401". It ends with `CLY-COLUMNS-UNKNOWN` and the column's name, and is not marked retryable. A DuckDB read that fails for another reason ends with `CLY-DUCKDB-SOURCE-QUERY-FAILED`, or with `CLY-SOURCE-CURSOR-TYPE-UNSUPPORTED` for a cursor column that is not there. See [From 0.4.3 to 0.4.4](docs/operations/upgrading.md#from-043-to-044).
+- **BigQuery takes a primary key of more than three columns.** `validate` refused it with `CLY-BIGQUERY-PRIMARY-KEY-INVALID`, although every column was in the schema. The table is clustered by the first three, the most BigQuery allows beside the load time, and the whole key still decides which rows are the same.
 - **`record_as: flat` refuses a field that opens into a name Clyote keeps.** A field `_clyote.record_json` would open as `_clyote_record_json`, and a ClickHouse destination did not look. `validate` refuses it for every destination with `CLY-RECORD-AS-NAME-TAKEN`.
 
 ## [0.4.3] - 2026-12-25

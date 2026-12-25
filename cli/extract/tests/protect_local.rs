@@ -578,7 +578,7 @@ extract:
         );
 
         // `customer.note` is the whole name of a column, so only `customer.email` is named.
-        const WARNING: &str = "CLY-PROTECT-FIELD-IN-TEXT: stream orders: this source gives an object as text, so protect cannot reach customer.email and";
+        const WARNING: &str = "CLY-PROTECT-FIELD-IN-TEXT: stream main.orders: this source gives an object as text, so protect cannot reach customer.email and";
         for command in [&["validate"][..], &["run", "--plan"]] {
             let output = workspace.clyote(command, &pipeline, Some(KEY));
             let said = rendered(&output);

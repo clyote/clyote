@@ -23,8 +23,8 @@ pub struct StagedListing {
 }
 
 /// The listed objects nothing references: a staged part of this pipeline (exactly
-/// `staging/<pipeline>/<run>/<attempt>/<stream>/[partition_date=YYYY-MM-DD/]part-NNNNN.<avro|parquet|csv|orc|jsonl>` after any
-/// destination prefix, so another pipeline's output under a nested prefix never matches),
+/// `staging/<pipeline>/<run>/<attempt>/<stream>/[merge-NNNNN/][partition_date=YYYY-MM-DD/]part-NNNNN.<avro|parquet|csv|orc|jsonl>`
+/// after any destination prefix, so another pipeline's output under a nested prefix never matches),
 /// not in a stream view (segments included), not in the history (inline or archived), not
 /// under the active attempt, and last written before `now - min_age`. Without a commit pointer
 /// nothing is returned: with no committed record to read, nothing is known unused.
@@ -336,7 +336,7 @@ pub fn strike_file_references<S: CommitControlPort>(
 }
 
 /// The run and attempt of a staged part of `pipeline_id`: a path that ends in exactly
-/// `staging/<pipeline>/<run>/<attempt>/<stream>/[partition_date=YYYY-MM-DD/]part-NNNNN.<avro|parquet|csv|orc|jsonl>`.
+/// `staging/<pipeline>/<run>/<attempt>/<stream>/[merge-NNNNN/][partition_date=YYYY-MM-DD/]part-NNNNN.<avro|parquet|csv|orc|jsonl>`.
 fn staged_part_attempt<'p>(path: &'p str, pipeline_id: &str) -> Option<(&'p str, &'p str)> {
     let mut segments = path.rsplit('/');
     let part = segments.next()?;
@@ -352,10 +352,6 @@ fn staged_part_attempt<'p>(path: &'p str, pipeline_id: &str) -> Option<(&'p str,
         }
         stream = segments.next()?;
     }
-    let attempt = segments.next()?;
-    let run = segments.next()?;
-    let pipeline = segments.next()?;
-    let staging = segments.next()?;
     let numbered = |text: &str, prefix: &str| {
         text.strip_prefix(prefix).is_some_and(|digits| {
             digits
@@ -363,6 +359,14 @@ fn staged_part_attempt<'p>(path: &'p str, pipeline_id: &str) -> Option<(&'p str,
                 .is_ok_and(|value| format!("{value:05}") == digits)
         })
     };
+    // A repair that merges stages each window in a folder of its own inside the stream's.
+    if numbered(stream, "merge-") {
+        stream = segments.next()?;
+    }
+    let attempt = segments.next()?;
+    let run = segments.next()?;
+    let pipeline = segments.next()?;
+    let staging = segments.next()?;
     // A part a migration rewrote keeps its place and its number under `contract-<version>-`.
     let part_ok = part
         .strip_suffix(".avro")

@@ -104,6 +104,59 @@ fn only_old_unreferenced_staging_outside_the_active_attempt_is_garbage() {
 }
 
 #[test]
+fn a_part_a_repair_staged_to_merge_is_garbage_only_when_nothing_names_it() {
+    let mut store = MemoryStore::default();
+    let merged = |run: &str, window: usize| {
+        format!("staging/conn/{run}/attempt/stream-00000/merge-{window:05}/part-00000.avro")
+    };
+    // The second view replaces the first, which the history still names.
+    commit_for_test(
+        &mut store,
+        prepared("r1", "items", WriteMode::Append, &merged("r1", 1)),
+        T,
+    )
+    .unwrap();
+    commit_for_test(
+        &mut store,
+        prepared("r2", "items", WriteMode::Overwrite, &merged("r2", 1)),
+        T,
+    )
+    .unwrap();
+    // A run in progress.
+    claim_run(
+        &mut store,
+        "conn",
+        "r4",
+        "attempt",
+        "owner",
+        now(),
+        lease_policy(),
+        T,
+    )
+    .unwrap();
+    let dated = "staging/conn/r3/attempt/stream=orders/merge-00002/partition_date=2024-01-02/part-00000.parquet";
+    let listed = [
+        listing(&merged("r1", 1), 48),
+        listing(&merged("r2", 1), 48),
+        // The window of a repair that failed before its commit.
+        listing(&merged("r3", 1), 48),
+        listing(dated, 48),
+        listing(&merged("r3", 3), 1),
+        listing(&merged("r4", 1), 48),
+        // No folder a repair writes.
+        listing(
+            "staging/conn/r3/attempt/stream=orders/merge-1/part-00000.avro",
+            48,
+        ),
+        listing("staging/conn/r3/attempt/merge-00001/part-00000.avro", 48),
+    ];
+    assert_eq!(
+        garbage(&mut store, &listed),
+        [merged("r3", 1), dated.to_owned()]
+    );
+}
+
+#[test]
 fn a_part_a_migration_wrote_is_garbage_only_when_the_migration_is_complete_and_nothing_names_it() {
     let mut store = MemoryStore::default();
     let moved = |run: &str, index: usize| {

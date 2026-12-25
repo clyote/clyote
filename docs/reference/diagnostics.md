@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1029 codes in 118 families.
+1030 codes in 118 families.
 
 ## adapter
 
@@ -1312,6 +1312,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-SCHEDULE-INVALID` | An optional schedule must be a five-field numeric Unix-cron expression (minute hour day-of-month month day-of-week). | Write schedule as five numeric Unix-cron fields: minute hour day-of-month month day-of-week. |
+| `CLY-SCHEDULE-TIME-ZONE-INVALID` | schedule_time_zone is not an IANA name, has no schedule to be read in, or stands beside interval_seconds. | Write an IANA name such as America/Sao_Paulo beside schedule, and without interval_seconds, or remove schedule_time_zone. |
 
 ## schema
 
@@ -1357,7 +1358,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SERVE-AUTH-TOKEN-MALFORMED` | A serve token (clyote serve) holds a space, newline, control byte or non-ASCII character, so no request could match it. | Use at least 32 bytes of printable ASCII with no space or newline: openssl rand -base64 32 with the newline removed by tr -d, stored without a trailing newline. |
 | `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` | A serve bearer token (clyote serve, current or previous) is shorter than 32 bytes, so the service refuses to start with exit code 2. | Use at least 32 bytes of printable ASCII with no space or newline: openssl rand -base64 32 with the newline removed by tr -d, stored without a trailing newline. |
 | `CLY-SERVE-BUDGET-GROUP-MISMATCH` | Two pipelines of a serve project share a budget_group but declare different api_budget limits. | Give every source of the group the same api_budget limits, or name another budget_group. |
-| `CLY-SERVE-CADENCE-UNSUPPORTED` | A pipeline of a serve project has no interval_seconds and a schedule that does not fire at a constant interval. | Set interval_seconds, or a schedule with a constant period such as */15 * * * *. |
+| `CLY-SERVE-CADENCE-UNSUPPORTED` | A pipeline of a serve project has a schedule that never fires, such as 0 0 31 2 *. | Write a schedule whose day and month come together, such as 0 0 29 2 * for every leap day. |
 | `CLY-SERVE-CLASS-INVALID` | A serve project class has an invalid name or a max_concurrent_runs above the process's. | Name the class with lowercase letters, digits, - or _, and cap it at most at limits.max_concurrent_runs. |
 | `CLY-SERVE-CLASS-UNKNOWN` | A pipeline of a serve project names a class the project does not declare. | Declare the class under classes, or leave class out for the default class. |
 | `CLY-SERVE-LIMITS-INVALID` | Each run's share of the serve project's memory is below 8 times the batch and record sizes together. | Raise limits.memory_bytes, lower limits.max_concurrent_runs, or lower resources.batch_bytes and resources.record_bytes. |

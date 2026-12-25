@@ -375,7 +375,9 @@ documents and lists the staged parts nothing references: a path of exactly
 (`<stream dir>` is `stream=<name>`, or `stream=<namespace>.<name>`, each
 percent-encoded outside `[A-Za-z0-9_-]`; output staged before named directories,
 or for a name longer than the 200-byte segment
-limit uses `stream-NNNNN`, the stream's index in that run's source; another
+limit uses `stream-NNNNN`, the stream's index in that run's source; a repair
+of an `append_deduped` stream stages each window one folder deeper, in
+`<stream dir>/merge-NNNNN/`; another
 pipeline's output under a nested prefix never matches), in no stream
 view or view segment, in no history entry (inline or archived), outside the
 active attempt, last written at least `--min-age-hours` ago (24 by default, up to

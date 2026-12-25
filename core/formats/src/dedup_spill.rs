@@ -754,6 +754,7 @@ impl SpillState {
         match format {
             DestinationFormat::Avro => super::decode::visit_avro_records(
                 &object,
+                Some(schema),
                 max_bytes,
                 remaining_rows,
                 progress,
@@ -761,6 +762,7 @@ impl SpillState {
             )?,
             DestinationFormat::Parquet => super::decode::visit_parquet_records(
                 &object,
+                Some(schema),
                 max_bytes,
                 remaining_rows,
                 progress,

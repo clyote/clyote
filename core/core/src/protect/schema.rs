@@ -62,7 +62,7 @@ fn set_property(object: &mut Map<String, Value>, name: &str, action: Action) {
 }
 
 /// The property of a hashed field: a string, nullable unless the source's was not.
-fn hashed(property: &Value) -> Value {
+pub(crate) fn hashed(property: &Value) -> Value {
     let nullable = match property.get("type") {
         Some(Value::String(kind)) => kind == "null",
         Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == "null"),

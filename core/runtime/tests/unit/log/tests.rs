@@ -38,7 +38,7 @@ const RUN_SCOPED_EVENTS: [&str; 28] = [
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
-const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
+const PROCESS_SCOPED_EVENTS: [(&str, &str); 43] = [
     (
         "clyote_notify_not_delivered",
         "describes a `notify` notice sent after a command ended, or the test of `check --notify`; it names the pipeline and, when one run is meant, that run",
@@ -111,6 +111,10 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
     (
         "clyote_serve_after_coalesced",
         "describes commits merged into one held follow-up run, not a run",
+    ),
+    (
+        "clyote_serve_tick_held",
+        "describes a tick of a serve project held until a slot frees, before its run exists",
     ),
     (
         "clyote_serve_transform_exited",
@@ -357,6 +361,10 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
             (
                 clyote_core::product::telemetry::SERVE_STAGE_NOT_RUN_EVENT,
                 "telemetry::SERVE_STAGE_NOT_RUN_EVENT",
+            ),
+            (
+                clyote_core::product::telemetry::SERVE_TICK_HELD_EVENT,
+                "telemetry::SERVE_TICK_HELD_EVENT",
             ),
             (
                 clyote_core::product::event::PARALLEL_ADJUSTED,

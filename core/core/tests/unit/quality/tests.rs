@@ -606,6 +606,22 @@ fn valid_records_judges_no_value_nulled_for_a_reason_other_than_its_type_or_date
     assert_eq!(report.results[1].observed["invalid_records"], 2);
 }
 
+#[test]
+fn an_opened_column_with_no_value_is_not_read_from_the_payload() {
+    // The record as an object destination gets it: no `customer_name` column, and a field of
+    // that name, which no schema declares, in the payload.
+    let record = json!({"id": 1, "_clyote_record_json": "{\"customer_name\":\"stray\"}"});
+    let checks = json!({"not_null": {"fields": ["customer_name"]}});
+    let mut run = run_of(checks.clone());
+    run.opened_columns(0, ["customer_name".to_owned()].into());
+    run.observe(0, std::slice::from_ref(&record));
+    assert!(run.finish().1);
+    // Without `flat` the name is that field's.
+    let mut run = run_of(checks);
+    run.observe(0, std::slice::from_ref(&record));
+    assert!(!run.finish().1);
+}
+
 /// A sink that keeps the records it was given.
 #[derive(Default)]
 struct Keeping {

@@ -43,6 +43,7 @@ fn a_minimal_project_takes_the_defaults() {
             sha256: None,
             after: None,
             stage: None,
+            catch_up: None,
         }]
     );
 }
@@ -208,6 +209,7 @@ fn transform_entry(id: &str, after: Option<&str>) -> ProjectEntry {
             },
             |after| Trigger::After(after.to_owned()),
         ),
+        catch_up: None,
     }
 }
 
@@ -379,4 +381,187 @@ fn a_stage_key_is_read_from_its_entry() {
     .unwrap()
     .2;
     assert_eq!(listed[0].stage.as_deref(), Some("a-transform"));
+}
+
+#[test]
+fn catch_up_seconds_is_read_from_its_entry_within_its_bounds() {
+    let entry = |keys: &str| {
+        MINIMAL.replace(
+            "pipeline: a/pipeline.yaml",
+            &format!("{{pipeline: a.yaml, {keys}}}"),
+        )
+    };
+    for seconds in [1, 604_800] {
+        let yaml = entry(&format!("catch_up_seconds: {seconds}"));
+        let (_, _, listed) = parse(&document(&yaml), Path::new("")).unwrap();
+        assert_eq!(listed[0].catch_up, Some(Duration::from_secs(seconds)));
+    }
+    for keys in [
+        "catch_up_seconds: 0",
+        "catch_up_seconds: 604801",
+        "catch_up_seconds: '60'",
+        "catch_up_seconds: 60, after: b",
+    ] {
+        let failure = parse(&document(&entry(keys)), Path::new("")).err().unwrap();
+        assert_eq!(
+            codes(failure),
+            [(SHAPE, "/pipelines/0/catch_up_seconds".to_owned())],
+            "{keys}"
+        );
+    }
+}
+
+#[test]
+fn a_timer_follows_every_schedule_that_fires() {
+    let zoned = serde_json::json!({
+        "schedule": "0 9 * * 1-5",
+        "schedule_time_zone": "America/Sao_Paulo",
+    });
+    assert_eq!(
+        timer(&zoned, None).unwrap(),
+        Trigger::Calendar(Calendar::parse(Some("0 9 * * 1-5"), Some("America/Sao_Paulo")).unwrap())
+    );
+    let interval = serde_json::json!({"schedule": "* * * * *"});
+    assert_eq!(
+        timer(&interval, Some(30)).unwrap(),
+        Trigger::Every {
+            cadence: Duration::from_secs(30),
+            phase: Duration::ZERO
+        }
+    );
+    let never = timer(&serde_json::json!({"schedule": "0 0 31 2 *"}), None).unwrap_err();
+    assert_eq!(never.code, "CLY-SERVE-CADENCE-UNSUPPORTED");
+    let unknown = serde_json::json!({
+        "schedule": "* * * * *",
+        "schedule_time_zone": "Nowhere/Town",
+    });
+    let unknown = timer(&unknown, None).unwrap_err();
+    assert_eq!(
+        (unknown.code, unknown.path.as_str()),
+        ("CLY-SCHEDULE-TIME-ZONE-INVALID", "/schedule_time_zone")
+    );
+    let alone = serde_json::json!({"schedule_time_zone": "UTC"});
+    assert_eq!(
+        timer(&alone, None).unwrap_err().code,
+        "CLY-SCHEDULE-TIME-ZONE-INVALID"
+    );
+}
+
+#[test]
+fn the_time_zone_of_a_stage_entry_is_checked_at_its_entry() {
+    let dir = std::env::temp_dir().join(format!("clyote-serve-zone-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let pipeline = dir.join("orders.yaml");
+    let text = "api_version: clyote/v1\nkind: pipeline\nid: orders\nschedule: \"0 9 * * *\"\nschedule_time_zone: Europe/Lisbon\nsource: source.yaml\ndestination: destination.yaml\nstreams:\n  - name: orders\n    sync_mode: full_refresh\ntransform:\n  orders-transform:\n    inputs: [{stream: orders}]\n";
+    let load: &Loader = &|_| unreachable!("a stage is not loaded by the process");
+    let read = |text: &str| {
+        std::fs::write(&pipeline, text).unwrap();
+        load_entry(1, &pipeline, None, Some("orders-transform".into()), load)
+            .map(|(_, trigger)| trigger)
+    };
+    assert_eq!(
+        read(text).unwrap(),
+        Trigger::Calendar(Calendar::parse(Some("0 9 * * *"), Some("Europe/Lisbon")).unwrap())
+    );
+    let refused = [(
+        "CLY-SCHEDULE-TIME-ZONE-INVALID",
+        "/pipelines/1/schedule_time_zone".to_owned(),
+    )];
+    let unknown = text.replace("Europe/Lisbon", "Europe/Nowhere");
+    assert_eq!(codes(read(&unknown).err().unwrap()), refused);
+    let both = text.replace(
+        "source: source.yaml",
+        "interval_seconds: 3600\nsource: s.yaml",
+    );
+    assert_eq!(codes(read(&both).err().unwrap()), refused);
+    let never = text.replace("0 9 * * *", "0 0 30 2 *");
+    assert_eq!(
+        codes(read(&never).err().unwrap()),
+        [("CLY-SERVE-CADENCE-UNSUPPORTED", "/pipelines/1".to_owned())]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_report_says_each_timer_and_its_next_runs() {
+    let every = transform_entry("every", None);
+    let mut weekdays = transform_entry("weekdays", None);
+    weekdays.trigger =
+        Trigger::Calendar(Calendar::parse(Some("0 9 * * 1-5"), Some("America/Sao_Paulo")).unwrap());
+    weekdays.catch_up = Some(Duration::from_secs(3_600));
+    let mut quarterly = transform_entry("quarterly", None);
+    quarterly.trigger = Trigger::Calendar(Calendar::parse(None, None).unwrap());
+    let project = ServeProject {
+        limits: ProcessLimits {
+            max_concurrent_runs: 2,
+            memory_bytes: None,
+            shutdown: Duration::from_secs(DEFAULT_SHUTDOWN_SECONDS),
+        },
+        classes: BTreeMap::from([(DEFAULT_CLASS.to_owned(), 2)]),
+        entries: vec![
+            every,
+            weekdays,
+            quarterly,
+            transform_entry("derived", Some("every")),
+        ],
+    };
+    // A Friday, at 09:00 in São Paulo.
+    let now = DateTime::parse_from_rfc3339("2026-12-25T12:00:00Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    let report = report(&project, now);
+    let keys = [
+        "cadence_seconds",
+        "phase_seconds",
+        "schedule",
+        "schedule_time_zone",
+        "next_runs",
+        "catch_up_seconds",
+    ];
+    let timers: Vec<Vec<Value>> = report["pipelines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| keys.iter().map(|key| entry[*key].clone()).collect())
+        .collect();
+    let expected = serde_json::json!([
+        [
+            60,
+            0,
+            null,
+            null,
+            [
+                "2026-12-25T12:01:00Z",
+                "2026-12-25T12:02:00Z",
+                "2026-12-25T12:03:00Z"
+            ],
+            null
+        ],
+        [
+            null,
+            null,
+            "0 9 * * 1-5",
+            "America/Sao_Paulo",
+            [
+                "2026-12-28T12:00:00Z",
+                "2026-12-29T12:00:00Z",
+                "2026-12-30T12:00:00Z"
+            ],
+            3600
+        ],
+        [
+            900,
+            0,
+            "*/15 * * * *",
+            "UTC",
+            [
+                "2026-12-25T12:15:00Z",
+                "2026-12-25T12:30:00Z",
+                "2026-12-25T12:45:00Z"
+            ],
+            null
+        ],
+        [null, null, null, null, null, null],
+    ]);
+    assert_eq!(serde_json::json!(timers), expected);
 }

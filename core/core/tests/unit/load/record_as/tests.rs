@@ -40,6 +40,7 @@ fn stream(name: &str, declared: Option<Value>, keys: &[&str]) -> Stream {
         name: name.to_owned(),
         declared,
         keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+        protected: Vec::new(),
     }
 }
 
@@ -169,6 +170,23 @@ fn json_keeps_only_the_key_and_cursor_columns() {
 #[test]
 fn json_takes_a_stream_that_declares_no_schema() {
     assert_eq!(json_of(None, &["id"]), object(json!({})));
+}
+
+#[test]
+fn json_names_the_keys_and_cursors_that_get_no_column() {
+    let declared = object(json!({"id": {"type": "integer"}, "note": {"type": "string"}}));
+    let selection = selection(vec![stream(
+        "orders",
+        Some(declared),
+        &["id", "updated_at"],
+    )]);
+    let mut destination = json!({"type": "postgres"});
+    let (word, _) = apply(&mut destination, Some(json!("json")), &selection).unwrap();
+    assert_eq!(
+        keys_without_column(word, &destination, &selection),
+        [("orders".to_owned(), vec!["updated_at".to_owned()])]
+    );
+    assert!(keys_without_column(RecordAs::Fields, &destination, &selection).is_empty());
 }
 
 #[test]
@@ -537,6 +555,20 @@ fn flat_refuses_an_opened_column_that_takes_a_name_clyote_writes() {
             "_clyote.record_json gives column _clyote_record_json, a reserved name. Leave the field out of the stream's schema, or use record_as: fields."
         ]
     );
+    // The prefix an enrich stage's own columns take is refused as well.
+    let (_, errors) = flat_within(
+        object(json!({
+            "_clyote": object(json!({"enrich_status": {"type": "string"}}))
+        })),
+        &[],
+        usize::MAX,
+    );
+    assert_eq!(
+        errors,
+        [
+            "_clyote.enrich_status gives column _clyote_enrich_status, a reserved name. Leave the field out of the stream's schema, or use record_as: fields."
+        ]
+    );
 }
 
 #[test]
@@ -717,6 +749,114 @@ fn protect_on_an_inner_field_gives_the_hashed_column() {
         destination["schema"]["properties"],
         json!({"customer_email": {"type": ["string", "null"], "x-clyote-path": ["customer", "email"]}})
     );
+}
+
+#[test]
+fn protect_reaches_the_columns_opened_through_a_reference() {
+    crate::secrets::register_syntax(Arc::new(crate::secrets::EnvSyntax));
+    let protected = crate::protect::Declared::parse(&json!({
+        "protect_key": "env:PROTECT_KEY",
+        "streams": [{
+            "name": "orders",
+            "protect": {
+                "customer.email": "drop",
+                "customer.ssn": "hash",
+                "customer.address": "hash",
+                "payer.document": "drop"
+            }
+        }]
+    }))
+    .unwrap();
+    let read = json!({
+        "type": "object",
+        "$defs": {
+            "Customer": object(json!({
+                "email": {"type": "string"},
+                "ssn": {"type": "integer"},
+                "address": object(json!({"city": {"type": "string"}}))
+            })),
+            "Payer": object(json!({"document": {"type": "string"}}))
+        },
+        "properties": {
+            "customer": {"$ref": "#/$defs/Customer"},
+            "payer": {"$ref": "#/$defs/Payer"}
+        }
+    });
+    let mut destination = json!({"type": "postgres", "schema": read});
+    protected.rewrite_destination(&mut destination, false);
+    let stream = Stream::new("orders", None, &[], None, &protected);
+    let errors = flatten(&mut destination, &selection(vec![stream]), usize::MAX);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        destination["schema"]["properties"],
+        json!({
+            "customer_address": {"type": ["string", "null"], "x-clyote-path": ["customer", "address"]},
+            "customer_ssn": {"type": ["string", "null"], "x-clyote-path": ["customer", "ssn"]},
+            // Every field of it is dropped, so it stays the one column it was.
+            "payer": {"$ref": "#/$defs/Payer"}
+        })
+    );
+
+    // A column another stream of the schema keeps stays.
+    let mut destination = json!({"type": "postgres", "schema": read});
+    let streams = vec![
+        Stream::new("orders", None, &[], None, &protected),
+        Stream::new("refunds", None, &[], None, &protected),
+    ];
+    let errors = flatten(&mut destination, &selection(streams), usize::MAX);
+    assert!(errors.is_empty(), "{errors:?}");
+    let columns: Vec<&String> = destination["schema"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert!(
+        columns.iter().any(|name| *name == "customer_email"),
+        "{columns:?}"
+    );
+    assert!(
+        columns.iter().any(|name| *name == "payer_document"),
+        "{columns:?}"
+    );
+}
+
+#[test]
+fn two_streams_of_one_name_open_their_schema_once_with_the_keys_of_both() {
+    let deep = object(
+        json!({"b": object(json!({"c": object(json!({"d": object(json!({
+            "e": object(json!({"f": {"type": "string"}}))
+        }))}))}))}),
+    );
+    let schema = object(json!({
+        "a": deep,
+        "id": {"type": "integer"},
+        "key": object(json!({"part": {"type": "string"}}))
+    }));
+    let read = json!({"type": "postgres", "stream_schemas": {"orders": schema}});
+    let both = || {
+        selection(vec![
+            stream("orders", None, &["id"]),
+            stream("orders", None, &["key"]),
+        ])
+    };
+
+    let mut destination = read.clone();
+    assert!(flatten(&mut destination, &both(), usize::MAX).is_empty());
+    let columns: Vec<&String> = destination["stream_schemas"]["orders"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert_eq!(columns, ["a_b_c_d_e", "id", "key"]);
+
+    let mut destination = read;
+    apply(&mut destination, Some(json!("json")), &both()).unwrap();
+    let columns: Vec<&String> = destination["stream_schemas"]["orders"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert_eq!(columns, ["id", "key"]);
 }
 
 #[test]

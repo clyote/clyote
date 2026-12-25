@@ -314,6 +314,7 @@ fn visit_object(
     match rule.format {
         DestinationFormat::Avro => super::decode::visit_avro_records(
             bytes,
+            Some(rule.schema),
             max_bytes,
             max_records,
             progress,
@@ -321,6 +322,7 @@ fn visit_object(
         ),
         DestinationFormat::Parquet => super::decode::visit_parquet_records(
             bytes,
+            Some(rule.schema),
             max_bytes,
             max_records,
             progress,

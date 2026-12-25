@@ -457,6 +457,10 @@ pub enum ExecutionError {
     /// A template is outside the supported set of the template engine.
     TemplateUnsupported,
     Configuration,
+    /// An `add_fields` value declared `value_type: string` evaluated to a list or an object. Holds
+    /// the field's path as the manifest writes it, never the value. Its code is that of
+    /// [`ExecutionError::Configuration`].
+    AddedValueNotScalar(String),
     UnsafeRequest,
     /// The egress rules refused the host of a request: a private, loopback, link-local or local
     /// name host that `network.allow_hosts` does not list, or a cloud metadata address. Nothing
@@ -774,9 +778,10 @@ impl ExecutionError {
             Self::CheckpointCommit
             | Self::CheckpointOutcomeUnknown
             | Self::CheckpointWriteNotApplied => FailureKind::Checkpoint,
-            Self::Configuration | Self::BudgetGroupMismatch | Self::SourceRefused(_) => {
-                FailureKind::Configuration
-            }
+            Self::Configuration
+            | Self::AddedValueNotScalar(_)
+            | Self::BudgetGroupMismatch
+            | Self::SourceRefused(_) => FailureKind::Configuration,
             Self::Deadline => FailureKind::Deadline,
             Self::DedupSpillCapExceeded => FailureKind::DedupSpillCapExceeded,
             Self::DedupSpillUnusable => FailureKind::DedupSpillUnusable,
@@ -831,7 +836,7 @@ impl ExecutionError {
             Self::Unsupported => "CLY-EXECUTION-UNSUPPORTED",
             Self::Template => "CLY-EXECUTION-TEMPLATE",
             Self::TemplateUnsupported => "CLY-EXECUTION-TEMPLATE-UNSUPPORTED",
-            Self::Configuration => "CLY-EXECUTION-CONFIGURATION",
+            Self::Configuration | Self::AddedValueNotScalar(_) => "CLY-EXECUTION-CONFIGURATION",
             Self::UnsafeRequest => "CLY-EXECUTION-UNSAFE-REQUEST",
             Self::EgressRefused(_) => "CLY-EXECUTION-EGRESS-REFUSED",
             Self::Collision => "CLY-EXECUTION-COLLISION",
@@ -963,6 +968,11 @@ impl std::fmt::Display for ExecutionError {
             Self::FileLanding(fault) => fault.fmt(f),
             Self::Protect(fault) => fault.fmt(f),
             Self::SourceRefused(refusal) => refusal.fmt(f),
+            Self::AddedValueNotScalar(field) => write!(
+                f,
+                "{}: add_fields `{field}` got a list or an object, and `value_type: string` takes one value. Join a list into one text in the template (`{{{{ record.tags | join(',') }}}}`), or remove value_type to keep the value as it is.",
+                self.code()
+            ),
             Self::EgressRefused(host) => write!(
                 f,
                 "{}: the egress rules refuse the host {host}. A private, loopback, link-local or local-name host is reached only when network.allow_hosts of the source lists it, and a cloud metadata address never.",

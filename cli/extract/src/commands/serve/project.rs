@@ -26,6 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use chrono::{DateTime, SecondsFormat, Utc};
+use clyote_core::calendar::{Calendar, CalendarError};
 use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
 use serde_json::{Map, Value};
 
@@ -44,6 +46,8 @@ const DEFAULT_SHUTDOWN_SECONDS: u64 = 9;
 const MAX_SHUTDOWN_SECONDS: u64 = 3_600;
 /// The most runs one process may hold at once.
 const MAX_CONCURRENT_RUNS: u64 = 64;
+/// The oldest occurrence an entry may catch up with: a week.
+const MAX_CATCH_UP_SECONDS: u64 = 604_800;
 /// The most pipelines one project may list.
 const MAX_PIPELINES: usize = 256;
 /// The largest serve project file read.
@@ -54,7 +58,14 @@ const MAX_CLASS_NAME_BYTES: usize = 64;
 const TOP_LEVEL_FIELDS: [&str; 5] = ["api_version", "kind", "limits", "classes", "pipelines"];
 const LIMIT_FIELDS: [&str; 3] = ["max_concurrent_runs", "memory_bytes", "shutdown_seconds"];
 const CLASS_FIELDS: [&str; 1] = ["max_concurrent_runs"];
-const ENTRY_FIELDS: [&str; 5] = ["pipeline", "class", "sha256", "after", "stage"];
+const ENTRY_FIELDS: [&str; 6] = [
+    "pipeline",
+    "class",
+    "sha256",
+    "after",
+    "stage",
+    "catch_up_seconds",
+];
 /// The most `after` links from an entry to a pipeline with its own timer.
 pub(crate) const MAX_CHAIN_DEPTH: usize = 3;
 /// The largest Pipeline document read to tell a `clyote-transform` pipeline from a Clyote one.
@@ -93,9 +104,11 @@ pub(crate) struct TransformEntry {
 /// When a listed pipeline runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Trigger {
-    /// On its own timer. `cadence` is `interval_seconds`, else the uniform period of `schedule`;
-    /// `phase` is where the ticks fall within it, the schedule's first firing after midnight UTC.
+    /// On its own timer, every `interval_seconds`; `phase` is where the ticks fall within it, the
+    /// schedule's first firing after midnight UTC.
     Every { cadence: Duration, phase: Duration },
+    /// On its own timer, where `schedule` fires in its time zone.
+    Calendar(Calendar),
     /// Once after each run of the named pipeline that committed a new generation.
     After(String),
 }
@@ -107,6 +120,8 @@ pub(crate) struct ProjectEntry {
     pub(crate) sha256: Option<String>,
     pub(crate) runner: EntryRunner,
     pub(crate) trigger: Trigger,
+    /// How old the last occurrence may be to still run when the process starts.
+    pub(crate) catch_up: Option<Duration>,
 }
 
 impl ProjectEntry {
@@ -230,6 +245,7 @@ pub(crate) fn read(
                 sha256: listed.sha256,
                 runner,
                 trigger,
+                catch_up: listed.catch_up,
             }),
             Err(mut failure) => errors.append(&mut failure.0),
         }
@@ -345,6 +361,7 @@ struct ListedEntry {
     after: Option<String>,
     /// A stage of the Pipeline to run in place of its extraction.
     stage: Option<String>,
+    catch_up: Option<Duration>,
 }
 
 type Listed = Vec<ListedEntry>;
@@ -461,12 +478,24 @@ fn parse(
             }
             Some(_) => return Err(shape(format!("{at}/stage"))),
         };
+        let catch_up_at = format!("{at}/catch_up_seconds");
+        let catch_up = positive(
+            entry.get("catch_up_seconds"),
+            &catch_up_at,
+            MAX_CATCH_UP_SECONDS,
+        )?
+        .map(Duration::from_secs);
+        // An entry that runs after another has no occurrence to catch up with.
+        if catch_up.is_some() && after.is_some() {
+            return Err(shape(catch_up_at));
+        }
         listed.push(ListedEntry {
             pipeline: base.join(pipeline),
             class,
             sha256,
             after,
             stage,
+            catch_up,
         });
     }
     Ok((limits, classes, listed))
@@ -531,20 +560,9 @@ fn load_entry(
     if let Some(after) = after {
         return Ok((runner, Trigger::After(after)));
     }
-    let (cadence, phase) = cadence_seconds(&document, interval).ok_or_else(|| {
-        ValidationFailure(vec![diagnostic(
-            "CLY-SERVE-CADENCE-UNSUPPORTED",
-            format!("/pipelines/{index}"),
-            "A served pipeline needs interval_seconds or a schedule that fires at a constant interval: the process keeps a timer, not a cron.",
-        )])
-    })?;
-    Ok((
-        runner,
-        Trigger::Every {
-            cadence: Duration::from_secs(cadence),
-            phase: Duration::from_secs(phase),
-        },
-    ))
+    let trigger = timer(&document, interval)
+        .map_err(|diagnostic| prefix(ValidationFailure(vec![diagnostic])))?;
+    Ok((runner, trigger))
 }
 
 /// The code of a `clyote-transform` pipeline Clyote cannot name, or `clyote-transform validate` refused.
@@ -594,17 +612,39 @@ fn transform_entry(document: &Value, bytes: &[u8], stage: &str) -> Option<Transf
     })
 }
 
-/// `interval`, else the uniform period of the pipeline's `schedule`, and the offset of the
-/// schedule's first firing within it, in seconds.
-fn cadence_seconds(pipeline: &Value, interval: Option<u64>) -> Option<(u64, u64)> {
-    let schedule = match pipeline.get("schedule") {
-        None => None,
-        Some(Value::String(schedule)) => Some(schedule.as_str()),
-        Some(_) => return None,
+/// The timer of a listed document: every `interval` seconds when it has one, else where its
+/// `schedule` fires.
+fn timer(pipeline: &Value, interval: Option<u64>) -> Result<Trigger, Diagnostic> {
+    let never = || {
+        diagnostic(
+            "CLY-SERVE-CADENCE-UNSUPPORTED",
+            String::new(),
+            "A served pipeline needs a schedule that fires: no day of the next eight years matches this one.",
+        )
     };
-    let (period, offset) = clyote_core::interval::uniform_schedule(schedule)?;
-    let cadence = interval.unwrap_or(period);
-    Some((cadence, offset % cadence))
+    let calendar = Calendar::of_document(pipeline).map_err(CalendarError::diagnostic)?;
+    if !calendar.fires() {
+        return Err(never());
+    }
+    let Some(cadence) = interval else {
+        return Ok(Trigger::Calendar(calendar));
+    };
+    // An interval is accepted only beside a uniform schedule in UTC.
+    let (_, offset) = calendar.uniform().ok_or_else(never)?;
+    Ok(Trigger::Every {
+        cadence: Duration::from_secs(cadence),
+        phase: Duration::from_secs(offset % cadence),
+    })
+}
+
+/// The next three ticks of an interval timer strictly after `now`.
+fn interval_runs(now: DateTime<Utc>, cadence: Duration, phase: Duration) -> Vec<DateTime<Utc>> {
+    let seconds = |duration: Duration| i64::try_from(duration.as_secs()).unwrap_or(i64::MAX);
+    let (cadence, phase) = (seconds(cadence).max(1), seconds(phase));
+    let first = (now.timestamp() - phase).div_euclid(cadence) + 1;
+    (first..first + 3)
+        .filter_map(|tick| DateTime::from_timestamp(phase + tick * cadence, 0))
+        .collect()
 }
 
 /// The checks across entries: one entry per pipeline, a pin that matches its document, one set
@@ -659,7 +699,7 @@ fn upstreams(project: &ServeProject) -> BTreeMap<&str, &str> {
         .iter()
         .filter_map(|entry| match &entry.trigger {
             Trigger::After(after) => Some((entry.pipeline_id(), after.as_str())),
-            Trigger::Every { .. } => None,
+            Trigger::Every { .. } | Trigger::Calendar(_) => None,
         })
         .collect()
 }
@@ -716,25 +756,47 @@ fn chain_depth(start: &str, upstream: &BTreeMap<&str, &str>) -> Option<usize> {
     Some(depth)
 }
 
-/// The `clyote validate project <serve project> --json` report of a valid project.
-pub(crate) fn report(project: &ServeProject) -> Value {
+/// The `clyote validate project <serve project> --json` report of a valid project, with the runs
+/// that come after `now`.
+pub(crate) fn report(project: &ServeProject, now: DateTime<Utc>) -> Value {
     serde_json::json!({
         "max_concurrent_runs": project.limits.max_concurrent_runs,
         "shutdown_seconds": project.limits.shutdown.as_secs(),
         "classes": project.classes,
         "pipelines": project.entries.iter().map(|entry| {
-            let (cadence, phase, after) = match &entry.trigger {
+            let (mut cadence_seconds, mut phase_seconds, mut after) = (None, None, None);
+            let (mut calendar, mut next) = (None, None);
+            match &entry.trigger {
                 Trigger::Every { cadence, phase } => {
-                    (Some(cadence.as_secs()), Some(phase.as_secs()), None)
+                    cadence_seconds = Some(cadence.as_secs());
+                    phase_seconds = Some(phase.as_secs());
+                    next = Some(interval_runs(now, *cadence, *phase));
                 }
-                Trigger::After(after) => (None, None, Some(after.as_str())),
-            };
+                Trigger::Calendar(timed) => {
+                    if let Some((period, offset)) = timed.uniform() {
+                        cadence_seconds = Some(period);
+                        phase_seconds = Some(offset % period);
+                    }
+                    calendar = Some(timed);
+                    next = Some(timed.upcoming(now, 3));
+                }
+                Trigger::After(upstream) => after = Some(upstream.as_str()),
+            }
+            let next_runs: Option<Vec<String>> = next.map(|runs| {
+                runs.iter()
+                    .map(|at| at.to_rfc3339_opts(SecondsFormat::Secs, true))
+                    .collect()
+            });
             serde_json::json!({
                 "pipeline_id": entry.pipeline_id(),
                 "runner": if entry.is_transform() { clyote_core::product::command::TRANSFORM } else { clyote_core::product::command::CLI },
                 "class": entry.class,
-                "cadence_seconds": cadence,
-                "phase_seconds": phase,
+                "cadence_seconds": cadence_seconds,
+                "phase_seconds": phase_seconds,
+                "schedule": calendar.map(Calendar::expression),
+                "schedule_time_zone": calendar.map(Calendar::time_zone),
+                "next_runs": next_runs,
+                "catch_up_seconds": entry.catch_up.map(|window| window.as_secs()),
                 "after": after,
                 "budget_group": entry.budget_group(),
                 "pipeline_sha256": entry.pipeline_sha256(),

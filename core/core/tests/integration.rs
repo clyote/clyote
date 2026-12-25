@@ -14,6 +14,8 @@
 
 #[path = "archived_scope.rs"]
 mod archived_scope;
+#[path = "calendar_tests.rs"]
+mod calendar_tests;
 #[path = "client_certificate.rs"]
 mod client_certificate;
 #[path = "component_field_owner.rs"]

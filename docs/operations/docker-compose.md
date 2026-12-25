@@ -62,7 +62,7 @@ Grafana connects as `clyote_reader`, which can read those two views and nothing 
 
 ## Your own Pipelines
 
-Replace the content of `project/`: the manifests under `manifests/`, the Pipelines under `pipelines/`, and one line for each in [`serve.yaml`](../../deploy/compose/project/serve.yaml). Each Pipeline needs a `schedule` or `interval_seconds`. Give a secret as `env:NAME` and pass the variable in the `environment` of the `clyote` service. Check the project and start it again:
+Replace the content of `project/`: the manifests under `manifests/`, the Pipelines under `pipelines/`, and one line for each in [`serve.yaml`](../../deploy/compose/project/serve.yaml). Each Pipeline needs a `schedule` or `interval_seconds`. A `schedule` is read in UTC, or in the Pipeline's `schedule_time_zone` ([schedules and time zones](cloud-run-scheduling.md#schedules-and-time-zones)). Give a secret as `env:NAME` and pass the variable in the `environment` of the `clyote` service. Check the project and start it again:
 
 ```sh
 docker compose run --rm --no-deps clyote validate project /project/serve.yaml

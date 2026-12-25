@@ -24,7 +24,7 @@ mod sink;
 
 pub(crate) use declared::Declared;
 pub use report::ProtectedStream;
-pub(crate) use schema::declares;
+pub(crate) use schema::{declares, hashed as hashed_property};
 pub use sink::SourceSink;
 
 /// The stream field of a Pipeline that maps a field path to `hash` or `drop`.

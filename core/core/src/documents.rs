@@ -33,6 +33,7 @@ pub const PIPELINE_DOCUMENT_FIELDS: &[&str] = &[
     "streams",
     "output",
     "schedule",
+    crate::calendar::TIME_ZONE_FIELD,
     "interval_seconds",
     "maintenance",
     "limits",

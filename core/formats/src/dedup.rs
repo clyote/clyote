@@ -391,6 +391,7 @@ pub(crate) fn merge_output_records_with_progress(
         let decoded = match format {
             DestinationFormat::Avro => super::decode_avro_records_with_progress(
                 bytes,
+                Some(schema),
                 max_bytes,
                 remaining_rows,
                 progress,
@@ -398,6 +399,7 @@ pub(crate) fn merge_output_records_with_progress(
             )?,
             DestinationFormat::Parquet => super::decode_parquet_records_with_progress(
                 bytes,
+                Some(schema),
                 max_bytes,
                 remaining_rows,
                 progress,
@@ -549,6 +551,7 @@ pub(crate) fn merge_incremental_with_progress(
         let decoded = match format {
             DestinationFormat::Avro => super::decode_avro_records_with_progress(
                 bytes,
+                Some(schema),
                 max_bytes,
                 remaining_rows,
                 progress,
@@ -556,6 +559,7 @@ pub(crate) fn merge_incremental_with_progress(
             )?,
             DestinationFormat::Parquet => super::decode_parquet_records_with_progress(
                 bytes,
+                Some(schema),
                 max_bytes,
                 remaining_rows,
                 progress,

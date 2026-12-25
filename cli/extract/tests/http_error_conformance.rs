@@ -510,16 +510,21 @@ impl Fixture {
 
     #[cfg(feature = "duckdb")]
     fn local_run(&self, source: &Value) -> Output {
+        self.run_to(
+            source,
+            json!({"type":"duckdb", "path":self.dir.join("data.duckdb"), "table_prefix":"clyote", "write_mode":"overwrite", "schema":{"type":"object","properties":{"id":{"type":"integer"}}}}),
+        )
+    }
+
+    /// `run --json` of the stream `items` of `source` into `destination`.
+    fn run_to(&self, source: &Value, destination: Value) -> Output {
         for (name, document) in [
             ("source.json", source.clone()),
             (
                 "pipeline.json",
                 json!({"id":"postman-hardening", "streams":[{"name":"items", "sync_mode":"full_refresh"}]}),
             ),
-            (
-                "destination.json",
-                json!({"type":"duckdb", "path":self.dir.join("data.duckdb"), "table_prefix":"clyote", "write_mode":"overwrite", "schema":{"type":"object","properties":{"id":{"type":"integer"}}}}),
-            ),
+            ("destination.json", destination),
         ] {
             std::fs::write(self.dir.join(name), serde_json::to_vec(&document).unwrap()).unwrap();
         }
@@ -793,6 +798,29 @@ fn a_rule_message_is_shown_in_text_and_json() {
     }
 }
 
+/// A destination that keeps no run record answers a failed run with an error object alone.
+#[test]
+fn a_rule_message_is_in_the_json_of_a_run_that_leaves_no_record() {
+    let mut retry = fast_handler();
+    retry["rules"] = json!([{
+        "action": "fail", "http_codes": [401],
+        "error_message": "The token lacks the scope {{ response.needed }}."
+    }]);
+    let fixture = Fixture::new(vec![Reply::new(401, br#"{"needed":"users:read"}"#)]);
+    let source = fixture.plain_source(json!(["items"]), Some(retry));
+    let output = fixture.run_to(
+        &source,
+        json!({"type":"devnull", "write_mode":"overwrite", "schema":{"type":"object","properties":{"id":{"type":"integer"}}}}),
+    );
+    let stderr = safe_output(&output);
+    assert!(!output.status.success(), "{stderr}");
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        value["source_message"], "The token lacks the scope users:read.",
+        "{value} {stderr}"
+    );
+}
+
 #[test]
 fn no_response_is_a_transport_failure_in_every_native_output() {
     let fields =
@@ -1006,9 +1034,11 @@ fn malformed_nonempty_json_rejects_and_application_errors_need_a_predicate() {
         vec![json!({"id":7})],
     );
     assert_eq!(fixture.attempts(), 1);
-    let fixture = Fixture::new(vec![Reply::new(200, body)]);
+    // The rule's own words are shown; the body it matched is not.
+    let body = format!(r#"{{"error":"{CANARY}","items":[{{"id":7}}]}}"#);
+    let fixture = Fixture::new(vec![Reply::new(200, body.as_bytes())]);
     let mut handler = fast_handler();
-    handler["rules"] = json!([{"predicate": "{{ 'error' in response }}", "action": "fail", "error_message": CANARY}]);
+    handler["rules"] = json!([{"predicate": "{{ 'error' in response }}", "action": "fail", "error_message": "The service refused the request."}]);
     http_failure(
         &fixture.read(Some(handler), json!(["items"]), 1),
         200,

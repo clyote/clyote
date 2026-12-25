@@ -560,7 +560,8 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
         Err(error) => {
             // The code alone does not say which stream or field.
             if let crate::execution::CommittedExecutionError::Execution(
-                inner @ ExecutionError::CursorUnreadable { .. },
+                inner @ (ExecutionError::CursorUnreadable { .. }
+                | ExecutionError::AddedValueNotScalar(_)),
             ) = &error
             {
                 eprintln!("run {run_id}: {inner}");

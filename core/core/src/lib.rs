@@ -20,6 +20,7 @@ macro_rules! eprintln {
 pub mod adapters;
 pub mod attachments;
 pub mod authoring;
+pub mod calendar;
 pub mod candidate;
 mod clyote_template;
 pub mod commit;

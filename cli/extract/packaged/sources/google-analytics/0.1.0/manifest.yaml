@@ -51,8 +51,8 @@ description: |
   out a stream with nothing to read, or set `reject_empty_overwrite: false` in the destination's
   config.
 
-  Not covered: a free choice of dimensions and metrics, realtime reports, funnels, and more than
-  one property in a Pipeline.
+  Not covered: a free choice of dimensions and metrics, reports of the last minutes, funnels, and more
+  than one property in a Pipeline.
 
   Written from the public documentation, without access to a property. Never run against the live
   service. Tell us what you find. The pages read:
