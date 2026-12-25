@@ -618,6 +618,28 @@ fn hitting_a_run_limit_keeps_only_complete_parent_windows() {
 }
 
 #[test]
+fn rows_a_child_stop_leaves_out_are_not_checked() {
+    let dir = FixtureDir::new();
+    let loaded = load_configuration_with(&dir, true, 100, |_, pipeline| {
+        *pipeline = pipeline.replace(
+            "- name: survey_memos\n",
+            "- name: survey_memos\n  quality: {min_records: {count: 1}}\n",
+        );
+    })
+    .unwrap();
+    let mut store = Store::default();
+    let mut api = Api::new(Answer::Preparing);
+    // The second window gives a row and then runs out of time.
+    api.answers.insert("c3", Answer::Deadline);
+    let paused = succeeded(run(&loaded, &mut store, "limited", &mut api, 0));
+    assert!(paused.windows_remaining);
+    assert_eq!(rows(&mut store), ["r0"]);
+    // One unit, the window committed: the row left out makes none.
+    let report = loaded.plan.quality().last_report().unwrap();
+    assert_eq!(report.results.len(), 1, "{:?}", report.results);
+}
+
+#[test]
 fn an_incomplete_parent_response_cannot_advance_the_child_checkpoint() {
     let dir = FixtureDir::new();
     let loaded = load_configuration(&dir, true, 100);
