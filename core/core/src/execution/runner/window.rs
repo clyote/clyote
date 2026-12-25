@@ -9,6 +9,18 @@ use execution::{Clock, ExecutionError, HttpPort, RecordSink, Result, Stream};
 use serde_json::{Map, Value};
 
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
+    /// For a parent stream read by a repair, the clock its cursor's start is resolved at; `None`
+    /// for every other read. Such a parent is listed from that start up to the present, and its
+    /// `end` is not used: a row of the period was loaded at the period's first instant or later,
+    /// so its parent was in the list that began that long before, and may have changed since.
+    pub(super) fn repair_listing(&self, parent: bool, auxiliary: bool) -> Option<DateTime<Utc>> {
+        self.plan
+            .repair
+            .as_ref()
+            .filter(|_| parent && !auxiliary)
+            .map(|repair| repair.from.min(self.now))
+    }
+
     /// The inclusive client-side/data-feed window: the committed cursor minus lookback,
     /// floored at the configured start, through the configured end or the run clock.
     pub(super) fn client_side_window(
@@ -16,6 +28,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         cursor: &Cursor,
         partition: &Map<String, Value>,
         state: &Map<String, Value>,
+        listing: Option<DateTime<Utc>>,
     ) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
         let empty = Map::new();
         let context = Context {
@@ -25,10 +38,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             state,
             now: self.now,
         };
-        let configured_start = cursor.start.resolve(&context)?;
-        let end = match &cursor.end {
-            Some(end) => end.resolve(&context)?,
-            None => self.now,
+        let configured_start = cursor.start.resolve(&Context {
+            now: listing.unwrap_or(self.now),
+            ..context
+        })?;
+        let end = match (&cursor.end, listing) {
+            (Some(end), None) => end.resolve(&context)?,
+            _ => self.now,
         };
         let committed = state
             .get(&cursor.field)
@@ -50,6 +66,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         partition: &Map<String, Value>,
         state: &Map<String, Value>,
         checkpointed: bool,
+        listing: Option<DateTime<Utc>>,
     ) -> Result<(Vec<Map<String, Value>>, bool)> {
         let mut intervals = vec![Map::new()];
         let Some(cursor) = &stream.cursor else {
@@ -77,11 +94,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             state,
             now: self.now,
         };
-        let configured_start = cursor.start.resolve(&context)?;
-        let configured_end = if let Some(end) = &cursor.end {
-            end.resolve(&context)?
-        } else {
-            self.now
+        let configured_start = cursor.start.resolve(&Context {
+            now: listing.unwrap_or(self.now),
+            ..context
+        })?;
+        let configured_end = match (&cursor.end, listing) {
+            (Some(end), None) => end.resolve(&context)?,
+            _ => self.now,
         };
         let end = configured_end.min(self.now);
         // The committed cursor itself, before the lookback: a window ending at or before it was

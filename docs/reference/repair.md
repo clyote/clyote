@@ -443,11 +443,12 @@ whose partitions share one cursor are repaired through the partitions the live r
   live run would read, one after the other in the order of their keys (the digest the live cursor state already
   uses for each partition, so two runs agree on the order whatever order the parents return their records in),
   stages the rows of all of them, and commits them as one window, with the repair's progress, in one swap.
-- **Parents.** A parent that the child reads incrementally (`incremental_dependency`) is listed again, up to the
-  present: a parent changed after the range still holds rows of it. With `--dedup replace` it is read from its own
-  start date, otherwise from `--from`. So a replacing repair lists every parent and may need a higher
-  `limits.max_partitions` (at most 10,000) than a live run; the other `--dedup` values list the parents changed
-  since `--from`.
+- **Parents.** A repair lists every parent stream again, up to the present, whatever its cursor's `end` says: a
+  parent changed after the range still holds rows of it. A start date that reads the clock is read as at `--from`,
+  so that the list still holds the parents of rows loaded then. A parent that the child reads incrementally
+  (`incremental_dependency`) is listed from its own start date with `--dedup replace`, and from `--from` with the
+  other values. With `partitions.resolve.scope: stream` this reads the children of parents that a fixed `end`
+  leaves out of a live run.
 - **One cursor for each partition.** A partition is read only as far as its own live cursor, one granularity on:
   the live run reads everything after that, and a repair that read it too would write those rows twice. The
   rows dated at the cursor itself are read again, so that a window that replaces its period replaces them with the

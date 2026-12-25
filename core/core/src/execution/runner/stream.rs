@@ -1161,8 +1161,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.state_for_partition(index, stream, partition)?
         };
         let checkpointed = !parent && !auxiliary && self.checkpoints(stream, partition);
+        let listing = self.repair_listing(parent, auxiliary);
         let (intervals, more_windows) =
-            self.cursor_intervals(stream, partition, &state, checkpointed)?;
+            self.cursor_intervals(stream, partition, &state, checkpointed, listing)?;
         let last_end = intervals
             .last()
             .and_then(|interval| interval.get("end_time"))
@@ -1171,7 +1172,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .cursor
             .as_ref()
             .filter(|cursor| cursor.client_side || cursor.data_feed)
-            .map(|cursor| self.client_side_window(cursor, partition, &state))
+            .map(|cursor| self.client_side_window(cursor, partition, &state, listing))
             .transpose()?;
         let mut intervals = intervals
             .into_iter()

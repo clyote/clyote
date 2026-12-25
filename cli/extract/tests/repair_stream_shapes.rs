@@ -11,7 +11,8 @@
 //!    rows of the range and counting the others as outside it.
 //!
 //! 3. The first shape with a parents' list that takes both bounds: a repair lists the parents again
-//!    whatever day they changed, and `replace` stops at an ignored refusal.
+//!    whatever day they changed and whatever their bounds say of the clock, and `replace` stops at
+//!    an ignored refusal.
 //!
 //! Until now these shapes were proven only by core tests with fake sinks.
 
@@ -580,12 +581,14 @@ enum Shape {
     ClientSide,
     /// `Children` with a parents' list that takes both bounds, and children that ignore a refusal.
     ChildrenBounded,
+    /// `Children` with a parents' list from 30 days ago to 10 days ago, both read from the clock.
+    ChildrenClock,
 }
 
 impl Shape {
     fn stream(self) -> &'static str {
         match self {
-            Self::Children | Self::ChildrenBounded => "children",
+            Self::Children | Self::ChildrenBounded | Self::ChildrenClock => "children",
             Self::ClientSide => "items",
         }
     }
@@ -664,6 +667,17 @@ fn bounded_manifest() -> String {
             "  - name: children\n",
             "  - name: children\n    retry:\n      rules:\n        - action: ignore\n          http_codes:\n            - 403\n            - 404\n",
         )
+}
+
+/// [`CHILDREN_MANIFEST`] whose parents' list starts and ends at instants read from the clock.
+fn clock_manifest() -> String {
+    CHILDREN_MANIFEST.replacen(
+        "      start: \"{{ config.start_date }}\"\n      start_param: updated_since\n",
+        "      start: \"{{ (now_utc() - duration('P30D')).strftime('%Y-%m-%d') }}\"\n      \
+         end: \"{{ (now_utc() - duration('P10D')).strftime('%Y-%m-%d') }}\"\n      \
+         start_param: updated_since\n      end_param: updated_until\n",
+        1,
+    )
 }
 
 const CLIENT_SIDE_MANIFEST: &str = r#"api_version: clyote/v1
@@ -748,6 +762,7 @@ impl Workspace {
         let (manifest, config) = match shape {
             Shape::Children => (CHILDREN_MANIFEST.to_owned(), both),
             Shape::ChildrenBounded => (bounded_manifest(), both),
+            Shape::ChildrenClock => (clock_manifest(), both),
             Shape::ClientSide => (
                 CLIENT_SIDE_MANIFEST.to_owned(),
                 "    start_date: \"2026-02-01\"\n",
@@ -1083,98 +1098,203 @@ fn duckdb_repair_of_a_child_of_parent_records_replaces_each_window_once_for_ever
 
 // ---- Parents outside the range ----
 
-/// A repair lists the parents again: one changed after the range or before it keeps its rows, and
-/// an ignored refusal stops a `replace` instead of emptying the period.
-fn run_parents_scenario(dest: &mut dyn Dest) {
+/// Each part on `local` (always) and on `duckdb` (with its feature).
+macro_rules! on_both {
+    ($part:ident, $local:ident, $duckdb:ident) => {
+        #[test]
+        fn $local() {
+            $part(&mut Local::new());
+        }
+
+        #[cfg(feature = "duckdb")]
+        #[test]
+        fn $duckdb() {
+            $part(&mut DuckDb::new());
+        }
+    };
+}
+
+/// A child of two parents after its live run.
+struct Family {
+    api: Source,
+    ws: Workspace,
+    /// The destination's rows after the live run.
+    seeded: Vec<Row>,
+    /// The live cursors after the live run.
+    cursors: Value,
+}
+
+/// The live run of the shape `shape`, with both parents last updated on `updated_at`.
+fn family(dest: &mut dyn Dest, shape: Shape, updated_at: &str) -> Family {
     let label = dest.label();
-    let shape = Shape::ChildrenBounded;
-    let stream = shape.stream();
     let api = Source::start(seeded_items(&[("p1", 1000), ("p2", 2000)]));
+    api.set_parent("p1", updated_at);
+    api.set_parent("p2", updated_at);
     let ws = Workspace::new(dest, &api, shape);
     let (code, live, err) = ws.live();
     assert_eq!(code, Some(0), "{label}: live run: {live} {err}");
-    assert_eq!(
-        dest.rows(stream),
-        api.served(),
-        "{label}: the live run's rows"
-    );
-    let cursor_before = cursors(dest);
+    let seeded = dest.rows(shape.stream());
+    assert_eq!(seeded, api.served(), "{label}: the live run's rows");
+    let cursors = cursors(dest);
+    Family {
+        api,
+        ws,
+        seeded,
+        cursors,
+    }
+}
 
-    // 1. `replace`, one parent changed after the range.
-    api.set_parent("p1", "2026-02-09");
-    api.set_parent("p2", "2026-02-02");
-    api.set_day("p1", 2, &[(1021, "v2"), (1022, "v1")]);
-    let (code, after, err) =
-        ws.exec(&ws.repair_args("run", "2026-02-02", "2026-02-03", "replace", &[]));
-    assert_eq!(code, Some(0), "{label}: repair: {after} {err}");
+/// Repairs day `n` alone with `dedup`: it must succeed and leave the live cursors as they were.
+/// Returns the JSON document the run printed.
+fn repair_day(dest: &mut dyn Dest, family: &Family, n: u32, dedup: &str) -> Value {
+    let label = dest.label();
+    let (from, to) = (day(n), day(n + 1));
+    let (code, repair, err) = family
+        .ws
+        .exec(&family.ws.repair_args("run", &from, &to, dedup, &[]));
+    assert_eq!(code, Some(0), "{label}: repair: {repair} {err}");
     assert_eq!(
-        by_day(&dest.rows(stream), 2),
-        pairs(&[(1021, "v2"), (1022, "v1"), (2021, "v1"), (2022, "v1")]),
-        "{label}: the parent changed after the range was read again"
+        cursors(dest),
+        family.cursors,
+        "{label}: a repair never moves a live cursor"
     );
+    repair
+}
 
-    // 2. `replace`, one parent last changed before the range.
-    api.set_parent("p1", "2026-02-01");
-    api.set_parent("p2", "2026-02-03");
-    api.set_day("p1", 3, &[(1031, "v2"), (1032, "v1")]);
-    let (code, before, err) =
-        ws.exec(&ws.repair_args("run", "2026-02-03", "2026-02-04", "replace", &[]));
-    assert_eq!(code, Some(0), "{label}: repair: {before} {err}");
+/// `replace` of a day whose `p1` rows changed at the source: both parents must be read again.
+fn replaces_a_day_of_both(dest: &mut dyn Dest, family: &Family) {
+    let label = dest.label();
+    let stream = Shape::Children.stream();
+    family.api.set_day("p1", 3, &[(1031, "v2"), (1032, "v1")]);
+    repair_day(dest, family, 3, "replace");
     assert_eq!(
         by_day(&dest.rows(stream), 3),
         pairs(&[(1031, "v2"), (1032, "v1"), (2031, "v1"), (2032, "v1")]),
-        "{label}: the parent changed before the range was read again"
+        "{label}: both parents were read again"
     );
+}
 
-    // 3. `skip_existing` adds the row of a parent changed after the range.
-    api.set_parent("p1", "2026-02-09");
-    api.set_parent("p2", "2026-02-04");
-    api.set_day("p1", 4, &[(1041, "v1"), (1042, "v1"), (1043, "v1")]);
-    let (code, added, err) =
-        ws.exec(&ws.repair_args("run", "2026-02-04", "2026-02-05", "skip_existing", &[]));
-    assert_eq!(code, Some(0), "{label}: skip_existing: {added} {err}");
+fn replace_reads_a_parent_changed_after_the_range(dest: &mut dyn Dest) {
+    let family = family(dest, Shape::ChildrenBounded, PARENT_UPDATED_AT);
+    family.api.set_parent("p1", "2026-02-09");
+    family.api.set_parent("p2", "2026-02-03");
+    replaces_a_day_of_both(dest, &family);
+}
+
+on_both!(
+    replace_reads_a_parent_changed_after_the_range,
+    local_replace_reads_a_parent_changed_after_the_range,
+    duckdb_replace_reads_a_parent_changed_after_the_range
+);
+
+fn replace_reads_a_parent_changed_before_the_range(dest: &mut dyn Dest) {
+    let family = family(dest, Shape::ChildrenBounded, PARENT_UPDATED_AT);
+    family.api.set_parent("p1", "2026-02-01");
+    family.api.set_parent("p2", "2026-02-03");
+    replaces_a_day_of_both(dest, &family);
+}
+
+on_both!(
+    replace_reads_a_parent_changed_before_the_range,
+    local_replace_reads_a_parent_changed_before_the_range,
+    duckdb_replace_reads_a_parent_changed_before_the_range
+);
+
+fn skip_existing_reads_a_parent_changed_after_the_range(dest: &mut dyn Dest) {
+    let label = dest.label();
+    let family = family(dest, Shape::ChildrenBounded, PARENT_UPDATED_AT);
+    family.api.set_parent("p1", "2026-02-09");
+    family.api.set_parent("p2", "2026-02-04");
+    family
+        .api
+        .set_day("p1", 4, &[(1041, "v1"), (1042, "v1"), (1043, "v1")]);
+    let added = repair_day(dest, &family, 4, "skip_existing");
     assert_eq!(added["rows"]["written"], 1, "{label}: {added}");
+}
 
-    // 4. An ignored 403 stops a `replace` with the period as it was.
-    let rows = dest.rows(stream);
-    api.set_day("p1", 5, &[(1051, "v2")]);
-    api.deny(Some(("p2", 403)));
-    let args = ws.repair_args("run", "2026-02-05", "2026-02-06", "replace", &[]);
-    let refused = ws.exec(&args);
+on_both!(
+    skip_existing_reads_a_parent_changed_after_the_range,
+    local_skip_existing_reads_a_parent_changed_after_the_range,
+    duckdb_skip_existing_reads_a_parent_changed_after_the_range
+);
+
+/// The parents' list runs from 30 days ago to 10 days ago; `p1` changes today, after its end.
+fn replace_reads_a_parent_changed_after_the_clock_end(dest: &mut dyn Dest) {
+    let today = chrono::Utc::now().date_naive();
+    let listed = (today - chrono::Duration::days(20)).to_string();
+    let family = family(dest, Shape::ChildrenClock, &listed);
+    family.api.set_parent("p1", &today.to_string());
+    replaces_a_day_of_both(dest, &family);
+}
+
+on_both!(
+    replace_reads_a_parent_changed_after_the_clock_end,
+    local_replace_reads_a_parent_changed_after_the_clock_end,
+    duckdb_replace_reads_a_parent_changed_after_the_clock_end
+);
+
+/// `p1` was last changed in the repaired period, long before the list's start of today.
+fn replace_reads_a_parent_older_than_the_clock_start(dest: &mut dyn Dest) {
+    let today = chrono::Utc::now().date_naive();
+    let listed = (today - chrono::Duration::days(20)).to_string();
+    let family = family(dest, Shape::ChildrenClock, &listed);
+    family.api.set_parent("p1", "2026-02-04");
+    replaces_a_day_of_both(dest, &family);
+}
+
+on_both!(
+    replace_reads_a_parent_older_than_the_clock_start,
+    local_replace_reads_a_parent_older_than_the_clock_start,
+    duckdb_replace_reads_a_parent_older_than_the_clock_start
+);
+
+fn replace_stops_at_an_ignored_403(dest: &mut dyn Dest) {
+    let label = dest.label();
+    let stream = Shape::ChildrenBounded.stream();
+    let family = family(dest, Shape::ChildrenBounded, PARENT_UPDATED_AT);
+    family.api.set_day("p1", 5, &[(1051, "v2")]);
+    family.api.deny(Some(("p2", 403)));
+    let refused =
+        family.ws.exec(
+            &family
+                .ws
+                .repair_args("run", "2026-02-05", "2026-02-06", "replace", &[]),
+        );
     assert_ne!(refused.0, Some(0), "{label}: {}", printed(&refused));
     assert!(
         printed(&refused).contains("CLY-REPAIR-REPLACE-IGNORED"),
         "{label}: {}",
         printed(&refused)
     );
-    assert_eq!(dest.rows(stream), rows, "{label}: no row changed");
+    assert_eq!(dest.rows(stream), family.seeded, "{label}: no row changed");
+}
 
-    // 5. An ignored 404 says the parent has no data, and the repair goes on.
-    api.deny(Some(("p2", 404)));
-    let (code, absent, err) = ws.exec(&args);
-    assert_eq!(code, Some(0), "{label}: repair: {absent} {err}");
+on_both!(
+    replace_stops_at_an_ignored_403,
+    local_replace_stops_at_an_ignored_403,
+    duckdb_replace_stops_at_an_ignored_403
+);
+
+/// An ignored 404 says the parent has no data, and the repair goes on.
+fn replace_goes_on_past_an_ignored_404(dest: &mut dyn Dest) {
+    let label = dest.label();
+    let stream = Shape::ChildrenBounded.stream();
+    let family = family(dest, Shape::ChildrenBounded, PARENT_UPDATED_AT);
+    family.api.set_day("p1", 5, &[(1051, "v2")]);
+    family.api.deny(Some(("p2", 404)));
+    repair_day(dest, &family, 5, "replace");
     assert_eq!(
         by_day(&dest.rows(stream), 5),
         pairs(&[(1051, "v2")]),
         "{label}: the period holds what the source has"
     );
-    assert_eq!(
-        cursors(dest),
-        cursor_before,
-        "{label}: a repair never moves a live cursor"
-    );
 }
 
-#[test]
-fn local_repair_reads_the_parents_changed_outside_its_range() {
-    run_parents_scenario(&mut Local::new());
-}
-
-#[cfg(feature = "duckdb")]
-#[test]
-fn duckdb_repair_reads_the_parents_changed_outside_its_range() {
-    run_parents_scenario(&mut DuckDb::new());
-}
+on_both!(
+    replace_goes_on_past_an_ignored_404,
+    local_replace_goes_on_past_an_ignored_404,
+    duckdb_replace_goes_on_past_an_ignored_404
+);
 
 // ---- A stream whose API takes no end bound ----
 
