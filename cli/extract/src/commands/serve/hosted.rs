@@ -21,7 +21,7 @@ use hyper::HeaderMap;
 use hyper::body::Incoming;
 use serde_json::{Value, json};
 
-use super::multi::{Host, HostedPipeline, HostedRunner, SystemWallClock};
+use super::multi::{Host, HostedPipeline, HostedRunner, SystemWallClock, loop_refused};
 use super::project::{self, ServeProject, Trigger};
 use super::readiness::{self, Readiness};
 use super::routes::{Reply, read_limited};
@@ -656,7 +656,13 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
         transform: transform_program,
     };
     let (host, hosted) = build(&args, &project, parts);
-    let loops = host.spawn_loops();
+    let loops = match host.spawn_loops() {
+        Ok(loops) => loops,
+        Err(pipeline_id) => {
+            stopping.store(true, Ordering::SeqCst);
+            return refuse(&loop_refused(&format!("the timer of `{pipeline_id}`")));
+        }
+    };
     let mut maintenance_workers = Vec::new();
     for (entry, pass) in project.entries.iter().zip(maintenance_passes) {
         let (Some((policy, pass)), Some(pipeline)) = (pass, host.pipeline(entry.pipeline_id()))

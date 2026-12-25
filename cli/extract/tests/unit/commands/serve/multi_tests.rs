@@ -282,7 +282,7 @@ fn started_rig(
         &clock,
         &stopping,
     );
-    let loops = host.spawn_loops();
+    let loops = host.spawn_loops().unwrap();
     let rig = Rig {
         clock,
         stopping,
@@ -893,6 +893,39 @@ fn a_run_into_any_destination_is_followed_when_it_wrote_rows() {
             );
         }
     }
+}
+
+#[test]
+fn a_loop_the_system_refuses_a_thread_for_is_named() {
+    let clock = VirtualClock::new();
+    // Stopped, so that the loop that does start ends at once.
+    let stopping = Arc::new(AtomicBool::new(true));
+    let runner = FakeRunner::new(&clock, &stopping, BTreeMap::new());
+    let host = host(
+        vec![
+            HostedPipeline::new("orders".into(), "default".into(), SECOND),
+            HostedPipeline::new("customers".into(), "default".into(), SECOND),
+        ],
+        &[],
+        1,
+        &runner,
+        &clock,
+        &stopping,
+    );
+    let refused = host.spawn_loops_with(|name, body| {
+        if name == "clyote-loop-1" {
+            Err(std::io::Error::from(std::io::ErrorKind::WouldBlock))
+        } else {
+            thread::Builder::new().name(name).spawn(body)
+        }
+    });
+    assert_eq!(refused.err(), Some("customers".to_owned()));
+    let message = loop_refused("the timer of `customers`");
+    assert!(
+        message.starts_with("CLY-SERVE-LOOP-NOT-STARTED: "),
+        "{message}"
+    );
+    assert!(message.contains("`customers`"), "{message}");
 }
 
 #[test]

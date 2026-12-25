@@ -167,7 +167,7 @@ pub(super) fn supervise(
     slots: Arc<RunSlots>,
     stopping: Arc<AtomicBool>,
     status: Arc<WebhookStatus>,
-) -> Option<JoinHandle<()>> {
+) -> std::io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("clyote-webhook-supervisor".to_owned())
         .spawn(move || {
@@ -238,7 +238,6 @@ pub(super) fn supervise(
                 sleep_unless_stopping(wait, &stopping);
             }
         })
-        .ok()
 }
 
 /// The `CLY-…` diagnostic code in a child's error object, when it names one.

@@ -372,15 +372,25 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         )
     });
     let supervised = webhook.clone();
-    let supervisor = webhook.and_then(|status| {
-        webhook::supervise(
-            Arc::clone(&args),
-            Arc::clone(&children),
-            Arc::clone(&service.slots),
-            Arc::clone(&stopping),
-            status,
-        )
-    });
+    let supervisor = webhook
+        .map(|status| {
+            webhook::supervise(
+                Arc::clone(&args),
+                Arc::clone(&children),
+                Arc::clone(&service.slots),
+                Arc::clone(&stopping),
+                status,
+            )
+        })
+        .transpose();
+    let Ok(supervisor) = supervisor else {
+        stopping.store(true, Ordering::SeqCst);
+        errln!(
+            "{}",
+            multi::loop_refused("the run that holds the webhook listener")
+        );
+        return ExitCode::from(EXIT_NOT_STARTED);
+    };
     let drain_grace = shutdown_drain_grace(SHUTDOWN_GRACE, &telemetry);
     let served = server::run_server_with_stop_time(
         listener,

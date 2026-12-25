@@ -44,6 +44,20 @@ const INTERVAL_KEY_PREFIX: &str = "interval:";
 /// The prefix of the idempotency key of a run that follows a committed run of another pipeline.
 const AFTER_KEY_PREFIX: &str = "after:";
 
+/// The code of a service that did not start because the system refused a thread for one of its
+/// loops.
+const LOOP_NOT_STARTED: &str = "CLY-SERVE-LOOP-NOT-STARTED";
+
+/// What the thread of a loop runs.
+type LoopBody = Box<dyn FnOnce() + Send>;
+
+/// The message of a service that did not start because the system refused the thread of `what`.
+pub(super) fn loop_refused(what: &str) -> String {
+    format!(
+        "{LOOP_NOT_STARTED}: the system refused a thread for {what}, so the service did not start. Raise the limit of processes and threads of the service, or its memory, and start it again."
+    )
+}
+
 /// Wall time as the loops see it: since the Unix epoch. Tests drive a virtual one.
 pub(super) trait WallClock: Send + Sync {
     fn now(&self) -> Duration;
@@ -607,19 +621,25 @@ impl Host {
     }
 
     /// Start one loop thread per pipeline that has its own timer. They end when the stop flag is
-    /// set.
-    pub(super) fn spawn_loops(self: &Arc<Self>) -> Vec<thread::JoinHandle<()>> {
+    /// set. `Err` names a pipeline whose thread the system refused: it would never run.
+    pub(super) fn spawn_loops(self: &Arc<Self>) -> Result<Vec<thread::JoinHandle<()>>, String> {
+        self.spawn_loops_with(|name, body| thread::Builder::new().name(name).spawn(body))
+    }
+
+    /// [`Self::spawn_loops`], with what starts a thread.
+    fn spawn_loops_with(
+        self: &Arc<Self>,
+        spawn: impl Fn(String, LoopBody) -> std::io::Result<thread::JoinHandle<()>>,
+    ) -> Result<Vec<thread::JoinHandle<()>>, String> {
         self.pipelines
             .iter()
             .enumerate()
             .filter(|(_, pipeline)| pipeline.after.is_none())
-            .filter_map(|(index, pipeline)| {
+            .map(|(index, pipeline)| {
                 let host = Arc::clone(self);
-                let pipeline = Arc::clone(pipeline);
-                thread::Builder::new()
-                    .name(format!("clyote-loop-{index}"))
-                    .spawn(move || host.pipeline_loop(&pipeline))
-                    .ok()
+                let looped = Arc::clone(pipeline);
+                let body: LoopBody = Box::new(move || host.pipeline_loop(&looped));
+                spawn(format!("clyote-loop-{index}"), body).map_err(|_| pipeline.id.clone())
             })
             .collect()
     }
