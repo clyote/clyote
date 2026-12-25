@@ -2,8 +2,8 @@
 
 use crate::client::ClickHouseClient;
 use crate::control::{append_query_id, deduplication_token, digest_parts};
+use crate::dates::INSTANT_FORMAT;
 use crate::types::{ClickHouseColumn, ClickHouseType, quote_identifier};
-use chrono::SecondsFormat;
 use clyote_core::commit::WriteMode;
 use clyote_core::execution::{ExecutionError, HttpPort};
 use clyote_core::mapping::RecordContext;
@@ -224,7 +224,7 @@ pub fn encode_clickhouse_row(
             Cell::Text(s) | Cell::Json(s) => Value::String(s),
             Cell::Integer(Some(n)) => Value::Number(n.into()),
             Cell::Integer(None) => Value::Null,
-            Cell::Timestamp(ts) => Value::String(ts.to_rfc3339_opts(SecondsFormat::Micros, true)),
+            Cell::Timestamp(ts) => Value::String(ts.format(INSTANT_FORMAT).to_string()),
         };
         obj.insert(col.name.to_owned(), val);
     }

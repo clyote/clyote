@@ -4,7 +4,7 @@
 
 | Fact | clickhouse |
 |---|---|
-| Evidence | The write modes ran against a ClickHouse 25.8 server; the rest against stand-ins. |
+| Evidence | The write modes and a run with date columns run against ClickHouse servers; the rest against stand-ins. |
 | Stability | Experimental |
 | Cargo feature | `clickhouse` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
@@ -17,14 +17,14 @@
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: reads the control table. `reset state`: not verified for this destination. `ops clean`: no. `repartition`: no. |
 | Required settings | `url`, `database`, `user_secret`, `password_secret` |
-| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The lease, the cursor and a whole `clyote run` did not, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
+| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The sweep also runs one whole run of the destination, in `append`, with `date` and `date-time` columns, against 25.8 and 26.8. The cursor and `clyote run` did not run, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
 
 
 > [!WARNING]
 > **Experimental.** The ClickHouse destination is experimental: its write modes are proven against one ClickHouse server, and the rest against stand-ins only; behaviour and settings may change in a later release.
 >
 > The adapter's tests check the exact statements it sends and their order against a transport fake.
-> One more test writes to a disposable ClickHouse server and reads the tables back. It runs in the
+> Two more tests write to a disposable ClickHouse server and read the tables back. They run in the
 > full sweep before a release, not on every pull request.
 
 `type: clickhouse` writes extracted streams into ClickHouse over the HTTP interface using `clyote-http` (rustls).
@@ -77,6 +77,19 @@ Every stream is validated before the first data statement of any stream is sent.
 - **Run lease**: Each run claims the pipeline in the insert-only log `<table_prefix>_lease_log` before it reads the control table, renews the claim before each stream becomes visible, and withdraws it when the run ends. The server's clock sets the start and the end of a claim, and the end is the run deadline plus 60 seconds. ClickHouse has no conditional write, so the claim is checked by a read that follows the writer's own insert: a writer that then finds a live claim of another run withdraws its claim and fails with `lease_held`. Two runs that start together can both fail; they cannot both proceed. A renewal that finds another live claim fails the run with `lease_lost` before anything becomes visible.
 - **Limits of the lease**: It assumes one server, where a finished insert is visible to the next read (no replicated tables, no `ON CLUSTER`). It is not fenced: a run that stalls for longer than its claim lasts can overlap a later run. A run that ends on a transport failure keeps its claim until the claim ends, because its last statement may still be running; a new run is refused with `lease_held` until then. The log is never pruned.
 
+## Date and time values
+
+Every `DateTime64(6, 'UTC')` value, of a control column or of a `date-time` column of the schema, is sent in UTC as `YYYY-MM-DD hh:mm:ss.ffffff`, which a server reads under its default settings before and after 26.5. A text with an offset is converted to UTC, one without an offset is read as UTC, and a text that is not a date and time goes as it is. `_clyote_record_json` keeps what the source sent.
+
+## Dates outside 1900 to 2299
+
+A `date` column of the schema is a `Date32` column and a `date-time` column a `DateTime64(6, 'UTC')` column. A server before 26.8 (`Date32`) or 26.7 (`DateTime64`) holds only the years 1900 to 2299 in them, and puts another year at the nearest end without an error: `9999-12-31` becomes `2299-12-31`. When a row holds such a year, the run asks the server what it does with one, and a later server keeps the value. On an earlier server:
+
+- in an optional column that is not the primary key or the cursor, the value is written as null, and the row lists it in `field_changes` of `_clyote_metadata_json` (`nulled`, `type_mismatch`);
+- in a required column, the primary key or the cursor, the value goes as it is and the server stores its nearest date. The row says nothing of it. Servers 26.5 and 26.6 refuse a date-time before 1900 there, and the run fails.
+
+The run warns, in `publication_warnings` of its result and in the log, with the number of such values of each column of a table. `_clyote_record_json` keeps what the source sent.
+
 ## Schema drift
 
 ClickHouse takes no `schema_drift` value: `clyote validate` refuses the key. An `append` into a table whose columns differ from the declared ones, a new column included, is refused with `append_layout_mismatch` before any row is written; the refusal has run against a server. An overwrite replaces the table, so it takes the new columns. See [Schema drift](../schema-drift.md).
@@ -105,7 +118,7 @@ A run that fails prints one line beside its outcome, `Failure: clickhouse step=<
 | `CLY-CLICKHOUSE-DESTINATION-CONTROL-STATE-INVALID` | The control table, the claim or a publication marker does not match this run; the step names which. |
 | `CLY-CLICKHOUSE-DESTINATION-INVALID` | The `destination` block or its schema is invalid. |
 
-The adapter has no retry loop of its own: a failed statement fails the run, and the next run reconciles what an unconfirmed attempt left behind (see [What is atomic](#what-is-atomic)). The claim of a run is released after the run. If that release fails, the run keeps its outcome and the log gets one `clyote_destination_cleanup_failed` warning with `component=clickhouse`, `step=release_lease` and a `reason` of `transport`, `refused`, `invalid_response`, `claim_lost` or `other`; the claim then ends at its own deadline. See [Destination failure steps](../../operations/observability.md#destination-failure-steps).
+The adapter has no retry loop of its own: a failed statement fails the run, and the next run reconciles what an unconfirmed attempt left behind (see [What is atomic](#what-is-atomic)). The claim of a run is released after the run. If that release fails, the run keeps its outcome and the log gets one `clyote_destination_cleanup_failed` warning with `component=clickhouse`, `step=release_lease` and a `reason` of `transport`, `rejected`, `response_invalid`, `precondition` or `other`; the claim then ends at its own deadline. A staging table that cannot be dropped after its stream is published does not fail the run either: the rows are there, the run warns with the name of the table (`publication_warnings` in the result), and the log gets the same warning event with `step=drop_staging`. Drop the table by hand; no later run uses its name. See [Destination failure steps](../../operations/observability.md#destination-failure-steps).
 
 ## Limits
 
@@ -124,6 +137,11 @@ Against ClickHouse 25.8 in a container, with a table of one `Int64` and one `Str
 - `overwrite_deduped` drops a key that is no longer in the origin, read with `FINAL`.
 - `append` adds the rows of a new run, adds nothing when a published run is repeated, and refuses a
   table with another layout with `append_layout_mismatch`, before any row is written.
+
+Against 25.8 and 26.8, one whole run of the destination (the run claim, the control table, staging
+and an `append`, not `clyote run`) with `date` and `date-time` columns, optional and required
+(`dates_far_from_today_are_kept_or_named` in the same file): instants read back as sent, and dates
+outside 1900 to 2299 are handled as [above](#dates-outside-1900-to-2299).
 
 ## What was not verified
 

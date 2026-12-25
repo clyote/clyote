@@ -1121,7 +1121,9 @@ outcome and the log gets one warning:
   `release_lease`. Its `reason` is `transport` (the call was lost or timed out), `rejected` (the
   server answered an error), `response_invalid`, `precondition` (the claim to release was no
   longer this run's) or `other`. The claim then ends at its own deadline, which is the run's
-  deadline plus 60 s. The event is written by the destination through the process event sink, so it
+  deadline plus 60 s. A staging table that cannot be dropped after its publication writes the same
+  event with `step` `drop_staging`, and the run's result names the table in
+  `publication_warnings`. The event is written by the destination through the process event sink, so it
   passes the level filter, carries `trace_id` and `span_id`, and reaches the log export; `clyote
   serve` relays it. DuckDB swallows no error after its work, so it never writes this event.
 
@@ -1283,7 +1285,8 @@ publication, see [Object-store destination failures](#object-store-destination-f
   (BigQuery, a schema document that does not hash to the identity). A staging table left behind is
   disposable; the warning is how an operator learns that tables accumulate. ClickHouse says
   `release_lease` (the claim of a finished run could not be released, see
-  [Destination failure steps](#destination-failure-steps)), and the object-store destinations say
+  [Destination failure steps](#destination-failure-steps)) and `drop_staging` (the same section),
+  and the object-store destinations say
   `multipart_abort`, `copy_abort` and the `local` clean-ups (see
   [Object-store destination failures](#object-store-destination-failures)).
 - `clyote.destination.retries{component, step, reason}` and

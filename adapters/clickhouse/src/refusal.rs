@@ -7,10 +7,10 @@
 //! code=CLY-CLICKHOUSE-DESTINATION-DATABASE-FAILED`. The step is one of the closed codes of this
 //! adapter ([`STEPS`]); nothing noted holds a statement, a table, a value or a server message.
 //!
-//! The claim of a run is released after the run. A release that fails cannot fail the run, but it
-//! is logged: the `clyote_destination_cleanup_failed` warning of
-//! [`clyote_core::destinations::signals`] names the step and a closed reason class
-//! ([`cleanup_reason_of`]).
+//! The claim of a run is released after the run, and a staging table is dropped after its
+//! publication. Neither can fail the run when it fails, but it is logged: the
+//! `clyote_destination_cleanup_failed` warning of [`clyote_core::destinations::signals`] names the
+//! step and a closed reason class ([`cleanup_reason_of`]).
 
 use clyote_core::commit::RunFailure;
 use clyote_core::destinations::signals::{self, Reason};
@@ -94,6 +94,12 @@ pub fn cleanup_reason_of(code: &str) -> Reason {
         "lease_lost" => Reason::Precondition,
         _ => Reason::Other,
     }
+}
+
+/// Logs the warning for a staging table that could not be dropped after its publication, and
+/// counts it. The run's own outcome is unchanged.
+pub(crate) fn warn_drop_failed(code: &str) {
+    signals::swallowed(COMPONENT, "drop_staging", cleanup_reason_of(code));
 }
 
 /// The warning for a claim that could not be released, as the event the process logs.

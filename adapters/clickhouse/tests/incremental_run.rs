@@ -24,8 +24,11 @@ use std::time::Duration;
 use buffered_run::{NotCancelled, SOURCE_HOST};
 use clyote_clickhouse::run::ClickHouseRuntime;
 use clyote_core::commit::{RunFailure, RunManifest};
+use clyote_core::destinations::signals;
 use clyote_core::execution::{ExecutionError, HttpPort, HttpRequest, HttpResponse};
-use clyote_core::output_contract::META_COLUMN;
+use clyote_core::output_contract::{
+    EXTRACTED_AT_COLUMN, LOADED_AT_COLUMN, META_COLUMN, PAYLOAD_COLUMN, RAW_ID_COLUMN,
+};
 use incremental_run::{
     Documents, LaggingClock, SourceHttp, failure_code, properties, record, run_attempt,
     run_attempt_with, succeeded,
@@ -90,6 +93,10 @@ struct Server {
     /// stand-in reads the statement text: it does not run `ALTER TABLE`, and it does not check
     /// that an `INSERT ... SELECT` names columns the table has.
     layout: Option<Vec<(String, String)>>,
+    /// A server before 26.7: a year past 2299 is put at 2299.
+    clamps: bool,
+    /// Refuse to drop a staging table once a publication is recorded.
+    keeps_staging: bool,
 }
 
 /// The `(name, type)` of each column in the column list of a `CREATE TABLE` statement.
@@ -244,6 +251,9 @@ impl Server {
                 .filter(|row| row.run_id == param("run") && row.status == "succeeded")
                 .count();
             format!("{count}\n")
+        } else if statement.starts_with("SELECT toString(toDate") {
+            let year = if self.clamps { 2299 } else { 2500 };
+            format!("{year}-01-01\n")
         } else if statement.contains("FROM system.processes") {
             "0\n".to_owned()
         } else {
@@ -288,6 +298,12 @@ fn stream_of(payload: &str) -> String {
 fn answer(state: &Arc<Mutex<Server>>, request: &HttpRequest) -> (u16, Vec<u8>) {
     let (statement, body, params) = statement_of(request);
     let mut server = state.lock().unwrap();
+    if server.keeps_staging
+        && statement.starts_with("DROP TABLE IF EXISTS `db`.`clyote_stg_")
+        && server.control.iter().any(|row| row.status == "published")
+    {
+        return (500, b"Code: 999. DB::Exception: stand-in failure".to_vec());
+    }
     let seen = format!("{statement}\n{body}");
     let fault = server
         .faults
@@ -401,6 +417,196 @@ fn a_resumed_run_reads_from_the_cursor_the_first_run_committed() {
         cursors[1]["generation"].as_i64() > cursors[0]["generation"].as_i64(),
         "a later run commits a higher generation"
     );
+}
+
+/// The rows are published and recorded before the staging table is dropped, so a drop that fails
+/// leaves a table behind and nothing else: the run succeeds and names it.
+#[test]
+fn a_staging_table_left_after_the_publication_is_a_warning() {
+    let (_documents, loaded) = setup("clickhouse-staging-left");
+    let state = Arc::new(Mutex::new(Server {
+        keeps_staging: true,
+        ..Server::default()
+    }));
+
+    let (run, events) = signals::capture(|| {
+        go(
+            &loaded,
+            &state,
+            "run-1",
+            "attempt-1",
+            FIRST,
+            vec![record(1, "2024-01-02")],
+        )
+    });
+    let manifest = succeeded(run.result);
+    assert_eq!(state.lock().unwrap().target.len(), 1);
+    assert_eq!(manifest.publication_warnings.len(), 1);
+    assert!(
+        manifest.publication_warnings[0].contains("db.clyote_stg_"),
+        "{:?}",
+        manifest.publication_warnings
+    );
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["step"], "drop_staging");
+}
+
+/// What one first run did with the records it appended.
+struct Appended {
+    /// The rows of the target.
+    rows: Vec<Value>,
+    /// How often the server was asked what it does with a year.
+    asked: usize,
+    /// The warnings of the run's manifest, and those it noted for the log.
+    warnings: Vec<String>,
+    noted: Vec<String>,
+}
+
+/// One first run that appends `records` into a table of `columns`, against a server that `clamps`
+/// or not.
+fn append_into(columns: &Value, clamps: bool, records: Vec<Value>) -> Appended {
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
+    let documents = Documents::new("clickhouse-dates");
+    let loaded = documents.load(&destination_with("append", columns, ""), true);
+    let state = Arc::new(Mutex::new(Server {
+        clamps,
+        ..Server::default()
+    }));
+    let _ = clyote_core::sources::warnings::take();
+    let manifest = succeeded(go(&loaded, &state, "run-1", "attempt-1", FIRST, records).result);
+    let noted = clyote_core::sources::warnings::take();
+    let server = state.lock().unwrap();
+    let asked = server
+        .statements
+        .iter()
+        .filter(|statement| statement.starts_with("SELECT toString(toDate"))
+        .count();
+    Appended {
+        rows: server.target.clone(),
+        asked,
+        warnings: manifest.publication_warnings,
+        noted,
+    }
+}
+
+/// A server before 26.5 reads no `T...Z` and no offset in a date and time under its default
+/// settings, so each one is written in UTC without them. The record keeps the source's text.
+#[test]
+fn a_date_and_time_is_written_as_every_server_reads_it() {
+    let at = json!({"type": "string", "format": "date-time"});
+    let columns = json!({"id": {"type": "integer"}, "updated_at": {"type": "string"}, "at": at});
+    let sent =
+        json!({"id": 1, "updated_at": "2024-01-02", "at": "2024-01-02T03:04:05.000006+05:00"});
+
+    let rows = append_into(&columns, true, vec![sent.clone()]).rows;
+
+    assert_eq!(rows[0]["at"], "2024-01-01 22:04:05.000006");
+    for column in [EXTRACTED_AT_COLUMN, LOADED_AT_COLUMN] {
+        let written = rows[0][column].as_str().unwrap();
+        assert_eq!((written.len(), &written[10..11]), (26, " "), "{written}");
+    }
+    let payload: Value = serde_json::from_str(rows[0][PAYLOAD_COLUMN].as_str().unwrap()).unwrap();
+    assert_eq!(payload, sent);
+}
+
+/// The fields a row lists as written null because its column does not hold the value.
+fn nulled(row: &Value) -> Vec<String> {
+    let meta: Value = serde_json::from_str(row[META_COLUMN].as_str().unwrap()).unwrap();
+    meta["field_changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|change| {
+            assert_eq!(change["change_type"], "nulled");
+            assert_eq!(change["reason_type"], "type_mismatch");
+            change["field_name"].as_str().unwrap().to_owned()
+        })
+        .collect()
+}
+
+/// A server before 26.7 or 26.8 puts a year outside 1900 to 2299 at the nearest end without a
+/// word. The run asks it once for each type, and only when a row holds such a year. It writes null
+/// where the column takes one and names that in the row; in a required column, the primary key and
+/// the cursor the value goes on. It warns with the number of each, and never with a value.
+#[test]
+fn a_date_the_server_cannot_hold_is_named_by_the_run() {
+    let optional = |format: &str| json!({"type": ["string", "null"], "format": format});
+    let required = |format: &str| json!({"type": "string", "format": format});
+    // `id` is the primary key and `updated_at` the cursor; both columns take a null.
+    let columns = json!({
+        "id": optional("date"),
+        "updated_at": optional("date"),
+        "d": optional("date"),
+        "dr": required("date"),
+        "t": optional("date-time"),
+        "tr": required("date-time"),
+    });
+    // `tr` is in 1899 as an instant, though its text says 1900.
+    let far = json!({
+        "id": "1850-01-02",
+        "updated_at": "1850-01-03",
+        "d": "1850-01-04",
+        "dr": "9999-12-31",
+        "t": "1850-01-05T00:00:00Z",
+        "tr": "1900-01-01T00:00:00+05:00",
+    });
+    let near = json!({
+        "id": "2024-01-02",
+        "updated_at": "2024-01-02",
+        "d": "1900-01-01",
+        "dr": "2299-12-31",
+        "t": null,
+        "tr": "2024-01-02T00:00:00Z",
+    });
+
+    let clamped = append_into(&columns, true, vec![far.clone(), near.clone()]);
+    assert_eq!(clamped.asked, 2);
+    let row = &clamped.rows[0];
+    for column in ["id", "updated_at", "dr"] {
+        assert_eq!(row[column], far[column], "{column}");
+    }
+    assert_eq!(row["tr"], "1899-12-31 19:00:00.000000");
+    assert_eq!(row["d"], Value::Null);
+    assert_eq!(row["t"], Value::Null);
+    assert_eq!(nulled(row), ["d", "t"]);
+    let payload: Value = serde_json::from_str(row[PAYLOAD_COLUMN].as_str().unwrap()).unwrap();
+    assert_eq!(payload, far, "the record keeps what the source sent");
+    assert!(nulled(&clamped.rows[1]).is_empty());
+    assert_eq!(clamped.rows[1]["d"], near["d"]);
+    assert_eq!(clamped.rows[1]["tr"], "2024-01-02 00:00:00.000000");
+
+    assert_eq!(clamped.warnings, clamped.noted);
+    assert_eq!(clamped.warnings.len(), 6, "{:?}", clamped.warnings);
+    for (column, done) in [
+        ("d", "written as null"),
+        ("dr", "nearest date"),
+        ("id", "nearest date"),
+        ("t", "written as null"),
+        ("tr", "nearest date"),
+        ("updated_at", "nearest date"),
+    ] {
+        let named = format!("column {column}: ");
+        let warning = clamped.warnings.iter().find(|one| one.contains(&named));
+        assert!(
+            warning.is_some_and(|one| one.contains(done) && one.contains("there: 1.")),
+            "{column}: {:?}",
+            clamped.warnings
+        );
+    }
+    assert!(!clamped.warnings.iter().any(|one| one.contains("1850")));
+
+    let kept = append_into(&columns, false, vec![far.clone(), near.clone()]);
+    assert_eq!(kept.asked, 2);
+    assert_eq!(kept.rows[0]["d"], far["d"]);
+    assert_eq!(kept.rows[0]["t"], "1850-01-05 00:00:00.000000");
+    assert!(nulled(&kept.rows[0]).is_empty());
+    assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);
+    assert_eq!(kept.rows[0][RAW_ID_COLUMN], row[RAW_ID_COLUMN]);
+
+    let held = append_into(&columns, true, vec![near]);
+    assert_eq!(held.asked, 0, "every year is one the server holds");
+    assert!(held.warnings.is_empty(), "{:?}", held.warnings);
 }
 
 /// A source whose every answer takes 50 of the 60 seconds a run has.

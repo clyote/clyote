@@ -1,15 +1,28 @@
+#[path = "../../../dev/test-fixtures/src/buffered_run.rs"]
+mod buffered_run;
+#[path = "../../../dev/test-fixtures/src/pipeline.rs"]
+mod fixture_pipeline;
+
+use buffered_run::{NotCancelled, SOURCE_HOST, SteppingClock, limits};
 use clyote_clickhouse::client::ClickHouseClient;
 use clyote_clickhouse::config::validate_clickhouse_url;
 use clyote_clickhouse::control::deduplication_token;
+use clyote_clickhouse::run::ClickHouseRuntime;
 use clyote_clickhouse::sink::{create_target_table_sql, visibility_statement_sql};
 use clyote_clickhouse::types::{
     ClickHouseColumn, ClickHouseType, map_json_schema_type, quote_identifier,
 };
 use clyote_core::InsecureHttpHosts;
 use clyote_core::commit::WriteMode;
+use clyote_core::destinations::{DestinationRuntime, RunInvocation};
+use clyote_core::execution::{
+    ExecutionError, HttpPort, HttpRequest, HttpResponse, SecretPort, SecretValue,
+};
 use clyote_http::{ClientSettings, EgressPolicy, HttpsClient};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
 
 #[test]
 fn quote_identifier_escapes_backticks_and_backslashes() {
@@ -143,20 +156,7 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
     use clyote_clickhouse::publish::{Publisher, StreamRows};
     use clyote_clickhouse::sink::{create_staging_table_sql, staging_table_name};
 
-    let url = std::env::var("CLYOTE_TEST_CLICKHOUSE_URL")
-        .expect("CLYOTE_TEST_CLICKHOUSE_URL names the server");
-    let host = url::Url::parse(&url).unwrap();
-    let settings = ClientSettings::new(EgressPolicy::permissive()).insecure_http_hosts(
-        InsecureHttpHosts::parse([format!(
-            "{}:{}",
-            host.host_str().unwrap(),
-            host.port_or_known_default().unwrap()
-        )
-        .as_str()])
-        .unwrap(),
-    );
-    let mut http = HttpsClient::with_settings(settings).unwrap();
-    let client = ClickHouseClient::with_credentials(&url, "default", "default", "").unwrap();
+    let (_, mut http, client) = live_server();
     let prefix = format!("clyote_it_{}", std::process::id());
     let control = ClickHouseControlStore::new("default", prefix.as_str());
     control.ensure_tables(&client, &mut http).unwrap();
@@ -374,77 +374,219 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
             &format!("DROP TABLE IF EXISTS default.`{table}`"),
         );
     }
-
-    dates_far_from_today_are_kept_or_named(&client, &mut http, &prefix);
 }
 
-/// Dates outside the years ClickHouse holds, through the insert of a run. A person must get the
-/// day that was sent, or a null with its entry in the metadata of the row, never another day.
-fn dates_far_from_today_are_kept_or_named(
-    client: &ClickHouseClient,
-    http: &mut HttpsClient,
-    prefix: &str,
-) {
-    use clyote_clickhouse::sink::encode_clickhouse_row;
-    use clyote_core::output_contract::RunLoad;
+/// The server of `CLYOTE_TEST_CLICKHOUSE_URL`, a disposable one whose `default` user has no
+/// password: its URL, a transport that reaches it and a client of its `default` database.
+fn live_server() -> (String, HttpsClient, ClickHouseClient) {
+    let url = std::env::var("CLYOTE_TEST_CLICKHOUSE_URL")
+        .expect("CLYOTE_TEST_CLICKHOUSE_URL names the server");
+    let host = url::Url::parse(&url).unwrap();
+    let settings = ClientSettings::new(EgressPolicy::permissive()).insecure_http_hosts(
+        InsecureHttpHosts::parse([format!(
+            "{}:{}",
+            host.host_str().unwrap(),
+            host.port_or_known_default().unwrap()
+        )
+        .as_str()])
+        .unwrap(),
+    );
+    let http = HttpsClient::with_settings(settings).unwrap();
+    let client = ClickHouseClient::with_credentials(&url, "default", "default", "").unwrap();
+    (url, http, client)
+}
 
-    let table = format!("default.`{prefix}_dates`");
-    client
+/// A source answered from memory, once, and a destination answered by the live server.
+struct LiveHttp {
+    records: Vec<Value>,
+    server: HttpsClient,
+}
+
+impl HttpPort for LiveHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        if request.url.starts_with(SOURCE_HOST) {
+            let records = std::mem::take(&mut self.records);
+            return Ok(HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: serde_json::to_vec(&json!({ "results": records })).unwrap(),
+            });
+        }
+        let answer = self.server.send(request, max_bytes, timeout)?;
+        // A run keeps a closed code; the log of a failed test keeps what the server said.
+        if answer.status >= 400 {
+            println!("{}", String::from_utf8_lossy(&answer.body));
+        }
+        Ok(answer)
+    }
+}
+
+/// The `default` user of the disposable server has no password.
+struct NoPassword;
+
+impl SecretPort for NoPassword {
+    fn access(&mut self, resource: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
+        let value = if resource.ends_with("USER") {
+            "default"
+        } else {
+            ""
+        };
+        Ok(SecretValue {
+            version: format!("{resource}@1"),
+            value: value.into(),
+        })
+    }
+}
+
+/// Dates and times through the write path of a whole run. An instant comes back as the one that
+/// was sent, on every server. From 26.8 so does every value outside the years 1900 to 2299; before,
+/// a person gets a null with its entry in the metadata of the row, or the nearest end of the range
+/// with a warning of the run, never another day without a word.
+#[test]
+#[ignore = "needs a disposable ClickHouse server in CLYOTE_TEST_CLICKHOUSE_URL"]
+fn dates_far_from_today_are_kept_or_named() {
+    let (url, server, client) = live_server();
+    let sent = [("1850-03-01", "0001-01-01"), ("9999-12-31", "9999-12-31")];
+    let records = sent
+        .iter()
+        .enumerate()
+        .map(|(id, (day, instant))| {
+            let instant = format!("{instant}T00:00:00Z");
+            let at = "2024-01-02T03:04:05.000006+05:00";
+            json!({"id": id, "d": day, "dr": day, "t": instant, "tr": instant, "at": at})
+        })
+        .collect();
+    let mut live = LiveHttp { records, server };
+    let version = client
         .execute_sql(
-            http,
-            &format!(
-                "CREATE TABLE {table} (id Int64, d Nullable(Date32), t Nullable(DateTime64(6, 'UTC')), _clyote_metadata_json String) ENGINE = MergeTree ORDER BY id"
-            ),
+            &mut live.server,
+            "SELECT version() FORMAT TabSeparated",
             &BTreeMap::new(),
             None,
         )
-        .unwrap();
-    let now = chrono::Utc::now();
-    let context = RunLoad::new("conn", "r10", "a1", now, now).context("[null,\"dates\"]", 1);
-    let columns = ["id", "d", "t"].map(str::to_owned);
-    let sent = [("1850-03-01", "0001-01-01"), ("9999-12-31", "9999-12-31")];
-    let mut body = String::new();
-    for (id, (day, instant)) in sent.iter().enumerate() {
-        let record = json!({"id": id, "d": day, "t": format!("{instant}T00:00:00Z")});
-        let (row, _) = encode_clickhouse_row(&record, &columns, &context, 0, id).unwrap();
-        let line = json!({
-            "id": row["id"],
-            "d": row["d"],
-            "t": row["t"],
-            "_clyote_metadata_json": row["_clyote_metadata_json"],
-        });
-        body.push_str(&line.to_string());
-        body.push('\n');
-    }
-    client
-        .insert_json_each_row(http, &table, body.into_bytes(), None)
-        .unwrap();
+        .unwrap()
+        .body;
+    let mut parts = version.trim().split('.').map(|part| part.parse::<u32>());
+    let major = parts.next().unwrap().unwrap();
+    let minor = parts.next().unwrap().unwrap();
+    let keeps = (major, minor) >= (26, 8);
+
+    clyote_core::secrets::register_syntax(Arc::new(clyote_core::secrets::EnvSyntax));
+    let _ = clyote_clickhouse::register();
+    let prefix = format!("clyote_it_dates_{}", std::process::id());
+    let schema = json!({"type": "object", "properties": {
+        "id": {"type": "integer"},
+        "d": {"type": ["string", "null"], "format": "date"},
+        "dr": {"type": "string", "format": "date"},
+        "t": {"type": ["string", "null"], "format": "date-time"},
+        "tr": {"type": "string", "format": "date-time"},
+        "at": {"type": "string", "format": "date-time"},
+    }});
+    let documents = buffered_run::Documents::new("clickhouse-dates");
+    let loaded = documents.load(&format!(
+        "type: clickhouse\nurl: {url}\ndatabase: default\ntable_prefix: {prefix}\nallow_insecure_http_loopback: true\nuser_secret: env:CLYOTE_TEST_CLICKHOUSE_USER\npassword_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: append\nschema: {schema}\n"
+    ));
+    let (manifest, _) = ClickHouseRuntime
+        .run(
+            RunInvocation {
+                loaded: &loaded,
+                run_id: "run-1",
+                attempt_id: "attempt-1",
+                owner: "owner",
+                limits: &limits(),
+                deadline_seconds: 60,
+                instance: None,
+                control_bucket: "",
+                control_database: None,
+                http: &mut live,
+                secrets: &mut NoPassword,
+                clock: &mut SteppingClock::from_seconds(1_780_000_000),
+                cancellation: &NotCancelled,
+            },
+            None,
+        )
+        .unwrap_or_else(|failure| panic!("the run failed: {failure:?}"));
+
+    let table = format!(
+        "default.{}",
+        quote_identifier(&manifest.external_outputs[0].target.table)
+    );
     let read = client
         .query_json_rows(
-            http,
+            &mut live.server,
             &format!(
-                "SELECT toString(d) AS d, toString(t) AS t, _clyote_metadata_json AS meta FROM {table} ORDER BY id FORMAT JSONEachRow"
+                "SELECT toString(d) AS d, toString(dr) AS dr, toString(t) AS t, toString(tr) AS tr, toString(at) AS at, toString(_clyote_extracted_at) AS extracted, _clyote_metadata_json AS meta FROM {table} ORDER BY id FORMAT JSONEachRow"
             ),
             &BTreeMap::new(),
         )
         .unwrap();
-    client
-        .execute_sql(http, &format!("DROP TABLE {table}"), &BTreeMap::new(), None)
-        .unwrap();
+    for table in [
+        table,
+        format!("default.`{prefix}_control`"),
+        format!("default.`{prefix}_lease_log`"),
+    ] {
+        client
+            .execute_sql(
+                &mut live.server,
+                &format!("DROP TABLE IF EXISTS {table}"),
+                &BTreeMap::new(),
+                None,
+            )
+            .unwrap();
+    }
     assert_eq!(read.len(), sent.len(), "{read:?}");
+    let started = manifest
+        .created_at
+        .format("%Y-%m-%d %H:%M:%S%.6f")
+        .to_string();
     for (row, (day, instant)) in read.iter().zip(sent) {
-        let meta: serde_json::Value = serde_json::from_str(row["meta"].as_str().unwrap()).unwrap();
-        for (column, expected) in [("d", day), ("t", instant)] {
-            match row[column].as_str() {
-                Some(kept) => assert!(kept.starts_with(expected), "{column}: {expected} is {kept}"),
-                None => assert!(
-                    meta["field_changes"].as_array().is_some_and(|changes| {
-                        changes.iter().any(|change| {
-                            change["field_name"] == column && change["change_type"] == "nulled"
-                        })
-                    }),
-                    "{column}: {expected} is null with no entry: {meta}"
-                ),
+        assert_eq!(row["at"], "2024-01-01 22:04:05.000006", "{row}");
+        assert_eq!(row["extracted"], started.as_str(), "{row}");
+        let meta: Value = serde_json::from_str(row["meta"].as_str().unwrap()).unwrap();
+        let changes = meta["field_changes"].as_array().unwrap();
+        for (column, expected, nullable) in [
+            ("d", day, true),
+            ("dr", day, false),
+            ("t", instant, true),
+            ("tr", instant, false),
+        ] {
+            let change = changes.iter().find(|change| change["field_name"] == column);
+            let named = format!("column {column}: ");
+            let warned = manifest
+                .publication_warnings
+                .iter()
+                .any(|warning| warning.contains(&named));
+            assert_eq!(warned, !keeps, "{column}: {manifest:?}");
+            let kept = row[column].as_str();
+            if keeps {
+                assert!(
+                    kept.is_some_and(|kept| kept.starts_with(expected)),
+                    "{column}: {expected} is {row}"
+                );
+                assert!(change.is_none(), "{column}: {meta}");
+            } else if nullable {
+                assert!(kept.is_none(), "{column}: {row}");
+                assert_eq!(
+                    change.map(|change| &change["change_type"]),
+                    Some(&json!("nulled")),
+                    "{column}: {meta}"
+                );
+            } else {
+                let end = if expected < "1900" {
+                    "1900-01-01"
+                } else {
+                    "2299-12-31"
+                };
+                assert!(
+                    kept.is_some_and(|kept| kept.starts_with(end)),
+                    "{column}: {expected} is {row}"
+                );
+                assert!(change.is_none(), "{column}: {meta}");
             }
         }
     }
@@ -458,7 +600,6 @@ fn the_encoded_row_and_its_batch_carry_the_contract_values() {
         CONTROL_COLUMNS, EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN,
         PAYLOAD_COLUMN, RAW_ID_COLUMN, RunLoad,
     };
-    use serde_json::Value;
 
     let cols = contract_columns(false);
     assert_eq!(cols.len(), 1 + CONTROL_COLUMNS.len());
@@ -488,10 +629,10 @@ fn the_encoded_row_and_its_batch_carry_the_contract_values() {
     )
     .expect("encode row");
     assert_eq!(row[GENERATION_ID_COLUMN], json!(3));
-    assert_eq!(row[LOADED_AT_COLUMN], json!("2026-06-01T00:00:05.000000Z"));
+    assert_eq!(row[LOADED_AT_COLUMN], json!("2026-06-01 00:00:05.000000"));
     assert_eq!(
         row[EXTRACTED_AT_COLUMN],
-        json!("2026-06-01T00:00:00.000000Z")
+        json!("2026-06-01 00:00:00.000000")
     );
     // The offset of the record in the extraction moves its id.
     let (next, _) = encode_clickhouse_row(

@@ -145,6 +145,8 @@ impl ClickHouseRuntime {
                 data_columns.push(name.clone());
             }
         }
+        // The columns of the destination's schema come first; the contract columns follow.
+        let declared = columns.len();
         columns.extend(contract_columns(config.use_json_type));
 
         // An incremental stream appends: a replacement would drop the rows an earlier run kept.
@@ -195,6 +197,8 @@ impl ClickHouseRuntime {
             config: config.clone(),
         }
         .output_identity();
+        // The values of each stream whose year the server does not hold, by column.
+        let mut unheld_dates = BTreeMap::new();
         // What the read says is left for the next run.
         let mut windows_remaining = false;
         let mut partition_states_evicted = 0;
@@ -218,6 +222,7 @@ impl ClickHouseRuntime {
                                 stream_key: stream.stream_key.clone(),
                                 target_table: marker.target_table,
                                 records: marker.rows,
+                                left_staging: None,
                             }),
                             _ => Err(RunFailure::Execution("control_state_invalid")),
                         },
@@ -348,6 +353,26 @@ impl ClickHouseRuntime {
                         .collect()
                 })
                 .collect();
+            // The dates and times of the declared columns are written once every row is read
+            // and before the first is staged; the contract columns were as each row was encoded.
+            let mut clamps = BTreeMap::new();
+            for (stream, primary_key) in selected.iter().zip(&primary_keys) {
+                let Some(rows) = buffer.rows_by_stream.get_mut(&stream.source_index) else {
+                    continue;
+                };
+                let mut keys: Vec<&str> = primary_key.iter().map(String::as_str).collect();
+                keys.extend(stream.cursor_field.as_deref());
+                let unheld = crate::dates::prepare_dates(
+                    &client,
+                    http,
+                    &columns[..declared],
+                    &keys,
+                    rows,
+                    &mut clamps,
+                )
+                .map_err(RunFailure::Execution)?;
+                unheld_dates.insert(stream.source_index, unheld);
+            }
             let streams: Vec<StreamRows<'_>> = selected
                 .iter()
                 .zip(&primary_keys)
@@ -423,8 +448,22 @@ impl ClickHouseRuntime {
         let published = outcome?;
         let mut external_outputs = Vec::new();
         let mut total_records = 0u64;
+        let mut publication_warnings = Vec::new();
         for (stream, output) in selected.iter().zip(published) {
             total_records += output.records;
+            let table = format!("{}.{}", config.database, output.target_table);
+            for (column, unheld) in unheld_dates.get(&stream.source_index).into_iter().flatten() {
+                let warning = crate::dates::unheld_warning(&table, column, unheld);
+                // In the run's result, and in the log of a run that no person watches.
+                clyote_core::sources::warnings::note(warning.clone());
+                publication_warnings.push(warning);
+            }
+            if let Some(table) = output.left_staging {
+                publication_warnings.push(format!(
+                    "The rows are published, and the ClickHouse staging table {}.{table} was not dropped. Drop it by hand: no later run uses that name.",
+                    config.database
+                ));
+            }
             external_outputs.push(ExternalCommittedOutput {
                 stream: output.stream_key,
                 identity: identity.clone(),
@@ -485,7 +524,7 @@ impl ClickHouseRuntime {
             dedup_deltas: false,
             run_progress: None,
             idle: None,
-            publication_warnings: Vec::new(),
+            publication_warnings,
             partition_retries: BTreeMap::new(),
             repair_stop: None,
         };

@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use buffered_run::{RunHttp, at};
-use chrono::DateTime;
+use chrono::NaiveDateTime;
 use clyote_clickhouse::run::ClickHouseRuntime;
 use clyote_core::output_contract::{CONTROL_COLUMNS, LogicalType, PAYLOAD, conformance};
 use serde_json::{Value, json};
@@ -31,8 +31,9 @@ fn normalized_value(column: &str, value: &Value) -> Value {
     };
     match (logical, value) {
         (Some(LogicalType::Timestamp), Value::String(text)) => json!(
-            DateTime::parse_from_rfc3339(text)
+            NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f")
                 .expect("an instant")
+                .and_utc()
                 .timestamp_micros()
         ),
         (Some(LogicalType::Json), Value::String(text)) => {
