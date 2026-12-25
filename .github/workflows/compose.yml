@@ -90,7 +90,7 @@ jobs:
         # Grafana profile, not the dashboard over real runs. Remove this step once the views exist.
         run: |
           set -euo pipefail
-          if grep -rqs run_streams ../../adapters/postgres/src; then exit 0; fi
+          if [ -f ../../adapters/postgres/src/destination/run_views.rs ]; then exit 0; fi
           echo '::warning::this build makes no run views: Grafana is checked against empty stand-ins'
           docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U clyote -d clyote <<'SQL'
           CREATE VIEW clyote_control_runs AS SELECT NULL::text AS pipeline_id, NULL::text AS run_id,
@@ -121,7 +121,7 @@ jobs:
           api /api/datasources/uid/clyote-postgres/health | jq -e '.status == "OK"'
           api /api/dashboards/uid/clyote-runs | jq -e '.dashboard.title == "Clyote runs"'
           real=false
-          if grep -rqs run_streams ../../adapters/postgres/src; then real=true; fi
+          if [ -f ../../adapters/postgres/src/destination/run_views.rs ]; then real=true; fi
           jq -r '.panels[].id' grafana/runs.json | while read -r id; do
             body="$(jq -c --argjson id "$id" '.panels[] | select(.id == $id) | .targets[0]
               | {from: "now-24h", to: "now", queries: [{refId, datasource, rawSql, rawQuery, format}]}' grafana/runs.json)"
