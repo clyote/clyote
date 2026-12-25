@@ -2808,3 +2808,602 @@ fn a_postgres_control_location_lets_the_bucket_be_cleaned() {
     assert_eq!((report.listed_objects, report.deleted_objects), (1, 1));
     assert!(store.read(&old, timeout).unwrap().is_none());
 }
+
+// ---- the SQL views of the runs ---------------------------------------------------------------
+
+/// The six relations `docs/operations/run-tables.md` describes.
+const RUN_VIEWS: [&str; 6] = [
+    "clyote_runs",
+    "clyote_run_streams",
+    "clyote_cursors",
+    "clyote_checks",
+    "clyote_running",
+    "clyote_model_spend",
+];
+
+/// The rows of `columns` of one view, every column as text. `view` may carry a `WHERE` after
+/// the name.
+fn view_rows(world: &World, columns: &str, view: &str, order: &str) -> Vec<Vec<Option<String>>> {
+    let (name, filter) = view.split_at(view.find(' ').unwrap_or(view.len()));
+    world.rows(&format!(
+        "SELECT {columns} FROM {}{filter} ORDER BY {order}",
+        world.table(name)
+    ))
+}
+
+fn texts(values: &[Option<&str>]) -> Vec<Option<String>> {
+    values
+        .iter()
+        .map(|value| value.map(str::to_owned))
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn the_run_views_tell_the_runs_their_streams_and_the_cursor() {
+    let mut world = World::new("views");
+    world.pipeline_extra = "commit_granularity: window\n".to_owned();
+    let loaded = world.load(
+        "append_deduped",
+        &cursor_properties(),
+        &["id", "name", "updated_at"],
+        true,
+    );
+    let days = Arc::new(Mutex::new(Vec::new()));
+    let http = |fail_on: Option<&str>| DailyHttp {
+        days: days.clone(),
+        fail_on: fail_on.map(str::to_owned),
+    };
+    let cursor = || {
+        view_rows(
+            &world,
+            "stream, mode, value #>> '{}', run_id, (committed_at IS NOT NULL)::text",
+            "clyote_cursors",
+            "stream",
+        )
+    };
+
+    run_daily(&loaded, "run-1", &mut http(None), 2).unwrap();
+    let first = cursor();
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0][0].as_deref(), Some("items"));
+    assert_eq!(first[0][1].as_deref(), Some("incremental"));
+    assert_eq!(first[0][3].as_deref(), Some("run-1"));
+    assert_eq!(first[0][4].as_deref(), Some("true"));
+
+    let failed = run_daily(&loaded, "run-2", &mut http(Some("2024-01-03")), 2);
+    assert!(
+        !matches!(&failed, Ok((manifest, _)) if manifest.status == TerminalStatus::Succeeded),
+        "the run reading the failing day must not succeed"
+    );
+    assert_eq!(cursor(), first, "a failed run moves no cursor");
+
+    run_daily(&loaded, "run-3", &mut http(None), 2).unwrap();
+    let moved = cursor();
+    assert_eq!(moved[0][3].as_deref(), Some("run-3"));
+    assert_ne!(moved[0][2], first[0][2], "the cursor moved");
+
+    let runs = view_rows(
+        &world,
+        "run_id, state, kind, destination_type, (error_code IS NOT NULL)::text, \
+         (finished_at >= started_at)::text",
+        "clyote_runs",
+        "run_id",
+    );
+    let succeeded = |run| {
+        texts(&[
+            Some(run),
+            Some("succeeded"),
+            Some("run"),
+            Some("postgres"),
+            Some("false"),
+            Some("true"),
+        ])
+    };
+    assert_eq!(
+        runs,
+        [
+            succeeded("run-1"),
+            texts(&[
+                Some("run-2"),
+                Some("failed"),
+                Some("run"),
+                Some("postgres"),
+                Some("true"),
+                Some("true"),
+            ]),
+            succeeded("run-3"),
+        ]
+    );
+    let counts = view_rows(
+        &world,
+        "records::text, tables_written::text",
+        "clyote_runs WHERE run_id = 'run-1'",
+        "run_id",
+    );
+    assert_eq!(counts, [texts(&[Some("2"), Some("1")])]);
+    let streams = view_rows(
+        &world,
+        "run_id, stream, write_mode, records::text, (table_name LIKE '%clyote_items')::text, \
+         (cursor_after IS NOT NULL)::text",
+        "clyote_run_streams WHERE run_id = 'run-1'",
+        "stream",
+    );
+    assert_eq!(
+        streams,
+        [texts(&[
+            Some("run-1"),
+            Some("items"),
+            Some("append_deduped"),
+            Some("2"),
+            Some("true"),
+            Some("true"),
+        ])]
+    );
+    assert!(view_rows(&world, "run_id", "clyote_running", "run_id").is_empty());
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn the_run_views_show_the_lease_and_both_attempts_of_a_retried_run() {
+    let mut world = World::new("viewretry");
+    let relay = Relay::start_unreachable_after_cut(Cut::BeforeCommit);
+    world.port = relay.port;
+    let source = records(vec![record(1, "one")]);
+    let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
+    let requests = Arc::new(AtomicUsize::new(0));
+
+    // The first attempt loses the server before it can commit or say anything: its lease stays.
+    let _ = run_with(
+        &loaded,
+        "run-1",
+        "attempt-1",
+        &source,
+        &requests,
+        Duration::ZERO,
+    );
+    assert!(
+        relay.fired.load(Ordering::SeqCst),
+        "the relay never saw the COMMIT"
+    );
+    let running = view_rows(
+        &world,
+        "run_id, attempt_id, (lease_until > now())::text",
+        "clyote_running",
+        "run_id",
+    );
+    assert_eq!(
+        running,
+        [texts(&[Some("run-1"), Some("attempt-1"), Some("true")])]
+    );
+
+    // The lease runs out, as a release writes it: at the time the run was claimed.
+    std::thread::sleep(Duration::from_secs(5));
+    let expired = admin()
+        .execute(
+            &format!(
+                "UPDATE {} SET generation = generation + 1, bytes = convert_to(jsonb_set(\
+                 convert_from(bytes, 'UTF8')::jsonb, '{{active_run,lease_deadline}}', \
+                 convert_from(bytes, 'UTF8')::jsonb -> 'active_run' -> 'created_at')::text, 'UTF8') \
+                 WHERE path = 'pipelines/items-pipeline/commit-pointer.json'",
+                world.table("clyote_control_objects")
+            ),
+            &[],
+        )
+        .unwrap();
+    assert_eq!(expired, 1);
+    assert!(view_rows(&world, "run_id", "clyote_running", "run_id").is_empty());
+
+    relay.reachable.store(true, Ordering::SeqCst);
+    let (manifest, _) = run_with(
+        &loaded,
+        "run-1",
+        "attempt-2",
+        &source,
+        &requests,
+        Duration::ZERO,
+    )
+    .unwrap();
+    assert_eq!(manifest.status, TerminalStatus::Succeeded);
+    let attempts = view_rows(
+        &world,
+        "attempt_id, state, ended_by_expiry::text",
+        "clyote_runs",
+        "attempt_id",
+    );
+    assert_eq!(
+        attempts,
+        [
+            texts(&[Some("attempt-1"), Some("failed"), Some("true")]),
+            texts(&[Some("attempt-2"), Some("succeeded"), Some("false")]),
+        ]
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn the_run_views_keep_the_checks_that_stopped_a_run() {
+    let world = World::new("viewchecks");
+    let properties = cursor_properties();
+    let required = ["id", "name", "updated_at"];
+    let source_document = source_yaml_with(
+        &properties,
+        &required,
+        "    quality:\n      min_records:\n        count: 5\n      freshness:\n        field: updated_at\n        max_age: PT1H\n",
+    );
+    let loaded = world.load_source_in(
+        &world.dir.clone(),
+        "append",
+        &properties,
+        &required,
+        &source_document,
+        "full_refresh",
+    );
+    let result = run(
+        &loaded,
+        "run-1",
+        &records(vec![dated(1, "one", "2024-01-02")]),
+    );
+    assert_eq!(run_outcome_state(&result).0, "failed");
+
+    let checks = view_rows(
+        &world,
+        "check_name, stream, status, records::text, (code IS NOT NULL)::text, \
+         (observed ? 'newest')::text, outcome",
+        "clyote_checks",
+        "check_name",
+    );
+    let stopped = |check| {
+        texts(&[
+            Some(check),
+            Some("items"),
+            Some("fail"),
+            Some("1"),
+            Some("true"),
+            Some("false"),
+            Some("stopped"),
+        ])
+    };
+    assert_eq!(checks, [stopped("freshness"), stopped("min_records")]);
+    let runs = view_rows(
+        &world,
+        "run_id, state, (error_code IS NOT NULL)::text",
+        "clyote_runs",
+        "run_id",
+    );
+    assert_eq!(
+        runs,
+        [texts(&[Some("run-1"), Some("failed"), Some("true")])]
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn the_run_views_follow_the_archive_and_pass_over_a_record_they_cannot_read() {
+    let world = World::new("viewarchive");
+    let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
+    let source = records(vec![record(1, "one")]);
+    // More runs than the pointer keeps inline.
+    let total = 270;
+    for serial in 1..=total {
+        run(&loaded, &format!("run-{serial}"), &source)
+            .unwrap_or_else(|failure| panic!("run {serial} failed: {failure:?}"));
+    }
+    let control = world.table("clyote_control_objects");
+    let segments = world.rows(&format!(
+        "SELECT path FROM {control} WHERE path LIKE 'pipelines/items-pipeline/pointer-archive/%'"
+    ));
+    assert!(!segments.is_empty(), "nothing was archived");
+    let counted = |view: &str| {
+        world.rows(&format!(
+            "SELECT count(*)::text, count(DISTINCT run_id)::text FROM {}",
+            world.table(view)
+        ))
+    };
+    let all = [texts(&[Some("270"), Some("270")])];
+    assert_eq!(counted("clyote_runs"), all);
+    assert_eq!(counted("clyote_run_streams"), all);
+
+    // A record that is no text, and a pointer that is no JSON: every view still answers.
+    let mut client = admin();
+    client
+        .batch_execute(&format!(
+            "UPDATE {control} SET bytes = '\\xff00'::bytea \
+             WHERE path = 'postgres-commits/items-pipeline/run-3/attempt-run-3.json'; \
+             INSERT INTO {control} (path, generation, bytes) \
+             VALUES ('pipelines/broken/commit-pointer.json', 1, convert_to('not json', 'UTF8'))"
+        ))
+        .unwrap();
+    assert_eq!(counted("clyote_runs"), all);
+    let broken = view_rows(
+        &world,
+        "state, (started_at IS NULL)::text",
+        "clyote_runs WHERE run_id = 'run-3'",
+        "run_id",
+    );
+    assert_eq!(broken, [texts(&[Some("succeeded"), Some("true")])]);
+    for view in RUN_VIEWS {
+        world.rows(&format!("SELECT count(*)::text FROM {}", world.table(view)));
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn the_run_views_answer_over_fifty_thousand_runs() {
+    let world = World::new("viewmany");
+    let config = world.destination_config("append", &json!({"type": "object"}));
+    drop(PgControlStore::connect(&config, &password()).unwrap());
+    let control = world.table("clyote_control_objects");
+    let mut client = admin();
+    // 50,000 failed attempts, referenced by 100 segments of 500, as an old pipeline keeps them.
+    client
+        .batch_execute(&format!(
+            "INSERT INTO {control} (path, generation, bytes) \
+             SELECT format('outcomes/big/r%s/a.json', i), 1, convert_to(json_build_object(\
+               'status', 'failed', 'created_at', '2026-01-01T00:00:00Z', \
+               'finished_at', '2026-01-01T00:00:05Z', 'safe_error_code', 'execution_failed', \
+               'manifest_inputs', json_build_object('destination_type', 'postgres'))::text, 'UTF8') \
+             FROM generate_series(1, 50000) AS i; \
+             INSERT INTO {control} (path, generation, bytes) \
+             SELECT format('pipelines/big/pointer-archive/%s-x.json', s), 1, convert_to(\
+               json_build_object('terminal_outcomes', (SELECT json_agg(json_build_object(\
+               'path', format('outcomes/big/r%s/a.json', i), 'records', 0)) \
+               FROM generate_series((s - 1) * 500 + 1, s * 500) AS i))::text, 'UTF8') \
+             FROM generate_series(1, 100) AS s; \
+             ANALYZE {control}"
+        ))
+        .unwrap();
+    let runs = world.table("clyote_runs");
+    let started = std::time::Instant::now();
+    let counted = world.rows(&format!(
+        "SELECT count(*)::text, sum(seconds)::bigint::text FROM {runs} WHERE pipeline_id = 'big'"
+    ));
+    let elapsed = started.elapsed();
+    assert_eq!(counted, [texts(&[Some("50000"), Some("250000")])]);
+    for row in client
+        .query(
+            &format!(
+                "EXPLAIN (ANALYZE, COSTS OFF) SELECT run_id, started_at FROM {runs} \
+                 ORDER BY started_at DESC LIMIT 20"
+            ),
+            &[],
+        )
+        .unwrap()
+    {
+        eprintln!("{}", row.get::<_, String>(0));
+    }
+    eprintln!("50,000 runs read in {elapsed:?}");
+    // Generous for a shared runner: it catches a plan that reads the table once per run.
+    assert!(elapsed < Duration::from_secs(120), "{elapsed:?}");
+}
+
+/// A role of this test with the password of the fixture, dropped with what it was granted.
+struct Role(String);
+
+impl Role {
+    fn new(world: &World, label: &str) -> Self {
+        let name: String = format!("{label}_{}", world.schema)
+            .chars()
+            .take(60)
+            .collect();
+        admin()
+            .batch_execute(&format!(
+                "CREATE ROLE \"{name}\" LOGIN PASSWORD '{}'",
+                password().replace('\'', "''")
+            ))
+            .unwrap();
+        Self(name)
+    }
+}
+
+impl Drop for Role {
+    fn drop(&mut self) {
+        let _ = admin().batch_execute(&format!("DROP OWNED BY \"{0}\"; DROP ROLE \"{0}\"", self.0));
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_role_without_create_still_runs_and_no_view_is_made() {
+    let world = World::new("viewdenied");
+    let loader = Role::new(&world, "loader");
+    let control = world.table("clyote_control_objects");
+    admin()
+        .batch_execute(&format!(
+            "CREATE SCHEMA \"{0}\"; \
+             CREATE TABLE {control} (path text PRIMARY KEY, generation bigint NOT NULL, \
+             bytes bytea NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()); \
+             GRANT USAGE ON SCHEMA \"{0}\" TO \"{1}\"; \
+             GRANT SELECT, INSERT, UPDATE, DELETE ON {control} TO \"{1}\"",
+            world.schema, loader.0
+        ))
+        .unwrap();
+    let config = DestinationConfig::parse(&json!({
+        "type": "postgres",
+        "host": "127.0.0.1",
+        "port": world.port,
+        "database": "clyote_test",
+        "username": loader.0,
+        "password_secret": PASSWORD_REFERENCE,
+        "ssl_mode": "disable",
+        "target_schema": world.schema,
+        "table_prefix": "clyote",
+        "write_mode": "append",
+        "schema": {"type": "object"},
+    }))
+    .expect("destination document");
+    let mut store = PgControlStore::connect(&config, &password()).unwrap();
+    store
+        .create_immutable("kept", b"1".to_vec(), Duration::from_secs(10))
+        .unwrap();
+    for view in RUN_VIEWS {
+        assert!(!world.table_exists(view), "{view}");
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_reader_granted_the_views_cannot_read_the_control_table() {
+    let world = World::new("viewreader");
+    let loaded = world.load("append", &plain_properties(), &["id", "name"], false);
+    run(&loaded, "run-1", &records(vec![record(1, "one")])).unwrap();
+    let reader = Role::new(&world, "reader");
+    let views: Vec<String> = RUN_VIEWS.iter().map(|view| world.table(view)).collect();
+    // The statements of docs/operations/run-tables.md.
+    admin()
+        .batch_execute(&format!(
+            "GRANT USAGE ON SCHEMA \"{0}\" TO \"{1}\"; GRANT SELECT ON {2} TO \"{1}\"",
+            world.schema,
+            reader.0,
+            views.join(", ")
+        ))
+        .unwrap();
+    let mut client = postgres::Config::new()
+        .host("127.0.0.1")
+        .port(server_port())
+        .user(&reader.0)
+        .password(password())
+        .dbname("clyote_test")
+        .connect(postgres::NoTls)
+        .unwrap();
+    for view in &views {
+        client
+            .query(&format!("SELECT * FROM {view}"), &[])
+            .unwrap_or_else(|error| panic!("{view}: {error}"));
+    }
+    let count: i64 = client
+        .query_one(&format!("SELECT count(*) FROM {}", views[0]), &[])
+        .unwrap()
+        .get(0);
+    assert_eq!(count, 1);
+    let refused = client
+        .query(
+            &format!("SELECT path FROM {}", world.table("clyote_control_objects")),
+            &[],
+        )
+        .unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Some(&postgres::error::SqlState::INSUFFICIENT_PRIVILEGE)
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn the_run_views_are_made_once_and_left_to_a_newer_release() {
+    let world = World::new("viewversions");
+    let config = world.destination_config("append", &json!({"type": "object"}));
+    // Eight processes start at once on an empty schema: none fails, and every view is there.
+    let start = Barrier::new(8);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                start.wait();
+                drop(PgControlStore::connect(&config, &password()).unwrap());
+            });
+        }
+    });
+    for view in RUN_VIEWS {
+        assert!(world.table_exists(view), "{view}");
+    }
+    let comment = |view: &str| {
+        world.rows(&format!(
+            "SELECT obj_description(to_regclass('{}'), 'pg_class')",
+            world.table(view)
+        ))[0][0]
+            .clone()
+    };
+    let mark = |view: &str, version: u32| {
+        format!(
+            "COMMENT ON VIEW {} IS 'clyote:run-view:v{version}'",
+            world.table(view)
+        )
+    };
+
+    // A later release made these: nothing beside its view is changed, not even a missing one.
+    let mut client = admin();
+    client
+        .batch_execute(&format!(
+            "{}; DROP VIEW {}",
+            mark("clyote_runs", 99),
+            world.table("clyote_checks")
+        ))
+        .unwrap();
+    drop(PgControlStore::connect(&config, &password()).unwrap());
+    assert!(!world.table_exists("clyote_checks"));
+    assert_eq!(
+        comment("clyote_runs").as_deref(),
+        Some("clyote:run-view:v99")
+    );
+
+    // An earlier release made it: it is made again. A table that has a name keeps it.
+    client
+        .batch_execute(&format!(
+            "{}; DROP VIEW {1}; CREATE TABLE {1} (kept text)",
+            mark("clyote_runs", 0),
+            world.table("clyote_model_spend")
+        ))
+        .unwrap();
+    drop(PgControlStore::connect(&config, &password()).unwrap());
+    assert_eq!(
+        comment("clyote_runs").as_deref(),
+        Some("clyote:run-view:v1")
+    );
+    assert!(world.table_exists("clyote_checks"));
+    let kept = world.rows(&format!(
+        "SELECT count(kept)::text FROM {}",
+        world.table("clyote_model_spend")
+    ));
+    assert_eq!(kept, [texts(&[Some("0")])]);
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_stream_table_takes_the_name_of_a_view() {
+    let world = World::new("viewname");
+    let properties = plain_properties();
+    let required = ["id", "name"];
+    // A stream called `runs` writes the table `clyote_runs`.
+    let source = world.dir.join("source.yaml");
+    let pipeline = world.dir.join("pipeline.yaml");
+    let destination = world.dir.join("destination.yaml");
+    std::fs::write(
+        &source,
+        source_yaml(&properties, &required, false)
+            .replace("stream_names: [items]", "stream_names: [runs]")
+            .replace("- name: items", "- name: runs"),
+    )
+    .unwrap();
+    std::fs::write(
+        &pipeline,
+        "id: items-pipeline\nstreams:\n  - name: runs\n    sync_mode: full_refresh\nconfig: {}\n",
+    )
+    .unwrap();
+    let schema = json!({"type": "object", "properties": properties, "required": required});
+    std::fs::write(
+        &destination,
+        format!(
+            "type: postgres\nhost: 127.0.0.1\nport: {}\ndatabase: clyote_test\nusername: clyote_test\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntarget_schema: {}\ntable_prefix: clyote\nwrite_mode: append\nschema: {schema}\n",
+            world.port, world.schema
+        ),
+    )
+    .unwrap();
+    let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
+        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let rows = records(vec![record(1, "one")]);
+    for serial in ["run-1", "run-2"] {
+        let (manifest, _) = run(&loaded, serial, &rows).unwrap();
+        assert_eq!(manifest.status, TerminalStatus::Succeeded, "{serial}");
+    }
+    let written = world.rows(&format!(
+        "SELECT count(*)::text FROM {}",
+        world.table("clyote_runs")
+    ));
+    assert_eq!(written, [texts(&[Some("2")])]);
+    let kind = world.rows(&format!(
+        "SELECT relkind::text FROM pg_class WHERE oid = to_regclass('{}')",
+        world.table("clyote_runs")
+    ));
+    assert_eq!(kind, [texts(&[Some("r")])]);
+    assert!(world.table_exists("clyote_run_streams"));
+}

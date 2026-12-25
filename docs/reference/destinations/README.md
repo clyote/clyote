@@ -46,6 +46,7 @@ destination:
 
 **Experimental.** It has been tried with `gcs` against a stand-in server, and with `s3` and `azure_blob` against emulators. `bigquery` and `databricks` have not been run with a `control` block, and these five types have not been run with `type: postgres`.
 
+- **Reading the runs with SQL.** With `type: postgres`, and with a `postgres` destination, the database has [views of the runs](../../operations/run-tables.md).
 - **What stays with the data.** Staged and published objects. The batch files of an `enrich` stage also stay in the destination bucket, under `[<prefix>/]_clyote/control/enrich/<stage>/batch/`, because the model provider reads them there. So do the other records that are `enrich`'s own, under the names they have without a `control` block: the cache of model answers, the spend and stats records, the taxonomy files and the state of batch jobs.
 - **Which types take the block.** The five above, and `pubsub`, `sheets` and `kafka`, which need it for an incremental stream. `postgres`, `mysql`, `mssql`, `duckdb`, `snowflake` and `redshift` refuse it (`CLY-CONTROL-DESTINATION-UNSUPPORTED`): their rows and the commit pointer change in one transaction. `local`, `clickhouse` and `devnull` do not know the setting.
 - **The variable.** For `bigquery` and `databricks`, a `control` block and a `CLYOTE_CONTROL_BUCKET` that name two places are refused (`CLY-CONTROL-CONFLICT`). `staging_method: load_job` reads from the control bucket, so it needs a `gcs` bucket with no prefix.

@@ -6,6 +6,7 @@
 //! * [`config`]: the destination document, its validation, and the registration;
 //! * `control`: the pipeline, the control table and the transaction-bound control port;
 //! * `block_control`: the same table as the `control` location of another destination;
+//! * `run_views`: the SQL views of the runs beside that table;
 //! * `sink`: page-bounded staging with `COPY` into session-local tables;
 //! * `ddl`: creating and widening the stream tables;
 //! * `publish`: the publication transaction and the decision after a lost commit answer;
@@ -23,6 +24,7 @@ mod publish;
 mod receipt;
 mod refusal;
 mod run;
+mod run_views;
 mod runtime;
 mod sink;
 mod sql;

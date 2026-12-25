@@ -141,6 +141,15 @@ destination_tests=(
   a_table_with_both_column_names_is_refused_and_no_table_changes
   the_winner_of_each_key_follows_the_shared_parity_fixture
   a_postgres_control_location_lets_the_bucket_be_cleaned
+  the_run_views_tell_the_runs_their_streams_and_the_cursor
+  the_run_views_show_the_lease_and_both_attempts_of_a_retried_run
+  the_run_views_keep_the_checks_that_stopped_a_run
+  the_run_views_follow_the_archive_and_pass_over_a_record_they_cannot_read
+  the_run_views_answer_over_fifty_thousand_runs
+  a_role_without_create_still_runs_and_no_view_is_made
+  a_reader_granted_the_views_cannot_read_the_control_table
+  the_run_views_are_made_once_and_left_to_a_newer_release
+  a_stream_table_takes_the_name_of_a_view
 )
 for test in "${destination_tests[@]}"; do
   check destination "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres --features destination --test destination_db "$test" -- --ignored --exact --nocapture

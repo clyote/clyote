@@ -67,6 +67,9 @@ All tables live in `target_schema`.
 * **`clyote_control_objects`** holds the commit pointer, the terminal record of each run and the
   other control records. It is created with `CREATE TABLE IF NOT EXISTS`, under a transaction
   advisory lock that serializes only this DDL. The lease never depends on that lock.
+* **Views of the runs.** Six read-only views beside the control table answer how the runs went, with
+  SQL: [Read the runs with SQL](../../operations/run-tables.md). A stream whose table would have the
+  name of one of them takes the name.
 * **`<table_prefix>_<stream>`** holds one stream. For a stream with a namespace the name is
   `<table_prefix>_<namespace>_<stream>`. It has one typed column per top-level property of the
   schema, a `_clyote_record_json jsonb` column that holds the whole record, and the control columns
@@ -297,3 +300,5 @@ to temporary files.
   reads, and the run's output lists the tables.
 * The role needs `CREATE` on the database when the target schema does not exist, `CREATE` on the
   schema when a table does not exist, and `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the tables.
+  The [views of the runs](../../operations/run-tables.md#how-the-views-are-made) need `CREATE` on the
+  schema once; a role without it runs all the same.

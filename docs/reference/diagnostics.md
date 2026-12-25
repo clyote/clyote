@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1016 codes in 118 families.
+1017 codes in 118 families.
 
 ## adapter
 
@@ -1065,6 +1065,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-POSTGRES-IDENTIFIER-INVALID` | A schema, table or stream name is not a simple PostgreSQL identifier. | Start each name with a letter or underscore, then use only letters, digits and underscores. |
 | `CLY-POSTGRES-PASSWORD-REFERENCE-MISSING` | The PostgreSQL source has no password in secrets. | Supply the password by reference at secrets.password. |
 | `CLY-POSTGRES-PRIMARY-KEY-INVALID` | A stream's primary_key is not a non-empty list of safe column names. | Set primary_key to a non-empty array of simple column names. |
+| `CLY-POSTGRES-RUN-VIEWS-NOT-CREATED` | The SQL views of the runs could not be made beside the control table; the run goes on without them. | Grant CREATE on the schema to the role of the run, or run once as the views' owner; docs/operations/run-tables.md has the statements. |
 | `CLY-POSTGRES-SCHEMA-INVALID` | A stream's json_schema is not a JSON Schema object. | Set json_schema to a JSON Schema object for the stream. |
 | `CLY-POSTGRES-SELECTION-INVALID` | The pipeline's stream selection is invalid: it selects no stream, an undeclared or repeated stream, or a bad sync_mode. | Select each declared stream once, with sync_mode full_refresh or incremental, and a cursor_field for incremental. |
 | `CLY-POSTGRES-SOURCE-INVALID` | The PostgreSQL manifest has an unknown top-level field or a kind other than postgres. | Set kind to postgres and keep only the kind and streams fields at the top level. |

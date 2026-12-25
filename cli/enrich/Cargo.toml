@@ -82,6 +82,8 @@ tokio.workspace = true
 crc32c.workspace = true
 url.workspace = true
 clyote-pubsub = { path = "../../providers/gcp/pubsub" }
+# `tests/table_destinations.rs` reads the SQL views of the runs after a stage wrote to PostgreSQL.
+postgres = "0.19.12"
 
 [lints]
 workspace = true

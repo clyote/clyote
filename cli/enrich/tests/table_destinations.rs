@@ -112,6 +112,42 @@ fn a_stage_enriches_into_its_own_postgres_table() {
         &|records| json!([{"stream": STREAM_KEY, "schema": schema, "table": "clyote_memo_enrichment", "records": records}]),
         3,
     );
+    the_views_tell_what_the_stage_did(port, &schema);
+}
+
+/// The stage's runs, and what each of the two that enriched something paid the model, as the SQL
+/// views of the schema give them (docs/operations/run-tables.md).
+#[cfg(feature = "postgres-destination")]
+fn the_views_tell_what_the_stage_did(port: u16, schema: &str) {
+    let mut client = postgres::Config::new()
+        .host("127.0.0.1")
+        .port(port)
+        .user("clyote_test")
+        .password(std::env::var("CLYOTE_TEST_PG_PASSWORD").expect("CLYOTE_TEST_PG_PASSWORD"))
+        .dbname("clyote_test")
+        .connect(postgres::NoTls)
+        .expect("connect to the disposable server");
+    let mut keys = |sql: String| -> Vec<String> {
+        client
+            .query(&sql, &[])
+            .unwrap_or_else(|error| panic!("{sql}: {error}"))
+            .iter()
+            .map(|row| row.get(0))
+            .collect()
+    };
+    let ran = keys(format!(
+        "SELECT run_id FROM \"{schema}\".clyote_runs \
+         WHERE pipeline_id = 'surveys-tables' AND state = 'succeeded' ORDER BY run_id"
+    ));
+    for run in ["tables-1", "tables-3"] {
+        assert!(ran.iter().any(|ran| ran == run), "{run}: {ran:?}");
+    }
+    let paid = keys(format!(
+        "SELECT run_id FROM \"{schema}\".clyote_model_spend \
+         WHERE pipeline_id = 'surveys-tables' AND provider_calls > 0 AND input_tokens IS NOT NULL \
+         GROUP BY run_id ORDER BY run_id"
+    ));
+    assert_eq!(paid, ["tables-1", "tables-3"]);
 }
 
 /// Against a disposable loopback MySQL, the fixture the adapter's own tests use, and an empty

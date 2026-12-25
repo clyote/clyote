@@ -2,6 +2,7 @@
 //!
 //! PostgreSQL DDL is transactional, so a table created or widened here exists only if the run
 //! commits. The destination creates tables and adds columns; it never drops or retypes anything.
+use super::run_views::is_run_view;
 use super::sql::{
     add_column_sql, alter_type_sql, comment_sql, create_key_index_sql, create_table_sql,
     drop_not_null_sql, ownership_marker, qualified, quote_ident,
@@ -45,7 +46,8 @@ pub(crate) struct ExistingColumn {
 
 /// Make the stream table fit the record schema, or refuse.
 ///
-/// * A table that is absent is created and marked with the pipeline that owns it.
+/// * A table that is absent is created and marked with the pipeline that owns it. A SQL view of
+///   the runs that stands under the name is dropped first: the data takes the name.
 /// * A table that exists must carry that mark: a table somebody else made, or another pipeline's,
 ///   is never written.
 /// * A column the schema declares and the table lacks is added, nullable; a column of the output
@@ -74,6 +76,23 @@ pub(crate) fn ensure_table(
             &[&schema, &table],
         )
         .map_err(|error| super::refusal::saw(&error, "database_schema_failed"))?;
+    let found = match found {
+        Some(row)
+            if is_run_view(
+                row.get::<_, String>(0).as_str(),
+                row.get::<_, Option<String>>(1).as_deref(),
+            ) =>
+        {
+            transaction
+                .batch_execute(&format!("DROP VIEW {target}"))
+                .map_err(|error| super::refusal::saw(&error, "database_schema_failed"))?;
+            clyote_core::errln!(
+                "The SQL view {schema}.{table} of the runs is dropped: the table of a stream takes its name."
+            );
+            None
+        }
+        other => other,
+    };
     match found {
         None => {
             transaction
