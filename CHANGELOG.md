@@ -16,6 +16,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **Templates:** `replace`, `join` and `regex_replace` refuse a text over 64 KiB before they build it, and `day_delta` refuses a day count outside the range of a date.
 - A cursor of format `%Y-%m-%dT%H` reads a value with a letter outside ASCII as no date, with the usual error.
 
+### Security
+
+- **`protect` follows names joined with dots.** A source can send `address.street`, or the first names of a longer path such as `a.b` of `a.b.c`, as one key: the field under it is hashed or dropped, and such a key in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
+
 ## [0.4.2] - 2026-12-25
 
 ### Added
