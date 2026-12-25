@@ -12,7 +12,7 @@ The release image is published at `ghcr.io/clyote/clyote`. [`deploy/resolve-imag
 
 The builder checks each manifest against the [SHA-256 allowlist](../../sources/image-manifest-allowlist.sha256) before installing it under `/usr/share/clyote/manifests/<name>.yaml`. `clyote create pipeline --source <name>` copies a shipped manifest into `manifests/<name>/` of the project, where a Pipeline that names the manifest by id finds it. Supply other manifests through the [deployment configuration](clyote-config-outside-image.md).
 
-The runtime is a distroless Debian 13 base, pinned by digest: glibc, the certificate authorities and time zones, with `libgcc_s` and `tini` from the Debian image of the same release, pinned too. It has no shell and no package manager. It runs as `clyote` (UID and GID 65532), in the directory `/home/clyote`, which is its `HOME`.
+The runtime is a distroless Debian 13 base, pinned by digest: glibc, the certificate authorities and time zones, with `libgcc_s` and `tini` from the Debian image of the same release, pinned too. It has no shell and no package manager; to trust an authority of your own, see [a private certificate authority](egress.md#a-private-certificate-authority). It runs as `clyote` (UID and GID 65532), in the directory `/home/clyote`, which is its `HOME`.
 
 So `command` and a health check take the program and its arguments as a list: `run`, `serve` and `ops` work as before, and a line for `/bin/sh -c` does not. `docker exec` runs only what the image has, such as `docker exec <container> clyote --version`.
 

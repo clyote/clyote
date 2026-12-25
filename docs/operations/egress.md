@@ -185,8 +185,54 @@ The attachment backup (`clyote ops attachments`) never takes plain HTTP.
 
 ## A private certificate authority
 
+A server whose certificate an authority of your own signed is refused until Clyote trusts that
+authority. Trust it for [every connection of the process](#for-every-connection-of-the-process), or
+for [one source](#for-one-source). Neither turns verification off.
+
+### For every connection of the process
+
+On Linux, the release image included, Clyote trusts the certificate authorities of the system. The
+image holds those of its Debian base, in `/etc/ssl/certs/ca-certificates.crt`. Two variables name
+others:
+
+| Variable | Holds |
+| --- | --- |
+| `SSL_CERT_FILE` | A PEM file of certificate authority certificates. |
+| `SSL_CERT_DIR` | A directory of PEM files. Every file in it is read; a directory inside it is not. |
+
+**With either one set, Clyote trusts what they name instead of the system's authorities.** Put the
+public authorities in the file too, or a public service is refused. On a Debian or Ubuntu machine,
+this makes a file that holds both:
+
+```sh
+cat /etc/ssl/certs/ca-certificates.crt own-ca.pem > ca-bundle.pem
+```
+
+Mount `ca-bundle.pem` into the container and set `SSL_CERT_FILE` to its path there.
+
+| Connection | Reads the two variables |
+| --- | --- |
+| HTTPS: sources, destinations reached over HTTP, bucket storage, secret managers, model providers, notification targets, OpenTelemetry export | yes |
+| gRPC, the Google client libraries included | yes |
+| PostgreSQL, Kafka and SQL Server: sources, destinations and control state | yes |
+| MySQL | **no** |
+
+The MySQL source and destination trust a list of public authorities that is compiled into Clyote.
+Neither variable nor the system's authorities add to it, so a MySQL server whose certificate a
+private authority signed is refused.
+
+On macOS and Windows, HTTPS, PostgreSQL and Kafka ask the operating system and do not read the two
+variables: add the authority to the keychain or to the certificate store. gRPC and SQL Server do
+read them there, and then trust only what they name, so leave them unset.
+
+`clyote mcp` hands both variables to the commands it starts (see [its safety rules](mcp.md#safety)).
+
+### For one source
+
 `network.extra_ca_file` is an absolute path to a PEM file of certificate authority certificates.
-The certificates are added to the platform's trusted roots for `https://` requests of the source:
+The certificates are added to the trusted roots for the `https://`, gRPC and WebSocket requests of
+the source and for its [notification targets](notify.md). They do not reach the destination, a
+database source or the other services of the run:
 
 ```yaml
 api_version: clyote/v1

@@ -47,7 +47,7 @@ The client sends to a partition it names, so the destination chooses the partiti
 | --- | --- | --- |
 | `bootstrap_servers` | Yes | The brokers to ask first, each as `host:port` (a bracketed host for an IPv6 address). At most 16, none twice. The client learns the rest of the cluster from them. |
 | `topic` | Yes | The topic. Letters, digits, `.`, `_` and `-`, at most 249 bytes. |
-| `tls` | No | Whether the connection uses TLS (default `true`). The broker's certificate is checked against the platform trust store. A private certificate authority has to be in that store; the destination has no setting for one. |
+| `tls` | No | Whether the connection uses TLS (default `true`). The broker's certificate is checked against the platform trust store. A private certificate authority has to be in that store; the destination has no setting for one (see [a private certificate authority](../../operations/egress.md#for-every-connection-of-the-process)). |
 | `sasl_mechanism` | No | `plain`, `scram-sha-256` or `scram-sha-512`. Set it with `sasl_username` and `sasl_password_secret`, or set none of the three. |
 | `sasl_username` | With `sasl_mechanism` | The user name of the login. |
 | `sasl_password_secret` | With `sasl_mechanism` | A secret reference to the password. The password is never a field of a document, a log line or a diagnostic. The resolved version is recorded with the run. |
