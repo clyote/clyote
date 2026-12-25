@@ -21,6 +21,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **`ndjson` streaming sources** read the last line of a response the server ends without a line feed, when it is a whole JSON object. It was dropped.
 - A CSV answer that starts with a byte order mark is read like one without. The mark was part of the first column's name, and the column was null.
 - A `CLYOTE_INSTANCE_MEMORY_BYTES` that is not a whole number of bytes, such as `2Gi`, now logs a WARNING that says it is not read. The limits are as before.
 - **MCP:** a run into a table of any destination names its streams as `stream` arguments take them, as one into BigQuery or DuckDB does.
