@@ -25,6 +25,7 @@ use clyote_core::execution::{
 };
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
+use clyote_core::sources::columns::refuse_missing;
 use clyote_core::sources::{
     SelectedSourceStream, SourceCursorKind, SourceDocumentPlan, SourceRunContext,
     SourceStreamDefinition, TableSample,
@@ -689,6 +690,22 @@ fn open_snapshot(session: &mut dyn CaptureSession) -> Result<BinlogCoord, Execut
     read_binlog_status(session)
 }
 
+/// The refusal that names a column of `listed` that the table does not have, for a read the
+/// server refused; `None` when it has them all, or when that cannot be asked.
+pub(crate) fn missing_column(
+    session: &mut dyn CaptureSession,
+    database: &str,
+    table: &str,
+    listed: &[String],
+) -> Option<ExecutionError> {
+    let held: Vec<String> = load_column_metadata(session, database, table)
+        .ok()?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    refuse_missing(listed, &held, &format!("{database}.{table}"))
+}
+
 /// Each column of a table with its declared type, in the order a row of the log holds them.
 /// Generated and invisible columns are among them. The type of a text column carries its
 /// character set ([`charset::declared`]).
@@ -1163,7 +1180,14 @@ pub(crate) fn execute_cdc(
                 table,
                 select_list.as_deref(),
                 row_limit,
-            )?;
+            )
+            .map_err(|error| match (error, &selected_columns) {
+                (ExecutionError::Http, Some(listed)) => {
+                    missing_column(&mut session, database, table, listed)
+                        .unwrap_or(ExecutionError::Http)
+                }
+                (error, _) => error,
+            })?;
             context
                 .sink
                 .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
