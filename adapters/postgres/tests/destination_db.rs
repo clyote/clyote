@@ -1819,6 +1819,29 @@ fn a_connection_killed_during_a_window_commit_keeps_the_last_one() {
 
 #[test]
 #[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_window_commit_whose_answer_cannot_be_read_is_unknown() {
+    let mut world = World::new("unreadwindow");
+    let relay = Relay::start_unreachable_after_cut(Cut::AfterCommitSent);
+    // The first window goes through: the cut falls on the second.
+    relay.skip.store(1, Ordering::SeqCst);
+    world.port = relay.port;
+    let loaded = windowed(&mut world, "append");
+    let failed = run_daily(&loaded, "run-1", &mut daily(None), 1_000);
+    assert!(
+        relay.fired.load(Ordering::SeqCst),
+        "the relay never saw the COMMIT"
+    );
+    assert_eq!(
+        run_outcome_state(&failed),
+        ("unknown", Some("commit_outcome_unknown"))
+    );
+    // The server finishes the transaction it was handed whatever the client does.
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1"), (2, "day-2")]));
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
 fn a_failed_run_keeps_its_window_commits_and_says_so() {
     let mut world = World::new("failedwindows");
     let loaded = windowed(&mut world, "append");

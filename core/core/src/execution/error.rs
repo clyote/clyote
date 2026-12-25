@@ -573,6 +573,8 @@ pub enum ExecutionError {
     CheckpointCommit,
     CheckpointOutcomeUnknown,
     CheckpointWriteNotApplied,
+    /// A checkpoint appends under an identity that does not continue the committed one.
+    CheckpointAppendIdentityMismatch,
     /// A response rule requested bounded datetime request-window splitting.
     RequestWindowSplitRequested,
     /// A request window could not be subdivided within configured bounds.
@@ -777,7 +779,8 @@ impl ExecutionError {
             Self::Cancelled => FailureKind::Cancelled,
             Self::CheckpointCommit
             | Self::CheckpointOutcomeUnknown
-            | Self::CheckpointWriteNotApplied => FailureKind::Checkpoint,
+            | Self::CheckpointWriteNotApplied
+            | Self::CheckpointAppendIdentityMismatch => FailureKind::Checkpoint,
             Self::Configuration
             | Self::AddedValueNotScalar(_)
             | Self::BudgetGroupMismatch
@@ -879,6 +882,7 @@ impl ExecutionError {
             Self::CheckpointCommit => "CLY-EXECUTION-CHECKPOINT-COMMIT",
             Self::CheckpointOutcomeUnknown => "CLY-COMMIT-OUTCOME-UNKNOWN",
             Self::CheckpointWriteNotApplied => "CLY-COMMIT-STORE-FAILURE",
+            Self::CheckpointAppendIdentityMismatch => "CLY-COMMIT-APPEND-IDENTITY-MISMATCH",
             Self::RequestWindowSplitRequested => "CLY-EXECUTION-REQUEST-WINDOW-SPLIT-REQUESTED",
             Self::NextPageUrlRejected => "CLY-EXECUTION-NEXT-PAGE-URL-REJECTED",
             Self::OAuthTokenEndpoint => "CLY-EXECUTION-OAUTH-TOKEN-ENDPOINT",

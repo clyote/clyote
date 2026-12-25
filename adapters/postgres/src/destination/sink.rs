@@ -238,12 +238,12 @@ fn commit_unit(
         // it holds the next generation only when this transaction landed.
         Err(_) => {
             refusal::saw_connection_lost();
-            let landed = after_lost_commit(&mut session, &objects, &pointer_path, |_, held| {
+            match after_lost_commit(&mut session, &objects, &pointer_path, |_, held| {
                 Ok(held == Some(next_signed))
-            })
-            .unwrap_or(false);
-            if !landed {
-                return Err("database_commit_failed");
+            }) {
+                Ok(true) => {}
+                Ok(false) => return Err("database_commit_failed"),
+                Err(()) => return Err("commit_outcome_unknown"),
             }
         }
     }
@@ -688,6 +688,7 @@ fn pointer_refusal(error: &CommitError) -> &'static str {
         CommitError::ConcurrentModification => "pointer_conflict",
         CommitError::LeaseExpired => "lease_expired",
         CommitError::FencedOwner => "lease_lost",
+        CommitError::AppendIdentityMismatch => "append_identity_mismatch",
         _ => "pointer_invalid",
     }
 }
@@ -749,7 +750,11 @@ impl clyote_core::execution::RecordSink for PostgresRecordSink {
         self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
             .map_err(|code| {
                 refusal::note(code);
-                ExecutionError::CheckpointCommit
+                match code {
+                    "commit_outcome_unknown" => ExecutionError::CheckpointOutcomeUnknown,
+                    "append_identity_mismatch" => ExecutionError::CheckpointAppendIdentityMismatch,
+                    _ => ExecutionError::CheckpointCommit,
+                }
             })
     }
 

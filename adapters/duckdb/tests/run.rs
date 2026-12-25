@@ -911,6 +911,138 @@ fn a_failed_checkpoint_transaction_leaves_no_rows_and_no_cursor() {
 }
 
 #[test]
+fn a_lost_answer_of_a_window_commit_is_read_back_from_the_pointer() {
+    use clyote_duckdb::RepairCommitFault;
+    for (name, fault) in [
+        ("window-landed", RepairCommitFault::LoseReply),
+        ("window-not-landed", RepairCommitFault::Rollback),
+        ("window-unread", RepairCommitFault::LoseReplyUnreadable),
+    ] {
+        let workspace = Workspace::new(name);
+        let database = workspace.dir.join("out.duckdb");
+        let loaded = load_incremental(
+            &workspace,
+            &database,
+            "commit_granularity: window\n",
+            "incremental",
+        )
+        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+        let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+        // The second window's commit takes the fault.
+        control.inject_repair_commit_fault(1, fault);
+        let mut http = DailyHttp {
+            requests: Arc::new(std::sync::Mutex::new(Vec::new())),
+            fail_on: None,
+            ahead_days: 0,
+            tamper_on: None,
+            empty: false,
+            only_on: None,
+        };
+        let outcome = run_events(&loaded, &mut control, "run-1", &mut http);
+        match fault {
+            RepairCommitFault::LoseReply => {
+                assert_eq!(outcome.unwrap().0.status, TerminalStatus::Succeeded);
+                assert_eq!(event_ids(&control), [1, 2, 3, 4]);
+            }
+            RepairCommitFault::Rollback => {
+                assert!(
+                    !outcome
+                        .is_ok_and(|(manifest, _)| manifest.status == TerminalStatus::Succeeded)
+                );
+                assert_eq!(event_ids(&control), [1]);
+                assert_eq!(
+                    committed_cursor(&mut control).as_deref(),
+                    Some("2024-01-01")
+                );
+            }
+            RepairCommitFault::LoseReplyUnreadable => {
+                let failure = outcome.expect_err("an unread commit is not a result");
+                assert_eq!(failure.safe_code(), "commit_outcome_unknown");
+                assert_eq!(event_ids(&control), [1, 2]);
+            }
+        }
+    }
+}
+
+/// Gives the committed view another identity before the second window is answered.
+struct OtherIdentityHttp {
+    inner: DailyHttp,
+    connection: clyote_duckdb::SharedConnection,
+}
+
+impl HttpPort for OtherIdentityHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        if request.url.contains("start=2024-01-02") {
+            let path = "pipelines/events-pipeline/commit-pointer.json";
+            let connection = self.connection.lock().unwrap();
+            let bytes: Vec<u8> = connection
+                .query_row(
+                    "SELECT bytes FROM clyote_control_objects WHERE path = ?",
+                    duckdb::params![path],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut pointer: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            pointer["external_streams"]["events"]["identity"]["schema"] = "0".repeat(64).into();
+            connection
+                .execute(
+                    "UPDATE clyote_control_objects SET bytes = ? WHERE path = ?",
+                    duckdb::params![serde_json::to_vec(&pointer).unwrap(), path],
+                )
+                .unwrap();
+        }
+        self.inner.send(request, max_bytes, timeout)
+    }
+}
+
+#[test]
+fn a_window_commit_under_another_identity_keeps_the_mismatch_code() {
+    let workspace = Workspace::new("window-identity");
+    let database = workspace.dir.join("out.duckdb");
+    let loaded = load_incremental(
+        &workspace,
+        &database,
+        "commit_granularity: window\n",
+        "incremental",
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let mut http = OtherIdentityHttp {
+        inner: DailyHttp {
+            requests: Arc::new(std::sync::Mutex::new(Vec::new())),
+            fail_on: None,
+            ahead_days: 0,
+            tamper_on: None,
+            empty: false,
+            only_on: None,
+        },
+        connection: control.connection(),
+    };
+    let (manifest, _) = clyote_duckdb::run_duckdb_with_ports(
+        &loaded,
+        "run-1",
+        "attempt-run-1",
+        "owner",
+        &limits(),
+        &mut control,
+        &mut http,
+        &mut NoSecrets,
+        &mut clyote_core::execution::SystemClock::default(),
+        &NotCancelled,
+        clyote_duckdb::duckdb_run_lease_policy(60).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest.status, TerminalStatus::Failed);
+    assert_eq!(manifest.safe_error_code.as_deref(), Some("commit_failed"));
+    assert_eq!(event_ids(&control), [1]);
+}
+
+#[test]
 fn a_checkpoint_is_skipped_when_the_source_returned_records_beyond_the_interval() {
     let workspace = Workspace::new("checkpoint-unsafe");
     let database = workspace.dir.join("out.duckdb");

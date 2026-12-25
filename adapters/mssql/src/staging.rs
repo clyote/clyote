@@ -600,11 +600,12 @@ fn commit_unit(
             .session
             .batch("COMMIT TRANSACTION;", REPAIR_STATEMENT)
             .is_err()
-            && !tx
-                .read(&path, REPAIR_STATEMENT)
-                .is_ok_and(|held| held.is_some_and(|held| held.generation == generation))
         {
-            return Err(CommitError::OutcomeUnknown);
+            match tx.read(&path, REPAIR_STATEMENT) {
+                Ok(Some(held)) if held.generation == generation => {}
+                Ok(_) => return Err(CommitError::StoreFailure),
+                Err(_) => return Err(CommitError::OutcomeUnknown),
+            }
         }
         Ok(Some(Landed {
             generation,
@@ -680,9 +681,15 @@ impl RecordSink for Staging {
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> SinkResult<Option<u64>> {
         self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
-            .map_err(|_| {
-                refusal::note("database_commit_failed");
-                ExecutionError::CheckpointCommit
+            .map_err(|error| match error {
+                CommitError::OutcomeUnknown => ExecutionError::CheckpointOutcomeUnknown,
+                CommitError::AppendIdentityMismatch => {
+                    ExecutionError::CheckpointAppendIdentityMismatch
+                }
+                _ => {
+                    refusal::note("database_commit_failed");
+                    ExecutionError::CheckpointCommit
+                }
             })
     }
 

@@ -250,7 +250,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     .and_then(|supervisor| supervisor.pointer_generation());
                 self.sink
                     .checkpoint(index, &checkpoint, expected)
-                    .map_err(|_| ExecutionError::Sink)?
+                    .map_err(|error| match error {
+                        ExecutionError::CheckpointOutcomeUnknown
+                        | ExecutionError::CheckpointAppendIdentityMismatch => error,
+                        _ => ExecutionError::Sink,
+                    })?
             }
         };
         if let (Some(generation), Some(supervisor)) =

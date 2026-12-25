@@ -359,10 +359,13 @@ impl Sink {
         };
         if let Err(error) = db.commit() {
             self.replace_lost(&mut db);
-            if error != CommitError::OutcomeUnknown
-                || !pointer_reached(&mut db, &path, expected + 1)
-            {
+            if error != CommitError::OutcomeUnknown {
                 return Err(error);
+            }
+            match pointer_reached(&mut db, &path, expected + 1) {
+                Ok(true) => {}
+                Ok(false) => return Err(STORAGE),
+                Err(_) => return Err(CommitError::OutcomeUnknown),
             }
         }
         Ok(Some(landed))
@@ -748,18 +751,17 @@ impl Sink {
 }
 
 /// Whether the pointer holds `generation`, read under its row's lock: a commit the server is
-/// still finishing for a lost connection holds that lock, so this waits for it.
-fn pointer_reached(db: &mut Session, path: &str, generation: u64) -> bool {
-    if db.text("START TRANSACTION", IO).is_err() {
-        return false;
-    }
+/// still finishing for a lost connection holds that lock, so this waits for it. An error when the
+/// pointer could not be read.
+fn pointer_reached(db: &mut Session, path: &str, generation: u64) -> Result<bool> {
+    db.text("START TRANSACTION", IO)?;
     let held: Result<Vec<u64>> = db.query(
         "SELECT generation FROM clyote_control_objects WHERE path = ? FOR UPDATE",
         (path,),
         IO,
     );
     let _ = db.text("ROLLBACK", IO);
-    held.is_ok_and(|held| held == [generation])
+    Ok(held? == [generation])
 }
 
 /// A contract cell as the JSON value its column's kind takes.
@@ -852,9 +854,15 @@ impl RecordSink for Sink {
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> std::result::Result<Option<u64>, ExecutionError> {
         self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
-            .map_err(|_| {
-                refusal::note("database_commit_failed");
-                ExecutionError::CheckpointCommit
+            .map_err(|error| match error {
+                CommitError::OutcomeUnknown => ExecutionError::CheckpointOutcomeUnknown,
+                CommitError::AppendIdentityMismatch => {
+                    ExecutionError::CheckpointAppendIdentityMismatch
+                }
+                _ => {
+                    refusal::note("database_commit_failed");
+                    ExecutionError::CheckpointCommit
+                }
             })
     }
 
