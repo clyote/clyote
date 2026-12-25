@@ -6,6 +6,8 @@ use clyote_core::sources::columns::refuse_missing;
 use duckdb::Connection;
 use serde_json::{Map, Value};
 
+use crate::quote_identifier;
+
 pub(crate) fn refused_source(code: &'static str, detail: String) -> ExecutionError {
     ExecutionError::SourceRefused(SourceRefusal { code, detail })
 }
@@ -60,6 +62,45 @@ pub(crate) fn read_refused(
         }
     }
     query_failed(format!("Table {name}."))
+}
+
+/// Refuse `schema.table` when reading it takes another file and the source does not allow that:
+/// the engine then refuses to bind it, before a row is asked for. Any other failure is left to
+/// the read that meets it.
+pub(crate) fn refuse_outside(
+    connection: &Connection,
+    schema: &str,
+    table: &str,
+) -> Result<(), ExecutionError> {
+    let sql = format!(
+        "SELECT 1 FROM {}.{} LIMIT 0",
+        quote_identifier(schema),
+        quote_identifier(table)
+    );
+    let bound = connection
+        .prepare(&sql)
+        .and_then(|mut statement| statement.query([]).map(|_| ()));
+    match bound {
+        Err(error) => outside(&error, schema, table).map_or(Ok(()), Err),
+        Ok(()) => Ok(()),
+    }
+}
+
+/// The refusal of a read that reaches for a file the source does not allow; `None` for any other
+/// failure. The engine's message is only looked into, never shown.
+pub(crate) fn outside(error: &duckdb::Error, schema: &str, table: &str) -> Option<ExecutionError> {
+    error
+        .to_string()
+        .contains("file system operations are disabled by configuration")
+        .then(|| {
+            refused_source(
+                "CLY-DUCKDB-SOURCE-EXTERNAL-FILE",
+                format!(
+                    "{schema}.{table} reads another file. If you trust this database file, set \
+                     external_files: true in the source config."
+                ),
+            )
+        })
 }
 
 pub(crate) fn query_failed(detail: String) -> ExecutionError {
