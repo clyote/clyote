@@ -231,6 +231,11 @@ pub fn note_failure(component: &'static str, step: &'static str, error: &Executi
     {
         SOURCE_MESSAGE.with(|noted| *noted.borrow_mut() = Some(message.as_str().to_owned()));
     }
+    // The `failure_message` of a window that cannot be split further, masked where the error was
+    // made. It is what ended the run, so it takes the place of a rule's message.
+    if let ExecutionError::RequestWindowSplitNoProgress(Some(message)) = error.primary_error() {
+        SOURCE_MESSAGE.with(|noted| *noted.borrow_mut() = Some(message.clone()));
+    }
     let (reason, file_key, workers) = match error.primary_error() {
         ExecutionError::FileLanding(fault) => (
             Some(fault.reason).filter(|reason| is_safe_token(reason)),

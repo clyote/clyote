@@ -87,15 +87,23 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 Ok(PageFlow::Reread)
             }
             ExecutionError::RequestWindowSplitRequested => {
+                let message = stream
+                    .window_split
+                    .as_ref()
+                    .and_then(|policy| policy.failure_message.as_deref())
+                    .and_then(|text| self.usage.secrets().written(text));
                 let no_progress = || {
                     ExecutionError::RequestWindowSplitNoProgress(
-                        stream
-                            .window_split
-                            .as_ref()
-                            .and_then(|policy| policy.failure_message.clone()),
+                        message.as_ref().map(|message| message.as_str().to_owned()),
                     )
                 };
-                let Some((first, second)) = split_request_window(stream, interval)? else {
+                // Its own refusals carry the text as the manifest writes it.
+                let split =
+                    split_request_window(stream, interval).map_err(|error| match error {
+                        ExecutionError::RequestWindowSplitNoProgress(_) => no_progress(),
+                        other => other,
+                    })?;
+                let Some((first, second)) = split else {
                     return Err(no_progress());
                 };
                 if split_depth >= 10 {

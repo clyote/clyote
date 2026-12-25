@@ -43,6 +43,21 @@ fn a_step_body_notes_the_step_it_failed_in() {
 }
 
 #[test]
+fn the_message_of_a_window_that_splits_no_further_is_kept_for_the_person() {
+    let _ = take_source_message();
+    note_failure(
+        "source",
+        "extract",
+        &ExecutionError::RequestWindowSplitNoProgress(Some("Ask for fewer days.".to_owned())),
+    );
+    assert_eq!(
+        take_source_message().as_deref(),
+        Some("Ask for fewer days.")
+    );
+    let _ = take_failure();
+}
+
+#[test]
 fn a_code_never_carries_a_value() {
     let http = ExecutionError::RequestWindowSplitNoProgress(Some("a provider message".to_owned()));
     assert_eq!(
