@@ -287,6 +287,24 @@ fn a_table_that_fits_only_without_the_runs_rows_takes_the_next_run() {
 }
 
 #[test]
+fn a_schema_change_writes_every_file_again_between_compactions() {
+    let mut project = project("evolved", "parquet", "append_deduped");
+    project.destination["compact_every_runs"] = json!(3);
+    let mut store = Store::new("evolved");
+    let bounds = Bounds::records(32);
+    let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
+    project.destination["schema"]["properties"]["note"] = json!({"type": "string"});
+
+    let evolved = commit(&project, &mut store, "r2", rows(5..=5, 2), &bounds);
+
+    assert!(
+        seed.iter().all(|object| !evolved.contains(object)),
+        "no file of the earlier schema stays: {evolved:?}"
+    );
+    assert_eq!(records(&evolved), 5);
+}
+
+#[test]
 fn a_table_that_fits_is_merged_whole() {
     let project = project("fits", "parquet", "append_deduped");
     let mut store = Store::new("fits");

@@ -364,7 +364,10 @@ impl ExecutionPlan {
                     let half_full = records.saturating_mul(2) >= limits.records as u64
                         || bytes.saturating_mul(2)
                             >= limits.total_bytes.min(crate::dedup::MAX_DEDUP_BYTES) as u64;
+                    // A delta beside files of an earlier schema would take that schema out of the
+                    // view's identity, and no later run would write those files again.
                     let appends_delta = interval > 1
+                        && !previous.schema_changed
                         && !previous_objects.is_empty()
                         && !half_full
                         && view_runs(previous_objects, pipeline_id) < interval as usize;
