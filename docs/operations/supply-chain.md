@@ -12,11 +12,12 @@ NFR-10 asks CI to check dependency vulnerabilities and licenses, to update depen
 | Workflow policy | `cli/extract/tests/workflow_policy.rs`, run by `cargo test` | Every workflow in `.github/workflows/` |
 | zizmor 1.33.1 | job `zizmor` | Weaknesses of severity high and above in the workflows and in the Dependabot configuration |
 | grype 0.124.0, through [`dev/scripts/scan-image.sh`](../../dev/scripts/scan-image.sh) | job `grype`, and `.github/workflows/compose.yml` | Vulnerabilities of the image of severity high and above that have a fix |
+| `cargo fuzz`, the targets of [`dev/fuzz`](../../dev/fuzz/README.md) | job `fuzz`, on the weekly run and on demand only | Five minutes for each parser; a crash fails the job and its input is kept |
 | Audit record | this page, section of 2026-11-26 | The advisories found, fixed and accepted, with the follow-up that removes each acceptance |
 
 The job `deny` runs the first two tools: they read the same advisory database and the same `Cargo.lock`. The `cargo audit` steps run even when `cargo deny` fails, so one run reports both. The workflow runs on pull requests that change `Cargo.lock`, a `Cargo.toml`, `deny.toml`, `.cargo/audit.toml`, `dev/scripts/gate.sh`, `dev/scripts/scan-image.sh`, `deploy/Dockerfile`, `.github/dependabot.yml` or a workflow. It also runs on push to `main`, every Monday at 04:23 UTC and on demand. The weekly run finds advisories that appear without a code change.
 
-The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow installs `cargo-deny` 0.20.2 and `cargo-audit` 0.23.0 with `cargo install --locked`. Change a tool version in the workflow and in this page together. zizmor and grype run from their images, pinned by version and digest, in the workflow and in `scan-image.sh`.
+The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow installs `cargo-deny` 0.20.2, `cargo-audit` 0.23.0 and `cargo-fuzz` 0.13.2 with `cargo install --locked`, and fuzzes with the toolchain `nightly-2026-12-10`. Change a tool version in the workflow and in this page together. zizmor and grype run from their images, pinned by version and digest, in the workflow and in `scan-image.sh`.
 
 ## CodeQL
 

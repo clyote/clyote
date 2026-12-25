@@ -1107,6 +1107,42 @@ fn workflow_document(file: &str) -> Value {
         .1
 }
 
+/// A fuzz target that no run names finds nothing. Fuzzing depends on chance, so it stays out of
+/// pull requests and pushes.
+#[test]
+fn the_weekly_run_fuzzes_every_target_of_dev_fuzz() {
+    let manifest = fs::read_to_string(workspace_root().join("dev/fuzz/Cargo.toml")).unwrap();
+    let targets: Vec<&str> = manifest
+        .split("[[bin]]")
+        .skip(1)
+        .filter_map(|section| {
+            section
+                .lines()
+                .find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))
+        })
+        .collect();
+    assert!(!targets.is_empty(), "dev/fuzz names no target");
+
+    let job = &workflow_document("supply-chain.yml")["jobs"]["fuzz"];
+    assert_eq!(
+        job["if"].as_str(),
+        Some("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'")
+    );
+    let words: Vec<String> = job["steps"]
+        .as_array()
+        .expect("the fuzz job has steps")
+        .iter()
+        .filter_map(|step| step["run"].as_str())
+        .flat_map(script_words)
+        .collect();
+    for target in targets {
+        assert!(
+            words.iter().any(|word| word == target),
+            "supply-chain.yml does not fuzz {target}"
+        );
+    }
+}
+
 /// The group names `dev/scripts/check-features.sh list` prints, in order.
 fn script_feature_groups() -> Vec<String> {
     let output = std::process::Command::new("bash")
