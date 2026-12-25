@@ -27,7 +27,7 @@ use clyote_core::dedup::{
 };
 use clyote_core::digest::BodyDigest;
 use clyote_core::execution::{
-    ByObjectStream, DeduplicationProgress, DestinationFormat, ExecutionError,
+    ByObjectStream, DeduplicationProgress, DestinationFormat, ExecutionError, retained_value_bytes,
 };
 use clyote_core::sources::failure::note_refused_line;
 use parquet::file::metadata::ParquetMetaDataReader;
@@ -204,23 +204,30 @@ impl Winners {
     }
 
     /// Hands the winners not dropped to `write` in the order of their places, which is key order,
-    /// and returns how many there were.
+    /// and returns how many there were and the charge given back for those held in memory.
     fn write(
         mut self,
         meter: &mut RetainedMeter,
         write: &mut Write<'_>,
-    ) -> Result<usize, ExecutionError> {
+    ) -> Result<(usize, usize), ExecutionError> {
         self.index.sort_unstable_by_key(|winner| winner.place);
         let mut written = 0;
+        let mut moved = 0;
         for winner in &self.index {
             if winner.fate != Fate::Dropped {
                 let row = self.rows.take(winner.place)?;
+                // A row in memory moves to `write`, which charges it where it goes.
+                if matches!(self.rows, RunRows::Memory(_)) {
+                    let bytes = retained_value_bytes(&row);
+                    meter.release(bytes);
+                    moved += bytes;
+                }
                 write(meter, row)?;
                 written += 1;
             }
         }
         meter.release(self.index.len() * std::mem::size_of::<Winner>());
-        Ok(written)
+        Ok((written, moved))
     }
 }
 
@@ -239,6 +246,8 @@ pub(crate) struct Merged {
     /// The committed objects and rows read.
     pub(crate) read_objects: usize,
     pub(crate) read_rows: u64,
+    /// The charge given back for the run's rows in memory as they went to be written.
+    pub(crate) moved_bytes: usize,
 }
 
 fn refuse(line: &str) -> ExecutionError {
@@ -553,7 +562,7 @@ pub(crate) fn merge(
     }
     merged.copied_rows = copied;
     merged.read_rows = position as u64;
-    merged.run_rows = winners.write(meter, write)?;
+    (merged.run_rows, merged.moved_bytes) = winners.write(meter, write)?;
     let files_replaced = merged.replaced.len() as u64;
     note_by_object(ByObjectReport {
         stream: stream.name.clone(),
