@@ -27,7 +27,23 @@ where releases before 0.3.2 looked, the command stops with `CLY-DUCKDB-PATH-ELSE
 
 ## Values
 
-A `DECIMAL` is a number with every digit of the column, up to 38.
+| Type in DuckDB | In the record |
+|---|---|
+| `BOOLEAN`, integers up to `UBIGINT`, `FLOAT`, `DOUBLE` | Boolean or number. |
+| `HUGEINT`, `UHUGEINT` | A number while it fits 64 bits with a sign, otherwise its digits as text. |
+| `DECIMAL` | A number with every digit of the column, up to 38. |
+| `DATE`, `TIME`, `TIMESTAMP` | Text. A timestamp is written in UTC. |
+| `INTERVAL` | ISO 8601 text such as `P1M2DT3.004S`. Each part has its own sign, and zero is `PT0S`. |
+| `VARCHAR`, `UUID`, `JSON` | Text. |
+| `ENUM` | Its label. |
+| `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION` | JSON as text. A map is an object when its keys are text, otherwise a list of `{"key": …, "value": …}`. A union is the value it holds. |
+| `BLOB`, `GEOMETRY` | Base64. |
+| `BIT`, `BIGNUM` | Base64 of the bytes DuckDB stores. Cast them in a view to read them as text. |
+
+A number or a date that JSON cannot hold, such as `NaN` or an infinite date, is null and counted.
+
+A selected column of the type `TIME WITH TIME ZONE` or `TIME_NS`, or with a `UHUGEINT` inside another type, stops the
+run with `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED`. Leave it out with `columns`, or read a view with `CAST(… AS VARCHAR)`.
 
 ## Column selection
 

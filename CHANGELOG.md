@@ -9,11 +9,13 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
+- **DuckDB source:** a selected column of the type `TIME WITH TIME ZONE` or `TIME_NS`, or with a `UHUGEINT` inside another type, is now refused with `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED`. A time with a zone was read without its offset. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A CSV file with a row longer than its header, a quote that is never closed, or a column name twice now stops the run of a `files` source,** with the file and the line. Before, cells or whole rows were left out without a word. A column name twice stops an Excel worksheet too. A shorter row is still read with nulls, and the run now says how many. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A date whose year has fewer than four digits is not a date.** `25-12-24` was kept as a day of the year 25. In a column of type `date`, or a timestamp without a zone, it is now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or in a declared column of a `files` source. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 
 ### Fixed
 
+- **DuckDB source:** `ENUM`, lists, `STRUCT`, `MAP`, `UNION`, `INTERVAL`, `UHUGEINT` and `GEOMETRY` columns are read as their values, nested ones as JSON text. They were stored as an internal text. Discovery calls a list, a struct, a map, a union and an enum a string.
 - **Avro in the `files` source:** decimals, times and durations are read as their exact text. Before, the column held an internal text such as `Decimal(Decimal { value: 12345, len: 2 })`. A value that cannot be read this way, such as a decimal of more than 38 digits, stops the run.
 - **Excel in the `files` source:** dates of workbooks that count from 1904, text with a Japanese reading aid, empty shared strings and empty cells written without a reference are read right. A cell that names a shared string the workbook does not have, or a workbook of several sheets that does not say which file holds the one read, stops the run.
 - **Memory:** an Excel, Parquet or ORC file whose repeated text passes the memory limit is refused earlier, and such a Parquet file is no longer called unreadable.

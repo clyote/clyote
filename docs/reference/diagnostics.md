@@ -440,6 +440,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
+| `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED` | A column of a DuckDB source has a type that cannot be read without changing its values, such as TIME WITH TIME ZONE, TIME_NS or UHUGEINT inside another type. | Leave the column out with columns, or read a view that casts it to VARCHAR. |
 | `CLY-DUCKDB-CONFIG-INVALID` | The DuckDB source pipeline has a missing or invalid config object or database path. | Provide a valid local database file path in source.config.path. |
 | `CLY-DUCKDB-CURSOR-INVALID` | A DuckDB source stream cursor_field is not a safe SQL column identifier. | Set cursor_field to a valid column name. |
 | `CLY-DUCKDB-CURSOR-KIND-INVALID` | A DuckDB source stream cursor_kind is not incrementing (datetime is not supported), or is set without cursor_field. | Use an integer cursor_field, or leave cursor_field out and read the stream with sync_mode full_refresh. |
