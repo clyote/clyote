@@ -1069,7 +1069,11 @@ impl ExecutionPlan {
                         )
                 }))
                 .cloned()
-                .collect();
+                .collect::<Vec<_>>();
+            crate::dedup::note_by_object_written(
+                &self.selected_stream_keys[position],
+                stream_objects.len() as u64,
+            );
             prepared.push(crate::commit::PreparedStream {
                 source_schema_observation: outcome
                     .report

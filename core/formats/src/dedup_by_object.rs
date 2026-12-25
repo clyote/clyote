@@ -21,7 +21,9 @@ use super::dedup::{KeyColumns, primary_key_bytes};
 use super::dedup_spill::PlacedRows;
 use super::retained::RetainedMeter;
 use clyote_core::commit::{MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, ObjectRef};
-use clyote_core::dedup::{CursorColumn, MAX_DEDUP_BYTES, WinnerRank, grouped_count};
+use clyote_core::dedup::{
+    ByObjectReport, CursorColumn, MAX_DEDUP_BYTES, WinnerRank, grouped_count, note_by_object,
+};
 use clyote_core::execution::{
     ByObjectStream, DeduplicationProgress, DestinationFormat, ExecutionError,
 };
@@ -497,6 +499,15 @@ pub(crate) fn merge(
     merged.copied_rows = copied;
     merged.read_rows = position as u64;
     merged.run_rows = winners.write(meter, write)?;
+    let files_replaced = merged.replaced.len() as u64;
+    note_by_object(ByObjectReport {
+        stream: stream.name.clone(),
+        rows_read: merged.read_rows,
+        files_read: merged.read_objects as u64,
+        files_replaced,
+        files_kept: (merged.read_objects as u64).saturating_sub(files_replaced),
+        files_written: 0,
+    });
     Ok(merged)
 }
 

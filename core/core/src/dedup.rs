@@ -14,6 +14,7 @@ use crate::Diagnostic;
 use crate::execution::{ExecutionError, SelectedStreamDescriptor};
 use chrono::Datelike;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most data a GCS deduplication holds in memory: the committed view it reads back and the
@@ -31,6 +32,70 @@ pub fn grouped_count(count: u64) -> String {
         grouped.push(digit);
     }
     grouped
+}
+
+/// What one run read and wrote of a table it merged one committed object at a time.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ByObjectReport {
+    pub stream: String,
+    pub rows_read: u64,
+    pub files_read: u64,
+    /// The files that left the view: written again without the rows the run replaces, or
+    /// together with other small ones.
+    pub files_replaced: u64,
+    /// The files that stayed as they were.
+    pub files_kept: u64,
+    /// The files the run wrote.
+    pub files_written: u64,
+}
+
+impl ByObjectReport {
+    /// What a person is told.
+    pub fn sentence(&self) -> String {
+        let were = |count: u64| if count == 1 { "was" } else { "were" };
+        let files = |count: u64| if count == 1 { "file" } else { "files" };
+        format!(
+            "{}: {} rows in {} {} were read; {} {} {} replaced, {} {} kept, {} new {} {} written.",
+            self.stream,
+            grouped_count(self.rows_read),
+            grouped_count(self.files_read),
+            files(self.files_read),
+            grouped_count(self.files_replaced),
+            files(self.files_replaced),
+            were(self.files_replaced),
+            grouped_count(self.files_kept),
+            were(self.files_kept),
+            grouped_count(self.files_written),
+            files(self.files_written),
+            were(self.files_written),
+        )
+    }
+}
+
+thread_local! {
+    static BY_OBJECT: RefCell<Vec<ByObjectReport>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Notes a table merged by object, for `clyote run` to report once the run has ended.
+pub fn note_by_object(report: ByObjectReport) {
+    BY_OBJECT.with_borrow_mut(|noted| {
+        noted.retain(|other| other.stream != report.stream);
+        noted.push(report);
+    });
+}
+
+/// Says how many files the run wrote for `stream`, if it was merged by object.
+pub fn note_by_object_written(stream: &str, files: u64) {
+    BY_OBJECT.with_borrow_mut(|noted| {
+        for report in noted.iter_mut().filter(|report| report.stream == stream) {
+            report.files_written = files;
+        }
+    });
+}
+
+/// The tables merged by object since the last call.
+pub fn take_by_object() -> Vec<ByObjectReport> {
+    BY_OBJECT.take()
 }
 
 /// The version of what makes two rows rows of one key. Raise it when two keys that differed

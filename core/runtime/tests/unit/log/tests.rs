@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Run-scoped events: each carries a non-empty `run_id`. Asserted by
 /// `run::event_tests::every_run_scoped_event_carries_run_id`.
-const RUN_SCOPED_EVENTS: [&str; 27] = [
+const RUN_SCOPED_EVENTS: [&str; 28] = [
     "clyote_run_lifecycle",
     "clyote_run_terminal",
     "clyote_insecure_transport",
@@ -20,6 +20,7 @@ const RUN_SCOPED_EVENTS: [&str; 27] = [
     "clyote_run_dedup_refused",
     "clyote_run_soft_stop",
     "clyote_run_no_progress",
+    "clyote_run_merged_by_file",
     "clyote_child_window_partial",
     "clyote_run_resources",
     "clyote_iceberg_full_listing",
@@ -212,7 +213,7 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 42] = [
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
 /// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING` and `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are
 /// process-scoped.
-const EMIT_SITES: usize = 64;
+const EMIT_SITES: usize = 65;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {

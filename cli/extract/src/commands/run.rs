@@ -604,6 +604,7 @@ pub(super) fn extract(
         let _ = clyote_core::more_pages::take();
         let _ = clyote_core::sources::warnings::take();
         let _ = clyote_core::cursor_notes::take();
+        let _ = clyote_core::dedup::take_by_object();
         let result = (|| {
             // Validation rejects a destination this build left out, so this fails closed only if
             // that guarantee is ever broken.
@@ -710,6 +711,16 @@ pub(super) fn extract(
             )
         });
         let read = clyote_core::run_progress::take_read();
+        // The tables merged one committed file at a time: said only of a run that committed.
+        let mut merged_by_file = clyote_core::dedup::take_by_object();
+        if !matches!(
+            &result,
+            Ok((manifest, false))
+                if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
+        ) {
+            merged_by_file.clear();
+        }
+        super::telemetry::emit_merged_by_file(&run_id, &loaded.pipeline_id, &merged_by_file);
         if let Some(progress) = &progress {
             super::telemetry::emit_no_progress(&run_id, &loaded.pipeline_id, progress);
             telemetry.record_no_progress(&run_trace, &loaded.pipeline_id, progress);
@@ -875,6 +886,7 @@ pub(super) fn extract(
                                 schema_undeclared: &undeclared_warnings,
                                 not_modified: &not_modified,
                                 progress: progress.as_ref(),
+                                merged_by_file: &merged_by_file,
                                 read: &read,
                                 warnings: &page_warnings,
                                 config: config.as_ref(),
@@ -894,6 +906,7 @@ pub(super) fn extract(
                     }
                     mark_not_modified(&mut value, &manifest, &not_modified);
                     mark_progress(&mut value, &manifest, progress.as_ref());
+                    mark_merged_by_file(&mut value, &merged_by_file);
                     mark_warnings(&mut value, &page_warnings);
                     mark_config(&mut value, config.as_ref());
                     mark_source_message(&mut value, &manifest, source_message.as_deref());
@@ -916,6 +929,7 @@ pub(super) fn extract(
                             schema_undeclared: &undeclared_warnings,
                             not_modified: &not_modified,
                             progress: progress.as_ref(),
+                            merged_by_file: &merged_by_file,
                             read: &read,
                             warnings: &page_warnings,
                             config: config.as_ref(),
@@ -1111,6 +1125,8 @@ struct ResultNotes<'a> {
     not_modified: &'a [String],
     /// What the run moved, when it did the work and succeeded.
     progress: Option<&'a clyote_core::run_progress::RunProgress>,
+    /// The tables merged one committed file at a time.
+    merged_by_file: &'a [clyote_core::dedup::ByObjectReport],
     /// The streams whose read ended although their response said there is more.
     warnings: &'a [String],
     /// What the run read of each stream, by stream key.
@@ -1171,6 +1187,16 @@ fn mark_progress(
     }
 }
 
+/// Add `merged_by_file`, what the run read and wrote of each table merged one file at a time.
+fn mark_merged_by_file(
+    value: &mut serde_json::Value,
+    merged: &[clyote_core::dedup::ByObjectReport],
+) {
+    if !merged.is_empty() {
+        value["merged_by_file"] = serde_json::json!(merged);
+    }
+}
+
 /// Add `warnings`, in the words a person is told, when there is one.
 fn mark_warnings(value: &mut serde_json::Value, warnings: &[String]) {
     if !warnings.is_empty() {
@@ -1195,6 +1221,7 @@ fn print_run_result(
         schema_undeclared,
         not_modified,
         progress,
+        merged_by_file,
         warnings,
         read,
         config,
@@ -1234,6 +1261,7 @@ fn print_run_result(
             }
             mark_not_modified(value, manifest, not_modified);
             mark_progress(value, manifest, progress);
+            mark_merged_by_file(value, merged_by_file);
             mark_warnings(value, warnings);
             mark_config(value, config);
             mark_source_message(value, manifest, source_message);
@@ -1251,6 +1279,9 @@ fn print_run_result(
     );
     // After the result, so an idle run (which prints no output lines) names the stream too.
     if !json && manifest.status == clyote_core::commit::TerminalStatus::Succeeded {
+        for table in merged_by_file {
+            console.out(&table.sentence());
+        }
         for stream in not_modified {
             console.out(&format!("Not modified at the source: {stream}"));
         }

@@ -9,7 +9,7 @@ use crate::commands::telemetry::SOURCE_WARNING_EVENT;
 
 /// The structured events a `run` child writes that the service forwards to its own log. Every other
 /// event of the child is dropped, so a child's free text never reaches the service log.
-pub(super) const FORWARDED_EVENTS: [&str; 49] = [
+pub(super) const FORWARDED_EVENTS: [&str; 50] = [
     "clyote_run_lifecycle",
     clyote_core::product::event::RUN_TERMINAL,
     clyote_core::product::event::RUN_START_FAILED,
@@ -27,6 +27,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 49] = [
     clyote_core::product::event::RUN_DEDUP_REFUSED,
     "clyote_run_soft_stop",
     "clyote_run_no_progress",
+    "clyote_run_merged_by_file",
     "clyote_child_window_partial",
     "clyote_iceberg_full_listing",
     "clyote_iceberg_publication_pending",
@@ -248,6 +249,11 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
                     | "remedy"
                     | "dedup_buffer_limit_bytes"
                     | "spill_configured"
+                    | "rows_read"
+                    | "files_read"
+                    | "files_replaced"
+                    | "files_kept"
+                    | "files_written"
                     | "deleted"
                     | "failed"
                     | "operator_action"

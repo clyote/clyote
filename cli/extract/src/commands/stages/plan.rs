@@ -4,6 +4,8 @@
 
 use std::process::{Command, Stdio};
 
+use clyote_core::ValidatedConfiguration;
+use clyote_core::commit::{SourceSyncMode, WriteMode, stream_label};
 use clyote_core::transform::Step;
 use clyote_runtime::exit::EXIT_SUCCESS;
 use clyote_runtime::pipeline_arg::Part;
@@ -168,6 +170,9 @@ pub(super) fn plan(
         for line in as_text(id, &shown, extraction, held, &planned) {
             console.out(&line);
         }
+        for line in protected.iter().flat_map(whole_table_lines) {
+            console.out(&line);
+        }
         if let Some(text) = kept {
             console.out(&format!("Notice: {text}"));
         }
@@ -189,6 +194,39 @@ pub(super) fn plan(
         }
     }
     EXIT_SUCCESS
+}
+
+/// One line for each stream whose every run reads the whole table it writes: `append_deduped`
+/// into files. It names no size: the plan does not read the destination.
+fn whole_table_lines(loaded: &ValidatedConfiguration) -> Vec<String> {
+    let kind = loaded.destination_type.as_str();
+    let destination = loaded.plan.destination();
+    if !matches!(kind, "local" | "gcs" | "s3" | "azure_blob")
+        || destination.is_some_and(|to| to.compact_every_runs > 1)
+    {
+        return Vec::new();
+    }
+    let planned = loaded.plan.selected_destination_write_modes();
+    loaded
+        .plan
+        .selected_stream_descriptors()
+        .iter()
+        .enumerate()
+        .filter(|(at, stream)| {
+            let mode = destination.map_or_else(
+                || planned.get(*at).copied(),
+                |to| Some(to.write_mode_of(stream.source_index)),
+            );
+            stream.source_mode == SourceSyncMode::Incremental
+                && mode == Some(WriteMode::AppendDeduped)
+        })
+        .map(|(_, stream)| {
+            format!(
+                "{}: each run reads the whole table to keep one row per key.",
+                stream_label(&stream.stream_key)
+            )
+        })
+        .collect()
 }
 
 /// The host the description of a stage names for its model, and what it sends there, as far as

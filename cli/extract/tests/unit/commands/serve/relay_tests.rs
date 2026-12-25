@@ -31,6 +31,7 @@ fn the_list_carries_the_events_the_relay_added_once_each() {
         "clyote_transform_serve_receive_failed",
         "clyote_stream_definition_changed",
         "clyote_run_no_progress",
+        "clyote_run_merged_by_file",
         "clyote_child_window_partial",
         "clyote_more_pages",
         "clyote_cursor_warning",
