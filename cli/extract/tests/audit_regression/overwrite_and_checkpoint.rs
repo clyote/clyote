@@ -241,7 +241,7 @@ fn checkpoint_commits_load_everything_once_and_later_runs_repeat_nothing() {
     }
 }
 
-/// `ck-falha-gcs`: the source fails on the fourth request, after two checkpoints. The run
+/// `ck-fail-gcs`: the source fails on the fourth request, after two checkpoints. The run
 /// fails, what was committed stays, and a new key completes the set with no repetition.
 #[test]
 fn a_source_failure_after_checkpoints_keeps_them_and_a_new_key_completes() {
@@ -275,7 +275,7 @@ fn kill_on_the_fourth_request(name: &str, ignore_until: bool) -> (Scenario, Inst
     (scenario, run.killed_at.unwrap())
 }
 
-/// `ck-morto-gcs`, the instant of the kill: two checkpoints are durable and the checkpoint is
+/// `ck-kill-gcs`, the instant of the kill: two checkpoints are durable and the checkpoint is
 /// not past the data.
 #[test]
 fn a_run_killed_after_checkpoints_keeps_them_and_no_cursor_past_the_data() {
@@ -287,7 +287,7 @@ fn a_run_killed_after_checkpoints_keeps_them_and_no_cursor_past_the_data() {
     );
 }
 
-/// `ck-morto-gcs`, after the lease: the same key continues from the checkpoint and reaches the
+/// `ck-kill-gcs`, after the lease: the same key continues from the checkpoint and reaches the
 /// 45 rows with no repetition.
 #[test]
 #[ignore = "full profile: waits for the 90 s lease of the killed run"]
@@ -300,7 +300,7 @@ fn full_a_run_killed_after_checkpoints_continues_from_them_after_the_lease() {
     }
 }
 
-/// `ck-ignora-fim-gcs`: a source that ignores the end of the window returns rows past the
+/// `ck-ignore-end-gcs`: a source that ignores the end of the window returns rows past the
 /// candidate checkpoint. Killed on the fourth request, no checkpoint was committed.
 #[test]
 fn a_source_that_ignores_the_window_end_gets_no_checkpoint_committed() {
@@ -314,7 +314,7 @@ fn a_source_that_ignores_the_window_end_gets_no_checkpoint_committed() {
     );
 }
 
-/// `ck-ignora-fim-gcs`, after the lease: the run completes and no id is missing. The source
+/// `ck-ignore-end-gcs`, after the lease: the run completes and no id is missing. The source
 /// returns the same rows in several windows, so rows repeat; that is a property of the source.
 #[test]
 #[ignore = "full profile: waits for the 90 s lease of the killed run"]

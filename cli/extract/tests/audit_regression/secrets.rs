@@ -12,7 +12,7 @@ use super::scenario::{BACKENDS, BUCKET, Backend, Fixture, Outcome, Scenario};
 use super::source::{BEARER_TOKEN, Fault, URL_KEY};
 use std::path::Path;
 
-const WRONG: &str = "ERRADO_SEGREDO_FASE2_9f3a";
+const WRONG: &str = "WRONG_SECRET_PHASE2_9f3a";
 const DOCUMENTS: [&str; 1] = ["pipeline.yaml"];
 
 /// Every place a credential could have been persisted or printed, as `(where, bytes)`.
@@ -165,7 +165,7 @@ fn no_credential_reaches_stdout_stderr_or_storage_of_any_command() {
         (Fixture::Bearer, "bearer", BEARER_TOKEN),
         (Fixture::UrlKey, "urlkey", URL_KEY),
     ] {
-        let wrong = format!("ERRADO_{kind}_SEGREDO_9f3a");
+        let wrong = format!("WRONG_{kind}_SECRET_9f3a");
         for (credential, right) in [(good, true), (wrong.as_str(), false)] {
             for level in ["info", "debug"] {
                 for command in ["run", "check", "sample --all", "sample"] {

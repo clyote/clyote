@@ -34,7 +34,7 @@ fn view_rows(scenario: &Scenario) -> Vec<Value> {
 fn the_native_path_sends_the_expected_requests_and_commits_the_expected_state() {
     for backend in BACKENDS {
         let scenario = Scenario::new("path-native", backend, Fixture::Native);
-        let run = scenario.run_key("lote-1");
+        let run = scenario.run_key("batch-1");
         run.assert_succeeded(&scenario.name);
         assert_eq!(run.records(), 25, "{backend:?} {}", scenario.name);
         let recon = scenario.recon(Phase::A);
@@ -105,7 +105,7 @@ fn a_native_validate_and_run_and_what_they_write_name_no_adapter() {
         assert_eq!(report.json()["source_type"], "api", "{context}");
         evidence.add_outcome("validate --json", &report);
 
-        let run = scenario.run_key("lote-1");
+        let run = scenario.run_key("batch-1");
         run.assert_succeeded(&context);
         assert_eq!(run.records(), 25, "{context}");
         evidence.add_outcome("run --json", &run);
@@ -116,7 +116,7 @@ fn a_native_validate_and_run_and_what_they_write_name_no_adapter() {
                 "--pipeline",
                 "pipeline.yaml",
                 "--idempotency-key",
-                "lote-1b",
+                "batch-1b",
             ],
         );
         assert_eq!(plain.exit, Some(0), "{context}: {plain:?}");
@@ -148,7 +148,7 @@ struct Step {
 
 const STEPS: [Step; 5] = [
     Step {
-        key: "lote-1",
+        key: "batch-1",
         phase: Phase::A,
         reused: false,
         cursor: "2026-01-26",
@@ -157,7 +157,7 @@ const STEPS: [Step; 5] = [
         excess: 0,
     },
     Step {
-        key: "lote-1",
+        key: "batch-1",
         phase: Phase::A,
         reused: true,
         cursor: "2026-01-26",
@@ -166,7 +166,7 @@ const STEPS: [Step; 5] = [
         excess: 0,
     },
     Step {
-        key: "lote-1b",
+        key: "batch-1b",
         phase: Phase::A,
         reused: false,
         cursor: "2026-01-26",
@@ -175,7 +175,7 @@ const STEPS: [Step; 5] = [
         excess: 0,
     },
     Step {
-        key: "lote-2",
+        key: "batch-2",
         phase: Phase::B,
         reused: false,
         cursor: "2026-02-15",
@@ -184,7 +184,7 @@ const STEPS: [Step; 5] = [
         excess: 2,
     },
     Step {
-        key: "lote-2b",
+        key: "batch-2b",
         phase: Phase::B,
         reused: false,
         cursor: "2026-02-15",
@@ -237,16 +237,16 @@ fn open_a_run_with_no_new_data_is_idle_and_repeats_no_row() {
     for backend in BACKENDS {
         let scenario = Scenario::new("idle-run", backend, Fixture::Native);
         let context = format!("{backend:?} Native");
-        scenario.run_key("lote-1").assert_succeeded(&context);
-        let third = scenario.run_key("lote-1b");
+        scenario.run_key("batch-1").assert_succeeded(&context);
+        let third = scenario.run_key("batch-1b");
         third.assert_succeeded(&context);
         assert!(third.idle(), "{context}: {third:?}");
         assert_eq!(third.output_objects(), 0, "{context}: {third:?}");
         let recon = scenario.recon(Phase::A);
         assert_eq!((recon.view_objects, recon.rows), (1, 25), "{context}");
         scenario.source.set_phase(Phase::B);
-        scenario.run_key("lote-2").assert_succeeded(&context);
-        let fifth = scenario.run_key("lote-2b");
+        scenario.run_key("batch-2").assert_succeeded(&context);
+        let fifth = scenario.run_key("batch-2b");
         fifth.assert_succeeded(&context);
         assert!(fifth.idle(), "{context}: {fifth:?}");
         assert_eq!(fifth.output_objects(), 0, "{context}: {fifth:?}");

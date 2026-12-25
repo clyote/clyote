@@ -394,7 +394,7 @@ fn validate_confines_the_pipelines_listed_in_a_serve_project() {
 /// The port the fixture documents name.
 const FIXTURE_HOST: &str = "127.0.0.1:18081";
 /// A credential the source refuses.
-const WRONG: &str = "ERRADO_SEGREDO_FASE2_9f3a";
+const WRONG: &str = "WRONG_SECRET_PHASE2_9f3a";
 
 /// What a server without `--allow-effects` lists. `create_pipeline`, `create_stage`, `run`,
 /// `repair`, `reset_state` and `ops_migrate` are there only in the form that writes nothing.
@@ -2521,7 +2521,7 @@ fn a_secret_that_a_companion_prints_is_masked_in_its_result_and_in_the_log() {
         "pipelines/enrich-pipeline.yaml",
         &enrich_document(&capped_enrich("derived-items")),
     );
-    const SECRET: &str = "SEGREDO_COMPANHIA_7c1e";
+    const SECRET: &str = "COMPANY_SECRET_7c1e";
     let mut session = Session::start(
         &dir,
         &[

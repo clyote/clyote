@@ -1,6 +1,6 @@
 api_version: clyote/v1
 kind: pipeline
-id: fase1-nativo
+id: fase1-native
 source:
   manifest: fase1-items
   config:
