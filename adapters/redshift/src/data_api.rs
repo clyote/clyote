@@ -427,21 +427,8 @@ pub fn execute_statement(
     Ok(id)
 }
 
-/// Submit `BatchExecuteStatement` (runs all SQL statements in one transaction) and poll until completion.
-pub fn batch_execute_statement(
-    http: &mut dyn RedshiftHttpPort,
-    cfg: &DataApiConfig,
-    creds_provider: &dyn CredentialsProvider,
-    sqls: &[String],
-    client_token: &str,
-    now_secs: i64,
-) -> Result<String, DataApiError> {
-    let id = submit_batch(http, cfg, creds_provider, sqls, client_token, now_secs)?;
-    wait_for_statement(http, cfg, creds_provider, &id, now_secs)?;
-    Ok(id)
-}
-
-/// Submit `BatchExecuteStatement` and return the statement id, without waiting for the batch.
+/// Submit `BatchExecuteStatement`, which runs all the statements in one transaction, and return the
+/// statement id without waiting for the batch.
 ///
 /// A caller that must know what became of a batch whose poll timed out needs the id: with it,
 /// [`describe_statement`] and [`cancel_statement`] ask the service itself.

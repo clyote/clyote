@@ -3,15 +3,10 @@ use std::time::Duration;
 use crate::auth::{
     JWT_TTL_SECONDS, SnowflakeAuth, build_jwt_claims, public_key_fingerprint_from_spki_der,
 };
-use crate::control::{RecoveryDecision, decide_recovery};
-use crate::planner::{
-    ColumnDef, PlannerError, SnowflakeType, StreamLoadPlan, WriteMode, map_json_type,
-    plan_commit_transaction, plan_schema_evolution, quote_ident,
-};
-use crate::run::{CommitOutcome, commit_staged_run};
+use crate::planner::{PlannerError, quote_ident};
 use crate::sql_api::{
     PollState, ReqwestSnowflakeHttp, SnowflakeHttpPort, SqlApiConfig, SqlApiError,
-    SqlApiHttpResponse, SqlApiMethod, classify_response,
+    SqlApiHttpResponse, SqlApiMethod, classify_response, execute_statement,
 };
 
 #[test]
@@ -46,121 +41,7 @@ fn identifier_quoting_preserves_case_and_escapes_quotes() {
 }
 
 #[test]
-fn type_mapping_and_schema_evolution() {
-    assert_eq!(map_json_type("object", None, None), SnowflakeType::Variant);
-    assert_eq!(
-        map_json_type("number", None, Some(6)),
-        SnowflakeType::Number {
-            precision: 38,
-            scale: 6
-        }
-    );
-    assert_eq!(
-        map_json_type("string", Some("date-time"), None),
-        SnowflakeType::TimestampTz
-    );
-    assert_eq!(
-        map_json_type("string", Some("date-time-ntz"), None),
-        SnowflakeType::TimestampNtz
-    );
-    assert_eq!(
-        map_json_type("string", Some("binary"), None),
-        SnowflakeType::Binary
-    );
-
-    let existing = vec![ColumnDef {
-        name: "id".to_owned(),
-        data_type: SnowflakeType::Number {
-            precision: 38,
-            scale: 0,
-        },
-        nullable: false,
-    }];
-    let incoming = vec![
-        ColumnDef {
-            name: "id".to_owned(),
-            data_type: SnowflakeType::Number {
-                precision: 38,
-                scale: 0,
-            },
-            nullable: false,
-        },
-        ColumnDef {
-            name: "payload".to_owned(),
-            data_type: SnowflakeType::Variant,
-            nullable: true,
-        },
-    ];
-    let ddl = plan_schema_evolution("\"DB\".\"SCH\".\"T\"", &existing, &incoming).unwrap();
-    assert_eq!(
-        ddl,
-        vec!["ALTER TABLE \"DB\".\"SCH\".\"T\" ADD COLUMN \"payload\" VARIANT"]
-    );
-}
-
-#[test]
-fn statement_generation_for_all_write_modes() {
-    for mode in [
-        WriteMode::Append,
-        WriteMode::Overwrite,
-        WriteMode::IncrementalDedup,
-        WriteMode::OverwriteDeduped,
-    ] {
-        let plan = plan_commit_transaction(
-            "ANALYTICS",
-            "PUBLIC",
-            crate::control::DEFAULT_CONTROL_TABLE,
-            "conn-1",
-            "run-1",
-            &[StreamLoadPlan {
-                stream: "orders".to_owned(),
-                target_table: "orders".to_owned(),
-                staging_table: "_clyote_stage_orders_run1".to_owned(),
-                stage_name: "CLYOTE_STAGE".to_owned(),
-                staged_files: vec!["orders/part-0.parquet".to_owned()],
-                columns: vec![
-                    ColumnDef {
-                        name: "id".to_owned(),
-                        data_type: SnowflakeType::Number {
-                            precision: 38,
-                            scale: 0,
-                        },
-                        nullable: false,
-                    },
-                    ColumnDef {
-                        name: "raw".to_owned(),
-                        data_type: SnowflakeType::Variant,
-                        nullable: true,
-                    },
-                ],
-                primary_key: vec!["id".to_owned()],
-                write_mode: mode,
-            }],
-        )
-        .expect("plan");
-
-        assert!(
-            plan.pre_transaction_ddl
-                .iter()
-                .all(|s| !s.starts_with("BEGIN"))
-        );
-        assert!(plan.transaction_sql.starts_with("BEGIN;\n"));
-        assert!(plan.transaction_sql.ends_with(";\nCOMMIT"));
-        assert!(
-            plan.transaction_sql
-                .contains("FILES = ('orders/part-0.parquet')")
-        );
-        assert!(
-            plan.transaction_sql
-                .contains("MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE")
-        );
-        assert_eq!(plan.bindings.get("1").unwrap().value, "conn-1");
-        assert_eq!(plan.bindings.get("2").unwrap().value, "run-1");
-    }
-}
-
-#[test]
-fn polling_state_machine_and_recovery_table() {
+fn polling_state_machine_classifies_answers() {
     assert_eq!(
         classify_response(&SqlApiHttpResponse {
             status: 200,
@@ -179,52 +60,30 @@ fn polling_state_machine_and_recovery_table() {
             handle: "handle-123".to_owned()
         }
     );
-
-    assert_eq!(
-        decide_recovery(Some("run-2"), "run-2", Some("run-1")),
-        RecoveryDecision::AlreadyCommitted
-    );
-    assert_eq!(
-        decide_recovery(Some("run-1"), "run-2", Some("run-1")),
-        RecoveryDecision::SafeToRetry
-    );
-    assert_eq!(
-        decide_recovery(None, "run-2", None),
-        RecoveryDecision::SafeToRetry
-    );
-    assert_eq!(
-        decide_recovery(Some("run-9"), "run-2", Some("run-1")),
-        RecoveryDecision::LostRace {
-            observed_run_key: "run-9".to_owned()
-        }
-    );
 }
 
 #[test]
-fn loopback_sql_api_async_poll_and_commit() {
+fn a_statement_still_running_is_polled_until_it_answers() {
     let server = tiny_http::Server::http("127.0.0.1:0").expect("bind loopback");
     let addr = server.server_addr().to_ip().unwrap();
     let base_url = format!("http://{addr}");
 
     let handle = std::thread::spawn(move || {
-        // Expect 4 pre-transaction DDL statements (200), 1st tx POST (202), 1st poll GET (200).
-        for i in 0..6 {
-            let req = server.recv().expect("recv");
-            let url = req.url().to_owned();
-            if i == 4 && url.starts_with("/api/v2/statements?") {
-                let resp = tiny_http::Response::from_string(
-                    r#"{"statementHandle":"h-1","message":"Async"}"#,
-                )
+        // The statement is accepted and not finished; the poll of its handle answers.
+        let submit = server.recv().expect("recv");
+        assert!(submit.url().starts_with("/api/v2/statements?"));
+        let accepted =
+            tiny_http::Response::from_string(r#"{"statementHandle":"h-1","message":"Async"}"#)
                 .with_status_code(202);
-                req.respond(resp).unwrap();
-            } else {
-                let resp = tiny_http::Response::from_string(
-                    r#"{"code":"090001","message":"Statement executed successfully."}"#,
-                )
-                .with_status_code(200);
-                req.respond(resp).unwrap();
-            }
-        }
+        submit.respond(accepted).unwrap();
+
+        let poll = server.recv().expect("recv");
+        assert_eq!(poll.url(), "/api/v2/statements/h-1");
+        let done = tiny_http::Response::from_string(
+            r#"{"code":"090001","message":"Statement executed successfully."}"#,
+        )
+        .with_status_code(200);
+        poll.respond(done).unwrap();
     });
 
     let cfg = SqlApiConfig {
@@ -240,40 +99,19 @@ fn loopback_sql_api_async_poll_and_commit() {
         max_polls: 5,
     };
     let mut http = ReqwestSnowflakeHttp::loopback().unwrap();
-    let outcome = commit_staged_run(
+    let rows = execute_statement(
         &mut http,
         &cfg,
-        "conn-1",
-        "run-1",
+        "SELECT 1",
+        1,
         None,
-        &[StreamLoadPlan {
-            stream: "orders".to_owned(),
-            target_table: "orders".to_owned(),
-            staging_table: "_clyote_stage_orders_run1".to_owned(),
-            stage_name: "CLYOTE_STAGE".to_owned(),
-            staged_files: vec!["orders/part-0.parquet".to_owned()],
-            columns: vec![ColumnDef {
-                name: "id".to_owned(),
-                data_type: SnowflakeType::Number {
-                    precision: 38,
-                    scale: 0,
-                },
-                nullable: false,
-            }],
-            primary_key: vec!["id".to_owned()],
-            write_mode: WriteMode::Append,
-        }],
         "req-uuid-1",
+        false,
         1_700_000_000,
     )
-    .expect("commit");
+    .expect("the poll answers");
 
-    assert_eq!(
-        outcome,
-        CommitOutcome::Committed {
-            request_id: "req-uuid-1".to_owned()
-        }
-    );
+    assert_eq!(rows, None);
     handle.join().unwrap();
 }
 

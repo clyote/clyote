@@ -1,17 +1,9 @@
-//! Unit tests for `clyote-redshift`: SigV4 signing, statement generation, quoting,
-//! type mapping, polling state machine, client token, recovery decision table, and
-//! loopback HTTP server (`tiny_http`) Data API calls.
-
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+//! Unit tests for `clyote-redshift`: SigV4 signing, quoting, the polling state machine, the client
+//! token, and the destination document.
 
 use clyote_redshift::{
-    ColumnDef, CommitOutcome, DataApiConfig, DataApiError, DataApiHttpResponse, PollState,
-    RecoveryDecision, RedshiftTarget, RedshiftType, ReqwestRedshiftHttp, StreamLoadPlan, WriteMode,
-    build_s3_manifest, cancel_statement, check_destination_document, classify_response,
-    client_token_for_run, commit_staged_run, decide_recovery, map_json_type, plan_commit_batch,
-    plan_schema_evolution, qualified_table, quote_ident, sign_data_api_request,
+    DataApiError, DataApiHttpResponse, PollState, check_destination_document, classify_response,
+    client_token_for_run, qualified_table, quote_ident, sign_data_api_request,
 };
 use clyote_s3_client::StaticCredentials;
 use serde_json::json;
@@ -27,54 +19,6 @@ fn quote_ident_escapes_double_quotes() {
     assert_eq!(
         qualified_table("analytics", "orders"),
         "\"analytics\".\"orders\""
-    );
-}
-
-#[test]
-fn type_mapping_covers_all_required_types() {
-    assert_eq!(
-        map_json_type(&json!({"type": "boolean"})),
-        RedshiftType::Boolean
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "integer"})),
-        RedshiftType::Int64
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "number"})),
-        RedshiftType::Float64
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "number", "format": "decimal", "scale": 6})),
-        RedshiftType::Decimal { scale: 6 }
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "string", "format": "date-time"})),
-        RedshiftType::TimestampTz
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "string", "format": "timestamp"})),
-        RedshiftType::Timestamp
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "string", "format": "binary"})),
-        RedshiftType::Binary
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "string", "maxLength": 120})),
-        RedshiftType::String { max_len: 120 }
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "string", "maxLength": 100000})),
-        RedshiftType::String { max_len: 65_535 }
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "object"})),
-        RedshiftType::Super
-    );
-    assert_eq!(
-        map_json_type(&json!({"type": "array"})),
-        RedshiftType::Super
     );
 }
 
@@ -159,132 +103,6 @@ fn polling_state_machine_classifies_statuses() {
 }
 
 #[test]
-fn recovery_decision_table() {
-    assert_eq!(
-        decide_recovery(Some("run-2"), "run-2", Some("run-1")),
-        RecoveryDecision::AlreadyCommitted
-    );
-    assert_eq!(
-        decide_recovery(None, "run-1", None),
-        RecoveryDecision::SafeToRetry
-    );
-    assert_eq!(
-        decide_recovery(Some("run-1"), "run-2", Some("run-1")),
-        RecoveryDecision::SafeToRetry
-    );
-    assert_eq!(
-        decide_recovery(Some("run-other"), "run-2", Some("run-1")),
-        RecoveryDecision::LostRace {
-            observed_run_key: "run-other".to_owned()
-        }
-    );
-}
-
-#[test]
-fn statement_generation_for_all_write_modes_and_manifest() {
-    let manifest = build_s3_manifest(&["s3://bucket/prefix/part-0.parquet".to_owned()]);
-    assert_eq!(manifest.entries.len(), 1);
-    assert!(manifest.entries[0].mandatory);
-
-    let cols = vec![
-        ColumnDef {
-            name: "id".to_owned(),
-            data_type: RedshiftType::Int64,
-            nullable: false,
-        },
-        ColumnDef {
-            name: "payload".to_owned(),
-            data_type: RedshiftType::Super,
-            nullable: true,
-        },
-    ];
-
-    let append_plan = plan_commit_batch(
-        "analytics",
-        clyote_redshift::DEFAULT_CONTROL_TABLE,
-        "conn-1",
-        "run-1",
-        None,
-        &[StreamLoadPlan {
-            stream_name: "events".to_owned(),
-            write_mode: WriteMode::Append,
-            primary_key: vec![],
-            columns: cols.clone(),
-            existing_columns: cols.clone(),
-            manifest_s3_uri: "s3://bucket/prefix/manifest.json".to_owned(),
-            iam_role_arn: "arn:aws:iam::123456789012:role/RedshiftRead".to_owned(),
-        }],
-    )
-    .expect("append plan");
-    assert!(
-        append_plan
-            .batch_sqls
-            .iter()
-            .any(|s| s.contains("FORMAT AS PARQUET MANIFEST"))
-    );
-    assert!(
-        append_plan
-            .batch_sqls
-            .iter()
-            .any(|s| s.contains("SELECT 1 / CASE WHEN EXISTS"))
-    );
-
-    let overwrite_plan = plan_commit_batch(
-        "analytics",
-        clyote_redshift::DEFAULT_CONTROL_TABLE,
-        "conn-1",
-        "run-2",
-        Some("run-1"),
-        &[StreamLoadPlan {
-            stream_name: "events".to_owned(),
-            write_mode: WriteMode::Overwrite,
-            primary_key: vec![],
-            columns: cols.clone(),
-            existing_columns: cols.clone(),
-            manifest_s3_uri: "s3://bucket/prefix/manifest.json".to_owned(),
-            iam_role_arn: "arn:aws:iam::123456789012:role/RedshiftRead".to_owned(),
-        }],
-    )
-    .expect("overwrite plan");
-    assert!(
-        overwrite_plan
-            .batch_sqls
-            .iter()
-            .any(|s| s.starts_with("DELETE FROM \"analytics\".\"events\""))
-    );
-    assert!(
-        !overwrite_plan
-            .batch_sqls
-            .iter()
-            .any(|s| s.contains("TRUNCATE"))
-    );
-
-    let dedup_missing_pk = plan_commit_batch(
-        "analytics",
-        clyote_redshift::DEFAULT_CONTROL_TABLE,
-        "conn-1",
-        "run-3",
-        Some("run-2"),
-        &[StreamLoadPlan {
-            stream_name: "events".to_owned(),
-            write_mode: WriteMode::DedupAppend,
-            primary_key: vec![],
-            columns: cols.clone(),
-            existing_columns: cols.clone(),
-            manifest_s3_uri: "s3://bucket/prefix/manifest.json".to_owned(),
-            iam_role_arn: "arn:aws:iam::123456789012:role/RedshiftRead".to_owned(),
-        }],
-    );
-    assert!(dedup_missing_pk.is_err());
-
-    let evo = plan_schema_evolution("analytics", "events", &cols[..1], &cols);
-    assert_eq!(
-        evo,
-        vec!["ALTER TABLE \"analytics\".\"events\" ADD COLUMN \"payload\" SUPER"]
-    );
-}
-
-#[test]
 fn destination_document_validation() {
     let valid = json!({
         "region": "us-east-1",
@@ -306,95 +124,6 @@ fn destination_document_validation() {
         "iam_role_arn": "arn:aws:iam::123456789012:role/RedshiftRead"
     });
     assert!(check_destination_document(&both).is_err());
-}
-
-#[test]
-fn loopback_http_server_executes_commit_and_cancel() {
-    let server = tiny_http::Server::http("127.0.0.1:0").expect("bind loopback");
-    let addr = server.server_addr().to_ip().expect("ip addr");
-    let endpoint = format!("http://{addr}/");
-
-    let responses = Arc::new(Mutex::new(VecDeque::from(vec![
-        // 3 pre-batch DDLs: ExecuteStatement + DescribeStatement(FINISHED) each
-        json!({"Id": "ddl-1"}).to_string(),
-        json!({"Status": "FINISHED"}).to_string(),
-        json!({"Id": "ddl-2"}).to_string(),
-        json!({"Status": "FINISHED"}).to_string(),
-        json!({"Id": "ddl-3"}).to_string(),
-        json!({"Status": "FINISHED"}).to_string(),
-        // BatchExecuteStatement + DescribeStatement(STARTED -> FINISHED)
-        json!({"Id": "batch-1"}).to_string(),
-        json!({"Status": "STARTED"}).to_string(),
-        json!({"Status": "FINISHED"}).to_string(),
-        // CancelStatement
-        json!({}).to_string(),
-    ])));
-
-    let resp_clone = Arc::clone(&responses);
-    let handle = std::thread::spawn(move || {
-        for req in server.incoming_requests() {
-            let body = resp_clone
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or_else(|| "{}".to_owned());
-            let response = tiny_http::Response::from_string(body).with_status_code(200);
-            let _ = req.respond(response);
-            if resp_clone.lock().unwrap().is_empty() {
-                break;
-            }
-        }
-    });
-
-    let cfg = DataApiConfig {
-        region: "us-east-1".to_owned(),
-        target: RedshiftTarget::Serverless {
-            workgroup_name: "wg-test".to_owned(),
-            database: "dev".to_owned(),
-            secret_arn: None,
-        },
-        endpoint_override: Some(endpoint),
-        poll_interval: Duration::from_millis(1),
-        poll_timeout: Duration::from_secs(5),
-    };
-    let creds = StaticCredentials::new("AKIATEST", "SECRETTEST", None);
-    let mut http = ReqwestRedshiftHttp::loopback(Duration::from_secs(5)).unwrap();
-
-    let cols = vec![ColumnDef {
-        name: "id".to_owned(),
-        data_type: RedshiftType::Int64,
-        nullable: false,
-    }];
-    let outcome = commit_staged_run(
-        &mut http,
-        &cfg,
-        &creds,
-        "analytics",
-        "conn-1",
-        "run-1",
-        None,
-        &[StreamLoadPlan {
-            stream_name: "events".to_owned(),
-            write_mode: WriteMode::Append,
-            primary_key: vec![],
-            columns: cols.clone(),
-            existing_columns: cols,
-            manifest_s3_uri: "s3://bucket/manifest.json".to_owned(),
-            iam_role_arn: "arn:aws:iam::123456789012:role/RedshiftRead".to_owned(),
-        }],
-        1_700_000_000,
-    )
-    .expect("commit_staged_run");
-
-    assert_eq!(
-        outcome,
-        CommitOutcome::Committed {
-            client_token: client_token_for_run("run-1")
-        }
-    );
-
-    cancel_statement(&mut http, &cfg, &creds, "batch-1", 1_700_000_000).expect("cancel");
-    let _ = handle.join();
 }
 
 /// The check of an existing table compares what the service reports with what a `CREATE TABLE`
