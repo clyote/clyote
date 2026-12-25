@@ -459,7 +459,7 @@ fn a_limit_before_any_commit_fails_as_before() {
         },
     );
     assert_eq!(
-        outcome.unwrap_err().primary_error(),
+        outcome.err().unwrap().primary_error(),
         &ExecutionError::Budget
     );
     assert!(sink.commits.is_empty(), "{:?}", sink.made());
