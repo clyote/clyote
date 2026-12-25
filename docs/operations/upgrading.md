@@ -15,6 +15,7 @@ Your data, state and documents stay where they are.
 - **A window too large for the run is read again in shorter ones** than the manifest's `step`, down
   to one day, and the step grows back where windows use little. It costs some requests and lets a long
   backfill commit.
+- **A serve project starts the pipelines `after:` a run that committed rows and then failed.** Before, they waited for the next run that wrote a row. The follow-up's key is `after:<run ID>:failed` ([Transform stages in a serve project](transform.md#transform-stages-in-a-serve-project)). A failed run that committed no row starts none, as before.
 - **A run that reaches a limit after a commit, or after finished windows with no rows, succeeds,** with `windows_remaining: true` and exit code 0, where it failed. An alert on the failure no longer sees it: watch `windows_remaining`, or run with `--max-runs`.
 - **New, both optional:** `commit_granularity: often` of a Pipeline and `incremental.oldest_first` of a manifest.
 

@@ -86,6 +86,8 @@ enum Behavior {
     Script(&'static [Answer], Duration),
     /// Answers `502 failed` at once.
     Fail,
+    /// Commits rows, then answers `502 failed` with its run ID.
+    FailAfterCommit,
     /// Answers the stored failure of an earlier run under the same key at once.
     StoredFailure,
     /// Refused at once: another process holds the pipeline's lease.
@@ -196,6 +198,14 @@ impl HostedRunner for FakeRunner {
                 (200, self.scripted(&pipeline.id, script, index))
             }
             Behavior::Fail => (502, br#"{"code":"execution_failed"}"#.to_vec()),
+            Behavior::FailAfterCommit => {
+                clyote_core::run_progress::note_committed_rows();
+                (
+                    502,
+                    br#"{"code":"execution_failed","run_id":"00000000-0000-4000-8000-000000000009"}"#
+                        .to_vec(),
+                )
+            }
             Behavior::StoredFailure => (502, br#"{"status":"failed","reused":true}"#.to_vec()),
             Behavior::Refused => (
                 502,
@@ -662,6 +672,32 @@ fn a_chained_pipeline_runs_after_each_committed_run_and_never_after_an_idle_or_r
     assert_eq!(expected.len(), 3);
     assert_eq!(rig.runner.keys("derived"), expected);
     assert!(rig.host.pipeline("derived").unwrap().after.is_some());
+    rig.stop();
+}
+
+#[test]
+fn a_run_that_committed_rows_and_failed_is_followed_once_under_its_own_key() {
+    let quick = Behavior::Succeed(Duration::ZERO);
+    let rig = chained_rig(
+        &[
+            ("partly", "default", 100, Behavior::FailAfterCommit),
+            ("nothing", "default", 100, Behavior::Fail),
+        ],
+        &[
+            ("after-partly", "default", "partly", quick),
+            ("after-nothing", "default", "nothing", quick),
+        ],
+        &[],
+        4,
+    );
+    rig.run_for(59);
+    assert_eq!(rig.counts("partly")["failed"], 1);
+    assert_eq!(rig.counts("nothing")["failed"], 1);
+    assert_eq!(
+        rig.runner.keys("after-partly"),
+        ["after:00000000-0000-4000-8000-000000000009:failed"]
+    );
+    assert!(rig.runner.keys("after-nothing").is_empty());
     rig.stop();
 }
 

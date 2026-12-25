@@ -185,7 +185,8 @@ impl Counts {
 /// A run asked for by a committed run of the pipeline a chained one follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct FollowUp {
-    /// The idempotency key: `after:<run ID of the committed run>`.
+    /// The idempotency key: `after:<run ID of the committed run>`, and `:failed` after it when
+    /// that run failed.
     pub(super) key: String,
     /// The pipeline whose run committed.
     pub(super) after: String,
@@ -718,7 +719,8 @@ impl Host {
 
     /// Run the ticket's pipeline under `idempotency_key` on this thread. A panic of the runner is
     /// caught and answered as a run that could not start; the outcome is counted either way. A run
-    /// that committed asks for a run of each pipeline that follows it.
+    /// that committed asks for a run of each pipeline that follows it, a failed one too when it
+    /// committed rows before it failed.
     pub(super) fn run(self: &Arc<Self>, ticket: Ticket, idempotency_key: &str) -> (u16, Vec<u8>) {
         self.run_from(ticket, idempotency_key, None)
     }
@@ -731,7 +733,10 @@ impl Host {
     ) -> (u16, Vec<u8>) {
         let pipeline = Arc::clone(&ticket.pipeline);
         let runner = Arc::clone(&self.runner);
+        // A note left by an earlier run on this thread is not this one's.
+        let _ = clyote_core::run_progress::take_committed_rows();
         let outcome = catch_unwind(AssertUnwindSafe(|| runner.run(&pipeline, idempotency_key)));
+        let committed_rows = clyote_core::run_progress::take_committed_rows();
         let (answer, outcome) = match outcome {
             Ok((status, body)) => {
                 let failed = status != 200
@@ -768,20 +773,24 @@ impl Host {
                 self.clock.now().saturating_sub(follow_up.committed_at),
             ));
         }
-        let committed = (outcome == "succeeded")
-            .then(|| committed_run_id(answer.0, &answer.1, pipeline.transform))
-            .flatten();
+        let follow_up_key = if outcome == "succeeded" {
+            committed_run_id(answer.0, &answer.1, pipeline.transform)
+                .map(|run_id| after_key(&run_id))
+        } else {
+            committed_rows.then(|| after_failed_key(&answer.1))
+        };
         // Counted before the ticket goes, so a host that sees no run going sees every count.
         drop(ticket);
-        if let Some(run_id) = committed {
-            self.follow(&pipeline, &run_id);
+        if let Some(key) = follow_up_key {
+            self.follow(&pipeline, &key);
         }
         self.start_held();
         answer
     }
 
-    /// Ask for one run of each pipeline that follows `upstream`, whose run `run_id` committed.
-    fn follow(self: &Arc<Self>, upstream: &HostedPipeline, run_id: &str) {
+    /// Ask for one run of each pipeline that follows `upstream`, under `key`, after a run of it
+    /// committed.
+    fn follow(self: &Arc<Self>, upstream: &HostedPipeline, key: &str) {
         let committed_at = self.clock.now();
         for dependent in self
             .pipelines
@@ -793,7 +802,7 @@ impl Host {
                 return;
             }
             *dependent.pending() = Some(Pending::FollowUp(FollowUp {
-                key: after_key(run_id),
+                key: key.to_owned(),
                 after: upstream.id.clone(),
                 committed_at,
             }));
@@ -1012,6 +1021,21 @@ pub(super) fn after_key(run_id: &str) -> String {
     } else {
         format!("{AFTER_KEY_PREFIX}{run_id}")
     }
+}
+
+/// The idempotency key of the follow-up of a run that committed rows and then failed, read from
+/// its answer. It is not [`after_key`] alone: a later attempt of the same run ID that succeeds is
+/// followed under that one, and would get this follow-up's stored outcome.
+pub(super) fn after_failed_key(body: &[u8]) -> String {
+    let run_id = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|value| {
+            value["run_id"]
+                .as_str()
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+        })
+        .map_or_else(String::new, |id| id.to_string());
+    format!("{}:failed", after_key(&run_id))
 }
 
 /// The event of a follow-up held for later.
