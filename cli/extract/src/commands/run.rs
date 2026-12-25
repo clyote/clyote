@@ -676,12 +676,20 @@ pub(super) fn extract(
         };
         super::telemetry::emit_read_warnings(&run_id, &loaded.pipeline_id, &cursor_notes, logged);
         // Said at the end of the run: the streams with more pages, what the cursor values showed,
-        // and what a database source warned about.
+        // and what a database source warned about. What the manifest warns is said with it.
+        let in_manifest: &[String] = match &result {
+            Ok((manifest, _)) => &manifest.publication_warnings,
+            Err(_) => &[],
+        };
         let page_warnings: Vec<String> = more_pages
             .iter()
             .map(|stream| stream.message(&detect_subject))
             .chain(cursor_notes.iter().map(|note| note.message()))
-            .chain(source_warnings)
+            .chain(
+                source_warnings
+                    .into_iter()
+                    .filter(|warning| !in_manifest.contains(warning)),
+            )
             .collect();
         let undeclared_warnings = drift_undeclared
             .into_iter()
