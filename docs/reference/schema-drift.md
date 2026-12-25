@@ -200,6 +200,8 @@ A policy key on these destinations is refused by `clyote validate`, and a run do
 | `clickhouse` | none | none | none | The adapter adds no column and keeps its own layout check: any change of the declared columns ends with `append_layout_mismatch`, after the source was read and before anything is staged. The drift check does not take part. |
 | `sheets`, `pubsub`, `kafka`, `devnull` | none | none | none | No typed columns. |
 
+On `local`, `gcs`, `s3` and `azure_blob`, `clyote query`, a transform or enrich stage, `clyote ops export` and a deduplicated write read the earlier files under the schema of the last committed run: a removed column is left out, an added column reads null and a widened column is given in its new type. Another engine that reads the files itself has to match the columns by name.
+
 ### MySQL and DuckDB
 
 With `widening: apply` these two destinations retype the column when the type change is lossless and the stored values keep the text they have. They apply a narrower set than PostgreSQL, because they cannot cast with an expression in every case (MySQL) or would change how a value reads:

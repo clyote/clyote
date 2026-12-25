@@ -76,6 +76,11 @@ fn a_typed_value_is_the_canonical_text_of_its_type() {
         );
     }
     assert_eq!(value("1", DataType::Float64, false, false), Ok(json!(1.0)));
+    // An integer above 2^53 in a column widened to a number reads rounded.
+    assert_eq!(
+        value("9007199254740993", DataType::Float64, false, false),
+        Ok(serde_json::from_str::<Value>("9007199254740992").unwrap())
+    );
     for text in ["1.0", "1e3", "+1", "NaN", "inf"] {
         assert!(
             value(text, DataType::Float64, false, false).is_err(),
@@ -97,7 +102,15 @@ fn a_typed_value_is_the_canonical_text_of_its_type() {
         value("12.30", decimal.clone(), false, false),
         Ok(serde_json::from_str::<Value>("12.30").unwrap())
     );
-    for text in ["12.3", "+12.30", "12.300"] {
+    // What a narrower column wrote reads at the column's scale.
+    for (text, read) in [("12.3", "12.30"), ("12", "12.00"), ("-0.5", "-0.50")] {
+        assert_eq!(
+            value(text, decimal.clone(), false, false),
+            Ok(serde_json::from_str::<Value>(read).unwrap()),
+            "{text}"
+        );
+    }
+    for text in ["012", "12.", "+12.30", "12.300"] {
         assert!(
             value(text, decimal.clone(), false, false).is_err(),
             "{text}"
@@ -119,7 +132,13 @@ fn a_typed_value_is_the_canonical_text_of_its_type() {
         value("2026-09-29T10:00:00Z", timestamp.clone(), false, false),
         Ok(json!("2026-09-29T10:00:00Z"))
     );
+    // A date in a column widened to a date-time reads as its midnight.
+    assert_eq!(
+        value("2026-09-29", timestamp.clone(), false, false),
+        Ok(json!("2026-09-29T00:00:00Z"))
+    );
     for text in [
+        "2026-9-29",
         "2026-09-29T10:00:00+00:00",
         "2026-09-29T10:00:00.000000001Z",
     ] {
@@ -151,10 +170,18 @@ fn the_header_must_name_the_schema_columns_in_order() {
             .collect::<Vec<_>>()
     };
     assert!(check_header(&header(&["id", "name", "_clyote_record_json"]), &columns).is_ok());
+    // A column the schema no longer has is passed over.
+    assert_eq!(
+        check_header(
+            &header(&["city", "id", "name", "_clyote_record_json", "extra"]),
+            &columns
+        ),
+        Ok(vec![Some(1), Some(2), Some(3)])
+    );
     for names in [
         &["name", "id", "_clyote_record_json"][..],
         &["id", "name"][..],
-        &["id", "name", "_clyote_record_json", "extra"][..],
+        &["id", "id", "_clyote_record_json"][..],
     ] {
         assert_eq!(
             check_header(&header(names), &columns),
@@ -265,40 +292,28 @@ fn an_object_written_before_an_optional_column_was_added_reads_with_null_there()
 }
 
 #[test]
-fn a_difference_other_than_an_added_optional_column_is_still_refused() {
+fn a_difference_no_earlier_schema_explains_is_still_refused() {
     let required_name = json!({
         "type": "object",
         "required": ["id", "name"],
         "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}
     });
-    let narrow = id_and_payload();
     let widened = grown();
     let retyped = json!({
         "type": "object",
         "required": ["id"],
         "properties": {"id": {"type": "integer"}, "name": {"type": "integer"}}
     });
-    let cases: [(&[u8], &Value, ExecutionError); 6] = [
-        // A column the view no longer has.
-        (
-            b"id,name,region,_clyote_record_json\r\n1,a,x,{}\r\n",
-            &narrow,
-            ExecutionError::Unsupported,
-        ),
+    let cases: [(&[u8], &Value, ExecutionError); 4] = [
         // A column the view requires, and the object does not hold.
         (
             b"id,_clyote_record_json\r\n1,{}\r\n",
             &required_name,
             ExecutionError::Unsupported,
         ),
-        // The same columns in another order, and a column under another name.
+        // The same columns in another order.
         (
             b"id,region,name,_clyote_record_json\r\n1,x,a,{}\r\n",
-            &widened,
-            ExecutionError::Unsupported,
-        ),
-        (
-            b"id,label,_clyote_record_json\r\n1,a,{}\r\n",
             &widened,
             ExecutionError::Unsupported,
         ),

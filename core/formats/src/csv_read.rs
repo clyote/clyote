@@ -2,11 +2,13 @@
 //!
 //! The reader is strict, because it reads only objects this crate wrote: records end with CRLF, a
 //! quote may appear only as the first byte of a quoted field, an unquoted field may not hold a
-//! quote, and a value must be the canonical text of its type, which the writer produced. An empty
-//! unquoted field is null where the column is nullable. A quoted field is a string; a quoted field
-//! of any other type is an error. The header row must name the columns of the stream's schema, in
-//! order.
+//! quote, and a value must be the canonical text of its type, which the writer produced, or of a
+//! type the schema drift policy widens to it. An empty unquoted field is null where the column is
+//! nullable. A quoted field is a string; a quoted field of any other type is an error. The header
+//! row must name the columns of the stream's schema, in order, as far as [`held_columns`] lets an
+//! object of an earlier schema differ.
 use super::decimal;
+use super::earlier_schema::{held_columns, midnight, rounded_number};
 use super::parquet_encoding::ParquetColumns;
 use arrow_schema::{DataType, TimeUnit};
 use clyote_core::execution::ExecutionError;
@@ -104,48 +106,15 @@ fn utf8(bytes: Vec<u8>) -> Result<String, ExecutionError> {
     String::from_utf8(bytes).map_err(|_| ExecutionError::Sink)
 }
 
-/// Which columns of the stream's schema an object holds, when it holds them in the schema's order
-/// and misses only columns the schema declares nullable: `held` yields what the object names (a
-/// header field, a key, a file column), and `is_column(named, index)` says whether it names column
-/// `index` of the schema. The columns it misses are the optional columns added to the view after
-/// the object was written, and read as null; the same rule the Parquet reader applies. Any other
-/// difference (a column removed, renamed, reordered, or a required one missing) is unsupported,
-/// not corrupt.
-pub(crate) fn held_columns<H>(
-    held: impl IntoIterator<Item = H>,
-    columns: &ParquetColumns,
-    is_column: impl Fn(&H, usize) -> bool,
-) -> Result<Vec<bool>, ExecutionError> {
-    let mut held = held.into_iter().peekable();
-    let mut present = Vec::with_capacity(columns.schema.fields().len());
-    for (index, column) in columns.schema.fields().iter().enumerate() {
-        if held.peek().is_some_and(|named| is_column(named, index)) {
-            held.next();
-            present.push(true);
-        } else if column.is_nullable() {
-            present.push(false);
-        } else {
-            return Err(ExecutionError::Unsupported);
-        }
-    }
-    if held.next().is_none() {
-        Ok(present)
-    } else {
-        Err(ExecutionError::Unsupported)
-    }
-}
-
-/// Checks the header row of an object against the columns of the stream's schema: the same names,
-/// in the same order, except that the optional columns added after the object was written are
-/// absent. Returns which columns of the schema the header holds. A file written under another
-/// schema is unsupported, not corrupt.
+/// Checks the header row of an object against the columns of the stream's schema by the rule of
+/// [`held_columns`], and returns the field that holds each column of the schema. A file whose
+/// columns no earlier schema of the view explains is unsupported, not corrupt.
 pub(crate) fn check_header(
     fields: &[Field],
     columns: &ParquetColumns,
-) -> Result<Vec<bool>, ExecutionError> {
-    held_columns(fields, columns, |field, index| {
-        field.text == *columns.schema.field(index).name()
-    })
+) -> Result<Vec<Option<usize>>, ExecutionError> {
+    let names: Vec<&str> = fields.iter().map(|field| field.text.as_str()).collect();
+    held_columns(&names, &columns.schema)
 }
 
 /// The JSON value of one field in a column of `data_type`. An empty unquoted field is null in a
@@ -193,7 +162,14 @@ pub(crate) fn typed_value(
         DataType::Float64 => {
             let value: f64 = text.parse().map_err(|_| ExecutionError::Sink)?;
             if value.to_string() != text {
-                return Err(ExecutionError::Sink);
+                // An integer written before the column was widened to a number: above 2^53 its
+                // text is not the text of any binary64 value, and it reads rounded.
+                let integer = text
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|integer| integer.to_string() == text)
+                    .ok_or(ExecutionError::Sink)?;
+                return rounded_number(integer);
             }
             serde_json::Number::from_f64(value)
                 .map(Value::Number)
@@ -203,10 +179,21 @@ pub(crate) fn typed_value(
             let scale = u8::try_from(*scale).map_err(|_| ExecutionError::Sink)?;
             let unscaled =
                 decimal::to_unscaled(text, *precision, scale).map_err(|_| ExecutionError::Sink)?;
-            if decimal::to_text(unscaled, scale) != text {
+            // The scale the text was written with: the column's, or a smaller one of an integer
+            // or a decimal written before the column was widened.
+            let written = text
+                .split_once('.')
+                .map_or(0, |(_, fraction)| fraction.len());
+            let written = u8::try_from(written)
+                .ok()
+                .filter(|written| *written <= scale)
+                .ok_or(ExecutionError::Sink)?;
+            let shifted = unscaled / 10_i128.pow(u32::from(scale - written));
+            if decimal::to_text(shifted, written) != text {
                 return Err(ExecutionError::Sink);
             }
-            serde_json::from_str::<Value>(text).map_err(|_| ExecutionError::Sink)
+            serde_json::from_str::<Value>(&decimal::to_text(unscaled, scale))
+                .map_err(|_| ExecutionError::Sink)
         }
         DataType::Date32 => {
             let date = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
@@ -219,8 +206,13 @@ pub(crate) fn typed_value(
             canonical(time.to_string())
         }
         DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => {
-            let parsed =
-                chrono::DateTime::parse_from_rfc3339(text).map_err(|_| ExecutionError::Sink)?;
+            let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(text) else {
+                // A date written before the column was widened to a date-time.
+                let date = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
+                    .map_err(|_| ExecutionError::Sink)?;
+                return canonical(date.format("%Y-%m-%d").to_string())
+                    .map(|_| Value::String(midnight(text)));
+            };
             let micros = parsed.with_timezone(&chrono::Utc).timestamp_micros();
             let instant =
                 chrono::DateTime::from_timestamp_micros(micros).ok_or(ExecutionError::Sink)?;
@@ -249,8 +241,8 @@ pub(crate) fn visit_csv_records(
     if !reader.next_record(&mut fields)? {
         return Err(ExecutionError::Sink);
     }
-    let present = check_header(&fields, columns)?;
-    let held = present.iter().filter(|is_held| **is_held).count();
+    let held = check_header(&fields, columns)?;
+    let width = fields.len();
     let mut count = 0_usize;
     while reader.next_record(&mut fields)? {
         if count.is_multiple_of(256) {
@@ -259,17 +251,17 @@ pub(crate) fn visit_csv_records(
         if count == max_records {
             return Err(ExecutionError::Budget);
         }
-        if fields.len() != held {
+        if fields.len() != width {
             return Err(ExecutionError::Sink);
         }
-        let mut cells = fields.iter();
         let mut record = serde_json::Map::new();
-        for (column, is_held) in columns.schema.fields().iter().zip(&present) {
-            let value = if *is_held {
-                let field = cells.next().ok_or(ExecutionError::Sink)?;
-                typed_value(field, column.data_type(), column.is_nullable())?
-            } else {
-                Value::Null
+        for (column, at) in columns.schema.fields().iter().zip(&held) {
+            let value = match at {
+                Some(at) => {
+                    let field = fields.get(*at).ok_or(ExecutionError::Sink)?;
+                    typed_value(field, column.data_type(), column.is_nullable())?
+                }
+                None => Value::Null,
             };
             record.insert(column.name().clone(), value);
         }
