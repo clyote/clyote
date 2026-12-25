@@ -45,13 +45,13 @@ The registry accepts 5 new crates at once and then 1 every 10 minutes, so the fi
 
 ## Snapshot the schemas of the release
 
-The schemas of `schemas/` are a contract, and `core/core/tests/schema_snapshot.rs` compares the working tree with the newest snapshot of a release, and each snapshot with the one before it. A snapshot is a folder `core/core/tests/golden/schema-snapshot/X.Y.Z/` that holds every `schemas/*.schema.json` exactly as the tag `vX.Y.Z` published it. It is taken with `git show`, so it needs no build and no test run. After the tag is pushed, in the first commit of the next version:
+The schemas of `schemas/` are a contract, and `core/core/tests/schema_snapshot.rs` compares the working tree with the newest snapshot of a release, and each snapshot with the one before it. A snapshot is a folder `core/core/tests/golden/schema-snapshot/X.Y.Z/` that holds every `schemas/*.schema.json` exactly as the tag `vX.Y.Z` published it. It is taken with `git show`, so it needs no build and no test run. Before the first snapshot the test compares nothing. After the tag is pushed, in the first commit of the next version:
 
 ```bash
 rel=X.Y.Z
 rev=v$rel   # the tag; before it exists, the release commit on main
 dir=core/core/tests/golden/schema-snapshot/$rel
-mkdir "$dir"
+mkdir -p "$dir"
 for f in $(git ls-tree --name-only "$rev" schemas/ | grep '\.schema\.json$'); do
   git show "$rev:$f" > "$dir/$(basename "$f")"
 done

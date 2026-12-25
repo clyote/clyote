@@ -1,7 +1,0 @@
-release: 0.4.3
-commit: e93c8488604745dd5a0a40fd97ba15558f35a54c
-Tag v0.4.3 points at this commit.
-Taken without compiling, byte for byte:
-  for f in $(git ls-tree --name-only e93c8488604745dd5a0a40fd97ba15558f35a54c schemas/ | grep '\.schema\.json$'); do git show e93c8488604745dd5a0a40fd97ba15558f35a54c:$f > 0.4.3/$(basename $f); done
-  (cd 0.4.3 && sha256sum *.schema.json > SHA256SUMS)
-Never edit these files: they are what that release published.
