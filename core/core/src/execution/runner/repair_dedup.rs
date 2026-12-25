@@ -117,8 +117,8 @@ enum Stored {
 #[derive(Clone, Default)]
 pub(in crate::execution) struct StoredShape {
     columns: Vec<(String, Stored)>,
-    /// The payload is part of what `when_changed` compares: with `record_as` `json` or `flat` a
-    /// field can change that no column holds as it is.
+    /// The payload is what `when_changed` compares, alone: with `record_as` `json` or `flat` it is
+    /// the whole record, and a field can change that no column holds as it is.
     compares_payload: bool,
 }
 
@@ -260,15 +260,22 @@ fn key_digest<'a>(
     Ok(digest_of(&text))
 }
 
-/// The digest of a row's own columns: every column that is not one Clyote adds, and the payload
-/// when `payload` says so. Two extractions of the same record differ in the other columns Clyote
-/// adds, and in no other.
+/// The digest of what a row says: its own columns, every one that is not one Clyote adds, or the
+/// payload alone when `payload` says so. Two extractions of the same record differ in the other
+/// columns Clyote adds, and in no other.
+///
+/// The payload is the whole record, whatever columns are written beside it: a row written before
+/// `record_as` changed which ones are still equals the row read now.
 fn content_digest(row: &Value, payload: bool) -> Option<Digest> {
     let object = row.as_object()?;
     let own = object
         .iter()
         .filter(|(name, _)| {
-            !is_reserved_column(name) || (payload && name.as_str() == PAYLOAD_COLUMN)
+            if payload {
+                name.as_str() == PAYLOAD_COLUMN
+            } else {
+                !is_reserved_column(name)
+            }
         })
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect::<serde_json::Map<_, _>>();
