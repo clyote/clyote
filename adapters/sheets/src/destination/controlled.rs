@@ -162,7 +162,7 @@ pub(super) fn run_controlled(
             let token = match access_token {
                 Some(token) => token,
                 None => {
-                    machine_login_allowed(&cfg).map_err(|error| {
+                    machine_login_allowed(&config).map_err(|error| {
                         steps::note_refusal("credential_obtain", &error);
                         PublishFailure::Rejected(error.code())
                     })?;

@@ -908,10 +908,10 @@ pub fn rename_header_cells(
 }
 
 /// Refuses to send the login of this machine to an `api_root` it may not go to.
-fn machine_login_allowed(cfg: &SheetsDestinationConfig) -> Result<(), ExecutionError> {
+fn machine_login_allowed(config: &SheetsDestinationConfig) -> Result<(), ExecutionError> {
     check_identity_host(
         Identity::Google,
-        &cfg.api_root,
+        &config.api_root,
         None,
         "a token of your own in access_token_secret",
     )
@@ -934,7 +934,7 @@ fn migration_token(
         .map(|resolved| resolved.value)
         .map_err(|_| "secret_unavailable");
     }
-    machine_login_allowed(cfg).map_err(|error| error.code())?;
+    machine_login_allowed(config).map_err(|error| error.code())?;
     let mut provider = GoogleAdcTokenProvider::with_scopes(&[SHEETS_WRITE_SCOPE]);
     provider
         .access_token(Duration::from_secs(10))
@@ -1200,7 +1200,7 @@ fn run_without_control(
             })?;
             resolved.value
         } else {
-            machine_login_allowed(&cfg).map_err(|error| {
+            machine_login_allowed(&config).map_err(|error| {
                 steps::note_refusal("credential_obtain", &error);
                 RunFailure::Execution(error.code())
             })?;
