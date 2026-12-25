@@ -1088,7 +1088,7 @@ impl DestinationRuntime for SheetsDestinationRuntime {
 }
 
 /// A full-refresh run with no control location: the rows go to the tabs and nothing else is
-/// kept, as before the control location existed.
+/// kept.
 fn run_without_control(
     invocation: RunInvocation<'_>,
     config: SheetsDestinationConfig,
