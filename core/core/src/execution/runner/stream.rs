@@ -355,9 +355,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 {
                     resolution.action = execution::SourceHttpAction::RefreshTokenThenRetry;
                 }
-                let diagnostic = resolution
+                let mut diagnostic = resolution
                     .diagnostic(Some(response.status), request_attempts)
                     .with_request_id(&response.headers);
+                diagnostic.source_message =
+                    self.usage
+                        .secrets()
+                        .message(resolution.rule, &response, &request);
                 last_failure = diagnostic.is_valid().then(|| diagnostic.clone());
                 let action = resolution.action.as_str();
                 // A response whose status is 2xx is parsed whatever a filter says (a

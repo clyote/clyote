@@ -380,12 +380,12 @@ impl<H: HttpPort> HttpPort for Recorder<H> {
 
 /// The secrets of a run, as they are and in Base64, longest first. [`SecretForms::redact`] also
 /// finds them percent-encoded and under JSON escapes.
-struct SecretForms {
+pub(crate) struct SecretForms {
     forms: Vec<String>,
 }
 
 impl SecretForms {
-    fn new(secrets: &[String]) -> Self {
+    pub(crate) fn new(secrets: &[String]) -> Self {
         let mut forms = Vec::new();
         for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
             forms.push(secret.clone());
@@ -398,7 +398,7 @@ impl SecretForms {
         Self { forms }
     }
 
-    fn redact(&self, text: &str) -> String {
+    pub(crate) fn redact(&self, text: &str) -> String {
         // A JSON string may spell any character as an escape (`\/`, `\u003d`), so each one that
         // has an escape is read, redacted and written again. The others stay byte for byte.
         let mut read = String::with_capacity(text.len());

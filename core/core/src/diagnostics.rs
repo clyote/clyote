@@ -14,7 +14,14 @@ pub struct Diagnostic {
 impl serde::Serialize for Diagnostic {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let hint = crate::diagnostic_registry::hint(self.code);
-        let fields = 4 + usize::from(self.http_error.is_some()) + usize::from(hint.is_some());
+        let message = self
+            .http_error
+            .as_ref()
+            .and_then(|error| error.source_message.as_ref());
+        let fields = 4
+            + usize::from(self.http_error.is_some())
+            + usize::from(message.is_some())
+            + usize::from(hint.is_some());
         let mut diagnostic = serializer.serialize_struct("Diagnostic", fields)?;
         diagnostic.serialize_field("code", self.code)?;
         diagnostic.serialize_field("document", self.document)?;
@@ -22,6 +29,9 @@ impl serde::Serialize for Diagnostic {
         diagnostic.serialize_field("message", self.message)?;
         if let Some(error) = &self.http_error {
             diagnostic.serialize_field("http_error", error)?;
+        }
+        if let Some(message) = message {
+            diagnostic.serialize_field("source_message", message.as_str())?;
         }
         if let Some(hint) = hint {
             diagnostic.serialize_field("hint", hint)?;
@@ -184,6 +194,10 @@ impl ValidationFailure {
             if let Some(http_error) = &diagnostic.http_error {
                 block.push_str(&http_error.to_string());
                 block.push('\n');
+                if let Some(note) = crate::execution::source_message_note(Some(http_error)) {
+                    block.push_str(&note);
+                    block.push('\n');
+                }
                 if let Some(note) = crate::execution::unanswered_note(Some(http_error)) {
                     block.push_str(&note);
                     block.push('\n');

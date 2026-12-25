@@ -1068,6 +1068,7 @@ fn source_failures_retain_status_category_action_and_attempts() {
                 retry_exhausted: exhausted,
                 stop_reason: None,
                 request_id: None,
+                source_message: None,
             }
         );
         assert_eq!(http.sent.len(), diagnostic.attempts as usize);
@@ -1105,6 +1106,10 @@ fn configured_failure_type_only_overrides_fail_and_messages_never_escape() {
         );
         let error = result.err().unwrap();
         assert_eq!(error.source_http_diagnostic().unwrap().category, category);
+        assert_eq!(
+            shown_message(&error),
+            Some("CANARY-manifest CANARY-body".to_owned())
+        );
         assert!(
             !format!(
                 "{error:?} {error} {}",
@@ -1112,6 +1117,125 @@ fn configured_failure_type_only_overrides_fail_and_messages_never_escape() {
             )
             .contains("CANARY")
         );
+    }
+}
+
+fn shown_message(error: &ExecutionError) -> Option<String> {
+    let message = error.source_http_diagnostic()?.source_message.as_ref();
+    message.map(|message| message.as_str().to_owned())
+}
+
+/// One stream that signs with `secret_wait` and fails on a `429` with the rule message `message`.
+fn with_message(message: &str) -> (Value, Value) {
+    let (mut source, mut pipeline) = documents(json!([
+        {"type":"ConstantBackoff","backoff_time_in_seconds":0}
+    ]));
+    pipeline["config"]["user"] = json!("svc");
+    let request = &mut source["streams"][0]["reader"]["request"];
+    request["request_auth"] = json!({"type":"BasicAuth",
+        "username":"{{ config['user'] }}","password":"{{ config['secret_wait'] }}"});
+    request["error_rules"]["response_rules"] = json!([{
+        "type":"ResponseRule","http_codes":[429],"action":"FAIL","error_message":message
+    }]);
+    (source, pipeline)
+}
+
+/// The message shown for one `429` answered with `body`.
+fn message_of(message: &str, body: Value) -> Option<String> {
+    let (source, pipeline) = with_message(message);
+    let replies = vec![(429, vec![("x-hint", "wait a minute".to_owned())], body)];
+    let (result, _, _) = run_with(&source, &pipeline, replies, &Limits::default());
+    shown_message(&result.err().unwrap())
+}
+
+#[test]
+fn a_rule_message_reads_fields_of_the_response_and_headers() {
+    assert_eq!(
+        message_of(
+            "{{ response.errors[0].code }} ({{ response['status'] }}): {{ headers['x-hint'] }}.",
+            json!({"errors":[{"code":"missing_scope"}],"status":7}),
+        ),
+        Some("missing_scope (7): wait a minute.".to_owned())
+    );
+    assert_eq!(
+        message_of("Check the token.", json!({})),
+        Some("Check the token.".to_owned())
+    );
+}
+
+#[test]
+fn a_rule_message_is_one_line_of_at_most_300_characters() {
+    assert_eq!(
+        message_of(
+            "{{ response.error }}",
+            json!({"error":"a\u{7}b\r\nc\u{1b}d\n"})
+        ),
+        Some("a b  c d".to_owned())
+    );
+    let long = message_of("{{ response.error }}", json!({"error":"é".repeat(1000)})).unwrap();
+    assert_eq!(long, "é".repeat(300));
+}
+
+#[test]
+fn a_rule_message_masks_the_secrets_of_the_run() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    for echoed in [
+        "CANARY-secret".to_owned(),
+        STANDARD.encode("CANARY-secret"),
+        // What the `Authorization` header of the request carried.
+        STANDARD.encode("svc:CANARY-secret"),
+    ] {
+        assert_eq!(
+            message_of("bad key {{ response.error }}", json!({"error":echoed})),
+            Some("bad key redacted".to_owned())
+        );
+    }
+}
+
+#[test]
+fn a_rule_message_masks_a_field_of_a_secret_that_is_a_json_object() {
+    struct JsonSecret;
+    impl SecretPort for JsonSecret {
+        fn access(&mut self, resource: &str, _: Duration) -> Result<SecretValue> {
+            Ok(SecretValue {
+                version: resource.into(),
+                value: r#"{"private_key":"made-up-private-key"}"#.into(),
+            })
+        }
+    }
+    let (source, pipeline) = with_message("bad key {{ response.error }}");
+    let clock = TestClock::default();
+    let replies = vec![(429, vec![], json!({"error":"made-up-private-key"}))];
+    let result = compile(&source, &pipeline).unwrap().execute(
+        &mut Http::new(&clock, replies),
+        &mut JsonSecret,
+        &mut clock.clone(),
+        &mut DiscardSink,
+        &Limits::default(),
+        Mode::Extract,
+        &BTreeMap::new(),
+    );
+    assert_eq!(
+        shown_message(&result.err().unwrap()),
+        Some("bad key redacted".to_owned())
+    );
+}
+
+#[test]
+fn a_rule_message_that_does_not_render_is_not_shown() {
+    let body = json!({"error":{"code":"denied"},"list":[1]});
+    for message in [
+        "",
+        "{{ response }}",
+        "{{ response | tojson }}",
+        "{{ response.error }}",
+        "{{ response.list }}",
+        "{{ response.missing }}",
+        "No: {{ response.missing }}",
+        "{{ config['user'] }}",
+        "{{ request_url }}",
+    ] {
+        assert_eq!(message_of(message, body.clone()), None, "{message}");
     }
 }
 
@@ -1290,6 +1414,7 @@ fn the_shared_retry_attempt_cap_retains_the_current_page_failure() {
             retry_exhausted: true,
             stop_reason: None,
             request_id: None,
+            source_message: None,
         })
     );
     assert_eq!(http.sent.len(), 3);
@@ -1438,6 +1563,7 @@ fn extension_statuses_retry_and_retain_valid_bounded_diagnostics() {
                 retry_exhausted: true,
                 stop_reason: None,
                 request_id: None,
+                source_message: None,
             }
         );
         assert!(diagnostic.is_valid());

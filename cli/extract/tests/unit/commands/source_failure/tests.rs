@@ -11,6 +11,7 @@ fn source_error_json_preserves_safe_http_evidence() {
         retry_exhausted: true,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     };
     let error = SourceOperationError::from(ExecutionError::SourceHttp(diagnostic.clone()));
     let value = error.json("error");
@@ -40,6 +41,7 @@ fn loader_validation_retains_its_safe_http_cause() {
         retry_exhausted: false,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     };
     let mut failure = clyote_core::diagnostic(
         "CLY-MANIFEST-DYNAMIC-RESOLUTION-FAILED",
@@ -71,6 +73,7 @@ fn structured_json_separates_machine_code_from_human_message() {
         retry_exhausted: true,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     };
     let error = SourceOperationError::from(ExecutionError::SourceHttp(diagnostic.clone()));
     let value = error.structured_json();

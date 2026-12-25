@@ -977,6 +977,7 @@ fn only_failures_a_retry_would_not_repeat_let_the_next_attempt_continue() {
         retry_exhausted: true,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     };
     let config = SourceHttpDiagnostic {
         status: Some(401),
@@ -986,6 +987,7 @@ fn only_failures_a_retry_would_not_repeat_let_the_next_attempt_continue() {
         retry_exhausted: false,
         stop_reason: None,
         request_id: None,
+        source_message: None,
     };
     for error in [
         ExecutionError::Cancelled,

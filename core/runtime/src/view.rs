@@ -852,6 +852,11 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
         if let Some(http_error) = &diagnostic.http_error {
             text.push_str(&format!("  {http_error}\n"));
         }
+        if let Some(note) =
+            clyote_core::execution::source_message_note(diagnostic.http_error.as_ref())
+        {
+            text.push_str(&format!("  {note}\n"));
+        }
         let unanswered = clyote_core::execution::unanswered_note(diagnostic.http_error.as_ref());
         if let Some(note) = &unanswered {
             text.push_str(&format!("  {note}\n"));

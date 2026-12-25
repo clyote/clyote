@@ -132,6 +132,8 @@ mod safe_url;
 mod schema_fixes;
 pub(crate) use schema_fixes::{dedupe_required, dedupe_types as dedupe_schema_types};
 mod secret_refs;
+mod source_message;
+pub use source_message::{SourceMessage, source_message_note};
 mod sync_token;
 pub(crate) use compile_common::literal_origin;
 pub(crate) use compile_properties::config_path_part;

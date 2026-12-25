@@ -215,9 +215,11 @@ pub(super) fn bounded_send<H: HttpPort + ?Sized, C: Clock + ?Sized>(
                 let resolution =
                     crate::execution::retry::resolve_response(rules, &response, &request.url)
                         .ok_or(ExecutionError::Configuration)?;
-                let diagnostic = resolution
+                let mut diagnostic = resolution
                     .diagnostic(Some(response.status), retries as u32 + 1)
                     .with_request_id(&response.headers);
+                diagnostic.source_message =
+                    usage.secrets().message(resolution.rule, &response, request);
                 match resolution.action.as_str() {
                     "SUCCESS" => return Ok(response),
                     // A good response remains readable even when an IGNORE filter matches.

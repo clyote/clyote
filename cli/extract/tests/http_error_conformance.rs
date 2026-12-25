@@ -723,6 +723,31 @@ fn native_check_and_discover_json_preserve_http_diagnostics() {
 }
 
 #[test]
+fn a_rule_message_is_shown_in_text_and_json() {
+    let mut retry = fast_handler();
+    retry["rules"] = json!([{
+        "action": "fail", "http_codes": [401],
+        "error_message": "The token lacks the scope {{ response.needed }}."
+    }]);
+    let said = "The token lacks the scope users:read.";
+    for operation in ["check", "discover", "read"] {
+        let fixture = Fixture::new(vec![Reply::new(401, br#"{"needed":"users:read"}"#)]);
+        let output = fixture.command(Some(retry.clone()), json!(["items"]), 0, operation);
+        let stderr = failure(&output);
+        if operation == "read" {
+            assert!(
+                stderr.contains(&format!("Source message: {said}")),
+                "{stderr}"
+            );
+        } else {
+            let message: Value = serde_json::from_str(&stderr).unwrap();
+            assert_eq!(message["source_message"], said, "{operation}: {message}");
+            assert!(message["http_error"].get("source_message").is_none());
+        }
+    }
+}
+
+#[test]
 fn no_response_is_a_transport_failure_in_every_native_output() {
     let fields =
         "status=none category=transient_error action=RETRY attempts=2 retry_exhausted=true";
