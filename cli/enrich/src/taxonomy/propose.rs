@@ -329,7 +329,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         }
         return print_plan(console, json, &result);
     }
-    if let Some(found) = models::unreadable_key(block) {
+    if let Some(found) = models::refused_host(block).or_else(|| models::unreadable_key(block)) {
         return refuse(console, json, &Failure(vec![validate::in_stage(found)]));
     }
     let factory = match models::factory(block) {

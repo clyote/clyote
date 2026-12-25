@@ -532,8 +532,11 @@ pub fn execute<K: CancellationPort>(
             None,
         );
     }
-    // A model key that cannot be read stops the run before it opens or calls anything.
-    if let Some(found) = models::unreadable_key(&valid.block) {
+    // A host that may not get the login of this machine, and a model key that cannot be read, stop
+    // the run before it opens or calls anything.
+    if let Some(found) =
+        models::refused_host(&valid.block).or_else(|| models::unreadable_key(&valid.block))
+    {
         let found = validate::in_stage(found);
         console.err(&format!(
             "{}: {}: {}. No model was called.",

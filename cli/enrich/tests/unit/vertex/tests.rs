@@ -453,3 +453,22 @@ fn a_metadata_address_is_refused_before_a_client_is_built() {
     assert_eq!(error.kind, ModelErrorKind::Transport);
     assert!(model.client.is_none());
 }
+
+/// The environment of the tests names no identity host.
+#[test]
+fn no_token_is_asked_for_a_host_that_only_the_document_names() {
+    struct Auth;
+    impl GoogleTokenPort for Auth {
+        fn access_token(
+            &mut self,
+            _: Duration,
+        ) -> Result<clyote_gcp_auth::BigQueryAccessToken, GoogleAuthError> {
+            panic!("a token was asked for");
+        }
+    }
+    let mut model = VertexModel::loopback("http://127.0.0.1:8080", config(), Auth).unwrap();
+    model.root = "https://proxy.example.com/v1".into();
+    let error = model.generate(&request()).unwrap_err();
+    assert_eq!(error.kind, ModelErrorKind::Auth);
+    assert!(model.client.is_none());
+}

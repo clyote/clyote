@@ -166,6 +166,45 @@ fn gcp_iam_requests_the_cloud_sql_login_scope() {
     );
 }
 
+/// The run stops before it asks for a token or opens a connection.
+#[cfg(feature = "gcp-iam")]
+#[test]
+fn gcp_iam_sends_no_login_to_a_host_that_only_the_document_names() {
+    let (source, mut pipeline) = documents();
+    pipeline["config"]["auth"] = json!("gcp_iam");
+    pipeline["config"]["host"] = json!("db.orders.example");
+    pipeline["config"]["port"] = json!(6432);
+    let plan = compile_document(&source, &pipeline).unwrap();
+    let mut sink = Collect(Vec::new());
+    let refused = PostgresSource.execute(SourceRunContext {
+        config: pipeline["config"].as_object().unwrap(),
+        secret_references: &BTreeMap::new(),
+        selected_streams: vec![clyote_core::execution::SelectedStreamDescriptor {
+            source_index: 0,
+            stream_key: "public.orders".into(),
+            source_mode: clyote_core::commit::SourceSyncMode::FullRefresh,
+            primary_key_paths: vec![vec!["id".into()]],
+            cursor_field: Some("updated_id".into()),
+        }],
+        adapter_plan: Some(&plan.adapter_plan),
+        committed_cursor_states: BTreeMap::new(),
+        limits: &Limits::default(),
+        mode: Mode::Check,
+        allow_incremental: true,
+        pins: &BTreeMap::new(),
+        http: &mut NoHttp,
+        secrets: &mut TestSecret,
+        clock: &mut SystemClock::default(),
+        sink: clyote_core::protect::SourceSink::new(&mut sink, &Default::default()),
+        lease_supervisor: None,
+        cancellation: None,
+    });
+    let Err(ExecutionError::IdentityHostRefused { host, .. }) = refused else {
+        panic!("the login of this machine was not refused");
+    };
+    assert_eq!(host, "db.orders.example:6432");
+}
+
 #[test]
 fn an_unknown_auth_mode_is_refused() {
     let (source, mut pipeline) = documents();

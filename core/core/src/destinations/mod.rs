@@ -27,7 +27,10 @@ mod objects;
 pub use objects::destination_document;
 mod service_root;
 pub mod signals;
-pub use service_root::{Identity, check_identity_host, identity_may_go_to, valid_api_root};
+pub use service_root::{
+    Identity, check_identity_host, check_identity_server, identity_may_go_to,
+    identity_may_go_to_server, valid_api_root,
+};
 mod runtime;
 mod storage;
 mod store;

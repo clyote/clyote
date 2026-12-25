@@ -308,8 +308,11 @@ Multiple names appear in alphabetical order separated by commas. The column is n
 a result. `_clyote_enrich_model_version` holds the first reported version in operation order.
 
 By default, an HTTPS `enrich.<stage>.model.endpoint` must use `aiplatform.googleapis.com` or
-`<region>-aiplatform.googleapis.com` on port 443. Set `enrich.<stage>.model.allow_custom_endpoint: true` to send the
-Google bearer token to a trusted HTTPS proxy. A loopback HTTP endpoint with an explicit port receives a
+`<region>-aiplatform.googleapis.com` on port 443. To send the Google bearer token to a trusted HTTPS proxy, set
+`enrich.<stage>.model.allow_custom_endpoint: true` and name the host of the proxy in `CLYOTE_IDENTITY_HOSTS` where
+`clyote` runs (`CLYOTE_IDENTITY_HOSTS=proxy.example`, or `proxy.example:8443` for another port). The document alone
+does not send it: a run then stops with `CLY-EXECUTION-IDENTITY-HOST-REFUSED` and calls no model. A host of
+`googleapis.com` and this machine need no name. A loopback HTTP endpoint with an explicit port receives a
 placeholder token. `clyote enrich` sends a `file://` audio path inline only to a loopback endpoint or with
 `allow_inline_audio: true`. The path of the audio must come from the `files` of a stream. Do not take it from a field of
 the source: the file or object that the field names is then read and sent to the model.

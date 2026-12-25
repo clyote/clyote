@@ -140,6 +140,24 @@ impl SourceAdapter for PostgresSource {
 #[cfg(feature = "gcp-iam")]
 const CLOUD_SQL_LOGIN_SCOPE: &str = "https://www.googleapis.com/auth/sqlservice.login";
 
+/// The token of `auth: gcp_iam` is the password of the server `config` names, so it goes only to
+/// this machine or to a host that whoever runs Clyote named too.
+#[cfg(feature = "gcp-iam")]
+fn check_login_host(config: &serde_json::Map<String, Value>) -> Result<(), ExecutionError> {
+    let host = config
+        .get("host")
+        .and_then(Value::as_str)
+        .ok_or(ExecutionError::Configuration)?;
+    let port = number(config.get("port"), 5432)? as u16;
+    clyote_core::destinations::check_identity_server(
+        clyote_core::destinations::Identity::Google,
+        host,
+        port,
+        5432,
+        "auth: password",
+    )
+}
+
 fn validate_auth_tls(auth: &str, ssl_mode: PostgresSslMode) -> Result<(), clyote_core::Diagnostic> {
     if auth == "gcp_iam" && ssl_mode == PostgresSslMode::Disable {
         return Err(diag(
@@ -709,6 +727,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         "gcp_iam" => {
             #[cfg(feature = "gcp-iam")]
             {
+                check_login_host(context.config)?;
                 let mut provider =
                     clyote_gcp_auth::GoogleAdcTokenProvider::with_scopes(&[CLOUD_SQL_LOGIN_SCOPE]);
                 let token =
