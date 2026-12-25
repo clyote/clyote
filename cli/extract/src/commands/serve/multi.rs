@@ -1,10 +1,12 @@
 //! Several pipelines in one `clyote serve`: one loop per pipeline on its own cadence, one
 //! admission for the whole process, and runs that never stop one another.
 //!
-//! - **Cadence.** Tick `k` of a pipeline is at the wall boundary `floor(now / cadence) × cadence`,
-//!   plus the per-pipeline jitter of the interval loop. A tick that falls behind is dropped: the
-//!   next run reads from the committed cursor. Its idempotency key is `interval:<tick>`, so two
-//!   processes on one tick derive one run ID and the lease refuses the second.
+//! - **Cadence.** A tick of a pipeline with `interval_seconds` is at a wall boundary of that
+//!   interval; one of any other timed pipeline is an occurrence of its `schedule` in its time zone.
+//!   Each starts after the per-pipeline jitter of the interval loop. A tick that falls behind is
+//!   dropped: the next run reads from the committed cursor. Its idempotency key is
+//!   `interval:<tick>`, so two processes on one tick derive one run ID and the lease refuses the
+//!   second.
 //! - **Skip if running.** A pipeline never has two runs at once: a tick that finds its previous
 //!   run going is skipped (`skipped_running`).
 //! - **Admission.** A run takes a slot of the process and a slot of its class, or the tick is
@@ -30,10 +32,15 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use chrono::{DateTime, TimeDelta, Utc};
+use clyote_core::calendar::Calendar;
 use serde_json::{Value, json};
 
 use super::interval::{FailureBackoffPolicy, backoff_for_streak, pipeline_jitter};
 use super::log;
+
+/// The gap taken for a schedule with no further occurrence, which a served pipeline never has.
+const DAY: Duration = Duration::from_secs(86_400);
 
 /// The longest a loop sleeps before it looks at the stop flag again.
 const STOP_POLL_SLICE: Duration = Duration::from_millis(100);
@@ -100,13 +107,23 @@ pub(super) fn next_tick(now: Duration, cadence: Duration) -> Duration {
     }
 }
 
+/// The instant `at` of the wall clock, as the calendar reads it.
+fn instant(at: Duration) -> DateTime<Utc> {
+    DateTime::from_timestamp(
+        i64::try_from(at.as_secs()).unwrap_or(i64::MAX),
+        at.subsec_nanos(),
+    )
+    .unwrap_or_default()
+}
+
+/// The wall clock's time of an occurrence, which falls on a whole second.
+fn since_epoch(at: DateTime<Utc>) -> Duration {
+    Duration::from_secs(u64::try_from(at.timestamp()).unwrap_or(0))
+}
+
 /// The idempotency key of the run of the tick at `tick`: `interval:<RFC 3339 UTC>`.
 pub(super) fn interval_key(tick: Duration) -> String {
-    let at = chrono::DateTime::<chrono::Utc>::from_timestamp(
-        i64::try_from(tick.as_secs()).unwrap_or(i64::MAX),
-        0,
-    )
-    .unwrap_or_default();
+    let at = instant(tick);
     format!(
         "{INTERVAL_KEY_PREFIX}{}",
         at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
@@ -172,6 +189,8 @@ pub(super) struct HostedPipeline {
     /// Where the ticks fall within the cadence: the schedule's first firing after midnight UTC.
     pub(super) phase: Duration,
     pub(super) jitter: Duration,
+    /// The schedule a timer follows; `cadence`, `phase` and `jitter` are then not read.
+    calendar: Option<Calendar>,
     /// The pipeline whose committed runs start this one; it then has no loop.
     pub(super) after: Option<String>,
     /// A `clyote-transform` pipeline: its result lists no output of its own, so a run that is not idle
@@ -197,6 +216,7 @@ impl HostedPipeline {
             cadence,
             phase: Duration::ZERO,
             jitter,
+            calendar: None,
             after: None,
             transform: false,
             running: AtomicBool::new(false),
@@ -226,9 +246,61 @@ impl HostedPipeline {
         Self { phase, ..self }
     }
 
+    /// The same pipeline, ticking where `calendar` fires.
+    pub(super) fn with_calendar(self, calendar: Calendar) -> Self {
+        Self {
+            calendar: Some(calendar),
+            ..self
+        }
+    }
+
     /// The first tick of this pipeline at or after `now`.
-    fn next_tick(&self, now: Duration) -> Duration {
-        next_tick(now.saturating_sub(self.phase), self.cadence) + self.phase
+    fn next_tick(&self, now: Duration) -> Option<Duration> {
+        match &self.calendar {
+            None => Some(next_tick(now.saturating_sub(self.phase), self.cadence) + self.phase),
+            Some(calendar) => calendar
+                .next_after(instant(now) - TimeDelta::nanoseconds(1))
+                .map(since_epoch),
+        }
+    }
+
+    /// The tick after the one at `tick`.
+    fn following(&self, tick: Duration) -> Option<Duration> {
+        match &self.calendar {
+            None => Some(tick + self.cadence),
+            Some(calendar) => calendar.next_after(instant(tick)).map(since_epoch),
+        }
+    }
+
+    /// The time from the tick at `tick` to the one after it.
+    fn gap(&self, tick: Duration) -> Duration {
+        match &self.calendar {
+            None => self.cadence,
+            Some(_) => self
+                .following(tick)
+                .map_or(DAY, |next| next.saturating_sub(tick)),
+        }
+    }
+
+    /// How long after the tick at `tick` its run starts.
+    fn jitter_of(&self, tick: Duration) -> Duration {
+        match &self.calendar {
+            None => self.jitter,
+            Some(_) => pipeline_jitter(&self.id, self.gap(tick).as_secs()),
+        }
+    }
+
+    /// The gap of the tick `now` falls after.
+    fn gap_at(&self, now: Duration) -> Duration {
+        match &self.calendar {
+            None => self.cadence,
+            Some(calendar) => {
+                let tick = calendar
+                    .latest_at_or_before(instant(now))
+                    .map_or(now, since_epoch);
+                self.gap(tick)
+            }
+        }
     }
 
     /// Whether no run of this pipeline is going: the maintenance tick runs only then.
@@ -257,15 +329,16 @@ impl HostedPipeline {
         self.streak().wait_until.is_some_and(|until| now < until)
     }
 
-    /// A run of this pipeline failed at `now`: the timer waits one cadence, twice as long after
-    /// each further failure in a row, up to the policy's cap.
+    /// A run of this pipeline failed at `now`: the timer waits one cadence (the gap between two
+    /// occurrences of its schedule), twice as long after each further failure in a row, up to the
+    /// policy's cap.
     fn record_failure(&self, now: Duration) {
         let Some(policy) = self.failure_backoff else {
             return;
         };
         let mut streak = self.streak();
         streak.failures = streak.failures.saturating_add(1);
-        let wait = backoff_for_streak(self.cadence, streak.failures, policy.max_backoff);
+        let wait = backoff_for_streak(self.gap_at(now), streak.failures, policy.max_backoff);
         streak.wait_until = Some(now + wait);
     }
 
@@ -645,11 +718,11 @@ impl Host {
     }
 
     fn pipeline_loop(self: &Arc<Self>, pipeline: &Arc<HostedPipeline>) {
-        let mut tick = pipeline.next_tick(self.clock.now());
-        loop {
+        let mut upcoming = pipeline.next_tick(self.clock.now());
+        while let Some(tick) = upcoming {
             if !self
                 .clock
-                .sleep_until(tick + pipeline.jitter, &self.stopping)
+                .sleep_until(tick + pipeline.jitter_of(tick), &self.stopping)
                 || self.stopping.load(Ordering::SeqCst)
             {
                 return;
@@ -658,10 +731,10 @@ impl Host {
                 Ok(ticket) => self.spawn_run(ticket, interval_key(tick), None),
                 Err(skip) => log::emit(&skipped_event(&pipeline.id, skip)),
             }
-            tick += pipeline.cadence;
+            upcoming = pipeline.following(tick);
             let now = self.clock.now();
-            if tick + pipeline.jitter < now {
-                tick = pipeline.next_tick(now);
+            if upcoming.is_some_and(|next| next + pipeline.jitter_of(next) < now) {
+                upcoming = pipeline.next_tick(now);
             }
         }
     }

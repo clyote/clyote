@@ -608,11 +608,11 @@ fn a_phased_pipeline_ticks_where_its_schedule_fires() {
     let midnight = Duration::from_secs(START - START % 86_400);
     assert_eq!(
         pipeline.next_tick(midnight),
-        midnight + Duration::from_secs(1_020)
+        Some(midnight + Duration::from_secs(1_020))
     );
     assert_eq!(
         pipeline.next_tick(midnight + Duration::from_secs(1_021)),
-        midnight + six_hours + Duration::from_secs(1_020)
+        Some(midnight + six_hours + Duration::from_secs(1_020))
     );
 }
 

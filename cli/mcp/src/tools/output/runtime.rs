@@ -263,6 +263,9 @@ fn validate() -> Value {
                         "class": string(),
                         "cadence_seconds": {"type": ["integer", "null"]},
                         "phase_seconds": {"type": ["integer", "null"]},
+                        "schedule": nullable_string(),
+                        "schedule_time_zone": nullable_string(),
+                        "next_runs": {"type": ["array", "null"], "items": {"type": "string"}},
                         "after": nullable_string(),
                         "budget_group": nullable_string(),
                         "pipeline_sha256": string()

@@ -1,6 +1,8 @@
 //! `clyote validate`: check a Pipeline document, with the source and destination it names, or a
 //! manifest or serve project alone, without network or cloud access. [`words`] reads which of
 //! them was asked for.
+use chrono::{DateTime, Utc};
+use clyote_core::calendar::Calendar;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::view;
 use std::{path::Path, process::ExitCode};
@@ -964,7 +966,7 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         }
     }
     if json {
-        let mut report = super::serve::project::report(&project);
+        let mut report = super::serve::project::report(&project, chrono::Utc::now());
         report["warnings"] = serde_json::Value::Array(checks.skipped.into_iter().collect());
         clyote_runtime::outln!(
             "{}",
@@ -998,11 +1000,10 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         };
         let when = match &entry.trigger {
             super::serve::project::Trigger::Every { cadence, phase } => {
-                let phase = match phase.as_secs() {
-                    0 => String::new(),
-                    seconds => format!(" (offset {seconds}s)"),
-                };
-                format!("every {}s{phase}", cadence.as_secs())
+                every_words(cadence.as_secs(), phase.as_secs())
+            }
+            super::serve::project::Trigger::Calendar(calendar) => {
+                calendar_words(calendar, chrono::Utc::now())
             }
             super::serve::project::Trigger::After(after) => {
                 format!("after each committed run of {after}")
@@ -1018,6 +1019,32 @@ fn validate_serve_project(path: &Path, json: bool) -> u8 {
         clyote_runtime::outln!("Warning: {}", tool_diagnostic_line(warning));
     }
     EXIT_SUCCESS
+}
+
+/// What `validate project` says of a timer that fires every `cadence` seconds.
+fn every_words(cadence: u64, phase: u64) -> String {
+    let phase = match phase {
+        0 => String::new(),
+        seconds => format!(" (offset {seconds}s)"),
+    };
+    format!("every {cadence}s{phase}")
+}
+
+/// What `validate project` says of a timer that follows a schedule: a uniform one in UTC reads as
+/// an interval does, every other names its next run after `now`.
+fn calendar_words(calendar: &Calendar, now: DateTime<Utc>) -> String {
+    if let Some((period, offset)) = calendar.uniform() {
+        return every_words(period, offset % period);
+    }
+    let next = calendar
+        .next_after(now)
+        .map(|at| format!(", next {}", calendar.local_text(at)))
+        .unwrap_or_default();
+    format!(
+        "on `{}` ({}){next}",
+        calendar.expression(),
+        calendar.time_zone()
+    )
 }
 
 /// One diagnostic object as `clyote validate` prints a diagnostic without `--json`:
