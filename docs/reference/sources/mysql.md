@@ -84,6 +84,9 @@ delivered as a marker row with `_clyote_cdc_op` set to `t`, as PostgreSQL does. 
 
 To go on, run `clyote reset state <pipeline>.<stream>`: the next run takes a new snapshot.
 
+The server also answers 1236 when a second reader connects with the same `server_id`, 1001 unless set. Give each capture
+pipeline its own, and then run again: no reset is needed.
+
 Statements are told apart by their first words and the names they hold, so a statement that only
 may concern the table is refused too. Four changes are not seen:
 

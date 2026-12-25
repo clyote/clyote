@@ -37,7 +37,8 @@ pub(crate) fn stream_error(error: &Error, place: &str) -> ExecutionError {
     match error {
         Error::Server(server) if server.code == CANNOT_SEND_LOG => unreadable(&format!(
             "The server cannot send its binary log from {place} (error 1236): the file was \
-             purged, the server's log was reset, or an event is too large to send"
+             purged, the server's log was reset, an event is too large to send, or another reader \
+             connected with the same server_id; give each capture pipeline its own"
         )),
         Error::Io(IoError::Io(io)) if io.kind() == std::io::ErrorKind::InvalidData => {
             unreadable(&format!("The event after {place} could not be decoded"))
@@ -576,7 +577,8 @@ mod tests {
         };
         assert!(matches!(
             stream_error(&server(1236), "binlog.000001:4"),
-            ExecutionError::SourceRefused(refusal) if refusal.code == LOG_UNREADABLE_CODE
+            ExecutionError::SourceRefused(refusal)
+                if refusal.code == LOG_UNREADABLE_CODE && refusal.detail.contains("server_id")
         ));
         assert!(matches!(
             stream_error(&server(1317), "binlog.000001:4"),
