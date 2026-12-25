@@ -1118,7 +1118,8 @@ impl HttpPort for OtherIdentityHttp {
                 )
                 .unwrap();
             let mut pointer: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            pointer["external_streams"]["events"]["identity"]["schema"] = "0".repeat(64).into();
+            pointer["external_streams"]["[null,\"events\"]"]["identity"]["schema"] =
+                "0".repeat(64).into();
             connection
                 .execute(
                     "UPDATE clyote_control_objects SET bytes = ? WHERE path = ?",
@@ -2926,7 +2927,7 @@ fn protection_is_recorded_at_the_first_commit() {
         clyote_core::commit::read_stream_definition(
             control,
             "events-pipeline",
-            "events",
+            "[null,\"events\"]",
             Duration::from_secs(1),
         )
         .unwrap()

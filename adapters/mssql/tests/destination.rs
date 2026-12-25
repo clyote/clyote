@@ -1962,7 +1962,7 @@ fn committed_cursor(world: &World) -> Option<(Value, BTreeMap<String, u32>)> {
     let pointer: CommitPointer = serde_json::from_str(rows.first()?[0].as_deref()?).unwrap();
     pointer
         .cursor_states
-        .get("items")
+        .get("[null,\"items\"]")
         .map(|state| (state.value.clone(), state.boundary_records.clone()))
 }
 
@@ -2112,7 +2112,10 @@ fn a_failed_run_keeps_its_window_commits_and_says_so() {
         .iter()
         .map(|rows| (rows.stream.as_str(), rows.records, rows.cursor.clone()))
         .collect();
-    assert_eq!(committed, [("items", 2, Some(json!("2024-01-02")))]);
+    assert_eq!(
+        committed,
+        [("[null,\"items\"]", 2, Some(json!("2024-01-02")))]
+    );
 }
 
 #[test]
