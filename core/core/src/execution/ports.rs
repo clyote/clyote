@@ -805,7 +805,7 @@ pub struct BudgetRefusal {
 }
 
 /// The most `limits.max_partitions` may be.
-const MAX_PARTITIONS: usize = 10_000;
+pub(super) const MAX_PARTITIONS: usize = 10_000;
 
 impl BudgetRefusal {
     /// The limit that ended the run, its value and what raises it.
@@ -823,12 +823,12 @@ impl BudgetRefusal {
         match self.needed {
             Some(needed) if needed <= MAX_PARTITIONS => {
                 return format!(
-                    "The stream has at least {needed} partitions and {key} is {ceiling}. Raise {key} to {needed} or more (at most {MAX_PARTITIONS}) or read fewer parents"
+                    "The stream has at least {needed} partitions or windows and {key} is {ceiling}. Raise {key} to {needed} or more (at most {MAX_PARTITIONS}), read fewer parents or use a longer step"
                 );
             }
             Some(needed) => {
                 return format!(
-                    "The stream has at least {needed} partitions and a run reads at most {MAX_PARTITIONS}, so raising {key} ({ceiling}) is not enough. Read fewer parents"
+                    "The stream has at least {needed} partitions or windows and a run reads at most {MAX_PARTITIONS}, so raising {key} ({ceiling}) is not enough. Read fewer parents or use a longer step"
                 );
             }
             None => {}

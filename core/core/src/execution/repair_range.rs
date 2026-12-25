@@ -13,8 +13,8 @@ use super::cursor::{
 };
 use super::{ExecutionPlan, SyncMode};
 use crate::commit::{
-    CommitPointer, CursorIdentity, MAX_REPAIR_WINDOWS, RepairDedup, RepairKey, RepairStatus,
-    WriteMode, stream_key_of_label,
+    CommitPointer, CursorIdentity, MAX_CURSOR_STATE_BYTES, MAX_REPAIR_WINDOWS, RepairDedup,
+    RepairKey, RepairStatus, WriteMode, stream_key_of_label,
 };
 use crate::expression::Context;
 use crate::mapping::OutputIdentity;
@@ -49,6 +49,8 @@ pub enum RepairRefusalCode {
     Overlap,
     BoundUnrepresentable,
     CursorFormatCoarser,
+    /// `--dedup replace` on a stream whose saved position may have dropped partitions.
+    PartitionStateFull,
 }
 
 impl RepairRefusalCode {
@@ -77,6 +79,7 @@ impl RepairRefusalCode {
             Self::Overlap => "CLY-REPAIR-OVERLAP",
             Self::BoundUnrepresentable => "CLY-REPAIR-BOUND-UNREPRESENTABLE",
             Self::CursorFormatCoarser => "CLY-REPAIR-CURSOR-FORMAT-COARSER",
+            Self::PartitionStateFull => "CLY-REPAIR-PARTITION-STATE-FULL",
         }
     }
 }
@@ -208,6 +211,9 @@ pub struct RepairResolution {
     pub run_id: Option<String>,
     cursor: Cursor,
     span: CursorStep,
+    /// The stream's output declares the cursor column `date-time`, so what the destination stores
+    /// is the instant in its own form and not the text the source sent.
+    cursor_is_datetime_column: bool,
 }
 
 impl RepairResolution {
@@ -338,13 +344,44 @@ impl RepairResolution {
         end: DateTime<Utc>,
     ) -> Option<RecordVerdict> {
         let at = parse_cursor_datetime(&self.cursor, value).ok()?;
-        Some(if begin <= at && at < end {
+        Some(self.verdict(at, begin, end))
+    }
+
+    /// [`Self::judge`] for a cursor value as the destination stores it.
+    pub(super) fn judge_stored(
+        &self,
+        value: &Value,
+        begin: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Option<RecordVerdict> {
+        self.stored_instant(value)
+            .map(|at| self.verdict(at, begin, end))
+    }
+
+    /// The instant of a stored cursor value. A text column holds what the source sent, which only
+    /// the cursor's formats read; a `date-time` column is also read in its own form.
+    fn stored_instant(&self, value: &Value) -> Option<DateTime<Utc>> {
+        parse_cursor_datetime(&self.cursor, value).ok().or_else(|| {
+            value
+                .as_str()
+                .filter(|_| self.cursor_is_datetime_column)
+                .and_then(crate::time::parse_instant)
+        })
+    }
+
+    fn verdict(
+        &self,
+        at: DateTime<Utc>,
+        begin: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> RecordVerdict {
+        if begin <= at && at < end {
             RecordVerdict::Keep
         } else if self.from <= at && at < self.to {
             RecordVerdict::Elsewhere
         } else {
             RecordVerdict::Outside
-        })
+        }
     }
 }
 
@@ -426,7 +463,8 @@ pub fn count_view_by_data(
         decode(&committed, &mut |rows: &[Value]| {
             for row in rows {
                 let day = super::runner::repair_dedup::value_at_output_path(row, &cursor_path)
-                    .and_then(|value| resolution.parse_cursor_day(&value));
+                    .and_then(|value| resolution.stored_instant(&value))
+                    .map(|at| at.date_naive());
                 match day {
                     Some(day) => {
                         let entry = counts.days.entry(day).or_default();
@@ -1061,6 +1099,34 @@ impl ExecutionPlan {
                 "the documents give another cursor or output identity than the committed view; restore the documents the view was written with",
             );
         }
+        // A state over its limit drops partitions, oldest cursor first, until it fits, so one
+        // that has dropped any stands within an entry or two of the limit. A repair does not
+        // read a partition without a cursor, and `replace` would delete its rows.
+        if request.dedup == RepairDedup::Replace
+            && compiled.partitioned_state()
+            && serde_json::to_vec(&checkpoint.value)
+                .is_ok_and(|state| state.len() > MAX_CURSOR_STATE_BYTES - 256)
+        {
+            // An open replacing repair of the range would refuse the other values as an overlap.
+            let abandon = repairs
+                .and_then(|repairs| {
+                    repairs.entries.values().find(|entry| {
+                        entry.status == RepairStatus::Open
+                            && entry.stream == stream
+                            && entry.dedup == RepairDedup::Replace
+                            && entry.overlaps(from, to)
+                    })
+                })
+                .map_or_else(String::new, |open| {
+                    format!("abandon the open repair {} first, and ", open.id)
+                });
+            return Err(RepairRefusal::new(
+                Code::PartitionStateFull,
+                format!(
+                    "the stream has more partitions than its saved position can hold, so the repair cannot tell which ones to read again; {abandon}use --dedup skip_existing or when_changed"
+                ),
+            ));
+        }
 
         let disposition = if let Some(entry) = existing {
             RepairDisposition::Continue {
@@ -1134,6 +1200,9 @@ impl ExecutionPlan {
             .and_then(|position| self.destination_write_modes.get(position))
             .copied()
             .unwrap_or(WriteMode::Append);
+        let cursor_is_datetime_column = self.mapper_of(stream_index).is_some_and(|mapper| {
+            mapper.format_schema()["properties"][cursor.field.as_str()]["format"] == "date-time"
+        });
         RepairResolution {
             stream_index,
             stream,
@@ -1154,6 +1223,7 @@ impl ExecutionPlan {
             run_id: None,
             cursor,
             span,
+            cursor_is_datetime_column,
         }
     }
 

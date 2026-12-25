@@ -817,10 +817,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         .is_some_and(|cursor| parse_cursor_datetime(cursor, value).is_ok())
                 })
                 .cloned();
-            // A repair reads the parents of its range: from the range's first instant, in the
-            // parent's own format, up to its end (`read_partition_windows`), whatever the child
-            // last committed for the parent.
+            // A repair lists the parents again, whatever the child last committed for them, and
+            // up to the present: a parent changed after the range still holds rows of it.
+            // `replace` deletes the rows of the partitions it does not read, so it reads the
+            // parent from its own start date; the others read it from the range's first
+            // instant, in the parent's own format.
             let floor = match (self.plan.repair.as_ref(), parent_cursor.as_ref()) {
+                (Some(repair), _) if repair.dedup == crate::commit::RepairDedup::Replace => None,
                 (Some(repair), Some(cursor)) => Some(Value::String(
                     execution::cursor::write_cursor_datetime(cursor, repair.from),
                 )),
@@ -1158,13 +1161,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.state_for_partition(index, stream, partition)?
         };
         let checkpointed = !parent && !auxiliary && self.checkpoints(stream, partition);
-        // The parent of a repair's child, read from the child's `incremental_dependency`, ends
-        // with the repair's range: the partitions it yields are those of the range.
-        let end_limit = (parent && self.incremental_parents.contains_key(&index))
-            .then(|| self.plan.repair.as_ref().map(|repair| repair.to))
-            .flatten();
-        let (intervals, more_windows) =
-            self.cursor_intervals(stream, partition, &state, checkpointed, end_limit)?;
+        let listing = self.repair_listing(parent, auxiliary);
+        let (intervals, more_windows) = self
+            .cursor_intervals(stream, partition, &state, checkpointed, listing)
+            .map_err(|error| self.refuse_fan_out(index, stream, error))?;
         let last_end = intervals
             .last()
             .and_then(|interval| interval.get("end_time"))
@@ -1173,7 +1173,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .cursor
             .as_ref()
             .filter(|cursor| cursor.client_side || cursor.data_feed)
-            .map(|cursor| self.client_side_window(cursor, partition, &state))
+            .map(|cursor| self.client_side_window(cursor, partition, &state, listing))
             .transpose()?;
         let mut intervals = intervals
             .into_iter()

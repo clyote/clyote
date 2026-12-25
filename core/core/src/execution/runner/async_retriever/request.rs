@@ -225,7 +225,10 @@ pub(super) fn bounded_send<H: HttpPort + ?Sized, C: Clock + ?Sized>(
                         return Ok(response);
                     }
                     // An absent report (a 404 the manifest ignores) is a job with no data.
-                    "IGNORE" => return Err(ExecutionError::AsyncJobIgnored),
+                    "IGNORE" => {
+                        report.last_ignored_status = Some(response.status);
+                        return Err(ExecutionError::AsyncJobIgnored);
+                    }
                     "RETRY" | "RATE_LIMITED" => (resolution.rule, Some(response), diagnostic),
                     "FAIL" | "REFRESH_TOKEN_THEN_RETRY" => {
                         return Err(ExecutionError::SourceHttp(diagnostic));

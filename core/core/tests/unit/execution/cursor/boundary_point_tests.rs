@@ -61,3 +61,15 @@ fn the_row_at_the_committed_value_is_skipped_once_and_newer_rows_are_kept() {
     assert_eq!(at_six.len(), 1);
     assert!(boundary.records_at(BoundaryPoint::Count(5)).is_empty());
 }
+
+#[test]
+fn an_hourly_cursor_with_fixed_zeros_and_an_offset_reads_whole_hours() {
+    let read = |text: &str| parse_one("%Y-%m-%dT%H:00:00.0000000%z", &json!(text));
+    let at = "2026-03-01T10:00:00Z"
+        .parse::<chrono::DateTime<Utc>>()
+        .unwrap();
+    assert_eq!(read("2026-03-01T10:00:00.0000000+00:00"), Some(at));
+    assert_eq!(read("2026-03-01T10:00:00.0000000Z"), Some(at));
+    assert_eq!(read("2026-03-01T10:30:00.0000000Z"), None);
+    assert_eq!(read("2026-03-01T10:00:00.5000000Z"), None);
+}

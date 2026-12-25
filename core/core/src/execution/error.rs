@@ -586,6 +586,9 @@ pub enum ExecutionError {
     RepairReplaceMemory(String),
     /// The objects a replacing repair's window supersedes could not be read.
     RepairReplaceRead,
+    /// A partition, or a parent, of a replacing repair answered with an error that the manifest
+    /// ignores and that does not say there is no data, so its rows cannot be replaced.
+    RepairReplaceIgnored,
     /// A `RequestPath` next-page URL left the stream's base URL origin, or
     /// carried userinfo or a fragment.
     NextPageUrlRejected,
@@ -820,6 +823,7 @@ impl ExecutionError {
             Self::RepairDedupRead => "CLY-REPAIR-DEDUP-READ",
             Self::RepairReplaceMemory(_) => "CLY-REPAIR-REPLACE-MEMORY",
             Self::RepairReplaceRead => "CLY-REPAIR-REPLACE-READ",
+            Self::RepairReplaceIgnored => "CLY-REPAIR-REPLACE-IGNORED",
             Self::Unsupported => "CLY-EXECUTION-UNSUPPORTED",
             Self::Template => "CLY-EXECUTION-TEMPLATE",
             Self::TemplateUnsupported => "CLY-EXECUTION-TEMPLATE-UNSUPPORTED",
@@ -984,6 +988,11 @@ impl std::fmt::Display for ExecutionError {
             Self::RepairReplaceRead => write!(
                 f,
                 "{}: the objects that hold rows of the window could not be read, so the window was not replaced and nothing of it was committed or deleted. Run the repair again.",
+                self.code()
+            ),
+            Self::RepairReplaceIgnored => write!(
+                f,
+                "{}: a partition or parent answered with an error that the manifest ignores, so its rows cannot be replaced; nothing of this window was committed or deleted. Run the repair again when the source answers, or use --dedup skip_existing or when_changed. If it never answers, leave it out of the stream's list: replace then deletes its rows of the period.",
                 self.code()
             ),
             Self::RepairDedupRead => write!(

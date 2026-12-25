@@ -192,6 +192,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             &mut page_state,
                             &mut split,
                             &mut reset_attempts,
+                            auxiliary,
                         )? {
                             PageFlow::Reread => {
                                 records_since_reset = 0;
@@ -302,9 +303,19 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let (response, json_override, request_id) = if let Some(async_plan) =
                 &stream.async_retriever
             {
+                self.report.last_ignored_status = None;
                 let Some(download) =
                     self.run_async_retriever(async_plan, index, partition, interval, state)?
                 else {
+                    // Set when an ignored answer is why the job gave nothing, and not when the
+                    // provider skipped the job.
+                    let status = self.report.last_ignored_status.take();
+                    if !auxiliary
+                        && self.replaces_partitions()
+                        && status.is_some_and(|status| !matches!(status, 404 | 410))
+                    {
+                        return Err(ExecutionError::RepairReplaceIgnored);
+                    }
                     // An ignored job ends this window only, as an ignored response does.
                     ignored = true;
                     break;
@@ -498,6 +509,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             &mut page_state,
                             &mut split,
                             &mut reset_attempts,
+                            auxiliary,
                         )? {
                             PageFlow::Reread => {
                                 records_since_reset = 0;

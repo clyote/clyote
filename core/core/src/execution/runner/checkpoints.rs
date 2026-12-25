@@ -342,7 +342,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let (intervals, more_windows) =
             self.cursor_intervals(&parent, &partition, &state, true, None)?;
         let client_window = (cursor.client_side || cursor.data_feed)
-            .then(|| self.client_side_window(cursor, &partition, &state))
+            .then(|| self.client_side_window(cursor, &partition, &state, None))
             .transpose()?;
         let projection = self.plan.parent_projection(parent_index);
         let window = Window {
