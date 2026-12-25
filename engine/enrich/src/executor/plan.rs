@@ -192,6 +192,8 @@ impl Executor {
                         };
                         if hit {
                             estimate.operations[index].units[unit_index].cached += 1;
+                            // The run counts a hit for each cached unit of each row.
+                            estimate.operations[index].cache_hits += 1;
                         } else {
                             missing.push(unit_index);
                         }
