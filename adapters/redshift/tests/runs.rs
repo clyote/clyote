@@ -2234,7 +2234,7 @@ fn records_are_inside_values_statements_only_and_no_secret_is_resolved() {
     );
 }
 
-// ---- the proofs of the second review ----------------------------------------------------------
+// ---- the control table, cancellation and the checks of a table ---------------------------------
 
 /// The control table enforces no key. Two writers that both find a path absent, on a snapshot
 /// that predates the other's commit, both insert it, and every later read of the path finds two
