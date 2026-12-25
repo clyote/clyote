@@ -664,14 +664,23 @@ pub(super) fn extract(
         );
         // Cursor values that cannot be read, or that lose or repeat records.
         let cursor_notes = clyote_core::cursor_notes::take();
-        super::telemetry::emit_cursor_warnings(&run_id, &loaded.pipeline_id, &cursor_notes);
+        // What a database or `files` source warned about while the run read it. A person at a
+        // terminal reads these as `Warning:` lines at the end of the run. Anything else, the log
+        // of `serve` among it, has them as events.
+        let source_warnings = clyote_core::sources::warnings::take();
+        let logged: &[String] = if view::for_steps() {
+            &[]
+        } else {
+            &source_warnings
+        };
+        super::telemetry::emit_read_warnings(&run_id, &loaded.pipeline_id, &cursor_notes, logged);
         // Said at the end of the run: the streams with more pages, what the cursor values showed,
         // and what a database source warned about.
         let page_warnings: Vec<String> = more_pages
             .iter()
             .map(|stream| stream.message(&detect_subject))
             .chain(cursor_notes.iter().map(|note| note.message()))
-            .chain(clyote_core::sources::warnings::take())
+            .chain(source_warnings)
             .collect();
         let undeclared_warnings = drift_undeclared
             .into_iter()

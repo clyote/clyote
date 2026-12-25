@@ -386,7 +386,11 @@ pipelines:
   run ID and the lease refuses the second. Cloud Scheduler is not needed.
 - A tick is skipped, never queued, while the pipeline's previous run goes (`skipped_running`), or
   when every slot of the process (`max_concurrent_runs`) or of the pipeline's class is held
-  (`skipped_busy`), or while the timer waits after failed runs (`skipped_backoff`). Each skip logs `clyote_serve_interval_skipped` with a `reason`.
+  (`skipped_busy`), or while the timer waits after failed runs (`skipped_backoff`). Each skip logs
+  `clyote_serve_interval_skipped` with a `reason` and the entry in `pipeline_id`: at `WARNING` for
+  `skipped_busy`, at `INFO` for the others. A skipped tick is not made up later, so for a daily
+  entry it is a day without a run. With `max_concurrent_runs: 1` and two daily entries at the same
+  hour, one of them can be skipped every day: give them different hours, or allow more runs at once.
 - Every run of the process executes inside it, so sources that name one `budget_group` share the
   group's window and pause. `memory_bytes` (else `--memory-limit-bytes`, else the instance memory)
   is split evenly among `max_concurrent_runs`; `--max-active-runs` is not read.

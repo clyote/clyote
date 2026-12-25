@@ -34,6 +34,7 @@ fn the_list_carries_the_events_the_relay_added_once_each() {
         "clyote_child_window_partial",
         "clyote_more_pages",
         "clyote_cursor_warning",
+        "clyote_source_warning",
         "clyote_parallel_adjusted",
         "clyote_notify_not_delivered",
         "clyote_secret_expiring",
@@ -69,6 +70,24 @@ fn a_run_that_could_not_start_is_in_the_service_log_with_its_code() {
     assert_eq!(event["reason"], "secrets");
     assert_eq!(event["component"], "run");
     assert_eq!(event["step"], "start");
+}
+
+#[test]
+fn a_warning_of_a_source_is_in_the_service_log_with_its_entry() {
+    use crate::commands::telemetry::source_warning_event;
+    // Longer than a line of advice, and with a name that is not ASCII.
+    let warning = "Table public.orders: the column descri\u{e7}\u{e3}o is left out. ".repeat(12);
+    let written = source_warning_event("run-1", "orders", &warning);
+    let event = forwarded(&clyote_runtime::log::format_event(&written)).unwrap();
+    assert_eq!(event["severity"], "WARNING");
+    assert_eq!(event["pipeline_id"], "orders");
+    assert_eq!(event["run_id"], "run-1");
+    assert_eq!(event["warning"], warning.as_str());
+    // A line break in a name does not make a second line.
+    let broken = source_warning_event("run-1", "orders", "Table a\nb: left out");
+    assert_eq!(broken["warning"], "Table a b: left out");
+    let odd = forwarded(&json!({"message": "clyote_source_warning", "warning": "a\nb"})).unwrap();
+    assert!(odd.get("warning").is_none(), "{odd}");
 }
 
 #[test]

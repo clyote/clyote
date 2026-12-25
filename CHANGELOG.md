@@ -18,6 +18,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **A CSV file with a row longer than its header, a quote that is never closed, or a column name twice now stops the run of a `files` source,** with the file and the line. Before, cells or whole rows were left out without a word. A column name twice stops an Excel worksheet too. A shorter row is still read with nulls, and the run now says how many. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A date whose year has fewer than four digits is not a date.** `25-12-24` was kept as a day of the year 25. In a column of type `date`, or a timestamp without a zone, it is now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or in a declared column of a `files` source. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **`mcp install` names what an entry already there sets that it does not write,** such as a variable of its `env` or a `cwd`, never its value. The entry is kept as before. See [Connect an AI client](docs/operations/mcp-clients.md).
+- **In a serve project, a tick that finds no free slot is logged at `WARNING`,** with the entry, where it was `INFO`. For a daily entry such a tick is a day without a run. See [Several pipelines in one service](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service).
 
 ### Fixed
 
@@ -39,12 +40,18 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A cursor of format `%Y-%m-%dT%H` reads a value with a letter outside ASCII as no date, with the usual error.
 - A record with a key named `$serde_json::private::Number` keeps the object it was sent with when Clyote reads its own rows again, in parallel reads, deduplication, repartition and repairs. Before, it could become a number or stop the run.
 - **Memory:** a protobuf answer that grows past the run's memory limit is refused while it is read, before the whole of it is in memory.
+- **`after:` in a serve project follows a run into every destination.** Before, it followed only object stores, DuckDB and BigQuery, so a follow-up that never ran will now run. The answer of `POST /run` lists what each destination wrote.
+- **`clyote serve` with a webhook no longer stops after short sessions that ended well.** With `max_duration_seconds` under 60, ten of them counted as ten failures. Now only a run that failed counts.
+- **`clyote serve` no longer starts with a timer or a webhook listener missing.** When the system refused the thread of one, the service stayed up and that pipeline never ran. It now stops at the start with `CLY-SERVE-LOOP-NOT-STARTED`.
+- **`create manifest --from-openapi` writes each gap on one line.** A control character or a line break in a name of the document is a space in the comments of the draft and on the terminal.
+- **`clyote serve` logs the warnings of a source,** each as a `clyote_source_warning` event with the pipeline, such as rows of a CSV file read with nulls or a change that arrived without a value. Before, the service did not say them. A `clyote run` that a program reads writes the events too.
 
 ### Security
 
 - **Hardens `protect` for names joined with dots.** A key such as `address.street`, or `a.b` of the path `a.b.c`, is the field it names, and one in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
 - **Hardens the records of export jobs.** A retry of the run asks the provider for the download address again, and fails after the job's time limit. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **Hardens the SQL views of the runs.** The functions the views call are written with every view that a run makes. A role that does not own such a function is told so, and the run goes on. Give Clyote a schema in which only its role can create objects. See [Tables](docs/reference/destinations/postgres.md#tables).
+- **`clyote serve` without a token hardens its local port:** a `GET` whose `Host` is neither `localhost` nor an IP address is now answered `403` (`host_refused`). See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 
 ## [0.4.2] - 2026-12-25
 

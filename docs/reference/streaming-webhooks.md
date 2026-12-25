@@ -306,7 +306,9 @@ while the listener is up. A webhook pipeline needs `--max-active-runs 1` (the de
 more slots a scheduled or requested run would start next to the listener's run and try to bind
 its port, so `clyote serve` refuses to start with `CLY-SERVE-WEBHOOK-ACTIVE-RUNS`. When the run
 ends (its `max_duration_seconds` passed, a run failed, the process was stopped) the service starts
-another after a wait that doubles from one second to 30 for failures in a row. While no run is up
+another. After failures in a row the wait doubles with each one, up to 30 seconds. A run that ends
+with exit code 0, as one whose `max_duration_seconds` passed does, is not a failure, however short
+it was. While no run is up
 the port refuses connections and a sender posts again.
 
 A restart can fix what went wrong while the service ran, not what was wrong at the start. When the
