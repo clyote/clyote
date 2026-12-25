@@ -32,12 +32,13 @@ grype reads the OS packages from the package database of the image. It does not 
 
 The test holds every workflow to these rules:
 
-- Top-level `permissions` is a mapping. A `write` grant is refused unless `WRITE_ALLOWED` names the file, job and permission. Only `id-token`, `packages`, `contents` and `security-events` may ever be `write`. `write-all` is refused.
+- Top-level `permissions` is a mapping. A `write` grant is refused unless `WRITE_ALLOWED` names the file, job and permission. Only `id-token`, `packages`, `contents`, `attestations` and `security-events` may ever be `write`. `write-all` is refused.
 - No workflow triggers on `pull_request_target`.
 - Every `uses:` is a local reusable workflow (`./.github/workflows/...`) or an action pinned to a 40-character commit SHA. Keep the version in a trailing comment, such as `# v4`.
 - Every job that runs steps has `timeout-minutes`. A job that calls a reusable workflow has neither a runner nor a timeout; the called file is checked on its own.
 - `runs-on` is `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-15`. `-latest` aliases are refused.
-- No `run:` script interpolates `github.event` or `github.head_ref`, and none pipes `curl` or `wget` into `sh`, `bash` or `sudo`.
+- No `run:` script interpolates `github.event`, `github.head_ref`, `github.ref_name` or an input (`inputs.`), and none pipes `curl` or `wget` into `sh`, `bash` or `sudo`. A script takes such a value from `env`.
+- The image of every service container is named by digest, after its tag: `name:tag@sha256:<digest>`. Dependabot does not move these.
 - Every `actions/checkout` step says `persist-credentials: false`, so the token does not stay in the git configuration for later steps. A job that runs `git fetch` afterwards needs no token: the repository is public.
 
 Existing violations are listed in `KNOWN_GAPS` in the test, with a reason. The test fails on any violation not in that list and on any listed gap that no longer occurs, so a fixed gap must be removed from the list. Do not add a gap to hide a new violation. Fix the workflow, or get an owner decision recorded in the change.

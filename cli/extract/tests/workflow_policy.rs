@@ -4,7 +4,9 @@
 //! (c) reference each action and reusable workflow by a full commit SHA, or by a local path;
 //! (d) bound each job with `timeout-minutes`;
 //! (e) run on a runner label from `RUNNERS`, never a `-latest` alias;
-//! (f) keep event text out of `run:` scripts and never pipe a download into a shell.
+//! (f) keep event text, a ref name and an input out of `run:` scripts and never pipe a download
+//!     into a shell;
+//! (g) name the image of each service container by digest.
 //!
 //! Three more tests keep the workflows in step with the repository: every `paths` filter matches a
 //! file, every package a `run:` script names is a workspace member, and every repository file a
@@ -236,6 +238,18 @@ fn check_job(file: &str, job_id: &str, job: &Value, found: &mut Vec<Violation>) 
     }
     let runs_on = resolve_matrix_runner(job);
     check_runs_on(file, job_id, runs_on.as_ref(), found);
+    let services = job.get("services").and_then(Value::as_object);
+    for service in services.into_iter().flat_map(serde_json::Map::values) {
+        let image = service["image"].as_str().unwrap_or_default();
+        if !is_by_digest(image) {
+            found.push(Violation::new(
+                file,
+                job_id,
+                "pinned-image",
+                format!("service image {image:?} is not named by digest"),
+            ));
+        }
+    }
     let steps = job
         .get("steps")
         .and_then(Value::as_array)
@@ -298,6 +312,14 @@ fn is_pinned(reference: &str) -> bool {
         && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+fn is_by_digest(image: &str) -> bool {
+    image.split_once("@sha256:").is_some_and(|(name, digest)| {
+        !name.is_empty()
+            && digest.len() == 64
+            && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
 /// `runs-on: ${{ matrix.<key> }}` becomes every value the matrix can give that key: the list
 /// `strategy.matrix.<key>` and the `<key>` of each `strategy.matrix.include` entry that sets it. So
 /// every runner a matrix can pick is checked against `RUNNERS`. A matrix that gives the key no value,
@@ -350,7 +372,12 @@ fn check_runs_on(file: &str, job: &str, runs_on: Option<&Value>, found: &mut Vec
 
 fn check_run(file: &str, job: &str, script: &str, found: &mut Vec<Violation>) {
     for expression in interpolations(script) {
-        if expression.starts_with("github.event") || expression.starts_with("github.head_ref") {
+        // A branch name and an input are text somebody chose: a script takes them from `env`.
+        if expression.starts_with("github.event")
+            || expression.starts_with("github.head_ref")
+            || expression.contains("github.ref_name")
+            || expression.contains("inputs.")
+        {
             found.push(Violation::new(
                 file,
                 job,
@@ -567,6 +594,28 @@ fn checker_reports_each_rule_on_a_bad_fixture() {
             variant("cargo test --locked", "echo \"${{ github.head_ref }}\""),
         ),
         (
+            "script-injection",
+            variant("cargo test --locked", "echo \"${{ github.ref_name }}\""),
+        ),
+        (
+            "script-injection",
+            variant("cargo test --locked", "echo \"${{ inputs.name }}\""),
+        ),
+        (
+            "script-injection",
+            variant(
+                "cargo test --locked",
+                "echo \"${{ format('{0}', inputs.name) }}\"",
+            ),
+        ),
+        (
+            "pinned-image",
+            variant(
+                "    timeout-minutes: 10\n",
+                "    timeout-minutes: 10\n    services:\n      postgres:\n        image: postgres:17-alpine\n",
+            ),
+        ),
+        (
             "pipe-to-shell",
             variant(
                 "cargo test --locked",
@@ -581,6 +630,35 @@ fn checker_reports_each_rule_on_a_bad_fixture() {
             "rule {rule} not reported for:\n{text}\nfound: {found:?}"
         );
     }
+}
+
+#[test]
+fn checker_accepts_a_service_image_named_by_digest() {
+    let image = format!("postgres:17-alpine@sha256:{}", "0".repeat(64));
+    let fixture = variant(
+        "    timeout-minutes: 10\n",
+        &format!(
+            "    timeout-minutes: 10\n    services:\n      postgres:\n        image: {image}\n"
+        ),
+    );
+    let found = check_workflow("fixture.yml", &fixture);
+    assert!(found.is_empty(), "service by digest reported: {found:?}");
+}
+
+/// `orchestrators.yml` builds this image for its end-to-end run.
+#[test]
+fn the_image_of_the_kubernetes_check_names_its_base_by_digest() {
+    let path = "deploy/orchestrators/e2e/kubernetes/Dockerfile";
+    let dockerfile = fs::read_to_string(workspace_root().join(path)).unwrap();
+    let bases: Vec<&str> = dockerfile
+        .lines()
+        .filter_map(|line| line.strip_prefix("FROM "))
+        .collect();
+    assert!(!bases.is_empty(), "{path} has no FROM");
+    assert!(
+        bases.iter().all(|base| is_by_digest(base)),
+        "{path}: {bases:?}"
+    );
 }
 
 #[test]
