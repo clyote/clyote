@@ -50,17 +50,6 @@ pub fn commit_bigquery_query_success<S: CommitControlPort + ?Sized>(
 /// Recover an expired BigQuery attempt only when its recorded provider job
 /// completed successfully; otherwise leave the ordinary failed-run recovery
 /// path in control.
-pub fn recover_bigquery_query_success<S: CommitControlPort + ?Sized>(
-    store: &mut S,
-    pipeline_id: &str,
-    now: DateTime<Utc>,
-    timeout: std::time::Duration,
-) -> Result<Option<BigQueryCommitReceipt>, CommitError> {
-    let mut history = clyote_core::commit::HistoryReadContext::new(timeout, None);
-    recover_bigquery_query_success_with_history(store, pipeline_id, now, timeout, &mut history)
-        .map_err(clyote_core::commit::history_compatibility_error)
-}
-
 pub fn recover_bigquery_query_success_with_history<S: CommitControlPort + ?Sized>(
     store: &mut S,
     pipeline_id: &str,

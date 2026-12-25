@@ -23,11 +23,11 @@ mod publication;
 
 pub use contract::{
     BigQueryDestinationContract, check_destination_document, destination_config,
-    preflight_bigquery_destination, preflight_destination_permissions, register,
+    preflight_bigquery_destination, register,
 };
 pub use publication::{
     BigQueryTerminalRecords, commit_bigquery_query_success, pending_bigquery_recovery,
-    pending_bigquery_recovery_with_history, recover_bigquery_query_success,
+    pending_bigquery_recovery_with_history,
 };
 
 /// Destination type of the BigQuery adapter in configuration and manifests.

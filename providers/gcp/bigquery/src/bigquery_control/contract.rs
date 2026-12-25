@@ -91,17 +91,6 @@ pub fn destination_config(
         .map(|loaded| &loaded.config)
 }
 
-/// Verify BigQuery query-job creation and table metadata access without
-/// executing the query. This opt-in destination preflight is separate from
-/// source-only `check` and `sample` operations.
-pub fn preflight_destination_permissions(
-    loaded: &clyote_core::ValidatedConfiguration,
-    timeout: std::time::Duration,
-) -> Result<(), crate::BigQueryApiError> {
-    let config = destination_config(loaded).ok_or(crate::BigQueryApiError::InvalidRequest)?;
-    preflight_bigquery_destination(config, timeout, &mut crate::BigQueryRestClient::default())
-}
-
 /// Run the no-publication metadata preflight through an injected BigQuery
 /// client. The same helper is used by production CHECK and local fake-port
 /// tests, so checking a destination never needs a cloud test project.
