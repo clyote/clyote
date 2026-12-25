@@ -207,8 +207,9 @@ Anything else is a mismatch, for example an `Int16` or an unsigned integer where
 declared. A column that is missing, or of another type, stops the run with `CLY-FILES-SCHEMA-MISMATCH`, whose
 line names the object, its generation, the column, the declared type and the type found, for example
 `column amount is Utf8 where the declared type is number`. Nothing is committed and the cursor does not
-advance. An integer read as a `number` must be exact: a value beyond 2^53 in magnitude, which a `Float64` would
-round, is refused the same way, naming the column. A null in a column declared `nullable: false` is refused the same way. Every object is checked
+advance. In Parquet and ORC an integer read as a `number` must be exact: a value beyond 2^53 in magnitude, which a
+`Float64` would round, is refused the same way, naming the column. In CSV, JSON, Avro and Excel a declared `number`
+keeps 15 to 17 digits, also of an integer. A null in a column declared `nullable: false` is refused the same way. Every object is checked
 against the declaration, not against the first one.
 
 Declaring `columns` is checked offline: a name that is empty or unusable is refused with
@@ -285,9 +286,9 @@ a time besides the rows the transform buffers:
 - its decoded batches are at most the run's memory share, and at most 512 MiB.
 
 An object over one of them stops the run with `CLY-FILES-OBJECT-TOO-LARGE`, naming the object. For
-CSV, JSON, Avro and Excel the memory is counted before the rows are built. For Parquet, the text and
-binary columns at the top level are counted before they are copied out, and text inside lists and
-structs as it is read. An ORC object is counted every 256 rows. When memory is what stops the
+CSV, JSON, Avro and Excel the memory is counted before the rows are built; for Avro the count does not include a
+compressed block while it is unpacked. For Parquet, the text and binary columns at the top level are counted before
+they are copied out, and text inside lists and structs as it is read. An ORC object is counted every 256 rows. When memory is what stops the
 run, declare in `columns` only the columns you need, or raise `--memory-limit-bytes`. An
 object that is not Parquet stops it with `CLY-FILES-OBJECT-UNREADABLE`. The transform then holds the
 batches of every stream against its own memory budget (`CLY-TRANSFORM-LIMIT-EXCEEDED`).
