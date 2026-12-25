@@ -5,14 +5,15 @@
 //! batch that holds its records is committed. The service starts that child when it starts,
 //! gives it the address and port it was configured with, and starts it again whenever it ends
 //! (a session reaches its maximum duration, a run fails) after a short wait that grows with
-//! failures in a row. While no child runs, the port refuses connections and a sender posts
-//! again, which is what the retryable statuses ask of it anyway.
+//! failures in a row. A run that ends with exit code 0 is not a failure, however short. While no
+//! child runs, the port refuses connections and a sender posts again, which is what the retryable
+//! statuses ask of it anyway.
 //!
 //! A restart can fix what went wrong while the service ran, not what was wrong at the start. A
 //! child that exits with `EXIT_NOT_STARTED` (a secret it needs is unavailable, the listener
 //! could not bind, the configuration is invalid) ends the service at once, naming the code the
-//! child gave. A child that fails [`MAX_FAILURES_IN_A_ROW`] times in a row without living
-//! [`HEALTHY`] ends it as well. The service exits with a non-zero code in both cases, so the
+//! child gave. A child that fails [`MAX_FAILURES_IN_A_ROW`] times in a row, each time before
+//! [`HEALTHY`], ends it as well. The service exits with a non-zero code in both cases, so the
 //! platform that runs it sees the failure instead of a service that is up and takes nothing.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
@@ -27,6 +28,9 @@ use super::{Children, RunSlots, ServeArgs, log, run_command, service_child_outpu
 /// A child that lived at least this long is not counted as a failure.
 const HEALTHY: Duration = Duration::from_secs(60);
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// A child that ended well sooner than this is started again only after a wait of this long, so
+/// that the loop does not spin.
+const SHORTEST_SESSION: Duration = Duration::from_secs(1);
 /// Children that fail this many times in a row, each within [`HEALTHY`], end the service.
 const MAX_FAILURES_IN_A_ROW: u32 = 10;
 
@@ -136,6 +140,26 @@ fn sleep_unless_stopping(wait: Duration, stopping: &AtomicBool) {
     }
 }
 
+/// The failures in a row once a child ended, and how long to wait before the next one. `clean` is
+/// an exit with code 0: a session that reached its limit, however short that limit is.
+fn after_child(failures: u32, clean: bool, lived: Duration) -> (u32, Duration) {
+    let failures = if clean || lived >= HEALTHY {
+        0
+    } else {
+        failures.saturating_add(1)
+    };
+    let wait = if failures > 0 {
+        Duration::from_secs(1)
+            .saturating_mul(1 << failures.min(5))
+            .min(LONGEST_WAIT)
+    } else if lived < SHORTEST_SESSION {
+        SHORTEST_SESSION
+    } else {
+        Duration::from_millis(100)
+    };
+    (failures, wait)
+}
+
 /// Keep one `clyote run` child alive, which runs the listener, until the service stops.
 pub(super) fn supervise(
     args: Arc<ServeArgs>,
@@ -169,18 +193,15 @@ pub(super) fn supervise(
                 status.running.store(false, Ordering::SeqCst);
                 drop(slot);
                 status.restarts.fetch_add(1, Ordering::SeqCst);
-                if started.elapsed() >= HEALTHY {
-                    failures = 0;
-                } else {
-                    failures = failures.saturating_add(1);
-                }
-                if stopping.load(Ordering::SeqCst) {
-                    return;
-                }
                 let exit = outcome
                     .as_ref()
                     .ok()
                     .and_then(|output| output.status.code());
+                let (in_a_row, wait) = after_child(failures, exit == Some(0), started.elapsed());
+                failures = in_a_row;
+                if stopping.load(Ordering::SeqCst) {
+                    return;
+                }
                 let not_started = exit == Some(i32::from(EXIT_NOT_STARTED));
                 if not_started || failures >= MAX_FAILURES_IN_A_ROW {
                     // A failed `run --json` writes its one error object to standard output.
@@ -214,17 +235,7 @@ pub(super) fn supervise(
                     "exited_cleanly": outcome.as_ref().is_ok_and(|output| output.status.success()),
                     "failures_in_a_row": failures,
                 }));
-                let wait = Duration::from_secs(1)
-                    .saturating_mul(1 << failures.min(5))
-                    .min(LONGEST_WAIT);
-                sleep_unless_stopping(
-                    if failures == 0 {
-                        Duration::from_millis(100)
-                    } else {
-                        wait
-                    },
-                    &stopping,
-                );
+                sleep_unless_stopping(wait, &stopping);
             }
         })
         .ok()
@@ -245,3 +256,7 @@ fn diagnostic_code(answer: &[u8]) -> Option<String> {
         })
         .map(str::to_owned)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/serve/webhook_tests.rs"]
+mod tests;
