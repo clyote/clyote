@@ -257,17 +257,24 @@ impl Rule {
     pub(super) fn reads_body(&self) -> bool {
         self.predicate.is_some()
             || self.contains.is_some()
-            || self.message.as_ref().is_some_and(Template::may_read_response)
             || self.backoff.iter().any(|strategy| {
                 matches!(strategy, Strategy::WaitResponse { expression, .. } if expression.reads_body())
             })
+    }
+
+    /// Whether the message quotes the body. It does not stop a page from being streamed: the
+    /// body of a refused response is kept for it when it is read.
+    pub(super) fn message_reads_body(&self) -> bool {
+        self.message
+            .as_ref()
+            .is_some_and(Template::may_read_response)
     }
 
     /// The `error_message` of the rule over this response. `None` when it declares none, or
     /// when it does not render.
     pub(super) fn message_for(&self, response: &HttpResponse) -> Option<String> {
         let message = self.message.as_ref()?;
-        let body = if message.may_read_response() {
+        let body = if self.message_reads_body() {
             crate::parse_strict_json(&response.body).unwrap_or_else(|_| Value::Object(Map::new()))
         } else {
             Value::Object(Map::new())

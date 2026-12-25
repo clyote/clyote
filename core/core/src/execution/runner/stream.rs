@@ -395,11 +395,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 {
                     let mut read = 0usize;
                     let mut sink = [0u8; 4096];
+                    // Kept only for a rule whose message quotes the body.
+                    let mut quoted = resolution.rule.message_reads_body().then(Vec::new);
                     let mut body = std::io::Read::take(body, max_bytes as u64 + 1);
                     loop {
                         match std::io::Read::read(&mut body, &mut sink) {
                             Ok(0) | Err(_) => break,
-                            Ok(count) => read += count,
+                            Ok(count) => {
+                                read += count;
+                                if let Some(quoted) = &mut quoted {
+                                    quoted.extend_from_slice(&sink[..count]);
+                                }
+                            }
                         }
                     }
                     if read > max_bytes {
@@ -412,6 +419,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         reservation.consume(read);
                     }
                     self.report.response_bytes += read;
+                    if let Some(body) = quoted {
+                        let whole = HttpResponse {
+                            status: response.status,
+                            headers: response.headers.clone(),
+                            body,
+                        };
+                        diagnostic.source_message =
+                            self.usage
+                                .secrets()
+                                .message(resolution.rule, &whole, &request);
+                        last_failure = diagnostic.is_valid().then(|| diagnostic.clone());
+                    }
                 }
                 // A token pool decides what the response means for the credential that sent the
                 // request: a rate limit rests it, an authentication failure takes it out, and
