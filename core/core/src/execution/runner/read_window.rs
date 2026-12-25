@@ -47,7 +47,8 @@ pub(super) struct Window<'w> {
 pub(super) enum WindowRead {
     /// Read to its last page; `split` when it was split into two windows queued in its place.
     Read { split: bool, ignored: bool },
-    /// The stream has read all it needs (a sample, a check, a schema sample).
+    /// The stream has read all it needs (a sample, a check, a schema sample), or this window is
+    /// to be read again in halves (`halving`).
     Stop,
 }
 
@@ -139,9 +140,19 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let mut split = SplitCursor::default();
         let mut reset_attempts = 0usize;
         let mut records_since_reset = 0usize;
+        let mut halvable = self.halvable(window, interval);
         self.begin_window(window, interval);
         'pages: loop {
             crate::sources::failure::set_step("window_pages");
+            if let Some(began) = halvable
+                && self.took_a_quarter(began)
+            {
+                // Asked once: a sink that cannot drop rows now cannot at the next page either.
+                halvable = None;
+                if self.drop_to_halve(index)? {
+                    return Ok(WindowRead::Stop);
+                }
+            }
             let pages_left = self.limits.pages.saturating_sub(self.usage.pages());
             if pages_left == 0 {
                 return Err(ExecutionError::Budget);

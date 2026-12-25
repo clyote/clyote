@@ -64,6 +64,11 @@ impl CommitDue {
         self.bytes = self.bytes.saturating_add(bytes);
     }
 
+    /// The rows written since the last commit were dropped.
+    pub(super) fn dropped(&mut self) {
+        self.bytes = 0;
+    }
+
     /// Whether rows were written since the last commit.
     pub(super) fn holds_rows(&self) -> bool {
         self.bytes > 0

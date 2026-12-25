@@ -6,6 +6,7 @@
 //!
 //! A run near one of its limits commits at the next such place and ends the stream there. A run
 //! that reaches the limit first goes back to its last commit: it succeeds, with windows left.
+//! A window too large for the run goes back the same way, to be read in halves (`halving`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -34,12 +35,20 @@ pub(in crate::execution) struct StreamCommits {
     pages: Option<Pages>,
     /// A record came out of order: no more commits between pages in this run.
     unsorted: bool,
+    /// The stream has committed in this run.
+    committed: bool,
+    /// The window being read is to be read again in halves.
+    halve: bool,
 }
 
-/// The run as of one commit.
-struct Committed {
-    cursor: Value,
-    boundary: BTreeMap<String, u32>,
+/// The run as of one commit, or as of the stream's start.
+pub(super) struct Committed {
+    /// The stream's cursor candidate; `None` before the stream has one.
+    cursor: Option<Value>,
+    /// The cursor the records published last are counted at, and those records.
+    boundary: Option<(BoundaryPoint, BTreeMap<String, u32>)>,
+    /// A window's end: its request is made, and the next one starts after it.
+    after_window: bool,
     report: ExecutionReport,
     cleanups: usize,
     /// The run's control store published the commit, not the sink.
@@ -69,6 +78,8 @@ impl StreamCommits {
             kept: None,
             pages: None,
             unsorted: false,
+            committed: false,
+            halve: false,
         }
     }
 }
@@ -338,6 +349,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         index: usize,
         cursor: &Value,
         boundary: &BTreeMap<String, u32>,
+        after_window: bool,
         control: bool,
     ) {
         if self.plan.selected.len() != 1
@@ -350,13 +362,104 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             return;
         }
         let kept = Committed {
-            cursor: cursor.clone(),
-            boundary: boundary.clone(),
+            cursor: Some(cursor.clone()),
+            boundary: self.plan.streams[index]
+                .cursor
+                .as_ref()
+                .and_then(|stream| boundary_point(stream, cursor))
+                .map(|point| (point, boundary.clone())),
+            after_window,
             report: self.report.clone(),
             cleanups: self.async_cleanup_requests.len(),
             control,
         };
-        self.commits_of(index).kept = Some(Box::new(kept));
+        let commits = self.commits_of(index);
+        commits.committed = true;
+        commits.kept = Some(Box::new(kept));
+    }
+
+    /// The run as it is, for stream `index` to go back to before its first commit.
+    pub(super) fn run_as_it_is(&self, index: usize) -> Committed {
+        let boundary = self.plan.streams[index]
+            .cursor
+            .as_ref()
+            .zip(self.cursor_states.get(&index))
+            .and_then(|(cursor, value)| boundary_point(cursor, value))
+            .zip(self.cursor_boundary.as_ref().filter(|(i, _)| *i == index))
+            .map(|(point, (_, boundary))| (point, boundary.records_at(point)));
+        Committed {
+            cursor: self.cursor_candidates.get(&index).cloned(),
+            boundary,
+            after_window: false,
+            report: self.report.clone(),
+            cleanups: self.async_cleanup_requests.len(),
+            control: false,
+        }
+    }
+
+    /// Whether the stream still knows where to go back to: it has not committed, or the commit
+    /// kept is one it can return to.
+    pub(super) fn can_go_back(&self, index: usize) -> bool {
+        self.commits
+            .get(&index)
+            .is_none_or(|commits| commits.kept.is_some() || !commits.committed)
+    }
+
+    /// Ask for the window being read to be read again in halves.
+    pub(super) fn ask_to_halve(&mut self, index: usize) {
+        let commits = self.commits_of(index);
+        commits.halve = true;
+        commits.due.dropped();
+    }
+
+    /// Whether that was asked, once.
+    pub(super) fn halving_asked(&mut self, index: usize) -> bool {
+        self.commits
+            .get_mut(&index)
+            .is_some_and(|commits| std::mem::take(&mut commits.halve))
+    }
+
+    /// Put the run back to the stream's last commit, or to `start` when it made none. Returns
+    /// the commit's cursor, and whether it ends a window; `None` for `start`.
+    pub(super) fn go_back_to_last_commit(
+        &mut self,
+        index: usize,
+        start: &Committed,
+    ) -> Option<(Value, bool)> {
+        let kept = self
+            .commits
+            .get_mut(&index)
+            .and_then(|commits| commits.kept.take());
+        let remaining = self.report.windows_remaining;
+        self.go_back(index, kept.as_deref().unwrap_or(start));
+        // The stream reads on.
+        self.report.windows_remaining = remaining;
+        let from = kept
+            .as_ref()
+            .and_then(|kept| kept.cursor.clone().map(|value| (value, kept.after_window)));
+        if let Some(commits) = self.commits.get_mut(&index) {
+            commits.kept = kept;
+        }
+        from
+    }
+
+    /// Put the run's record of stream `index` back to `kept`: what was read after it is left out.
+    /// The requests, pages and partitions spent since stay counted.
+    fn go_back(&mut self, index: usize, kept: &Committed) {
+        if let Some((_, boundary)) = self.cursor_boundary.as_mut().filter(|(i, _)| *i == index) {
+            *boundary = kept
+                .boundary
+                .as_ref()
+                .map_or_else(CursorBoundary::default, |(point, records)| {
+                    CursorBoundary::restore(*point, records.clone())
+                });
+        }
+        match &kept.cursor {
+            Some(cursor) => self.cursor_candidates.insert(index, cursor.clone()),
+            None => self.cursor_candidates.remove(&index),
+        };
+        self.async_cleanup_requests.truncate(kept.cleanups);
+        self.report = self.report_as_committed(kept.report.clone());
     }
 
     /// A limit ended the read of stream `index`: with a commit in this run the stream ends there,
@@ -376,18 +479,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         else {
             return Err(error);
         };
-        let kept = *kept;
-        if let Some(point) = self.plan.streams[index]
-            .cursor
-            .as_ref()
-            .and_then(|cursor| boundary_point(cursor, &kept.cursor))
-            && let Some((_, boundary)) = self.cursor_boundary.as_mut().filter(|(i, _)| *i == index)
-        {
-            *boundary = CursorBoundary::restore(point, kept.boundary);
-        }
-        self.cursor_candidates.insert(index, kept.cursor);
-        self.async_cleanup_requests.truncate(kept.cleanups);
-        self.report = self.report_as_committed(kept.report);
+        self.go_back(index, &kept);
         // The sink of a commit the control store published still holds the rows after it.
         self.report.discard_checkpoint_tail = kept.control;
         self.sink.windows_remaining(index);
@@ -411,7 +503,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .get(&index)
             .and_then(|value| boundary_point(cursor, value));
         // A commit that did not move the cursor would make the next run repeat this one.
-        if boundary_point(cursor, &kept.cursor)
+        if kept
+            .cursor
+            .as_ref()
+            .and_then(|value| boundary_point(cursor, value))
             .is_none_or(|at| began.is_some_and(|began| at <= began))
         {
             return Ok(false);
@@ -434,7 +529,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .any(|(used, limit)| used as f64 >= limit as f64 * self.plan.soft_stop)
     }
 
-    fn used(&self) -> [usize; 3] {
+    pub(super) fn used(&self) -> [usize; 3] {
         [
             self.usage.requests(),
             self.usage.pages(),
@@ -442,7 +537,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         ]
     }
 
-    fn count_limits(&self) -> [usize; 3] {
+    pub(super) fn count_limits(&self) -> [usize; 3] {
         [self.limits.requests, self.limits.pages, self.limits.records]
     }
 

@@ -310,6 +310,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 index,
                 &checkpoint.value,
                 &checkpoint.boundary_records,
+                read_again,
                 control_publishes,
             );
         }

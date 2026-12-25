@@ -415,6 +415,14 @@ same code as before. Going back to a commit needs one selected stream and a dest
 leave the later rows out: a directory, a bucket or DuckDB. `clyote run` then says `More to read: the
 next run goes on from here.`
 
+**A window too large for the run.** A stream that reads datetime request windows and sends both their
+ends may find that one window takes too much of a run. When a window has used a quarter of the run's
+requests, pages or records and is not at its end, the run goes back to the stream's last commit, or
+to its start, halves the step and reads the older half first. The shorter step stays for the rest of
+the run and never goes under one day, or under the manifest's `step` when that is shorter. What the
+run spent stays spent, and no row is written twice. It needs what going back to a commit needs;
+elsewhere the window is read whole.
+
 ## What a failed, cancelled or over-budget run leaves behind
 
 - A run that fails or is cancelled before it commits leaves the previous

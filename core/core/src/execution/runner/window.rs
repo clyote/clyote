@@ -198,6 +198,54 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     }
 }
 
+/// The windows of `step` from `begin` to `end`, both asked for, each ending one granularity
+/// before the next begins. At most `most`; the flag says that more were left.
+pub(super) fn windows_between(
+    cursor: &Cursor,
+    mut begin: DateTime<Utc>,
+    end: DateTime<Utc>,
+    step: chrono::Duration,
+    most: usize,
+) -> Result<(Vec<Map<String, Value>>, bool)> {
+    let mut windows = Vec::new();
+    let mut more = false;
+    while begin < end || (begin == end && !cursor.compare_strictly) {
+        if windows.len() >= most {
+            more = true;
+            break;
+        }
+        let next = begin
+            .checked_add_signed(step)
+            .ok_or(ExecutionError::Configuration)?;
+        let upper = next
+            .checked_sub_signed(cursor.granularity)
+            .ok_or(ExecutionError::Configuration)?
+            .min(end);
+        windows.push((begin, upper));
+        begin = next;
+    }
+    // A source that refuses an empty window gets the end with the window before it.
+    if !more && let Some((_, upper)) = windows.last_mut() {
+        *upper = end;
+    }
+    let windows = windows
+        .into_iter()
+        .map(|(begin, upper)| {
+            Map::from_iter([
+                (
+                    "start_time".into(),
+                    execution::cursor::write_cursor_datetime(cursor, begin).into(),
+                ),
+                (
+                    "end_time".into(),
+                    execution::cursor::write_cursor_datetime(cursor, upper).into(),
+                ),
+            ])
+        })
+        .collect();
+    Ok((windows, more))
+}
+
 /// One lower-bound calculation for request windows and local filtering. Calendar months
 /// precede the fixed span, as in ISO 8601 date arithmetic. This never mutates state.
 fn lookback_start(

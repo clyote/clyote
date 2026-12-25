@@ -29,6 +29,7 @@ mod commit_due;
 mod continuation;
 mod cursor_values;
 mod file_landing;
+mod halving;
 mod helpers;
 mod parallel_partitions;
 mod parallel_windows;

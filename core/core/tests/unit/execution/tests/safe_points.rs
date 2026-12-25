@@ -55,9 +55,11 @@ impl HttpPort for Source {
 
 /// The ids written and, for each commit, the checkpoint and how many rows were written by then.
 #[derive(Default)]
-struct Committing {
-    ids: Vec<u64>,
-    commits: Vec<(CursorCheckpoint, usize)>,
+pub(super) struct Committing {
+    pub(super) ids: Vec<u64>,
+    pub(super) commits: Vec<(CursorCheckpoint, usize)>,
+    /// The sink cannot drop the rows it has not committed.
+    pub(super) keeps_rows: bool,
 }
 
 impl RecordSink for Committing {
@@ -82,6 +84,9 @@ impl RecordSink for Committing {
     }
 
     fn discard_uncommitted(&mut self, _: usize) -> Result<bool> {
+        if self.keeps_rows {
+            return Ok(false);
+        }
         self.ids
             .truncate(self.commits.last().map_or(0, |(_, rows)| *rows));
         Ok(true)
@@ -104,7 +109,11 @@ impl Committing {
     }
 }
 
-fn plan_of(cursor: Value, page_size: u64, edit: impl FnOnce(&mut Value)) -> ExecutionPlan {
+pub(super) fn plan_of(
+    cursor: Value,
+    page_size: u64,
+    edit: impl FnOnce(&mut Value),
+) -> ExecutionPlan {
     let (mut source, mut pipeline) = documents();
     source["streams"][0]["schema_source"]["schema"]["properties"]["date"] =
         json!({"type":"string"});
@@ -131,7 +140,7 @@ fn plan_of(cursor: Value, page_size: u64, edit: impl FnOnce(&mut Value)) -> Exec
     plan
 }
 
-fn dated() -> Value {
+pub(super) fn dated() -> Value {
     json!({
         "type":"DatetimeCursor","cursor_field":"date","datetime_format":"%Y-%m-%d",
         "start_datetime":"2026-09-01","oldest_first":true,
@@ -163,7 +172,7 @@ fn read(
 }
 
 /// The defaults with a deadline no test reaches.
-fn limits() -> Limits {
+pub(super) fn limits() -> Limits {
     Limits {
         elapsed: Duration::from_secs(10_000),
         ..Limits::default()

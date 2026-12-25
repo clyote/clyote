@@ -24,6 +24,8 @@ mod cursor_ceiling;
 mod cursor_values;
 #[path = "tests/freshness.rs"]
 mod freshness;
+#[path = "tests/halving.rs"]
+mod halving;
 #[path = "tests/hidden_parent_reuse.rs"]
 mod hidden_parent_reuse;
 #[path = "tests/identity_edits.rs"]
