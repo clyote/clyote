@@ -56,16 +56,6 @@ fn events_is_pipeline_output_not_a_destination_field() {
     assert_eq!(block_errors(&pipeline), []);
 }
 
-#[test]
-fn kind_is_read_only_from_the_declared_value() {
-    assert_eq!(
-        document_kind(&json!({"kind":"pipeline"})),
-        Some(DocumentKind::Pipeline)
-    );
-    assert_eq!(document_kind(&json!({"kind":"unknown"})), None);
-    assert_eq!(document_kind(&json!({})), None);
-}
-
 /// The errors of a Pipeline whose `source` block holds `extra` beside its manifest id.
 fn source_errors(extra: serde_json::Value) -> Vec<(&'static str, String)> {
     let mut pipeline = pipeline_document(json!({}));
@@ -208,9 +198,8 @@ fn blocks_merge_into_the_pipeline_and_destination_values() {
     assert_eq!(destination_secret_names(&new_pipeline), ["password_secret"]);
 }
 
-/// A file name where a block belongs is the link of the retired three-document form.
 #[test]
-fn a_linked_document_is_refused_as_the_retired_form() {
+fn a_file_name_where_a_block_belongs_is_refused() {
     for (links, paths) in [
         (json!({"destination": "d.yaml"}), vec!["/destination"]),
         (json!({"source": "s.yaml"}), vec!["/source"]),
@@ -226,10 +215,9 @@ fn a_linked_document_is_refused_as_the_retired_form() {
             .collect();
         let expected: Vec<(&str, &str)> = paths
             .into_iter()
-            .map(|path| ("CLY-DOCUMENT-KIND-RETIRED", path))
+            .map(|path| ("CLY-DOCUMENT-FIELD-MISPLACED", path))
             .collect();
         assert_eq!(found, expected);
-        assert!(errors[0].message.contains("clyote create pipeline"));
     }
 }
 

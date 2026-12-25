@@ -484,7 +484,7 @@ fn schema_and_loader_agree_on_placement_errors() {
         (
             "linked-source",
             stage("linked-source", "source: source.yaml\n", DESTINATION, ""),
-            "CLY-DOCUMENT-KIND-RETIRED",
+            "CLY-DOCUMENT-FIELD-MISPLACED",
             "/source",
         ),
     ];

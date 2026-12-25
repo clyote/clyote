@@ -1,5 +1,5 @@
 //! The whole binary around the loader of the Pipeline document: `clyote validate` accepts the
-//! fixture bundles of the repository and refuses a file of the retired three-document form with
+//! fixture bundles of the repository and refuses a file of another form with
 //! the diagnostic that says what to do.
 #![allow(dead_code, unused_imports)]
 #![cfg(all(feature = "gcs", feature = "http"))]
@@ -68,7 +68,7 @@ fn validate_accepts_the_fixture_bundles() {
 }
 
 #[test]
-fn validate_refuses_the_retired_form_with_what_to_do() {
+fn validate_refuses_another_kind_and_a_file_name_where_a_block_goes() {
     let scratch = Scratch::new();
     let write = |name: &str, text: &str| {
         let path = scratch.0.join(name);
@@ -76,32 +76,36 @@ fn validate_refuses_the_retired_form_with_what_to_do() {
         path
     };
     let cases = [
-        write(
-            "source.yaml",
-            "api_version: clyote/v1\nkind: source\nid: pokeapi\nmanifest: manifest.yaml\n",
+        (
+            write(
+                "source.yaml",
+                "api_version: clyote/v1\nkind: source\nid: pokeapi\nmanifest: manifest.yaml\n",
+            ),
+            "CLY-DOCUMENT-KIND-INVALID",
         ),
-        write(
-            "destination.yaml",
-            "api_version: clyote/v1\nkind: destination\nid: out\ntype: gcs\nbucket: example\nformat: parquet\n",
+        (
+            write(
+                "destination.yaml",
+                "api_version: clyote/v1\nkind: destination\nid: out\ntype: gcs\nbucket: example\nformat: parquet\n",
+            ),
+            "CLY-DOCUMENT-KIND-INVALID",
         ),
-        write(
-            "pipeline.yaml",
-            "api_version: clyote/v1\nkind: pipeline\nid: pokeapi-example\nsource: source.yaml\ndestination: destination.yaml\nstreams:\n  - name: pokemon\n    sync_mode: full_refresh\n",
+        (
+            write(
+                "pipeline.yaml",
+                "api_version: clyote/v1\nkind: pipeline\nid: pokeapi-example\nsource: source.yaml\ndestination: destination.yaml\nstreams:\n  - name: pokemon\n    sync_mode: full_refresh\n",
+            ),
+            "CLY-DOCUMENT-FIELD-MISPLACED",
         ),
     ];
-    for path in cases {
+    for (path, code) in cases {
         let output = validate(&path);
         assert_eq!(output.status.code(), Some(2), "{}", path.display());
         let diagnostics: Value = serde_json::from_slice(&output.stderr).expect("JSON diagnostics");
         let list = diagnostics.as_array().expect("a list");
         assert!(!list.is_empty());
         for diagnostic in list {
-            assert_eq!(
-                diagnostic["code"], "CLY-DOCUMENT-KIND-RETIRED",
-                "{diagnostic}"
-            );
-            let message = diagnostic["message"].as_str().unwrap();
-            assert!(message.contains("clyote create pipeline"), "{message}");
+            assert_eq!(diagnostic["code"], code, "{diagnostic}");
         }
     }
 }

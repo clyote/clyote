@@ -184,24 +184,6 @@ const OUTPUT_PLACEMENT_FIELDS: &[&str] = &["prefix", "table_prefix", "raw_path"]
 pub const STREAM_OUTPUT_FIELDS: &[&str] =
     &["schema", "write_mode", "date_partitioning", "schema_drift"];
 
-/// The kind a Clyote document declares in its `kind` field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DocumentKind {
-    Source,
-    Destination,
-    Pipeline,
-}
-
-/// The kind a parsed document declares, or `None` when it declares none or an unknown one.
-pub fn document_kind(value: &Value) -> Option<DocumentKind> {
-    match value.get("kind")?.as_str()? {
-        "source" => Some(DocumentKind::Source),
-        "destination" => Some(DocumentKind::Destination),
-        "pipeline" => Some(DocumentKind::Pipeline),
-        _ => None,
-    }
-}
-
 /// The values a three-document set merges into, which the rest of the loader reads.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MergedDocuments {
@@ -226,12 +208,7 @@ pub(crate) fn check_api_version(
 }
 
 /// Checks the envelope and returns whether the document is a JSON object.
-fn check_envelope(
-    value: &Value,
-    expected: DocumentKind,
-    document: &'static str,
-    errors: &mut Vec<Diagnostic>,
-) -> bool {
+fn check_envelope(value: &Value, document: &'static str, errors: &mut Vec<Diagnostic>) -> bool {
     if !value.is_object() {
         errors.push(diagnostic(
             "CLY-DOCUMENT-KIND-INVALID",
@@ -242,7 +219,7 @@ fn check_envelope(
         return false;
     }
     check_api_version(value, document, errors);
-    if document_kind(value) != Some(expected) {
+    if value.get("kind").and_then(Value::as_str) != Some("pipeline") {
         errors.push(diagnostic(
             "CLY-DOCUMENT-KIND-INVALID",
             document,
@@ -431,24 +408,6 @@ pub(crate) const RECORD_AS_FIELD: &str = "record_as";
 /// writes the adapter under `type`, and an envelope name would be dropped from it.
 const DESTINATION_RESERVED_VALUES: &[&str] = &["api_version", "kind", "id", "type"];
 
-/// The kind of a retired document, `source` or `destination`, or `None` for any other.
-pub(crate) fn retired_document_kind(value: &Value) -> Option<DocumentKind> {
-    match document_kind(value)? {
-        kind @ (DocumentKind::Source | DocumentKind::Destination) => Some(kind),
-        DocumentKind::Pipeline => None,
-    }
-}
-
-/// What every refusal of the retired three-document form says: what replaced it and the command
-/// that writes the Pipeline.
-const RETIRED_FORM: &str = "Source and Destination documents no longer exist: a Pipeline document holds the source's and the destination's values in its source and destination blocks and names each manifest by id. Create the Pipeline with clyote create pipeline.";
-
-/// The diagnostic for the retired three-document form, at `path`: a `kind: source` or
-/// `kind: destination` document, or a Pipeline that links one by file name.
-pub(crate) fn retired_form_diagnostic(path: &str) -> Diagnostic {
-    diagnostic("CLY-DOCUMENT-KIND-RETIRED", "pipeline", path, RETIRED_FORM)
-}
-
 /// The two manifest ids a Pipeline with blocks names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BlockManifests {
@@ -462,7 +421,7 @@ pub(crate) struct BlockManifests {
 /// Returns the manifest ids when the shape is sound, and every error found otherwise.
 pub(crate) fn check_pipeline_blocks(pipeline: &Value) -> Result<BlockManifests, Vec<Diagnostic>> {
     let mut errors = Vec::new();
-    if !check_envelope(pipeline, DocumentKind::Pipeline, "pipeline", &mut errors) {
+    if !check_envelope(pipeline, "pipeline", &mut errors) {
         return Err(errors);
     }
     reject_unknown_fields(
@@ -513,11 +472,6 @@ fn check_block(
     let path = format!("/{name}");
     let block = match pipeline.get(name) {
         Some(block) if block.is_object() => block,
-        // A file name is the link of the retired three-document form.
-        Some(Value::String(_)) => {
-            errors.push(retired_form_diagnostic(&path));
-            return None;
-        }
         _ => {
             errors.push(diagnostic(
                 "CLY-DOCUMENT-FIELD-MISPLACED",
@@ -532,10 +486,6 @@ fn check_block(
             return None;
         }
     };
-    if retired_document_kind(block).is_some() {
-        errors.push(retired_form_diagnostic(&format!("{path}/kind")));
-        return None;
-    }
     reject_unknown_fields(block, "pipeline", &path, known, errors);
     for field in ["config", "secrets", "network"] {
         if known.contains(&field) && block.get(field).is_some_and(|value| !value.is_object()) {

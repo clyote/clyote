@@ -199,7 +199,7 @@ fn pipeline_word(name: PipelineName, json: bool, mut stage: Option<String>) -> R
 }
 
 /// The line before the diagnostics of a file that is no pipeline: what it is, and the command that
-/// checks it. The retired kinds have a diagnostic that says so.
+/// checks it.
 fn say_the_kind(path: &Path) {
     let shown = path.display();
     match declared_kind(path).as_deref() {
@@ -211,7 +211,7 @@ fn say_the_kind(path: &Path) {
             "{shown} is a serve project (`kind: serve`): check it with \
              `{CLI} validate project {shown}`."
         ),
-        Some(kind) if !["pipeline", "source", "destination"].contains(&kind) => eprintln!(
+        Some(kind) if kind != "pipeline" => eprintln!(
             "{shown} declares `kind: {kind}`; `{CLI} validate pipeline` reads a pipeline."
         ),
         _ => {}

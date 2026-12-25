@@ -176,11 +176,6 @@ where
         return Err("CLYOTE_PIPELINE_CONFIG_SHA256 does not match the pipeline bytes".into());
     }
     let pipeline = parse(&pipeline_bytes)?;
-    // A Pipeline holds its source and destination in blocks. The retired form, which linked a
-    // Source and a Destination document, is refused before anything else is fetched.
-    if !pipeline.get("source").is_some_and(Value::is_object) {
-        return Err(RETIRED_FORM.into());
-    }
     local_files_are_here(&pipeline)?;
     let mut documents = vec![(pipeline_path.clone(), pipeline_bytes)];
     documents.extend(blocks_documents(
@@ -308,9 +303,6 @@ fn stage_files(pipeline: &Value, pipeline_path: &Path) -> Result<Vec<PathBuf>, &
     }
     Ok(files)
 }
-
-/// The refusal of a bucket Pipeline in the retired three-document form.
-const RETIRED_FORM: &str = "Source and Destination documents no longer exist: the pipeline must hold source and destination blocks that name each manifest by id; create it with clyote create pipeline";
 
 /// Whether a Pipeline read from a bucket can run into this destination: its control store opens
 /// for `run`, `serve` and the readiness check, and nothing it writes is a file of this machine. The
@@ -605,31 +597,6 @@ mod tests {
         assert!(local_manifest_pin_matches_with(bytes, None));
         assert!(local_manifest_pin_matches_with(bytes, Some(&matching)));
         assert!(!local_manifest_pin_matches_with(bytes, Some("bad")));
-    }
-
-    #[test]
-    fn a_pipeline_in_the_retired_form_is_refused_before_anything_else_is_read() {
-        let mut objects = blocks_fixture("gcs");
-        let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
-        pipeline["source"] = Value::String("../sources/pokeapi.yaml".into());
-        pipeline["destination"] = Value::String("../destinations/pokeapi.yaml".into());
-        objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
-        let refused = build(
-            Path::new("gs://example/_clyote/config/pipelines/pokeapi.yaml"),
-            None,
-            None,
-            |_, object| match object {
-                PIPELINE_KEY => objects
-                    .get(object)
-                    .cloned()
-                    .ok_or(clyote_destinations::CONFIG_NOT_FOUND),
-                other => panic!("{other} was read"),
-            },
-        );
-        let Err(Refusal::Reason(reason)) = refused else {
-            panic!("the retired form was accepted");
-        };
-        assert!(reason.contains("clyote create pipeline"), "{reason}");
     }
 
     #[test]
