@@ -215,6 +215,20 @@ fn a_source_sink_protects_every_page_of_a_protected_stream() {
 }
 
 #[test]
+fn a_source_sink_names_the_columns_a_rule_names() {
+    let protection = protection(&[("email", Action::Hash), ("address.city", Action::Drop)]);
+    let mut collected = Collect::default();
+    let sink = SourceSink::new(&mut collected, &protection);
+    assert_eq!(
+        sink.protected_columns(0),
+        ["address", "address.city", "email"]
+            .map(str::to_owned)
+            .into()
+    );
+    assert!(sink.protected_columns(1).is_empty());
+}
+
+#[test]
 fn a_table_names_its_columns_before_a_protected_row_and_rows_hold_no_other() {
     let protection = protection(&[("email", Action::Hash), ("address.street", Action::Drop)]);
     let mut collected = Collect::default();

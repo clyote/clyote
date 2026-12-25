@@ -1,11 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use apache_avro::{Schema as AvroSchema, Writer as AvroWriter};
-use arrow::array::{Int64Array, StringArray};
-use arrow::datatypes::{DataType, Field, Schema};
+use arrow::array::{
+    ArrayRef, Decimal128Array, Float32Array, Int8Array, Int16Array, Int32Array, Int32Builder,
+    Int64Array, ListArray, MapBuilder, StringArray, StringBuilder, StructArray,
+    TimestampMillisecondArray, TimestampNanosecondArray, UInt8Array, UInt16Array, UInt32Array,
+    UInt64Array,
+};
+use arrow::datatypes::{DataType, Field, Float32Type, Int32Type, Schema};
 use arrow::record_batch::RecordBatch;
 use chrono::{DateTime, Utc};
 use clyote_core::commit::{CommitError, StagedListing};
@@ -13,6 +18,7 @@ use clyote_core::execution::{
     Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, Mode, RecordSink,
     SecretPort, SecretValue, SelectedStreamDescriptor,
 };
+use clyote_core::mapping::value_forms::{NumberColumn, NumberColumns, ValueForms};
 use orc_rust::arrow_writer::ArrowWriterBuilder as OrcWriterBuilder;
 use serde_json::{Map, Value, json};
 use zip::ZipWriter;
@@ -152,10 +158,51 @@ fn default_limits() -> Limits {
     }
 }
 
+/// The plan of a run, as the dispatcher asks it which forms the columns take.
+struct Plan {
+    forms: ValueForms,
+    open: StoreOpener,
+}
+
+impl SourceAdapter for Plan {
+    fn source_type(&self) -> &'static str {
+        SOURCE_TYPE
+    }
+
+    fn record_shape(&self) -> clyote_core::sources::RecordShape {
+        clyote_core::sources::RecordShape::Document
+    }
+
+    fn value_forms(&self, _stream_index: usize) -> ValueForms {
+        self.forms.clone()
+    }
+
+    fn execute(&self, context: SourceRunContext<'_>) -> Result<ExecutionOutcome, ExecutionError> {
+        execute(&self.open, context)
+    }
+}
+
 fn execute_mem(
     document: &Value,
     store: &MemStore,
     mode: Mode,
+) -> Result<(JsonOnlySink, ExecutionOutcome), ExecutionError> {
+    execute_mem_with_forms(document, store, mode, every_number())
+}
+
+/// The forms of a run with no destination.
+fn every_number() -> ValueForms {
+    ValueForms {
+        numbers: NumberColumns::All,
+        ..ValueForms::default()
+    }
+}
+
+fn execute_mem_with_forms(
+    document: &Value,
+    store: &MemStore,
+    mode: Mode,
+    forms: ValueForms,
 ) -> Result<(JsonOnlySink, ExecutionOutcome), ExecutionError> {
     let plan = compile_document(document, &["gs"]).expect("document should compile");
     let store_clone = store.clone();
@@ -176,8 +223,10 @@ fn execute_mem(
         .collect();
     let limits = default_limits();
     let mut sink = JsonOnlySink::default();
-    let outcome = execute(
-        &open,
+    let built_in = Plan { forms, open };
+    let outcome = clyote_core::sources::execute_selected(
+        &built_in,
+        SOURCE_TYPE,
         SourceRunContext {
             config: &Map::new(),
             secret_references: &BTreeMap::new(),
@@ -1784,6 +1833,256 @@ fn xlsx_shared_strings_are_counted_as_they_are_read() {
     // About 50 KB of XML and 480 KB of strings.
     assert_eq!(read(256 << 10), Err(DecodeError::Budget));
     assert_eq!(read(16 << 20), Ok(Vec::new()));
+}
+
+/// The rows of one Parquet object of `columns`, read with no declared column, with what the run
+/// counted.
+fn read_parquet_columns(
+    columns: Vec<(&str, ArrayRef)>,
+    primary_key: &[&str],
+    forms: ValueForms,
+) -> (Vec<Value>, ExecutionOutcome) {
+    let batch = RecordBatch::try_from_iter(columns).unwrap();
+    let store = MemStore::default();
+    store.put("exports/orders/part.parquet", super::tests::parquet(&batch));
+    let mut stream = json!({"name": "orders", "path": "gs://raw/exports/orders/"});
+    if !primary_key.is_empty() {
+        stream["primary_key"] = json!(primary_key);
+    }
+    let document = json!({
+        "api_version": "clyote/v1",
+        "kind": "files",
+        "format": "parquet",
+        "streams": [stream]
+    });
+    let (mut sink, outcome) =
+        execute_mem_with_forms(&document, &store, Mode::Extract, forms).expect("rows");
+    (sink.records.remove(&0).expect("orders"), outcome)
+}
+
+/// The text Arrow shows for a cell.
+fn shown(array: &ArrayRef, row: usize) -> Value {
+    Value::String(arrow::util::display::array_value_to_string(array.as_ref(), row).unwrap())
+}
+
+fn numeric_columns() -> Vec<(&'static str, ArrayRef)> {
+    let halves: ArrayRef = Arc::new(Float32Array::from(vec![0.5, f32::NAN]));
+    let halves = arrow::compute::cast(halves.as_ref(), &DataType::Float16).unwrap();
+    let amount = Decimal128Array::from(vec![123_456_789_012_345_678_i128, 12_340])
+        .with_precision_and_scale(20, 2)
+        .unwrap();
+    vec![
+        ("i8", Arc::new(Int8Array::from(vec![42, -1]))),
+        ("i16", Arc::new(Int16Array::from(vec![42, -1]))),
+        ("i32", Arc::new(Int32Array::from(vec![42, -1]))),
+        ("u8", Arc::new(UInt8Array::from(vec![42, 1]))),
+        ("u16", Arc::new(UInt16Array::from(vec![42, 1]))),
+        ("u32", Arc::new(UInt32Array::from(vec![42, 1]))),
+        ("u64", Arc::new(UInt64Array::from(vec![u64::MAX, 1]))),
+        ("f16", halves),
+        ("f32", Arc::new(Float32Array::from(vec![0.1, f32::NAN]))),
+        ("amount", Arc::new(amount)),
+        (
+            "at",
+            Arc::new(TimestampMillisecondArray::from(vec![1_767_323_045_006, 0])),
+        ),
+        (
+            "seen",
+            Arc::new(
+                TimestampNanosecondArray::from(vec![1_767_323_045_000_000_007, 0])
+                    .with_timezone("UTC"),
+            ),
+        ),
+    ]
+}
+
+#[test]
+fn a_parquet_number_is_a_number_with_every_digit() {
+    let columns = numeric_columns();
+    let (rows, outcome) = read_parquet_columns(columns.clone(), &[], every_number());
+    let mut expected: Value = serde_json::from_str(
+        r#"{"i8":42,"i16":42,"i32":42,"u8":42,"u16":42,"u32":42,"u64":18446744073709551615,
+            "f16":0.5,"f32":0.1,"amount":1234567890123456.78}"#,
+    )
+    .unwrap();
+    // A timestamp is not a number: it keeps the text Arrow shows.
+    for (name, array) in &columns {
+        if matches!(array.data_type(), DataType::Timestamp(..)) {
+            expected[*name] = shown(array, 0);
+        }
+    }
+    assert_eq!(rows[0], expected);
+    assert_eq!(rows[1]["amount"].to_string(), "123.40");
+    assert_eq!(rows[1]["f16"], Value::Null);
+    assert_eq!(rows[1]["f32"], Value::Null);
+    assert_eq!(
+        outcome.report.nulled_values[&0].by_field,
+        BTreeMap::from([("f16".to_owned(), 1), ("f32".to_owned(), 1)])
+    );
+}
+
+#[test]
+fn a_parquet_column_that_takes_no_number_keeps_its_text() {
+    let columns = numeric_columns();
+    let (rows, outcome) = read_parquet_columns(columns.clone(), &[], ValueForms::default());
+    for (row, record) in rows.iter().enumerate() {
+        for (name, array) in &columns {
+            assert_eq!(record[*name], shown(array, row), "{name} of row {row}");
+        }
+    }
+    assert_eq!(rows[1]["f32"], json!("NaN"));
+    assert!(outcome.report.nulled_values.is_empty());
+}
+
+#[test]
+fn a_listed_parquet_column_takes_the_numbers_it_can_hold() {
+    let decimal = |values: Vec<i128>, precision, scale| -> ArrayRef {
+        Arc::new(
+            Decimal128Array::from(values)
+                .with_precision_and_scale(precision, scale)
+                .unwrap(),
+        )
+    };
+    let long = 123_456_789_012_345_678_i128;
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        ("id", decimal(vec![long, 1], 38, 0)),
+        ("total", decimal(vec![long, 1], 38, 0)),
+        ("units", decimal(vec![4200, 4250], 10, 2)),
+        ("visits", Arc::new(UInt64Array::from(vec![u64::MAX, 7]))),
+        ("ratio", Arc::new(Float32Array::from(vec![f32::NAN, 0.5]))),
+        ("code", Arc::new(Int32Array::from(vec![42, 7]))),
+    ];
+    let numbers = NumberColumns::Only(BTreeMap::from([
+        ("id".to_owned(), NumberColumn::Integer),
+        ("total".to_owned(), NumberColumn::Number),
+        ("units".to_owned(), NumberColumn::Integer),
+        ("visits".to_owned(), NumberColumn::Integer),
+        ("ratio".to_owned(), NumberColumn::Number),
+    ]));
+    let forms = ValueForms {
+        numbers,
+        ..ValueForms::default()
+    };
+    let (rows, outcome) = read_parquet_columns(columns, &[], forms);
+    // What a column cannot hold stays text, for the destination to judge as text.
+    assert_eq!(
+        rows,
+        [
+            json!({"id": 123_456_789_012_345_678_i64, "total": "123456789012345678",
+                "units": 42, "visits": "18446744073709551615", "ratio": null, "code": "42"}),
+            json!({"id": 1, "total": 1, "units": "42.50", "visits": 7, "ratio": 0.5, "code": "7"}),
+        ]
+    );
+    assert_eq!(
+        outcome.report.nulled_values[&0].by_field,
+        BTreeMap::from([("ratio".to_owned(), 1)])
+    );
+}
+
+#[test]
+fn a_nested_key_or_checked_column_keeps_the_text_arrow_shows() {
+    let list = |value: i32| -> ArrayRef {
+        Arc::new(ListArray::from_iter_primitive::<Int32Type, _, _>(vec![
+            Some(vec![Some(value)]),
+        ]))
+    };
+    let columns: Vec<(&str, ArrayRef)> =
+        vec![("key", list(1)), ("checked", list(2)), ("free", list(3))];
+    for forms in [every_number(), ValueForms::default()] {
+        let forms = ValueForms {
+            checked: BTreeSet::from(["checked".to_owned()]),
+            ..forms
+        };
+        let (rows, _) = read_parquet_columns(columns.clone(), &["key"], forms);
+        assert_eq!(rows[0]["key"], shown(&columns[0].1, 0));
+        assert_eq!(rows[0]["checked"], shown(&columns[1].1, 0));
+        assert_eq!(rows[0]["free"], json!("[3]"));
+    }
+}
+
+#[test]
+fn a_column_protect_names_keeps_its_text_with_and_without_a_destination() {
+    let list = ListArray::from_iter_primitive::<Int32Type, _, _>(vec![Some(vec![Some(1)])]);
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        ("phone", Arc::new(Int32Array::from(vec![42]))),
+        ("card", Arc::new(list)),
+    ];
+    let batch = RecordBatch::try_from_iter(columns.clone()).unwrap();
+    let named = BTreeSet::from(["phone".to_owned(), "card".to_owned()]);
+    let forms = crate::decode_tabular::JsonForms {
+        numbers: NumberColumns::All,
+        protected: named.clone(),
+        shown: named,
+    };
+    let rows = crate::decode_tabular::json_records(&batch, &forms, &mut Vec::new()).unwrap();
+    assert_eq!(rows[0]["phone"], json!("42"));
+    assert_eq!(rows[0]["card"], shown(&columns[1].1, 0));
+}
+
+#[test]
+fn a_nested_parquet_value_is_json_text_that_reads_back() {
+    let note: ArrayRef = Arc::new(StringArray::from(vec![r#"a, "b""#]));
+    let price: ArrayRef = Arc::new(
+        Decimal128Array::from(vec![1250])
+            .with_precision_and_scale(10, 2)
+            .unwrap(),
+    );
+    let sent: ArrayRef = Arc::new(TimestampMillisecondArray::from(vec![1_767_323_045_006]));
+    let delivery = StructArray::from(vec![
+        (
+            Arc::new(Field::new("sent", sent.data_type().clone(), false)),
+            sent,
+        ),
+        (Arc::new(Field::new("note", DataType::Utf8, false)), note),
+        (
+            Arc::new(Field::new("price", DataType::Decimal128(10, 2), false)),
+            price,
+        ),
+    ]);
+    let quantities =
+        ListArray::from_iter_primitive::<Int32Type, _, _>(vec![Some(vec![Some(1), None])]);
+    let levels =
+        ListArray::from_iter_primitive::<Float32Type, _, _>(vec![Some(vec![Some(f32::NAN)])]);
+    let mut labels = MapBuilder::new(None, StringBuilder::new(), Int32Builder::new());
+    labels.keys().append_value("gift");
+    labels.values().append_value(1);
+    labels.append(true).unwrap();
+    let mut codes = MapBuilder::new(None, Int32Builder::new(), StringBuilder::new());
+    codes.keys().append_value(7);
+    codes.values().append_value("express");
+    codes.append(true).unwrap();
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        ("delivery", Arc::new(delivery)),
+        ("quantities", Arc::new(quantities)),
+        ("levels", Arc::new(levels)),
+        ("labels", Arc::new(labels.finish())),
+        ("codes", Arc::new(codes.finish())),
+    ];
+    // The same text whether or not the run has a destination.
+    for forms in [every_number(), ValueForms::default()] {
+        let (rows, outcome) = read_parquet_columns(columns.clone(), &[], forms);
+        for (name, expected) in [
+            (
+                "delivery",
+                r#"{"sent":"2026-01-02T03:04:05.006+00:00","note":"a, \"b\"","price":12.50}"#,
+            ),
+            ("quantities", "[1,null]"),
+            ("levels", "[null]"),
+            ("labels", r#"{"gift":1}"#),
+            ("codes", r#"[{"key":7,"value":"express"}]"#),
+        ] {
+            let text = rows[0][name].as_str().expect(name);
+            assert_eq!(
+                serde_json::from_str::<Value>(text).unwrap(),
+                serde_json::from_str::<Value>(expected).unwrap(),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            outcome.report.nulled_values[&0].by_field,
+            BTreeMap::from([("levels".to_owned(), 1)])
+        );
+    }
 }
 
 #[test]

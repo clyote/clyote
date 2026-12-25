@@ -693,6 +693,23 @@ fn execute_steps(
             .columns
             .as_ref()
             .map(|declared| declared.as_text(&text));
+        // Without declared columns the destination says which values may change their form. A
+        // digest of `protect` and a deduplication key read the text, which therefore stays.
+        let forms = sink.value_forms(index);
+        let protected = sink.protected_columns(index);
+        let mut shown = forms.checked;
+        shown.extend(protected.iter().cloned());
+        shown.extend(
+            selected
+                .primary_key_paths
+                .iter()
+                .filter_map(|path| path.first().cloned()),
+        );
+        let json = decode_tabular::JsonForms {
+            numbers: forms.numbers,
+            protected,
+            shown,
+        };
         let options = FormatOptions {
             text,
             ..stream.options.clone()
@@ -860,7 +877,7 @@ fn execute_steps(
                 total_emitted = emit_batch(
                     (&mut sink, &mut outcome.report),
                     index,
-                    (batch, &mut replaced),
+                    (batch, &json, &mut replaced),
                     limits.records,
                     total_emitted,
                 )?;
@@ -982,7 +999,11 @@ fn emit_batch(
         &mut ExecutionReport,
     ),
     index: usize,
-    (batch, replaced): (&RecordBatch, &mut Vec<(usize, RowNulls)>),
+    (batch, json, replaced): (
+        &RecordBatch,
+        &decode_tabular::JsonForms,
+        &mut Vec<(usize, RowNulls)>,
+    ),
     max_records: usize,
     already_emitted: usize,
 ) -> Result<usize, ExecutionError> {
@@ -993,9 +1014,10 @@ fn emit_batch(
     if sink.typed_page(index, batch)? {
         return Ok(next_total);
     }
-    let records = decode_tabular::batch_to_json_records(batch)
+    let mut lost = Vec::new();
+    let records = decode_tabular::json_records(batch, json, &mut lost)
         .map_err(|_| ExecutionError::SourceObjectIntegrity)?;
-    decode_tabular::note_unheld(batch, &records, replaced);
+    decode_tabular::note_unheld(batch, &records, lost, replaced);
     report.note_replaced(sink, index, replaced);
     sink.owned_page(index, records)?;
     Ok(next_total)

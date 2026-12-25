@@ -16,6 +16,7 @@ mod lossless;
 mod metadata;
 pub mod record_metadata;
 mod stream_mode;
+pub mod value_forms;
 pub(crate) use lossless::{lossless_json, lossless_json_entries, write_lossless_json};
 
 /// The field a record carries from the normalization to the mapper when the normalization

@@ -1,4 +1,5 @@
 use super::*;
+use crate::mapping::value_forms::{NumberColumn, NumberColumns};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -395,4 +396,116 @@ fn registration_rejects_a_shared_document_kind_and_a_conflicting_reregistration(
         Err(RegistrationError::EmptyDocumentKind)
     );
     assert!(!registered_types().iter().any(|t| t.as_str() == "reg-two"));
+}
+
+/// A registered adapter that keeps the forms the sink says.
+struct FormsSeen(Arc<std::sync::Mutex<Option<ValueForms>>>);
+
+impl SourceAdapter for FormsSeen {
+    fn source_type(&self) -> &'static str {
+        "test-forms-seen"
+    }
+
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Document
+    }
+
+    fn execute(
+        &self,
+        context: SourceRunContext<'_>,
+    ) -> Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError> {
+        *self.0.lock().unwrap() = Some(context.sink.value_forms(0));
+        Ok(crate::execution::ExecutionOutcome::new())
+    }
+}
+
+/// The plan of one stream, with the mapper and the identity a load would give it.
+fn one_stream_plan(
+    mapper: Option<crate::mapping::Mapper>,
+    identity: Option<crate::mapping::OutputIdentity>,
+) -> crate::execution::ExecutionPlan {
+    crate::execution::ExecutionPlan::from_source_document_plan(
+        SourceDocumentPlan {
+            adapter_plan: serde_json::json!({}),
+            streams: vec![SourceStreamDefinition {
+                name: "orders".into(),
+                namespace: None,
+                json_schema: None,
+                supported_sync_modes: vec![crate::execution::SyncMode::FullRefresh],
+                primary_key: Vec::new(),
+                cursor_field: None,
+                cursor_kind: None,
+                partitioned_cursor_state: false,
+            }],
+            selected_streams: vec![SelectedSourceStream {
+                source_index: 0,
+                sync_mode: crate::execution::SyncMode::FullRefresh,
+            }],
+        },
+        serde_json::Map::new(),
+        crate::execution::SecretRefs::from_map(BTreeMap::new()),
+        mapper,
+        None,
+        identity,
+        vec![crate::commit::WriteMode::Append],
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_registered_adapter_sees_the_forms_the_plan_declares() {
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    register(Arc::new(FormsSeen(seen.clone()))).unwrap();
+    let mapper = crate::mapping::Mapper::compile(
+        &serde_json::json!({
+            "type": "object",
+            "properties": {"code": {"type": "string"}, "quantity": {"type": "integer"}}
+        }),
+        "parquet",
+    )
+    .unwrap();
+    let identity = mapper.identity();
+    let plan = one_stream_plan(Some(mapper), Some(identity.clone()));
+
+    let mut sink = TestSink::default();
+    execute_selected(
+        &plan,
+        "test-forms-seen",
+        SourceRunContext {
+            config: &serde_json::Map::new(),
+            secret_references: &BTreeMap::new(),
+            selected_streams: plan.selected_stream_descriptors(),
+            adapter_plan: None,
+            committed_cursor_states: BTreeMap::new(),
+            limits: &crate::execution::Limits::default(),
+            mode: crate::execution::Mode::Check,
+            allow_incremental: false,
+            pins: &BTreeMap::new(),
+            http: &mut TestHttp,
+            secrets: &mut TestSecrets,
+            clock: &mut TestClock,
+            sink: crate::protect::SourceSink::new(&mut sink, &crate::protect::UNPROTECTED),
+            lease_supervisor: None,
+            cancellation: None,
+        },
+    )
+    .unwrap();
+    let quantity = BTreeMap::from([("quantity".to_owned(), NumberColumn::Integer)]);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        Some(ValueForms {
+            numbers: NumberColumns::Only(quantity),
+            ..ValueForms::default()
+        })
+    );
+
+    // With no destination every column takes a number; with tables of their own, none does.
+    assert_eq!(
+        one_stream_plan(None, None).value_forms(0).numbers,
+        NumberColumns::All
+    );
+    assert_eq!(
+        one_stream_plan(None, Some(identity)).value_forms(0),
+        ValueForms::default()
+    );
 }

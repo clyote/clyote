@@ -31,6 +31,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **Parquet and ORC in the `files` source without `columns`:** a column the output schema of a bucket or a directory declares as a plain `integer` or `number` holds the file's numbers; before, an integer of less than 64 bits, a 32-bit float or a decimal was null there. A list, a struct or a map is JSON text; before, it could not be read back. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **Excel in the `files` source:** an integer is read digit by digit. Past 2^53, such as an id of 18 digits, its last digits were rounded.
 - **`ndjson` streaming sources** read the last line of a response the server ends without a line feed, when it is a whole JSON object. It was dropped.
 - A run stopped because the windows of a parent stream pass `limits.max_partitions` says how many are needed.

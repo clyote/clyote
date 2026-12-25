@@ -980,3 +980,82 @@ fn a_column_declares_text_through_nullable_unions_references_and_nested_properti
         assert!(!at(path, json!(1)), "{path:?}");
     }
 }
+
+#[test]
+fn a_number_goes_only_to_a_plain_number_column_that_is_no_partition() {
+    use super::value_forms::{NumberColumn, NumberColumns};
+
+    let mut schema = json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": "integer"},
+            "count": {"type": ["null", "integer"]},
+            "ratio": {"type": "number", "title": "Ratio", "description": "Share", "default": 0,
+                "examples": [1], "deprecated": false},
+            "label": {"type": "string"},
+            "either": {"type": ["string", "integer"]},
+            "choice": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+            "floor": {"type": "integer", "minimum": 0},
+            "kind": {"type": "integer", "enum": [1, 2]},
+            "price": {"type": "number", "format": "decimal", "x-clyote-precision": 10,
+                "x-clyote-scale": 2},
+            "day": {"type": "integer"}
+        }
+    });
+    let forms = |schema: &Value| {
+        Mapper::compile(schema, "parquet")
+            .unwrap()
+            .value_forms(Some("day"))
+    };
+    let plain = forms(&schema);
+    assert_eq!(
+        plain.numbers,
+        NumberColumns::Only(std::collections::BTreeMap::from([
+            ("count".to_owned(), NumberColumn::Integer),
+            ("id".to_owned(), NumberColumn::Integer),
+            ("ratio".to_owned(), NumberColumn::Number),
+        ]))
+    );
+    assert_eq!(
+        plain.checked,
+        BTreeSet::from(["choice", "floor", "kind", "price"].map(str::to_owned))
+    );
+
+    // A keyword of the root could check any column.
+    schema["allOf"] = json!([{"required": []}]);
+    let constrained = forms(&schema);
+    assert_eq!(constrained.numbers, NumberColumns::default());
+    assert_eq!(constrained.checked.len(), 10);
+}
+
+#[test]
+fn a_number_column_takes_the_numbers_it_can_hold() {
+    use super::value_forms::NumberColumn;
+
+    let integer = |text| NumberColumn::Integer.number(text).map(|n| n.to_string());
+    assert_eq!(
+        integer("123456789012345678").as_deref(),
+        Some("123456789012345678")
+    );
+    assert_eq!(integer("42.00").as_deref(), Some("42"));
+    for text in ["42.50", "18446744073709551615", "1e3", "42.", "NaN"] {
+        assert_eq!(integer(text), None, "{text}");
+    }
+    for text in ["42", "0.1", "1234567890123456.78"] {
+        assert!(NumberColumn::Number.number(text).is_some(), "{text}");
+    }
+    let long = "123456789012345678";
+    assert_eq!(NumberColumn::Number.number(long), None);
+
+    // Left as text, it is null and counted, as any other text in a number column.
+    let mapper = Mapper::compile_with_metadata(
+        &json!({"type": "object", "properties": {"ratio": {"type": "number"}}}),
+        "parquet",
+    )
+    .unwrap();
+    let (mapped, nulled) = mapper
+        .map_record_with_metadata_counted(0, 0, &json!({"ratio": long}), chrono::Utc::now(), &[])
+        .unwrap();
+    assert_eq!(mapped.get("ratio"), None);
+    assert_eq!(nulled.replaced.len(), 1);
+}
