@@ -551,6 +551,7 @@ fn a_piped_run_says_the_rows_of_each_stream_and_only_paths_that_exist() {
             sha256: "3".repeat(64),
             bytes: 10,
             records,
+            cursor: None,
         })
         .collect();
     let there = std::env::temp_dir();
@@ -639,6 +640,7 @@ fn a_stream_line_tells_what_was_read_from_what_is_held() {
         sha256: "3".repeat(64),
         bytes: 10,
         records: 755,
+        cursor: None,
     }];
     assert_eq!(said(&files, 1), "1 record read, 755 in the files written");
 }

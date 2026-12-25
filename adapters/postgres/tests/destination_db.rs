@@ -1819,6 +1819,27 @@ fn a_connection_killed_during_a_window_commit_keeps_the_last_one() {
 
 #[test]
 #[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_failed_run_keeps_its_window_commits_and_says_so() {
+    let mut world = World::new("failedwindows");
+    let loaded = windowed(&mut world, "append");
+    let mut failing = daily(Some("2024-01-03"));
+    let failed = run_daily(&loaded, "run-1", &mut failing, 1_000);
+    assert_eq!(run_outcome_state(&failed).0, "failed");
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1"), (2, "day-2")]));
+    // The same key returns the stored record, which says what is in the table.
+    let (record, reused) = run_daily(&loaded, "run-1", &mut daily(None), 1_000).unwrap();
+    assert!(reused);
+    assert_eq!(record.status, TerminalStatus::Failed);
+    let committed: Vec<_> = record
+        .checkpoint_outputs
+        .iter()
+        .map(|rows| (rows.stream.as_str(), rows.records, rows.cursor.clone()))
+        .collect();
+    assert_eq!(committed, [("items", 2, Some(json!("2024-01-02")))]);
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
 fn a_lost_lease_stops_the_next_window_commit() {
     let mut world = World::new("lostlease");
     let loaded = windowed(&mut world, "append");

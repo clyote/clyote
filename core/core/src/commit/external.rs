@@ -3,7 +3,7 @@
 use super::{
     ActiveRun, CasResult, CommitControlPort, CommitError, CommitPointer, CommittedRun,
     CursorCheckpoint, EvolutionProof, ExternalStreamView, ExternalTableRef, MAX_POINTER_BYTES,
-    ObjectRef, RunManifest, SourceSyncMode, TerminalRunStatus, WriteMode, archive,
+    ManifestOutput, ObjectRef, RunManifest, SourceSyncMode, TerminalRunStatus, WriteMode, archive,
 };
 use crate::mapping::OutputIdentity;
 use chrono::{DateTime, Utc};
@@ -260,6 +260,36 @@ pub fn advance_external_checkpoint(
         super::carry_previous_cursor(pointer.cursor_states.get(stream), checkpoint.clone());
     pointer.cursor_states.insert(stream.clone(), replaced);
     Ok(())
+}
+
+/// What the run holding the lease committed into a destination's own tables: the rows of each
+/// stream and the cursor committed with them. A repair moves no live cursor, so it lists none.
+pub(super) fn committed_rows(pointer: &CommitPointer) -> Vec<ManifestOutput> {
+    let Some(active) = pointer.active_run.as_ref() else {
+        return Vec::new();
+    };
+    pointer
+        .external_streams
+        .keys()
+        .filter_map(|stream| {
+            let reservation = &pointer.metadata_generations.get(stream)?.reservation;
+            (reservation.run_id == active.run_id && reservation.next_ordinal > 0).then(|| {
+                ManifestOutput {
+                    stream: stream.clone(),
+                    uri: String::new(),
+                    generation: 0,
+                    sha256: String::new(),
+                    bytes: 0,
+                    records: reservation.next_ordinal,
+                    cursor: pointer
+                        .cursor_states
+                        .get(stream)
+                        .filter(|_| active.repair_id.is_none())
+                        .map(|state| state.value.clone()),
+                }
+            })
+        })
+        .collect()
 }
 
 /// What a destination that keeps the pointer in its own tables writes for one checkpoint, inside

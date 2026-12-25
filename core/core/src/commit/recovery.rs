@@ -490,6 +490,7 @@ fn finish_failed_run_once(
         step_failure: evidence.step_failure.cloned(),
         resolved_secret_versions,
         ended_by_expiry: false,
+        committed_rows: super::external::committed_rows(&pointer),
     };
     let bytes = serde_json::to_vec(&outcome).map_err(|_| CommitError::InvalidPreparedOutput)?;
     let created = store.create_immutable(&path, bytes.clone(), history.timeout(timeout)?);
@@ -839,6 +840,7 @@ pub(crate) fn recover_expired_run_guarded_with_history(
                         ended_by_expiry: crate::destinations::retries_expired_runs(
                             &active.manifest_inputs.destination_type,
                         ),
+                        committed_rows: super::external::committed_rows(&pointer),
                     };
                     let bytes =
                         serde_json::to_vec(&outcome).map_err(|_| CommitError::InvalidManifest)?;
