@@ -113,8 +113,8 @@ const PLAIN_SERVICE_ACCOUNT_FIELDS: &[&str] = &[
 ];
 
 /// A template that reads only non-secret `config`: headers, claims, and the prefix travel in
-/// cleartext. The one exception is a claim that is exactly one plain field of a secret JSON
-/// (`json_loads(config['credentials']['service_account_info'])['client_email']`), which is
+/// cleartext. The one exception is a slot that is exactly one of the `plain` fields of a secret
+/// JSON (`json_loads(config['credentials']['service_account_info'])['client_email']`), which is
 /// how a service account names itself; nothing else of the secret can leave through it.
 ///
 /// An `identifier` slot (`kid`, `iss`, `sub`, `aud`) may instead be exactly one secret
@@ -124,7 +124,7 @@ const PLAIN_SERVICE_ACCOUNT_FIELDS: &[&str] = &[
 fn config_template(
     value: &str,
     is_secret: &dyn Fn(&str) -> bool,
-    claim: bool,
+    plain: &[&str],
     identifier: bool,
 ) -> std::result::Result<Template, AuthIssue> {
     let template = Template::parse(value)
@@ -132,9 +132,9 @@ fn config_template(
         .filter(Template::config_only)
         .ok_or(AuthIssue::JwtUnsupported)?;
     if template.config_keys().iter().any(|key| is_secret(key)) {
-        let plain_field = template.sole_json_field().is_some_and(|(path, field)| {
-            claim && is_secret(&path) && PLAIN_SERVICE_ACCOUNT_FIELDS.contains(&field)
-        });
+        let plain_field = template
+            .sole_json_field()
+            .is_some_and(|(path, field)| is_secret(&path) && plain.contains(&field));
         let sole_read = identifier && template.sole_config_path().is_some();
         if !plain_field && !sole_read {
             return Err(AuthIssue::JwtSecretTemplate);
@@ -182,12 +182,18 @@ fn named(
                 .as_str()
                 .filter(|_| names.contains(&name.as_str()))
                 .ok_or(AuthIssue::JwtUnsupported)?;
+            // A service account names its key in the header, and itself in the claims.
+            let plain: &[&str] = match (field, name.as_str()) {
+                ("jwt_payload", _) => PLAIN_SERVICE_ACCOUNT_FIELDS,
+                ("jwt_headers", "kid") => &["private_key_id"],
+                _ => &[],
+            };
             Ok((
                 name.clone(),
                 config_template(
                     text,
                     is_secret,
-                    field == "jwt_payload",
+                    plain,
                     matches!(name.as_str(), "kid" | "iss" | "sub" | "aud"),
                 )?,
             ))
@@ -215,7 +221,7 @@ fn extra(
             }
             let entry = match value {
                 Value::String(text) => {
-                    Entry::Template(config_template(text, is_secret, false, false)?)
+                    Entry::Template(config_template(text, is_secret, &[], false)?)
                 }
                 Value::Number(_) | Value::Bool(_) => Entry::Literal(value.clone()),
                 _ => return Err(AuthIssue::JwtUnsupported),
@@ -268,7 +274,7 @@ pub(in crate::execution) fn check(
     let prefix = match a.get("header_prefix") {
         None => None,
         Some(Value::String(text)) if text.is_empty() => None,
-        Some(Value::String(text)) => Some(config_template(text, is_secret, false, false)?),
+        Some(Value::String(text)) => Some(config_template(text, is_secret, &[], false)?),
         Some(_) => return Err(AuthIssue::JwtUnsupported),
     };
     let option = match a.get("request_option") {
