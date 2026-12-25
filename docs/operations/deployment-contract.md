@@ -225,6 +225,10 @@ secrets:
 resources:
   instance_memory_bytes: 2147483648
   dedup_spill_dir: /mnt/spill
+serve:
+  bind: 0.0.0.0
+  port: 8080
+  max_active_runs: 2
 ```
 
 A value is taken from the first of these that gives it: a flag, the environment, the Pipeline, `settings.yaml`, the built-in default. The file holds references to secrets, never a value, and a key it does not know is refused. A file that is wrong stops every Pipeline of the folder; `validate` refuses its manifests with it, and `publish config` publishes nothing. `clyote validate pipeline <name>` prints the file and says which file gave each value that is not a default; `--json` has the same under `settings`. The shape is [`clyote-settings.schema.json`](../../schemas/clyote-settings.schema.json).
@@ -240,10 +244,12 @@ A value is taken from the first of these that gives it: a flag, the environment,
 | `secrets.expiry_notice_days` | The 14 days before the `expires_on` of a secret from which commands [warn](pipeline-keys.md#when-a-key-expires): a whole number from 0 to 365. A command that the MCP server starts takes it too. |
 | `resources.instance_memory_bytes` | `CLYOTE_INSTANCE_MEMORY_BYTES`, from 64 MiB to 1 TiB, in bytes. It is the most the process may use: with a smaller limit of the container, that one counts. The variable wins over both. A command that the MCP server starts takes it only when it is smaller than the container's limit or, with none, than the machine's memory (read on Linux). |
 | `resources.dedup_spill_dir` | `CLYOTE_DEDUP_SPILL_DIR`: the absolute path of a folder of this machine. A relative path is refused when the file is read; a folder that is not there fails as the variable does, and the message names `settings.yaml`. A command that the MCP server starts does not take it. |
+| `serve.bind`, `serve.port` | `--bind` and `--port` of `clyote serve`, `serve NAME --rules FILE` included. The flags win. `bind` wins over the `0.0.0.0` of a container platform, and an address other than loopback still needs a serve token. |
+| `serve.max_active_runs` | `--max-active-runs`, at least 1. The flag wins. A serve project has its own `limits`. A Pipeline with a webhook stream needs 1. |
 
 `resources` is read by the commands that load a Pipeline of the folder; `limits.memory_bytes` of a serve project and `--memory-limit-bytes` win as they do over the variables.
 
-`log` is taken once the command knows its Pipeline: what it says before that follows the flags and the variables. A command that the MCP server starts takes neither key. `serve --serve-project FILE` takes `log` and `resources` from the `settings.yaml` beside `FILE`, when there is one, not from those of its Pipelines.
+`log` is taken once the command knows its Pipeline: what it says before that follows the flags and the variables. A command that the MCP server starts takes neither key. `serve --serve-project FILE` takes `log`, `resources`, `serve.bind` and `serve.port` from the `settings.yaml` beside `FILE`, when there is one, not from those of its Pipelines.
 
 **`control` and other destination types.** `bigquery`, `databricks`, `pubsub`, `sheets`, `kafka` and the database types do not take `control` from this file, and that is no error: `validate` says so once, with the reason. A directory of a machine (`type: local`) is refused here.
 

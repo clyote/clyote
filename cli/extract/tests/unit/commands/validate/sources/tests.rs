@@ -128,3 +128,14 @@ fn the_resources_of_the_file_and_of_the_environment_are_said() {
         })
     );
 }
+
+#[test]
+fn serve_of_the_file_is_said() {
+    let settings = Settings::parse(
+        b"api_version: clyote/v1\nkind: settings\nserve:\n  port: 9000\n",
+        Path::new("/work/settings.yaml"),
+    )
+    .unwrap();
+    let report = read(&settings, &json!({}), "orders.yaml", |_| None).json();
+    assert_eq!(report["values"], json!({"serve.port": "settings.yaml"}));
+}

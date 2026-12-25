@@ -1,6 +1,7 @@
 //! The optional `settings.yaml` of a configuration folder: beside `pipelines/` and `manifests/`,
 //! the defaults its Pipelines share for `control`, `telemetry`, `notify`, the token limit of
-//! enrich, the `log` and the `resources` of a process and the notice of `secrets` that expire. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
+//! enrich, the `log` and the `resources` of a process, the notice of `secrets` that expire and
+//! where `serve` listens. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
 //! default only.
 //!
 //! The file holds names of secrets, never a value, and a key it does not know is refused. No
@@ -29,7 +30,7 @@ pub const KIND: &str = "settings";
 /// The name diagnostics give the document.
 const DOCUMENT: &str = "settings";
 
-const TOP_FIELDS: [&str; 10] = [
+const TOP_FIELDS: [&str; 11] = [
     "api_version",
     "kind",
     CONTROL_FIELD,
@@ -40,7 +41,9 @@ const TOP_FIELDS: [&str; 10] = [
     "log",
     "secrets",
     "resources",
+    "serve",
 ];
+const SERVE_FIELDS: [&str; 3] = ["bind", "port", "max_active_runs"];
 const RESOURCES_FIELDS: [&str; 2] = ["instance_memory_bytes", "dedup_spill_dir"];
 const SECRETS_FIELDS: [&str; 1] = ["expiry_notice_days"];
 const LOG_FIELDS: [&str; 2] = ["level", "format"];
@@ -101,6 +104,9 @@ pub struct Settings {
     expiry_notice_days: Option<u16>,
     instance_memory_bytes: Option<u64>,
     dedup_spill_dir: Option<PathBuf>,
+    serve_bind: Option<String>,
+    serve_port: Option<u16>,
+    serve_max_active_runs: Option<u32>,
 }
 
 /// Whether the `control` of `settings.yaml` is the default of a destination of this type: one
@@ -396,6 +402,7 @@ impl Settings {
         let (log_level, log_format) = log_of(document, &mut errors);
         let expiry_notice_days = secrets_of(document, &mut errors);
         let (instance_memory_bytes, dedup_spill_dir) = resources_of(document, &mut errors);
+        let (serve_bind, serve_port, serve_max_active_runs) = serve_of(document, &mut errors);
         if !errors.is_empty() {
             return Err(ValidationFailure(errors));
         }
@@ -414,6 +421,9 @@ impl Settings {
             expiry_notice_days,
             instance_memory_bytes,
             dedup_spill_dir,
+            serve_bind,
+            serve_port,
+            serve_max_active_runs,
         })
     }
 
@@ -494,6 +504,24 @@ impl Settings {
     #[must_use]
     pub fn dedup_spill_dir(&self) -> Option<&Path> {
         self.dedup_spill_dir.as_deref()
+    }
+
+    /// The address `serve` listens on.
+    #[must_use]
+    pub fn serve_bind(&self) -> Option<&str> {
+        self.serve_bind.as_deref()
+    }
+
+    /// The port `serve` listens on.
+    #[must_use]
+    pub fn serve_port(&self) -> Option<u16> {
+        self.serve_port
+    }
+
+    /// The extraction runs `serve` executes at once.
+    #[must_use]
+    pub fn serve_max_active_runs(&self) -> Option<u32> {
+        self.serve_max_active_runs
     }
 
     /// Give the merged values of a destination the `control` of the file, when its type takes
@@ -829,6 +857,54 @@ fn resources_of(
         folder.map(Path::to_path_buf)
     });
     (memory, spill)
+}
+
+type Listening = (Option<String>, Option<u16>, Option<u32>);
+
+fn serve_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Listening {
+    let Some(serve) = section(document, "serve", &SERVE_FIELDS, errors) else {
+        return (None, None, None);
+    };
+    let bind = serve.get("bind").and_then(|value| {
+        let bind = value.as_str().filter(|text| {
+            !text.is_empty()
+                && text.len() <= 255
+                && !text
+                    .chars()
+                    .any(|character| character.is_whitespace() || character.is_control())
+        });
+        if bind.is_none() {
+            errors.push(invalid(
+                "/serve/bind",
+                "bind is an address or a host name, as --bind takes it.",
+            ));
+        }
+        bind.map(str::to_owned)
+    });
+    let port = serve.get("port").and_then(|value| {
+        let port = value
+            .as_u64()
+            .and_then(|port| u16::try_from(port).ok())
+            .filter(|port| *port >= 1);
+        if port.is_none() {
+            errors.push(invalid("/serve/port", "port is a number from 1 to 65535."));
+        }
+        port
+    });
+    let runs = serve.get("max_active_runs").and_then(|value| {
+        let runs = value
+            .as_u64()
+            .and_then(|runs| u32::try_from(runs).ok())
+            .filter(|runs| *runs >= 1);
+        if runs.is_none() {
+            errors.push(invalid(
+                "/serve/max_active_runs",
+                "max_active_runs is a number of runs, at least 1.",
+            ));
+        }
+        runs
+    });
+    (bind, port, runs)
 }
 
 type TokenLimit = (Option<u64>, Option<String>, Option<String>);

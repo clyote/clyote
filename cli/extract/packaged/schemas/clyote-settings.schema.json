@@ -235,6 +235,31 @@
           "minLength": 1
         }
       }
+    },
+    "serve": {
+      "description": "Where clyote serve listens and how many runs it holds, as its flags, which win over it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bind": {
+          "description": "The address to bind, as --bind. An address other than loopback still needs a serve token.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "port": {
+          "description": "The port to listen on, as --port; 8080 when neither says.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "max_active_runs": {
+          "description": "The extraction runs executed at once, as --max-active-runs; 1 when neither says. A serve project has its own limits.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      }
     }
   }
 }

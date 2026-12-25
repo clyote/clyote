@@ -551,6 +551,7 @@ fn pipeline_args(args: &ServeArgs, pipeline: &Path) -> ServeArgs {
         // A serve project hosts no listener: a pipeline with a webhook stream is refused
         // when its run starts, with the code that names the missing setting.
         webhook: Default::default(),
+        given: args.given,
     }
 }
 
@@ -560,7 +561,7 @@ fn refuse(message: &str) -> ExitCode {
 }
 
 /// Serve the pipelines of the serve project at `path` until SIGTERM.
-pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
+pub(super) fn serve_project(mut args: ServeArgs, path: &Path) -> ExitCode {
     if super::configured_pipeline_digest().is_some() {
         return refuse(
             "clyote serve --serve-project refuses CLYOTE_PIPELINE_CONFIG_SHA256: pin each pipeline with the sha256 of its entry",
@@ -575,6 +576,8 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
     let beside = project::settings_beside(path);
     if let Ok(Some(settings)) = &beside {
         clyote_runtime::cli::settings_log(settings);
+        // Of `serve`, the address and the port count here: `limits` size the runs.
+        (args.bind, args.port) = args.address(Some(settings));
     }
     // Before the runs are sized; `limits` of the project win over it.
     clyote_core::settings::pin_process(beside.as_ref().ok().cloned().flatten());

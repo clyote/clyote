@@ -25,6 +25,10 @@ secrets:
   expiry_notice_days: 30
 resources:
   instance_memory_bytes: 2147483648
+serve:
+  bind: 0.0.0.0
+  port: 8080
+  max_active_runs: 2
 ";
 
 const HEAD: &str = "api_version: clyote/v1\nkind: settings\n";
@@ -86,6 +90,9 @@ fn every_key_is_read() {
     assert_eq!(settings.expiry_notice_days(), Some(30));
     assert_eq!(settings.instance_memory_bytes(), Some(2_147_483_648));
     assert_eq!(settings.dedup_spill_dir(), None);
+    assert_eq!(settings.serve_bind(), Some("0.0.0.0"));
+    assert_eq!(settings.serve_port(), Some(8080));
+    assert_eq!(settings.serve_max_active_runs(), Some(2));
     // A file with no default at all is a file of settings too.
     assert!(parse(HEAD).unwrap().control().is_none());
 }
@@ -441,6 +448,29 @@ fn resources_take_a_memory_in_range_and_an_absolute_folder() {
             "CLY-DOCUMENT-UNKNOWN-FIELD",
             "/resources/memory_limit_bytes".to_owned()
         )]
+    );
+}
+
+#[test]
+fn serve_takes_an_address_a_port_and_a_number_of_runs() {
+    let block = |lines: &str| format!("{HEAD}serve:\n{lines}");
+    for (lines, path) in [
+        ("  bind: \"\"\n", "/serve/bind"),
+        ("  bind: 127.0.0.1 8080\n", "/serve/bind"),
+        ("  port: 0\n", "/serve/port"),
+        ("  port: 65536\n", "/serve/port"),
+        ("  max_active_runs: 0\n", "/serve/max_active_runs"),
+        ("  max_active_runs: 4294967296\n", "/serve/max_active_runs"),
+    ] {
+        assert_eq!(
+            codes(&block(lines)),
+            [("CLY-SETTINGS-INVALID", path.to_owned())],
+            "{lines}"
+        );
+    }
+    assert_eq!(
+        codes(&block("  token: env:SERVE_TOKEN\n")),
+        [("CLY-DOCUMENT-UNKNOWN-FIELD", "/serve/token".to_owned())]
     );
 }
 

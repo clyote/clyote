@@ -51,8 +51,12 @@ pub(crate) fn listen(args: &ServeArgs, events: &CommitEvents) -> ExitCode {
     let pipeline = snapshot
         .as_ref()
         .map_or(&pipeline, |snapshot| &snapshot.pipeline);
+    // A file that cannot be used is refused by the listener, which loads the Pipeline.
+    let settings = clyote_core::settings::of_pipeline(pipeline).ok().flatten();
     // The listener is given this process's level.
-    clyote_runtime::cli::take_settings_log(Some(pipeline));
+    if let Some(settings) = &settings {
+        clyote_runtime::cli::settings_log(settings);
+    }
     let surface = stages::surface_of(Tool::Transform);
     let located = match companion::installed(surface) {
         Ok(located) => located,
@@ -61,11 +65,12 @@ pub(crate) fn listen(args: &ServeArgs, events: &CommitEvents) -> ExitCode {
     if let Err(message) = companion::verify(surface, &located) {
         return refused(message);
     }
-    let bind = super::auth::resolved_bind_address(args.bind.as_deref());
+    let (bind, port) = args.address(settings.as_ref());
+    let bind = super::auth::resolved_bind_address(bind.as_deref());
     let listen = if bind.contains(':') {
-        format!("[{bind}]:{}", args.port)
+        format!("[{bind}]:{port}")
     } else {
-        format!("{bind}:{}", args.port)
+        format!("{bind}:{port}")
     };
     let mut command = located.command();
     command

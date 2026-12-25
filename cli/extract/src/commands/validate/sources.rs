@@ -94,6 +94,18 @@ fn read(
             sources.value(label, settings::FILE);
         }
     }
+    for (label, in_file) in [
+        ("serve.bind", settings.serve_bind().is_some()),
+        ("serve.port", settings.serve_port().is_some()),
+        (
+            "serve.max_active_runs",
+            settings.serve_max_active_runs().is_some(),
+        ),
+    ] {
+        if in_file {
+            sources.value(label, settings::FILE);
+        }
+    }
     let endpoints = [
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",

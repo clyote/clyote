@@ -877,10 +877,13 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     {
         return clyote_runtime::companion::forward::forward(tool, args[2..].to_vec());
     }
-    let cli = match clyote_runtime::cli::parse_cli::<Cli>(REMOVED_FLAGS, &args) {
+    let mut cli = match clyote_runtime::cli::parse_cli::<Cli>(REMOVED_FLAGS, &args) {
         Ok(cli) => cli,
         Err(code) => return code,
     };
+    if let Command::Serve { args: serve, .. } = &mut cli.command {
+        serve.given = given_to_serve(&args);
+    }
     // Before any other effect: an invalid level refuses the command with exit code 2. The archive
     // writer's collection warnings go through the same level filter as every event.
     if let Err(code) = clyote_runtime::cli::start_logging(
@@ -919,6 +922,23 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         )
     });
     dispatch(cli)
+}
+
+/// Which options of `serve` the words gave: clap fills the others with their defaults, which
+/// `settings.yaml` comes before.
+fn given_to_serve(args: &[OsString]) -> commands::serve::Given {
+    let matches = Cli::command().try_get_matches_from(args).ok();
+    let serve = matches
+        .as_ref()
+        .and_then(|matches| matches.subcommand_matches("serve"));
+    let given = |id: &str| {
+        serve.and_then(|serve| serve.value_source(id))
+            == Some(clap::parser::ValueSource::CommandLine)
+    };
+    commands::serve::Given {
+        port: given("port"),
+        max_active_runs: given("max_active_runs"),
+    }
 }
 
 /// Gives the process the stores a config location can name. A surface other than this one calls
