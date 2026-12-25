@@ -61,3 +61,22 @@ Native execution remains hard-disabled; local fixture plans and test results are
 not provider certification. Hosted/private-access and native-provider qualification
 remain separate release prerequisites. The post-publication follow-up report
 records actual validation and any remaining gaps without altering historical logs.
+
+
+## Scripts run by hand
+
+No workflow starts these scripts: an operator runs one by hand. Those that reach a cloud need a disposable project, bucket or account, and the header of each script says how it is run.
+
+| Script under `dev/scripts/` | What it is for |
+|---|---|
+| `cloud-proofs/check-collisions.sh` | Lists the data prefix before a proof run writes to it, so that no pipeline name is taken. Read only. |
+| `cloud-proofs/item1-raw.sh` | A PokeAPI extract lands in Cloud Storage, and every object the commit pointer names is checked. |
+| `cloud-proofs/item2-cas.sh` | Two runs of one pipeline at once: one commits and the other is refused. |
+| `cloud-proofs/item3-view.sh` | A `clyote-view` pipeline reads the committed view of another one from Cloud Storage. |
+| `cloud-proofs/item4-pubsub.sh` | Pub/Sub push bodies sent to a local `clyote serve`. |
+| `cloud-proofs/item5-rss.sh` | Memory of a derived read over a large segmented view. |
+| `cloud-proofs/selftest.sh` | Checks the proof scripts themselves, offline. |
+| `cloud-proofs/cadence-client.py` | Sends `POST /run` to a deployed service at a fixed interval and records each answer. |
+| `cloud-proofs/monitoring-points.py` | Prints the Cloud Monitoring points of one metric of a proof run. |
+| `live-proofs/prove-aws-s3.sh` | Checks the S3 operations that Clyote relies on, in a new bucket. |
+| `live-proofs/prove-azure-adls.sh` | Checks the Azure storage operations that Clyote relies on, in a new file system. |

@@ -634,7 +634,7 @@ fn what_was_left(streams: &[StreamRows], table: bool) -> Option<serde_json::Valu
 }
 
 /// Says [`what_was_left`] on standard error: standard output holds the rows alone, so a program
-/// that reads it sees the same bytes as before.
+/// that reads it gets nothing but rows.
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn say_what_was_left(streams: &[StreamRows], table: bool, json: bool) {
     let Some(note) = what_was_left(streams, table) else {

@@ -20,7 +20,7 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
+fn clyote_ops_help_text_subtree_and_refusals() {
     for path in [
         &[][..],
         &["history"][..],
@@ -99,7 +99,7 @@ fn u14_t24_clyote_ops_help_text_subtree_and_refusals() {
 }
 
 #[test]
-fn u14_t25_clyote_ops_golden_help_json() {
+fn clyote_ops_golden_help_json() {
     let output = ops(&["help", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let actual: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
@@ -118,7 +118,7 @@ fn u14_t25_clyote_ops_golden_help_json() {
 
 #[cfg(not(all(feature = "gcs", feature = "http", unix)))]
 #[test]
-fn u14_t26_attachments_sync_without_feature_refuses_naming_the_feature() {
+fn attachments_sync_without_feature_refuses_naming_the_feature() {
     let out = ops(&[
         "attachments",
         "sync",
@@ -153,7 +153,7 @@ fn u14_t26_attachments_sync_without_feature_refuses_naming_the_feature() {
 
 #[cfg(not(feature = "iceberg-rest"))]
 #[test]
-fn u14_t26_iceberg_maintain_without_feature_refuses_naming_the_feature() {
+fn iceberg_maintain_without_feature_refuses_naming_the_feature() {
     let out = ops(&["iceberg"]);
     assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
     let err = stderr(&out);

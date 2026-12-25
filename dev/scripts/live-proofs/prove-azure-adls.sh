@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # AZURE_SUBSCRIPTION, AZURE_RESOURCE_GROUP, AZURE_STORAGE_ACCOUNT required.
 # Uses Azure CLI login and Storage Blob Data Contributor on a public Azure HNS account.
-# Verifies the provider primitives for 41-7 in a newly created filesystem.
+# Verifies the provider primitives in a newly created filesystem.
 set -euo pipefail
 : "${AZURE_SUBSCRIPTION:?Set AZURE_SUBSCRIPTION}"
 : "${AZURE_RESOURCE_GROUP:?Set AZURE_RESOURCE_GROUP}"

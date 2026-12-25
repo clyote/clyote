@@ -29,7 +29,7 @@ Run: https://example.invalid/runs/1
 | gate_cli_run_gcs | 58.7% |
 | gate_dedup_overwrite_refused | 17.3% |
 
-NFR-9 (prd.md) requires the production-binary row `gate_cli_run_gcs` at 512 MiB to stay below 409 MiB (80%). The gate margin is 350 MiB (68%).
+The production-binary row `gate_cli_run_gcs` at 512 MiB must stay below 409 MiB (80%). The gate margin is 350 MiB (68%).
 
 #### Failures
 

@@ -20,7 +20,7 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn u14_t24_transform_help_text_and_refusals() {
+fn transform_help_text_and_refusals() {
     let via_help = transform(&["help"]);
     assert_eq!(via_help.status.code(), Some(0), "{}", stderr(&via_help));
     let via_flag = transform(&["--help"]);
@@ -53,7 +53,7 @@ fn u14_t24_transform_help_text_and_refusals() {
 }
 
 #[test]
-fn u14_t25_transform_golden_help_json() {
+fn transform_golden_help_json() {
     let output = transform(&["help", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let actual: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");

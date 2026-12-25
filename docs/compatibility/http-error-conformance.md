@@ -73,25 +73,19 @@ Neither needs a network, a cloud resource or the `clyote` executable.
 
 ## Intentional differences
 
-Each row is a case where Clyote's behavior was chosen on purpose. The maintainers decided D-02, D-03, D-05 and D-06 on 2026-11-18. The status
-table, row by row, is `http-status-matrix-2026-11-18.tsv` (in the historical archive):
-70 cases, each `CORRECT` (47), `INTENTIONAL DIFFERENCE` (21, with its reason) or `OPEN` (2, with
-its reason). In that file `CON` is `cli/extract/tests/http_error_conformance.rs`, `RTS` is
-`core/core/tests/unit/execution/retry/tests.rs` and its submodules, and `RET:<line>`, `STR`, `HTP`
-and the like are the source files the review of 2026-11-18 names; their line numbers are from its
-base commit `62b4bf9a`.
+Each row is a case where Clyote's behavior was chosen on purpose.
 
 | Case | Clyote | Reason |
 | --- | --- | --- |
-| 410, 413, 414, 415 | Fails after one request as `system_error`. A manifest filter with `action: RETRY` still retries them | The same request gets the same answer, so a retry only spends the retry budget and delays the real error by about 15 seconds. D-03 |
-| Certificate error (unknown issuer, expired, wrong host name) | Fails at once with `CLY-EXECUTION-HTTP-CERTIFICATE`, no retry | Waiting cannot fix a certificate. D-03 |
-| `Retry-After` on 429 and 503 | Honored by default when no declared strategy yields a wait: seconds or an HTTP date, waited exactly. A value past the remaining retry-delay budget or run deadline fails the request at once with `stop_reason=wait_exceeds_budget` instead of sleeping | The server knows best how long to wait. The existing budgets still bound every wait. D-06 |
-| Backoff jitter | The default backoff (1, 2, 4, 8, 16 seconds) adds up to 20 percent, drawn through `Clock::jitter_unit`. Declared strategies and `Retry-After` waits are not jittered | Clients that fail together do not retry together. The run's clock supplies the draw, so tests script it. D-06 |
-| Retry caps | At most 5 retries for one request (whatever `max_retries` the manifest declares), at most 20 retries in a run (`limits.max_retries`, default 20), 30 seconds of total wait (`limits.max_retry_delay_seconds`) and the run deadline | A long run survives scattered transient failures, and a failing request still cannot retry for ever. D-02 |
-| Request ID in a failure | The diagnostic keeps one provider request ID from the response: the first usable of `x-request-id`, `cf-ray` and `x-amzn-requestid`, at most 128 bytes, visible ASCII only. No other header, no URL and no body | An operator can quote the ID to the provider. The allow-list and the length cap bound what a hostile server can write. D-05 |
-| `error_message_contains` | Matches its text anywhere in the raw body: case sensitive, literal, in another JSON field, in a body that is not JSON, and in text a server echoes back. | Clyote reads no provider-specific error shape, and a body that is not JSON has no message to parse. H66; `h66_error_message_contains_matches_the_raw_body_not_a_parsed_message` |
+| 410, 413, 414, 415 | Fails after one request as `system_error`. A manifest filter with `action: RETRY` still retries them | The same request gets the same answer, so a retry only spends the retry budget and delays the real error by about 15 seconds. |
+| Certificate error (unknown issuer, expired, wrong host name) | Fails at once with `CLY-EXECUTION-HTTP-CERTIFICATE`, no retry | Waiting cannot fix a certificate. |
+| `Retry-After` on 429 and 503 | Honored by default when no declared strategy yields a wait: seconds or an HTTP date, waited exactly. A value past the remaining retry-delay budget or run deadline fails the request at once with `stop_reason=wait_exceeds_budget` instead of sleeping | The server knows best how long to wait. The existing budgets still bound every wait. |
+| Backoff jitter | The default backoff (1, 2, 4, 8, 16 seconds) adds up to 20 percent, drawn through `Clock::jitter_unit`. Declared strategies and `Retry-After` waits are not jittered | Clients that fail together do not retry together. The run's clock supplies the draw, so tests script it. |
+| Retry caps | At most 5 retries for one request (whatever `max_retries` the manifest declares), at most 20 retries in a run (`limits.max_retries`, default 20), 30 seconds of total wait (`limits.max_retry_delay_seconds`) and the run deadline | A long run survives scattered transient failures, and a failing request still cannot retry for ever. |
+| Request ID in a failure | The diagnostic keeps one provider request ID from the response: the first usable of `x-request-id`, `cf-ray` and `x-amzn-requestid`, at most 128 bytes, visible ASCII only. No other header, no URL and no body | An operator can quote the ID to the provider. The allow-list and the length cap bound what a hostile server can write. |
+| `error_message_contains` | Matches its text anywhere in the raw body: case sensitive, literal, in another JSON field, in a body that is not JSON, and in text a server echoes back. | Clyote reads no provider-specific error shape, and a body that is not JSON has no message to parse. |
 | 3xx | Never followed; fails | Credentials stay on the host they were sent to |
-| 200 whose body is not JSON | `CLY-EXECUTION-RESPONSE`, one request, no retry | A CDN error page must not look like an empty source. D-04: `ResponseRule` cannot express "the body is not JSON". `predicate` and `error_message_contains` read the parsed JSON, which is `{}` for HTML and for a valid empty page alike, so no opt-in filter was added |
+| 200 whose body is not JSON | `CLY-EXECUTION-RESPONSE`, one request, no retry | A CDN error page must not look like an empty source. `ResponseRule` cannot express "the body is not JSON". `predicate` and `error_message_contains` read the parsed JSON, which is `{}` for HTML and for a valid empty page alike, so no opt-in filter was added |
 | `Content-Encoding` other than identity | Refused with `CLY-EXECUTION-RESPONSE`. Clyote sends no `Accept-Encoding` | A server that compresses unasked cannot be read |
 | Response above the byte cap | Refused with `CLY-RUN-BUDGET` | A bounded memory budget |
 | URL in a failure | Never printed | A secret may sit in the URL path or query |
@@ -101,9 +95,8 @@ The default wait is 1, 2, 4, 8 and 16 seconds, plus the jitter. Under the defaul
 ends the request with `stop_reason=wait_exceeds_budget`. A handler that declares a larger budget
 reaches the per-request cap of five.
 
-Two matrix rows stay open, both design items queued with the change to the persisted failure
-record: H69 (the transport cause is not in the diagnostic, except for a certificate) and H70 (the
-failing stream is not in the diagnostic).
+Two things are not in the diagnostic yet, both design items queued with the change to the persisted
+failure record: the transport cause, except for a certificate, and the failing stream.
 
 ## Empty JSON and deliberate differences
 

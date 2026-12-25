@@ -1,4 +1,7 @@
 //! A loopback receiver for the shipped binaries' OTLP integration tests.
+// Several test binaries include this file, and none of them asks all of the receiver.
+#![allow(dead_code)]
+
 use opentelemetry_proto::tonic::{
     collector::{
         logs::v1::ExportLogsServiceRequest, metrics::v1::ExportMetricsServiceRequest,
@@ -70,14 +73,12 @@ impl Receiver {
     }
 
     /// Only the span: a process that logs nothing at its level (a quiet child) has no log records.
-    #[allow(dead_code)]
     pub fn assert_span(&self, service: &str, span_name: &str) -> Span {
         self.collect(service, span_name, false)
     }
 
     /// Every exported log record, decoded and written out as text, to look for a value that must
     /// not have left the process.
-    #[allow(dead_code)]
     pub fn log_text(&self) -> String {
         let requests = self.requests.lock().unwrap();
         requests
@@ -93,7 +94,6 @@ impl Receiver {
     }
 
     /// The body of every exported log record that is a structured event, as JSON.
-    #[allow(dead_code)]
     pub fn log_events(&self) -> Vec<serde_json::Value> {
         let requests = self.requests.lock().unwrap();
         requests
@@ -112,7 +112,6 @@ impl Receiver {
     }
 
     /// The name of every metric exported for `service`, in any request, each once and sorted.
-    #[allow(dead_code)]
     pub fn metric_names(&self, service: &str) -> Vec<String> {
         let requests = self.requests.lock().unwrap();
         let mut names: Vec<String> = requests
@@ -142,7 +141,6 @@ impl Receiver {
     /// `label` (a key and a string value) when it is given, and 0 when it was never exported. A
     /// request holds the counter as the process saw it, so the greatest total of any one request is
     /// the answer: it holds for a cumulative counter exported again and for one exported once.
-    #[allow(dead_code)]
     pub fn metric_total(&self, service: &str, name: &str, label: Option<(&str, &str)>) -> i64 {
         let requests = self.requests.lock().unwrap();
         requests
@@ -190,7 +188,6 @@ impl Receiver {
     }
 
     /// The name of every span exported for `service`, each once and sorted.
-    #[allow(dead_code)]
     pub fn span_names(&self, service: &str) -> Vec<String> {
         let requests = self.requests.lock().unwrap();
         let mut names: Vec<String> = requests

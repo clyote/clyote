@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 34-13. Requires GCP_PROJECT, GCP_ZONE, and VM_CLYOTE_BIN (Linux amd64 release binary).
+# Live proof of run mode on a VM: the systemd timer commits, and SIGTERM stops an active run.
+# Requires GCP_PROJECT, GCP_ZONE, and VM_CLYOTE_BIN (Linux amd64 release binary).
 # VM_CANCEL_BASE_URL is an approved HTTPS fixture ending in /. GET /slow should hold an
 # accepted request open for at least 30 seconds and return a valid PokeAPI-shaped result.
 # The fixture makes it possible to send SIGTERM while a run is active.

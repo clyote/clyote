@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 8-1, 8-2, 36-7. Requires GCP_PROJECT, ADC, gcloud, bq, jq, and a CLYOTE_BIN with GCS and BigQuery.
+# Live proof of runs to Cloud Storage and to BigQuery. Requires GCP_PROJECT, ADC, gcloud, bq, jq, and a CLYOTE_BIN with GCS and BigQuery.
 # PROOF_FIXTURE_BASE_URL is an approved HTTPS endpoint ending in / (no credentials or query).
 # Its GET /rows returns {"rows":[{"id":1,"day":"2025-01-01","payload":{"label":"one"}},...]}
 # with unique integer ids, the same date and nonempty payload labels. It accepts start/end

@@ -1614,7 +1614,7 @@ fn each_publication_is_bounded_by_the_outer_lease_over_a_view_and_a_files_source
 }
 
 /// An idle run that cannot finish the raw publication says so: the warning the publication
-/// itself reported used to be dropped, leaving the run to look clean.
+/// itself reports is in the result, so the run does not look clean.
 #[test]
 fn an_idle_retry_that_stays_pending_reports_why_in_its_result() {
     let world = world(&["2026-11-20", "2026-11-21"], 3);

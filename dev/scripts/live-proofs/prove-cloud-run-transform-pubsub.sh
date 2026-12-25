@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# 25-4, 25-5, 25-6, 28-13. See prove-gcp-gcs-bq.sh for common GCP/evidence settings.
+# Live proof on Cloud Run: extract and transform as two services joined by Pub/Sub push, the
+# stage's output compared with a dbt export, and runs started by Cloud Scheduler.
+# See prove-gcp-gcs-bq.sh for common GCP/evidence settings.
 # Required: GCP_REGION, PROOF_IMAGE (digest-pinned release image of a default build, which holds the transform stage), PROOF_RUNTIME_SA,
 # PROOF_PUSH_SA (existing service accounts in GCP_PROJECT). The caller needs actAs on both.
 # Pub/Sub's service agent must already be able to mint tokens for PROOF_PUSH_SA.
