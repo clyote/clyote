@@ -19,7 +19,6 @@ record_as:
     - json
     - fields
     - flat
-  column_name_bytes: 50000
 config_schema:
   type: object
   additionalProperties: false

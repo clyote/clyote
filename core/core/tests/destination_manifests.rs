@@ -297,22 +297,22 @@ fn the_schema_requires_a_stability_and_refuses_another_word() {
 fn every_manifest_declares_what_it_takes_for_record_as() {
     for id in destination_manifest_ids() {
         let block = &destination_manifest(id).expect("manifest")["record_as"];
-        let limit = match id {
-            "kafka" | "pubsub" | "devnull" => None,
-            "postgres" => Some(63),
-            "mysql" => Some(64),
-            "redshift" => Some(127),
-            "mssql" => Some(128),
-            "bigquery" => Some(300),
-            "sheets" => Some(50_000),
-            _ => Some(255),
+        let tables = serde_json::json!({"values": ["json", "fields", "flat"]});
+        let limited = |limit: u64| {
+            let mut block = tables.clone();
+            block["column_name_bytes"] = Value::from(limit);
+            block
         };
-        let expected = match limit {
-            Some(limit) => serde_json::json!({
-                "values": ["json", "fields", "flat"],
-                "column_name_bytes": limit
-            }),
-            None => serde_json::json!({"values": ["fields"]}),
+        let expected = match id {
+            "kafka" | "pubsub" | "devnull" => serde_json::json!({"values": ["fields"]}),
+            // A header of a sheet is a cell, with no limit of a column name worth declaring.
+            "sheets" => tables.clone(),
+            "postgres" => limited(63),
+            "mysql" => limited(64),
+            "redshift" => limited(127),
+            "mssql" => limited(128),
+            "bigquery" => limited(300),
+            _ => limited(255),
         };
         assert_eq!(*block, expected, "{id}");
     }

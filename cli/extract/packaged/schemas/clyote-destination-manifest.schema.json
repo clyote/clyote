@@ -187,22 +187,8 @@
         "column_name_bytes": {
           "type": "integer",
           "minimum": 1,
-          "description": "The longest column name the destination takes, in bytes. record_as: flat refuses a longer one before anything is written."
+          "description": "The longest column name the destination takes, in bytes. record_as: flat refuses a longer one before anything is written. A destination with no limit leaves it out."
         }
-      },
-      "if": {
-        "properties": {
-          "values": {
-            "contains": {
-              "const": "flat"
-            }
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "column_name_bytes"
-        ]
       }
     },
     "config_schema": {
