@@ -25,7 +25,19 @@ The `duckdb` source type reads tables of a DuckDB database file. DuckDB neither 
 folder it runs. When no file is at the path beside the Pipeline and one is at the same path of the current folder,
 the command stops with `CLY-DUCKDB-PATH-ELSEWHERE` and names both places.
 
-A view can read other files of this machine, so read a file from somebody else only through its tables.
+The source reads this file, its write-ahead log and the folder `<file>.tmp` for what does not fit in memory,
+and nothing else. A view that reads another file, for example with `read_parquet`, `read_csv` or `read_text`, is
+refused with `CLY-DUCKDB-SOURCE-EXTERNAL-FILE`, also in a file from somebody else that was made to copy files of
+this machine to the destination.
+
+To read views over Parquet or CSV files, set `external_files: true`. The database can then read every file the
+account of the run can read, so set it only for a file you trust:
+
+```yaml
+config:
+  path: warehouse.duckdb
+  external_files: true
+```
 
 ## Values
 

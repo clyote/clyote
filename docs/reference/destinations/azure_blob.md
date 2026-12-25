@@ -111,6 +111,13 @@ resolution, as the other destinations do.
   loopback address and `allow_insecure_loopback` is `true`. A custom endpoint uses path-style
   addressing: `<endpoint>/<account>/<container>/...`.
 - Requests pass the same egress policy as the other HTTP-backed adapters.
+- With `workload_identity` or `managed_identity`, the login of the machine goes to these hosts only,
+  over `https` on port 443: `blob.core.windows.net`, `blob.core.usgovcloudapi.net`,
+  `blob.core.chinacloudapi.cn`, `blob.storage.azure.net` and the names below them. It also goes to a
+  loopback address, to the host of `AZURE_STORAGE_SERVICE_ENDPOINT`, and to a host named in
+  `CLYOTE_IDENTITY_HOSTS` (`host`, or `host:port`, separated by commas), which is set where `clyote`
+  runs and never by a document or a `.env`. Any other `endpoint` stops with
+  `CLY-EXECUTION-IDENTITY-HOST-REFUSED` before a token is asked for.
 
 ## Objects and the run record
 

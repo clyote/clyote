@@ -153,6 +153,7 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
                 ExecutionError::DedupBufferExceeded => "CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED",
                 ExecutionError::Protect(fault) => fault.code,
                 ExecutionError::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
+                ExecutionError::IdentityHostRefused { .. } => "CLY-EXECUTION-IDENTITY-HOST-REFUSED",
                 ExecutionError::CursorBeyondCeiling => "CLY-EXECUTION-CURSOR-BEYOND-CEILING",
                 ExecutionError::CursorUnreadable { .. } => "CLY-EXECUTION-CURSOR-UNREADABLE",
                 ExecutionError::SourceRefused(refusal) => refusal.code,
@@ -528,6 +529,7 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
         Err(
             error @ crate::execution::CommittedExecutionError::Execution(
                 ExecutionError::SourceOriginMismatch
+                | ExecutionError::IdentityHostRefused { .. }
                 | ExecutionError::RepairCursorMissing
                 | ExecutionError::RepairDedupMemory(_)
                 | ExecutionError::RepairDedupRead

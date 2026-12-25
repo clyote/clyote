@@ -17,8 +17,9 @@ use clyote_core::commit::{
 use clyote_core::destinations::{
     self, ControlLocation, ControlReceiptReader, ControlledDestination, DestinationContract,
     DestinationFlags, DestinationOperation, DestinationRegistration, DestinationRuntime,
-    DynSecrets, LoadedDestination, ModePair, OperationCapabilities, Prepared, PublishFailure,
-    PublishedStream, RunInvocation, RunOutputs, RunResult, StoreAccess, StreamSelection,
+    DynSecrets, Identity, LoadedDestination, ModePair, OperationCapabilities, Prepared,
+    PublishFailure, PublishedStream, RunInvocation, RunOutputs, RunResult, StoreAccess,
+    StreamSelection, check_identity_host,
 };
 use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, DestinationRecordSink, DestinationSecretPin,
@@ -582,6 +583,16 @@ impl DestinationRecordSink for ControlledSink {
     }
 }
 
+/// Refuses to send the login of this machine to an `api_root` it may not go to.
+fn machine_login_allowed(cfg: &PubSubDestinationConfig) -> Result<(), ExecutionError> {
+    check_identity_host(
+        Identity::Google,
+        &cfg.api_root,
+        None,
+        "a token of your own in access_token_secret",
+    )
+}
+
 fn topic_target_ok(target: &ExternalTableRef) -> bool {
     !target.project.is_empty() && target.dataset == "topics" && !target.table.is_empty()
 }
@@ -660,6 +671,10 @@ fn run_controlled(
             let token = match access_token {
                 Some(token) => token,
                 None => {
+                    machine_login_allowed(&cfg).map_err(|error| {
+                        steps::note_refusal("credential_obtain", &error);
+                        PublishFailure::Rejected(error.code())
+                    })?;
                     let mut provider = GoogleAdcTokenProvider::with_scopes(&[PUBSUB_SCOPE]);
                     provider
                         .access_token(Duration::from_secs(10))
@@ -806,6 +821,10 @@ fn run_without_control(
             })?;
             resolved.value
         } else {
+            machine_login_allowed(&cfg).map_err(|error| {
+                steps::note_refusal("credential_obtain", &error);
+                RunFailure::Execution(error.code())
+            })?;
             let mut provider = GoogleAdcTokenProvider::with_scopes(&[PUBSUB_SCOPE]);
             let tok = provider
                 .access_token(Duration::from_secs(10))

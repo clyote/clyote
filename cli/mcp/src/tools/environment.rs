@@ -33,7 +33,12 @@ impl ChildEnvironment {
         let name = name.to_str();
         let cloud = matches!(
             name,
-            Some("GOOGLE_APPLICATION_CREDENTIALS" | "GOOGLE_CLOUD_QUOTA_PROJECT" | "HOME")
+            Some(
+                "GOOGLE_APPLICATION_CREDENTIALS"
+                    | "GOOGLE_CLOUD_QUOTA_PROJECT"
+                    | "HOME"
+                    | clyote_core::product::env::IDENTITY_HOSTS
+            )
         );
         match self {
             Self::Probe => false,

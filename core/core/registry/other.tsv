@@ -92,6 +92,7 @@ CLY-DUCKDB-PATH-ELSEWHERE	duckdb	clyote-duckdb	A relative DuckDB path is read fr
 CLY-DUCKDB-PRIMARY-KEY-INVALID	duckdb	clyote-duckdb	A DuckDB source stream primary_key is not a non-empty list of safe column names.	Set primary_key to a non-empty array of simple column names.
 CLY-DUCKDB-SCHEMA-INVALID	duckdb	clyote-duckdb	A DuckDB source stream json_schema is not a JSON Schema object.	Set json_schema to a valid JSON Schema object.
 CLY-DUCKDB-SELECTION-INVALID	duckdb	clyote-duckdb	The DuckDB pipeline stream selection is invalid: missing, undeclared, duplicate, or bad sync_mode.	Select each declared stream once with sync_mode full_refresh or incremental.
+CLY-DUCKDB-SOURCE-EXTERNAL-FILE	duckdb	clyote-duckdb	A view of a DuckDB source reads another file, which is refused unless source.config.external_files is true.	If you trust who made the database file, set source.config.external_files to true.
 CLY-DUCKDB-SOURCE-FILE	duckdb	clyote-duckdb	The database file of a DuckDB source is not there, or DuckDB could not open it.	Check source.config.path: the file exists, is a DuckDB database and no other process holds it.
 CLY-DUCKDB-SOURCE-INVALID	duckdb	clyote-duckdb	The DuckDB manifest has an unknown top-level field or a kind other than duckdb.	Set kind to duckdb and include streams.
 CLY-DUCKDB-SOURCE-QUERY-FAILED	duckdb	clyote-duckdb	DuckDB could not run a read of a source. Its message is not shown, because it may hold data.	Run the same SELECT in DuckDB to see its message, check that no other process writes the file, then run again.

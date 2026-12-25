@@ -6,7 +6,7 @@
 //! prints them beside the outcome: `component: pubsub`, `step`, and `reason`. Nothing noted holds
 //! a project, a topic, a token, a message or the service's text.
 use clyote_core::execution::ExecutionError;
-use clyote_core::sources::failure::{answer_reason, note_reason, port_error_reason};
+use clyote_core::sources::failure::{answer_reason, note_code, note_reason, port_error_reason};
 
 /// The component that stopped, as the failed run's event names it.
 pub(crate) const COMPONENT: &str = "pubsub";
@@ -39,4 +39,11 @@ pub(crate) fn note_port_error(step: &'static str, error: &ExecutionError) {
 /// Notes a service answer that is not a success, by the class of its status.
 pub(crate) fn note_answer(step: &'static str, status: u16) {
     note(step, answer_reason(status));
+}
+
+/// Notes a refusal that needs no answer from the service: the step and the registered code of what
+/// was refused, with no reason class.
+pub(crate) fn note_refusal(step: &'static str, error: &ExecutionError) {
+    debug_assert!(STEPS.contains(&step), "a step outside the closed list");
+    note_code(COMPONENT, step, error.code());
 }

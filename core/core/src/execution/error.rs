@@ -626,6 +626,14 @@ pub enum ExecutionError {
     /// (`async_download_origins`): refused before the request is built, so no credential or
     /// request goes there.
     DownloadOriginRefused,
+    /// The login this machine has of itself would have gone to a host that is not the provider's,
+    /// not this machine and not named in `CLYOTE_IDENTITY_HOSTS`: refused before a token is asked
+    /// for. Holds the host alone, the provider, and the setting that takes a token of its own.
+    IdentityHostRefused {
+        host: String,
+        provider: &'static str,
+        instead: &'static str,
+    },
     /// A request used plain `http://` for a host the pipeline's `insecure_http_hosts` does not
     /// list, or a scheme other than `http` and `https`: refused before it is sent, so no
     /// credential or data goes there. Waiting cannot fix it, so no retry path takes it.
@@ -898,6 +906,7 @@ impl ExecutionError {
             Self::OAuthTokenMissing => "CLY-EXECUTION-OAUTH-TOKEN-MISSING",
             Self::AsyncTokenExpired => "CLY-EXECUTION-ASYNC-TOKEN-EXPIRED",
             Self::DownloadOriginRefused => "CLY-EXECUTION-DOWNLOAD-ORIGIN-REFUSED",
+            Self::IdentityHostRefused { .. } => "CLY-EXECUTION-IDENTITY-HOST-REFUSED",
             Self::InsecureHttpRefused => "CLY-EXECUTION-INSECURE-HTTP-REFUSED",
             Self::AsyncJobIgnored => "CLY-EXECUTION-ASYNC-JOB-IGNORED",
             Self::JwtSigning => "CLY-EXECUTION-JWT-SIGNING",
@@ -991,6 +1000,15 @@ impl std::fmt::Display for ExecutionError {
             Self::EgressRefused(host) => write!(
                 f,
                 "{}: the egress rules refuse the host {host}. A private, loopback, link-local or local-name host is reached only when network.allow_hosts of the source lists it, and a cloud metadata address never.",
+                self.code()
+            ),
+            Self::IdentityHostRefused {
+                host,
+                provider,
+                instead,
+            } => write!(
+                f,
+                "{}: this machine's {provider} login is not sent to {host}. Give {instead}, or set CLYOTE_IDENTITY_HOSTS={host}.",
                 self.code()
             ),
             Self::WithHttpContext { cause, diagnostic } => write!(f, "{cause}: {diagnostic}"),
@@ -1114,7 +1132,8 @@ pub fn retry_class(
         Some(
             "CLY-EXECUTION-SECRET"
             | "CLY-SECRET-BACKEND-UNAVAILABLE"
-            | "CLY-EXECUTION-EGRESS-REFUSED",
+            | "CLY-EXECUTION-EGRESS-REFUSED"
+            | "CLY-EXECUTION-IDENTITY-HOST-REFUSED",
         ) => "config",
         // The model's name, the form of the request or the key stays until somebody changes it.
         Some("ENR-MODEL-AUTH-FAILED" | "ENR-MODEL-NOT-FOUND" | "ENR-MODEL-REQUEST-REFUSED") => {
