@@ -38,6 +38,9 @@ pub(super) fn csv_record(
     )
 }
 
+/// The mark some programs write before UTF-8 text. It is no part of the first column's name.
+pub(super) const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
+
 /// CSV rows read one at a time, with the grammar of [`parse_csv`].
 pub(super) struct CsvRows<'a> {
     pub(super) reader: &'a mut dyn PeekRead,
@@ -148,6 +151,7 @@ pub(super) fn decode_csv(
     max_records: usize,
     guard: &RetainedGuard,
 ) -> Result<Value> {
+    let body = body.strip_prefix(BYTE_ORDER_MARK).unwrap_or(body);
     std::str::from_utf8(body).map_err(|_| ExecutionError::Response)?;
     // Keep the header plus at most the remaining record budget in memory.
     let rows = parse_csv(body, delimiter, max_records.saturating_add(1))?;
