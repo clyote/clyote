@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1020 codes in 117 families.
+1021 codes in 117 families.
 
 ## adapter
 
@@ -109,6 +109,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `ENR-BATCH-JOB-FAILED` | A batch job failed or expired, was submitted once more and failed again, so the window failed and committed nothing. | Read the provider's job state, fix the cause (quota, model, input), then run again: the collected answers are cached. |
 | `ENR-BATCH-REQUIRES-BATCH-MODE` | enrich.<stage>.batch is set but the mode is not batch. | Set enrich.<stage>.mode to batch, or remove enrich.<stage>.batch. |
+| `ENR-BATCH-SCHEMA-TOO-LARGE` | The response schema of one call is larger than the record of a batch job holds, so the run stopped and committed nothing. | Ask for fewer fields or labels in the operation, or set enrich.<stage>.mode to online. |
 | `ENR-BATCH-SUBMIT-FAILED` | The provider refused a batch job call (create, search or status), so the run stopped and committed nothing. | Check the model settings, the quota and the access of the Vertex service agent to the destination bucket. |
 
 ## bigquery

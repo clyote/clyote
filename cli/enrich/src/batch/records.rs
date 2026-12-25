@@ -20,6 +20,10 @@ use crate::store::ResultStore;
 /// The most a job's keys object may take.
 pub(super) const MAX_KEYS_BYTES: usize = 64 << 20;
 
+/// The most the response schemas may take in a job's record. A store refuses a record over 1 MiB,
+/// and the rest of one fits in what is left.
+pub(super) const MAX_SCHEMA_BYTES: usize = 900 << 10;
+
 /// What the cadence needs to survive a restart.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BatchState {
@@ -66,7 +70,8 @@ pub struct JobRecord {
     pub input_uri: String,
     pub output_prefix: String,
     pub calls: u64,
-    /// The provider's response schema of each operation of the job, to check the answers.
+    /// The provider's response schemas, to check the answers: one under the name of each operation
+    /// of the job, and one under the key of each call whose own differs from its operation's.
     pub schemas: BTreeMap<String, Value>,
     pub created_at: String,
     pub finished_at: Option<String>,

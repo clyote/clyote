@@ -11,14 +11,20 @@ mod fixture;
 mod responder;
 
 use clyote_core::destinations::DestinationStore;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration as Seconds, Utc};
 use clyote_core::commit::hidden_area::hidden_root;
 use clyote_core::execution::{DeduplicationProgress, ExecutionError};
-use clyote_enrich::{CacheKey, Executor, ResultCache, RunOptions};
+use clyote_enrich::{
+    CacheKey, CachedResult, EnrichedRow, ExecItem, Executor, Model, PendingCall, ResultCache,
+    RunContext, RunOptions, SystemClock,
+};
 use clyote_enrich_cli::batch::blobs::LocalBlobs;
 use clyote_enrich_cli::batch::records::{JobPhase, JobRecord};
+use clyote_enrich_cli::batch::replay::ReplayModel;
 use clyote_enrich_cli::batch::{BatchStage, BatchStore, Step, Waiting};
 use clyote_enrich_cli::store::{ProcessStores, ResultStore};
 use clyote_enrich_cli::validate::{ValidateArgs, check};
@@ -72,6 +78,17 @@ fn mode(cadence: &str) -> &'static str {
 }
 
 fn rig(name: &str, ops: Ops, cadence: &str, total: Option<u64>) -> Rig {
+    rig_of(name, ops, cadence, total, |text| text)
+}
+
+/// A rig over the fixture's pipeline as `edit` rewrites it.
+fn rig_of(
+    name: &str,
+    ops: Ops,
+    cadence: &str,
+    total: Option<u64>,
+    edit: impl FnOnce(String) -> String,
+) -> Rig {
     let world = World::new(name);
     let script = Script::default();
     let batch = script.batch.clone();
@@ -81,6 +98,8 @@ fn rig(name: &str, ops: Ops, cadence: &str, total: Option<u64>) -> Rig {
     settings.mode = mode(cadence);
     settings.max_tokens = total.or(settings.max_tokens);
     let pipeline = world.write_pipeline(&settings);
+    let text = std::fs::read_to_string(&pipeline).expect("the pipeline");
+    std::fs::write(&pipeline, edit(text)).expect("write the pipeline");
     let valid = check(&ValidateArgs {
         pipeline: Some(pipeline),
         ..ValidateArgs::default()
@@ -138,16 +157,27 @@ fn stage_of(
 
 impl Rig {
     /// The items of the survey_memos `from..to`.
-    fn items(&self, from: usize, to: usize) -> Vec<clyote_enrich::ExecItem> {
-        let rows: Vec<serde_json::Value> = (from..to)
-            .map(|index| {
-                let id = format!("r{index:02}");
-                let file = self.world.audio_file(&id);
+    fn items(&self, from: usize, to: usize) -> Vec<ExecItem> {
+        self.items_of((from..to).map(|index| (index, index)))
+    }
+
+    /// The survey_memos `rows`, over `files` audio objects in turn: rows of the same object make
+    /// the same request.
+    fn repeated(&self, rows: std::ops::Range<usize>, files: usize) -> Vec<ExecItem> {
+        self.items_of(rows.map(|row| (row, row % files)))
+    }
+
+    /// The items of the rows named by `(row, audio object)`.
+    fn items_of(&self, rows: impl Iterator<Item = (usize, usize)>) -> Vec<ExecItem> {
+        let rows: Vec<serde_json::Value> = rows
+            .map(|(row, object)| {
+                let id = format!("r{row:02}");
+                let file = self.world.audio_file(&format!("r{object:02}"));
                 json!({
                     "survey_id": format!("conv-{id}"),
                     "memo_id": id,
                     PATH: format!("file://{}", file.display()),
-                    SHA256: format!("{index:064x}"),
+                    SHA256: format!("{object:064x}"),
                     CONTENT_TYPE: "audio/wav",
                     SIZE: 1000,
                     STATUS: "stored",
@@ -181,6 +211,22 @@ impl Rig {
             Step::Waiting(waiting) => waiting,
             Step::Ready(_) => panic!("the window is ready, it should wait"),
         }
+    }
+
+    /// The rows the executor builds from what the batch kept, as a run does for a ready window.
+    fn rows(&self, items: &[ExecItem]) -> Vec<EnrichedRow> {
+        let store = Arc::clone(&self.store);
+        let make = move || Box::new(ReplayModel::new(Arc::clone(&store))) as Box<dyn Model>;
+        let clock = SystemClock::new();
+        let cancel = AtomicBool::new(false);
+        let context = RunContext {
+            make_model: &make,
+            cache: self.results.as_ref(),
+            clock: &clock,
+            spend: None,
+            cancel: &cancel,
+        };
+        self.executor.run(items, &context, &mut |_| Ok(())).rows
     }
 
     fn jobs(&self) -> Vec<JobRecord> {
@@ -593,4 +639,241 @@ fn an_output_file_over_the_limit_is_left_for_a_run_that_can_read_it() {
     rig.stage = stage_of(&rig.valid, &rig.results, &rig.store);
     assert!(matches!(rig.advance(&items, 20).unwrap(), Step::Ready(_)));
     assert_eq!(rig.calls("POST"), 1);
+}
+
+#[test]
+fn the_same_request_of_many_rows_is_asked_once_and_answers_every_row() {
+    let rig = rig(
+        "stage-repeats",
+        Ops::TranscriptOnly,
+        "    min_items: 11\n    max_wait_seconds: 600\n    poll_interval_seconds: 10\n",
+        None,
+    );
+    rig.batch.lock().unwrap().running_polls = 0;
+    let items = rig.repeated(0..500, 10);
+    // Ten different calls are below `min_items`, however many rows make them.
+    let first = rig.waiting(&items, 0);
+    assert_eq!((first.queued_calls, first.submitted), (10, None));
+    let late = rig.waiting(&items, 600);
+    assert!(late.submitted.is_some(), "{late:?}");
+    assert_eq!(late.queued_calls, 0);
+    assert_eq!(rig.jobs()[0].calls, 10);
+    assert_eq!(rig.store.keys(&rig.jobs()[0].id).unwrap().len(), 10);
+    let Step::Ready(spend) = rig.advance(&items, 610).unwrap() else {
+        panic!("the job answered, the window is ready");
+    };
+    assert_eq!(spend.operations["transcript"].calls, 10);
+    assert!((spend.operations["transcript"].cost_usd - 10.0 * CALL_USD).abs() < 1e-12);
+    let (_, tokens) =
+        clyote_enrich_cli::spend::spent_on(&rig.results, PIPELINE, base().date_naive()).unwrap();
+    assert_eq!(
+        tokens,
+        10 * (responder::INPUT_TOKENS + responder::OUTPUT_TOKENS)
+    );
+    let rows = rig.rows(&items);
+    assert_eq!(rows.len(), 500);
+    assert!(rows.iter().all(|row| row.columns["transcript"].is_string()));
+    // A later run finds the same answers for new rows that ask the same.
+    let later = rig.repeated(500..520, 10);
+    assert!(matches!(rig.advance(&later, 700).unwrap(), Step::Ready(_)));
+    assert_eq!(rig.calls("POST"), 1);
+}
+
+#[test]
+fn a_failed_job_and_a_failed_line_count_alike_for_every_row_of_a_call() {
+    let rig = rig(
+        "stage-repeats-failed",
+        Ops::TranscriptOnly,
+        "    poll_interval_seconds: 10\n    submit_interval_seconds: 60\n",
+        None,
+    );
+    {
+        let mut script = rig.batch.lock().unwrap();
+        script.running_polls = 0;
+        script.outcomes = vec![BatchOutcome::Fail, BatchOutcome::Succeed];
+        script.error_operations = vec!["transcript".to_owned()];
+    }
+    let items = rig.repeated(0..6, 2);
+    rig.waiting(&items, 0);
+    // The first job failed: its two calls go once more, for all six rows.
+    assert!(rig.waiting(&items, 60).submitted.is_some());
+    assert!(rig.jobs().iter().all(|job| job.calls == 2));
+    assert!(matches!(rig.advance(&items, 70).unwrap(), Step::Ready(_)));
+    assert_eq!(rig.store.failed_keys().unwrap().len(), 2);
+    let rows = rig.rows(&items);
+    assert_eq!(rows.len(), 6);
+    assert!(rows.iter().all(|row| row.status() == "failed"));
+    assert_eq!(rig.calls("POST"), 2);
+}
+
+/// The transcription of the fixture's pipeline as an analysis of two fields, one of which has so
+/// many labels that a few hundred schemas pass what a job record holds.
+fn as_analysis(text: String) -> String {
+    let labels: String = (0..200)
+        .map(|index| format!("                  - a_rather_long_label_{index:03}\n"))
+        .collect();
+    let operation = format!(
+        "analysis:
+            kind: analysis
+            from: audio
+            fields:
+              tone:
+                type: string
+                enum:
+{labels}              had_survey:
+                type: boolean
+"
+    );
+    let columns = "analysis_tone:
+              type:
+                - string
+                - \"null\"
+            analysis_had_survey:
+              type:
+                - boolean
+                - \"null\"
+";
+    let edited = text
+        .replace("transcript:\n            kind: transcription\n", &operation)
+        .replace("transcript: {type: string}\n", columns);
+    assert!(!edited.contains("transcript"), "{edited}");
+    edited
+}
+
+/// The schema each call of `planned` is sent with, by call key.
+fn schemas_of(planned: &[PendingCall]) -> BTreeMap<String, serde_json::Value> {
+    planned
+        .iter()
+        .map(|call| (call.call_key(), call.request.response_schema.clone()))
+        .collect()
+}
+
+fn record_bytes(job: &JobRecord) -> usize {
+    serde_json::to_vec(job).unwrap().len()
+}
+
+#[test]
+fn a_job_of_thousands_of_calls_keeps_their_one_schema_once() {
+    let rig = rig("stage-record", Ops::TranscriptOnly, FAST, None);
+    rig.batch.lock().unwrap().running_polls = 0;
+    let items = rig.items(0, 5_000);
+    let planned = rig
+        .executor
+        .pending_calls(&items, rig.results.as_ref())
+        .unwrap();
+    let schema = planned[0].request.response_schema.clone();
+    assert!(
+        serde_json::to_vec(&schema).unwrap().len() * planned.len() > 1 << 20,
+        "one schema for each call would not fit in a record"
+    );
+    assert!(rig.waiting(&items, 0).submitted.is_some());
+    let job = rig.jobs().remove(0);
+    assert_eq!(job.calls, 5_000);
+    assert!(record_bytes(&job) < 1 << 20);
+    assert_eq!(
+        job.schemas,
+        BTreeMap::from([("transcript".to_owned(), schema)])
+    );
+    assert!(matches!(rig.advance(&items, 10).unwrap(), Step::Ready(_)));
+    assert!(rig.store.failed_keys().unwrap().is_empty());
+}
+
+#[test]
+fn calls_with_schemas_of_their_own_are_cut_into_jobs_whose_records_fit() {
+    let rig = rig_of(
+        "stage-schemas",
+        Ops::TranscriptOnly,
+        "    poll_interval_seconds: 10\n    submit_interval_seconds: 60\n",
+        None,
+        as_analysis,
+    );
+    rig.batch.lock().unwrap().running_polls = 1000;
+    let items = rig.items(0, 600);
+    let planned = rig
+        .executor
+        .pending_calls(&items, rig.results.as_ref())
+        .unwrap();
+    // Every other row has one field already, so its call asks for the other, under its own schema.
+    for call in planned.iter().skip(1).step_by(2) {
+        let unit = call
+            .units
+            .iter()
+            .find(|unit| unit.name == "had_survey")
+            .unwrap();
+        let values: serde_json::Map<String, serde_json::Value> = unit
+            .properties
+            .keys()
+            .map(|name| (name.clone(), json!(true)))
+            .collect();
+        let entry = CachedResult {
+            output: json!({"digest": unit.digest, "stored_at": unit.stored_at, "values": values}),
+            model_version: responder::MODEL_VERSION.to_owned(),
+            usage: Default::default(),
+            cost_usd: 0.0,
+        };
+        rig.results.put(&unit.key, &entry).unwrap();
+    }
+    let sent = schemas_of(
+        &rig.executor
+            .pending_calls(&items, rig.results.as_ref())
+            .unwrap(),
+    );
+    assert_eq!(sent.len(), 600);
+    let first = rig.waiting(&items, 0);
+    assert!(first.queued_calls > 0, "{first:?}");
+    let second = rig.waiting(&items, 60);
+    assert_eq!((second.open_jobs, second.queued_calls), (2, 0));
+
+    let mut keys = BTreeSet::new();
+    let jobs = rig.jobs();
+    assert_eq!(jobs.len(), 2);
+    for job in &jobs {
+        assert!(record_bytes(job) < 1 << 20, "{}", record_bytes(job));
+        for call in rig.store.keys(&job.id).unwrap() {
+            // The lookup the collection makes gives each call the schema it was sent with.
+            let kept = job
+                .schemas
+                .get(&call.key)
+                .or_else(|| job.schemas.get(&call.operation));
+            assert_eq!(kept, sent.get(&call.key));
+            assert!(keys.insert(call.key), "a call was sent twice");
+        }
+    }
+    assert_eq!(keys, sent.into_keys().collect::<BTreeSet<_>>());
+
+    rig.batch.lock().unwrap().running_polls = 0;
+    assert!(matches!(rig.advance(&items, 130).unwrap(), Step::Ready(_)));
+    assert!(rig.store.failed_keys().unwrap().is_empty());
+    assert_eq!(rig.calls("POST"), 2);
+}
+
+#[test]
+fn a_call_whose_schema_no_job_record_holds_stops_the_step_before_it_submits() {
+    let mut rig = rig("stage-schema-large", Ops::TranscriptOnly, FAST, None);
+    rig.stage = stage_of(&rig.valid, &rig.results, &rig.store).with_schema_limit(16);
+    assert!(rig.advance(&rig.items(0, 2), 0).is_err());
+    assert_eq!(rig.calls("POST"), 0);
+    assert!(rig.jobs().is_empty());
+}
+
+#[test]
+fn an_open_job_that_keeps_a_schema_for_each_call_is_collected() {
+    let rig = rig("stage-former", Ops::TranscriptOnly, FAST, None);
+    rig.batch.lock().unwrap().running_polls = 0;
+    let items = rig.items(0, 3);
+    let sent = schemas_of(
+        &rig.executor
+            .pending_calls(&items, rig.results.as_ref())
+            .unwrap(),
+    );
+    rig.waiting(&items, 0);
+    // The record as 0.4.2 wrote it: the schema under each call's key, none under the operation.
+    let (mut record, generation) = rig.store.jobs().unwrap().remove(0);
+    record.schemas = sent;
+    rig.store.update_job(&record, generation).unwrap();
+    let Step::Ready(spend) = rig.advance(&items, 10).unwrap() else {
+        panic!("the job answered, the window is ready");
+    };
+    assert_eq!(spend.operations["transcript"].calls, 3);
+    assert!(rig.store.failed_keys().unwrap().is_empty());
 }

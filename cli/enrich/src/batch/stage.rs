@@ -10,9 +10,9 @@
 //!    output is read; each line is matched to its call by key and its answer goes to the result
 //!    cache under the key an online call would use. A failed or expired job is recorded, and its
 //!    calls are submitted once more; a second failure fails the window.
-//! 3. The calls the cache cannot answer and that no open job holds are submitted as one job, when
-//!    the submit interval has passed, a job slot is free and `min_items` calls wait or the oldest
-//!    has waited `max_wait_seconds`.
+//! 3. The calls the cache cannot answer and that no open job holds, each once however many rows
+//!    make it, are submitted as one job, when the submit interval has passed, a job slot is free
+//!    and `min_items` calls wait or the oldest has waited `max_wait_seconds`.
 //! 4. A window with nothing left to ask is ready: the executor builds its rows from the cache.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,7 +28,8 @@ use serde_json::Value;
 
 use super::port::{BatchPort, JobHandle, JobSpec, JobState};
 use super::records::{
-    BatchState, BatchStore, CallRef, JobPhase, JobRecord, MAX_KEYS_BYTES, OperationSpend,
+    BatchState, BatchStore, CallRef, JobPhase, JobRecord, MAX_KEYS_BYTES, MAX_SCHEMA_BYTES,
+    OperationSpend,
 };
 use crate::enrich::{refuse, stopped};
 use crate::notice::{self, Concern, Stop, Warning};
@@ -109,6 +110,7 @@ pub struct BatchStage {
     unread: Mutex<Option<String>>,
     max_input_bytes: usize,
     max_output_bytes: usize,
+    max_schema_bytes: usize,
 }
 
 /// The store that holds the batch records failed, so the run stopped: it never pays for a result it
@@ -153,6 +155,7 @@ impl BatchStage {
             unread: Mutex::new(None),
             max_input_bytes: MAX_JOB_INPUT_BYTES,
             max_output_bytes: output_limit(),
+            max_schema_bytes: MAX_SCHEMA_BYTES,
         }
     }
 
@@ -161,6 +164,13 @@ impl BatchStage {
     pub fn with_byte_limits(mut self, input: usize, output: usize) -> Self {
         self.max_input_bytes = input;
         self.max_output_bytes = output;
+        self
+    }
+
+    /// Sets the most bytes the response schemas take in one job's record.
+    #[must_use]
+    pub fn with_schema_limit(mut self, bytes: usize) -> Self {
+        self.max_schema_bytes = bytes;
         self
     }
 
@@ -276,9 +286,15 @@ impl BatchStage {
             .map(|(job, _)| job.id.as_str())
             .collect();
         let held = self.store.held(&held_ids).map_err(store_failed)?;
+        // Rows that ask the same make one call: the lines, the limits, the hold and the spend count
+        // calls, and every such row reads the one answer from the cache.
+        let mut asked = BTreeSet::new();
         let unheld: Vec<PendingCall> = live
             .into_iter()
-            .filter(|call| !held.contains(&call.call_key()))
+            .filter(|call| {
+                let key = call.call_key();
+                !held.contains(&key) && asked.insert(key)
+            })
             .collect();
 
         let mut waiting = Waiting {
@@ -662,7 +678,8 @@ impl BatchStage {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let mut lines = String::new();
         let mut refs = Vec::with_capacity(calls.len());
-        let mut schemas = BTreeMap::new();
+        let mut schemas: BTreeMap<String, Value> = BTreeMap::new();
+        let mut schema_bytes = 0;
         let (mut usd, mut tokens) = (0.0, 0u64);
         // Requests the provider's format cannot carry.
         let mut unsendable = Vec::new();
@@ -679,27 +696,52 @@ impl BatchStage {
                 }
             };
             let named = CallRef {
-                key: key.clone(),
+                key,
                 operation: call.cache_key.operation.clone(),
                 result_id: call.cache_key.result_id.clone(),
                 units: call.units.iter().map(super::records::UnitRef::of).collect(),
             };
             // The keys of a job are read back under a limit too.
             let named_bytes = serde_json::to_vec(&named).map_or(0, |text| text.len() + 1);
+            // The record keeps one schema under the operation's name, and one under the key of each
+            // call whose own differs from it: the answers are checked in that order.
+            let schema = &call.request.response_schema;
+            let schema_name = match schemas.get(&call.cache_key.operation) {
+                None => Some(&call.cache_key.operation),
+                Some(first) if first != schema => Some(&named.key),
+                Some(_) => None,
+            };
+            // The name in quotes, a colon, the schema and a comma.
+            let own_bytes = schema_name.map_or(0, |name| {
+                serde_json::to_vec(schema).map_or(0, |text| name.len() + text.len() + 4)
+            });
             if !refs.is_empty()
                 && (lines.len() + line.len() + 1 > self.max_input_bytes
-                    || key_bytes + named_bytes > MAX_KEYS_BYTES)
+                    || key_bytes + named_bytes > MAX_KEYS_BYTES
+                    || schema_bytes + own_bytes > self.max_schema_bytes)
             {
                 break;
+            }
+            // Only the first call of a job comes here over the limit: no job can hold it.
+            if own_bytes > self.max_schema_bytes {
+                return Err(refuse(
+                    self.store.pipeline(),
+                    "ENR-BATCH-SCHEMA-TOO-LARGE",
+                    &format!(
+                        "/enrich/outputs/{table}/operations/{}",
+                        call.cache_key.operation
+                    ),
+                    "The response schema of one call is larger than the record of a batch job holds, so the run stopped and committed nothing.",
+                ));
+            }
+            if let Some(name) = schema_name {
+                schemas.insert(name.clone(), schema.clone());
+                schema_bytes += own_bytes;
             }
             lines.push_str(&line);
             lines.push('\n');
             key_bytes += named_bytes;
             taken += 1;
-            // Each call keeps its own schema: the calls of one analysis have different ones.
-            schemas
-                .entry(key)
-                .or_insert_with(|| call.request.response_schema.clone());
             usd += call.estimated_usd;
             tokens = tokens.saturating_add(call.estimated_tokens());
             refs.push(named);

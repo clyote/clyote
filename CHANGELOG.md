@@ -22,6 +22,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - **A CSV file with a row longer than its header, a quote that is never closed, or a column name twice now stops the run of a `files` source,** with the file and the line. Before, cells or whole rows were left out without a word. A column name twice stops an Excel worksheet too. A shorter row is still read with nulls, and the run now says how many. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **A date whose year has fewer than four digits is not a date.** `25-12-24` was kept as a day of the year 25. In a column of type `date`, or a timestamp without a zone, it is now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or in a declared column of a `files` source. See [From 0.4.2 to 0.4.3](docs/operations/upgrading.md#from-042-to-043).
 - **`mcp install` names what an entry already there sets that it does not write,** such as a variable of its `env` or a `cwd`, never its value. The entry is kept as before. See [Connect an AI client](docs/operations/mcp-clients.md).
+- **Batch mode of `enrich` sends the same request once,** however many rows ask it, and every such row gets the answer. Each was sent and paid for. `queued_calls`, `min_items` and `max_calls_per_run` now count different calls, so a small window with many repeats may wait until `max_wait_seconds`.
 - **In a serve project, a tick that finds no free slot is logged at `WARNING`,** with the entry, where it was `INFO`. For a daily entry such a tick is a day without a run. See [Several pipelines in one service](docs/operations/cloud-run-scheduling.md#several-pipelines-in-one-service).
 
 ### Removed
@@ -31,6 +32,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **Batch mode of `enrich` makes its job for a window of thousands of calls.** The record of the job held the response schema once for each call and passed the 1 MiB a record may take, so every run stopped with `ENR-RESULT-CACHE-FAILED` before the model was asked. Each schema is kept once now, what does not fit goes in the next job, and one schema too large for any job stops the run with `ENR-BATCH-SCHEMA-TOO-LARGE`. A job left open by 0.4.2 is collected as before.
 - **`ndjson` streaming sources** read the last line of a response the server ends without a line feed, when it is a whole JSON object. It was dropped.
 - A run stopped because the windows of a parent stream pass `limits.max_partitions` says how many are needed.
 - A cursor of format `%Y-%m-%dT%H:00:00.0000000%z` is read. No value in it was read before.
