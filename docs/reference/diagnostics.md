@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1022 codes in 117 families.
+1023 codes in 117 families.
 
 ## adapter
 
@@ -265,7 +265,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-CONTRACT-VERSION-NEWER` | The destination holds data written under a newer output contract version than this build writes, so this run, repair or companion refuses before it writes. | This destination was written by a newer version: upgrade this binary and its companions to that release, then run again. Nothing was changed. |
+| `CLY-CONTRACT-VERSION-MISSING` | The destination holds data and no record of an output contract version this build reads, so nothing is read or written. | Put back output-contract/v3.json of the pipeline from a backup, or start in a new location. Nothing was changed. |
+| `CLY-CONTRACT-VERSION-NEWER` | The destination holds data of a newer output contract version than this build writes, so it is refused before anything reads or writes it. | This destination was written by a newer version: upgrade this binary and its companions to that release, then run again. Nothing was changed. |
 
 ## control
 
@@ -277,7 +278,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-CONTROL-MOVED` | The control records are not where the document points or not there any more, or those found are not of the data beside it. | Do what the line above says: it names the settings to write, or how to start from the beginning. No command moves records. |
 | `CLY-CONTROL-PLACE-REQUIRED` | This destination holds rows only and no place for the control records is given. | Write a `control` block with a gcs, s3 or azure_blob bucket, or postgres, in the destination, or set CLYOTE_CONTROL_BUCKET. |
 | `control_bucket_invalid` | The value of CLYOTE_CONTROL_BUCKET is not a valid Cloud Storage bucket name. | Set CLYOTE_CONTROL_BUCKET to the name of the bucket alone, with no gs:// and no path. |
-| `control_state_invalid` | The control state could not be validated. | Check the control location, pointer and manifest integrity. Data of another output contract is not read: start in a new location. |
+| `control_state_invalid` | The control state could not be validated. | Check the control location, pointer and manifest integrity. |
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |
 | `view_materialization_limit_exceeded` | The committed view exceeded its materialization limit. | Narrow the requested view or increase its applicable limit. |
