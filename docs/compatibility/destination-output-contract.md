@@ -279,15 +279,24 @@ replacing the visible table. Full Refresh - Append + Deduped and Incremental -
 Append + Deduped compact keys across existing rows and new input. These semantics
 and crash recovery must be verified independently for GCS and BigQuery.
 
-A GCS `append_deduped` view is rewritten by every run, since the merge reads the
-whole view. `compact_every_runs: N` (1 to 1000, `append_deduped` only; 1 by
+While a GCS `append_deduped` view fits the limits of a run together with the run's
+rows, every run that wrote rows rewrites it, since the merge reads the whole view.
+A larger view is merged one object at a time: an object that holds none of the keys
+the run changes stays in the view by reference, and each other one is written again
+without the rows the run replaces. The merge compares a run row with the committed
+rows of its key, never two untouched objects, so it needs a view with one row per
+key: the commit record of an `append_deduped` run says by which key it left the view
+(`deduplicated_by`), and a view whose last commit does not say so is read for
+repeated keys first. The same rules hold for `s3`, `azure_blob` and `local`
+([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
+`compact_every_runs: N` (1 to 1000, `append_deduped` only; 1 by
 default) merges it only every `N` runs that wrote rows: a run whose view holds
 objects of fewer than `N` runs appends its own deduplicated rows (written and
 committed as an `append`, so in the view's history), and the run that finds `N`
 merges the whole view again, the latest version of each key winning by the rule
 above (later objects are later positions). A view that already holds half of
 the run's record limit (`max_records`) or of its dedup byte bound merges sooner,
-so a merge never outgrows the limits that bound it. A run that appended says so
+and then on every run. A run that appended says so
 in its Run Manifest (`dedup_deltas: true`, also in `clyote run --json`). Between
 merges a key appears once per run since the last merge, so a reader of such a view must take one row
 per key itself, for example `QUALIFY ROW_NUMBER() OVER (PARTITION BY <key> ORDER

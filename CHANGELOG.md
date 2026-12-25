@@ -7,6 +7,19 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Changed
+
+- **An `append_deduped` table in a directory or a bucket can hold more rows than a run may bring.** `limits.max_records` and `limits.max_total_bytes` bound the run, not the table: a table that does not fit them is merged one committed file at a time, the files with a changed key are written again and the others stay. Each such run still reads the whole table. A table with `date_partitioning`, one that holds a key more than once and a `repair` keep the earlier limits. See [Large deduplicated tables](docs/reference/delivery-guarantees.md#large-deduplicated-tables) and [From 0.4.4 to 0.4.5](docs/operations/upgrading.md#from-044-to-045).
+- **The row events of an `append_deduped` table stop at 2,000,000 rows** with `CLY-EVENTS-TABLE-TOO-LARGE`; the load goes on.
+
+### Added
+
+- **A run says what it did to a table it merged file by file:** the rows and files read, the files replaced, kept and written, as a sentence, as `merged_by_file` in `run --json` and the MCP tool `run`, and as the event `clyote_run_merged_by_file`. `run --plan` says that such a table is read whole by each run.
+
+### Fixed
+
+- **Row events of a run that kept files in the table,** as with `incremental_merge: true`, no longer tell an updated row as a new one in a later run.
+
 ## [0.4.4] - 2026-12-26
 
 ### Added

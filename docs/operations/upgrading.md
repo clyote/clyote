@@ -1,5 +1,17 @@
 # Upgrading
 
+## From 0.4.4 to 0.4.5
+
+Your data, state and documents stay where they are.
+
+- **`limits.max_records` and `limits.max_total_bytes` no longer cap an `append_deduped` table in a directory or a bucket.** They bound what one run brings. A table that does not fit them is merged one file at a time, with no setting. If you used one of them as a ceiling for the table, there is none now: watch the size of the table where you read it.
+- **A table that had grown too large for a run takes its next run** with nothing done by hand. That run reads the table twice, once to check that each key has one row. A table that holds a key more than once, or has `date_partitioning`, is still refused ([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
+- **Such a run reads the whole table,** so its time grows with the table. Raise `limits.deadline_seconds` when a run stops with `CLY-EXECUTION-DEADLINE`.
+
+### Going back to 0.4.4
+
+- **The tables stay readable.** 0.4.4 merges a table that fits its limits, and refuses a larger one with `CLY-RUN-BUDGET` before it writes anything. After 0.4.4 has written to a large table, the next run of 0.4.5 checks its keys again.
+
 ## From 0.4.3 to 0.4.4
 
 Your data, state and documents stay where they are.
