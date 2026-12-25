@@ -1653,6 +1653,183 @@ fn a_backfill_with_more_windows_than_the_partition_limit_finishes_over_chained_r
     );
 }
 
+/// [`windowed`] over a source that answers a window in pages of two records, with windows `step`
+/// long, in a run that stops only at a limit it reaches.
+fn paged(world: &mut World, step: &str) -> clyote_core::ValidatedConfiguration {
+    world.pipeline_extra = "commit_granularity: window\nlimits:\n  soft_stop: 1\n".to_owned();
+    world.load(
+        "append",
+        &cursor_properties(),
+        &["id", "name", "updated_at"],
+        true,
+    );
+    let source = world.dir.join("source.yaml");
+    let document = std::fs::read_to_string(&source)
+        .unwrap()
+        .replace("      step: P1D\n", &format!("      step: {step}\n"))
+        .replace(
+            "    schema:\n",
+            "    pagination: {type: page_number, page_param: page, page_size: 2, start_page: 1, inject_on_first_request: true}\n    schema:\n",
+        );
+    std::fs::write(&source, document).unwrap();
+    fixture_pipeline::load(
+        &source,
+        &world.dir.join("pipeline.yaml"),
+        &world.dir.join("destination.yaml"),
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"))
+}
+
+/// The records of the days the request names, two to a page.
+struct PagedHttp {
+    records: Vec<Value>,
+    /// The windows asked for, as `start end`, in order.
+    windows: Vec<String>,
+}
+
+impl HttpPort for PagedHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        _: usize,
+        _: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let param = |name: &str| {
+            request
+                .url
+                .split(['?', '&'])
+                .find_map(|part| part.strip_prefix(name))
+                .unwrap()
+                .to_owned()
+        };
+        let (start, end) = (param("start="), param("end="));
+        let page: usize = param("page=").parse().unwrap();
+        let window = format!("{start} {end}");
+        if self.windows.last() != Some(&window) {
+            self.windows.push(window);
+        }
+        let results: Vec<Value> = self
+            .records
+            .iter()
+            .filter(|record| {
+                let day = record["updated_at"].as_str().unwrap();
+                day >= start.as_str() && day <= end.as_str()
+            })
+            .skip((page - 1) * 2)
+            .take(2)
+            .cloned()
+            .collect();
+        Ok(HttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: serde_json::to_vec(&json!({ "results": results })).unwrap(),
+        })
+    }
+}
+
+/// One record for each of `days` (of January 2024), numbered from 1.
+fn on_days(days: &[u8]) -> PagedHttp {
+    PagedHttp {
+        records: days
+            .iter()
+            .zip(1..)
+            .map(|(day, id)| dated(id, &format!("row-{id}"), &format!("2024-01-0{day}")))
+            .collect(),
+        windows: Vec::new(),
+    }
+}
+
+fn rows_up_to(last: i64) -> Vec<(String, String)> {
+    (1..=last)
+        .map(|id| (id.to_string(), format!("row-{id}")))
+        .collect()
+}
+
+fn run_limited(
+    loaded: &clyote_core::ValidatedConfiguration,
+    run_id: &str,
+    http: &mut impl HttpPort,
+    limits: Limits,
+) -> RunManifest {
+    run_postgres_with_ports(
+        loaded,
+        run_id,
+        &format!("attempt-{run_id}"),
+        "owner",
+        &limits,
+        http,
+        &mut Password,
+        &mut SystemClock::default(),
+        &NotCancelled,
+        postgres_run_lease_policy(60).unwrap(),
+    )
+    .unwrap_or_else(|failure| panic!("{run_id} failed: {failure:?}"))
+    .0
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_limit_after_a_window_commit_keeps_it_and_the_next_run_finishes() {
+    // The second day has two pages: the run may make two requests, so the rows of its first page
+    // are staged, and not committed, when it reaches the limit.
+    let mut world = World::new("limit");
+    let loaded = paged(&mut world, "P1D");
+    let mut http = on_days(&[1, 2, 2, 2, 3, 4]);
+
+    let stopped = run_limited(
+        &loaded,
+        "run-1",
+        &mut http,
+        Limits {
+            requests: 2,
+            ..limits()
+        },
+    );
+    assert_eq!(stopped.status, TerminalStatus::Succeeded);
+    assert!(stopped.windows_remaining);
+    assert_eq!(id_name(&world, "id"), rows_up_to(1));
+    assert_eq!(
+        committed_cursor(&world).map(|(value, _)| value),
+        Some(json!("2024-01-01"))
+    );
+
+    let rest = run_limited(&loaded, "run-2", &mut http, limits());
+    assert_eq!(rest.status, TerminalStatus::Succeeded);
+    assert!(!rest.windows_remaining);
+    assert_eq!(id_name(&world, "id"), rows_up_to(6), "every row once");
+}
+
+#[test]
+#[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
+fn a_window_too_large_for_the_run_is_halved_into_the_database() {
+    // One window of four days and eight records. Its fourth page is a quarter of the page limit:
+    // the eight staged rows are dropped and the window is read again in two halves.
+    let mut world = World::new("halve");
+    let loaded = paged(&mut world, "P4D");
+    let mut http = on_days(&[1, 1, 2, 2, 3, 3, 4, 4]);
+
+    let manifest = run_limited(
+        &loaded,
+        "run-1",
+        &mut http,
+        Limits {
+            pages: 16,
+            ..limits()
+        },
+    );
+    assert_eq!(manifest.status, TerminalStatus::Succeeded);
+    assert!(!manifest.windows_remaining);
+    assert_eq!(
+        http.windows,
+        [
+            "2024-01-01 2024-01-04",
+            "2024-01-01 2024-01-02",
+            "2024-01-03 2024-01-04"
+        ]
+    );
+    assert_eq!(id_name(&world, "id"), rows_up_to(8), "every row once");
+}
+
 #[test]
 #[ignore = "needs a disposable loopback PostgreSQL: CLYOTE_TEST_POSTGRES_DISPOSABLE=1 and CLYOTE_TEST_POSTGRES_PORT"]
 fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
