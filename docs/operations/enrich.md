@@ -236,12 +236,16 @@ A run does what is due, in this order:
    committing nothing. A later run starts over with a first attempt.
 3. **Submit.** The calls the cache cannot answer, and that no open job holds, go in one job when
    `submit_interval_seconds` have passed since the last submission, fewer than `max_open_jobs` jobs are open, and at
-   least `min_items` calls wait or the oldest has waited `max_wait_seconds`. At most 50,000 calls go in one job; the
-   rest wait for the next submission. A call that reads the answer of another (a summary of a transcript) has no text
+   least `min_items` calls wait or the oldest has waited `max_wait_seconds`. At most 50,000 calls and 64 MiB of
+   requests go in one job (a larger request goes alone); the rest wait for the next submission. A call that reads the answer of another (a summary of a transcript) has no text
    to send before that answer arrives, so it goes in a later job: a window with such operations takes one submit
    interval per step.
 4. **Commit.** A window with nothing left to ask is built and committed by the normal run. The executor finds every
    answer in the cache and makes no model call.
+
+An output file of the provider is read whole, up to 256 MiB or half of the instance's memory, whichever is more.
+A larger one stops the run with `ENR-RESULT-CACHE-FAILED` and a message that names the file and the memory it needs;
+the job stays open, so a run with that much memory collects it.
 
 A run that is still waiting ends with status `waiting_for_batch` and exit code 0, commits nothing and leaves the input
 cursor where it was, so the next run reads the same window. It skips the calls an open job holds, so nothing is sent

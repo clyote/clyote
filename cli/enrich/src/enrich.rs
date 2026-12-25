@@ -439,7 +439,15 @@ impl EnrichProducer {
                                 let total = batch_items.len() as u64;
                                 self.limit_reached(&reached, done, total.saturating_sub(done))
                             }
-                            None => error,
+                            None => {
+                                if let Some(message) = stage.take_unread() {
+                                    self.failed.set(Failure {
+                                        code: "ENR-RESULT-CACHE-FAILED",
+                                        message,
+                                    });
+                                }
+                                error
+                            }
                         })
                 })?;
                 match step {
