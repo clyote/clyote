@@ -192,7 +192,7 @@
           }
         },
         "commit_granularity": {
-          "description": "window commits each completed datetime window. often commits while the run reads, where it is safe, when a commit is due, and is refused for a stream with no safe point. run commits once when the run succeeds. Left out, a single eligible incremental append stream on a destination with independent window commits is committed when a commit is due, and other pipelines run.",
+          "description": "window commits each completed datetime window. often commits while the run reads, where it is safe, when a commit is due, and is refused for a stream with no safe point. run commits once when the run succeeds. Left out, a single eligible incremental stream (append, or append_deduped with no quality checks) on a destination with independent window commits is committed when a commit is due, and other pipelines run. With quality checks it commits after every window, or once into PostgreSQL, MySQL and SQL Server.",
           "enum": [
             "run",
             "window",
@@ -1117,7 +1117,7 @@
       }
     },
     "commit_granularity": {
-      "description": "window commits each completed datetime window. often commits while the run reads, where it is safe, when a commit is due, and is refused for a stream with no safe point. run commits once when the run succeeds. Left out, a single eligible incremental append stream on a destination with independent window commits is committed when a commit is due, and other pipelines run. Deprecated at the top level: write it under extract.",
+      "description": "window commits each completed datetime window. often commits while the run reads, where it is safe, when a commit is due, and is refused for a stream with no safe point. run commits once when the run succeeds. Left out, a single eligible incremental stream (append, or append_deduped with no quality checks) on a destination with independent window commits is committed when a commit is due, and other pipelines run. With quality checks it commits after every window, or once into PostgreSQL, MySQL and SQL Server. Deprecated at the top level: write it under extract.",
       "deprecated": true,
       "enum": [
         "run",

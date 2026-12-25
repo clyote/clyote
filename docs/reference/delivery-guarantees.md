@@ -390,7 +390,7 @@ one the run began from.
 
 | Value | What a run does |
 | --- | --- |
-| left out | A single incremental `append` stream that can be committed, on a destination that takes checkpoints, commits when a commit is due. With [quality checks](quality-checks.md) it commits after every window, and each commit is judged. Other pipelines commit once, with the run. |
+| left out | A single incremental stream that can be committed commits when a commit is due: `append` into a destination that takes checkpoints, and `append_deduped` into DuckDB, PostgreSQL, MySQL and SQL Server. With [quality checks](quality-checks.md), `append` commits after every window and each commit is judged; `append_deduped`, and every write mode of PostgreSQL, MySQL and SQL Server, commits once. Other pipelines commit once, with the run. |
 | `often` | Commits when a commit is due, between pages with quality checks too. Refused by `validate` for a stream with no safe point. |
 | `window` | Commits after every window. |
 | `run` | Commits once, when the run succeeds. |
@@ -724,7 +724,7 @@ in storage until then. Tests
 ## Several streams with window commits
 
 With no `commit_granularity`, a Pipeline with one selected stream, incremental
-with a stepped datetime cursor, commits each window where the destination can:
+with a stepped datetime cursor, commits during the run where the destination can:
 `append` into a directory or a bucket, and `append` or `append_deduped` into
 DuckDB, PostgreSQL, MySQL and SQL Server. A Pipeline with quality checks judges
 each commit, so it keeps one commit per run into PostgreSQL, MySQL and SQL
