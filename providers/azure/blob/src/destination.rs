@@ -9,6 +9,7 @@ use clyote_core::destinations::{
     ObjectDestinationContract, OperationCapabilities, RegistrationError, RepartitionCapabilities,
     StorageRequirements, StreamSelection,
 };
+use clyote_core::execution::ExecutionError;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
