@@ -817,9 +817,12 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
                 )
                 .map_err(|error| of_the_run(&by, error))
                 .map_err(in_stream(stream_index))?;
-            let rows = match file {
-                Some(file) => RunRows::Spilled(file.into_placed()?),
-                None => RunRows::Memory(Vec::new()),
+            let (rows, winners_file) = match file {
+                Some(file) => {
+                    let (rows, file) = file.into_placed()?;
+                    (RunRows::Spilled(rows), Some(file))
+                }
+                None => (RunRows::Memory(Vec::new()), None),
             };
             let mut chunk = Chunk::new(chunk_limit);
             let merged = dedup_by_object::merge(
@@ -832,6 +835,10 @@ impl<O: ObjectPort> DeduplicatingRecordSink<O> {
             )
             .map_err(in_stream(stream_index))?;
             chunk.flush(&mut writer, stream_index, &mut self.retained)?;
+            // The merge is over, so the next stream has this room of the spill directory.
+            if let Some(file) = winners_file {
+                spill.remove_file(file);
+            }
             remaining_records = remaining_records
                 .checked_sub(merged.run_rows)
                 .ok_or(ExecutionError::Budget)?;

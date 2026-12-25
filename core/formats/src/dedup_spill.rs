@@ -287,15 +287,15 @@ impl RowFile {
         Ok(place)
     }
 
-    /// The written rows, to read.
-    pub(crate) fn into_placed(self) -> Result<PlacedRows, ExecutionError> {
+    /// The written rows, to read, and the file they are in, to remove once they were read.
+    pub(crate) fn into_placed(self) -> Result<(PlacedRows, SpillFile), ExecutionError> {
         self.out.into_inner().map_err(unusable)?;
         let handle = File::open(&self.file.path).map_err(unusable)?;
-        Ok(PlacedRows { handle })
+        Ok((PlacedRows { handle }, self.file))
     }
 }
 
-/// The rows of a [`RowFile`]. The file goes with its session.
+/// The rows of a [`RowFile`].
 pub(crate) struct PlacedRows {
     handle: File,
 }
@@ -639,6 +639,11 @@ impl SpillState {
             files.committed_object_bytes = 0;
         }
         true
+    }
+
+    /// Remove a file of rows that were all read back and give its bytes back.
+    pub(crate) fn remove_file(&mut self, file: SpillFile) {
+        self.session.remove(file);
     }
 
     /// The bytes held run rows are charged at.
