@@ -7605,6 +7605,14 @@ impl crate::sources::SourceAdapter for FamilyCommitAdapter {
                 .cloned()
                 .unwrap_or_else(|| json!("2026-10-04T00:00:00Z")),
         )?;
+        // A position for a stream the plan did not select.
+        if context.config.get("test_stray_cursor") == Some(&json!(true)) {
+            outcome.set_cursor_candidate(
+                7,
+                crate::commit::CursorStateKind::Datetime,
+                json!("2026-10-04T00:00:00Z"),
+            )?;
+        }
         Ok(outcome)
     }
 }
@@ -7740,6 +7748,48 @@ fn family_neutral_source_plan_uses_the_shared_fenced_commit_and_cursor_path() {
         pointer.cursor_states.values().next().unwrap().sync_mode,
         SourceSyncMode::Incremental
     );
+
+    // A run that cannot turn what it read into a checkpoint still ends, so the next run does
+    // not wait for its lease.
+    plan.config.insert("test_stray_cursor".into(), json!(true));
+    let mut fresh = CommitStore::default();
+    let stray = plan.execute_and_commit_selected_streams(
+        &mut fresh,
+        "test",
+        "family-stray-run".into(),
+        "family-stray-attempt".into(),
+        "fixture-worker",
+        crate::commit::LeasePolicy::new(
+            Duration::from_secs(60),
+            Duration::from_secs(5),
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+            Duration::from_secs(5),
+        )
+        .unwrap(),
+        &NeverCancelled,
+        &mut http,
+        &mut Secrets::default(),
+        &mut Time::default(),
+        PairRunSink {
+            run_id: "family-stray-run".into(),
+            attempt_id: "family-stray-attempt".into(),
+            records: Vec::new(),
+            fail_finish: false,
+        },
+        &Limits::default(),
+        &BTreeMap::new(),
+    );
+    assert!(matches!(
+        stray,
+        Err(CommittedExecutionError::Execution(
+            ExecutionError::Configuration
+        ))
+    ));
+    let ended: crate::commit::CommitPointer =
+        serde_json::from_slice(&fresh.objects["pipelines/test/commit-pointer.json"].bytes).unwrap();
+    assert!(ended.active_run.is_none());
+    plan.config.remove("test_stray_cursor");
 
     // Adapter failures and cancellation after a successful run must leave the
     // prior published view and cursor as the authoritative pipeline state.
