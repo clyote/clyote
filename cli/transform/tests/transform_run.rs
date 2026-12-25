@@ -1619,6 +1619,35 @@ FROM pokemon"#;
         assert!(!output_has_a_pointer(&world, "pokemon_primary_type"));
     }
 
+    /// A table is merged one file at a time once it no longer fits a run, so only the new rows of
+    /// an output count against the record limit.
+    #[test]
+    fn an_output_over_max_records_takes_new_rows() {
+        let world = world("table-over-limit");
+        write_derived(&world, &stage_outputs(true), &primary_type_schema());
+        let loaded = load_derived(&world).expect("the block validates");
+        let (seen, faults) = (invocations(), no_faults());
+        let limited = Limits {
+            records: 4,
+            ..limits()
+        };
+        // Four ability rows fill the limit, and the second window adds two more.
+        for (run_id, origin, rows) in [
+            ("derived-1", "origin-1", vec![bulbasaur(), ivysaur()]),
+            ("derived-2", "origin-2", vec![venusaur()]),
+        ] {
+            publish_origin(&world, origin, rows);
+            let stage = stage_of(&world, &loaded, &seen, &faults);
+            let (manifest, _) =
+                run_derived_limited(&world, &loaded, stage, run_id, limited.clone())
+                    .expect("the run starts");
+            assert_eq!(manifest.status, TerminalStatus::Succeeded, "{manifest:?}");
+        }
+
+        assert_eq!(table_rows(&world, "pokemon_abilities").len(), 6);
+        assert_eq!(type_ids(&world), [1, 2, 3]);
+    }
+
     // ---- the lease during the stage ----------------------------------------------------------------
 
     /// A lease supervisor that logs what the stage asks of it, and answers every request for time

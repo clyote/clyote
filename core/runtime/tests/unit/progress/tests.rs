@@ -151,6 +151,7 @@ fn progress_wrapper_preserves_consuming_normal_and_compaction_metrics() {
         cursors: BTreeMap::new(),
         max_records: 1,
         max_bytes: 1,
+        by_object: Default::default(),
     };
     assert_eq!(
         make()

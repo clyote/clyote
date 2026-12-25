@@ -310,13 +310,15 @@ no new row replaces is a committed row that the replacement still has to write. 
 merge, which a view that is already deduplicated takes, does keep only keys for the committed
 objects it does not rewrite. The buffer therefore admits about `buffer / (3.3 x JSON bytes per
 row)` rows in all: at the default 64 MiB and 1.09 KB rows, about 19,000 rows, which is why 10,000
-committed and 10,000 new rows are refused and 5,000 + 5,000 are not (31 MiB; the gate's refusal case is 40,000 + 10,000). Size from the largest
+committed and 10,000 new rows do not fit and 5,000 + 5,000 do (31 MiB). Size from the largest
 row, not the average.
 
 What a user sees when the buffer is exceeded, with no spill directory: while the run's rows arrive,
 `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED`; while the merge decodes the committed view or ranks the
 winners, `CLY-RUN-BUDGET`. Either one ends the run before anything is staged, so nothing is
-published. A shipped `clyote` run uses a spill directory by default (the system's temporary
+published. An `append_deduped` view that does not fit is not refused for that: it is merged one
+committed file at a time (see [Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)),
+and the refusal is then about the rows of the run. A shipped `clyote` run uses a spill directory by default (the system's temporary
 directory, when writable), so the refusal is what an in-memory run meets: a destination with
 `incremental_merge: true` and no `CLYOTE_DEDUP_SPILL_DIR`, or a host with no writable directory.
 
@@ -530,7 +532,9 @@ committed and 5,000 new rows (31 MiB of heap) and refuses 40,000 and 10,000. The
 first charge over the limit fails the run with a budget error before anything is
 staged, so it publishes nothing. The committed view is read within the room the buffer
 has left: when the declared sizes of the committed objects, summed over all streams, exceed
-that room, the run fails with a budget error before it reads any of them. The read cap is
+that room, the run does not read them whole: it merges the largest `append_deduped` tables one
+committed file at a time, and fails with a budget error only when what is left still does not fit,
+as with a date partitioned table. The read cap is
 the response quota (`total_bytes`) and the 256 MiB process cap, narrowed to the buffer's room (a spilling merge has no process cap and no buffer room to narrow to).
 When an instance limit is known, the buffer limit is the smaller of an eighth of the instance
 memory (clamped to 16 to 256 MiB) and three quarters of the actual run budget: 64 MiB at
@@ -539,8 +543,14 @@ instance limit it uses the plain writer rule, up to 64 MiB. This implements opti
 for instances up to 1 GiB. By default `append_deduped` and `overwrite_deduped` spill to local files under
 `CLYOTE_DEDUP_SPILL_DIR` or the system's temporary directory (see Dedup spill below). The in-memory merge
 applies when no writable temporary directory is available or when `incremental_merge: true` is set without
-`CLYOTE_DEDUP_SPILL_DIR`, in which case a committed view larger than the buffer is refused rather than spilled.
-For a large load, append objects and deduplicate in the warehouse, or use the spill merge below on disk-backed storage.
+`CLYOTE_DEDUP_SPILL_DIR`, in which case a committed view larger than the buffer is not spilled but merged
+one committed file at a time.
+
+**A table larger than one run.** An `append_deduped` table that does not fit the run's limits, the buffer
+or the spill cap is merged one committed file at a time, when nothing of its stream was staged yet. The run
+then holds its own rows, an index of their keys and one committed file, so memory and spill files do not
+follow the table; reads and time still do. See
+[Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables).
 
 **Dedup spill.** The same two modes merge through local spill files instead (option 2
 of the decision below): under `CLYOTE_DEDUP_SPILL_DIR` when it is set (see the
@@ -560,8 +570,9 @@ same buffer limit, so its memory does not follow the committed view; the output 
 own buffers as before. One committed object, compressed, and one decoded batch of it must still fit
 the buffer. The record and byte quotas (`records`, and `total_bytes` of merged JSON per stream: up to
 256 MiB in memory, up to the quota itself when the merge spills) apply as in memory. A view that
-grows past 256 MiB therefore keeps merging while the spill files fit `CLYOTE_DEDUP_SPILL_MAX_BYTES`, and
-stops at `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` after that. The spill files may hold `CLYOTE_DEDUP_SPILL_MAX_BYTES` at once
+grows past 256 MiB therefore keeps merging while the spill files fit `CLYOTE_DEDUP_SPILL_MAX_BYTES`. Past
+that an `append_deduped` view goes on one committed file at a time, and a run whose own rows pass the cap
+stops at `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED`. The spill files may hold `CLYOTE_DEDUP_SPILL_MAX_BYTES` at once
 (a quarter of the instance memory by default, at most 1 GiB: 128 MiB at 512 MiB, 256 MiB at 1 GiB); past it the run fails with `CLY-EXECUTION-DEDUP-SPILL-CAP-EXCEEDED` and publishes
 nothing. The files hold record contents and nothing else, in a per-run subdirectory created `0700`
 with files `0600`, removed on success, failure and cancellation (not after the process is killed by
@@ -681,7 +692,7 @@ through `SSL_CERT_FILE`); the cgroup counts the child, the provider that feeds i
 | `gate_cli_gzip_jsonl`, `gate_cli_dense_json` | the shipped `clyote sample` on gzip JSON lines (40 and 160 pages) and on the dense ordinary-JSON page |
 | `gate_cli_run_gcs` | the shipped `clyote run` of the default build on the same gzip JSON lines as `gate_cli_gzip_jsonl` (40 and 160 pages): extraction, Avro staging, publication and commit to a fake Cloud Storage in the same cgroup (`CLYOTE_GCS_LOOPBACK_ENDPOINT`, anonymous credentials) |
 | `gate_dedup_overwrite_avro`, `gate_dedup_overwrite_refused` | the bounded dedup mode at 10,000 rows (a tenth repeating keys) and at 40,000 rows, which the default budget refuses |
-| `gate_dedup_append_avro`, `gate_dedup_append_refused` | `append_deduped` at the 512 MiB instance budgets (128 MiB run, 64 MiB buffer), in memory: a committed view of 5,000 rows merged with 5,000 new rows, a tenth of them replacing committed ids; and a view of 40,000 rows with 10,000 new rows, which the buffer refuses |
+| `gate_dedup_append_avro`, `gate_dedup_append_refused`, `gate_dedup_append_by_file` | `append_deduped` at the 512 MiB instance budgets (128 MiB run, 64 MiB buffer), in memory: a committed view of 5,000 rows merged with 5,000 new rows, a tenth of them replacing committed ids; a view of 40,000 rows that holds one key twice with 10,000 new rows, which is refused; and a view of 40,000 rows with 10,000 new rows under a limit of 20,000 rows a run, merged one file at a time |
 | `gate_async_export`, `gate_async_export_refused` | an asynchronous export whose 40,000-row report is held whole, and the same at 160,000 rows, refused |
 | `gate_dense_json_page`, `gate_json_items_page` | a 4 MiB response of tiny objects, one selected record, through ordinary JSON (the audit's unchanged manifest) and through `JsonItemsDecode` |
 | `gate_gzip_json_page`, `gate_wide_skipped_object_page` | the dense page under `GzipDecode`, and a page whose skipped part is one object of 100,000 keys |

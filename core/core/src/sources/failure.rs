@@ -278,7 +278,7 @@ pub fn take_refused_source() -> Option<String> {
 
 /// Keeps `line`, which starts with the code of the failure it explains, for
 /// [`take_refused_source`].
-pub(crate) fn note_refused_line(line: String) {
+pub fn note_refused_line(line: String) {
     REFUSED_SOURCE.with(|refused| *refused.borrow_mut() = Some(line));
 }
 

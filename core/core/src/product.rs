@@ -156,6 +156,8 @@ pub mod event {
     pub const RUN_RESOURCES: &str = "clyote_run_resources";
     /// The destination refuses a run that keeps one version of each record.
     pub const RUN_DEDUP_REFUSED: &str = "clyote_run_dedup_refused";
+    /// What one run read and wrote of a table it merged one file at a time.
+    pub const RUN_MERGED_BY_FILE: &str = "clyote_run_merged_by_file";
     /// A stream that does not paginate got a response that says there is more.
     pub const MORE_PAGES: &str = "clyote_more_pages";
     /// A stream's cursor cannot be read in some records, loses records or repeats them.
@@ -187,6 +189,9 @@ pub mod header {
     /// The schema keyword of a column that `destination.record_as: flat` opened: the names,
     /// outermost first, that lead to its value in the record.
     pub const RECORD_PATH: &str = "x-clyote-path";
+    /// The schema keywords of an exact `number` column.
+    pub const DECIMAL_PRECISION: &str = "x-clyote-precision";
+    pub const DECIMAL_SCALE: &str = "x-clyote-scale";
 }
 
 /// The Model Context Protocol server's names.

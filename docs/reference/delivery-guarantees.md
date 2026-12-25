@@ -95,9 +95,9 @@ says otherwise.
   run. A reader never sees a mixture of the two (the divergences below name the types that cannot promise it for every
   stream).
 - **`append_deduped`** (incremental only). The view keeps one row per primary key. The winner of each key in the run
-  replaces the committed row, or is added when the key is new. On files and buckets the run reads the rows the table
-  already holds, and they count in `limits.max_records`: a table with more rows than that (100,000 by default, at most
-  1,000,000) takes no further run. Use a database or a warehouse for a larger table.
+  replaces the committed row, or is added when the key is new. On files and buckets `limits.max_records` and
+  `limits.max_total_bytes` bound what one run brings, and a table may hold more (see
+  [Large deduplicated tables](#large-deduplicated-tables)).
 - **`overwrite_deduped`** (full refresh only). As `overwrite`, with one row per primary key.
 
 For both deduplicating modes the key and the winner follow one rule:
@@ -110,6 +110,34 @@ For both deduplicating modes the key and the winner follow one rule:
   must be a typed destination column, or the run is refused before any source request
   (`CLY-DEDUP-CURSOR-*`). The full rule is in the
   [deduplication contract](../compatibility/destination-output-contract.md#deduplication-contract).
+
+### Large deduplicated tables
+
+This is about `append_deduped` into `local`, `gcs`, `s3` and `azure_blob`. While the table and the rows of the run fit
+the run's limits together, the run merges the whole table. A table that does not fit is merged one committed file at a
+time, with no setting:
+
+- A file that holds a key the run changes is written again without the old row. The other files stay as they are, and
+  the rows the run adds or changes go into new files. When more than 16 files each hold fewer than half the rows of the
+  largest one, they are written together. After a schema change every file is written again, once. With
+  `table: iceberg`, a file without the column IDs of the table, such as one written before `table` was set, is written
+  again too, by the next run that has rows.
+- The run keeps only its own rows, which keep their limits, so memory and spill files do not follow the table. **It
+  still reads the whole table**: the time and the data read grow with it. A run that reaches its deadline says how many
+  files it read and names `limits.deadline_seconds` (600 by default, at most 86,400).
+- The run says what it did, such as `orders: 1,200,000 rows in 80 files were read; 3 files were replaced, 77 were
+  kept, 4 new files were written.` With `--json` the same counts are in `merged_by_file`.
+- The merge has to know that the table holds one row for each key. The commit record of an `append_deduped` run says
+  so from 0.4.5 on. When it does not (the last commit is from an earlier release or from a `repair`, or the
+  `primary_key` changed, for example), the run first reads the table for its keys, holding 16 bytes for each row, at
+  most half of the destination buffer: about 2,000,000 rows with a 64 MiB buffer. That run records the result, and
+  later runs do not check.
+
+Three tables are refused with `CLY-RUN-BUDGET`, and nothing is committed: one that holds some key more than once (it
+was loaded with `append` before, or its key changed) and is too large to merge whole; one too large to check with the
+buffer at hand; and one whose files one commit record cannot list. A run whose own rows do not fit its limits is refused
+as before. A table with `date_partitioning` is not merged file by file, so the limits of a run still bound it, and
+`clyote repair` merges in memory, as before.
 
 ### The matrix
 
@@ -257,7 +285,7 @@ every scenario that applies to them; the other pairs are refused offline and are
 | `crash_before_commit` | all | A run that stops before its commit leaves the previous view and cursor; its run key then completes it once. |
 | `dedup_key_and_winner` | `append_deduped`, `overwrite_deduped` | One row per key; the highest cursor wins over a later position; a newer cursor replaces the committed row. |
 | `schema_drift_addition` | all | A new nullable column is applied by default and the old rows read back with no value for it. |
-| `empty_run` | all | An empty answer is refused by `overwrite` and `overwrite_deduped` with the previous data kept, and adds no row to the others. Two differences between destinations are recorded in the suite and not hidden: `duckdb` refuses the empty overwrite under the generic code `execution_failed` where an object destination reports `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED`; and for a deduplicating mode the records a run reports are the rows of the merged view, so a run that read nothing reports the rows already there (an object destination that merges its whole view on every run, `append_deduped` without `incremental_merge`, and DuckDB, which reports the row count of the table after the merge), with the view unchanged. |
+| `empty_run` | all | An empty answer is refused by `overwrite` and `overwrite_deduped` with the previous data kept, and adds no row to the others. Two differences between destinations are recorded in the suite and not hidden: `duckdb` refuses the empty overwrite under the generic code `execution_failed` where an object destination reports `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED`; and for a deduplicating mode the records a run reports are the rows of the merged view, so a run that read nothing reports the rows already there (an object destination that merges its whole view, `append_deduped` without `incremental_merge` while the table fits the run's limits, and DuckDB, which reports the row count of the table after the merge), with the view unchanged. |
 
 Each destination declares one guarantee class, and the runner skips the scenarios the class does not state, so a
 destination that does less than the contract runs a declared, weaker set and is never left out by omission:

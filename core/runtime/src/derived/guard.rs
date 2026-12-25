@@ -5,7 +5,7 @@
 //! nested run can know to refuse is therefore checked here, on the stage's result, while nothing
 //! has committed: a NULL in a primary key column, a non-finite float that the row conversion would turn into NULL,
 //! the row count against the run's record limit, and the committed view the new
-//! rows merge into against the dedup budget.
+//! rows merge into against the dedup budget, where the table can only be merged whole.
 
 use arrow::array::{Array, Float32Array, Float64Array, RecordBatch};
 use arrow::datatypes::DataType;
@@ -85,9 +85,9 @@ pub fn check_memory(path: &str, held_bytes: u64, budget: u64) -> Result<(), Diag
     Ok(())
 }
 
-/// What the nested run's merge budget allows, against the view the output already committed:
-/// the merge reads the committed rows and the new rows together, at most `max_records`, and the
-/// committed objects at most `max_bytes`.
+/// What the nested run's merge budget allows, against the view the output already committed,
+/// for a table that is only merged whole: the merge reads the committed rows and the new rows
+/// together, at most `max_records`, and the committed objects at most `max_bytes`.
 pub fn check_merge_budget(
     block: Block,
     table: &str,

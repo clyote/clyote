@@ -642,6 +642,7 @@ fn every_error_has_a_distinct_registered_looking_code() {
         EventError::CursorConflict,
         EventError::CursorUnavailable,
         EventError::MessageTooLarge,
+        EventError::TableTooLarge,
         EventError::Publish(PublishFailure::Unavailable),
         EventError::Publish(PublishFailure::Rejected),
         EventError::Publish(PublishFailure::Credentials),

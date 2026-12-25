@@ -241,6 +241,10 @@ struct Pointer {
     generation: u64,
     /// The write mode the history entries carry: `append` unless a test sets `append_deduped`.
     mode: &'static str,
+    /// The commit record the next commit's entries name, when a test wrote one.
+    record: Option<Value>,
+    /// The rows the history claims for an object, when not the rows it holds.
+    claims: BTreeMap<String, u64>,
 }
 
 impl Pointer {
@@ -249,6 +253,8 @@ impl Pointer {
             history: Vec::new(),
             generation: 0,
             mode: "append",
+            record: None,
+            claims: BTreeMap::new(),
         }
     }
 
@@ -293,18 +299,23 @@ impl Pointer {
                     "generation": 1,
                     "sha256": crate::digest::sha256_hex(path.as_bytes()),
                     "bytes": 3,
-                    "records": rows.len(),
+                    "records": self.claims.get(*path).copied().unwrap_or(rows.len() as u64),
                 }));
             }
-            self.history.push(json!({
+            let mut entry = json!({
                 "run_id": run,
                 "attempt_id": format!("{run}-attempt"),
                 "stream": stream,
                 "mode": self.mode,
                 "source_mode": "incremental",
                 "objects": refs,
-            }));
+            });
+            if let Some(record) = &self.record {
+                entry["prepared_record"] = record.clone();
+            }
+            self.history.push(entry);
         }
+        self.record = None;
         let streams: serde_json::Map<String, Value> = views
             .iter()
             .map(|(stream, schema)| {

@@ -796,6 +796,10 @@ fn run() -> Value {
                     json!({"type": "array", "items": {"type": "object"}}),
                 ),
                 ("empty_streams", json!({"type": "array", "items": string()})),
+                (
+                    "merged_by_file",
+                    json!({"type": "array", "items": {"type": "object"}}),
+                ),
                 ("warning", json!({"type": "object"})),
                 (
                     "runs",

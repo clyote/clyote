@@ -271,6 +271,7 @@ fn selected_streams_share_one_prepared_record_and_one_pointer_cas() {
         partition_states_evicted: 0,
         dedup_delta: false,
         kept_objects: Vec::new(),
+        deduplicated_by: None,
     };
     let before_cas = store.cas_calls;
     let receipt = commit_selected_streams(
@@ -333,6 +334,7 @@ fn selected_streams_resolve_a_lost_cas_response_from_pointer_authority() {
         partition_states_evicted: 0,
         dedup_delta: false,
         kept_objects: Vec::new(),
+        deduplicated_by: None,
     };
     let receipt = commit_selected_streams(
         &mut store,
@@ -384,6 +386,7 @@ fn data_integrity_applied_cas_with_failed_readback_has_unknown_outcome() {
         partition_states_evicted: 0,
         dedup_delta: false,
         kept_objects: Vec::new(),
+        deduplicated_by: None,
     };
     let error = commit_selected_streams(
         &mut store,

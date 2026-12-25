@@ -421,6 +421,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                                 cursors,
                                 max_records,
                                 max_bytes,
+                                by_object: Default::default(),
                             },
                             &mut progress,
                         )

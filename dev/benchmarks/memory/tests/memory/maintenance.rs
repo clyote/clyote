@@ -226,6 +226,7 @@ fn seed(
         cursor_checkpoint: None,
         expected_pointer_generation: Some(generation),
         kept_objects: Vec::new(),
+        deduplicated_by: None,
         objects: aliases,
         evolves_from: None,
         windows_remaining: false,

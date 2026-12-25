@@ -97,6 +97,29 @@ pub(crate) fn emit_no_progress(
     }
 }
 
+/// The INFO event of each table a run merged one committed file at a time: the stream's name and
+/// the counts of rows and files.
+pub(crate) fn emit_merged_by_file(
+    run_id: &str,
+    pipeline_id: &str,
+    merged: &[clyote_core::dedup::ByObjectReport],
+) {
+    for table in merged {
+        log::emit(&serde_json::json!({
+            "severity": "INFO",
+            "message": clyote_core::product::event::RUN_MERGED_BY_FILE,
+            "run_id": run_id,
+            "pipeline_id": pipeline_id,
+            "stream": table.stream,
+            "rows_read": table.rows_read,
+            "files_read": table.files_read,
+            "files_replaced": table.files_replaced,
+            "files_kept": table.files_kept,
+            "files_written": table.files_written,
+        }));
+    }
+}
+
 /// The WARNING events of a run without progress, one for each stream that is not caught up. Each
 /// holds the stream's name and the closed reason (`stepped_window` or `parent_window`), never a
 /// cursor value.

@@ -929,6 +929,19 @@ pub trait CompletingRecordSink: RecordSink {
         Err(ExecutionError::Unsupported)
     }
 
+    /// The rows of the run this sink holds for `stream_index`, when it can merge the stream's
+    /// committed view one object at a time (see [`crate::dedup::ByObjectStream`]). `None` when
+    /// it cannot.
+    fn rows_for_object_merge(&self, _stream_index: usize) -> Option<usize> {
+        None
+    }
+
+    /// Drop what a spilling sink holds of the committed view of `stream_index`, which is then
+    /// merged one object at a time. `false` when the sink cannot go on that way.
+    fn discard_spilled_committed(&mut self, _stream_index: usize) -> bool {
+        false
+    }
+
     /// Finish deduplicated output while periodically checking the run's lease,
     /// deadline, and cancellation state. Implementations that do not perform
     /// long-running compaction may use the default single checkpoint.
@@ -976,6 +989,16 @@ pub trait DeduplicationProgress {
     /// run's work deadline. `None` when this progress holds no lease, which bounds nothing.
     fn lease_window(&mut self) -> Result<Option<Duration>> {
         Ok(None)
+    }
+
+    /// The bytes of one committed object, verified against its reference, after the same checks as
+    /// [`Self::checkpoint`]. A progress that reads no store answers `Unsupported`.
+    fn read_committed(
+        &mut self,
+        _object: &crate::commit::ObjectRef,
+        _max_bytes: usize,
+    ) -> Result<Vec<u8>> {
+        Err(ExecutionError::Unsupported)
     }
 }
 pub struct DiscardSink;

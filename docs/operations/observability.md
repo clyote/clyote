@@ -248,7 +248,7 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_schema_validation`, `clyote_schema_undeclared`, `clyote_schema_coerced`,
 `clyote_stream_definition_changed`,
 `clyote_run_budget_refused`, `clyote_run_dedup_refused`, `clyote_run_soft_stop`,
-`clyote_run_no_progress`,
+`clyote_run_no_progress`, `clyote_run_merged_by_file`,
 `clyote_child_window_partial`,
 `clyote_iceberg_full_listing`,
 `clyote_iceberg_publication_pending`, `clyote_events_publication`, `clyote_panic`,
@@ -828,6 +828,19 @@ when a stream could have moved, in one event and one counter. The run still exit
   that store nothing. Only the object-store destinations store it so far; a destination that keeps a record of its own (a table, a topic or a sheet) does not.
 
 No cursor value, window bound or record is in the event or on a label.
+
+### A table merged one file at a time
+
+An `append_deduped` run into files merges a table that does not fit the run's limits one committed file at a
+time: every file is read, the files that hold a key the run changes are written again without the old row, and
+the others stay as they are. A run that committed such a merge says so in one event for each table:
+
+| Event | Severity | Fields |
+| --- | --- | --- |
+| `clyote_run_merged_by_file` | INFO | `run_id`, `pipeline_id`, `stream`, `rows_read`, `files_read`, `files_replaced`, `files_kept`, `files_written` |
+
+The text output says the same in one line, and `--json` in `merged_by_file`
+(see [Run output](../reference/cli.md#run-output)).
 
 ### Partial parent windows
 

@@ -470,6 +470,7 @@ pub fn prepared(
         partition_states_evicted: 0,
         dedup_delta: false,
         kept_objects: Vec::new(),
+        deduplicated_by: None,
     }
 }
 

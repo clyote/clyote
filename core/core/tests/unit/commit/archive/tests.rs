@@ -221,6 +221,7 @@ fn succeed_run(store: &mut Store, run: &str, streams: &[&str]) {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         })
         .collect();
     commit_selected_streams(store, prepared, "owner", fence, now(), T).unwrap();
@@ -1043,6 +1044,7 @@ fn realistic_object_lists_trigger_byte_archiving_through_real_writers() {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         };
         commit_selected_streams(&mut store, vec![prepared], "owner", fence, now(), T).unwrap();
         // Entry windows alone would allow 512 such entries: about 2.6 MiB.
@@ -1201,6 +1203,7 @@ fn large_single_run_object_inventory_fails_closed_before_publication() {
         partition_states_evicted: 0,
         dedup_delta: false,
         kept_objects: Vec::new(),
+        deduplicated_by: None,
     };
     assert!(
         store

@@ -158,7 +158,7 @@ mod window_progress;
 #[path = "../tests/unit/execution/tests.rs"]
 mod tests;
 
-pub use crate::dedup::DeduplicationInput;
+pub use crate::dedup::{ByObjectStream, DeduplicationInput};
 pub use crate::file_download::check_download_request;
 pub use crate::secret_paths::valid_secret_reference;
 pub use crate::transform::Replacement;

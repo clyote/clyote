@@ -138,12 +138,13 @@ want.
 
 ### Deduplicating streams publish only new rows
 
-A stream with `write_mode: append_deduped` commits the complete merged table in every run. Its run publishes an
+A stream with `write_mode: append_deduped` commits the merged table in every run. Its run publishes an
 event only for a row whose `key` is not in the table before that run. A key that the table already held has no
 event, whether its row is unchanged or was updated by the run, and a run with no new keys publishes nothing while
 its entry still moves the cursor. The table before the run is the stream's view just before the run's entry, read
 from the commit history. The events code reads that table once more for the comparison, so a publication can read up
-to about twice the object budget. Nothing is added to the commit records and no setting turns this off.
+to about twice the object budget. No setting turns this off. The comparison holds one key in memory for each row, so it
+stops at 2,000,000 rows: over that, the run's rows have no event (`CLY-EVENTS-TABLE-TOO-LARGE`).
 
 The comparison is by the event `key`, not by the stream's primary key:
 
@@ -220,6 +221,9 @@ does not hold back the pipeline. A row is skipped for one of these reasons:
 - `CLY-EVENTS-KEY-INVALID`: the key is missing, null, empty, longer than 1024 bytes, or not a scalar.
 - `CLY-EVENTS-ATTRIBUTE-INVALID`: an attribute is not a scalar, or is longer than 1024 bytes.
 - `CLY-EVENTS-MESSAGE-TOO-LARGE`: the event does not fit in one publish request.
+- `CLY-EVENTS-TABLE-TOO-LARGE`: an `append_deduped` table holds more than 2,000,000 rows. Telling the new rows from the
+  others needs one key in memory for each row, so the run's rows have no event and are counted as skipped. The load is
+  committed as usual, and the cursor moves past the run.
 
 Other failures stop the publication, and the cursor stays at the last run it fully covered:
 

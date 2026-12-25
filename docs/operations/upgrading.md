@@ -10,12 +10,17 @@ Your data, state and documents stay where they are.
 - **`limits.max_records` and `limits.max_total_bytes` no longer hold back the size of a DuckDB table.** An `append_deduped` run was refused when the table had more rows than the limit after the merge. They count what the run brings. If you relied on that as a cap, count the rows of the table after the run.
 - **A listed column that a PostgreSQL table does not have is `CLY-COLUMNS-UNKNOWN`.** It was `CLY-EXECUTION-CONFIGURATION`, or `CLY-SOURCE-HTTP` in the snapshot of change capture. Change an alert or a script that matches the old code.
 - **New keys, both optional:** `schedule_time_zone` of a Pipeline and `catch_up_seconds` of a serve project entry ([Schedules and time zones](cloud-run-scheduling.md#schedules-and-time-zones)).
+- **`limits.max_records` and `limits.max_total_bytes` no longer cap an `append_deduped` table in a directory or a bucket.** They bound what one run brings. A table that does not fit them is merged one file at a time, with no setting. If you used one of them as a ceiling for the table, there is none now: watch the size of the table where you read it.
+- **A table that had grown too large for a run takes its next run** with nothing done by hand. That run reads the table twice, once to check that each key has one row. A table that holds a key more than once, or has `date_partitioning`, is still refused ([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
+- **The same holds for the outputs of `transform` and `enrich`:** `limits.max_records` bounds the new rows of an output, no longer its table.
+- **Such a run reads the whole table,** so its time grows with the table. Raise `limits.deadline_seconds` when a run stops with `CLY-EXECUTION-DEADLINE`.
 
 ### Going back to 0.4.4
 
 - **Take `schedule_time_zone` out of every Pipeline first.** 0.4.4 refuses a Pipeline with the key (`CLY-DOCUMENT-UNKNOWN-FIELD`).
 - **Take `catch_up_seconds` out of the serve project** (`CLY-SERVE-PROJECT-INVALID`).
 - **A serve project with a schedule that does not fire at a constant interval is refused** (`CLY-SERVE-CADENCE-UNSUPPORTED`). Remove the entry and start its runs with a scheduler outside.
+- **The tables stay readable.** 0.4.4 merges a table that fits its limits, and refuses a larger one with `CLY-RUN-BUDGET` before it writes anything. After 0.4.4 has written to a large table, the next run of 0.4.5 checks its keys again.
 
 ## From 0.4.3 to 0.4.4
 

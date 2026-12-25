@@ -617,6 +617,29 @@ impl<S: CompletingRecordSink> CompletingRecordSink for MeteredSink<S> {
             .sum::<usize>();
         self.inner.finish_deduplicated(input)
     }
+
+    fn rows_for_object_merge(&self, stream_index: usize) -> Option<usize> {
+        self.inner.rows_for_object_merge(stream_index)
+    }
+
+    fn discard_spilled_committed(&mut self, stream_index: usize) -> bool {
+        self.inner.discard_spilled_committed(stream_index)
+    }
+
+    fn finish_deduplicated_supervised_with_metrics(
+        self,
+        input: DeduplicationInput,
+        progress: &mut dyn clyote_core::execution::DeduplicationProgress,
+    ) -> Result<clyote_core::execution::SinkCompletion, ExecutionError> {
+        self.counters.lock().unwrap().committed_object_bytes += input
+            .committed_objects
+            .values()
+            .flatten()
+            .map(Vec::len)
+            .sum::<usize>();
+        self.inner
+            .finish_deduplicated_supervised_with_metrics(input, progress)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1299,11 +1322,11 @@ fn overwrite_deduped_output_is_pinned() {
     }
 }
 
-/// A committed view past the sink's buffer budget is refused before any of it is read. The view is
-/// seeded, the sink is given half its size, and the run adds one row, so the run's own records fit
-/// and the view is what the budget refuses.
+/// A committed view past the sink's buffer budget is merged one file at a time. The view is seeded,
+/// the sink is given three quarters of its size, and the run adds one row, so the view is what the
+/// buffer cannot hold.
 #[test]
-fn append_deduped_refuses_a_view_past_the_sink_budget_before_reading_it() {
+fn append_deduped_merges_a_view_past_the_sink_budget_file_by_file() {
     let _serial = serial();
     let seed_config = load(
         "append_deduped-budget-seed",
@@ -1336,39 +1359,34 @@ fn append_deduped_refuses_a_view_past_the_sink_budget_before_reading_it() {
     assert!(view_bytes > 0, "the seed run commits a view to read");
     let seed_objects = published_objects(&store);
     let reads_before = store.0.lock().unwrap().output_reads;
-    // The quota admits the whole view, so only the sink's budget can refuse it.
+    // The quota admits the whole view, so only the sink's budget keeps it from a whole merge.
     let limits = Limits {
         total_bytes: 256 * 1024 * 1024,
         ..Limits::default()
     };
-    let refused = try_commit_run_with_buffer(
+    let committed = try_commit_run_with_buffer(
         "append_deduped-budget",
         &incremental,
         &store,
         &mut SyntheticApi::new(Rows::unique(1)),
         &limits,
-        Some(view_bytes / 2),
+        Some(view_bytes / 4 * 3),
     )
-    .err()
-    .expect("a view past the sink's budget is refused");
-    assert!(
-        matches!(
-            refused.error,
-            clyote_core::execution::CommittedExecutionError::Execution(ExecutionError::Budget)
-        ),
-        "the refusal is the sink's budget: {:?}",
-        refused.error
-    );
+    .unwrap_or_else(|refused| panic!("a view past the sink's budget merges: {refused:?}"));
     let reads = store.0.lock().unwrap().output_reads - reads_before;
-    eprintln!("budget refusal: view {view_bytes} bytes, output reads {reads}");
-    assert_eq!(reads, 0, "no committed object is read past the budget");
-    // The refused run still records its claim and failure in the pointer, so the pointer's
-    // generation moves; what must not change is the set of published objects.
+    eprintln!("merge by file: view {view_bytes} bytes, output reads {reads}");
+    // The run's one row replaces a committed one: one file is written again, the others stay.
+    assert_eq!(committed.output_records, N as u64);
     assert_eq!(
-        published_objects(&store),
-        seed_objects,
-        "a refused run publishes nothing"
+        committed.committed_object_bytes, 0,
+        "the sink is given no committed object to merge whole"
     );
+    let after = published_objects(&store);
+    let kept = seed_objects
+        .iter()
+        .filter(|object| after.contains(object))
+        .count();
+    assert_eq!(kept + 1, seed_objects.len(), "{after:?}");
 }
 
 // ---------------------------------------------------------------------------
@@ -3274,9 +3292,10 @@ fn gate_dedup_append_avro() {
 }
 
 /// The same mode with a committed view four times as large (40,000 rows at the default
-/// `GATE_PAGES`), so the view and the run's rows are past the buffer's room together. The quota
-/// (`gate_limits`) is raised above the view, so the buffer alone refuses it with a budget error,
-/// and nothing is published. A refusal, never a completed extraction.
+/// `GATE_PAGES`), so the view and the run's rows are past the buffer's room together, and with one
+/// key the view holds twice, as an `append` leaves it. Such a table is not merged file by file, so
+/// the run is refused with a budget error and nothing is published. A refusal, never a completed
+/// extraction.
 #[test]
 #[ignore = "cgroup gate workload: dev/scripts/memory-cgroup-gate.sh"]
 fn gate_dedup_append_refused() {
@@ -3286,7 +3305,12 @@ fn gate_dedup_append_refused() {
     let view = 4 * new_rows;
     let overlap = new_rows / 10;
     let store = MemoryStore::default();
-    commit_prior_view(&store, "gate-dedup-append-refused", Rows::unique(view));
+    let repeated = Rows {
+        first_id: 0,
+        count: view,
+        duplicates: 1,
+    };
+    commit_prior_view(&store, "gate-dedup-append-refused", repeated);
     let published = published_objects(&store);
     let rows = Rows::from(view - overlap, new_rows);
     let (provider, mut loaded) =
@@ -3322,6 +3346,60 @@ fn gate_dedup_append_refused() {
         Outcome::Refused,
         0,
         refused.peak_bytes,
+        None,
+    );
+}
+
+/// A table larger than the limits of the run: 40,000 committed rows at the default `GATE_PAGES`,
+/// a run that may take 20,000 and brings 10,000. It is merged one committed file at a time, so
+/// the run extracts, and the files that hold no key of the run stay as they were.
+#[test]
+#[ignore = "cgroup gate workload: dev/scripts/memory-cgroup-gate.sh"]
+fn gate_dedup_append_by_file() {
+    let _serial = serial();
+    let profile = gate_profile();
+    let new_rows = append_refused_new_rows();
+    let view = 4 * new_rows;
+    let overlap = new_rows / 10;
+    let store = MemoryStore::default();
+    commit_prior_view(&store, "gate-dedup-append-by-file", Rows::unique(view));
+    let seeded = published_objects(&store);
+    let rows = Rows::from(view - overlap, new_rows);
+    let (provider, mut loaded) =
+        append_dedup_provider_and_config("gate-dedup-append-by-file", rows);
+    loaded.plan.set_resources(gate_resources(&profile)).unwrap();
+    let limits = Limits {
+        records: 2 * new_rows,
+        ..gate_limits()
+    };
+    let measurement = measure_limited_with_buffer(
+        "gate-dedup-append-by-file",
+        &loaded,
+        &store,
+        rows,
+        &mut provider.client(),
+        &limits,
+        Some(profile.dedup_buffer_bytes),
+    );
+    assert_eq!(
+        measurement.output_records,
+        (view + new_rows - overlap) as u64
+    );
+    let after = published_objects(&store);
+    let kept = seeded
+        .iter()
+        .filter(|object| after.contains(object))
+        .count();
+    assert!(
+        kept > seeded.len() / 2,
+        "{kept} of {} committed files stay",
+        seeded.len()
+    );
+    print_gate_result(
+        "dedup-append-by-file",
+        Outcome::Extracted,
+        measurement.records,
+        measurement.peak_bytes,
         None,
     );
 }

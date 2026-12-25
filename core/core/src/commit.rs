@@ -44,6 +44,8 @@ mod conflict;
 pub use conflict::ConflictStage;
 mod continuation;
 mod contract_version;
+mod dedup_proof;
+pub use dedup_proof::view_deduplicated_by;
 mod moved_parts;
 pub use contract_version::{
     DataVersion, ExternalMigration, FORMER_NAME_STORE, MAX_DELETABLE_PARTS,
@@ -164,6 +166,8 @@ pub use archive::{
     read_archive_segment,
 };
 pub use checkpoint::commit_checkpoint;
+#[cfg(feature = "events")]
+pub(crate) use committed_since::view_of_entry;
 #[cfg(feature = "events")]
 pub use committed_since::{
     HistoryAnchor, committed_runs_after, newest_committed_run, stream_view_before_run,

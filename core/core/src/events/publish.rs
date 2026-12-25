@@ -19,9 +19,10 @@
 //! objects and about [`PublicationBudget::max_events`] events. What is left stays pending for the next
 //! publication, and the report counts it from the history without reading it.
 //!
-//! An `append_deduped` run commits the complete merged table, so its entry publishes only the rows
-//! whose key the table before it did not hold: an update of an existing key has no event. Any other
-//! entry publishes every row it wrote.
+//! An `append_deduped` run commits the merged table, so its entry publishes only the rows whose key
+//! the table before it did not hold: an update of an existing key has no event. That table is kept
+//! as a digest for each key, up to [`MAX_TABLE_KEYS`] rows; over it the entry's rows are counted as
+//! skipped. Any other entry publishes every row it wrote.
 //!
 //! The cursor also holds a position inside the first run it has not covered (schema version 2): the
 //! committed object, by index, and the row offset in it. The position is saved after every batch the
@@ -32,8 +33,8 @@ use super::port::{EventError, EventPublisher, PublishLimits};
 use super::spec::EventSpec;
 use crate::commit::{
     CasResult, CommitControlPort, CommitPointer, CommittedRun, HistoryAnchor, MAX_OBJECT_BYTES,
-    ObjectRef, WriteMode, committed_runs_after, newest_committed_run, parse_pointer_object,
-    pointer_path, stream_view_before_run,
+    ObjectRef, SourceSyncMode, WriteMode, committed_runs_after, newest_committed_run,
+    parse_pointer_object, pointer_path, stream_view_before_run, view_of_entry,
 };
 use crate::digest::sha256_hex;
 use crate::downstream_trigger::{CommitNotification, RUN_COMMITTED_EVENT_TYPE};
@@ -60,6 +61,9 @@ pub const EVENT_CURSOR_FILE: &str = "event-cursor.json";
 pub const DEFAULT_MAX_OBJECTS: usize = 256;
 /// The most events one publication sends, checked between runs.
 pub const DEFAULT_MAX_EVENTS: u64 = 50_000;
+/// The most rows a deduplicated table may hold for its new rows to be told apart: a publication
+/// keeps one digest for each of them in memory.
+const MAX_TABLE_KEYS: u64 = 2_000_000;
 /// The longest any one control-store read or write may take.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -427,6 +431,15 @@ impl TableKeys {
         }
     }
 
+    fn len(&self) -> u64 {
+        (self.keys.len() + self.unkeyed.len()) as u64
+    }
+
+    fn absorb(&mut self, other: &TableKeys) {
+        self.keys.extend(&other.keys);
+        self.unkeyed.extend(&other.unkeyed);
+    }
+
     fn insert(&mut self, spec: &EventSpec, row: &Value) {
         match Self::row_key(spec, row) {
             Ok(key) => {
@@ -456,10 +469,12 @@ fn spec_version<'a>(spec: &EventSpec, row: &'a Value) -> Option<&'a str> {
 }
 
 /// The table an entry is compared with: every row is an event when the entry is not a deduplicated
-/// table, or when the previous table cannot be decoded under the current schema.
+/// table, or when the previous table cannot be decoded under the current schema. A previous table
+/// over [`MAX_TABLE_KEYS`] rows cannot be compared, and then the entry has no event.
 enum Previous {
     Everything,
     Table(TableKeys),
+    TooLarge,
 }
 
 /// What one walk persists: the cursor, replaced after every accepted batch.
@@ -631,6 +646,26 @@ where
                 self.carry.remove(&entry.stream);
                 Previous::Everything
             };
+            let added: u64 = entry.objects.iter().map(|object| object.records).sum();
+            if matches!(previous, Previous::TooLarge) {
+                self.scan.skipped += added;
+                self.scan
+                    .skip_reason
+                    .get_or_insert(EventError::TableTooLarge);
+                self.next = Next {
+                    block: index,
+                    object: first_object,
+                    row: 0,
+                };
+                continue;
+            }
+            // The keys are kept for the stream's next entry only while the table they belong to
+            // stays within the bound.
+            let held = match &previous {
+                Previous::Table(table) => table.len(),
+                _ => 0,
+            };
+            let tracked = deduped && held.saturating_add(added) <= MAX_TABLE_KEYS;
             let mut built = TableKeys::default();
             let mut complete = true;
             for (position, object) in entry.objects.iter().enumerate() {
@@ -676,7 +711,9 @@ where
                             }
                             self.next.row = current;
                             if deduped {
-                                built.insert(spec, row);
+                                if tracked {
+                                    built.insert(spec, row);
+                                }
                                 if let Previous::Table(table) = previous_ref
                                     && table.holds(spec, row)
                                 {
@@ -735,7 +772,9 @@ where
                     for (idx, row) in rows.iter().enumerate().skip(skip) {
                         self.next.row = idx;
                         if deduped {
-                            built.insert(spec, row);
+                            if tracked {
+                                built.insert(spec, row);
+                            }
                             if let Previous::Table(table) = previous_ref
                                 && table.holds(spec, row)
                             {
@@ -770,7 +809,15 @@ where
                     row: 0,
                 };
             }
-            if deduped && complete {
+            if tracked && complete {
+                // An incremental run never removes a key, and its objects alone may not hold
+                // every row of the table: the others stay in the objects it kept.
+                if let Previous::Table(table) = &previous
+                    && entry.source_mode == SourceSyncMode::Incremental
+                    && entry.repair_id.is_none()
+                {
+                    built.absorb(table);
+                }
                 self.carry.insert(entry.stream.clone(), built);
             } else {
                 self.carry.remove(&entry.stream);
@@ -818,6 +865,12 @@ where
         let view = self
             .previous_view(global, &entry.stream)
             .map_err(|_| (EventError::ReadFailed, None))?;
+        let rows = view
+            .iter()
+            .fold(0_u64, |sum, object| sum.saturating_add(object.records));
+        if rows > MAX_TABLE_KEYS {
+            return Ok(Previous::TooLarge);
+        }
         let mut table = TableKeys::default();
         for object in &view {
             match self.read_rows(&entry.stream, identity, object) {
@@ -835,14 +888,20 @@ where
         global: usize,
         stream: &str,
     ) -> Result<Vec<ObjectRef>, crate::commit::CommitError> {
-        let mut newer: Vec<&[ObjectRef]> = Vec::new();
+        let mut newer: Vec<Vec<ObjectRef>> = Vec::new();
         let mut replaced = false;
-        for entry in self.runs[..global]
+        let runs = self.runs;
+        for entry in runs[..global]
             .iter()
             .rev()
             .filter(|entry| entry.stream == stream)
         {
-            newer.push(&entry.objects);
+            newer.push(view_of_entry(
+                self.control,
+                self.pipeline_id,
+                entry,
+                CONTROL_TIMEOUT,
+            )?);
             if entry.mode != WriteMode::Append {
                 replaced = true;
                 break;
@@ -859,9 +918,7 @@ where
                 CONTROL_TIMEOUT,
             )?;
         }
-        for objects in newer.iter().rev() {
-            view.extend(objects.iter().cloned());
-        }
+        view.extend(newer.into_iter().rev().flatten());
         Ok(view)
     }
 
