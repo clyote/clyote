@@ -6,15 +6,15 @@ The workflow is `.github/workflows/release.yml`. Its header records that it has 
 
 ## Which number comes next
 
-Versions go up one at a time: 0.3.2, 0.3.3, 0.4.0. What a release asks of the person who upgrades decides which part goes up.
+Versions go up one at a time: 0.4.0, 0.4.1, 0.4.2. What a release asks of the person who upgrades decides which part goes up.
 
 | Goes up | When | What the person does |
 |---|---|---|
-| `0.3.x` | Fixes and additions. Pipelines, manifests, stored state and commands keep working; an old form of a command may print one line with the new one | Upgrades |
+| `0.4.x` | Fixes and additions. Pipelines, manifests, stored state and commands keep working; an old form of a command may print one line with the new one | Upgrades |
 | `0.x.0` | A command, a document or a default changes or goes away, or data, configuration or state move to another place | Reads the changelog, then upgrades |
 | `1.0.0` | The commands, the documents and the output columns are declared stable | |
 
-A security fix or a wrong result may have to refuse something that worked, even in `0.3.x`. The changelog then says so under `Changed` or `Fixed`.
+A security fix or a wrong result may have to refuse something that worked, even in `0.4.x`. The changelog then says so under `Changed` or `Fixed`.
 
 ## Release procedure
 
