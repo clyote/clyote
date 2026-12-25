@@ -51,6 +51,9 @@ pub enum RepairRefusalCode {
     CursorFormatCoarser,
     /// `--dedup replace` on a stream whose saved position may have dropped partitions.
     PartitionStateFull,
+    /// `--dedup replace` on a date partitioned stream whose `add_fields` writes the cursor after
+    /// its records were judged by it.
+    ReplaceAddedCursor,
 }
 
 impl RepairRefusalCode {
@@ -80,6 +83,7 @@ impl RepairRefusalCode {
             Self::BoundUnrepresentable => "CLY-REPAIR-BOUND-UNREPRESENTABLE",
             Self::CursorFormatCoarser => "CLY-REPAIR-CURSOR-FORMAT-COARSER",
             Self::PartitionStateFull => "CLY-REPAIR-PARTITION-STATE-FULL",
+            Self::ReplaceAddedCursor => "CLY-REPAIR-REPLACE-ADDED-CURSOR",
         }
     }
 }
@@ -214,6 +218,9 @@ pub struct RepairResolution {
     /// The stream's output declares the cursor column `date-time`, so what the destination stores
     /// is the instant in its own form and not the text the source sent.
     cursor_is_datetime_column: bool,
+    /// The repair replaces, `add_fields` writes the cursor and `transform_before_filtering` is not
+    /// set (see [`Self::replace_warning`]).
+    judged_before_add: bool,
 }
 
 impl RepairResolution {
@@ -343,6 +350,17 @@ impl RepairResolution {
     /// The stream's cursor field name.
     pub fn cursor_field(&self) -> &str {
         &self.cursor.field
+    }
+
+    /// What a replacing repair says before it runs on a stream where the rows it removes and the
+    /// records it writes are judged by different values of the cursor.
+    pub fn replace_warning(&self) -> Option<String> {
+        self.judged_before_add.then(|| {
+            format!(
+                "add_fields writes the cursor `{}` after a record is judged by it, so replace can keep a row twice or remove one it does not write again; set transform_before_filtering: true on the stream",
+                self.cursor.field
+            )
+        })
     }
 
     /// `at` as a record could hold it, one value for each format the cursor reads records in.
@@ -1128,16 +1146,9 @@ impl ExecutionPlan {
                 "the documents give another cursor or output identity than the committed view; restore the documents the view was written with",
             );
         }
-        // A state over its limit drops partitions, oldest cursor first, until it fits, so one
-        // that has dropped any stands within an entry or two of the limit. A repair does not
-        // read a partition without a cursor, and `replace` would delete its rows.
-        if request.dedup == RepairDedup::Replace
-            && compiled.partitioned_state()
-            && serde_json::to_vec(&checkpoint.value)
-                .is_ok_and(|state| state.len() > MAX_CURSOR_STATE_BYTES - 256)
-        {
-            // An open replacing repair of the range would refuse the other values as an overlap.
-            let abandon = repairs
+        // An open replacing repair of the range would refuse the other values as an overlap.
+        let abandon = || {
+            repairs
                 .and_then(|repairs| {
                     repairs.entries.values().find(|entry| {
                         entry.status == RepairStatus::Open
@@ -1148,11 +1159,40 @@ impl ExecutionPlan {
                 })
                 .map_or_else(String::new, |open| {
                     format!("abandon the open repair {} first, and ", open.id)
-                });
+                })
+        };
+        // Without `transform_before_filtering` a record of the source is judged by the cursor it
+        // was sent with, and a row of the destination by the one `add_fields` wrote: a replacing
+        // window can then keep a row it writes again, or remove one it does not write.
+        let judged_before_add = request.dedup == RepairDedup::Replace
+            && !compiled.transform_before_filtering
+            && compiled
+                .transformations
+                .iter()
+                .any(|transform| transform.adds_to_field(&cursor.field));
+        if judged_before_add && self.date_partitioning_of(index).is_some() {
+            return Err(RepairRefusal::new(
+                Code::ReplaceAddedCursor,
+                format!(
+                    "add_fields writes the cursor `{}` after a record is judged by it, so replace cannot tell which rows of the period to remove; {}use --dedup skip_existing or when_changed, with a primary key. transform_before_filtering: true on the stream allows replace, but changes the identity of its output, so set it in a Pipeline with a new id and a destination of its own, which loads the stream again",
+                    cursor.field,
+                    abandon()
+                ),
+            ));
+        }
+        // A state over its limit drops partitions, oldest cursor first, until it fits, so one
+        // that has dropped any stands within an entry or two of the limit. A repair does not
+        // read a partition without a cursor, and `replace` would delete its rows.
+        if request.dedup == RepairDedup::Replace
+            && compiled.partitioned_state()
+            && serde_json::to_vec(&checkpoint.value)
+                .is_ok_and(|state| state.len() > MAX_CURSOR_STATE_BYTES - 256)
+        {
             return Err(RepairRefusal::new(
                 Code::PartitionStateFull,
                 format!(
-                    "the stream has more partitions than its saved position can hold, so the repair cannot tell which ones to read again; {abandon}use --dedup skip_existing or when_changed"
+                    "the stream has more partitions than its saved position can hold, so the repair cannot tell which ones to read again; {}use --dedup skip_existing or when_changed",
+                    abandon()
                 ),
             ));
         }
@@ -1200,6 +1240,7 @@ impl ExecutionPlan {
             (compiled.partition.is_some(), !bounded),
         );
         resolution.run_id = run_id;
+        resolution.judged_before_add = judged_before_add;
         Ok(resolution)
     }
 
@@ -1253,6 +1294,7 @@ impl ExecutionPlan {
             cursor,
             span,
             cursor_is_datetime_column,
+            judged_before_add: false,
         }
     }
 

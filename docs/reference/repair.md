@@ -414,6 +414,19 @@ What a failure leaves behind:
   the manifest reads now.
 - A repair that reads every object of the view takes longer the larger the view, inside the run's deadline, and an
   object above 256 MiB stops it.
+- A `replace` of a date partitioned stream whose `add_fields` writes the cursor's field is refused with
+  `CLY-REPAIR-REPLACE-ADDED-CURSOR`, before anything is read or removed, unless the stream sets
+  `transform_before_filtering: true`. Without that setting a record of the source is judged by the cursor it was
+  sent with, and a row of the destination by the one `add_fields` wrote. Repair such a stream with `skip_existing`
+  or `when_changed`, which need a primary key.
+- Turning `transform_before_filtering` on for a date partitioned stream changes the identity of its output: the
+  next run is then refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, and a repair with
+  `CLY-REPAIR-IDENTITY-MISMATCH`. Set it in a Pipeline with a new id and a destination of its own, which loads the
+  stream again. `clyote reset state` releases the identity too, but the next run then reads the stream from its
+  start and appends those rows beside the ones there.
+- A stream without date partitioning, a table included, is not refused. `plan` warns `add_fields_writes_cursor`
+  and `run` says the same once: `replace` can keep a row twice or remove one. `transform_before_filtering: true`
+  prevents it, and does not change the identity of such a stream.
 - The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.
@@ -949,6 +962,7 @@ The command asks a person before every repair that writes or is ended, so `repai
 | `CLY-REPAIR-DEDUP-READ` | The committed rows of a folder could not be read for deduplication, so nothing of the window was committed. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-REPLACE-MEMORY` | `--dedup replace` on an object store: the objects that hold rows of a window's period do not fit the memory budget to be rewritten without them. Nothing was committed or deleted. | Raise `--memory-limit-bytes`, or use a shorter `--step`. |
 | `CLY-REPAIR-PARTITION-STATE-FULL` | `--dedup replace` on a stream with a cursor for each partition whose saved position is full, so it may have dropped partitions. | Use `--dedup skip_existing` or `when_changed`, with a primary key. Abandon an open replacing repair first. |
+| `CLY-REPAIR-REPLACE-ADDED-CURSOR` | `--dedup replace` on a date partitioned stream whose `add_fields` writes the cursor, without `transform_before_filtering: true`. | Use `--dedup skip_existing` or `when_changed`, with a primary key. The setting allows `replace`, but changes the output identity: set it in a Pipeline with a new id and destination. |
 | `CLY-REPAIR-REPLACE-IGNORED` | `--dedup replace`: a partition or parent answered with an ignored error that is not a 404 or a 410. Nothing of the window was committed or deleted. | Run the repair again when the source answers, or use `--dedup skip_existing` or `when_changed`. If a partition or parent never answers, leave it out of the stream's list: `replace` then deletes its rows of the period. |
 | `CLY-REPAIR-REPLACE-READ` | `--dedup replace` on an object store: the objects that hold rows of a window's period could not be read. Nothing was committed or deleted. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-CURSOR-MISSING` | A row of the window has no cursor value. | Fix the manifest's cursor field; nothing of the window was committed. |
