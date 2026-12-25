@@ -408,6 +408,8 @@ fn written_json_reads_back_as_the_value_it_was() {
     for value in [
         json!({"id": 1, "payload": "{\"a\":\"line\\nbreak\"}", "n": number}),
         json!({"a": {marker: "1"}}),
+        json!({"a": {"$serde_json::private::RawValue": "1"}}),
+        json!({"a": {"$serde_json::private::RawValue": "no JSON"}}),
         json!([{marker: "x", "payload": "\\"}, {"payload": format!("{{\"{marker}\":\"1\"}}")}]),
     ] {
         let bytes = serde_json::to_vec(&value).unwrap();

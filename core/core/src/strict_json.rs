@@ -52,12 +52,12 @@ pub fn parse_strict_json(bytes: &[u8]) -> Result<Value, serde_json::Error> {
 }
 
 /// [`parse_strict_json`] of bytes that this process wrote, such as the rows of a spill file. The
-/// writer repeats no key and escapes no letter, so only a text that spells the private number key
-/// can hold it. The others take the plain reader: one escape sends a text through the strict one
-/// byte by byte, and every row with a payload column has some.
+/// writer repeats no key and escapes no letter, so only a text that spells a private key of
+/// serde_json (of a number, or of a raw value where a build turns those on) can hold one. The
+/// others take the plain reader: one escape sends a text through the strict one byte by byte, and
+/// every row with a payload column has some.
 pub fn parse_written_json(bytes: &[u8]) -> Result<Value, serde_json::Error> {
-    let spelled = std::str::from_utf8(bytes)
-        .is_ok_and(|text| text.contains(ARBITRARY_PRECISION_NUMBER_TOKEN));
+    let spelled = std::str::from_utf8(bytes).is_ok_and(|text| text.contains(PRIVATE_KEY_PREFIX));
     if spelled {
         parse_strict_json(bytes)
     } else {
@@ -601,6 +601,8 @@ impl<'de> Visitor<'de> for StrictDiscardVisitor<'_> {
 }
 
 const ARBITRARY_PRECISION_NUMBER_TOKEN: &str = "$serde_json::private::Number";
+/// What every private key of serde_json starts with.
+const PRIVATE_KEY_PREFIX: &str = "$serde_json::private::";
 
 enum MapKey {
     NumberToken,
