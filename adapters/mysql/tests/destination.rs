@@ -2084,6 +2084,32 @@ fn a_lost_lease_stops_the_next_window_commit() {
 
 #[test]
 #[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
+fn a_fenced_window_commit_changes_no_table() {
+    let mut world = World::new("fencedtable");
+    let loaded = windowed(&mut world, "append");
+    let failed = {
+        let mut http = WatchedHttp {
+            inner: daily(),
+            watch: |day: &str| {
+                // Another holder writes the pointer and drops the table while the second window
+                // is read: a commit that made its table first would create it again.
+                if day == "2024-01-02" {
+                    admin().run(&format!(
+                        "UPDATE {} SET generation = generation + 1 WHERE path = 'pipelines/items-pipeline/commit-pointer.json'",
+                        world.table("clyote_control_objects")
+                    ));
+                    admin().run(&format!("DROP TABLE {}", world.table("clyote_items")));
+                }
+            },
+        };
+        run_daily(&loaded, "run-1", &mut http, 1_000)
+    };
+    assert_ne!(run_outcome_state(&failed).0, "succeeded");
+    assert!(!world.table_exists("clyote_items"));
+}
+
+#[test]
+#[ignore = "needs a disposable loopback MySQL: CLYOTE_TEST_MYSQL_DISPOSABLE=1, CLYOTE_TEST_MYSQL_PORT and CLYOTE_TEST_MYSQL_PASSWORD"]
 fn a_load_killed_at_every_commit_equals_an_uninterrupted_load() {
     let expected = {
         let mut world = World::new("whole");
