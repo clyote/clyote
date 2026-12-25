@@ -30,10 +30,12 @@
 //! **A write whose answer is lost** may have been taken by the store, so its tokens count as spent:
 //! the call is not made, the invocation goes on counting them, and its next write carries them.
 //!
-//! **The bound on overshoot** is the estimation error only. Output never exceeds the reserved
-//! `max_output_tokens_per_item`, so the total can be passed by at most the sum, over the calls in
-//! flight at once, of what each call's actual input exceeds its estimate. (Each call reserves on its
-//! own: one write per call, not one per batch of `rate.max_concurrency`; the bound is the same.)
+//! **The bound on overshoot** is the estimation error only, for the calls that report their usage.
+//! Output never exceeds the reserved `max_output_tokens_per_item`, so the total can be passed by at
+//! most the sum, over the calls in flight at once, of what each call's actual input exceeds its
+//! estimate. (Each call reserves on its own: one write per call, not one per batch of
+//! `rate.max_concurrency`; the bound is the same.) A call that ends with no usage, after a timeout for
+//! example, settles at zero, although the provider may bill it: the bound does not cover that.
 //! A batch job holds its own entry, `job-<job id>.json` in the same folder: before the job is sent its
 //! upper bound (the input it carries and the most output it may return) is written as `reserved`,
 //! the period's total is read, and the hold is taken back when the total would pass the limit. Two

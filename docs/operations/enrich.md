@@ -315,7 +315,8 @@ By default, an HTTPS `enrich.<stage>.model.endpoint` must use `aiplatform.google
 `<region>-aiplatform.googleapis.com` on port 443. Set `enrich.<stage>.model.allow_custom_endpoint: true` to send the
 Google bearer token to a trusted HTTPS proxy. A loopback HTTP endpoint with an explicit port receives a
 placeholder token. `clyote enrich` sends a `file://` audio path inline only to a loopback endpoint or with
-`allow_inline_audio: true`.
+`allow_inline_audio: true`. The path of the audio must come from the `files` of a stream. Do not take it from a field of
+the source: the file or object that the field names is then read and sent to the model.
 
 The price list in `enrich.<stage>.model.pricing` applies to all models in the stage. It feeds the USD figures of reports and
 plans only: no limit is stated in USD. `clyote enrich` warns with `ENR-PRICING-MISSING` and reports zero USD when prices are
@@ -534,6 +535,13 @@ no other, so what reaches the model is on the list. Read it before the first run
 A prompt or `metadata` template has limits in each render: 256 KiB of template, 10000000 steps of the engine and
 64 MiB of text. A template that passes one, such as a loop inside a loop with no end in practice, fails that operation
 on that row with `ENR-PROMPT-LIMIT` in `_clyote_enrich_errors_json`.
+
+**Text of the source can steer its own answer.** The model is given the instructions of an operation (the built-in ones,
+`prompt:`, the `instructions` of a field) apart from the input of the row: what `from` reads, and `metadata`. A text in
+that input can still argue for a label or a score among the allowed ones, and put what it likes in a free text column, so
+check an answer that decides something before you act on it. In that case, do not put a field of the source in `prompt:`
+either (`{{ input.name }}`, `{{ text }}`, `{{ metadata }}`), because its text is then part of your instructions: give the
+model the row through `from` and `metadata`.
 
 ## Sending less to the model: `allow_input`
 
@@ -781,7 +789,8 @@ no row filter yet. The stub passes `clyote validate`; run it once with its own i
 `clyote enrich` bounds what it spends in tokens, input plus output, the unit the provider bills. Three limits apply, and
 a call is checked against them in this order before it is made: the call, the stage, the installation. Before a call
 `clyote enrich` reserves its worst case (the input it will send plus `max_output_tokens`), and after the call it settles the
-reservation against what the call cost. A limit therefore stops the run before the call that would pass it.
+reservation against what the call cost. A limit therefore stops the run before the call that would pass it. A call that
+ends with no usage from the provider, for example after a timeout, counts as zero, although the provider may bill it.
 
 | Limit | Where it is set | What it bounds |
 | --- | --- | --- |
