@@ -1,5 +1,5 @@
 //! Snowflake SQL API v2 client:
-//! - `POST /api/v2/statements` with `requestId` (UUID) and `retry=true` on idempotent retries.
+//! - `POST /api/v2/statements` with `requestId` (UUID).
 //! - Asynchronous statement polling via `GET /api/v2/statements/{statementHandle}`.
 //! - Pure-Rust HTTPS through the shared hardened client (no Snowflake driver, no C library).
 
@@ -305,7 +305,6 @@ pub struct SqlApiConfig {
 }
 
 /// Submit a statement (or multi-statement block) with an explicit `request_id` and poll until completion.
-#[allow(clippy::too_many_arguments)]
 pub fn execute_statement(
     http: &mut dyn SnowflakeHttpPort,
     config: &SqlApiConfig,
@@ -313,7 +312,6 @@ pub fn execute_statement(
     statement_count: usize,
     bindings: Option<&BTreeMap<String, BindParam>>,
     request_id: &str,
-    is_retry: bool,
     now_secs: i64,
 ) -> Result<Option<Vec<Vec<Option<String>>>>, SqlApiError> {
     let (auth_val, token_type) = auth_headers(&config.auth, now_secs)?;
@@ -364,10 +362,7 @@ pub fn execute_statement(
         serde_json::to_string(&payload).map_err(|e| SqlApiError::InvalidResponse(e.to_string()))?;
 
     let base = config.base_url.trim_end_matches('/');
-    let mut url = format!("{base}/api/v2/statements?async=true&requestId={request_id}");
-    if is_retry {
-        url.push_str("&retry=true");
-    }
+    let url = format!("{base}/api/v2/statements?async=true&requestId={request_id}");
 
     let response = http.send(SqlApiMethod::Post, &url, &headers, Some(&body_json))?;
     let mut state = classify_response(&response)?;

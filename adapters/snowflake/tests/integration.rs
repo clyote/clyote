@@ -3035,7 +3035,6 @@ fn snowflake_live_account_round_trip() {
             1,
             None,
             &uuid::Uuid::new_v4().to_string(),
-            false,
             chrono::Utc::now().timestamp(),
         )
         .unwrap()

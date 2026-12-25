@@ -75,7 +75,6 @@ impl Session {
             1,
             (!bindings.is_empty()).then_some(&bindings),
             &request,
-            false,
             chrono::Utc::now().timestamp(),
         )
         .map(Option::unwrap_or_default)
@@ -97,7 +96,6 @@ impl Session {
             statements.len(),
             None,
             &request,
-            false,
             chrono::Utc::now().timestamp(),
         )
         .map(|_| ())

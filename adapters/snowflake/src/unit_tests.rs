@@ -106,7 +106,6 @@ fn a_statement_still_running_is_polled_until_it_answers() {
         1,
         None,
         "req-uuid-1",
-        false,
         1_700_000_000,
     )
     .expect("the poll answers");
