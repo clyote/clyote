@@ -30,6 +30,11 @@ const ALLOWED_EMAILS: &[(&str, &str)] = &[(
 /// Email addresses allowed in one file: `(file, address, reason)`. Each entry must still match.
 const ALLOWED_EMAILS_IN_FILE: &[(&str, &str, &str)] = &[
     (
+        "docs/reference/sources/postgres.md",
+        "loader@example-project.iam",
+        "the database user of an invented service account, as Cloud SQL names it",
+    ),
+    (
         "docs/operations/deployment-contract.md",
         "-compute@developer.gserviceaccount.com",
         "names the suffix of Google's default Compute Engine account in a rule; it is no address",

@@ -71,7 +71,7 @@ fn the_messages_of_two_runs_carry_the_context_of_their_run() {
     let _ = clyote_pubsub::destination::register_destination();
     let documents = buffered_run::Documents::new("pubsub");
     let loaded = documents.load(&format!(
-        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
+        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\nendpoint: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     const FIRST: i64 = 1_780_000_000;
@@ -132,7 +132,7 @@ fn a_topic_is_not_compared_for_schema_drift() {
     let _ = clyote_pubsub::destination::register_destination();
     let documents = buffered_run::Documents::new("pubsub-drift");
     let loaded = documents.load(&format!(
-        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\napi_root: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
+        "type: pubsub\nproject: acme-gcp\ntopic: raw-events\nendpoint: https://pubsub.example/v1\naccess_token_secret: env:CLYOTE_TEST_PUBSUB_TOKEN\nbatch_size: 2\nwrite_mode: append\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     assert!(!loaded.plan.schema_drift_checked());

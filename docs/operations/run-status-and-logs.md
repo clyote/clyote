@@ -435,7 +435,7 @@ again. They are written to the output only; nothing about them is stored in the 
 
 | Field | Values |
 | --- | --- |
-| `retry_class` | `transient`: no response, 408, 429, a 5xx, a retry-wait or run budget, the run deadline, a token endpoint that stayed unavailable. `config`: 401, 403, a refused or missing token, a secret that failed. `input`: another 4xx, a redirect, an invalid manifest or configuration. `unknown`: anything else. |
+| `retry_class` | `transient`: no response, 408, 429, a 5xx, a retry-wait or run budget, the run deadline, a token endpoint that stayed unavailable. `config`: 401, 403, a refused or missing token, a secret that failed, data of another output contract. `input`: another 4xx, a redirect, an invalid manifest or configuration. `unknown`: anything else. |
 | `retryable` | `false` for `config` and `input`, where running the same input again cannot succeed; `true` for `transient` and `unknown`. |
 
 Exit codes do not depend on these fields: a failed run exits `3`. A failure with no `retry_class` is read

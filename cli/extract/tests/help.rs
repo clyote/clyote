@@ -325,7 +325,7 @@ fn golden_help_json() {
         show_state["conflicts"]
             .as_array()
             .unwrap()
-            .contains(&serde_json::json!(["--pipeline", "name"]))
+            .contains(&serde_json::json!(["--select", "name"]))
     );
 
     // `validate` takes the kind as a word: its own position is out of the help.

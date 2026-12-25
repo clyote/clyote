@@ -1599,7 +1599,10 @@ fn an_output_of_another_contract_refuses_the_run_before_the_first_model_call() {
 
     assert_ne!(code, Some(0), "{result} {stderr}");
     let rendered = format!("{result} {stderr}");
-    assert!(rendered.contains("control_state_invalid"), "{rendered}");
+    assert!(
+        rendered.contains("CLY-CONTRACT-VERSION-MISSING"),
+        "{rendered}"
+    );
     assert!(rendered.contains("start in a new location"), "{rendered}");
     // No model call was paid for, and no token count was asked for.
     assert_eq!(generate_calls(&fake), 0, "{rendered}");

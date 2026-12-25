@@ -114,11 +114,7 @@ const COMMANDS: [&[&str]; 17] = [
 ];
 
 /// The commands that take the Pipeline by position only.
-const BY_POSITION: [&[&str]; 3] = [
-    &["validate", "pipeline"],
-    &["validate"],
-    &["show", "pipeline"],
-];
+const BY_POSITION: [&[&str]; 2] = [&["validate", "pipeline"], &["show", "pipeline"]];
 
 #[test]
 fn a_name_the_location_does_not_hold_is_refused_by_every_command() {

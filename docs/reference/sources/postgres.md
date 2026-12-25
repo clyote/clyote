@@ -148,7 +148,7 @@ extract:
     config:
       host: db.orders.example
       database: orders
-      username: loader@orders-project.iam
+      username: loader@example-project.iam
       auth: gcp_iam
 ```
 

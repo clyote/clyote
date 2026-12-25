@@ -94,7 +94,7 @@ fn conforms_to_output_contract() {
     let _ = clyote_sheets::destination::register_destination();
     let documents = buffered_run::Documents::new("sheets-conformance");
     let loaded = documents.load(&format!(
-        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
+        "type: sheets\nspreadsheet_id: sheet_1\nendpoint: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
         conformance::schema()
     ));
     let sent = Arc::new(Mutex::new(Vec::new()));

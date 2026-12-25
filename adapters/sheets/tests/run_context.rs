@@ -90,7 +90,7 @@ fn the_rows_of_two_runs_carry_the_context_of_their_run() {
     let _ = clyote_sheets::destination::register_destination();
     let documents = buffered_run::Documents::new("sheets");
     let loaded = documents.load(&format!(
-        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
+        "type: sheets\nspreadsheet_id: sheet_1\nendpoint: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     const FIRST: i64 = 1_780_000_000;
@@ -138,7 +138,7 @@ fn a_tab_is_not_compared_for_schema_drift() {
     let _ = clyote_sheets::destination::register_destination();
     let documents = buffered_run::Documents::new("sheets-drift");
     let loaded = documents.load(&format!(
-        "type: sheets\nspreadsheet_id: sheet_1\napi_root: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
+        "type: sheets\nspreadsheet_id: sheet_1\nendpoint: https://sheets.example/v4\naccess_token_secret: env:CLYOTE_TEST_SHEETS_TOKEN\nwrite_mode: overwrite\nschema: {}\n",
         json!({"type": "object", "properties": properties()})
     ));
     assert!(!loaded.plan.schema_drift_checked());

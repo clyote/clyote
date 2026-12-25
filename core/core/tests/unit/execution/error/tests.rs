@@ -241,6 +241,8 @@ fn a_failure_names_whether_running_again_can_end_differently() {
         ("deadline_exceeded", "transient"),
         ("execution_failed", "unknown"),
         ("CLY-EXECUTION-EGRESS-REFUSED", "config"),
+        ("CLY-CONTRACT-VERSION-MISSING", "config"),
+        ("CLY-CONTRACT-VERSION-NEWER", "config"),
         ("CLY-TRANSFORM-LIMIT-EXCEEDED", "config"),
         ("CLY-TRANSFORM-SQL-INVALID", "input"),
         ("CLY-TRANSFORM-PRIMARY-KEY-NULL", "input"),

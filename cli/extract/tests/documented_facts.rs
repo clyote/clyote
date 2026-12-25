@@ -110,7 +110,7 @@ fn the_command_reference_names_every_experimental_command() {
         .expect("the repair row");
     assert!(repair.contains("[--dedup <value>]"), "{repair}");
     assert!(repair.contains("Without `--dedup`"), "{repair}");
-    // `source_conformance.rs` replays the recordings in the Gate.
+    // `source_conformance.rs` replays what was recorded, in the Gate.
     assert!(!reference.contains("have not been run"));
 }
 

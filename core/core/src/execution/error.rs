@@ -1124,6 +1124,8 @@ pub fn retry_class(
         Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
         Some("CLY-PROTECT-KEY-INVALID") => "config",
+        // The data is of another contract until the program or the place is another.
+        Some(crate::commit::VERSION_MISSING | crate::commit::VERSION_NEWER) => "config",
         Some("CLY-PROTECT-FIELD-MISMATCH") => "input",
         // The SQL names what it names until somebody writes it another way.
         Some(
