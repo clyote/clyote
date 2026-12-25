@@ -199,7 +199,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
 }
 
 /// The windows of `step` from `begin` to `end`, both asked for, each ending one granularity
-/// before the next begins. At most `most`; the flag says that more were left.
+/// before the next begins and none longer than the cursor's own step. At most `most`; the flag
+/// says that more were left.
 pub(super) fn windows_between(
     cursor: &Cursor,
     mut begin: DateTime<Utc>,
@@ -214,9 +215,17 @@ pub(super) fn windows_between(
             more = true;
             break;
         }
+        let longest = match cursor.step {
+            Some(CursorStep::Fixed(longest)) => begin.checked_add_signed(longest),
+            Some(CursorStep::Months(months)) => {
+                begin.checked_add_months(chrono::Months::new(months))
+            }
+            None => None,
+        };
         let next = begin
             .checked_add_signed(step)
             .ok_or(ExecutionError::Configuration)?;
+        let next = longest.map_or(next, |longest| next.min(longest));
         let upper = next
             .checked_sub_signed(cursor.granularity)
             .ok_or(ExecutionError::Configuration)?

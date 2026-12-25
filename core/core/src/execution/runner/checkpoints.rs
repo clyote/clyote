@@ -84,6 +84,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         } else {
             // A later window reads the boundary records again, as after a commit.
             let records = self.checkpoint_boundary_at(index, Some(&candidate));
+            self.keep_finished(index, &candidate, &records);
             self.restart_boundary(index, &candidate, records);
         }
         if cursor.end_option.is_some() {
