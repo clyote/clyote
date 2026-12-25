@@ -449,6 +449,9 @@ impl Secrets {
         reference: &str,
         timeout: Duration,
     ) -> Result<SecretValue, ExecutionError> {
+        // A build with no store reads nothing that takes time.
+        #[cfg(not(any(feature = "secrets", feature = "aws-secrets")))]
+        let _ = timeout;
         // An AWS reference goes to the AWS reader, in a build that has one; a build without it has
         // no route for the reference, and no AWS call is made to resolve it.
         #[cfg(feature = "aws-secrets")]

@@ -254,6 +254,12 @@ fn named_spill_dir(
 
 /// `resources.dedup_spill_dir` of `settings.yaml`. A command of `clyote mcp` does not take it: it
 /// would be a write outside the working directory, to a place a file an agent can write names.
+#[cfg(any(
+    feature = "gcs",
+    feature = "localfs",
+    feature = "object",
+    feature = "derived"
+))]
 fn file_spill_dir() -> Option<std::path::PathBuf> {
     if crate::cli::started_by_mcp() {
         return None;
@@ -265,6 +271,12 @@ fn file_spill_dir() -> Option<std::path::PathBuf> {
 
 /// Whether the spill directory of this process is the one `settings.yaml` names, so that what is
 /// said of it names the file and not the variable.
+#[cfg(any(
+    feature = "gcs",
+    feature = "localfs",
+    feature = "object",
+    feature = "derived"
+))]
 pub(crate) fn spill_named_by_settings() -> bool {
     std::env::var_os(clyote_core::product::env::DEDUP_SPILL_DIR).is_none_or(|dir| dir.is_empty())
         && file_spill_dir().is_some()
