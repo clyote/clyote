@@ -313,14 +313,15 @@ fn a_file_of_several_stripes_reads_back_every_row_in_order() {
 }
 
 #[test]
-fn a_file_with_other_columns_is_refused_not_misread() {
+fn a_file_with_other_columns_is_read_by_name_not_by_position() {
     let rows = vec![json!({"id": 1, "name": "a", "_clyote_record_json": "{}"})];
     let schema = json!({"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}});
     let objects = orc_objects(&schema, &[rows], 10);
     let other = json!({"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}, "label": {"type": "string"}}});
+    // `name` is left out and `label` is null: no value moves from one column to another.
     assert_eq!(
-        decode_orc_records(&objects[0], &other, 1 << 30, 100).unwrap_err(),
-        ExecutionError::Unsupported
+        decode_orc_records(&objects[0], &other, 1 << 30, 100).unwrap(),
+        vec![json!({"id": 1, "label": null, "_clyote_record_json": "{}"})]
     );
 }
 
@@ -430,34 +431,24 @@ fn a_file_written_before_an_optional_column_was_added_reads_with_null_there() {
 }
 
 #[test]
-fn a_difference_other_than_an_added_optional_column_is_still_refused_by_the_orc_reader() {
+fn a_difference_no_earlier_schema_explains_is_still_refused_by_the_orc_reader() {
     let plain = json!({"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}});
-    let wide = json!({"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}, "name": {"type": "string"}, "region": {"type": "string"}}});
     let required_name = json!({"type": "object", "required": ["id", "name"], "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}});
     let retyped = json!({"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}, "name": {"type": "integer"}}});
-    let renamed = json!({"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}, "label": {"type": "string"}}});
     let written = |schema: &Value, row: Value| orc_objects(schema, &[vec![row]], 10).remove(0);
     let old = written(
         &plain,
         json!({"id": 1, "name": "a", "_clyote_record_json": "{}"}),
-    );
-    let with_region = written(
-        &wide,
-        json!({"id": 1, "name": "a", "region": "x", "_clyote_record_json": "{}"}),
     );
     let without_name = written(
         &json!({"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}}}),
         json!({"id": 1, "_clyote_record_json": "{}"}),
     );
     let cases = [
-        // A column the view no longer has.
-        (&with_region, &plain),
         // A column the view requires, and the file does not hold.
         (&without_name, &required_name),
-        // A column whose type changed.
+        // A type that no approved change gives.
         (&old, &retyped),
-        // A column under another name.
-        (&old, &renamed),
     ];
     for (bytes, schema) in cases {
         assert_eq!(

@@ -56,7 +56,7 @@ fn rejects_incompatible_projected_types_and_uses_property_format_only() {
 }
 
 #[test]
-fn dedup_requires_nonnullable_required_keys_and_at_most_three_keys() {
+fn dedup_requires_nonnullable_required_keys_and_clusters_by_three() {
     let mut nullable = destination_config("append_deduped");
     nullable["schema"]["properties"]["id"]["type"] = json!(["integer", "null"]);
     assert!(
@@ -94,13 +94,13 @@ fn dedup_requires_nonnullable_required_keys_and_at_most_three_keys() {
         "id":{"type":"integer"},"k2":{"type":"string"},"k3":{"type":"string"},"k4":{"type":"string"},"payload":{"type":"object"}
     });
     many_keys["schema"]["required"] = json!(["id", "k2", "k3", "k4"]);
+    // BigQuery clusters by at most four columns, so the fourth key column is left out of them.
     let config = DestinationConfig::parse(&many_keys).unwrap();
     assert_eq!(
         config
             .table_definition(&["id".into(), "k2".into(), "k3".into(), "k4".into()])
-            .unwrap_err()
-            .path,
-        "/primary_key"
+            .unwrap()["clustering"]["fields"],
+        json!(["_clyote_extracted_at", "id", "k2", "k3"])
     );
 }
 

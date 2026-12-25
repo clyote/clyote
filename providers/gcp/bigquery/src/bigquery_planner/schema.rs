@@ -330,8 +330,7 @@ impl DestinationConfig {
             .iter()
             .map(|field| field.name.as_str())
             .collect::<std::collections::BTreeSet<_>>();
-        if primary_keys.len() > 3
-            || !names.contains(self.partition_column())
+        if !names.contains(self.partition_column())
             || primary_keys.iter().any(|key| {
                 !names.contains(key.as_str())
                     || key == self.partition_column()
@@ -368,7 +367,8 @@ impl DestinationConfig {
             })
             .collect::<Vec<_>>();
         let mut clustering = vec![self.partition_column().to_owned()];
-        clustering.extend(primary_keys.iter().cloned());
+        // BigQuery clusters a table by at most four columns; a longer key still decides the rows.
+        clustering.extend(primary_keys.iter().take(3).cloned());
         Ok(serde_json::json!({
             "schema":{"fields":schema_fields},
             "timePartitioning":{"type":"DAY","field":self.partition_column()},

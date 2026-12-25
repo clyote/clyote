@@ -8,7 +8,7 @@ use super::{
 use crate::execution::SchemaValidation;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How one evaluation of a check ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -145,6 +145,8 @@ pub struct StreamTracker {
     /// previous unit: their difference is what the unit being read validated.
     validated: ValidationCounts,
     validated_before_unit: ValidationCounts,
+    /// The columns `record_as: flat` opened in the stream's table.
+    opened: BTreeSet<String>,
 }
 
 impl StreamTracker {
@@ -167,6 +169,7 @@ impl StreamTracker {
             unit: 0,
             validated: ValidationCounts::default(),
             validated_before_unit: ValidationCounts::default(),
+            opened: BTreeSet::new(),
         }
     }
 
@@ -179,13 +182,14 @@ impl StreamTracker {
         for record in records {
             if let Some(check) = &self.config.not_null {
                 for (field, nulls) in check.fields.iter().zip(&mut self.nulls) {
-                    if field.find(record).is_null() {
+                    if field.find_beside(record, &self.opened).is_null() {
                         *nulls = nulls.saturating_add(1);
                     }
                 }
             }
             if let Some(check) = &self.config.freshness {
-                match check.field.find(record).value().and_then(timestamp) {
+                let found = check.field.find_beside(record, &self.opened);
+                match found.value().and_then(timestamp) {
                     // A value far ahead of the run is a clock error: it says nothing of how
                     // fresh the data is, and it must not hide stale records beside it.
                     Some(instant) if instant > now + CLOCK_SKEW_ALLOWANCE => {
@@ -369,6 +373,14 @@ impl QualityRun {
             if let Some(stream) = self.streams.get_mut(index) {
                 stream.validated = ValidationCounts::of(validation);
             }
+        }
+    }
+
+    /// The columns `record_as: flat` opened in the stream at `index`: a check reads one as the
+    /// column it is, never as a field of the payload with its name.
+    pub(crate) fn opened_columns(&mut self, index: usize, columns: BTreeSet<String>) {
+        if let Some(stream) = self.streams.get_mut(&index) {
+            stream.opened = columns;
         }
     }
 

@@ -703,6 +703,11 @@ pub(crate) fn missing_column(
         .into_iter()
         .map(|(name, _)| name)
         .collect();
+    // A table that is not there, or that the account may not see, lists no column: the failure
+    // of the read is not about one of them.
+    if held.is_empty() {
+        return None;
+    }
     refuse_missing(listed, &held, &format!("{database}.{table}"))
 }
 
@@ -1660,6 +1665,34 @@ mod tests {
         fn rows(&mut self, statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
             self.0.rows(statement)
         }
+    }
+
+    /// A session whose statements all answer with no row.
+    struct NoRows;
+
+    impl CaptureSession for NoRows {
+        fn execute(&mut self, _statement: &str) -> Result<(), ExecutionError> {
+            Ok(())
+        }
+        fn text_rows(
+            &mut self,
+            _statement: &str,
+        ) -> Result<Vec<Vec<Option<String>>>, ExecutionError> {
+            Ok(Vec::new())
+        }
+        fn rows(&mut self, _statement: &str) -> Result<Vec<(Value, Vec<String>)>, ExecutionError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_table_that_lists_no_column_has_none_to_miss() {
+        let listed = ["id".to_owned(), "nope".to_owned()];
+        assert!(missing_column(&mut NoRows, "app", "orders", &listed).is_none());
+        assert!(matches!(
+            missing_column(&mut FakeSession::default(), "app", "orders", &listed),
+            Some(ExecutionError::SourceRefused(_))
+        ));
     }
 
     #[test]

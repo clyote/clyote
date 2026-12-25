@@ -312,7 +312,11 @@ manifest declares it, in the same folder of the destination.
 | `skip_existing` | its key is not already in the folder. | Yes. |
 | `when_changed` | no row with the same key and the same content is in the folder. | Yes. |
 
-- The content is the row's own columns. With [`record_as`](record-as.md) `json` or `flat` on an object store, `_clyote_record_json` is compared instead of the columns, as databases do.
+- The content is the row's own columns. With [`record_as`](record-as.md) `json` or `flat` on an object store,
+  `_clyote_record_json` is compared instead of the columns, as databases do. Two things follow. A change to
+  one of these values leaves the record as it was, so `when_changed` writes nothing for it and fills no column:
+  use `replace`. And the text of the record is compared as it is, without the normalisation described below: the same
+  instant written another way, or a `null` sent for a field that was left out, counts as a change.
 - "In the folder" counts the rows committed before the window and the rows the repair wrote earlier, so a key
   that the source returns twice is written once.
 - The folder is the `dt=` day the row is written to, for a date-partitioned stream, or the whole stream
@@ -417,9 +421,9 @@ What a failure leaves behind:
   object above 256 MiB stops it.
 - A `replace` of a date partitioned stream whose `add_fields` writes the cursor's field is refused with
   `CLY-REPAIR-REPLACE-ADDED-CURSOR`, before anything is read or removed, unless the stream sets
-  `transform_before_filtering: true`. Without that setting a record of the source is judged by the cursor it was
-  sent with, and a row of the destination by the one `add_fields` wrote. Repair such a stream with `skip_existing`
-  or `when_changed`, which need a primary key.
+  `transform_before_filtering: true`. Without that setting a record of the source that has the cursor field is
+  judged by the value it was sent with, and a row of the destination by the one `add_fields` wrote. Repair such a
+  stream with `skip_existing` or `when_changed`, which need a primary key.
 - Turning `transform_before_filtering` on for a date partitioned stream changes the identity of its output: the
   next run is then refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, and a repair with
   `CLY-REPAIR-IDENTITY-MISMATCH`. Set it in a Pipeline with a new id and a destination of its own, which loads the
@@ -427,7 +431,9 @@ What a failure leaves behind:
   start and appends those rows beside the ones there.
 - A stream without date partitioning, a table included, is not refused. `plan` warns `add_fields_writes_cursor`
   and `run` says the same once: `replace` can keep a row twice or remove one. `transform_before_filtering: true`
-  prevents it, and does not change the identity of such a stream.
+  prevents it, and does not change the identity of such a stream. Where the source sends no cursor field of its
+  own, each row is judged by the value `add_fields` wrote, as the destination holds it, so `replace` is right
+  there despite the warning.
 - The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.
@@ -585,6 +591,11 @@ A window keeps the rows whose cursor value lies in the window. A row the source 
 another window of the range is left to that window and is not counted: an API whose end bound is inclusive returns the
 next window's first row. A row outside the whole range is dropped and counted (`rows_outside_range`). A row without a
 cursor value, or with one the cursor's date format cannot read, fails the window with `CLY-REPAIR-CURSOR-MISSING`.
+
+Some streams have a cursor that the source does not send: a transformation writes it, as `add_fields` does from a
+nested field. Such a row is judged after the transformations, by the value the destination gets, and the
+`record_filter` of the stream runs before that. A row the source sends with the cursor field is judged by the value
+it was sent with, unless the stream sets `transform_before_filtering: true`.
 
 `from` and `to` must be exact in the cursor's format: a cursor written as a date cannot start a range at noon.
 Such a range is refused with `CLY-REPAIR-WINDOW-UNALIGNED`, which names the nearest exact instants. `--step` must

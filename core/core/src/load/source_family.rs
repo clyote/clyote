@@ -313,17 +313,16 @@ pub(super) fn load_registered_source(
     };
     // The run reads what the schemas were: see `ExecutionPlan::authored_schema_of`.
     let authored = record_as_word.is_some().then(|| destination.clone());
-    let (record_as, recast) = super::record_as::apply(
-        &mut destination,
-        record_as_word,
-        &super::record_as::Selection {
-            source_type: &source_type,
-            stage: derived,
-            // A family writes every stream with one schema.
-            per_stream: false,
-            streams,
-        },
-    )?;
+    let selection = super::record_as::Selection {
+        source_type: &source_type,
+        stage: derived,
+        // A family writes every stream with one schema.
+        per_stream: false,
+        streams,
+    };
+    let (record_as, recast) =
+        super::record_as::apply(&mut destination, record_as_word, &selection)?;
+    let keyless = super::record_as::keys_without_column(record_as, &destination, &selection);
     let destination_bytes = if recast {
         serde_json::to_vec(&destination).expect("a JSON value serializes")
     } else {
@@ -634,12 +633,13 @@ pub(super) fn load_registered_source(
         record_as == super::record_as::RecordAs::Json,
     )?;
     if let Some(authored) = authored.filter(|_| record_as != super::record_as::RecordAs::Fields) {
-        plan.set_record_columns(crate::mapping::RecordColumns::new(
+        let columns = crate::mapping::RecordColumns::new(
             record_as.word(),
             &stream_names,
             &authored,
             &destination,
-        ));
+        );
+        plan.set_record_columns(columns.without_columns(keyless));
     }
     let source_sha256 = sha256(&source_bytes);
     let pipeline_sha256 = sha256(&pipeline_bytes);

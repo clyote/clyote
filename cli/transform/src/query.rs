@@ -21,7 +21,7 @@ use clyote_core::commit::{
     MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
-use clyote_core::execution::DestinationFormat;
+use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
 use clyote_core::product::command::{CLI, OPS};
 use clyote_core::transform::Tool;
@@ -194,7 +194,12 @@ impl CommittedTable {
                 Ok(())
             },
         )
-        .map_err(|_| "a committed object could not be decoded within its memory".to_owned())?;
+        .map_err(|error| match error.primary_error() {
+            ExecutionError::Budget => {
+                "a committed object could not be decoded within its memory".to_owned()
+            }
+            _ => format!("a committed object could not be decoded ({})", error.code()),
+        })?;
         if rows != object.records {
             return Err("a committed object does not hold the rows its commit records".to_owned());
         }

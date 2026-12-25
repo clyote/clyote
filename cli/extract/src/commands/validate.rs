@@ -201,6 +201,12 @@ fn record_as_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serd
 /// records. `CLYOTE_CONTROL_BUCKET` may be set only where the run happens, so this is no refusal.
 fn load_warnings(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
     let mut warnings = cursor_warnings(loaded);
+    for (stream, keys) in loaded.plan.record_as_keys_without_column() {
+        warnings.push(format!(
+            "Stream {stream}: with record_as: json, no column for {}, as no schema declares it. Repair needs it: declare it in the schema.",
+            keys.join(", ")
+        ));
+    }
     if clyote_core::destinations::control_place_missing(
         &loaded.destination_type,
         &loaded.destination_bytes,

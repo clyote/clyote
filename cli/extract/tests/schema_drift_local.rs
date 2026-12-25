@@ -6,12 +6,14 @@
 //! in `object_store_emulators.rs`. A refused run writes nothing and does not move the cursor: the
 //! fake API counts the requests, and the commit pointer is compared before and after.
 
+#[path = "support/companion_binary.rs"]
+mod companion_binary;
 #[path = "support/document_args.rs"]
 mod document_args;
 use std::{
     io::{Read, Write},
     net::TcpListener,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output},
     sync::{
         Arc, Mutex,
@@ -21,7 +23,8 @@ use std::{
     time::Duration,
 };
 
-use clyote_core::commit::CommitControlPort;
+use clyote_core::commit::{CommitControlPort, ObjectRef, ViewCursor, read_view_increment};
+use clyote_core::execution::DestinationFormat;
 use clyote_local::LocalObjectStore;
 use serde_json::{Value, json};
 
@@ -197,6 +200,8 @@ const WITHOUT_NAME: &str =
     "{type: object, required: [id], properties: {id: {type: integer}, updated_at: {type: string}}}";
 const ID_AS_NUMBER: &str = "{type: object, required: [id], properties: {id: {type: number}, name: {type: string}, updated_at: {type: string}}}";
 const NAME_AS_INTEGER: &str = "{type: object, required: [id], properties: {id: {type: integer}, name: {type: integer}, updated_at: {type: string}}}";
+/// [`DEDUPED`] without `name`.
+const DEDUPED_WITHOUT_NAME: &str = "{type: object, required: [id], properties: {id: {type: integer}, updated_at: {type: string, format: date-time}}}";
 
 /// One stream written to a local store, one run at a time, each with the schema and the policy
 /// it is given.
@@ -205,6 +210,7 @@ struct Flow {
     api: Api,
     runs: usize,
     write_mode: &'static str,
+    format: &'static str,
 }
 
 impl Flow {
@@ -220,12 +226,19 @@ impl Flow {
             api,
             runs: 0,
             write_mode: "append",
+            format: "parquet",
         }
     }
 
     /// The stream is written in `write_mode` from now on.
     fn in_write_mode(mut self, write_mode: &'static str) -> Self {
         self.write_mode = write_mode;
+        self
+    }
+
+    /// The stream is written in files of `format`.
+    fn in_format(mut self, format: &'static str) -> Self {
+        self.format = format;
         self
     }
 
@@ -249,8 +262,9 @@ impl Flow {
         self.workspace.write(
             "destination.yaml",
             &format!(
-                "type: local\npath: {}\nformat: parquet\nwrite_mode: {}\nschema: {schema}\n{drift_line}",
+                "type: local\npath: {}\nformat: {}\nwrite_mode: {}\nschema: {schema}\n{drift_line}",
                 self.workspace.store().display(),
+                self.format,
                 self.write_mode
             ),
         );
@@ -307,6 +321,52 @@ impl Flow {
             .unwrap()
             .expect("the pointer exists");
         serde_json::from_slice(&object.bytes).unwrap()
+    }
+
+    /// The rows of the committed view, read as `format` under its committed schema, by `id`.
+    fn rows(&self, format: DestinationFormat) -> Vec<Value> {
+        let mut store = LocalObjectStore::open_existing(self.workspace.store()).unwrap();
+        let key = serde_json::to_string(&(None::<&str>, "items")).unwrap();
+        let mut rows: Vec<Value> = Vec::new();
+        let _: Option<_> = read_view_increment(
+            &mut store,
+            PIPELINE,
+            &key,
+            TIMEOUT,
+            None::<&ViewCursor>,
+            |store, identity, batch: &[ObjectRef]| {
+                let schema = clyote_core::commit::read_schema_document(
+                    store,
+                    PIPELINE,
+                    &identity.schema,
+                    TIMEOUT,
+                )
+                .map_err(|e| format!("{e:?}"))?
+                .ok_or("no schema document")?;
+                for object in batch {
+                    let bytes = store
+                        .read_output(object, 64 << 20, TIMEOUT)
+                        .map_err(|e| format!("{e:?}"))?;
+                    rows.extend(
+                        clyote_formats::decode_committed_records(
+                            format,
+                            &bytes,
+                            &schema,
+                            identity,
+                            64 << 20,
+                            1_000_000,
+                            512 << 20,
+                        )
+                        .map_err(|e| format!("{e:?}"))?,
+                    );
+                }
+                Ok::<(), String>(())
+            },
+            |e| format!("{e:?}"),
+        )
+        .unwrap();
+        rows.sort_by_key(|row| row["id"].as_i64());
+        rows
     }
 
     /// The part of the pointer a refused run must leave as it was: what is committed.
@@ -439,6 +499,72 @@ fn a_removed_field_is_accepted_by_default_and_refused_when_the_policy_says_refus
         [("CLY-SCHEMA-DRIFT-REMOVAL".to_owned(), "name".to_owned())],
         "{applied}"
     );
+}
+
+/// What `clyote-transform query` answers over the table of the last run's Pipeline.
+fn query(flow: &Flow, binary: &Path, sql: &str) -> Value {
+    let (_, pipeline) = document_args::last_documents().expect("the Pipeline of the last run");
+    let output = Command::new(binary)
+        .args(["query", "--json", "--sql", sql, "--pipeline"])
+        .arg(pipeline)
+        .env_remove("CLYOTE_CONTROL_BUCKET")
+        .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+        .current_dir(&flow.workspace.0)
+        .output()
+        .expect("run clyote query");
+    assert_eq!(output.status.code(), Some(0), "{}", rendered(&output));
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str(line).ok())
+        .unwrap_or_else(|| panic!("no JSON result: {}", rendered(&output)))
+}
+
+#[test]
+fn rows_written_before_a_field_left_are_read_in_every_format_and_write_mode() {
+    let transform = companion_binary::companion_binary("clyote-transform-cli", "clyote-transform");
+    for (word, format) in [
+        ("parquet", DestinationFormat::Parquet),
+        ("avro", DestinationFormat::Avro),
+        ("orc", DestinationFormat::Orc),
+        ("csv", DestinationFormat::Csv),
+        ("jsonl", DestinationFormat::Jsonl),
+    ] {
+        for (write_mode, before, after) in [
+            ("append", BASE, WITHOUT_NAME),
+            ("append_deduped", DEDUPED, DEDUPED_WITHOUT_NAME),
+        ] {
+            let case = format!("{word} {write_mode}");
+            let mut flow = Flow::new(&format!("earlier-{word}-{write_mode}"))
+                .in_format(word)
+                .in_write_mode(write_mode);
+            succeeded(&flow.run(before, "", ""));
+            flow.add_row(3);
+            // A deduplicated run reads the rows of the first one to write the new view.
+            succeeded(&flow.run(after, "", ""));
+
+            let rows = flow.rows(format);
+            let mut ids: Vec<i64> = rows.iter().filter_map(|row| row["id"].as_i64()).collect();
+            ids.dedup();
+            assert_eq!(ids, [1, 2, 3], "{case}: {rows:?}");
+            assert!(
+                rows.iter().all(|row| row.get("name").is_none()),
+                "{case}: {rows:?}"
+            );
+
+            let answer = query(&flow, &transform, "SELECT * FROM items ORDER BY id");
+            assert_eq!(answer["rows"], rows.len(), "{case}: {answer}");
+            let columns = answer["columns"].as_array().expect("the columns");
+            assert!(
+                columns.iter().any(|column| column == "id"),
+                "{case}: {answer}"
+            );
+            assert!(
+                columns.iter().all(|column| column != "name"),
+                "{case}: {answer}"
+            );
+        }
+    }
 }
 
 // -----------------------------------------------------------------------------------------------
