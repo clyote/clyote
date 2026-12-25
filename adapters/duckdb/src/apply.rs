@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 use crate::columns::{self, Column};
 use crate::{DestinationConfig, duckdb_json_path, quote_identifier, sql_literal};
 
+/// The temporary table with the one row of each key that a unit brings.
+const DEDUP_DELTA: &str = "clyote_dedup_delta";
+
 /// The SQL error code of a failed write: a value a column cannot take is named, nothing else is.
 pub(crate) fn write_failure(error: &duckdb::Error) -> String {
     if error.to_string().contains("Conversion Error") {
@@ -234,12 +237,12 @@ pub(crate) fn apply_stage(
                 .join(", ");
             // The winners of this run alone, one row per key.
             transaction
-                .execute_batch("DROP TABLE IF EXISTS temp.main.clyote_dedup_delta;")
+                .execute_batch(&format!("DROP TABLE IF EXISTS temp.main.{DEDUP_DELTA};"))
                 .map_err(|_| "database_write_failed".to_owned())?;
             transaction
                 .execute(
                     &format!(
-                        "CREATE TEMP TABLE clyote_dedup_delta AS SELECT {names} FROM (SELECT {selected}, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {}) AS winner_rank FROM clyote_stage WHERE clyote_stage.stream_index = ?) WHERE winner_rank = 1",
+                        "CREATE TEMP TABLE {DEDUP_DELTA} AS SELECT {names} FROM (SELECT {selected}, ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {}) AS winner_rank FROM clyote_stage WHERE clyote_stage.stream_index = ?) WHERE winner_rank = 1",
                         order.join(", ")
                     ),
                     duckdb::params![index as i64],
@@ -248,7 +251,7 @@ pub(crate) fn apply_stage(
             let (rows, bytes): (i64, i64) = transaction
                 .query_row(
                     &format!(
-                        "SELECT COUNT(*), COALESCE(SUM(strlen(CAST({} AS VARCHAR))), 0) FROM clyote_dedup_delta",
+                        "SELECT COUNT(*), COALESCE(SUM(strlen(CAST({} AS VARCHAR))), 0) FROM {DEDUP_DELTA}",
                         payload_name()
                     ),
                     [],
@@ -276,7 +279,7 @@ pub(crate) fn apply_stage(
                     .join(" AND ");
                 transaction
                     .execute_batch(&format!(
-                        "DELETE FROM {output_table} WHERE NOT EXISTS (SELECT 1 FROM clyote_dedup_delta d WHERE {same_key});"
+                        "DELETE FROM {output_table} WHERE NOT EXISTS (SELECT 1 FROM {DEDUP_DELTA} d WHERE {same_key});"
                     ))
                     .map_err(|_| "database_write_failed".to_owned())?;
             }
@@ -302,7 +305,7 @@ pub(crate) fn apply_stage(
                 .join(", ");
             transaction
                 .execute_batch(&format!(
-                    "INSERT INTO {output_table} ({names}) SELECT {names} FROM clyote_dedup_delta ON CONFLICT ({key_list}) DO UPDATE SET {assignments}{takes_over}; DROP TABLE clyote_dedup_delta;"
+                    "INSERT INTO {output_table} ({names}) SELECT {names} FROM {DEDUP_DELTA} ON CONFLICT ({key_list}) DO UPDATE SET {assignments}{takes_over}; DROP TABLE {DEDUP_DELTA};"
                 ))
                 .map_err(|_| "database_write_failed".to_owned())?;
         }
