@@ -858,7 +858,13 @@ fn a_clickhouse_publication_that_fails_is_answered_with_the_retry_status() {
     assert_eq!(answer.status, 503, "{answer:?}");
     assert_eq!(tables.lock().unwrap().visible, 0);
     let output = run.finish();
-    assert_eq!(result(&output)["status"], "failed", "{}", rendered(&output));
+    assert!(!output.status.success(), "{}", rendered(&output));
+    assert_eq!(
+        result(&output)["code"],
+        "clickhouse_http_error",
+        "{}",
+        rendered(&output)
+    );
 }
 
 #[cfg(feature = "localfs")]

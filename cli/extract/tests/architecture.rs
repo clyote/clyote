@@ -5012,6 +5012,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::object_failure",
     "clyote_core::output_contract",
     "clyote_core::parse_strict_json",
+    "clyote_core::parse_written_json",
     "clyote_core::product",
     "clyote_core::raw_names",
     "clyote_core::read_document_value",
