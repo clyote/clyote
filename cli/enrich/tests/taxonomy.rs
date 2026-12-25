@@ -562,7 +562,7 @@ fn a_backfill_from_an_input_column_keeps_what_the_stage_sends_and_spends() {
     let pipeline = world.pipeline(&fake.endpoint);
     let text = std::fs::read_to_string(&pipeline).unwrap().replace(
         "from: summary\n",
-        "from: input.memo_id\n            prompt: prompts/topic.j2\n            metadata: \"memo {{ input.memo_id }}\"\n            model: example-model-2\n",
+        "from: input.memo_id\n            prompt: prompts/topic.j2\n            metadata: \"memo {{ memo_id }}\"\n            model: example-model-2\n",
     );
     std::fs::write(&pipeline, text).unwrap();
     let id = approve_one_label(&world.world, &pipeline);
@@ -579,7 +579,7 @@ fn a_backfill_from_an_input_column_keeps_what_the_stage_sends_and_spends() {
     let classification = &operations["growth_topic"];
     assert_eq!(classification["from"], "input.memo_id");
     assert_eq!(classification["prompt"], "prompts/topic.j2");
-    assert_eq!(classification["metadata"], "memo {{ input.memo_id }}");
+    assert_eq!(classification["metadata"], "memo {{ memo_id }}");
     assert_eq!(classification["model"], "example-model-2");
 
     let calls = run_backfill(&world.world, &fake, &id, MEMOS);
@@ -608,7 +608,7 @@ fn a_backfill_from_the_audio_runs() {
 }
 
 #[test]
-fn a_backfill_of_a_stage_over_committed_rows_reads_them_through_its_own_view_manifest() {
+fn a_stage_over_committed_rows_is_reclassified_by_its_own_backfill_run() {
     let world = World::new("tax-backfill-view");
     let memos: Vec<Memo> = (0..3).map(|i| Memo::stored(&format!("r{i}"))).collect();
     world.publish_origin("origin-1", &memos);
@@ -650,21 +650,63 @@ fn a_backfill_of_a_stage_over_committed_rows_reads_them_through_its_own_view_man
     }});
     let pipeline = world.pipeline_file(ORIGIN_PIPELINE);
     std::fs::write(&pipeline, document.to_string()).unwrap();
-    let id = approve_one_label(&world, &pipeline);
-    assert_eq!(id, "topics-reclassify-growth_topic-v1");
+    let approve = |version: u32, description: &str| {
+        let draft = world.dir.join(format!("v{version}.draft.yaml"));
+        let text = ONE_LABEL_DRAFT
+            .replace("version: 1", &format!("version: {version}"))
+            .replace("description: A.", &format!("description: {description}"));
+        std::fs::write(&draft, text).unwrap();
+        let draft = draft.display().to_string();
+        let args = [
+            "taxonomy", "approve", "--draft", &draft, "--by", "owner", "--json",
+        ];
+        let (code, result, stderr) = parsed(
+            world
+                .enrich(&args, &pipeline)
+                .output()
+                .expect("run clyote enrich"),
+        );
+        assert_eq!(code, Some(0), "{result} {stderr}");
+        // No second Pipeline is written for rows this one committed: the run is named instead.
+        assert!(result["backfill"].is_null(), "{result}");
+        let command = result["reclassify_command"].as_str().unwrap_or("");
+        assert!(
+            command.ends_with(".topics --with-enrich --backfill growth_topic"),
+            "{result}"
+        );
+    };
+    approve(1, "A.");
+    let stub = world.pipeline_file("topics-reclassify-growth_topic-v1");
+    assert!(!stub.exists(), "{}", stub.display());
+    let (code, first, stderr) = world.run(&pipeline, "key-1");
+    assert_eq!(code, Some(0), "{first} {stderr}");
+    assert_eq!(generate_calls(&fake), 3);
 
-    let manifest = world
-        .dir
-        .join("../manifests")
-        .join(&id)
-        .join("manifest.yaml");
-    let view = read_yaml(&manifest);
-    assert_eq!(view["kind"], "clyote-view", "{view}");
-    assert_eq!(view["origin"]["pipeline_id"], ORIGIN_PIPELINE, "{view}");
-    let written = read_yaml(&world.pipeline_file(&id));
-    assert_eq!(written["extract"]["source"]["manifest"], id.as_str());
-    let calls = run_backfill(&world, &fake, &id, 3);
-    assert_eq!(calls.len(), 3);
+    approve(2, "A, again.");
+    let args = [
+        "run",
+        "--json",
+        "--backfill",
+        "growth_topic",
+        "--idempotency-key",
+        "backfill-1",
+    ];
+    let (code, again, stderr) = parsed(
+        world
+            .enrich(&args, &pipeline)
+            .output()
+            .expect("run clyote enrich"),
+    );
+    assert_eq!(code, Some(0), "{again} {stderr}");
+    assert_eq!(again["status"], "succeeded", "{again}");
+    assert_eq!(generate_calls(&fake), 6);
+    let rows = view_rows(&world.destination(), "topics--memo_topics", "memo_topics");
+    let reclassified: std::collections::BTreeSet<&str> = rows
+        .iter()
+        .filter(|row| row["growth_topic_taxonomy_version"] == "growth-topic@2")
+        .filter_map(|row| row["memo_id"].as_str())
+        .collect();
+    assert_eq!(reclassified.len(), 3, "{rows:?}");
 }
 
 /// What the proposal paid: every map and reduce call bills its input and 50 output tokens.

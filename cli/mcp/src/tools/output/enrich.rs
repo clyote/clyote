@@ -291,6 +291,10 @@ fn approve() -> Value {
                     )}
                 },
                 "required": ["pipeline_id", "files"]
+            },
+            "reclassify_command": {
+                "type": ["string", "null"],
+                "description": "The run that classifies the rows again, when no backfill Pipeline is written."
             }
         }),
         &[
@@ -301,6 +305,7 @@ fn approve() -> Value {
             "approved_at",
             "file",
             "backfill",
+            "reclassify_command",
         ],
     )
 }

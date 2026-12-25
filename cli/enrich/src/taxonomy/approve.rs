@@ -4,9 +4,13 @@
 //! already approved); the pipeline is checked offline and its smart classification selected; the
 //! file in the configuration repository, if there is one, must be an older version of the same
 //! taxonomy; the draft is stamped (`status: approved`, `approved.by`, `approved.at`); when the
-//! classification reclassifies on a version change the backfill stub is written ([`super::backfill`]),
-//! and the approved file is written last, atomically, so a refusal or a failed write leaves the old
-//! file as it was.
+//! classification reclassifies on a version change and the stage reads a `view` or `files` source
+//! the backfill stub is written ([`super::backfill`]), and the approved file is written last,
+//! atomically, so a refusal or a failed write leaves the old file as it was.
+//!
+//! A stage that reads the rows its own Pipeline committed gets no stub: a second Pipeline reading
+//! them through a view would give the stage a second place to be written
+//! (`CLY-STAGE-BELONGS-IN-ORIGIN`). The command names the `--backfill` run of the stage instead.
 
 use clyote_runtime::exit::EXIT_SUCCESS;
 use std::path::{Path, PathBuf};
@@ -16,6 +20,7 @@ use clyote_runtime::result::Console;
 use serde_json::json;
 
 use super::{Documents, backfill, failed, refuse, select};
+use crate::run::waiting;
 use crate::validate::{self, Failure};
 
 /// The largest draft the command reads, in bytes: the limit of the files `validate` reads.
@@ -186,16 +191,6 @@ pub(super) fn written_destination<'a>(
         .filter(|block| block.is_object())
 }
 
-/// The `manifests` directory of the bundle that holds the Pipeline in `directory`: the one
-/// beside the nearest directory named `pipelines` at or above it.
-fn manifests_of(directory: &Path) -> Option<PathBuf> {
-    let absolute = std::path::absolute(directory).ok()?;
-    let pipelines = absolute
-        .ancestors()
-        .find(|ancestor| ancestor.file_name().is_some_and(|name| name == "pipelines"))?;
-    Some(pipelines.parent()?.join("manifests"))
-}
-
 /// Runs the command on `console` and returns its exit code. See the module documentation.
 pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
     let json = args.json;
@@ -231,6 +226,7 @@ pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
 
     let mut files = Vec::new();
     let mut backfill_id = None;
+    let mut reclassify_command = None;
     if target.classification.on_version_change != VersionChange::NewItemsOnly {
         let (written, in_place) = match written_pipeline(&args.documents) {
             Ok(read) => read,
@@ -238,45 +234,26 @@ pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
                 return failed(console, json, write_failed(&directory, &reason));
             }
         };
-        let stub = match backfill::stub(&valid, &target, &approved, &written, in_place) {
-            Ok(stub) => stub,
-            Err(diagnostic) => return failed(console, json, diagnostic),
-        };
-        let mut documents = vec![(
-            directory.join(format!("{}.yaml", stub.pipeline_id)),
-            &stub.pipeline,
-        )];
-        if let Some(manifest) = &stub.manifest {
-            let Some(manifests) = manifests_of(&directory) else {
-                return failed(
-                    console,
-                    json,
-                    write_failed(&directory, "the pipeline is not in a `pipelines` directory"),
-                );
+        if in_place {
+            let stub = match backfill::stub(&valid, &target, &approved, &written) {
+                Ok(stub) => stub,
+                Err(diagnostic) => return failed(console, json, diagnostic),
             };
-            documents.push((
-                manifests.join(&stub.pipeline_id).join("manifest.yaml"),
-                manifest,
-            ));
-        }
-        for (path, text) in documents {
-            if let Some(parent) = path.parent()
-                && let Err(error) = std::fs::create_dir_all(parent)
-            {
-                return failed(
-                    console,
-                    json,
-                    write_failed(&path, &error.kind().to_string()),
-                );
-            }
-            match write_new(&path, text) {
+            let path = directory.join(format!("{}.yaml", stub.pipeline_id));
+            match write_new(&path, &stub.pipeline) {
                 Ok(written) => {
                     files.push(json!({"path": path.display().to_string(), "written": written}))
                 }
                 Err(reason) => return failed(console, json, write_failed(&path, &reason)),
             }
+            backfill_id = Some(stub.pipeline_id);
+        } else {
+            reclassify_command = Some(waiting::backfill_command(
+                args.documents.pipeline.as_deref(),
+                &valid.loaded.pipeline_id,
+                &target.operation.name,
+            ));
         }
-        backfill_id = Some(stub.pipeline_id);
     }
     if let Err(reason) = write_atomic(&out, &approved.to_yaml()) {
         return failed(console, json, write_failed(&out, &reason));
@@ -292,6 +269,7 @@ pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
                 "approved_at": at,
                 "file": out.display().to_string(),
                 "backfill": backfill_id.as_ref().map(|id| json!({"pipeline_id": id, "files": files})),
+                "reclassify_command": reclassify_command,
             })
             .to_string(),
         );
@@ -316,6 +294,19 @@ pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
                 file["path"].as_str().unwrap_or("")
             ));
         }
+    }
+    if let Some(command) = &reclassify_command {
+        console.out(
+            "No backfill pipeline is written: the stage reads rows this Pipeline committed, so it \
+             classifies them again itself.",
+        );
+        if let VersionChange::ReclassifySince(date) = &target.classification.on_version_change {
+            console.out(&format!(
+                "The pipeline asks for the rows since {date}, but the run reads every row: the \
+                 enrich stage has no row filter yet."
+            ));
+        }
+        console.out(&format!("Next: {command}"));
     }
     EXIT_SUCCESS
 }

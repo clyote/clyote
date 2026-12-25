@@ -622,7 +622,7 @@ fn a_classification_prompt_reads_the_labels_and_the_taxonomy() {
         .clone();
     assert!(
         sent.starts_with(
-            "survey-reason v2, several: false, else other\ncatalogue_question=Questions"
+            "survey-reason v2, several: False, else other\ncatalogue_question=Questions"
         ),
         "{sent}"
     );

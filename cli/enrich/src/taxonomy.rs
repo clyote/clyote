@@ -5,7 +5,8 @@
 //!   activates anything.
 //! - `clyote enrich taxonomy approve` checks a draft a person edited, stamps it approved and writes the
 //!   approved file into the configuration repository ([`approve`]). When the classification
-//!   reclassifies on a version change it also writes the backfill pipeline stub ([`backfill`]).
+//!   reclassifies on a version change and the stage reads a `view` or `files` source, it also writes
+//!   the backfill pipeline stub ([`backfill`]); for any other stage it names the `--backfill` run.
 //!
 //! - `clyote enrich taxonomy drift` sums the stats of the runs over a window and, when the share of `other`
 //!   passes the threshold, drafts the next version ([`drift`]).
@@ -46,9 +47,10 @@ pub enum TaxonomyCommand {
     /// before any call (invalid documents, no text to sample), 3 the model or the store failed.
     Propose(Box<ProposeArgs>),
     /// Check an edited draft, stamp it approved and write the approved taxonomy file. With
-    /// `on_version_change: reclassify` also write the backfill pipeline stub. Exit codes: 0 done,
-    /// 2 refused (the draft is invalid, or the file in the repository is as new or newer), 3 a file
-    /// could not be written.
+    /// `on_version_change: reclassify` also write the backfill pipeline stub of a stage that reads
+    /// a view or files source, else name the `--backfill` run. Exit codes: 0 done, 2 refused (the
+    /// draft is invalid, or the file in the repository is as new or newer), 3 a file could not be
+    /// written.
     Approve(Box<ApproveArgs>),
     /// Check whether the active taxonomy still covers the items: sum the stats of the committed runs
     /// over the window and, with at least `min_items` items and an `other` share above the
