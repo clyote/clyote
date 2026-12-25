@@ -252,9 +252,9 @@ fn flat_opens_objects_and_leaves_lists() {
         })),
         json!({
             "id": {"type": "integer"},
-            "customer_name": {"type": "string", "x-clyote-path": ["customer", "name"]},
+            "customer_name": {"type": ["string", "null"], "x-clyote-path": ["customer", "name"]},
             "customer_address_city":
-                {"type": "string", "x-clyote-path": ["customer", "address", "city"]},
+                {"type": ["string", "null"], "x-clyote-path": ["customer", "address", "city"]},
             "items": list,
             "labels": {"type": "object"}
         })
@@ -271,7 +271,7 @@ fn flat_stops_at_five_levels() {
     assert_eq!(
         columns(json!({ "a": deep })),
         json!({"a_b_c_d_e": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {"f": {"type": "string"}},
             "x-clyote-path": ["a", "b", "c", "d", "e"]
         }})
@@ -298,7 +298,7 @@ fn flat_opens_an_object_or_null() {
     ] {
         assert_eq!(
             columns(json!({"customer": property})),
-            json!({"customer_name": {"type": "string", "x-clyote-path": ["customer", "name"]}}),
+            json!({"customer_name": {"type": ["string", "null"], "x-clyote-path": ["customer", "name"]}}),
             "{property}"
         );
     }
@@ -342,9 +342,9 @@ fn flat_keeps_an_object_closed_when_an_inner_field_has_no_one_type() {
     assert_eq!(
         columns(json!({"customer": object(json!({"name": {"type": "string"}, "odd": odd}))})),
         json!({
-            "customer_name": {"type": "string", "x-clyote-path": ["customer", "name"]},
+            "customer_name": {"type": ["string", "null"], "x-clyote-path": ["customer", "name"]},
             "customer_odd": {
-                "type": "object",
+                "type": ["object", "null"],
                 "properties": {"x": {}},
                 "x-clyote-path": ["customer", "odd"]
             }
@@ -370,15 +370,71 @@ fn an_opened_column_has_its_type_written_in_full() {
     assert_eq!(
         schema["properties"],
         json!({
-            "order_day": {"type": "string", "format": "date", "x-clyote-path": ["order", "day"]},
+            "order_day":
+                {"type": ["string", "null"], "format": "date", "x-clyote-path": ["order", "day"]},
             "order_note": {
-                "type": "string",
+                "type": ["string", "null"],
                 "description": "free",
-                "nullable": true,
                 "x-clyote-path": ["order", "note"]
             }
         })
     );
+}
+
+#[test]
+fn an_opened_column_holds_null_beside_its_enum_and_const() {
+    let columns = columns(json!({"order": object(json!({
+        "state": {"type": "string", "enum": ["open", "closed"]},
+        "kind": {"type": "string", "const": "order"},
+        "note": {"type": ["string", "null"], "enum": ["a", null], "nullable": true}
+    }))}));
+    assert_eq!(
+        columns,
+        json!({
+            "order_state": {
+                "type": ["string", "null"],
+                "enum": ["open", "closed", null],
+                "x-clyote-path": ["order", "state"]
+            },
+            "order_kind": {
+                "type": ["string", "null"],
+                "enum": ["order", null],
+                "x-clyote-path": ["order", "kind"]
+            },
+            "order_note": {
+                "type": ["string", "null"],
+                "enum": ["a", null],
+                "x-clyote-path": ["order", "note"]
+            }
+        })
+    );
+}
+
+#[test]
+fn flat_refuses_the_name_of_a_key_the_schema_does_not_declare() {
+    let schema = object(json!({"customer": object(json!({"id": {"type": "integer"}}))}));
+    // A primary key, a cursor and a name that differs only in upper case.
+    for key in ["customer_id", "Customer_ID"] {
+        let (_, errors) = flat_within(schema.clone(), &[key], usize::MAX);
+        assert_eq!(
+            errors,
+            [format!(
+                "{key} and customer.id both give column customer_id. Leave one out of the stream's schema, or use record_as: fields."
+            )]
+        );
+    }
+    let (_, errors) = flat_within(schema, &["updated_at"], usize::MAX);
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn json_writes_in_full_a_reference_to_a_column_it_leaves_out() {
+    let schema = object(json!({
+        "customer": object(json!({"id": {"type": "integer"}})),
+        "id": {"$ref": "#/properties/customer/properties/id"}
+    }));
+    let kept = keys_only(Some(&schema), &BTreeSet::from(["id".to_owned()]));
+    assert_eq!(kept["properties"], json!({"id": {"type": "integer"}}));
 }
 
 #[test]
@@ -403,7 +459,7 @@ fn a_reference_into_an_opened_object_is_written_in_full() {
     // A field that is a reference to an object is opened as the object is.
     assert_eq!(
         schema["properties"]["payer_name"],
-        json!({"type": "string", "x-clyote-path": ["payer", "name"]})
+        json!({"type": ["string", "null"], "x-clyote-path": ["payer", "name"]})
     );
     assert!(!schema.to_string().contains("#/properties/"), "{schema}");
 }
@@ -426,9 +482,9 @@ fn flat_follows_a_local_ref_and_stops_at_a_recursive_one() {
     assert_eq!(
         schema["properties"],
         json!({
-            "owner_name": {"type": "string", "x-clyote-path": ["owner", "name"]},
+            "owner_name": {"type": ["string", "null"], "x-clyote-path": ["owner", "name"]},
             "owner_parent": {
-                "type": "object",
+                "type": ["object", "null"],
                 "properties": {"name": {"type": "string"}, "parent": {"$ref": "#/$defs/node"}},
                 "x-clyote-path": ["owner", "parent"]
             }
@@ -642,7 +698,7 @@ fn protect_on_an_inner_field_gives_the_hashed_column() {
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
         destination["schema"]["properties"],
-        json!({"customer_email": {"type": "string", "x-clyote-path": ["customer", "email"]}})
+        json!({"customer_email": {"type": ["string", "null"], "x-clyote-path": ["customer", "email"]}})
     );
 }
 

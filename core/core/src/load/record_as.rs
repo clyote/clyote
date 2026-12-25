@@ -284,13 +284,15 @@ fn keys_only_schemas(
 }
 
 /// `schema` with only the columns of `keys`. Its other keywords stay, and `properties` is written
-/// even when empty.
+/// even when empty. A reference to a column that goes is written in full.
 fn keys_only(schema: Option<&Value>, keys: &BTreeSet<String>) -> Value {
     let mut kept = schema
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
     kept.entry("type").or_insert_with(|| json!("object"));
+    // The references are read from the schema as it was.
+    let root = Value::Object(kept.clone());
     let properties: Map<String, Value> = kept
         .get("properties")
         .and_then(Value::as_object)
@@ -301,7 +303,9 @@ fn keys_only(schema: Option<&Value>, keys: &BTreeSet<String>) -> Value {
         .collect();
     kept.insert("properties".to_owned(), Value::Object(properties));
     require_only(&mut kept, |name| keys.contains(name));
-    Value::Object(kept)
+    let mut kept = Value::Object(kept);
+    inline_property_refs(&root, &mut kept, &mut Vec::new());
+    kept
 }
 
 /// Keep the names of `required` that `stays` accepts.
@@ -390,6 +394,10 @@ fn open_schema(
     let mut columns: Map<String, Value> = Map::new();
     // The path that took each name, in lower case.
     let mut taken: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    // A key or cursor the schema does not declare is a column of the table all the same.
+    for key in keys.iter().filter(|key| !properties.contains_key(*key)) {
+        taken.insert(key.to_lowercase(), vec![key.as_str()]);
+    }
     let mut opened: BTreeSet<&str> = BTreeSet::new();
     for (path, leaf) in leaves {
         let column = path.join("_");
@@ -440,6 +448,7 @@ fn open_schema(
                 property = Value::Object(Map::new());
             }
             if let Some(object) = property.as_object_mut() {
+                allow_null(object);
                 object.insert(PATH_KEYWORD.to_owned(), Value::from(path));
             }
         }
@@ -517,11 +526,32 @@ fn column_of<'a>(root: &'a Value, schema: &'a Value) -> Option<Value> {
                 }
             }
         }
-        if branch.is_some() {
-            column.insert("nullable".to_owned(), Value::Bool(true));
-        }
     }
     Some(column)
+}
+
+/// Say that a column taken from inside an object holds null too: the object may be null or
+/// missing, whatever the field says of itself.
+fn allow_null(column: &mut Map<String, Value>) {
+    column.remove("nullable");
+    match column.get_mut("type") {
+        Some(Value::String(kind)) if kind != "null" => {
+            let kind = std::mem::take(kind);
+            column.insert("type".to_owned(), json!([kind, "null"]));
+        }
+        Some(Value::Array(kinds)) if !kinds.iter().any(|kind| kind == "null") => {
+            kinds.push(Value::from("null"));
+        }
+        _ => {}
+    }
+    if let Some(only) = column.remove("const") {
+        column.insert("enum".to_owned(), Value::Array(vec![only]));
+    }
+    if let Some(values) = column.get_mut("enum").and_then(Value::as_array_mut)
+        && !values.contains(&Value::Null)
+    {
+        values.push(Value::Null);
+    }
 }
 
 /// Whether `schema` says one kind of value a column holds, alone or beside `null`.
