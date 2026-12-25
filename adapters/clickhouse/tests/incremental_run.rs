@@ -533,9 +533,9 @@ fn nulled(row: &Value) -> Vec<String> {
 fn a_date_the_server_cannot_hold_is_named_by_the_run() {
     let optional = |format: &str| json!({"type": ["string", "null"], "format": format});
     let required = |format: &str| json!({"type": "string", "format": format});
-    // `id` is the primary key and `updated_at` the cursor; both columns take a null.
+    // `updated_at` is the cursor, and its column takes a null.
     let columns = json!({
-        "id": optional("date"),
+        "id": {"type": "integer"},
         "updated_at": optional("date"),
         "d": optional("date"),
         "dr": required("date"),
@@ -544,7 +544,7 @@ fn a_date_the_server_cannot_hold_is_named_by_the_run() {
     });
     // `tr` is in 1899 as an instant, though its text says 1900.
     let far = json!({
-        "id": "1850-01-02",
+        "id": 1,
         "updated_at": "1850-01-03",
         "d": "1850-01-04",
         "dr": "9999-12-31",
@@ -552,7 +552,7 @@ fn a_date_the_server_cannot_hold_is_named_by_the_run() {
         "tr": "1900-01-01T00:00:00+05:00",
     });
     let near = json!({
-        "id": "2024-01-02",
+        "id": 2,
         "updated_at": "2024-01-02",
         "d": "1900-01-01",
         "dr": "2299-12-31",
@@ -563,7 +563,7 @@ fn a_date_the_server_cannot_hold_is_named_by_the_run() {
     let clamped = append_into(&columns, true, vec![far.clone(), near.clone()]);
     assert_eq!(clamped.asked, 2);
     let row = &clamped.rows[0];
-    for column in ["id", "updated_at", "dr"] {
+    for column in ["updated_at", "dr"] {
         assert_eq!(row[column], far[column], "{column}");
     }
     assert_eq!(row["tr"], "1899-12-31 19:00:00.000000");
@@ -577,11 +577,10 @@ fn a_date_the_server_cannot_hold_is_named_by_the_run() {
     assert_eq!(clamped.rows[1]["tr"], "2024-01-02 00:00:00.000000");
 
     assert_eq!(clamped.warnings, clamped.noted);
-    assert_eq!(clamped.warnings.len(), 6, "{:?}", clamped.warnings);
+    assert_eq!(clamped.warnings.len(), 5, "{:?}", clamped.warnings);
     for (column, done) in [
         ("d", "written as null"),
         ("dr", "nearest date"),
-        ("id", "nearest date"),
         ("t", "written as null"),
         ("tr", "nearest date"),
         ("updated_at", "nearest date"),

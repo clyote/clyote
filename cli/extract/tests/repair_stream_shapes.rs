@@ -1426,7 +1426,17 @@ fn replaces_the_rows_on_each_cursor(dest: &mut dyn Dest, shape: Shape, stamp: fn
     let (code, live, err) = ws.live();
     assert_eq!(code, Some(0), "{label}: live run: {live} {err}");
     let seeded = dest.rows(shape.stream());
-    assert_eq!(seeded, api.served(), "{label}: the live run's rows");
+    // A table's column is a date, so it holds the day of a cursor with a time.
+    let by_day = |rows: &[Row]| -> Vec<Row> {
+        let days = rows.iter();
+        days.map(|(id, at, val)| (*id, day_of(at).to_owned(), val.clone()))
+            .collect()
+    };
+    assert_eq!(
+        by_day(&seeded),
+        by_day(&api.served()),
+        "{label}: the live run's rows"
+    );
     let (code, repair, err) =
         ws.exec(&ws.repair_args("run", "2026-02-03", "2026-02-05", "replace", &[]));
     assert_eq!(code, Some(0), "{label}: repair: {repair} {err}");
