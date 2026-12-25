@@ -390,6 +390,80 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
             &format!("DROP TABLE IF EXISTS default.`{table}`"),
         );
     }
+
+    dates_far_from_today_are_kept_or_named(&client, &mut http, &prefix);
+}
+
+/// Dates outside the years ClickHouse holds, through the insert of a run. A person must get the
+/// day that was sent, or a null with its entry in the metadata of the row, never another day.
+fn dates_far_from_today_are_kept_or_named(
+    client: &ClickHouseClient,
+    http: &mut HttpsClient,
+    prefix: &str,
+) {
+    use clyote_clickhouse::sink::encode_clickhouse_row;
+    use clyote_core::output_contract::RunLoad;
+
+    let table = format!("default.`{prefix}_dates`");
+    client
+        .execute_sql(
+            http,
+            &format!(
+                "CREATE TABLE {table} (id Int64, d Nullable(Date32), t Nullable(DateTime64(6, 'UTC')), _clyote_metadata_json String) ENGINE = MergeTree ORDER BY id"
+            ),
+            &BTreeMap::new(),
+            None,
+        )
+        .unwrap();
+    let now = chrono::Utc::now();
+    let context = RunLoad::new("conn", "r10", "a1", now, now).context("[null,\"dates\"]", 1);
+    let columns = ["id", "d", "t"].map(str::to_owned);
+    let sent = [("1850-03-01", "0001-01-01"), ("9999-12-31", "9999-12-31")];
+    let mut body = String::new();
+    for (id, (day, instant)) in sent.iter().enumerate() {
+        let record = json!({"id": id, "d": day, "t": format!("{instant}T00:00:00Z")});
+        let (row, _) = encode_clickhouse_row(&record, &columns, &context, 0, id).unwrap();
+        let line = json!({
+            "id": row["id"],
+            "d": row["d"],
+            "t": row["t"],
+            "_clyote_metadata_json": row["_clyote_metadata_json"],
+        });
+        body.push_str(&line.to_string());
+        body.push('\n');
+    }
+    client
+        .insert_json_each_row(http, &table, body.into_bytes(), None)
+        .unwrap();
+    let read = client
+        .query_json_rows(
+            http,
+            &format!(
+                "SELECT toString(d) AS d, toString(t) AS t, _clyote_metadata_json AS meta FROM {table} ORDER BY id FORMAT JSONEachRow"
+            ),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+    client
+        .execute_sql(http, &format!("DROP TABLE {table}"), &BTreeMap::new(), None)
+        .unwrap();
+    assert_eq!(read.len(), sent.len(), "{read:?}");
+    for (row, (day, instant)) in read.iter().zip(sent) {
+        let meta: serde_json::Value = serde_json::from_str(row["meta"].as_str().unwrap()).unwrap();
+        for (column, expected) in [("d", day), ("t", instant)] {
+            match row[column].as_str() {
+                Some(kept) => assert!(kept.starts_with(expected), "{column}: {expected} is {kept}"),
+                None => assert!(
+                    meta["field_changes"].as_array().is_some_and(|changes| {
+                        changes.iter().any(|change| {
+                            change["field_name"] == column && change["change_type"] == "nulled"
+                        })
+                    }),
+                    "{column}: {expected} is null with no entry: {meta}"
+                ),
+            }
+        }
+    }
 }
 
 #[test]
