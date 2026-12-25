@@ -507,11 +507,6 @@ pub fn manifest_uri_of_with(
         .map_or(Value::Null, Value::String)
 }
 
-/// The manifest URI using only registered destination runtimes.
-pub fn manifest_uri_of(manifest: &RunManifest) -> Value {
-    manifest_uri_of_with(manifest, |_| None)
-}
-
 /// Formats the `--json` result value of a completed run, using `manifest_uri_fallback` when the
 /// binary registers no `DestinationRuntime` for the destination.
 pub fn run_result_value_with(

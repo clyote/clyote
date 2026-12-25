@@ -29,23 +29,9 @@ pub fn load_pipeline(
 }
 
 /// Registers via `register`, loads the pipeline with caller-supplied ports for dynamic HTTP
-/// components, and ensures the destination (and source, if compiled) adapters are present.
-pub fn load_executable_pipeline(
-    pipeline: Option<&Path>,
-    scope: LoadScope,
-    http: &mut dyn HttpPort,
-    secrets: &mut dyn SecretPort,
-    clock: &mut dyn Clock,
-    limits: &Limits,
-    register: impl FnOnce(),
-) -> Result<ValidatedConfiguration, ValidationFailure> {
-    load_executable_stream(
-        pipeline, scope, None, http, secrets, clock, limits, register,
-    )
-}
-
-/// [`load_executable_pipeline`], with the pipeline's selection narrowed to `stream` when one is
-/// named (see `clyote_core::load_pipeline_stream`).
+/// components, and ensures the destination (and source, if compiled) adapters are present. The
+/// pipeline's selection is narrowed to `stream` when one is named (see
+/// `clyote_core::load_pipeline_stream`).
 #[allow(clippy::too_many_arguments)]
 pub fn load_executable_stream(
     pipeline: Option<&Path>,
