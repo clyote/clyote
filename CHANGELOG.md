@@ -21,6 +21,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **A hidden parent stream is no stream to select.** For a manifest with `parent_streams`, `create pipeline` wrote such a parent among the streams and then stopped with `CLY-STREAM-UNDECLARED`. It is left out, and `list streams` and `add stream` no longer offer it.
 - **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged.
 
 ## [Unreleased]

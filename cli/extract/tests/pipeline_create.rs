@@ -460,6 +460,57 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
 }
 
 #[test]
+fn a_stream_the_manifest_declares_only_as_a_parent_is_not_selected() {
+    let workspace = Workspace::new();
+    workspace.manifest(
+        "orders-api",
+        r#"api_version: clyote/v1
+kind: manifest
+id: orders-api
+version: 0.1.0
+base_url: https://api.example.com/v1/
+parent_streams:
+  - name: orders_listing
+    path: orders
+    records_path: [records]
+streams:
+  - name: order_details
+    path: "orders/{{ stream_partition.id }}"
+    records_path: [records]
+    schema:
+      type: object
+      properties:
+        id: {type: integer}
+    partitions:
+      resolve:
+        parent_stream: orders_listing
+        parent_key: id
+        param: id
+        inject_into: path
+"#,
+    );
+    let data = format!("path={}", workspace.0.join("data").display());
+    let created = workspace.create(&[
+        "orders",
+        "--source",
+        "orders-api",
+        "--destination",
+        "local",
+        "--destination-value",
+        &data,
+        "--destination-value",
+        "format=parquet",
+        "--yes",
+    ]);
+    success(&created);
+    let pipeline = workspace.repo().join("pipelines/orders/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    assert!(text.contains("name: order_details"), "{text}");
+    assert!(!text.contains("orders_listing"), "{text}");
+    success(&validate(&pipeline));
+}
+
+#[test]
 fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
     let notice = "manifests/pokeapi/manifest.yaml of this project is used, not the version packaged in clyote.";
     let shipped = include_str!("../../../sources/pokeapi/0.1.1/manifest.yaml");

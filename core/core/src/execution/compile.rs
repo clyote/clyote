@@ -86,6 +86,10 @@ pub(super) fn compile_with_declarations(
         native,
     }: StreamCompilation<'_>,
 ) -> Result<ExecutionPlan> {
+    let listed_streams = source
+        .get("streams")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     let normalized = super::hidden_parents::with_hidden_parents(source)?;
     let source = normalized.as_ref();
     fields_of(source, "ManifestSource")?;
@@ -1117,6 +1121,7 @@ pub(super) fn compile_with_declarations(
         requires_dynamic_resolution: false,
         streams,
         available_stream_keys,
+        listed_streams,
         delegated_incremental,
         selected,
         selected_modes,

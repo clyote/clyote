@@ -339,6 +339,24 @@ fn saved_state_of_an_unselected_parent_never_narrows_a_child_in_any_response_sha
 }
 
 #[test]
+fn the_catalog_lists_no_hidden_parent() {
+    let loaded = load(&[("line_details", "full_refresh")]);
+    let names: Vec<String> = loaded
+        .plan
+        .discover_streams()
+        .into_iter()
+        .map(|stream| stream.name)
+        .collect();
+    let listed: Vec<String> = source_manifest()["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stream| stream["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, listed);
+}
+
+#[test]
 fn nested_details_enumerate_every_parent_and_line_despite_saved_parent_state() {
     let loaded = load(&[("line_details", "full_refresh")]);
     let parent = index(&loaded, "orders");
