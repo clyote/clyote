@@ -61,12 +61,12 @@ pub(super) struct Committing {
     /// The sink cannot drop the rows it has not committed.
     pub(super) keeps_rows: bool,
     /// The sink hands its commits to the run's control store.
-    staged: bool,
+    pub(super) staged: bool,
     /// The unit after this many is refused, as a quality check refuses one.
-    refuses_after: Option<usize>,
+    pub(super) refuses_after: Option<usize>,
     /// Every commit after this many fails.
-    fails_after: Option<usize>,
-    units: usize,
+    pub(super) fails_after: Option<usize>,
+    pub(super) units: usize,
 }
 
 impl RecordSink for Committing {
