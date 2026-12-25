@@ -100,7 +100,7 @@ mod tests;
 
 ## Moves
 
-The directories of 0.3.0. Package names did not change.
+Where the content of older directories is. Package names did not change.
 
 | Previous path | Current path |
 |---|---|
