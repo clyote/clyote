@@ -460,6 +460,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .is_none_or(|commits| commits.kept.is_some() || !commits.committed)
     }
 
+    /// The cursor of the commit the stream would go back to, and whether it ends a window.
+    pub(super) fn last_commit(&self, index: usize) -> Option<(&Value, bool)> {
+        let kept = self.commits.get(&index)?.kept.as_ref()?;
+        kept.cursor
+            .as_ref()
+            .map(|cursor| (cursor, kept.after_window))
+    }
+
     /// Ask for the window being read to be read again in shorter ones.
     pub(super) fn ask_to_halve(&mut self, index: usize) {
         let commits = self.commits_of(index);

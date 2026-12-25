@@ -432,7 +432,9 @@ half the time between the lowest and the highest cursor value read in it when th
 shrink is enough for records spread evenly. After a window that used less than a sixteenth of each of
 those limits the step doubles, never past the manifest's `step`. A shorter step never goes under one
 day, or under the manifest's `step` when that is shorter. What the run spent stays spent, and no row
-is written twice. It needs what going back to a commit needs; elsewhere the window is read whole.
+is written twice. It needs what going back to a commit needs; elsewhere the window is read whole. So
+is one, read again under a `lookback_window`, when the shorter windows the run has left would all end
+at or before the committed cursor.
 
 ## What a failed, cancelled or over-budget run leaves behind
 

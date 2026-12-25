@@ -103,17 +103,64 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .all(|((used, then), limit)| used.saturating_sub(then).saturating_mul(16) < limit)
     }
 
-    /// Drop what was read of stream `index` since its last commit, to read the window again in
-    /// shorter ones. False when the run cannot: the window is then read on.
-    pub(super) fn drop_to_halve(&mut self, index: usize) -> Result<bool> {
+    /// Drop what was read of the window's stream since its last commit, to read `interval` again
+    /// in shorter windows. False when the run cannot: the window is then read on.
+    pub(super) fn drop_to_halve(
+        &mut self,
+        window: &Window<'_>,
+        interval: &Map<String, Value>,
+    ) -> Result<bool> {
+        let index = window.index;
         if !self.can_go_back(index)
             || self.usage.partitions() >= self.limits.partitions
+            || !self.cut_passes_the_cursor(window, interval)?
             || !self.sink.discard_uncommitted(index)?
         {
             return Ok(false);
         }
         self.ask_to_halve(index);
         Ok(true)
+    }
+
+    /// Whether the shorter windows the run can still read end past the committed cursor. Ones
+    /// that do not would end the stream behind it.
+    fn cut_passes_the_cursor(
+        &self,
+        window: &Window<'_>,
+        interval: &Map<String, Value>,
+    ) -> Result<bool> {
+        let Some(cursor) = window.stream.cursor.as_ref() else {
+            return Ok(false);
+        };
+        let Some(committed) = window.state.get(&cursor.field) else {
+            return Ok(true);
+        };
+        let committed = parse_cursor_datetime(cursor, committed)?;
+        let from = match self.last_commit(window.index) {
+            Some((value, true)) => after(cursor, value)?,
+            Some((value, false)) => parse_cursor_datetime(cursor, value)?,
+            // Where the first window of the run starts.
+            None => {
+                self.client_side_window(cursor, window.partition, window.state, None)?
+                    .0
+            }
+        };
+        let Some(step) = shorter_step(cursor, interval, self.span_read(window.index)) else {
+            return Ok(false);
+        };
+        let left = self
+            .limits
+            .partitions
+            .saturating_sub(self.usage.partitions());
+        let next = i32::try_from(left)
+            .ok()
+            .and_then(|left| step.checked_mul(left))
+            .and_then(|span| from.checked_add_signed(span));
+        // Further than a date can say is past any cursor.
+        Ok(next.is_none_or(|next| {
+            next.checked_sub_signed(cursor.granularity)
+                .is_some_and(|end| end > committed)
+        }))
     }
 
     /// The windows left after [`drop_to_halve`](Self::drop_to_halve) dropped `interval`: from

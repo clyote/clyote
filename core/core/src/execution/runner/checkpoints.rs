@@ -429,7 +429,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let (Some(cursor), Some(end)) = (stream.cursor.as_ref(), last_end) else {
             return Err(ExecutionError::Budget);
         };
-        parse_cursor_datetime(cursor, &end).map_err(|_| ExecutionError::Budget)?;
+        let end_at = parse_cursor_datetime(cursor, &end).map_err(|_| ExecutionError::Budget)?;
+        // Never behind the committed cursor: the next run would read the same windows again,
+        // and end there again.
+        let end = match self.cursor_states.get(&index) {
+            Some(committed)
+                if parse_cursor_datetime(cursor, committed)
+                    .is_ok_and(|committed| end_at < committed) =>
+            {
+                committed.clone()
+            }
+            _ => end,
+        };
         self.cursor_candidates.insert(index, end);
         self.leave_windows(index);
         Ok(())

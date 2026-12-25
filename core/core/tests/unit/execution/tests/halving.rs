@@ -205,6 +205,38 @@ fn a_shortened_step_grows_back_and_never_passes_the_manifest() {
 }
 
 #[test]
+fn no_cut_ends_the_stream_behind_the_committed_cursor() {
+    // Ten windows' worth of days are read again (`lookback_window`), and the run has room for
+    // two windows: a shorter one would end before the committed day.
+    let mut cursor = dated();
+    cursor.as_object_mut().unwrap().remove("oldest_first");
+    cursor["step"] = json!("P10D");
+    cursor["cursor_granularity"] = json!("P1D");
+    cursor["lookback_window"] = json!("P8D");
+    cursor["end_time_option"] =
+        json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
+    let mut records = vec![0; 27];
+    records[11..21].fill(2);
+    let mut source = Daily {
+        records,
+        asked: Vec::new(),
+    };
+    let outcome = extract(
+        &plan_of(cursor, 2, |_| {}),
+        &mut source,
+        &mut Committing::default(),
+        &Limits {
+            pages: 24,
+            partitions: 2,
+            ..limits()
+        },
+        BTreeMap::from([(0, json!("2026-09-20"))]),
+    );
+    assert_eq!(source.asked, times(&[((12, 21), 11), ((22, 27), 1)]));
+    assert_eq!(outcome.next_cursor_states[&0], json!("2026-09-27"));
+}
+
+#[test]
 fn a_window_of_one_day_is_not_halved() {
     let (outcome, sink, asked) = read("P2D", 2, vec![16, 0], 20, false);
     assert_eq!(asked, times(&[((1, 2), 5), ((1, 1), 9), ((2, 2), 1)]));
