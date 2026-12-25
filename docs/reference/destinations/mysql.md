@@ -263,10 +263,12 @@ The destination creates tables and adds columns and never drops anything. It ret
   log until the commit; a very large table needs the disk and the time for that.
 * **`path` is bounded.** A control path over 512 characters is refused by the server.
 * **Window commits.** An incremental `append` or `append_deduped` stream with a stepped datetime
-  cursor commits each window in one InnoDB transaction with its cursor and the pointer: by default
-  for a Pipeline with one selected stream and no quality checks, and with
+  cursor commits while it reads, each time in one InnoDB transaction with its cursor and the
+  pointer: by default for a Pipeline with one selected stream and no quality checks, when
+  [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
   `commit_granularity: window`. A table change is committed by MySQL before that transaction, as
-  before the final one. A run that stops part way keeps its earlier windows; when the connection is
+  before the final one. A run that reaches a limit after a commit empties the staging and succeeds,
+  with windows remaining. A run that stops part way keeps its earlier windows; when the connection is
   lost the run stops, and the next one goes on from the pointer. A run reads as many datetime
   windows as its `limits.partitions` hold, and its record says that windows remain.
   `commit_granularity: run` publishes once, at the end.

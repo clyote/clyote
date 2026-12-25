@@ -130,10 +130,12 @@ and the cursor state does not move. The commit pointer, the run record and the c
 written in the same transaction. If the connection is lost after `COMMIT` was sent, the next attempt
 reads the run record by the run key and either finds the run committed or runs it again.
 
-An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits each
-window in one transaction with its rows, the cursor and the pointer: by default for a Pipeline with
-one selected stream and no quality checks, and with `commit_granularity: window`. A run that stops
-part way keeps its earlier windows. When the answer to such a commit is lost, the destination reads
+An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits while it
+reads, each time in one transaction with its rows, the cursor and the pointer: by default for a
+Pipeline with one selected stream and no quality checks, when
+[a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
+`commit_granularity: window`. A run that stops part way keeps its earlier commits, and one that
+reaches a limit after a commit empties the staging and succeeds, with windows remaining. When the answer to such a commit is lost, the destination reads
 the pointer back; the run stops there, and the next one goes on from the pointer.
 `commit_granularity: run` publishes once, at the end.
 

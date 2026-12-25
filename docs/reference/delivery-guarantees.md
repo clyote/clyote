@@ -413,8 +413,8 @@ or records, a run commits at the next safe point and ends the stream there, with
 `windows_remaining: true`. A run that reaches the limit itself with a commit behind it leaves out what
 it read since that commit and succeeds in the same way; with no commit in the run it fails, with the
 same code as before. Going back to a commit needs one selected stream and a destination that can
-leave the later rows out: a directory, a bucket or DuckDB. `clyote run` then says `More to read: the
-next run goes on from here.`
+leave the later rows out: a directory, a bucket, DuckDB, PostgreSQL, MySQL or SQL Server. `clyote
+run` then says `More to read: the next run goes on from here.`
 
 **A window too large for the run.** A stream that reads datetime request windows and sends both their
 ends may find that one window takes too much of a run. When a window has used a quarter of the run's
@@ -431,18 +431,20 @@ elsewhere the window is read whole.
   same run committed stay committed. Tests
   `cancellation_after_prepare_leaves_the_prepared_record_unreferenced` and
   `a_source_failure_after_checkpoints_keeps_them_and_a_new_key_completes`.
-- PostgreSQL, MySQL and SQL Server commit each window in one transaction: its
+- PostgreSQL, MySQL and SQL Server make each commit of a run one transaction: its
   rows, the cursor and the commit pointer move together, or none of them does.
   The run record of a run that fails or is cancelled after such a commit lists,
   for each stream, the rows it committed and their cursor under
   `checkpoint_outputs`; the next run goes on from there. A run that loses its
-  lease commits nothing more, and a lost answer to a window's commit is settled
+  lease commits nothing more, and a lost answer to such a commit is settled
   by reading the pointer back. The staged rows go with a lost connection, so
-  such a run stops at the next window even when the commit had landed. Tests
+  such a run stops when it next writes, even when the commit had landed. Tests
   `a_window_commit_moves_rows_cursor_and_pointer_together`,
   `a_connection_killed_during_a_window_commit_keeps_the_last_one`,
   `a_failed_run_keeps_its_window_commits_and_says_so`,
-  `a_lost_lease_stops_the_next_window_commit` and
+  `a_lost_lease_stops_the_next_window_commit`,
+  `a_limit_after_a_window_commit_keeps_it_and_the_next_run_finishes`,
+  `a_window_too_large_for_the_run_is_halved_into_the_database` and
   `a_load_killed_at_every_commit_equals_an_uninterrupted_load`.
 - BigQuery, Snowflake and Redshift do not commit a
   window on their own. With `commit_granularity: window` they commit the state of
