@@ -353,6 +353,7 @@ impl Case<'_> {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         };
         let result = commit::commit_selected_streams_cancellable(
             store,

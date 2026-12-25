@@ -473,6 +473,7 @@ fn manifest_rejects_output_refs_from_another_attempt() {
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         }],
         resolved_secret_versions: BTreeMap::new(),
         created_at: Some(now()),

@@ -389,6 +389,10 @@ pub struct PreparedStream {
     /// `objects` holds only the objects this run staged.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_objects: Vec<ObjectRef>,
+    /// The key this commit left one row of, in the whole view: [`crate::dedup::key_rule_digest`].
+    /// Written by every `append_deduped` commit that is not a delta; older releases ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deduplicated_by: Option<String>,
 }
 
 /// Immutable description of every selected stream in one atomic publication.

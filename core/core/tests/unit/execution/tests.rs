@@ -8876,6 +8876,7 @@ fn later_page_retry_exhaustion_never_publishes_prior_pages_or_cursor() {
         partition_states_evicted: 0,
         dedup_delta: false,
         kept_objects: Vec::new(),
+        deduplicated_by: None,
     })
     .unwrap();
     let pointer_path = "pipelines/test/commit-pointer.json";

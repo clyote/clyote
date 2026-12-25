@@ -16,11 +16,40 @@ use chrono::Datelike;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Stable diagnostic for a dedup stream whose cursor is not a typed column.
 /// The most data a GCS deduplication holds in memory: the committed view it reads back and the
 /// run's new records, each. A run may read more than this in total; its merge may not.
 pub const MAX_DEDUP_BYTES: usize = 256 * 1024 * 1024;
 
+/// The version of what makes two rows rows of one key. Raise it when two keys that differed
+/// become equal, so that a table deduplicated by the old rule is checked again.
+const KEY_RULE_VERSION: u32 = 1;
+
+/// The digest of the rule a table is deduplicated by: the key paths, the stored types of their
+/// columns and the version of the key rule. `schema` is the writer format schema of the stream.
+pub fn key_rule_digest(paths: &[Vec<String>], schema: &Value) -> String {
+    let columns = paths
+        .iter()
+        .map(|path| {
+            let property = match path.as_slice() {
+                [name] => schema
+                    .get("properties")
+                    .and_then(|properties| properties.get(name)),
+                _ => None,
+            };
+            property.map(|property| {
+                (
+                    crate::mapping::declared_scalar(schema, property).map(|(kind, _)| kind),
+                    crate::mapping::declared_format(schema, property),
+                    property.get("x-clyote-precision"),
+                    property.get("x-clyote-scale"),
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    crate::digest::sha256_hex(serde_json::json!([KEY_RULE_VERSION, paths, columns]).to_string())
+}
+
+/// Stable diagnostic for a dedup stream whose cursor is not a typed column.
 pub const CURSOR_UNTYPED_CODE: &str = "CLY-DEDUP-CURSOR-UNTYPED";
 /// Stable diagnostic for a cursor whose source formats cannot fill its column.
 pub const CURSOR_FORMAT_CODE: &str = "CLY-DEDUP-CURSOR-FORMAT-INCOMPATIBLE";

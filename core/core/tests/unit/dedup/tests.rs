@@ -543,3 +543,26 @@ fn a_cursor_written_with_a_compact_offset_ranks_as_its_instant() {
         )
     );
 }
+
+#[test]
+fn the_key_rule_digest_follows_the_paths_and_the_types_of_the_key() {
+    let schema = serde_json::json!({"properties": {
+        "id": {"type": "string"},
+        "customer": {"type": "string"},
+        "total": {"type": "number"},
+    }});
+    let paths = vec![vec!["id".to_owned()]];
+    let digest = key_rule_digest(&paths, &schema);
+    assert_eq!(digest, key_rule_digest(&paths, &schema));
+    // A column outside the key changes nothing.
+    let mut wider = schema.clone();
+    wider["properties"]["total"] = serde_json::json!({"type": "string"});
+    assert_eq!(digest, key_rule_digest(&paths, &wider));
+    let mut retyped = schema.clone();
+    retyped["properties"]["id"] = serde_json::json!({"type": "integer"});
+    assert_ne!(digest, key_rule_digest(&paths, &retyped));
+    assert_ne!(
+        digest,
+        key_rule_digest(&[vec!["customer".to_owned()]], &schema)
+    );
+}

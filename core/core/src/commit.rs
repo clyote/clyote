@@ -44,6 +44,8 @@ mod conflict;
 pub use conflict::ConflictStage;
 mod continuation;
 mod contract_version;
+mod dedup_proof;
+pub use dedup_proof::view_deduplicated_by;
 mod moved_parts;
 pub use contract_version::{
     DataVersion, ExternalMigration, FORMER_NAME_STORE, MAX_DELETABLE_PARTS,

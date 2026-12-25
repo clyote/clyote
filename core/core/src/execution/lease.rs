@@ -503,6 +503,7 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         };
         let (owner, fence, timeout) = (self.owner, self.fence, self.policy.renewal_timeout);
         // Verifying many objects may cross a renewal point; none of them gets only a sliver.
@@ -575,6 +576,7 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         };
         let (owner, fence, timeout) = (self.owner, self.fence, self.policy.renewal_timeout);
         let cross_renewal_point = std::mem::replace(&mut self.cross_renewal_point, true);
@@ -631,6 +633,7 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
             partition_states_evicted: 0,
             dedup_delta: false,
             kept_objects: Vec::new(),
+            deduplicated_by: None,
         };
         let (owner, fence, timeout) = (self.owner, self.fence, self.policy.renewal_timeout);
         let cross_renewal_point = std::mem::replace(&mut self.cross_renewal_point, true);

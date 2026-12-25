@@ -939,6 +939,7 @@ impl ExecutionPlan {
             let _ = crate::run_progress::take();
             None
         };
+        let descriptors = self.selected_stream_descriptors();
         let mut prepared = Vec::with_capacity(preflights.len());
         for (
             position,
@@ -1042,6 +1043,18 @@ impl ExecutionPlan {
                     .unwrap_or(0),
                 dedup_delta: *appends_delta,
                 kept_objects,
+                // Pages an earlier attempt staged were not merged with this attempt's rows.
+                deduplicated_by: (self.destination_write_modes[position]
+                    == crate::commit::WriteMode::AppendDeduped
+                    && !*appends_delta
+                    && repair_hold.is_none()
+                    && !outcome.carried_objects.contains_key(stream_index))
+                .then(|| {
+                    crate::dedup::key_rule_digest(
+                        &descriptors[position].primary_key_paths,
+                        destination.schema_of(*stream_index),
+                    )
+                }),
             });
         }
         if prepared
