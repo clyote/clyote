@@ -236,7 +236,9 @@ impl DestinationConfig {
         };
         let table = format!("{}_{}", self.table_prefix, stem);
         match identifier_error(&table) {
-            None if table == CONTROL_TABLE => Err("table_name_conflict".to_owned()),
+            None if table == CONTROL_TABLE || super::run_views::holds_name(&table) => {
+                Err("table_name_conflict".to_owned())
+            }
             None => Ok(table),
             Some(_) => Err("table_name_invalid".to_owned()),
         }
@@ -523,7 +525,7 @@ impl DestinationContract for PostgresDestinationContract {
                         "CLY-POSTGRES-DESTINATION-INVALID",
                         "destination",
                         format!("/streams/{}", stream.index),
-                        "The table name of the stream is empty, too long for PostgreSQL (63 bytes), or contains NUL.",
+                        "The table name of the stream is empty, too long for PostgreSQL (63 bytes), contains NUL, or is the name of the control table or of a view of the runs.",
                     ));
                 }
                 if !config.deduplicates() {

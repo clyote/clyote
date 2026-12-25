@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- **Read the runs with SQL.** When the control records are in PostgreSQL (a `postgres` destination, or a `control` block of `type: postgres`), the schema of the control table has six read-only views: `clyote_control_runs`, `clyote_control_run_streams`, `clyote_control_cursors`, `clyote_control_checks`, `clyote_control_running` and `clyote_control_model_spend`. The first run makes them and says where they are; they show the history from before the update, and a run writes nothing more because of them. A role without `CREATE` on the schema runs as before and is told the `GRANT` (`CLY-POSTGRES-RUN-VIEWS-NOT-CREATED`). The names are taken in that schema: a table that has one is left as it is, and a stream whose table would have one (with the default `table_prefix`, a stream called `control_runs`, `control_checks` and so on) is refused with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`, as the name of the control table is. Dropping `clyote_control_objects` now needs `CASCADE`. Experimental. See [Read the runs with SQL](docs/operations/run-tables.md).
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
