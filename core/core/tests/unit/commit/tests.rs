@@ -91,9 +91,15 @@ pub(crate) struct MemoryStore {
     /// Runs once, just before the first read of a path containing the text: what another holder
     /// does to the store while this read is on its way.
     pub(super) before_read: Option<BeforeRead>,
+    /// What `control_read_limit` answers; `None` for a store that reads any size.
+    pub(super) read_limit: Option<usize>,
 }
 
 impl CommitControlPort for MemoryStore {
+    fn control_read_limit(&self) -> usize {
+        self.read_limit.unwrap_or(usize::MAX)
+    }
+
     fn read(
         &mut self,
         path: &str,

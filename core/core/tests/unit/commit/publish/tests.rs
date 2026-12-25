@@ -1626,6 +1626,56 @@ mod idle_release {
     }
 }
 
+#[test]
+fn a_commit_record_the_store_would_not_give_back_is_not_written() {
+    let timeout = std::time::Duration::from_secs(1);
+    // Each stream's own history entry fits an archive segment; the record of both does not fit
+    // one control read.
+    let commit = |store: &mut MemoryStore| {
+        let (generation, fence) = claim_run(
+            store,
+            "conn",
+            "batch",
+            "attempt",
+            "worker-a",
+            now(),
+            lease_policy(),
+            timeout,
+        )
+        .unwrap();
+        let streams = ["one", "two"]
+            .map(|name| {
+                let mut stream = prepared("batch", name, WriteMode::Overwrite, "unused");
+                stream.expected_pointer_generation = Some(generation);
+                stream.objects = (0..4_000)
+                    .map(|part| {
+                        object(
+                            &format!("staging/conn/batch/attempt/{name}-{part:05}.avro"),
+                            1,
+                        )
+                    })
+                    .collect();
+                stream
+            })
+            .to_vec();
+        commit_selected_streams(store, streams, "worker-a", fence, now(), timeout)
+    };
+    let record = "commits/conn/batch/attempt.json";
+    let mut bounded = MemoryStore {
+        read_limit: Some(MAX_POINTER_BYTES),
+        ..MemoryStore::default()
+    };
+
+    let refused = commit(&mut bounded);
+
+    assert!(matches!(refused, Err(CommitError::PointerTooLarge)));
+    assert!(!bounded.objects.contains_key(record));
+    // A store that reads any size keeps taking it.
+    let mut whole = MemoryStore::default();
+    commit(&mut whole).unwrap();
+    assert!(whole.objects[record].bytes.len() > MAX_POINTER_BYTES);
+}
+
 mod incremental_merge {
     use super::*;
     use sha2::{Digest, Sha256};

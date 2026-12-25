@@ -366,6 +366,10 @@ impl CommitControlPort for Faulty {
         self.inner.object_namespace()
     }
 
+    fn control_read_limit(&self) -> usize {
+        self.inner.control_read_limit()
+    }
+
     fn read(
         &mut self,
         path: &str,
