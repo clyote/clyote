@@ -390,7 +390,7 @@ pipelines:
   queued, while the pipeline's previous run goes (`skipped_running`), or when every slot of the
   process (`max_concurrent_runs`) or of the pipeline's class is held (`skipped_busy`). An entry
   timed by `schedule` alone holds it instead: see [a due run waits](#a-due-run-waits). Either kind
-  skips a tick while its timer waits after failed runs (`skipped_backoff`). Each skip logs
+  skips a tick, a held one too, while its timer waits after failed runs (`skipped_backoff`). Each skip logs
   `clyote_serve_interval_skipped` with a `reason` and the entry in `pipeline_id`: at `WARNING` for
   `skipped_busy`, at `INFO` for the others.
 - Every run of the process executes inside it, so sources that name one `budget_group` share the
@@ -481,7 +481,7 @@ The key makes a second start safe, because the control store knows the run:
 | The occurrence already | What catching up does |
 |---|---|
 | ran and succeeded | Answers with the stored result (`reused`) and reads no records from the source. A source that lists its streams is still asked for the list. |
-| ran and failed, and the failure is recorded | Answers with the stored failure and does not run again. It counts as `failed`. |
+| ran and failed, and the failure is recorded | Answers with the stored failure and does not run again. It counts as `failed`, with no backoff. |
 | failed before the run was recorded | Runs again. |
 | is held by another process | Is refused with `pipeline_active` and counts as `failed`, with no backoff. That process finishes it. |
 | was interrupted, and its lease expired | Runs again, as a new attempt. |

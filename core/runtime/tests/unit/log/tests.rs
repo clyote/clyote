@@ -218,7 +218,7 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 43] = [
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
 /// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING` and `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are
 /// process-scoped.
-const EMIT_SITES: usize = 66;
+const EMIT_SITES: usize = 67;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {

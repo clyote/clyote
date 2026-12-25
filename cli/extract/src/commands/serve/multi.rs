@@ -735,7 +735,7 @@ impl Host {
         (self.events)(&pipeline, outcome);
         match outcome {
             "succeeded" => pipeline.record_success(),
-            "failed" | "panicked" if !lease_held(answer.0, &answer.1) => {
+            "failed" | "panicked" if asked_the_source(answer.0, &answer.1) => {
                 pipeline.record_failure(self.clock.now());
             }
             _ => {}
@@ -803,6 +803,11 @@ impl Host {
         let Some(pending) = pipeline.pending().take() else {
             return true;
         };
+        // The run that just ended may have failed: its pipeline then waits, as for any tick.
+        if matches!(pending, Pending::Tick(_)) && self.backs_off(pipeline) {
+            log::emit(&skipped_event(&pipeline.id, Skip::Backoff));
+            return true;
+        }
         match self.admit(pipeline) {
             Ok(ticket) => {
                 pipeline.counts.started.fetch_add(1, Ordering::SeqCst);
@@ -940,13 +945,15 @@ impl Host {
     }
 }
 
-/// Whether an answer refuses a run because another process holds the pipeline's lease: the
-/// control store's `pipeline_active`. Such a refusal is a skip, not a failure.
-fn lease_held(status: u16, body: &[u8]) -> bool {
-    status != 200
-        && serde_json::from_slice::<Value>(body).is_ok_and(|value| {
-            value["code"] == "pipeline_active" || value["error_code"] == "pipeline_active"
-        })
+/// Whether a failed answer is of a run that was tried now. Two are not, and neither says the source
+/// is down: the refusal of a run whose lease another process holds (`pipeline_active` of the control
+/// store), and the stored failure of an earlier run under the same key (`reused`).
+fn asked_the_source(status: u16, body: &[u8]) -> bool {
+    !serde_json::from_slice::<Value>(body).is_ok_and(|value| {
+        let lease_held = status != 200
+            && (value["code"] == "pipeline_active" || value["error_code"] == "pipeline_active");
+        lease_held || value["reused"] == true
+    })
 }
 
 /// The run ID of a run that committed a new generation: answered `200`, `succeeded`, neither idle
