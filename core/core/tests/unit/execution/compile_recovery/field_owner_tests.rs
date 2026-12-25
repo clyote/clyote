@@ -188,6 +188,7 @@ const MIGRATED_LITERALS: &[(&str, &[&str])] = &[
             "start_value",
             "start_value_option",
             "start_offset",
+            "oldest_first",
         ],
     ),
 ];
