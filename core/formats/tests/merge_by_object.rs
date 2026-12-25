@@ -401,6 +401,8 @@ enum Meanwhile {
     TheLeaseRunsOut(Time),
     /// Another writer replaces the view just before the run publishes.
     TheViewMoves,
+    /// The pointer cannot be written after the commit record was.
+    ThePublicationFails,
 }
 
 #[derive(Clone)]
@@ -457,10 +459,17 @@ impl CommitControlPort for Interrupted {
         timeout: Duration,
     ) -> Result<CasResult, CommitError> {
         // The publication is the write of the pointer that ends the run.
-        if matches!(self.meanwhile, Meanwhile::TheViewMoves)
-            && path.ends_with("/commit-pointer.json")
+        let publishes = path.ends_with("/commit-pointer.json")
             && serde_json::from_slice::<CommitPointer>(&bytes)
-                .is_ok_and(|pointer| pointer.active_run.is_none())
+                .is_ok_and(|pointer| pointer.active_run.is_none());
+        if matches!(self.meanwhile, Meanwhile::ThePublicationFails)
+            && publishes
+            && self.armed.swap(false, Ordering::SeqCst)
+        {
+            return Err(CommitError::StoreFailure);
+        }
+        if matches!(self.meanwhile, Meanwhile::TheViewMoves)
+            && publishes
             && self.armed.swap(false, Ordering::SeqCst)
         {
             let mut moved = self.inner.pointer();
@@ -554,4 +563,87 @@ fn a_moved_view_refuses_the_kept_files() {
         Some("commit_concurrent_modification")
     );
     assert_eq!(store.visible().objects, seed[1..]);
+}
+
+#[test]
+fn a_crash_between_record_and_pointer_leaves_the_old_table() {
+    let project = project("publication", "parquet", "append_deduped");
+    let mut store = Store::new("publication");
+    let bounds = Bounds::records(4);
+    let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
+    let mut failing = Interrupted::new(&store, Meanwhile::ThePublicationFails);
+
+    let result = run_bounded(
+        &project,
+        &mut failing,
+        "r2",
+        vec![row(5, 2, "new")],
+        &bounds,
+        &NeverCancelled,
+    );
+
+    assert!(!matches!(&result, Ok((manifest, _)) if manifest.status == TerminalStatus::Succeeded));
+    assert!(
+        store.contains("commits/conn/r2/a1.json"),
+        "the record was written"
+    );
+    assert_eq!(store.visible().objects, seed);
+
+    // After the lease of the failed run, the next one merges by file as if it had not been.
+    let mut later = Time::new("2026-11-01T01:10:00Z");
+    let (manifest, _) = run_at(
+        &project,
+        &mut store,
+        "r3",
+        vec![row(5, 2, "new")],
+        &bounds,
+        &NeverCancelled,
+        &mut later,
+    )
+    .expect("the next run commits");
+    assert_eq!(manifest.status, TerminalStatus::Succeeded);
+    let table = store.visible().objects;
+    assert_eq!(table[..seed.len()], seed[..]);
+    assert_eq!(records(&table), 5);
+}
+
+/// The files a stage reads of the table past `cursor`, and where it got to.
+fn read_since(store: &mut Store, cursor: Option<&ViewCursor>) -> (Vec<ObjectRef>, ViewStep) {
+    let mut read = Vec::new();
+    let step = read_view_increment(
+        store,
+        "conn",
+        STREAM,
+        TIMEOUT,
+        cursor,
+        |_, _, batch| {
+            read.extend_from_slice(batch);
+            Ok::<(), CommitError>(())
+        },
+        |error| error,
+    )
+    .unwrap()
+    .expect("a view");
+    (read, step)
+}
+
+#[test]
+fn a_stage_reads_only_the_new_files_after_new_keys() {
+    let project = project("increment", "parquet", "append_deduped");
+    let mut store = Store::new("increment");
+    let bounds = Bounds::records(4);
+    let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
+    let (read, first) = read_since(&mut store, None);
+    assert_eq!(read, seed);
+
+    let added = commit(&project, &mut store, "r2", rows(5..=6, 2), &bounds);
+    let (read, second) = read_since(&mut store, Some(&first.cursor));
+    assert!(!second.rewritten);
+    assert_eq!(read, added[seed.len()..]);
+
+    // A changed key replaces a file, so the stage reads the whole table again.
+    let changed = commit(&project, &mut store, "r3", vec![row(1, 3, "new")], &bounds);
+    let (read, third) = read_since(&mut store, Some(&second.cursor));
+    assert!(third.rewritten);
+    assert_eq!(read, changed);
 }
