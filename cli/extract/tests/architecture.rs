@@ -833,6 +833,8 @@ const RAW_DIGEST_SITES: &[(&str, usize)] = &[
     ("adapters/duckdb/src/control.rs", 1),
     ("adapters/duckdb/src/receipt.rs", 1),
     ("adapters/mssql/src/control.rs", 1),
+    // The hash of the server certificate that SCRAM binds to: bytes, by the algorithm it is signed with.
+    ("adapters/postgres/src/tls.rs", 1),
     ("adapters/snowflake/src/auth.rs", 1),
     ("cli/ops/src/commands/attachments.rs", 1),
     ("cli/ops/src/commands/repartition.rs", 2),
