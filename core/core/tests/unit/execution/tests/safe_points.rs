@@ -60,6 +60,13 @@ pub(super) struct Committing {
     pub(super) commits: Vec<(CursorCheckpoint, usize)>,
     /// The sink cannot drop the rows it has not committed.
     pub(super) keeps_rows: bool,
+    /// The sink hands its commits to the run's control store.
+    staged: bool,
+    /// The unit after this many is refused, as a quality check refuses one.
+    refuses_after: Option<usize>,
+    /// Every commit after this many fails.
+    fails_after: Option<usize>,
+    units: usize,
 }
 
 impl RecordSink for Committing {
@@ -79,8 +86,25 @@ impl RecordSink for Committing {
         checkpoint: &CursorCheckpoint,
         _: Option<u64>,
     ) -> Result<Option<u64>> {
+        if self
+            .fails_after
+            .is_some_and(|after| self.commits.len() >= after)
+        {
+            return Err(ExecutionError::Sink);
+        }
         self.commits.push((checkpoint.clone(), self.ids.len()));
         Ok(Some(self.commits.len() as u64))
+    }
+
+    fn take_checkpoint_objects(
+        &mut self,
+        _: usize,
+    ) -> Result<Option<Vec<crate::commit::ObjectRef>>> {
+        if self.refuses_after.is_some_and(|after| self.units >= after) {
+            return Err(ExecutionError::QualityCheckFailed);
+        }
+        self.units += 1;
+        Ok(self.staged.then(Vec::new))
     }
 
     fn discard_uncommitted(&mut self, _: usize) -> Result<bool> {
@@ -281,6 +305,116 @@ fn a_lower_cursor_stops_page_commits_and_puts_the_cursor_back() {
         [CursorNoteKind::NotSorted]
     );
     assert!(notes[0].message().contains("CLY-RUN-CURSOR-NOT-SORTED"));
+}
+
+/// Read `UNSORTED` into `sink`, with the run's control store when there is one.
+fn read_unsorted(
+    sink: &mut Committing,
+    control: Option<&mut dyn LeaseSupervisor>,
+) -> Result<ExecutionOutcome> {
+    let clock = Arc::new(Mutex::new(Duration::ZERO));
+    let mut source = Source {
+        pages: pages(&UNSORTED).into(),
+        clock: Arc::clone(&clock),
+        lines: false,
+    };
+    let _ = crate::cursor_notes::take();
+    plan_of(dated(), 2, |_| {}).execute_with_cursor_state(
+        &mut source,
+        &mut Secrets::default(),
+        &mut SharedTime(clock),
+        sink,
+        &limits(),
+        Mode::Extract,
+        &BTreeMap::new(),
+        BTreeMap::new(),
+        true,
+        control,
+        None,
+    )
+}
+
+#[test]
+fn no_refused_unit_keeps_the_cursor_past_unread_rows() {
+    let mut sink = Committing {
+        refuses_after: Some(1),
+        ..Committing::default()
+    };
+    read_unsorted(&mut sink, None).unwrap();
+    // The cursor goes back though the unit being read would be refused: it is judged later.
+    assert_eq!(
+        sink.made(),
+        [(json!("2026-09-02"), 2, 1), (json!("2026-09-01"), 4, 1)]
+    );
+}
+
+/// The cursor and the number of objects of every commit the control store is asked for.
+#[derive(Default)]
+struct Pointer {
+    commits: Vec<(Value, usize)>,
+}
+
+impl LeaseSupervisor for Pointer {
+    fn before_effect(&mut self, _: DateTime<Utc>) -> Result<()> {
+        Ok(())
+    }
+
+    fn bound_timeout(&self, _: DateTime<Utc>, timeout: Duration) -> Result<Duration> {
+        Ok(timeout)
+    }
+
+    fn record_secret_versions(
+        &mut self,
+        _: &BTreeMap<String, String>,
+        _: DateTime<Utc>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn commit_checkpoint(
+        &mut self,
+        _: &str,
+        _: &crate::mapping::OutputIdentity,
+        objects: Vec<crate::commit::ObjectRef>,
+        checkpoint: &CursorCheckpoint,
+        _: &dyn Fn() -> DateTime<Utc>,
+        _: &dyn Fn() -> Option<Duration>,
+    ) -> Result<Option<u64>> {
+        self.commits.push((checkpoint.value.clone(), objects.len()));
+        Ok(Some(self.commits.len() as u64))
+    }
+}
+
+#[test]
+fn the_cursor_goes_back_alone_where_the_control_store_publishes() {
+    let mut sink = Committing {
+        staged: true,
+        ..Committing::default()
+    };
+    let mut control = Pointer::default();
+    read_unsorted(&mut sink, Some(&mut control)).unwrap();
+    assert_eq!(
+        control.commits,
+        [(json!("2026-09-02"), 0), (json!("2026-09-01"), 0)]
+    );
+    // The put-back took no unit from the sink: its rows wait for the next commit.
+    assert_eq!(sink.units, 1);
+}
+
+#[test]
+fn a_cursor_that_cannot_go_back_says_how_to_read_the_rows() {
+    let mut sink = Committing {
+        fails_after: Some(1),
+        ..Committing::default()
+    };
+    let error = read_unsorted(&mut sink, None).err().unwrap();
+    assert_eq!(error.primary_error(), &ExecutionError::Sink);
+    let message = error.to_string();
+    assert!(
+        message.ends_with("`clyote repair <pipeline>.items --from 2026-09-01T00:00:00Z --plan`"),
+        "{message}"
+    );
+    assert!(message.len() <= 160, "{message}");
 }
 
 #[test]

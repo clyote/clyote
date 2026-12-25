@@ -487,6 +487,14 @@ pub enum ExecutionError {
         cause: Box<ExecutionError>,
         diagnostic: SourceHttpDiagnostic,
     },
+    /// The cursor of a stream that committed between two pages could not be put back behind the
+    /// records the run has not read. The reason stays primary; `remedy` is the command that
+    /// reads them.
+    CursorNotPutBack {
+        stream: String,
+        remedy: String,
+        cause: Box<ExecutionError>,
+    },
     /// An origin store error and the execution classification it maps to.
     WithOriginReadCause {
         primary: Box<ExecutionError>,
@@ -911,12 +919,15 @@ impl ExecutionError {
             Self::WithHttpContext { .. }
             | Self::WithOriginReadCause { .. }
             | Self::WithOriginDecodeCause { .. }
+            | Self::CursorNotPutBack { .. }
             | Self::RetryWaitExceedsDeadline { .. } => "CLY-EXECUTION-UNKNOWN",
         }
     }
     pub fn primary_error(&self) -> &Self {
         match self {
-            Self::WithHttpContext { cause, .. } => cause.primary_error(),
+            Self::WithHttpContext { cause, .. } | Self::CursorNotPutBack { cause, .. } => {
+                cause.primary_error()
+            }
             Self::WithOriginReadCause { primary, .. }
             | Self::WithOriginDecodeCause { primary, .. } => primary.primary_error(),
             Self::HttpResponseBudget { .. } => &Self::Budget,
@@ -985,6 +996,14 @@ impl std::fmt::Display for ExecutionError {
             Self::WithHttpContext { cause, diagnostic } => write!(f, "{cause}: {diagnostic}"),
             Self::WithOriginReadCause { primary, cause } => write!(f, "{primary}: {cause}"),
             Self::WithOriginDecodeCause { primary, cause } => write!(f, "{primary}: {cause}"),
+            Self::CursorNotPutBack {
+                stream,
+                remedy,
+                cause,
+            } => write!(
+                f,
+                "{cause}: the cursor of {stream} may be past unread records. Run `{remedy}`"
+            ),
             Self::RequestWindowSplitNoProgress(Some(message)) => {
                 write!(f, "{}: {message}", self.code())
             }

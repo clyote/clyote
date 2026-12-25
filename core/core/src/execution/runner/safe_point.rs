@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 
 use super::checkpoints::is_backfill_limit;
 use super::commit_due::{CommitDue, DUE_AFTER_FILES, DUE_AFTER_TABLES, json_bytes};
@@ -21,6 +21,7 @@ use crate::cursor_notes::{CursorNote, CursorNoteKind};
 use crate::execution::cursor::{Cursor, CursorKind, integer_cursor_value};
 use crate::execution::cursor_boundary::{BoundaryPoint, CursorBoundary, boundary_point};
 use crate::execution::{Clock, ExecutionError, HttpPort, Mode, RecordSink, Result};
+use crate::product::command::CLI;
 use crate::product::env::{TEST_ABORT_AT, crash_point};
 use serde_json::{Map, Value};
 
@@ -67,8 +68,9 @@ struct Pages {
     from: Value,
     /// The end of the window, when the request names one.
     until: Option<BoundaryPoint>,
-    /// A commit between two pages moved the cursor past `from`.
-    moved: bool,
+    /// A commit between two pages moved the cursor past `from`, and whether the run's control
+    /// store published it.
+    moved: Option<bool>,
     /// The next records are the first of a page that follows a complete one.
     turned: bool,
     /// The greatest cursor value read in this window.
@@ -144,7 +146,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 Some(Pages {
                     from,
                     until,
-                    moved: false,
+                    moved: None,
                     turned: false,
                     greatest: None,
                 })
@@ -247,14 +249,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             commits.page_commits += 1;
         }
         self.abort_at_page_commit("page_commit_before", index);
-        self.commit_cursor(index, candidate, records, false)?;
+        let control = self.commit_cursor(index, candidate, records, false)?;
         self.abort_at_page_commit("page_commit_after", index);
         if let Some(pages) = self
             .commits
             .get_mut(&index)
             .and_then(|commits| commits.pages.as_mut())
         {
-            pages.moved = true;
+            pages.moved = Some(control);
         }
         // Near a limit the stream ends here: `stop_after_a_commit` takes this as it takes the
         // limit itself.
@@ -294,7 +296,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             field: cursor.field.clone(),
             kind: CursorNoteKind::NotSorted,
         });
-        let Some(pages) = pages.filter(|pages| pages.moved) else {
+        let Some((pages, control)) = pages.and_then(|pages| pages.moved.map(|c| (pages, c))) else {
             return Ok(());
         };
         let records = self
@@ -303,13 +305,19 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .filter(|(i, _)| *i == index)
             .map(|(_, boundary)| boundary.records_held())
             .unwrap_or_default();
-        self.commit_cursor(index, pages.from, records, false)?;
-        // Rows newer than this cursor are committed: ending here would have the next run write
-        // them again, so only a later commit can end the stream.
+        // Rows newer than the cursor to go back to are committed: ending here would have the
+        // next run write them again, so only a later commit can end the stream. Forgotten
+        // before the put-back: were it to fail, no limit may end the run as a success.
         if let Some(commits) = self.commits.get_mut(&index) {
             commits.kept = None;
         }
-        Ok(())
+        let remedy = put_back_remedy(&window.stream.metric_stream, cursor, &pages.from);
+        self.put_cursor_back(index, pages.from, records, control)
+            .map_err(|cause| ExecutionError::CursorNotPutBack {
+                stream: window.stream.metric_stream.to_string(),
+                remedy,
+                cause: Box::new(cause),
+            })
     }
 
     /// Count the rows of stream `index` about to reach the sink towards its next commit.
@@ -649,6 +657,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             destination.min(self.limits.elapsed / 10)
         };
         commits.due.is_due(self.clock.elapsed(), every)
+    }
+}
+
+/// The command that reads the records left behind a cursor that could not go back to `from`.
+fn put_back_remedy(stream: &str, cursor: &Cursor, from: &Value) -> String {
+    match boundary_point(cursor, from) {
+        Some(BoundaryPoint::Time(from)) => format!(
+            "{CLI} repair <pipeline>.{stream} --from {} --plan",
+            from.to_rfc3339_opts(SecondsFormat::Secs, true)
+        ),
+        // A repair needs a datetime cursor.
+        _ => format!("{CLI} reset state <pipeline>.{stream}"),
     }
 }
 

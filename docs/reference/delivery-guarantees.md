@@ -406,7 +406,11 @@ rows commits once, at its end.
 older than one already read it makes no more commits between pages, puts the cursor back where the
 window began if such a commit had moved it, reads to the end and warns once with
 `CLY-RUN-CURSOR-NOT-SORTED`. A run that fails after that reads those rows again, and `append` writes
-them twice.
+them twice. Putting the cursor back judges no row, so no quality check, undeclared field or time limit
+keeps it where it was: a directory or a bucket writes the cursor alone, and a database writes it with
+the rows it holds, which are judged at the next commit and stay if that one is refused. Where the
+cursor cannot be written, the run fails and its error names the command that reads the records left
+behind it.
 
 **Near a limit.** From the `limits.soft_stop` share (0.8 by default) of its deadline, requests, pages
 or records, a run commits at the next safe point and ends the stream there, with
