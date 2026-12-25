@@ -759,6 +759,41 @@ fn local_listing_reports_each_file_once_through_aliases_and_cycles() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+// Linux only: not every file system takes a name that is not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn local_listing_says_what_it_leaves_out() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+    let root = local_test_root("left-out");
+    let data = root.join("in");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("a.csv"), b"id\n1\n").unwrap();
+    std::fs::write(root.join("outside.csv"), b"id\n2\n").unwrap();
+    symlink(root.join("outside.csv"), data.join("b.csv")).unwrap();
+    symlink(root.join("gone.csv"), data.join("c.csv")).unwrap();
+    std::fs::write(data.join(OsStr::from_bytes(b"d\xff.csv")), b"id\n3\n").unwrap();
+    let _ = clyote_core::sources::warnings::take();
+
+    let prefix = format!("{}/", data.display());
+    let listed = LocalDirectorySourceStore::new()
+        .list(&prefix, 100, Duration::from_secs(5))
+        .expect("list");
+
+    let paths: Vec<_> = listed.iter().map(|object| object.path.clone()).collect();
+    assert_eq!(paths, vec![format!("{prefix}a.csv")]);
+    assert_eq!(
+        clyote_core::sources::warnings::take(),
+        vec![format!(
+            "3 entries of file://{prefix} were not read: 1 link that leads outside the folder, \
+             1 link with no target and 1 name that is not UTF-8."
+        )]
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg(unix)]
 #[test]
 fn local_rewrite_with_the_same_length_and_modification_time_is_a_new_generation() {
@@ -1327,4 +1362,405 @@ fn an_xlsx_shared_string_reads_its_references_and_cdata() {
     )
     .expect("a workbook");
     assert_eq!(records[0]["name"], json!("a & b A <x>"));
+}
+
+#[test]
+fn a_csv_row_longer_than_the_header_is_refused() {
+    for (text, detail) in [
+        (
+            "id,note\n1,a,b\n",
+            "line 2 has 3 cells where the header has 2",
+        ),
+        (
+            "id,note\n1,a,\n",
+            "line 2 has 3 cells where the header has 2",
+        ),
+        (
+            "id,note\r\n1,a\r\n\r\n2,b,c\r\n",
+            "line 4 has 3 cells where the header has 2",
+        ),
+    ] {
+        match csv(text, None) {
+            Err(DecodeError::Row { detail: found, .. }) => assert_eq!(found, detail, "{text:?}"),
+            other => panic!("{text:?}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_csv_quote_that_is_never_closed_is_refused() {
+    for (text, line) in [
+        ("id,note\n1,\"a\n2,b\n", 2),
+        ("id,\"note\n", 1),
+        ("id,note\r\n1,a\r\n2,\"b", 3),
+        ("id\n\"", 2),
+    ] {
+        assert_eq!(
+            csv(text, None).err(),
+            Some(DecodeError::Damaged(format!(
+                "the row that starts on line {line} opens a quote that is never closed"
+            ))),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_csv_file_that_ends_where_its_quotes_are_closed_is_read() {
+    for text in [
+        "id,note\n1,a",
+        "id,note\n1,a\n\n",
+        "id,note\r\n1,a\r\n",
+        "id,note\r1,a\r",
+        "id,note\n1,\"a\"",
+    ] {
+        let (_, records) = csv(text, None).expect(text);
+        assert_eq!(records, [json!({"id": 1, "note": "a"})], "{text:?}");
+    }
+    let (_, records) = csv("id,note\n1,5\" pipe\n2,clyote-end-of-file\n", None).expect("cells");
+    assert_eq!(records[0]["note"], json!("5\" pipe"));
+    assert_eq!(records[1]["note"], json!("clyote-end-of-file"));
+    for text in ["", "\n", "\r\n\r\n"] {
+        assert_eq!(
+            csv(text, None).err(),
+            Some(DecodeError::Unreadable),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_csv_header_without_a_name_says_which_column() {
+    assert_eq!(
+        csv("id,,note\n1,2,3\n", None).err(),
+        Some(DecodeError::Damaged(
+            "column 2 of the header has no name".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn a_repeated_column_name_is_refused_only_when_it_is_read() {
+    use crate::columns::ColumnType;
+    use crate::format::Format;
+
+    let text = "id,amount,amount\n1,10,20\n";
+    let repeated = Some("the header has column amount twice".to_owned());
+    let detail = |error: Option<DecodeError>| match error {
+        Some(DecodeError::Row { detail, .. }) => Some(detail),
+        _ => None,
+    };
+    assert_eq!(detail(csv(text, None).err()), repeated);
+    let read = |columns: &[(&str, ColumnType)]| {
+        read_bytes(
+            Format::Csv,
+            text.as_bytes().to_vec(),
+            Some(columns),
+            1 << 20,
+        )
+    };
+    assert_eq!(
+        detail(read(&[("amount", ColumnType::Integer)]).err()),
+        repeated
+    );
+    assert_eq!(
+        read(&[("id", ColumnType::Integer)]).expect("one column"),
+        [json!({"id": 1})]
+    );
+}
+
+#[test]
+fn short_csv_rows_are_null_and_warned_once_for_each_stream() {
+    let store = MemStore::default();
+    store.put("exports/short/a.csv", b"id,note\n1,a\n".to_vec());
+    store.put("exports/short/b.csv", b"id,note\r\n2,b\r\n3\r\n".to_vec());
+    store.put("exports/short/c.csv", b"id,note\n4\n".to_vec());
+    let doc = json!({
+        "api_version": "clyote/v1",
+        "kind": "files",
+        "format": "csv",
+        "streams": [{"name": "orders", "path": "gs://raw/exports/short/"}]
+    });
+    let _ = clyote_core::sources::warnings::take();
+    let (sink, _) = execute_mem(&doc, &store, Mode::Extract).expect("short rows");
+    assert_eq!(sink.records[&0].len(), 4);
+    assert_eq!(sink.records[&0][2]["note"], Value::Null);
+    assert_eq!(
+        clyote_core::sources::warnings::take(),
+        [
+            "Stream orders: 2 rows in 2 CSV files have fewer cells than the header, and the missing cells are null. The first is line 3 of exports/short/b.csv."
+        ]
+    );
+}
+
+/// An object with one record of `schema`, an Avro record, holding `values`.
+fn avro_object(schema: &str, values: Vec<(&str, apache_avro::types::Value)>) -> Vec<u8> {
+    let schema = AvroSchema::parse_str(schema).unwrap();
+    let mut writer = AvroWriter::new(&schema, Vec::new()).unwrap();
+    let mut record = apache_avro::types::Record::new(&schema).unwrap();
+    for (name, value) in values {
+        record.put(name, value);
+    }
+    writer.append_value(record).unwrap();
+    writer.into_inner().unwrap()
+}
+
+#[test]
+fn avro_decimals_times_and_durations_are_their_exact_text() {
+    use apache_avro::types::Value as Avro;
+    use apache_avro::{Days, Decimal, Duration as AvroDuration, Millis, Months};
+
+    let schema = r#"
+    {"type": "record", "name": "order", "namespace": "shop", "fields": [
+        {"name": "amount", "type": {"type": "bytes", "logicalType": "decimal", "precision": 10, "scale": 2}},
+        {"name": "fee", "type": {"type": "fixed", "name": "money", "size": 32, "logicalType": "decimal", "precision": 10, "scale": 2}},
+        {"name": "refund", "type": ["null", {"type": "bytes", "logicalType": "decimal", "precision": 10, "scale": 2}]},
+        {"name": "total", "type": {"type": "bytes", "logicalType": "decimal", "precision": 38, "scale": 2}},
+        {"name": "rate", "type": {"type": "bytes", "logicalType": "big-decimal"}},
+        {"name": "first", "type": {"type": "record", "name": "line", "fields": [
+            {"name": "price", "type": {"type": "bytes", "logicalType": "decimal", "precision": 10, "scale": 2}}
+        ]}},
+        {"name": "second", "type": "line"},
+        {"name": "opens", "type": {"type": "int", "logicalType": "time-millis"}},
+        {"name": "closes", "type": {"type": "long", "logicalType": "time-micros"}},
+        {"name": "span", "type": {"type": "fixed", "name": "span", "size": 12, "logicalType": "duration"}},
+        {"name": "none", "type": {"type": "fixed", "name": "empty", "size": 12, "logicalType": "duration"}}
+    ]}"#;
+    let decimal = |bytes: Vec<u8>| Avro::Decimal(Decimal::new(bytes).unwrap());
+    let line = |price: Vec<u8>| Avro::Record(vec![("price".to_owned(), decimal(price))]);
+    let duration = |months, days, millis| {
+        Avro::Duration(AvroDuration::new(
+            Months::new(months),
+            Days::new(days),
+            Millis::new(millis),
+        ))
+    };
+    let total = 12_345_678_901_234_567_890_123_456_789_012_345_678_i128;
+    let bytes = avro_object(
+        schema,
+        vec![
+            ("amount", decimal(vec![0x30, 0x39])),
+            ("fee", decimal(vec![0xFB])),
+            (
+                "refund",
+                Avro::Union(1, Box::new(decimal(vec![0x27, 0x10]))),
+            ),
+            ("total", decimal(total.to_be_bytes().to_vec())),
+            ("rate", Avro::BigDecimal("123.45".parse().unwrap())),
+            ("first", line(vec![0x00, 0x96])),
+            ("second", line(vec![0xFF, 0x6A])),
+            ("opens", Avro::TimeMillis(3_600_000)),
+            ("closes", Avro::TimeMicros(3_600_250_000)),
+            ("span", duration(1, 2, 3_004)),
+            ("none", duration(0, 0, 0)),
+        ],
+    );
+    let records =
+        read_bytes(crate::format::Format::Avro, bytes.clone(), None, 16 << 20).expect("records");
+    assert_eq!(
+        records,
+        [json!({
+            "amount": "123.45",
+            "fee": "-0.05",
+            "refund": "100.00",
+            "total": "123456789012345678901234567890123456.78",
+            "rate": "123.45",
+            "first": "{\"price\":\"1.50\"}",
+            "second": "{\"price\":\"-1.50\"}",
+            "opens": "01:00:00",
+            "closes": "01:00:00.250",
+            "span": "P1M2DT3.004S",
+            "none": "PT0S",
+        })]
+    );
+    let typed = read_bytes(
+        crate::format::Format::Avro,
+        bytes,
+        Some(&[("amount", crate::columns::ColumnType::Number)]),
+        16 << 20,
+    )
+    .expect("a declared number");
+    assert_eq!(typed, [json!({"amount": 123.45})]);
+}
+
+#[test]
+fn an_avro_value_that_cannot_be_read_stops_only_a_stream_that_reads_it() {
+    use apache_avro::types::Value as Avro;
+
+    let schema = r#"
+    {"type": "record", "name": "order", "fields": [
+        {"name": "id", "type": "long"},
+        {"name": "amount", "type": {"type": "bytes", "logicalType": "decimal", "precision": 50, "scale": 0}}
+    ]}"#;
+    let wide = 10_i128.pow(38).to_be_bytes().to_vec();
+    let bytes = avro_object(
+        schema,
+        vec![
+            ("id", Avro::Long(1)),
+            (
+                "amount",
+                Avro::Decimal(apache_avro::Decimal::new(wide).unwrap()),
+            ),
+        ],
+    );
+    assert_eq!(
+        read_bytes(crate::format::Format::Avro, bytes.clone(), None, 16 << 20),
+        Err(DecodeError::Damaged(
+            "column amount holds a decimal of more than 38 digits".to_owned()
+        ))
+    );
+    assert_eq!(
+        read_bytes(
+            crate::format::Format::Avro,
+            bytes,
+            Some(&[("id", crate::columns::ColumnType::Integer)]),
+            16 << 20,
+        ),
+        Ok(vec![json!({"id": 1})])
+    );
+}
+
+/// A workbook of exactly these parts.
+fn zip_of(parts: &[(&str, &str)]) -> Vec<u8> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        for (name, xml) in parts {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+/// A workbook of one worksheet and its shared strings, `items` being the `si` elements.
+fn worksheet_with_strings(rows: &str, items: &str) -> Vec<u8> {
+    zip_of(&[
+        ("xl/sharedStrings.xml", &format!("<sst>{items}</sst>")),
+        (
+            "xl/worksheets/sheet1.xml",
+            &format!("<worksheet><sheetData>{rows}</sheetData></worksheet>"),
+        ),
+    ])
+}
+
+fn read_xlsx(bytes: Vec<u8>) -> Result<Vec<Value>, DecodeError> {
+    read_bytes(crate::format::Format::Xlsx, bytes, None, 16 << 20)
+}
+
+#[test]
+fn an_xlsx_empty_shared_string_keeps_the_places_of_the_others() {
+    let items = "<si><t>id</t></si><si><t>name</t></si><si/><si><t>b</t></si>";
+    let rows = r#"<row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row><row><c><v>1</v></c><c t="s"><v>3</v></c></row><row><c><v>2</v></c><c t="s"><v>2</v></c></row>"#;
+    assert_eq!(
+        read_xlsx(worksheet_with_strings(rows, items)),
+        Ok(vec![
+            json!({"id": 1, "name": "b"}),
+            json!({"id": 2, "name": ""})
+        ])
+    );
+}
+
+#[test]
+fn an_xlsx_reading_aid_is_no_part_of_the_text() {
+    let reading = r#"<rPh sb="0" eb="2"><t>トウキョウ</t></rPh><phoneticPr fontId="1"/>"#;
+    let items = format!("<si><t>city</t></si><si><t>東京</t>{reading}</si>");
+    let rows = format!(
+        r#"<row><c t="s"><v>0</v></c></row><row><c t="s"><v>1</v></c></row><row><c t="inlineStr"><is><t>京都</t>{reading}</is></c></row>"#
+    );
+    assert_eq!(
+        read_xlsx(worksheet_with_strings(&rows, &items)),
+        Ok(vec![json!({"city": "東京"}), json!({"city": "京都"})])
+    );
+}
+
+#[test]
+fn an_xlsx_empty_cell_without_a_reference_takes_its_column() {
+    let rows = format!(r#"{XLSX_HEADER}<row><c/><c t="inlineStr"><is><t>Ann</t></is></c></row>"#);
+    assert_eq!(
+        read_xlsx(xlsx_with_rows(&rows)),
+        Ok(vec![json!({"id": null, "name": "Ann"})])
+    );
+}
+
+#[test]
+fn an_xlsx_workbook_that_counts_from_1904_reads_its_dates() {
+    for flag in ["1", "true"] {
+        let workbook = format!(
+            r#"<workbook><workbookPr date1904="{flag}"/><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+        );
+        let bytes = zip_of(&[
+            ("xl/workbook.xml", &workbook),
+            (
+                "xl/styles.xml",
+                r#"<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetData><row><c t="inlineStr"><is><t>day</t></is></c></row><row><c s="1"><v>44561</v></c></row><row><c s="1"><v>0</v></c></row></sheetData></worksheet>"#,
+            ),
+        ]);
+        assert_eq!(
+            read_xlsx(bytes),
+            Ok(vec![
+                json!({"day": "2026-01-01"}),
+                json!({"day": "1904-01-01"})
+            ]),
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+fn an_xlsx_cell_past_the_shared_strings_is_refused() {
+    for index in ["2", "x"] {
+        let rows =
+            format!(r#"<row><c t="s"><v>0</v></c></row><row><c t="s"><v>{index}</v></c></row>"#);
+        assert_eq!(
+            read_xlsx(worksheet_with_strings(
+                &rows,
+                "<si><t>id</t></si><si><t>a</t></si>"
+            )),
+            Err(DecodeError::Damaged(
+                "a cell names a shared string the workbook does not have".to_owned()
+            )),
+            "{index}"
+        );
+    }
+}
+
+#[test]
+fn an_xlsx_sheet_with_no_relationship_is_not_guessed() {
+    let workbook = r#"<workbook><sheets><sheet name="A" sheetId="1" r:id="rId1"/><sheet name="B" sheetId="2" r:id="rId2"/></sheets></workbook>"#;
+    let bytes = zip_of(&[
+        ("xl/workbook.xml", workbook),
+        (
+            "xl/worksheets/sheet1.xml",
+            "<worksheet><sheetData/></worksheet>",
+        ),
+    ]);
+    assert_eq!(
+        read_xlsx(bytes),
+        Err(DecodeError::Damaged(
+            "the workbook does not say which file holds the sheet".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn xlsx_shared_strings_are_counted_as_they_are_read() {
+    let items = format!("<si><t>id</t></si>{}", "<si/>".repeat(10_000));
+    let rows = r#"<row><c t="s"><v>0</v></c></row>"#;
+    let read = |memory| {
+        read_bytes(
+            crate::format::Format::Xlsx,
+            worksheet_with_strings(rows, &items),
+            None,
+            memory,
+        )
+    };
+    // About 50 KB of XML and 480 KB of strings.
+    assert_eq!(read(256 << 10), Err(DecodeError::Budget));
+    assert_eq!(read(16 << 20), Ok(Vec::new()));
 }

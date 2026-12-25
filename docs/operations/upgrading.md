@@ -4,6 +4,9 @@
 
 Your data, state and documents stay where they are.
 
+- **CSV files of a `files` source are checked row by row.** A row with more cells than the header, a quote that is never closed and a column name that appears twice stop the run, and nothing is committed. Put quotes around a cell that holds the delimiter. If every row ends with one more delimiter than the header, add a name for that column. For a repeated name, in a CSV file or an Excel worksheet, rename one, or declare `columns` without it. Rows that an earlier release read this way are already in your table: correct the file and it is read again, because a changed file counts as a new one.
+- **Avro decimals, times and durations of a `files` source** are now text such as `123.45`. The column was text before, so the table does not change. Rows already loaded keep the old text: run `clyote reset state` for the stream and load again. With `append`, empty the table first, or the rows are there twice. A decimal of more than 38 digits or a time outside the day now stops the run.
+- **Excel dates of a workbook that counts from 1904** were read 1,462 days early and are now right. Rows already loaded keep the earlier days until the stream is reset with `clyote reset state` and loaded again.
 - **A date needs a year of four digits.** A source that writes `25-12-24` in a column of type `date`, or in a timestamp without a zone, had these days stored in the year 25. They are now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or where a `files` stream declares it. To keep the text, declare the column as a string. Rows already loaded keep the day of the year 25.
 
 ## From 0.4.0 to 0.4.2

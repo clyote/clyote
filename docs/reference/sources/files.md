@@ -240,12 +240,40 @@ blank cell is null. A later object whose cells do not fit the type stops the run
 a ZIP code or an account number, in [`columns`](#declared-columns): `type: string` keeps the text, and
 `type: integer` or `type: number` reads `00123` as 123.
 
+A row with more cells than the header, also when the extra cells are empty, a quote that is never closed or
+a column name that appears twice stops the run, with the line, and nothing is committed. A repeated name
+that `columns` leaves out is no problem. A row with fewer cells has null in the missing ones, and the run
+says once for each stream how many there were. Empty lines are skipped.
+
+### Avro columns
+
+An Avro object says the type of each column. A `decimal`, a time and a duration are read as text that holds
+the value exactly, also inside records, arrays, maps and unions:
+
+| Avro type | Text | Example |
+| --- | --- | --- |
+| `decimal` (bytes or fixed) | every digit, with the scale of the schema | `123.45`, `-0.05`, `100.00` |
+| `big-decimal` | the number as written; a very large or very small one with an exponent | `123.45` |
+| `time-millis`, `time-micros` | the time of day | `01:00:00`, `01:00:00.250` |
+| `duration` | ISO 8601, months, days and milliseconds kept apart | `P1M2DT3.004S`, zero is `PT0S` |
+
+A decimal of more than 38 digits, a time outside the day or a type that is not read stops the run with
+`CLY-FILES-OBJECT-UNREADABLE`, which names the column; a column that `columns` leaves out is not read, so it
+stops nothing. To calculate with a decimal, declare it `type: number`; it then keeps 15 to 17 digits.
+
 ### Worksheet columns
 
 An `xlsx` worksheet takes its columns from its first row that holds a value. A later row that holds
 a value to the right of the last header cell has no column to go to, so the object is refused with
 `CLY-FILES-SCHEMA-MISMATCH` and the run commits nothing. Cells there that are empty or hold only
-white space are ignored. Add the missing header cell, or remove the stray values.
+white space are ignored. Add the missing header cell, or remove the stray values. A column name that appears
+twice in the header row is refused the same way, unless `columns` leaves it out.
+
+Dates are counted from 1900, or from 1904 where the workbook says so. A cell formatted as a time only is read
+as that time on the first day the workbook counts from (`1899-12-31` or `1904-01-01`). The reading aid of a
+Japanese text is not part of the text. A cell that names a shared string the workbook does not have, or a
+workbook of several sheets that does not say which file holds the one read, stops the run with
+`CLY-FILES-OBJECT-UNREADABLE`.
 
 ## Budget
 
@@ -257,7 +285,9 @@ a time besides the rows the transform buffers:
 - its decoded batches are at most the run's memory share, and at most 512 MiB.
 
 An object over one of them stops the run with `CLY-FILES-OBJECT-TOO-LARGE`, naming the object. For
-CSV, JSON, Avro and Excel the memory is counted before the rows are built. When it is what stops the
+CSV, JSON, Avro and Excel the memory is counted before the rows are built. For Parquet, the text and
+binary columns at the top level are counted before they are copied out, and text inside lists and
+structs as it is read. An ORC object is counted every 256 rows. When memory is what stops the
 run, declare in `columns` only the columns you need, or raise `--memory-limit-bytes`. An
 object that is not Parquet stops it with `CLY-FILES-OBJECT-UNREADABLE`. The transform then holds the
 batches of every stream against its own memory budget (`CLY-TRANSFORM-LIMIT-EXCEEDED`).
@@ -310,7 +340,8 @@ every listed name in memory.
   rewrite. A change of permissions or a rename also counts as one, so such a file is read again
   (at-least-once). A file that changes while a run reads it is skipped by that run and read by the
   next. A file reached through several names (a symbolic link to a file or directory inside the
-  prefix) is listed once, under its resolved path.
+  prefix) is listed once, under its resolved path. A link that leads outside the prefix or has no
+  target, and a file whose name is not UTF-8, is not read, and the run says how many there were.
 - **Deleted object.** Not detected. Rows an earlier run read from it stay in every output table. Delete
   or correct them in the output by writing the keys again from new objects.
 - **Half-written object.** An object store makes an object visible only once its upload completes, so a
