@@ -1,7 +1,9 @@
 //! Translation of the request lifecycle declared by a native stream's job block.
 use serde_json::{Value, json};
 
-use super::{copy_fields, invalid, lower_job_decoder, lower_pagination, lower_requester};
+use super::pagination::lower_pagination;
+use super::requester::lower_requester;
+use super::{copy_fields, invalid};
 use crate::Diagnostic;
 
 const MANAGEMENT_REQUESTS: &[(&str, &str)] = &[
@@ -250,4 +252,19 @@ fn job_request(
         ));
     }
     lower_requester(defaults, request, path)
+}
+
+/// The decoder of a job's management responses and download: the plain names of the job block,
+/// and `gzip_json` for a gzipped JSON answer.
+fn lower_job_decoder(decoder: &Value) -> Value {
+    let kind = match decoder.as_str() {
+        Some("jsonl") => "JsonlDecode",
+        Some("csv") => "CsvDecode",
+        Some("xml") => "XmlDecode",
+        Some("gzip_json") => {
+            return json!({"type": "GzipDecode", "decoder": {"type": "JsonDecode"}});
+        }
+        _ => "JsonDecode",
+    };
+    json!({"type": kind})
 }

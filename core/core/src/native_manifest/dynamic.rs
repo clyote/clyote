@@ -9,6 +9,8 @@
 //! loads, before streams are selected, and keeps its own bounds: 256 streams in all, 1 MiB of
 //! instances, 16 MiB of generated definitions, 256 mappings for a group.
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// The most groups, and the most texts of one template that read the instance.
