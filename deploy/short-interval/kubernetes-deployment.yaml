@@ -3,7 +3,8 @@
 # cannot fire more than once a minute. A hosted job runs it on a kind cluster with a test image and a
 # test Pipeline. It has not run on GKE.
 #
-# To run one `clyote run` per pull instead, replace `args` with
+# To run one `clyote run` per pull instead, use an image with a shell, which the release image has
+# not (docs/operations/release-image.md#a-shell-on-top-of-the-image), and replace `args` with
 #   command: ["/bin/sh", "/etc/clyote/pull-loop.sh"]
 # and mount deploy/short-interval/pull-loop.sh from the ConfigMap.
 apiVersion: apps/v1

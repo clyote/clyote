@@ -218,9 +218,9 @@ On a VM, a [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml
 
 ### Docker Compose
 
-- **Templates**: [`deploy/compose/compose.yaml`](../../deploy/compose/compose.yaml), [`deploy/compose/.env.example`](../../deploy/compose/.env.example).
-- **Status**: Example only. Validated as a file; not run (see [Docker Compose](docker-compose.md)).
-- **How it works**: One load of the bundled GitHub source into PostgreSQL 17 with `clyote run`, in an image built from `deploy/Dockerfile` with `http,postgres-destination`. The password is an `env:` reference. Compose runs the load once; a scheduler repeats it.
+- **Templates**: [`deploy/compose/compose.yaml`](../../deploy/compose/compose.yaml), [`deploy/compose/.env.example`](../../deploy/compose/.env.example), the project in [`deploy/compose/project/`](../../deploy/compose/project/serve.yaml).
+- **Status**: A hosted job runs it from the image of the commit ([Compose workflow](../../.github/workflows/compose.yml)); it does not run the published image (see [Docker Compose](docker-compose.md)).
+- **How it works**: PostgreSQL 17 and `clyote serve --serve-project` from the published image. The process keeps the schedule of each Pipeline, so nothing outside has to start a run. Rows and control records are in PostgreSQL, and the password is an `env:` reference.
 
 ### Kubernetes CronJob
 
@@ -349,7 +349,8 @@ The files under `deploy/orchestrators/` and `deploy/systemd/` are examples. This
 | The real binary from an Airflow `dags test` (a test DAG) and from the Dagster subprocess asset | Run against a loopback source and a `local` destination | Jobs `airflow-e2e` and `dagster-e2e` |
 | Kubernetes CronJob and short-interval Deployment | Applied to a kind cluster | Job `kubernetes` |
 | The dbt example, laptop form | Loaded, exported and built twice | Job `dbt` |
-| systemd, Docker Compose, Google Workflows, Cloud Scheduler to a Job, Argo, GitHub Actions, Kestra, the dbt forms for a warehouse | Not run in CI or in a cluster, project or VM | Not in CI |
+| Docker Compose: PostgreSQL, `clyote serve` and Grafana | Loaded two files on the schedule; every panel read through Grafana; the role of Grafana refused outside the views | [Compose workflow](../../.github/workflows/compose.yml) |
+| systemd, Google Workflows, Cloud Scheduler to a Job, Argo, GitHub Actions, Kestra, the dbt forms for a warehouse | Not run in CI or in a cluster, project or VM | Not in CI |
 | Every `X-Clyote-Token` caller example against a live Cloud Run revision | Not run | Not in CI |
 
 A statement about an outside product on this page (Airflow, Cloud Composer, Dagster, Prefect, Cloud Scheduler, Cloud Run, Kubernetes, systemd) is **unverified** unless a job above shows it: it was written from memory of that product's documentation and has not been checked against a pinned version. Check each one before you rely on it.

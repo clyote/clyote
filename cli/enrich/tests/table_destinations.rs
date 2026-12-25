@@ -139,15 +139,19 @@ fn the_views_tell_what_the_stage_did(port: u16, schema: &str) {
         "SELECT run_id FROM \"{schema}\".clyote_control_runs \
          WHERE pipeline_id = 'surveys-tables' AND state = 'succeeded' ORDER BY run_id"
     ));
-    for run in ["tables-1", "tables-3"] {
-        assert!(ran.iter().any(|ran| ran == run), "{run}: {ran:?}");
+    // The views name a run by its logical ID, which the idempotency key gives.
+    let mut runs = ["tables-1", "tables-3"]
+        .map(|key| clyote_runtime::invocation::logical_run_id("surveys-tables", key));
+    runs.sort();
+    for run in &runs {
+        assert!(ran.contains(run), "{run}: {ran:?}");
     }
     let paid = keys(format!(
         "SELECT run_id FROM \"{schema}\".clyote_control_model_spend \
          WHERE pipeline_id = 'surveys-tables' AND provider_calls > 0 AND input_tokens IS NOT NULL \
          GROUP BY run_id ORDER BY run_id"
     ));
-    assert_eq!(paid, ["tables-1", "tables-3"]);
+    assert_eq!(paid, runs);
 }
 
 /// Against a disposable loopback MySQL, the fixture the adapter's own tests use, and an empty

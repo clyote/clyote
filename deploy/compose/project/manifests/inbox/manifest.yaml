@@ -1,0 +1,19 @@
+# The CSV files of the folder project/data/, which the `clyote` service sees at /project/data/.
+api_version: clyote/v1
+kind: files
+format: csv
+streams:
+  - name: orders
+    path: file:///project/data/
+    primary_key:
+      - id
+    columns:
+      - name: id
+        type: integer
+        nullable: false
+      - name: status
+        type: string
+      - name: amount
+        type: number
+      - name: updated_at
+        type: timestamp

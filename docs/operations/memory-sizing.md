@@ -643,8 +643,8 @@ dev/scripts/memory-cgroup-gate.sh run 512      # then measure; also: run 1024
 [Dockerfile](../../deploy/Dockerfile) uses and spends nothing the measurement counts. The binary is built
 by [`deploy/build-binaries.sh`](../../deploy/build-binaries.sh), as the image is: the release build (the default
 features and `duckdb`), every command surface included, with thin LTO. Set `GATE_CLYOTE_FEATURES` to
-build another feature list. No workload reads BigQuery or PostgreSQL (whose TLS now uses rustls, so it needs no OpenSSL headers). `run` starts each workload in a fresh `debian:bookworm-slim` container (the
-production runtime base) with the limit, no swap, one CPU and a memory-backed `/tmp`, so the process
+build another feature list. No workload reads BigQuery or PostgreSQL (whose TLS now uses rustls, so it needs no OpenSSL headers). `run` starts each workload in a fresh `debian:trixie-slim` container (the
+Debian release of the production runtime, which is distroless and has no shell) with the limit, no swap, one CPU and a memory-backed `/tmp`, so the process
 tree and its temporary files count. It needs Docker with cgroup v2 and a kernel that has `memory.peak`
 (5.19 or later), and holds the pinned images, which `dev/scripts/memory-cgroup-gate.sh pull` fetches; `run` itself never pulls.
 The Rust [`clyote-ci memory`](../../dev/tools/clyote-ci/README.md) command then judges the evidence, which `run` keeps

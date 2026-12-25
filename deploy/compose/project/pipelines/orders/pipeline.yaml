@@ -1,0 +1,24 @@
+# Loads the CSV files of project/data/ into the table `clyote_orders`, one row for each order id.
+# Every minute it reads the files that are new or changed.
+api_version: clyote/v1
+kind: pipeline
+id: orders
+schedule: "* * * * *"
+
+extract:
+  source:
+    manifest: inbox
+  destination:
+    manifest: postgres
+    config:
+      host: localhost
+      database: clyote
+      username: clyote
+      ssl_mode: disable
+    secrets:
+      password_secret: env:POSTGRES_PASSWORD
+  streams:
+    - name: orders
+      sync_mode: incremental
+  output:
+    write_mode: append_deduped

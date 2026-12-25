@@ -1,10 +1,12 @@
 //! Keeps the external base images of the production `deploy/Dockerfile` pinned by digest (NFR-10),
-//! and keeps the cgroup gate script on the same two references, so the gate measures the image
-//! the product ships. A `FROM` that names an external image must carry `@sha256:` and 64
-//! lowercase hex digits after its readable tag. An `ARG` or `ENV` value that names an image must
-//! carry a digest too. The script's two default images must be exactly the `deploy/Dockerfile` external
-//! references, and the builder stage's reference must be the toolchain image while the runtime
-//! stage's must be the runtime image.
+//! and keeps the cgroup gate script on its references, so the gate measures the libraries the
+//! product ships. A `FROM` that names an external image must carry `@sha256:` and 64 lowercase hex
+//! digits after its readable tag. An `ARG` or `ENV` value that names an image must carry a digest
+//! too. There are three external images: the toolchain of the `builder` stage, the Debian image of
+//! the `system` stage, and the distroless base of the `rootfs` stage, which is what the image runs
+//! on. The script's two default images are the first two. The distroless base has no shell, which
+//! the gate needs, so the gate runs on the Debian image of the same release, which the last rule
+//! holds.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -13,6 +15,9 @@ use std::path::{Path, PathBuf};
 const DOCKERFILE: &str = "deploy/Dockerfile";
 const GATE_SCRIPT: &str = "dev/scripts/memory-cgroup-gate.sh";
 const DIGEST_MARKER: &str = "@sha256:";
+/// The Debian releases the image may be on: the codename a `debian` tag starts with, and the end of
+/// the name of a distroless image of that release.
+const RELEASES: &[(&str, &str)] = &[("trixie", "-debian13")];
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -206,30 +211,48 @@ fn gate_default(script: &str, variable: &str) -> String {
 /// The rules that tie the gate script to the Dockerfile.
 fn gate_violations(bases: &[Base], script: &str) -> Vec<String> {
     let toolchain = gate_default(script, "GATE_TOOLCHAIN_IMAGE");
-    let runtime = gate_default(script, "GATE_RUNTIME_IMAGE");
+    let debian = gate_default(script, "GATE_RUNTIME_IMAGE");
+    let of_stage = |name: &str| {
+        bases
+            .iter()
+            .find(|base| base.stage.as_deref() == Some(name))
+            .map(|base| base.reference.as_str())
+    };
     let mut violations = Vec::new();
 
-    let expected: BTreeSet<&str> = [toolchain.as_str(), runtime.as_str()].into_iter().collect();
+    for (stage, default) in [("builder", toolchain.as_str()), ("system", debian.as_str())] {
+        let reference = of_stage(stage);
+        if reference != Some(default) {
+            violations.push(format!(
+                "stage {stage} uses {reference:?} but {GATE_SCRIPT} defaults to {default}"
+            ));
+        }
+    }
+
+    let runtime = of_stage("rootfs").unwrap_or_default();
+    let name = runtime.split(':').next().unwrap_or_default();
+    let same_release = RELEASES.iter().any(|(codename, suffix)| {
+        debian.starts_with(&format!("debian:{codename}"))
+            && name.starts_with("gcr.io/distroless/")
+            && name.ends_with(suffix)
+    });
+    if !same_release {
+        violations.push(format!(
+            "stage rootfs uses {runtime:?}, which is no distroless image of the release of {debian}"
+        ));
+    }
+
+    let expected: BTreeSet<&str> = [toolchain.as_str(), debian.as_str(), runtime]
+        .into_iter()
+        .collect();
     let actual: BTreeSet<&str> = external(bases)
         .into_iter()
         .map(|base| base.reference.as_str())
         .collect();
     if actual != expected {
         violations.push(format!(
-            "external FROM references {actual:?} differ from the defaults in {GATE_SCRIPT} {expected:?}"
+            "external FROM references {actual:?} differ from the three the image is made of {expected:?}"
         ));
-    }
-
-    for (stage, default) in [("builder", toolchain.as_str()), ("base", runtime.as_str())] {
-        let reference = bases
-            .iter()
-            .find(|base| base.stage.as_deref() == Some(stage))
-            .map(|base| base.reference.as_str());
-        if reference != Some(default) {
-            violations.push(format!(
-                "stage {stage} uses {reference:?} but {GATE_SCRIPT} defaults to {default}"
-            ));
-        }
     }
     violations
 }
@@ -283,12 +306,15 @@ fn tag_without_digest_is_rejected() {
             .any(|violation| violation.contains("rust:1.98.1-slim-bookworm")),
         "{violations:#?}"
     );
-    assert!(
-        violations
-            .iter()
-            .any(|violation| violation.contains("debian:bookworm-slim")),
-        "{violations:#?}"
-    );
+    for image in [
+        "debian:trixie-slim",
+        "gcr.io/distroless/base-nossl-debian13:nonroot",
+    ] {
+        assert!(
+            violations.iter().any(|violation| violation.contains(image)),
+            "{image}: {violations:#?}"
+        );
+    }
 }
 
 #[test]
@@ -335,6 +361,20 @@ fn swapped_gate_defaults_are_rejected() {
         violations
             .iter()
             .any(|violation| violation.contains("stage builder")),
+        "{violations:#?}"
+    );
+}
+
+#[test]
+fn a_runtime_base_of_another_debian_release_is_rejected() {
+    let (dockerfile, script) = repository_files();
+    let edited = dockerfile.replace("base-nossl-debian13", "base-nossl-debian12");
+    assert_ne!(edited, dockerfile, "the edit found no runtime base");
+    let violations = pin_violations(&edited, &script);
+    assert!(
+        violations
+            .iter()
+            .any(|violation| violation.contains("stage rootfs")),
         "{violations:#?}"
     );
 }

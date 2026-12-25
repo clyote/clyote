@@ -47,8 +47,9 @@ jobs:
       SHARD: ${{ matrix.shard }}
       CLYOTE_SWEEP_LOG_DIR: ${{ github.workspace }}/target/ci/sweep/package-tests
     steps:
-      # Keeps the token: dev/scripts/fetch-sources-index-base.sh runs git fetch later in this job.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Free disk space
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}

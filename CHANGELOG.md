@@ -10,6 +10,16 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Added
 
 - **Read the runs with SQL.** When the control records are in PostgreSQL (a `postgres` destination, or a `control` block of `type: postgres`), the schema of the control table has six read-only views: `clyote_control_runs`, `clyote_control_run_streams`, `clyote_control_cursors`, `clyote_control_checks`, `clyote_control_running` and `clyote_control_model_spend`. The first run makes them and says where they are; they show the history from before the update, and a run writes nothing more because of them. A role without `CREATE` on the schema runs as before and is told the `GRANT` (`CLY-POSTGRES-RUN-VIEWS-NOT-CREATED`). The names are taken in that schema: a table that has one is left as it is, and a stream whose table would have one (with the default `table_prefix`, a stream called `control_runs`, `control_checks` and so on) is refused with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`, as the name of the control table is. Dropping `clyote_control_objects` now needs `CASCADE`. Experimental. See [Read the runs with SQL](docs/operations/run-tables.md).
+- **PostgreSQL and `clyote serve` with one command.** `docker compose up --detach` in `deploy/compose` runs PostgreSQL 17 and the published image: rows and control records in one database, no port open outside the machine, and nothing to build. The profile `grafana` adds a dashboard of the runs, read by a role that can read the views `clyote_control_runs` and `clyote_control_run_streams` only. See [Docker Compose](docs/operations/docker-compose.md).
+
+### Changed
+
+- **The release image has no shell and no package manager.** Its runtime is a distroless Debian 13 base, so it holds far fewer packages with known vulnerabilities. It runs as before: `clyote` under `tini`, as the user 65532, in `/home/clyote`. A `command` or a health check written as a shell line (`/bin/sh -c`), a script started in the container and `docker exec` of another program need an image of your own on top ([A shell on top of the image](docs/operations/release-image.md#a-shell-on-top-of-the-image)).
+- The Compose example loads the CSV files of a folder with `clyote serve`, in place of one load of GitHub issues built from source. A volume of the former example is not read by the new one.
+
+### Security
+
+- The checks run `zizmor` over the workflows and `grype` over the image, and fail on high severity and above (grype for what has a fix). The weekly Dependabot pull request takes a release once it is 7 days old; security updates do not wait. No job keeps the token of a checkout.
 
 ## [0.4.0] - 2026-12-25
 

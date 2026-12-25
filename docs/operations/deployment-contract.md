@@ -14,7 +14,7 @@ Build the runtime image with the `runtime` target:
 docker build --file deploy/Dockerfile --target runtime .
 ```
 
-Docker builds the final `runtime` stage by default. The image runs as `clyote` (UID and GID 65532). Its entrypoint starts `tini` as PID 1 to forward signals and reap children.
+Docker builds the final `runtime` stage by default. The image runs as `clyote` (UID and GID 65532). Its entrypoint starts `tini` as PID 1 to forward signals and reap children. The image has no shell ([release image](release-image.md#image-contents)).
 
 `CLYOTE_FEATURES` replaces the default features of the `clyote` package when set; without it the image has every command, source and destination (the default features and `duckdb`), which is what the release image is. A list leaves out whatever it does not name: `--build-arg CLYOTE_FEATURES=full,http,gcs` builds an image with no local directory destination, no Secret Manager references and no OTLP export. One list serves every command: a list without `full` leaves out the commands it does not name, so a list that must keep the operator commands names `full` or `ops`. See [build features](build-features.md).
 

@@ -1,4 +1,6 @@
 # Dependabot version updates. Security updates are a repository setting and need no entry here.
+# A new version waits 7 days before it is proposed (`cooldown`): a release that is pulled back or
+# found to be harmful is usually found in that time. The wait is not applied to security updates.
 # One pull request a week for the three ecosystems together: each pull request starts about twenty
 # jobs. It goes through the required checks of `main`.
 version: 2
@@ -18,6 +20,8 @@ updates:
     versioning-strategy: lockfile-only
     patterns:
       - "*"
+    cooldown:
+      default-days: 7
     multi-ecosystem-group: weekly
 
   # The workflows pin every action to a commit; Dependabot moves the pin and the version comment together.
@@ -25,6 +29,8 @@ updates:
     directory: /
     patterns:
       - "*"
+    cooldown:
+      default-days: 7
     multi-ecosystem-group: weekly
 
   # Base images of deploy/Dockerfile: new digests and patch tags only. The Rust minor is pinned together
@@ -33,6 +39,8 @@ updates:
     directory: /deploy
     patterns:
       - "*"
+    cooldown:
+      default-days: 7
     multi-ecosystem-group: weekly
     ignore:
       - dependency-name: "*"
