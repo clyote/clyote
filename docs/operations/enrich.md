@@ -236,12 +236,16 @@ A run does what is due, in this order:
    committing nothing. A later run starts over with a first attempt.
 3. **Submit.** The calls the cache cannot answer, and that no open job holds, go in one job when
    `submit_interval_seconds` have passed since the last submission, fewer than `max_open_jobs` jobs are open, and at
-   least `min_items` calls wait or the oldest has waited `max_wait_seconds`. At most 50,000 calls go in one job; the
-   rest wait for the next submission. A call that reads the answer of another (a summary of a transcript) has no text
+   least `min_items` calls wait or the oldest has waited `max_wait_seconds`. At most 50,000 calls and 64 MiB of
+   requests go in one job (a larger request goes alone); the rest wait for the next submission. A call that reads the answer of another (a summary of a transcript) has no text
    to send before that answer arrives, so it goes in a later job: a window with such operations takes one submit
    interval per step.
 4. **Commit.** A window with nothing left to ask is built and committed by the normal run. The executor finds every
    answer in the cache and makes no model call.
+
+An output file of the provider is read whole, up to 256 MiB or half of the instance's memory, whichever is more.
+A larger one stops the run with `ENR-RESULT-CACHE-FAILED` and a message that names the file and the memory it needs;
+the job stays open, so a run with that much memory collects it.
 
 A run that is still waiting ends with status `waiting_for_batch` and exit code 0, commits nothing and leaves the input
 cursor where it was, so the next run reads the same window. It skips the calls an open job holds, so nothing is sent
@@ -311,7 +315,8 @@ By default, an HTTPS `enrich.<stage>.model.endpoint` must use `aiplatform.google
 `<region>-aiplatform.googleapis.com` on port 443. Set `enrich.<stage>.model.allow_custom_endpoint: true` to send the
 Google bearer token to a trusted HTTPS proxy. A loopback HTTP endpoint with an explicit port receives a
 placeholder token. `clyote enrich` sends a `file://` audio path inline only to a loopback endpoint or with
-`allow_inline_audio: true`.
+`allow_inline_audio: true`. The path of the audio must come from the `files` of a stream. Do not take it from a field of
+the source: the file or object that the field names is then read and sent to the model.
 
 The price list in `enrich.<stage>.model.pricing` applies to all models in the stage. It feeds the USD figures of reports and
 plans only: no limit is stated in USD. `clyote enrich` warns with `ENR-PRICING-MISSING` and reports zero USD when prices are
@@ -531,6 +536,13 @@ A prompt or `metadata` template has limits in each render: 256 KiB of template, 
 64 MiB of text. A template that passes one, such as a loop inside a loop with no end in practice, fails that operation
 on that row with `ENR-PROMPT-LIMIT` in `_clyote_enrich_errors_json`.
 
+**Text of the source can steer its own answer.** The model is given the instructions of an operation (the built-in ones,
+`prompt:`, the `instructions` of a field) apart from the input of the row: what `from` reads, and `metadata`. A text in
+that input can still argue for a label or a score among the allowed ones, and put what it likes in a free text column, so
+check an answer that decides something before you act on it. In that case, do not put a field of the source in `prompt:`
+either (`{{ input.name }}`, `{{ text }}`, `{{ metadata }}`), because its text is then part of your instructions: give the
+model the row through `from` and `metadata`.
+
 ## Sending less to the model: `allow_input`
 
 By default the `metadata` template and the instruction of an operation can name any column of the input row.
@@ -667,7 +679,8 @@ cx:
 ```
 
 - Each field is cached on its own under its digest (name, properties, required flags, instruction text, model,
-  generation and group) and the input (the audio's SHA-256 or the input text's). A row asks one call for the fields
+  generation and group) and the input (the audio's SHA-256 or the input text's, with the text of `metadata` for that
+  row when the operation has it). A row asks one call for the fields
   its cache lacks; a row with nothing missing makes no call.
 - Adding a field asks it for the rows the run visits from then on. Old rows keep their values, and their new field
   stays null until a backfill.
@@ -776,7 +789,8 @@ no row filter yet. The stub passes `clyote validate`; run it once with its own i
 `clyote enrich` bounds what it spends in tokens, input plus output, the unit the provider bills. Three limits apply, and
 a call is checked against them in this order before it is made: the call, the stage, the installation. Before a call
 `clyote enrich` reserves its worst case (the input it will send plus `max_output_tokens`), and after the call it settles the
-reservation against what the call cost. A limit therefore stops the run before the call that would pass it.
+reservation against what the call cost. A limit therefore stops the run before the call that would pass it. A call that
+ends with no usage from the provider, for example after a timeout, counts as zero, although the provider may bill it.
 
 | Limit | Where it is set | What it bounds |
 | --- | --- | --- |

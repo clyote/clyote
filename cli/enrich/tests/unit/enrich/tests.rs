@@ -422,3 +422,43 @@ fn an_unfit_column_is_named_with_the_type_found_and_never_the_value() {
     }
     assert_eq!(declared_type(target.field(1).data_type()), "integer");
 }
+
+#[test]
+fn an_output_row_takes_the_input_columns_of_its_own_item() {
+    let item = |account: &str, ticket: &str, seen: i64| ExecItem {
+        key: format!("{account}/{ticket}"),
+        columns: json!({"account": account, "ticket": ticket, "seen": seen})
+            .as_object()
+            .cloned()
+            .unwrap(),
+        audio: None,
+    };
+    // Two keys that join to the same text, and two versions of one key with the older one last.
+    let items = [
+        item("a/b", "c", 1),
+        item("a", "b/c", 2),
+        item("d", "e", 4),
+        item("d", "e", 3),
+    ];
+    let rows: Vec<EnrichedRow> = items
+        .iter()
+        .map(|item| EnrichedRow {
+            key: item.key.clone(),
+            columns: std::collections::BTreeMap::new(),
+        })
+        .collect();
+    let target = Arc::new(Schema::new(vec![
+        Field::new("account", DataType::Utf8, false),
+        Field::new("ticket", DataType::Utf8, false),
+        Field::new("seen", DataType::Int64, false),
+    ]));
+
+    let found = output_rows(&target, &items, &rows).unwrap();
+
+    let expected: Vec<_> = items
+        .iter()
+        .map(|item| serde_json::Value::Object(item.columns.clone()))
+        .collect();
+    assert_eq!(found, expected);
+    assert!(output_rows(&target, &items, &rows[1..]).is_none());
+}

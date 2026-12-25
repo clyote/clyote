@@ -100,13 +100,9 @@ impl Executor {
                     continue;
                 };
                 if let Some(units) = self.units[index].as_deref() {
-                    let input = if matches!(plan.operation.from, Source::Audio) {
-                        audio.and_then(|a| analysis::input_key(Some(&a.sha256), None))
-                    } else {
-                        text.as_deref()
-                            .and_then(|t| analysis::input_key(None, Some(t)))
+                    let Some(input) = self.analysis_input(plan, item, text.as_deref()) else {
+                        continue;
                     };
-                    let Some(input) = input else { continue };
                     let mut missing = Vec::new();
                     for (unit_index, unit) in units.iter().enumerate() {
                         let hit = match cache.get(&analysis::field_key(&unit.digest, &input))? {

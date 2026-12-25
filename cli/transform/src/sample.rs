@@ -227,6 +227,7 @@ fn over_committed(
     };
     let key = format!("sample-{}", Uuid::new_v4());
     let run_id = clyote_runtime::invocation::chained_run_id(&loaded.pipeline_id, &key, 1);
+    let _ = clyote_core::sources::warnings::take();
     // The run ends cancelled by design once the stage has its rows.
     let ran = run_derived(
         loaded,
@@ -242,6 +243,9 @@ fn over_committed(
         &NeverCancelled,
         lease,
     );
+    for warning in clyote_core::sources::warnings::take() {
+        console.err(&format!("Warning: {warning}"));
+    }
     let made = found.lock().unwrap_or_else(PoisonError::into_inner).take();
     match (made, ran) {
         (Some(Ok(found)), _) => Ok(found),

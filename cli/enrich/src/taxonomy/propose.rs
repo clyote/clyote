@@ -262,6 +262,7 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Ok(None) => {}
     }
 
+    let _ = clyote_core::sources::warnings::take();
     let candidates = match super::candidates::collect(
         &valid,
         target.table,
@@ -282,6 +283,9 @@ pub fn execute(args: &ProposeArgs, console: &mut dyn Console) -> u8 {
         Ok(candidates) => candidates,
         Err(code) => return start_failed(console, json, None, None, code, None),
     };
+    for warning in clyote_core::sources::warnings::take() {
+        console.err(&format!("Warning: {warning}"));
+    }
     let texts_found = candidates.len();
     let sample = clyote_enrich::sample(candidates, seed, sample_size as usize);
 

@@ -163,6 +163,39 @@ fn instruction(plan: &PlannedOperation, context: &Value) -> Result<String, ItemE
     Ok(text)
 }
 
+/// The columns of a row that may reach the model.
+fn allowed(columns: &Map<String, Value>, allow: Option<&[String]>) -> Map<String, Value> {
+    match allow {
+        Some(allow) => crate::allow::project(columns, allow),
+        None => columns.clone(),
+    }
+}
+
+fn metadata_of(
+    operation: &Operation,
+    row: &Map<String, Value>,
+) -> Result<Option<String>, ItemError> {
+    let Some(template) = &operation.metadata else {
+        return Ok(None);
+    };
+    // Each template is given the columns it names and no other: see [`Takes`].
+    let takes = Takes::by_metadata(template);
+    render(template, &Value::Object(takes.of(row))).map(Some)
+}
+
+/// The `metadata` of `operation` for a row, as [`render_operation`] puts it in the request: `None`
+/// when the operation has none.
+pub(crate) fn render_metadata(
+    operation: &Operation,
+    columns: &Map<String, Value>,
+    allow: Option<&[String]>,
+) -> Result<Option<String>, ItemError> {
+    if operation.metadata.is_none() {
+        return Ok(None);
+    }
+    metadata_of(operation, &allowed(columns, allow))
+}
+
 /// Renders the instruction and the user parts of `plan` for one item.
 pub(crate) fn render_operation(
     plan: &PlannedOperation,
@@ -170,18 +203,8 @@ pub(crate) fn render_operation(
     audio: Option<AudioRef<'_>>,
 ) -> Result<Rendered, ItemError> {
     let operation = &plan.operation;
-    let row = match inputs.allow {
-        Some(allow) => crate::allow::project(inputs.columns, allow),
-        None => inputs.columns.clone(),
-    };
-    // Each template is given the columns it names and no other: see [`Takes`].
-    let metadata = match &operation.metadata {
-        Some(template) => Some(render(
-            template,
-            &Value::Object(Takes::by_metadata(template).of(&row)),
-        )?),
-        None => None,
-    };
+    let row = allowed(inputs.columns, inputs.allow);
+    let metadata = metadata_of(operation, &row)?;
     let input = prompt_template(&operation.kind, plan.prompt_text.as_deref())
         .map(|template| Takes::by_prompt(template).of(&row))
         .unwrap_or_default();

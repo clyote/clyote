@@ -18,7 +18,7 @@ use super::blobs::Blobs;
 use crate::store::ResultStore;
 
 /// The most a job's keys object may take.
-const MAX_KEYS_BYTES: usize = 64 << 20;
+pub(super) const MAX_KEYS_BYTES: usize = 64 << 20;
 
 /// What the cadence needs to survive a restart.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -405,6 +405,8 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
     };
     let key = format!("plan-{}", Uuid::new_v4());
     let run_id = clyote_runtime::invocation::chained_run_id(&loaded.pipeline_id, &key, 1);
+    // The count of the waiting rows read the same input: its warnings are not said twice.
+    let _ = clyote_core::sources::warnings::take();
     // The run ends cancelled by design once the stage has its estimate: only `found` matters.
     let _ = run_derived(
         loaded,
@@ -420,6 +422,9 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         &NeverCancelled,
         lease,
     );
+    for warning in clyote_core::sources::warnings::take() {
+        console.err(&format!("Warning: {warning}"));
+    }
     let found = found.lock().unwrap_or_else(PoisonError::into_inner);
     let input_items = input_items.load(Ordering::Relaxed);
     if found.is_empty() && input_items <= item_limit(&valid.block) {

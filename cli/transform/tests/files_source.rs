@@ -1231,6 +1231,23 @@ fn shuffled_orders(rows: &[(i32, &str, i64)]) -> Vec<u8> {
 }
 
 #[test]
+fn a_run_says_what_the_source_warns_about() {
+    let world = world("short-csv");
+    write_files_document(&world, json!("csv"), Some(order_columns()));
+    world.bucket.put(
+        "exports/orders/a.csv",
+        "2026-11-01T00:00:00Z",
+        b"order_id,customer,amount\n1,ana,10\n2,bia\n".to_vec(),
+    );
+
+    let (code, result, stderr) = transform_run(&world, "run-1");
+
+    succeeded(code, &result, &stderr);
+    let warning = "Warning: Stream orders: 1 row in 1 CSV file has fewer cells than the header, and the missing cells are null. The first is line 3 of exports/orders/a.csv.";
+    assert_eq!(stderr.matches(warning).count(), 1, "{stderr}");
+}
+
+#[test]
 fn a_stream_with_declared_columns_runs_end_to_end_as_a_projection() {
     let world = declaring_world("declared");
     world.bucket.put(
