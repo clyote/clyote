@@ -1,5 +1,5 @@
 name: Supply chain
-# Dependency license, source, ban and advisory checks (NFR-10), the workflows with zizmor and the OS
+# Dependency license, source, ban and advisory checks, the workflows with zizmor and the OS
 # packages of the image with grype. Configuration: deny.toml and .cargo/audit.toml. See
 # docs/operations/supply-chain.md. The weekly run finds advisories published without a code change,
 # and it alone, with a run by hand, fuzzes the parsers.

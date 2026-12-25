@@ -14,7 +14,7 @@ name: Release
 # gate and the builds itself. No build of this workflow reads a cache that another run wrote.
 # Tag filters are glob patterns, not regular expressions: `+` repeats the character before it and `.`
 # is literal (GitHub Docs, "Workflow syntax", filter pattern cheat sheet).
-# See docs/operations/release.md (NFR-9, NFR-10). The maintainer steps are in that page.
+# See docs/operations/release.md. The maintainer steps are in that page.
 on:
   push:
     tags:
