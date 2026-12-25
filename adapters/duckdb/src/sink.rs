@@ -600,6 +600,8 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
                 duckdb::params![stream_index as i64],
             )
             .map_err(|_| clyote_core::execution::ExecutionError::Sink)?;
+        // The rows written next take these positions: the commit reserves only what is staged.
+        self.next_ordinals.insert(stream_index, 0);
         self.records = self.records.saturating_sub(dropped as u64);
         Ok(true)
     }

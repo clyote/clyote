@@ -26,7 +26,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 /// The diagnostic of a run that succeeded without progress, for a stream that is not caught up.
@@ -258,6 +258,22 @@ pub fn note_read(read: BTreeMap<String, u64>) {
 /// outcome or a resumed publication does. `clyote run` takes them as it takes [`take`].
 pub fn take_read() -> BTreeMap<String, u64> {
     READ.with(|last| std::mem::take(&mut *last.borrow_mut()))
+}
+
+thread_local! {
+    static COMMITTED_ROWS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Note that the run this thread is executing committed rows while it read, for
+/// [`take_committed_rows`]: they stay committed when the run fails later.
+pub fn note_committed_rows() {
+    COMMITTED_ROWS.with(|committed| committed.set(true));
+}
+
+/// Whether [`note_committed_rows`] was called since the last take. `clyote serve` takes it around
+/// each run it hosts, to start what follows a run that failed with rows committed.
+pub fn take_committed_rows() -> bool {
+    COMMITTED_ROWS.with(Cell::take)
 }
 
 #[cfg(test)]
