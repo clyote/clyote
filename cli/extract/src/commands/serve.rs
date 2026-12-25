@@ -1068,7 +1068,7 @@ pub(super) fn service_child_output(
 }
 
 /// Whether a key of a run result lists what the run wrote: `outputs` for the object stores,
-/// `<type>_outputs` for the other destinations. `checkpoint_outputs` lists the objects a run
+/// `<type>_outputs` for the other destinations. `checkpoint_outputs` lists what a run
 /// committed window by window, which `outputs` does not hold.
 fn is_output_key(key: &str) -> bool {
     key == "outputs" || key.ends_with("_outputs")
