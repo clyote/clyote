@@ -14,8 +14,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     /// Whether a soft stop may end the windows of this stream: an unpartitioned stream with a
     /// stepped datetime cursor that the run extracts (a parent and a data feed read differently),
     /// in a pipeline whose `limits.soft_stop` is below 1. Only an incremental one: a full refresh
-    /// has no cursor for the next run to go on from, and an overwrite would put the windows read
-    /// so far over the whole table.
+    /// has no cursor for the next run to go on from, so what it read so far cannot be committed.
     fn soft_stop_applies(&self, window: &Window<'_>) -> bool {
         self.plan.soft_stop < 1.0
             && matches!(self.mode, Mode::Extract)
