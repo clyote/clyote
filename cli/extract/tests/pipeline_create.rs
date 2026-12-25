@@ -511,6 +511,103 @@ streams:
 }
 
 #[test]
+fn a_value_only_the_selected_sign_in_reads_is_asked_for_as_a_required_one() {
+    let workspace = Workspace::new();
+    workspace.manifest(
+        "orders-api",
+        r#"api_version: clyote/v1
+kind: manifest
+id: orders-api
+version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [account]
+  properties:
+    account: {type: string}
+    auth_mode: {type: string, enum: [client_credentials, access_token], default: client_credentials}
+    client_id: {type: string}
+    client_secret: {type: string, secret: true}
+    access_token: {type: string, secret: true}
+base_url: "https://{{ config.account }}.example.com/v1/"
+auth:
+  type: selective
+  selection_path: [auth_mode]
+  authenticators:
+    client_credentials:
+      type: session_token
+      login:
+        base_url: "https://{{ config.account }}.example.com/oauth/"
+        path: access_token
+        method: POST
+        body:
+          form:
+            grant_type: client_credentials
+            client_id: "{{ config.client_id }}"
+            client_secret: "{{ config.client_secret }}"
+      session_token_path: [access_token]
+      expiration_duration: PT1H
+      inject:
+        header: X-Access-Token
+    access_token:
+      type: api_key
+      token: "{{ config.access_token }}"
+      header: X-Access-Token
+streams:
+  - name: orders
+    path: orders
+    records_path: [records]
+    schema:
+      type: object
+      properties:
+        id: {type: integer}
+"#,
+    );
+    let lacking = |extra: &[&str]| -> Vec<(String, String)> {
+        let mut args = vec!["orders", "--source", "orders-api", "--json", "--yes"];
+        args.extend(["--source-value", "account=example"]);
+        args.extend(extra);
+        let text = refused(&workspace.create(&args));
+        let diagnostics: Vec<Value> = serde_json::from_str(&text).unwrap();
+        diagnostics
+            .iter()
+            .map(|found| {
+                (
+                    found["code"].as_str().unwrap().to_owned(),
+                    found["value"]["flag"].as_str().unwrap_or(&text).to_owned(),
+                )
+            })
+            .collect()
+    };
+    let required = |flag: &str| ("CLY-VALUE-REQUIRED".to_owned(), flag.to_owned());
+    assert_eq!(
+        lacking(&[]),
+        [
+            required("--source-value client_id=VALUE"),
+            required("--source-secret client_secret=REFERENCE"),
+        ]
+    );
+    // The other sign-in reads another value, and none of the first one's.
+    assert_eq!(
+        lacking(&["--source-value", "auth_mode=access_token"]),
+        [required("--source-secret access_token=REFERENCE")]
+    );
+    let created = workspace.create(&[
+        "orders",
+        "--source",
+        "orders-api",
+        "--source-value",
+        "account=example",
+        "--source-value",
+        "client_id=abc",
+        "--source-secret",
+        "client_secret=env:CLIENT_SECRET",
+        "--yes",
+    ]);
+    success(&created);
+}
+
+#[test]
 fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
     let notice = "manifests/pokeapi/manifest.yaml of this project is used, not the version packaged in clyote.";
     let shipped = include_str!("../../../sources/pokeapi/0.1.1/manifest.yaml");

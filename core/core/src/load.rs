@@ -44,7 +44,10 @@ mod source_documents;
 #[path = "load/source_family.rs"]
 mod source_family;
 mod values;
-pub use values::{ValueRole, check_config_keys_declared, check_config_schema_closed, check_values};
+pub use values::{
+    ValueRole, check_config_keys_declared, check_config_schema_closed, check_values,
+    missing_sign_in_values,
+};
 mod written;
 use dynamic::*;
 use http_dynamic::preflight_http_dynamic_documents;

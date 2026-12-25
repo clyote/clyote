@@ -898,7 +898,34 @@ fn create(
                 "secrets": source_block.secrets,
             }),
         )
-        .map_err(|failure| failure.0.iter().map(manifest_problem).collect::<Vec<_>>())?;
+        .map_err(|failure| {
+            // A value that only the selected sign-in reads is refused as a required one, not as
+            // the component that could not be built without it.
+            let mut lacking = Vec::new();
+            if failure.0.iter().any(|found| {
+                matches!(
+                    found.code,
+                    "CLY-MANIFEST-COMPONENT-UNSUPPORTED" | "CLY-SECRET-REFERENCE-REQUIRED"
+                )
+            }) {
+                let names = clyote_core::missing_sign_in_values(
+                    &document,
+                    &discovery,
+                    &source_block.secrets,
+                );
+                lacking.extend(
+                    source_side
+                        .descriptions
+                        .iter()
+                        .filter(|value| names.contains(&value.name))
+                        .map(|value| missing_problem(&source_side.id, value)),
+                );
+            }
+            if lacking.is_empty() {
+                lacking.extend(failure.0.iter().map(manifest_problem));
+            }
+            lacking
+        })?;
         let discovered = loaded.plan.discover_streams();
         let offered = offered_streams(&discovered).map_err(|message| {
             vec![Problem::new(
