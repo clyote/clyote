@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::block::{Operation, OperationKind};
+use crate::columns::operation_column_names;
 use crate::digest::canonical_json;
 use crate::executor::{EnrichedRow, OperationStats};
 use crate::prompt::OTHER_LABEL;
@@ -123,9 +124,15 @@ impl OperationRows {
     pub fn add(&mut self, operation: &Operation, rows: &[EnrichedRow]) {
         let name = &operation.name;
         let OperationKind::Classification(classification) = &operation.kind else {
+            // A structured or analysis operation writes `<op>_<field>` columns and none `<op>`.
+            let columns = operation_column_names(operation);
             self.items += rows
                 .iter()
-                .filter(|row| row.columns.get(name).is_some_and(|val| !val.is_null()))
+                .filter(|row| {
+                    columns
+                        .iter()
+                        .any(|column| row.columns.get(column).is_some_and(|val| !val.is_null()))
+                })
                 .count() as u64;
             return;
         };
