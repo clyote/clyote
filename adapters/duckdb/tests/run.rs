@@ -736,11 +736,28 @@ fn a_partition_limit_that_only_rereads_the_last_window_stops_before_any_request(
 }
 
 #[test]
-fn a_stream_without_checkpoints_still_fails_before_reading_windows_it_cannot_hold() {
-    let workspace = Workspace::new("run-backfill");
+fn an_append_deduped_stepped_stream_commits_each_window_by_default() {
+    let workspace = Workspace::new("default-window");
     let database = workspace.dir.join("out.duckdb");
     let loaded = load_incremental(&workspace, &database, "", "incremental")
         .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    assert_eq!(
+        loaded.commit_granularity,
+        clyote_core::CommitGranularity::Window
+    );
+}
+
+#[test]
+fn a_stream_without_checkpoints_still_fails_before_reading_windows_it_cannot_hold() {
+    let workspace = Workspace::new("run-backfill");
+    let database = workspace.dir.join("out.duckdb");
+    let loaded = load_incremental(
+        &workspace,
+        &database,
+        "commit_granularity: run\n",
+        "incremental",
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
     let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let outcome = run_events_within(
@@ -787,8 +804,13 @@ fn an_empty_window_checkpoints_its_end_when_its_request_carried_the_end() {
 fn run_granularity_commits_nothing_when_a_later_interval_fails() {
     let workspace = Workspace::new("run-granularity");
     let database = workspace.dir.join("out.duckdb");
-    let loaded = load_incremental(&workspace, &database, "", "incremental")
-        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let loaded = load_incremental(
+        &workspace,
+        &database,
+        "commit_granularity: run\n",
+        "incremental",
+    )
+    .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
     let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
     let mut failing = DailyHttp {
         requests: Arc::new(std::sync::Mutex::new(Vec::new())),

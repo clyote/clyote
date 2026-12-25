@@ -397,6 +397,10 @@ impl DestinationContract for PostgresDestinationContract {
         Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
     }
 
+    fn checks_keep_one_commit(&self) -> bool {
+        true
+    }
+
     fn supports_control_store(&self) -> bool {
         true
     }

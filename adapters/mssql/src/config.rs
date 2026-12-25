@@ -299,6 +299,10 @@ impl DestinationContract for MssqlDestinationContract {
         Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
     }
 
+    fn checks_keep_one_commit(&self) -> bool {
+        true
+    }
+
     fn login_secret(
         &self,
         config: &serde_json::Map<String, serde_json::Value>,

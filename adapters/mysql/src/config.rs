@@ -267,6 +267,10 @@ impl DestinationContract for Contract {
         Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
     }
 
+    fn checks_keep_one_commit(&self) -> bool {
+        true
+    }
+
     fn storage_requirements(&self) -> destinations::StorageRequirements {
         destinations::StorageRequirements {
             data: destinations::DataStorage::AdapterManaged,
