@@ -45,6 +45,7 @@ use std::{
 };
 
 const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwrite_deduped"];
+const RECORD_AS: [&str; 3] = ["json", "fields", "flat"];
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArgs {
@@ -114,6 +115,9 @@ pub(crate) struct CreateArgs {
     /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
+    /// How a record becomes the columns of its table. Default fields: one for each field, objects as JSON.
+    #[arg(long, value_parser = RECORD_AS)]
+    record_as: Option<String>,
     /// The project: the directory that holds `manifests/` and `pipelines/`. No git command is run.
     #[arg(long, default_value = ".")]
     dir: PathBuf,
@@ -638,7 +642,8 @@ fn create(
     };
 
     // The destination, when one is named: a manifest of the compiled catalog this build can run.
-    if args.destination.is_none() && asking {
+    let destination_asked = args.destination.is_none() && asking;
+    if destination_asked {
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
     }
@@ -702,6 +707,24 @@ fn create(
             })
         }
     };
+    if args.destination.is_none() && args.record_as.is_some() {
+        return Err(vec![Problem::new(
+            "CLY-VALUE-UNKNOWN",
+            "pipeline",
+            "/extract/destination",
+            "--record-as needs --destination: no destination is named.",
+        )]);
+    }
+    if args.record_as.is_none()
+        && asking
+        && (destination_asked || args.interactive)
+        && let Some(destination) = &args.destination
+        && let Some(word) = guided::record_as(prompter, destination, kind)?
+    {
+        // `fields` is what no key means, so nothing is written for it.
+        args.record_as = (word != "fields").then_some(word);
+        asked = true;
+    }
     if args.destination.is_none()
         && !(args.destination_value.is_empty()
             && args.destination_secret.is_empty()
@@ -964,6 +987,9 @@ fn create(
             "append".to_owned()
         }
     });
+    // With `json` only the key and cursor columns are written, which the load takes from the
+    // manifest, so the Pipeline writes no schema of its own.
+    let keys_only = args.record_as.as_deref() == Some("json");
     // A stream is written with the schema its manifest declares, so the Pipeline repeats none; a
     // stream the manifest gives no schema is written as an open object, which the Pipeline has to
     // say. A destination of one schema for streams that declare several is given it, below.
@@ -977,7 +1003,7 @@ fn create(
         })
         .collect();
     let shared = match &destination_side {
-        Some(side) if !built_in => one_schema::for_destination(&side.id, &declared)?,
+        Some(side) if !built_in && !keys_only => one_schema::for_destination(&side.id, &declared)?,
         _ => None,
     };
     let streams: Vec<Value> = chosen
@@ -992,7 +1018,7 @@ fn create(
             // A built-in source kind declares no schema for a stream it learns by reading the
             // source: its Pipeline says so once, in `output.schema`, below, because the loader
             // takes no per-stream schema of a built-in kind into an object store.
-            if !built_in && shared.is_none() && declared.is_none() {
+            if !built_in && !keys_only && shared.is_none() && declared.is_none() {
                 stream["schema"] = json!({"type": "object"});
             }
             read.write(&mut stream);
@@ -1016,11 +1042,18 @@ fn create(
     });
     if let Some(side) = &destination_side {
         extract["destination"] = block_of(&side.id, &destination_block);
+        if let Some(word) = args.record_as.as_deref().filter(|word| *word != "fields") {
+            extract["destination"]["record_as"] = json!(word);
+        }
         extract["output"] = json!({"write_mode": write_mode});
     } else if args.write_mode.is_some() {
         extract["output"] = json!({"write_mode": write_mode});
     }
-    if built_in && extract.get("output").is_some() {
+    // The key columns a database gave are still needed with `json`: their types are read there.
+    if built_in
+        && extract.get("output").is_some()
+        && (!keys_only || !read_plan.key_columns.is_empty())
+    {
         extract["output"]["schema"] = json!({"type": "object"});
         if !read_plan.key_columns.is_empty() {
             extract["output"]["schema"]["properties"] = Value::Object(read_plan.key_columns);
@@ -1423,6 +1456,9 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
     }
     if let Some(mode) = &args.write_mode {
         parts.push(format!("--write-mode {mode}"));
+    }
+    if let Some(word) = &args.record_as {
+        parts.push(format!("--record-as {word}"));
     }
     if args.dir != Path::new(".") {
         parts.push(format!("--dir {}", quote(&args.dir.to_string_lossy())));

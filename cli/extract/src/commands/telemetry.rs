@@ -796,6 +796,14 @@ impl Telemetry {
         for event in super::schema_validation::events(run_id, &loaded.pipeline_id, &validations) {
             log::emit(&event);
         }
+        #[cfg(feature = "otel")]
+        if let Some(context) = &trace.context {
+            use opentelemetry::trace::TraceContextExt;
+            context.span().set_attribute(opentelemetry::KeyValue::new(
+                "clyote.destination.record_as",
+                loaded.plan.record_as(),
+            ));
+        }
         let finished = SystemTime::now();
         if let Some(summary) = Self::summary_from_result(
             loaded,

@@ -12,8 +12,7 @@ fn opened_record(mut record: Value) -> Value {
         "customer_address_city":
             {"type": "string", "x-clyote-path": ["customer", "address", "city"]}
     }}});
-    let columns =
-        RecordColumns::new("flat", &[Some("orders".to_owned())], &written, &written);
+    let columns = RecordColumns::new("flat", &[Some("orders".to_owned())], &written, &written);
     columns
         .of(0)
         .unwrap()
