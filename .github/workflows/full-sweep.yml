@@ -255,6 +255,12 @@ jobs:
           mkdir -p target/ci/sweep
           cargo test --locked -p clyote-clickhouse --test clickhouse_tests -- --ignored --exact integration_write_modes_and_recovery_against_clickhouse --nocapture 2>&1 | tee target/ci/sweep/clickhouse.log
           dev/scripts/count-executed-tests.sh 'ClickHouse integration' target/ci/sweep/clickhouse.log 1
+      - name: ClickHouse record_as json and flat against the service container
+        env:
+          CLYOTE_TEST_CLICKHOUSE_URL: http://127.0.0.1:${{ job.services.clickhouse.ports['8123'] }}
+        run: |
+          cargo test --locked -p clyote-clickhouse --test clickhouse_tests -- --ignored --exact record_as_json_and_flat_are_written_into_clickhouse --nocapture 2>&1 | tee target/ci/sweep/clickhouse-record-as.log
+          dev/scripts/count-executed-tests.sh 'ClickHouse record_as' target/ci/sweep/clickhouse-record-as.log 1
       - name: ClickHouse dates against the server that clamps them
         env:
           CLYOTE_TEST_CLICKHOUSE_URL: http://127.0.0.1:${{ job.services.clickhouse.ports['8123'] }}
