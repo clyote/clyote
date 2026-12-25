@@ -27,7 +27,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
-- **A full refresh is never published in part.** A `full_refresh` stream read in datetime windows (`step`) that passed `limits.soft_stop` of its deadline, 8 of 10 minutes by default, ended there as a success. With `overwrite`, the windows read so far replaced the whole table, and the next run did the same. It is read whole now, or the run fails at its limit and the table stays as it was. The run record of such a run has `windows_remaining: true`: raise `limits.deadline_seconds` and run it again.
+- **A full refresh read in datetime windows uses its whole deadline.** A `full_refresh` stream with a `step` that passed `limits.soft_stop` of its deadline, 8 of 10 minutes by default, stopped there and the run failed with `CLY-EXECUTION-CONFIGURATION`, though it could have ended. Its table stayed as it was. The soft stop is for incremental streams only.
 - **Files written before `table: iceberg` are written again under `incremental_merge` too.** A file whose keys did not change stayed in the table with no field IDs.
 - **A schema change writes the table again at once with `compact_every_runs` above 1.** The run that changed the schema added its rows beside files of the earlier one until the next compaction.
 - **A run with more files than one commit record can list publishes nothing.** In a directory, Google Cloud Storage or Azure, a run whose commit record passed 1 MiB published the files and then failed with `CLY-COMMIT-POINTER-TOO-LARGE`. It is refused before anything is published, and says what to do.
