@@ -1,16 +1,12 @@
 //! Where the Azure login of a machine may be sent without being named.
 
+use clyote_azure_blob_client::AZURE_BLOB_DOMAINS;
 use clyote_core::destinations::Identity;
 
 /// The Azure login of a machine, and the domains only Azure answers Blob Storage on.
 pub(crate) const AZURE_IDENTITY: Identity = Identity {
     name: "Azure",
-    domains: &[
-        "blob.core.windows.net",
-        "blob.core.usgovcloudapi.net",
-        "blob.core.chinacloudapi.cn",
-        "blob.storage.azure.net",
-    ],
+    domains: AZURE_BLOB_DOMAINS,
 };
 
 #[cfg(test)]

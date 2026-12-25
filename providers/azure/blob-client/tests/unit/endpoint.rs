@@ -31,6 +31,39 @@ fn a_custom_endpoint_is_path_style_and_keeps_its_port() {
 }
 
 #[test]
+fn an_azure_host_that_names_the_account_takes_no_account_in_the_path() {
+    for host in [
+        "devacct.blob.core.windows.net",
+        "devacct.blob.core.usgovcloudapi.net",
+        "devacct.blob.core.chinacloudapi.cn",
+        "devacct.z12.blob.storage.azure.net",
+        "devacct.privatelink.blob.core.windows.net",
+        "DevAcct.blob.core.usgovcloudapi.net",
+    ] {
+        let endpoint = BlobEndpoint::custom(&format!("https://{host}"), "devacct", false).unwrap();
+        assert_eq!(
+            endpoint.resource_path("cont", Some("x")),
+            "/cont/x",
+            "{host}"
+        );
+    }
+    for host in [
+        "other.blob.core.usgovcloudapi.net",
+        "blob.core.usgovcloudapi.net",
+        "devacct.example.net",
+        "devacct.blob.core.usgovcloudapi.net.example.net",
+        "devacct.xblob.core.windows.net",
+    ] {
+        let endpoint = BlobEndpoint::custom(&format!("https://{host}"), "devacct", false).unwrap();
+        assert_eq!(
+            endpoint.resource_path("cont", Some("x")),
+            "/devacct/cont/x",
+            "{host}"
+        );
+    }
+}
+
+#[test]
 fn plain_http_is_refused_unless_allowed_and_the_host_is_loopback() {
     assert!(BlobEndpoint::custom("http://127.0.0.1:4577", "devacct", false).is_err());
     assert!(BlobEndpoint::custom("http://example.net:4577", "devacct", true).is_err());

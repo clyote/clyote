@@ -108,8 +108,12 @@ resolution, as the other destinations do.
 
 - The default is `https://<account>.blob.core.windows.net`, with the account in the host name.
 - A custom `endpoint` must be an `https` origin. Plain `http` is refused unless the host is a
-  loopback address and `allow_insecure_loopback` is `true`. A custom endpoint uses path-style
-  addressing: `<endpoint>/<account>/<container>/...`.
+  loopback address and `allow_insecure_loopback` is `true`.
+- A custom endpoint whose host is Azure's and names the account, `<account>.` and then one of the
+  four domains below or a name below it (`orders.blob.core.usgovcloudapi.net`,
+  `orders.z12.blob.storage.azure.net`), is used as the default is: `<endpoint>/<container>/...`.
+  Every other custom endpoint, an emulator or a gateway, is path-style:
+  `<endpoint>/<account>/<container>/...`.
 - Requests pass the same egress policy as the other HTTP-backed adapters.
 - With `workload_identity` or `managed_identity`, the login of the machine goes to these hosts only,
   over `https` on port 443: `blob.core.windows.net`, `blob.core.usgovcloudapi.net`,
