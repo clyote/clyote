@@ -8,7 +8,6 @@ This is for a Pipeline with an `enrich` stage and a `control` block, in its own 
 - **The identity of the control place writes more.** It creates, reads, lists and deletes under `_clyote/control/enrich/` there, or writes rows of `clyote_control_objects`. Grant that before the first run, and keep the rights on the destination bucket: the former records are read there, and batch files stay there.
 - **Upgrade every process of the Pipeline together.** After the first run of 0.4.2, 0.4.0 and 0.4.1 are refused for that stage (`CLY-CONTROL-MOVED`), also `status` and `query`. Let a run of the earlier release finish before the first run of 0.4.2: what it pays for meanwhile may be paid again, and counted late.
 - **There is no way back.** An earlier release does not see the records of the control place. Do not edit `place.json` to make it run again: it would pay for the same answers a second time.
-- **`budget.max_output_tokens_per_item` is at most 262144,** with or without a `control` block. A larger number is refused by `clyote validate`: a longer answer could not be kept.
 
 ## From 0.3.3 to 0.4.0
 

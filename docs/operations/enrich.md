@@ -780,7 +780,7 @@ reservation against what the call cost. A limit therefore stops the run before t
 
 | Limit | Where it is set | What it bounds |
 | --- | --- | --- |
-| Per call | `budget.max_input_tokens_per_item`, `budget.max_output_tokens_per_item` | One item's input and the output it may return. An item over it is skipped as `too_large`, and the skip names the key. `max_output_tokens_per_item` is at most 262144: a longer answer could not be kept. |
+| Per call | `budget.max_input_tokens_per_item`, `budget.max_output_tokens_per_item` | One item's input and the output it may return. An item over it is skipped as `too_large`, and the skip names the key. |
 | Per stage | `budget.max_tokens`, with an optional `period: day` or `month` (UTC) | Everything the stage spends. Without a `period` the total never restarts. `clyote validate` refuses a stage without `max_tokens` (`ENR-TOKEN-LIMIT-REQUIRED`). |
 | Per installation | `CLYOTE_TOKEN_LIMIT`, `CLYOTE_TOKEN_LIMIT_PERIOD`, `CLYOTE_TOKEN_LEDGER` | Everything every Pipeline of the installation spends. Optional. |
 
