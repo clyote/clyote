@@ -103,12 +103,18 @@ fn the_highest_recorded_version_is_the_version_of_the_data() {
 }
 
 #[test]
-fn only_data_of_an_earlier_contract_is_older() {
-    assert!(DataVersion::Unrecorded.is_older());
-    assert!(DataVersion::Version(CONTRACT_VERSION - 1).is_older());
-    assert!(!DataVersion::New.is_older());
-    assert!(!DataVersion::Version(CONTRACT_VERSION).is_older());
-    assert!(!DataVersion::Version(CONTRACT_VERSION + 1).is_older());
+fn only_a_new_destination_and_the_current_version_are_not_refused() {
+    assert_eq!(DataVersion::New.refusal(), None);
+    assert_eq!(DataVersion::Version(CONTRACT_VERSION).refusal(), None);
+    assert_eq!(DataVersion::Unrecorded.refusal(), Some(VERSION_MISSING));
+    assert_eq!(
+        DataVersion::Version(CONTRACT_VERSION - 1).refusal(),
+        Some(VERSION_MISSING)
+    );
+    assert_eq!(
+        DataVersion::Version(CONTRACT_VERSION + 1).refusal(),
+        Some(VERSION_NEWER)
+    );
 }
 
 #[test]
@@ -130,7 +136,7 @@ fn a_run_against_data_of_another_contract_is_refused_before_anything_is_written(
         let before = snapshot(&mut store);
         assert!(matches!(
             require_current_contract(&mut store, PIPELINE, T),
-            Err(RunFailure::Execution(OTHER_CONTRACT))
+            Err(RunFailure::Execution(VERSION_MISSING))
         ));
         // No version record and no pointer change: current rows cannot reach the other data.
         assert_eq!(snapshot(&mut store), before);
@@ -154,16 +160,19 @@ fn the_read_only_check_refuses_data_of_another_contract_and_writes_nothing() {
         let before = snapshot(&mut store);
         assert!(matches!(
             check_current_contract(&mut store, PIPELINE, T),
-            Err(RunFailure::Execution(OTHER_CONTRACT))
+            Err(RunFailure::Execution(VERSION_MISSING))
         ));
         assert_eq!(snapshot(&mut store), before);
     }
 }
 
 #[test]
-fn the_refusal_of_another_contract_says_to_start_in_a_new_location() {
-    let hint = crate::diagnostic_registry::hint(OTHER_CONTRACT).expect("the code has a hint");
-    assert!(hint.contains("start in a new location"), "{hint}");
+fn the_refusal_of_data_with_no_record_says_how_to_go_on() {
+    let hint = crate::diagnostic_registry::hint(VERSION_MISSING).expect("the code has a hint");
+    assert!(
+        hint.contains("output-contract/v3.json") && hint.contains("start in a new location"),
+        "{hint}"
+    );
     assert!(hint.chars().count() <= 160, "{hint}");
 }
 
@@ -215,7 +224,7 @@ fn data_of_a_newer_version_is_refused_with_its_own_code_and_an_upgrade_hint() {
             panic!("data of a newer version is refused: {refused:?}")
         };
         assert_eq!(code, VERSION_NEWER);
-        assert_ne!(code, OTHER_CONTRACT);
+        assert_ne!(code, VERSION_MISSING);
     }
     // The refusal writes nothing: no record of the current version appears beside the newer one.
     assert!(

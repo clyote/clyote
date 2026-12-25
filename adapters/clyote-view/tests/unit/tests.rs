@@ -1244,7 +1244,28 @@ fn an_origin_of_another_contract_is_refused_as_a_run_is() {
     let refused = require_current_origins(&mut origin, [ORIGIN].into_iter());
     assert!(matches!(refused, Err(ExecutionError::Unsupported)));
     let noted = clyote_core::sources::failure::take_failure().expect("the refusal is noted");
-    assert_eq!(noted.code, clyote_core::commit::OTHER_CONTRACT);
+    assert_eq!(noted.code, clyote_core::commit::VERSION_MISSING);
+    assert_eq!(origin.output_reads, 0, "an object was read");
+}
+
+#[test]
+fn an_origin_of_a_newer_contract_is_refused_and_not_read() {
+    let mut origin = Origin::default();
+    origin.objects.insert(
+        clyote_core::commit::output_contract_version_path(
+            ORIGIN,
+            clyote_core::output_contract::CONTRACT_VERSION + 1,
+        ),
+        VersionedObject {
+            bytes: b"{}".to_vec(),
+            generation: 1,
+        },
+    );
+    let _ = clyote_core::sources::failure::take_failure();
+    let refused = require_current_origins(&mut origin, [ORIGIN].into_iter());
+    assert!(matches!(refused, Err(ExecutionError::Unsupported)));
+    let noted = clyote_core::sources::failure::take_failure().expect("the refusal is noted");
+    assert_eq!(noted.code, clyote_core::commit::VERSION_NEWER);
     assert_eq!(origin.output_reads, 0, "an object was read");
 }
 

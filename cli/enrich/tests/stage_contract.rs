@@ -181,7 +181,7 @@ fn enrich_run_refuses_a_destination_of_another_contract_and_writes_nothing() {
     assert_ne!(code, Some(0), "{refused} {stderr}");
     assert_eq!(
         refused["code"],
-        commit::OTHER_CONTRACT,
+        commit::VERSION_MISSING,
         "{refused} {stderr}"
     );
     assert!(
