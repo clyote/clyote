@@ -13,6 +13,8 @@
 //!   `Hang`               hold the request until `release`, then apply and answer
 //!   `HangAfterApply`     apply the write, then hold the answer
 //!   `Delay`              apply and answer after the delay (a slow server)
+// Several test binaries include this file, and none of them uses all of it.
+#![allow(dead_code)]
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -100,17 +102,6 @@ pub struct Logged {
     pub object: String,
     /// The status answered; 0 while a held request has no answer yet.
     pub status: u16,
-    #[allow(
-        dead_code,
-        reason = "logged for the cases that wait in wall time; none reads it now"
-    )]
-    pub if_generation_match: Option<i64>,
-    /// Seconds since the server started.
-    #[allow(
-        dead_code,
-        reason = "logged for the cases that wait in wall time; none reads it now"
-    )]
-    pub at: f64,
 }
 
 struct Stored {
@@ -137,7 +128,6 @@ struct State {
     /// The `METHOD object` of the request a hang rule holds.
     held: Option<String>,
     hold: bool,
-    started: Instant,
 }
 
 fn object_json(bucket: &str, name: &str, stored: &Stored) -> Value {
@@ -518,16 +508,10 @@ fn serve(state: &Mutex<State>, mut request: tiny_http::Request, port: u16) {
             Some(Action::AppliedThenRejectReadback) => 403,
             Some(Action::Hang | Action::HangAfterApply) => 0,
         };
-        let at = state.started.elapsed().as_secs_f64();
         state.log.push(Logged {
             method: call.method.clone(),
             object,
             status,
-            if_generation_match: call
-                .query
-                .get("ifGenerationMatch")
-                .and_then(|generation| generation.parse().ok()),
-            at,
         });
         (action, key, applied, state.log.len() - 1)
     };
@@ -575,7 +559,6 @@ impl FakeGcs {
             log: Vec::new(),
             held: None,
             hold: false,
-            started: Instant::now(),
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {

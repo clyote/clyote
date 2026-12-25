@@ -5,13 +5,7 @@
 //! secret, the commit control and the objects are fakes too. No network and no cloud.
 
 #[path = "unit/tests.rs"]
-#[allow(dead_code)]
 mod tests;
-
-// `tests/unit/tests.rs` checks this against the BigQuery adapter when that feature is on.
-#[cfg(feature = "bigquery")]
-#[allow(dead_code)]
-const BIGQUERY_COMMIT_PREFIX: &str = "bigquery-commits";
 
 /// Native manifests of the sources these tests read.
 const NATIVE_ITEMS: &str = r#"{"api_version":"clyote/v1","kind":"manifest","id":"iceberg-source","version":"0.1.0","base_url":"https://example.invalid/","check":{"stream_names":["items"]},"streams":[{"name":"items","path":"items","records_path":["items"],"schema":{"type":"object","properties":{"id":{"type":"integer"}}}}]}"#;

@@ -70,7 +70,6 @@ fn azure_key() -> String {
 }
 
 #[cfg(feature = "otel-otlp")]
-#[allow(dead_code)]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]
 mod otlp;
 

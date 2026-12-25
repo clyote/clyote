@@ -4,6 +4,9 @@
 //! process until the child binds it: a request can then reach a stranger, or be refused. Here the
 //! child binds port 0 itself and logs the port in its `clyote_serve_listening` event; the test
 //! waits for that event, so a connection to the port is a connection to this child.
+// Several test binaries include this file, and none of them uses all of it.
+#![allow(dead_code)]
+
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc;

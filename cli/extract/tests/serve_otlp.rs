@@ -1,13 +1,10 @@
 #![cfg(all(unix, feature = "otel-otlp", feature = "http", feature = "localfs"))]
 //! `clyote serve --pipeline` with a collector: each run phase reaches the collector once,
 //! exported by the `run` child that executed it, not again by the service that relays its line.
-#[allow(dead_code)]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]
 mod otlp;
-#[allow(dead_code)]
 #[path = "support/serve_port.rs"]
 mod serve_port;
-#[allow(dead_code)]
 #[path = "audit_regression/source.rs"]
 mod source;
 

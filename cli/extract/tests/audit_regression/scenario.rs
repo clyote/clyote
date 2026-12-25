@@ -180,12 +180,6 @@ impl Running {
         self.signal(nix::sys::signal::Signal::SIGSTOP);
     }
 
-    /// Resume a suspended process (SIGCONT).
-    #[allow(dead_code)]
-    pub fn resume(&self) {
-        self.signal(nix::sys::signal::Signal::SIGCONT);
-    }
-
     /// Kill the process (SIGKILL) and reap it.
     pub fn kill(&mut self) {
         self.child.kill().expect("kill the run");

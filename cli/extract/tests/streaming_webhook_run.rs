@@ -10,7 +10,6 @@
 //! publishes on its own path, against a stand-in server.
 
 #[cfg(feature = "gcs")]
-#[allow(dead_code)]
 #[path = "audit_regression/fake_gcs.rs"]
 mod fake_gcs;
 #[cfg(any(feature = "s3", feature = "azure"))]
@@ -18,7 +17,6 @@ mod fake_gcs;
 mod object_doubles;
 // What the conformance test at the end of this file reads back from the local destination.
 #[cfg(feature = "localfs")]
-#[allow(dead_code)]
 #[path = "support/output_contract_check.rs"]
 mod output_contract_check;
 

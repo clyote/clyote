@@ -3,7 +3,6 @@
 #![cfg(feature = "local")]
 
 #[cfg(feature = "gcs")]
-#[allow(dead_code)]
 #[path = "../../extract/tests/audit_regression/fake_gcs.rs"]
 mod fake_gcs;
 #[path = "../../extract/tests/support/object_doubles.rs"]

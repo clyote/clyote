@@ -1,7 +1,6 @@
 #![cfg(all(feature = "otel-otlp", feature = "http", feature = "localfs"))]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]
 mod otlp;
-#[allow(dead_code)]
 #[path = "audit_regression/source.rs"]
 mod source;
 

@@ -7,6 +7,8 @@
 //!   `GET /keyed/items?api_key=CHAVE_SINTETICA_FASE1`  the credential is in the URL
 //! A refused `/keyed/items` echoes the request target in the error body, so a wrong key travels
 //! back to the client in a response the product must not repeat.
+// Several test binaries include this file, and none of them uses all of it.
+#![allow(dead_code)]
 
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

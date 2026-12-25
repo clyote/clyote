@@ -756,7 +756,6 @@ impl Telemetry {
         let _ = (self, trace, pipeline_id, progress);
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn finish_run(&self, summary: &RunSummary<'_>, trace: RunTrace) {
         #[cfg(feature = "otel")]
         if let (Some(active), Some(context)) = (&self.active, &trace.context) {

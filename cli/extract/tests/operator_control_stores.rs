@@ -16,7 +16,6 @@
 ))]
 
 #[cfg(feature = "gcs")]
-#[allow(dead_code)]
 #[path = "audit_regression/fake_gcs.rs"]
 mod fake_gcs;
 #[path = "support/object_doubles.rs"]
@@ -412,7 +411,6 @@ fn status_reads_a_bigquery_destination_through_pipeline() {
     );
 }
 
-#[allow(dead_code)]
 fn write_incremental_pipeline(
     workspace: &Workspace,
     destination_yaml: &str,
@@ -456,7 +454,6 @@ streams:
     )
 }
 
-#[allow(dead_code)]
 fn clyote_state_reset(pipeline: &Path, stream_key: &str, envs: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
     cmd.args([
@@ -525,7 +522,6 @@ fn status_reads_a_databricks_destination_through_pipeline() {
 
 /// Give the stream `items` the committed cursor checkpoint that a finished incremental run leaves.
 /// The pointer is read back from the store, so the store's own lease and namespace stay as they are.
-#[allow(dead_code)]
 fn seed_cursor(store: &mut impl CommitControlPort) {
     let timeout = Duration::from_secs(10);
     let path = pointer_path(PIPELINE_ID);
@@ -564,7 +560,15 @@ fn seed_cursor(store: &mut impl CommitControlPort) {
 
 /// While a run holds the lease `clyote reset state` is refused with `pipeline_active`; once the run
 /// is over it succeeds and clears the cursor that `seed_cursor` wrote.
-#[allow(dead_code)]
+#[cfg_attr(
+    not(any(
+        feature = "localfs",
+        feature = "s3",
+        feature = "azure",
+        feature = "gcs"
+    )),
+    allow(dead_code)
+)]
 fn assert_reset_obeys_lease(
     store: &mut impl CommitControlPort,
     destination_type: &str,
@@ -824,7 +828,10 @@ fn state_reset_works_on_databricks_and_obeys_lease() {
 
 /// `clyote status` shows the run `pending` while it holds the lease and `failed` after it, and
 /// `clyote reset state` follows the lease the same way, against a live SQL destination.
-#[allow(dead_code)]
+#[cfg_attr(
+    not(any(feature = "postgres-destination", feature = "mysql", feature = "mssql")),
+    allow(dead_code)
+)]
 fn assert_status_and_reset_follow_the_lease(
     store: &mut impl CommitControlPort,
     destination_type: &str,
@@ -849,7 +856,10 @@ fn assert_status_and_reset_follow_the_lease(
 }
 
 /// The control store of a live SQL destination, created when it does not exist yet.
-#[allow(dead_code)]
+#[cfg_attr(
+    not(any(feature = "postgres-destination", feature = "mysql", feature = "mssql")),
+    allow(dead_code)
+)]
 fn open_live_control(pipeline: &Path) -> clyote_core::destinations::ControlHandle {
     register_all();
     let loaded =

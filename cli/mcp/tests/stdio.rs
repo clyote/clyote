@@ -10,7 +10,6 @@
 
 #[path = "../../extract/tests/audit_regression/needles.rs"]
 mod needles;
-#[allow(dead_code)]
 #[path = "../../extract/tests/audit_regression/source.rs"]
 mod source;
 #[allow(dead_code)]

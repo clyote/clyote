@@ -1272,7 +1272,6 @@ fn print_schema_drift_refusals(console: &mut dyn Console, json: bool) {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 fn run_result_value(
     manifest: &clyote_core::commit::RunManifest,
     reused: bool,
