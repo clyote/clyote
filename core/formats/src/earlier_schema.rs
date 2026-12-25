@@ -32,7 +32,7 @@ pub(crate) fn held_columns(
             return Err(ExecutionError::Unsupported);
         }
     }
-    if names[at..].iter().any(|name| declared(name)) {
+    if names[at..].iter().copied().any(declared) {
         Err(ExecutionError::Unsupported)
     } else {
         Ok(held)
