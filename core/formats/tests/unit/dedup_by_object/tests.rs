@@ -1,8 +1,11 @@
 use super::*;
 use crate::dedup::{deduplicate_current, merge_output_records_with_progress};
-use crate::{BatchLimits, ConfiguredRecordSink, StagedObject};
+use crate::{BatchLimits, ConfiguredRecordSink, DedupSpill, StagedObject};
 use clyote_core::dedup::CursorType;
-use clyote_core::execution::{Compression, DestinationConfig, ObjectPort, RecordSink, WriteMode};
+use clyote_core::execution::{
+    CompletingRecordSink, Compression, DeduplicationInput, DestinationConfig, ObjectPort,
+    RecordSink, SinkCompletion, StreamDestinationOverride, WriteMode,
+};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -344,6 +347,54 @@ impl ObjectPort for Written {
     }
 }
 
+fn destination(
+    format: DestinationFormat,
+    write_mode: WriteMode,
+    schema: &Value,
+) -> DestinationConfig {
+    DestinationConfig {
+        date_partitioning: None,
+        bucket: "bucket".to_owned(),
+        prefix: "prefix".to_owned(),
+        format,
+        write_mode,
+        schema: schema.clone(),
+        stream_overrides: BTreeMap::new(),
+        stream_schemas: BTreeMap::new(),
+        stream_dirs: BTreeMap::new(),
+        compact_every_runs: 1,
+        incremental_merge: false,
+        compression: Compression::Default,
+        reject_empty_overwrite: false,
+    }
+}
+
+/// A sink of the streams `selected` that puts what it stages in `written`.
+fn sink(
+    destination: &DestinationConfig,
+    written: &Written,
+    name: &str,
+    selected: &[usize],
+    per_object: usize,
+) -> ConfiguredRecordSink<Written> {
+    ConfiguredRecordSink::new_for_selection(
+        written.clone(),
+        destination,
+        "conn".to_owned(),
+        name.to_owned(),
+        "attempt".to_owned(),
+        BatchLimits {
+            records: per_object,
+            bytes: 1 << 20,
+            upload_timeout: Duration::from_secs(1),
+        },
+        selected,
+    )
+    .unwrap()
+    .with_buffer_limit(1 << 22)
+    .unwrap()
+}
+
 /// Writes `rows` as the objects of one run, at most `per_object` in each.
 fn write(
     reads: &mut Reads,
@@ -357,36 +408,8 @@ fn write(
         return Vec::new();
     }
     let written = Written::default();
-    let destination = DestinationConfig {
-        date_partitioning: None,
-        bucket: "bucket".to_owned(),
-        prefix: "prefix".to_owned(),
-        format,
-        write_mode: WriteMode::Append,
-        schema: schema.clone(),
-        stream_overrides: BTreeMap::new(),
-        stream_schemas: BTreeMap::new(),
-        stream_dirs: BTreeMap::new(),
-        compact_every_runs: 1,
-        incremental_merge: false,
-        compression: Compression::Default,
-        reject_empty_overwrite: false,
-    };
-    let mut sink = ConfiguredRecordSink::new(
-        written.clone(),
-        &destination,
-        "conn".to_owned(),
-        name.to_owned(),
-        "attempt".to_owned(),
-        BatchLimits {
-            records: per_object,
-            bytes: 1 << 20,
-            upload_timeout: Duration::from_secs(1),
-        },
-    )
-    .unwrap()
-    .with_buffer_limit(1 << 22)
-    .unwrap();
+    let destination = destination(format, WriteMode::Append, schema);
+    let mut sink = sink(&destination, &written, name, &[0], per_object);
     for chunk in rows.chunks(per_object) {
         sink.page(0, chunk).unwrap();
     }
@@ -543,4 +566,219 @@ fn by_object_equals_the_whole_merge_over_random_runs() {
             }
         }
     }
+}
+
+/// What ends the run of a deduplicated stream `index`, keyed on `id`.
+fn input(
+    index: usize,
+    committed: Vec<Vec<u8>>,
+    by_object: Option<ByObjectStream>,
+    max_records: usize,
+) -> DeduplicationInput {
+    DeduplicationInput {
+        committed_objects: (!committed.is_empty())
+            .then_some((index, committed))
+            .into_iter()
+            .collect(),
+        primary_keys: BTreeMap::from([(index, vec![vec!["id".to_owned()]])]),
+        cursors: BTreeMap::new(),
+        max_records,
+        max_bytes: 1 << 20,
+        by_object: by_object
+            .map(|stream| (index, stream))
+            .into_iter()
+            .collect(),
+    }
+}
+
+/// The bytes a run of `rows` stages for one deduplicated table, object by object.
+fn staged(
+    format: DestinationFormat,
+    rows: &[Value],
+    input: DeduplicationInput,
+    spill: Option<&DedupSpill>,
+    reads: &mut Reads,
+) -> Vec<Vec<u8>> {
+    let written = Written::default();
+    let destination = destination(format, WriteMode::AppendDeduped, &schema());
+    let mut sink = sink(&destination, &written, "run", &[0], 100)
+        .with_dedup_spill(spill)
+        .unwrap();
+    sink.page(0, rows).unwrap();
+    let completion = sink
+        .finish_deduplicated_supervised_with_metrics(input, reads)
+        .unwrap();
+    completion
+        .objects
+        .iter()
+        .map(|object| written.0.borrow()[&object.path].clone())
+        .collect()
+}
+
+/// A spill directory of its own, holding at most `max_bytes`.
+fn spill_directory(label: &str, max_bytes: u64) -> DedupSpill {
+    let dir = std::env::temp_dir().join(format!(
+        "clyote-by-object-unit-{}-{label}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    DedupSpill { dir, max_bytes }
+}
+
+/// The committed bytes of a view, as a whole merge is given them.
+fn bytes_of(reads: &Reads, objects: &[ObjectRef]) -> Vec<Vec<u8>> {
+    objects
+        .iter()
+        .map(|object| reads.0[&object.path].clone())
+        .collect()
+}
+
+#[test]
+fn a_table_that_fits_is_written_byte_for_byte_as_before() {
+    let spill = spill_directory("fits", 1 << 20);
+    // Avro is left out: the library draws the marker of each file at random.
+    for format in [
+        DestinationFormat::Parquet,
+        DestinationFormat::Orc,
+        DestinationFormat::Csv,
+        DestinationFormat::Jsonl,
+    ] {
+        let mut reads = Reads::default();
+        let seed = (0..6).map(|id| row(id, "seed")).collect::<Vec<_>>();
+        let objects = write(&mut reads, format, &schema(), "seed", &seed, 2);
+        let committed = bytes_of(&reads, &objects);
+        let rows = [row(1, "changed"), row(6, "new")];
+        let offered = ByObjectStream {
+            name: "orders".to_owned(),
+            objects,
+            proven: true,
+            schema_changed: false,
+            whole_first: true,
+        };
+        for spill in [None, Some(&spill)] {
+            let before = input(0, committed.clone(), None, 1_000);
+            let after = input(0, committed.clone(), Some(offered.clone()), 1_000);
+            assert_eq!(
+                staged(format, &rows, after, spill, &mut reads),
+                staged(format, &rows, before, spill, &mut reads),
+                "{format:?}, spill {}",
+                spill.is_some()
+            );
+        }
+    }
+    std::fs::remove_dir_all(&spill.dir).unwrap();
+}
+
+#[test]
+fn the_spill_holds_only_the_rows_of_the_run() {
+    let mut reads = Reads::default();
+    let long = "n".repeat(200);
+    // Sixteen rows of over 200 bytes are past the cap, a run of one row is far under it.
+    let stream = view(&mut reads, &[(0..16).map(|id| row(id, &long)).collect()]);
+    let spill = spill_directory("run-rows", 2_000);
+    let destination = destination(
+        DestinationFormat::Jsonl,
+        WriteMode::AppendDeduped,
+        &schema(),
+    );
+    let finish = |input: DeduplicationInput, reads: &mut Reads| {
+        let written = Written::default();
+        let mut sink = sink(&destination, &written, "run", &[0], 100)
+            .with_dedup_spill(Some(&spill))
+            .unwrap();
+        sink.page(0, &[row(16, &long)]).unwrap();
+        sink.finish_deduplicated_supervised_with_metrics(input, reads)
+    };
+
+    let committed = bytes_of(&reads, &stream.objects);
+    let whole = finish(input(0, committed, None, 1_000), &mut reads);
+    assert!(
+        matches!(whole, Err(ExecutionError::DedupSpillCapExceeded)),
+        "the table does not fit the spill"
+    );
+    let completion: SinkCompletion =
+        finish(input(0, Vec::new(), Some(stream), 1_000), &mut reads).unwrap();
+
+    assert_eq!(completion.incremental, BTreeMap::from([(0, Vec::new())]));
+    assert_eq!(
+        completion
+            .objects
+            .iter()
+            .map(|object| object.records)
+            .sum::<u64>(),
+        1
+    );
+    std::fs::remove_dir_all(&spill.dir).unwrap();
+}
+
+#[test]
+fn without_a_spill_directory_the_run_rows_stay_in_the_buffer() {
+    let mut reads = Reads::default();
+    let objects = (0..200).map(|id| vec![row(id, "seed")]).collect::<Vec<_>>();
+    let stream = view(&mut reads, &objects);
+    let destination = destination(
+        DestinationFormat::Jsonl,
+        WriteMode::AppendDeduped,
+        &schema(),
+    );
+    // Room for the rows of the run and one file, not for the two hundred rows of the table.
+    let finish = |input: DeduplicationInput, reads: &mut Reads| {
+        let written = Written::default();
+        let mut sink = sink(&destination, &written, "run", &[0], 100)
+            .with_buffer_limit(16 * 1024)
+            .unwrap();
+        sink.page(0, &[row(3, "changed"), row(200, "new")]).unwrap();
+        sink.finish_deduplicated_supervised_with_metrics(input, reads)
+    };
+
+    let committed = bytes_of(&reads, &stream.objects);
+    let whole = finish(input(0, committed, None, 1_000), &mut reads);
+    assert!(whole.is_err(), "the table does not fit the buffer");
+    let completion = finish(input(0, Vec::new(), Some(stream), 1_000), &mut reads).unwrap();
+
+    assert_eq!(completion.incremental, BTreeMap::from([(0, vec![3])]));
+    assert_eq!(
+        completion
+            .objects
+            .iter()
+            .map(|object| object.records)
+            .sum::<u64>(),
+        2
+    );
+}
+
+#[test]
+fn a_mixed_run_counts_only_its_own_rows() {
+    let mut reads = Reads::default();
+    let stream = view(&mut reads, &[(0..10).map(|id| row(id, "seed")).collect()]);
+    let mut destination = destination(DestinationFormat::Jsonl, WriteMode::Append, &schema());
+    destination.stream_overrides.insert(
+        1,
+        StreamDestinationOverride {
+            write_mode: Some(WriteMode::AppendDeduped),
+            date_partitioning: None,
+        },
+    );
+    let written = Written::default();
+    let mut sink = sink(&destination, &written, "mixed", &[0, 1], 100);
+    sink.page(0, &[row(20, "a"), row(21, "b")]).unwrap();
+    sink.page(1, &[row(3, "changed")]).unwrap();
+
+    // Twelve rows are staged and nine of them are copied: the run brought three of its four.
+    let completion = sink
+        .finish_deduplicated_supervised_with_metrics(
+            input(1, Vec::new(), Some(stream), 4),
+            &mut reads,
+        )
+        .unwrap();
+
+    assert_eq!(completion.incremental, BTreeMap::from([(1, vec![0])]));
+    assert_eq!(
+        completion
+            .objects
+            .iter()
+            .map(|object| object.records)
+            .sum::<u64>(),
+        12
+    );
 }
