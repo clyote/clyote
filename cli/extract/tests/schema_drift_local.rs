@@ -211,6 +211,7 @@ struct Flow {
     runs: usize,
     write_mode: &'static str,
     format: &'static str,
+    max_records: Option<u32>,
 }
 
 impl Flow {
@@ -227,6 +228,7 @@ impl Flow {
             runs: 0,
             write_mode: "append",
             format: "parquet",
+            max_records: None,
         }
     }
 
@@ -239,6 +241,12 @@ impl Flow {
     /// The stream is written in files of `format`.
     fn in_format(mut self, format: &'static str) -> Self {
         self.format = format;
+        self
+    }
+
+    /// A run takes at most `max_records` from now on.
+    fn with_max_records(mut self, max_records: u32) -> Self {
+        self.max_records = Some(max_records);
         self
     }
 
@@ -273,10 +281,14 @@ impl Flow {
         } else {
             format!("    schema_drift: {stream_drift}\n")
         };
+        let limits = self
+            .max_records
+            .map(|max| format!("limits: {{max_records: {max}}}\n"))
+            .unwrap_or_default();
         self.workspace.write(
             "pipeline.yaml",
             &format!(
-                "id: {PIPELINE}\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{}\"]\nstreams:\n  - name: items\n    sync_mode: incremental\n{stream_line}",
+                "id: {PIPELINE}\nnetwork:\n  insecure_http_hosts: [\"127.0.0.1:{}\"]\n{limits}streams:\n  - name: items\n    sync_mode: incremental\n{stream_line}",
                 self.api.port
             ),
         );
@@ -591,6 +603,45 @@ fn a_widening_is_refused_by_default_and_applied_when_the_policy_allows_it() {
         [("CLY-SCHEMA-DRIFT-WIDENING".to_owned(), "id".to_owned())],
         "{applied}"
     );
+}
+
+/// [`DEDUPED`] with the key widened to text.
+const DEDUPED_TEXT_ID: &str = "{type: object, required: [id], properties: {id: {type: string}, name: {type: string}, updated_at: {type: string, format: date-time}}}";
+
+/// The committed rows are read in the new type of the key, so a row that comes again replaces the
+/// committed one in a table merged file by file, and the table holds one row for the key.
+#[test]
+fn a_widened_key_column_leaves_one_row_for_the_key_in_a_table_merged_by_file() {
+    for (word, format) in [
+        ("parquet", DestinationFormat::Parquet),
+        ("avro", DestinationFormat::Avro),
+    ] {
+        let mut flow = Flow::new(&format!("key-widened-{word}"))
+            .in_format(word)
+            .in_write_mode("append_deduped")
+            .with_max_records(4);
+        flow.add_row(3);
+        flow.add_row(4);
+        succeeded(&flow.run(DEDUPED, "", ""));
+        *flow.api.rows.lock().unwrap() =
+            vec![json!({"id": "2", "name": "again", "updated_at": "2026-03-01T00:00:00Z"})];
+
+        let result = succeeded(&flow.run(DEDUPED_TEXT_ID, "{widening: apply}", ""));
+
+        assert_eq!(
+            result["merged_by_file"][0]["rows_read"], 4,
+            "{word}: {result}"
+        );
+        let rows = flow.rows(format);
+        let mut ids: Vec<&str> = rows.iter().filter_map(|row| row["id"].as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["1", "2", "3", "4"], "{word}: {rows:?}");
+        assert!(
+            rows.iter()
+                .any(|row| row["id"] == "2" && row["name"] == "again"),
+            "{word}: {rows:?}"
+        );
+    }
 }
 
 // -----------------------------------------------------------------------------------------------
