@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use crate::diagnostics::{Diagnostic, ValidationFailure, diagnostic, dynamic_message};
 use crate::documents::{RECORD_AS_FIELD, pointer_segment, shared_output_schema};
 use crate::mapping::{PATH_KEYWORD, non_null_types};
-use crate::output_contract::is_reserved_column;
+use crate::output_contract::COLUMN_PREFIX;
 use crate::protect::Action;
 
 const CODE_INVALID: &str = "CLY-RECORD-AS-INVALID";
@@ -533,8 +533,9 @@ fn open_schema(
             if let Some(&name) = path.first() {
                 opened.insert(name);
             }
-            // Asked here: not every destination looks at the names of its schema's columns.
-            if is_reserved_column(&column.to_lowercase()) {
+            // Asked here: not every destination looks at the names of its schema's columns. No
+            // opened column is one an enrich stage declares, so the whole prefix is refused.
+            if column.to_lowercase().starts_with(COLUMN_PREFIX) {
                 push(
                     errors,
                     CODE_NAME_TAKEN,

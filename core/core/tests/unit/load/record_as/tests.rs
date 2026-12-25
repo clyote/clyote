@@ -555,6 +555,20 @@ fn flat_refuses_an_opened_column_that_takes_a_name_clyote_writes() {
             "_clyote.record_json gives column _clyote_record_json, a reserved name. Leave the field out of the stream's schema, or use record_as: fields."
         ]
     );
+    // The prefix an enrich stage's own columns take is refused as well.
+    let (_, errors) = flat_within(
+        object(json!({
+            "_clyote": object(json!({"enrich_status": {"type": "string"}}))
+        })),
+        &[],
+        usize::MAX,
+    );
+    assert_eq!(
+        errors,
+        [
+            "_clyote.enrich_status gives column _clyote_enrich_status, a reserved name. Leave the field out of the stream's schema, or use record_as: fields."
+        ]
+    );
 }
 
 #[test]
