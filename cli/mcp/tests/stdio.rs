@@ -424,7 +424,7 @@ const FIXTURE_HOST: &str = "127.0.0.1:18081";
 const WRONG: &str = "WRONG_SECRET_PHASE2_9f3a";
 
 /// What a server without `--allow-effects` lists. `create_pipeline`, `create_stage`, `run`,
-/// `repair`, `reset_state` and `ops_migrate` are there only in the form that writes nothing.
+/// `repair` and `reset_state` are there only in the form that writes nothing.
 const READ_ONLY_TOOLS: &[&str] = &[
     "explain",
     "help",
@@ -456,7 +456,6 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "ops_attachments_inventory",
     "ops_clean",
     "ops_history_audit",
-    "ops_migrate",
     "enrich_taxonomy_propose",
 ];
 
@@ -3308,10 +3307,6 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "collect": true, "timeout_seconds": 1, "confirm": "probe-reset:history_index"}),
         ),
         (
-            "ops_migrate",
-            json!({"pipeline": "pipelines/reset-pipeline.yaml", "timeout_seconds": 1, "confirm": "probe-reset:migrate"}),
-        ),
-        (
             "ops_repartition",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "out": "plan.json", "stream": "items", "timeout_seconds": 1}),
         ),
@@ -3517,7 +3512,6 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         ("ops_clean", json!({"delete": true})),
         ("ops_clean", json!({"cache": true})),
         ("ops_history_index", json!({"collect": true})),
-        ("ops_migrate", json!({})),
         ("ops_repartition", json!({})),
         ("enrich_taxonomy_propose", json!({})),
         ("enrich_taxonomy_approve", json!({})),
@@ -3695,115 +3689,6 @@ fn reset_state_takes_its_own_confirmation_to_start_over() {
         ran["structuredContent"]["exit_code"].is_number(),
         "the confirmed call reaches clyote: {ran}"
     );
-    session.finish();
-}
-
-/// `ops_migrate` rewrites committed data, so it takes the typed confirmation of the destructive
-/// class and spends the bound on destructive calls. A plan changes nothing: it needs neither,
-/// and it reaches the command, which stops where it needs a store that holds the Pipeline.
-#[test]
-fn ops_migrate_needs_the_typed_confirmation_unless_it_is_a_plan() {
-    let dir = scenario_dir("ops-migrate");
-    write_reset_project(&dir.join("work"));
-    let mut session = Session::start(
-        &dir,
-        &["--allow-effects", "--max-destructive-calls", "1"],
-        &[],
-    );
-    let listed = session.request("tools/list", json!({}));
-    let tool = listed["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|tool| tool["name"] == "ops_migrate")
-        .expect("ops_migrate is offered with --allow-effects and clyote ops beside the server");
-    assert_eq!(tool["annotations"]["destructiveHint"], true);
-    assert_eq!(tool["annotations"]["readOnlyHint"], false);
-    assert_eq!(tool["inputSchema"]["required"], json!(["pipeline"]));
-    let properties = tool["inputSchema"]["properties"].as_object().unwrap();
-    assert_eq!(properties.len(), 4, "{properties:?}");
-    for name in ["pipeline", "plan", "timeout_seconds", "confirm"] {
-        assert!(properties.contains_key(name), "{name}");
-    }
-
-    let base = json!({"pipeline": "pipelines/pipeline.yaml"});
-    for confirm in [
-        None,
-        Some(json!(true)),
-        Some(json!("orders")),
-        Some(json!("orders:migrate:items")),
-        Some(json!("orders:state_reset")),
-        Some(json!("other:migrate")),
-        Some(json!("")),
-    ] {
-        let mut arguments = base.clone();
-        if let Some(confirm) = confirm {
-            arguments["confirm"] = confirm;
-        }
-        let refused = session.call("ops_migrate", arguments.clone());
-        assert_eq!(
-            refusal_codes(&refused),
-            ["CLY-MCP-CONFIRM-REQUIRED"],
-            "{arguments}: {refused}"
-        );
-        assert_no_child_ran(&refused);
-    }
-    // A flag that is not a boolean is no plan, and the bounds of the deadline are the server's.
-    for (name, value) in [
-        ("plan", json!("true")),
-        ("timeout_seconds", json!(0)),
-        ("timeout_seconds", json!(901)),
-    ] {
-        let mut arguments = base.clone();
-        arguments[name] = value;
-        let refused = session.call("ops_migrate", arguments.clone());
-        assert_eq!(
-            refusal_codes(&refused),
-            ["CLY-MCP-ARGUMENT-INVALID"],
-            "{arguments}: {refused}"
-        );
-        assert_no_child_ran(&refused);
-    }
-
-    // Plans need no confirmation, and none counts against the bound of one destructive call:
-    // two run before the one confirmed call.
-    for _ in 0..2 {
-        let mut arguments = base.clone();
-        arguments["plan"] = json!(true);
-        arguments["timeout_seconds"] = json!(30);
-        let planned = session.call("ops_migrate", arguments);
-        let exit_code = planned["structuredContent"]["exit_code"].as_i64();
-        assert!(exit_code.is_some(), "a plan reaches the command: {planned}");
-        assert_ne!(
-            exit_code,
-            Some(64),
-            "the command parsed the flags: {planned}"
-        );
-        assert!(
-            !refusal_codes(&planned)
-                .iter()
-                .any(|code| code.starts_with("CLY-MCP-")),
-            "{planned}"
-        );
-    }
-
-    // The right words reach the command once; the next confirmed call is over the bound.
-    let mut arguments = base.clone();
-    arguments["confirm"] = json!("orders:migrate");
-    let ran = session.call("ops_migrate", arguments.clone());
-    let exit_code = ran["structuredContent"]["exit_code"].as_i64();
-    assert!(
-        exit_code.is_some(),
-        "the confirmed call reaches clyote ops: {ran}"
-    );
-    assert_ne!(exit_code, Some(64), "{ran}");
-    let over = session.call("ops_migrate", arguments);
-    assert_eq!(
-        refusal_codes(&over),
-        ["CLY-MCP-DESTRUCTIVE-LIMIT"],
-        "{over}"
-    );
-    assert_no_child_ran(&over);
     session.finish();
 }
 

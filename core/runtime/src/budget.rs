@@ -105,15 +105,6 @@ mod ports {
             self.store.object_namespace()
         }
 
-        fn holds_former_name_store(
-            &mut self,
-            pipeline_id: &str,
-            timeout: Duration,
-        ) -> Result<bool, CommitError> {
-            let timeout = self.commit_timeout(timeout)?;
-            self.store.holds_former_name_store(pipeline_id, timeout)
-        }
-
         fn confirm_place(
             &mut self,
             pipeline_id: &str,

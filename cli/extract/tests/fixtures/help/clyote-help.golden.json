@@ -2779,7 +2779,7 @@
       "path": [
         "ops"
       ],
-      "about": "Clean up, audit and migrate what a destination stores",
+      "about": "Clean up and audit what a destination stores",
       "takes_documents": [
         "pipeline:reads"
       ],

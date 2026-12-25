@@ -7,9 +7,6 @@ use std::{collections::BTreeSet, sync::Arc};
 const PAYLOAD_FIELD: &str = "_clyote_record_json";
 /// Only the loader writes this keyword.
 pub(crate) const PATH_KEYWORD: &str = crate::product::header::RECORD_PATH;
-/// The prefix of [`MAPPING_POLICY`] that names its version. The migration between output contract
-/// versions (`commit::STEPS`) rewrites the earlier prefix to this one.
-pub const MAPPING_POLICY_PREFIX: &str = "clyote-output-mapping-v10:";
 const MAPPING_POLICY: &str = "clyote-output-mapping-v10:declared-complex-properties-lossless-json-strings;nullable-scalar-unions-typed;declared-date-time-properties-use-logical-types;nullable-generation-id;metadata-timestamps-use-logical-types;unmapped-top-level-properties-lossless-json-in-_clyote_record_json;utf16-key-order;exact-number-tokens";
 
 mod date_partitioning;

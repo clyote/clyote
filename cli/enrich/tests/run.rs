@@ -1440,9 +1440,9 @@ fn a_limit_without_a_ledger_does_not_start() {
     assert_eq!(generate_calls(&fake), 0);
 }
 
-/// An output pipeline of output contract version 2: a commit pointer that holds a view and no
-/// version record.
-fn commit_version_two_output(world: &World, pipeline: &str) {
+/// An output pipeline of a contract this version does not read: a commit pointer that holds a view
+/// and no version record.
+fn commit_unrecorded_output(world: &World, pipeline: &str) {
     use clyote_core::commit::{
         CasResult, CommitControlPort, CommitPointer, ObjectRef, POINTER_SCHEMA_VERSION, StreamView,
         pointer_path, stream_key,
@@ -1486,34 +1486,31 @@ fn commit_version_two_output(world: &World, pipeline: &str) {
 }
 
 #[test]
-fn an_output_on_version_two_refuses_the_run_before_the_first_model_call() {
-    let world = World::new("output-version-two");
+fn an_output_of_another_contract_refuses_the_run_before_the_first_model_call() {
+    let world = World::new("output-unrecorded");
     world.publish_origin("origin-1", &survey_memos(2));
     let (fake, _) = responder::start(Script::default());
-    let mut settings = Settings::new("surveys-v2", &fake.endpoint);
+    let mut settings = Settings::new("surveys-unrecorded", &fake.endpoint);
     settings.ops = Ops::TranscriptOnly;
     let pipeline = world.write_pipeline(&settings);
-    // The stage's own pipeline is new (current); only its output is on version 2.
-    commit_version_two_output(&world, "surveys-v2");
-    let pointer = output_pointer(&world, "surveys-v2");
+    // The stage's own pipeline is new (current); only its output holds data with no record.
+    commit_unrecorded_output(&world, "surveys-unrecorded");
+    let pointer = output_pointer(&world, "surveys-unrecorded");
     let before = std::fs::read(&pointer).unwrap();
 
-    let (code, result, stderr) = world.run(&pipeline, "v2-1");
+    let (code, result, stderr) = world.run(&pipeline, "unrecorded-1");
 
     assert_ne!(code, Some(0), "{result} {stderr}");
     let rendered = format!("{result} {stderr}");
-    assert!(
-        rendered.contains("CLY-CONTRACT-MIGRATION-REQUIRED"),
-        "{rendered}"
-    );
-    assert!(rendered.contains("clyote ops migrate"), "{rendered}");
+    assert!(rendered.contains("control_state_invalid"), "{rendered}");
+    assert!(rendered.contains("start in a new location"), "{rendered}");
     // No model call was paid for, and no token count was asked for.
     assert_eq!(generate_calls(&fake), 0, "{rendered}");
     assert_eq!(fake.seen().len(), 0, "{rendered}");
     // Nothing was written: the output pointer is as it was, and no version was recorded for the
     // output or for the stage.
     assert_eq!(std::fs::read(&pointer).unwrap(), before);
-    for pipeline in ["surveys-v2", "surveys-v2--memo_enrichment"] {
+    for pipeline in ["surveys-unrecorded", "surveys-unrecorded--memo_enrichment"] {
         let record = control_file(
             &world.destination(),
             &clyote_core::commit::output_contract_version_path(

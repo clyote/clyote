@@ -575,11 +575,6 @@ impl Default for KafkaDestinationRuntime {
 }
 
 impl DestinationRuntime for KafkaDestinationRuntime {
-    /// Messages already published keep their field names; only the version is recorded.
-    fn contract_migration(&self) -> clyote_core::destinations::ContractMigration {
-        clyote_core::destinations::ContractMigration::VersionOnly
-    }
-
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
         let config = destination_config(invocation.loaded)
             .cloned()

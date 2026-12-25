@@ -15,7 +15,6 @@ mod avro_schema;
 #[cfg(test)]
 #[path = "../tests/unit/buffering_tests.rs"]
 mod buffering_tests;
-mod contract_rename;
 mod csv_format;
 mod csv_read;
 mod decimal;
@@ -53,7 +52,6 @@ mod visible_date;
 #[cfg(test)]
 use avro_schema::{avro_type, json_to_avro};
 use avro_schema::{avro_writer_schema, required_fields};
-pub use contract_rename::rename_columns;
 pub use csv_format::CsvFormat;
 pub use decode::{
     committed_records_batch, decode_avro_records, decode_committed_batches,

@@ -1083,7 +1083,7 @@ fn the_workflows_and_the_contributing_guide_call_the_same_gate_script() {
             .iter()
             .map(|part| part.as_str().expect("a part name").to_owned())
             .collect();
-    assert_eq!(parts, ["unit", "migration", "integration"]);
+    assert_eq!(parts, ["unit", "integration"]);
     for part in &parts {
         assert!(
             script.contains(&format!("step_test-{part}() {{")),

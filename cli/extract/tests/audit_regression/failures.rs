@@ -624,11 +624,9 @@ fn a_run_reads_nothing_outside_the_destination_prefix() {
 
 /// A deployment that grants access under the destination prefix
 /// only answers 403 at the bucket root. The first run of a pipeline still succeeds: before it
-/// takes the lease it reads its commit pointer at its one path and finds none. It then looks once
-/// for the pointer a release under the product's former name kept for the same pipeline, under the
-/// same prefix, and probes no other object name. A later run does not look again. It also reads
-/// its location record, under the same prefix: the record that says whether the pipeline keeps
-/// its control records in another place.
+/// takes the lease it reads its commit pointer at its one path and finds none, and probes no
+/// object name of another pipeline. It also reads its location record, under the same prefix:
+/// the record that says whether the pipeline keeps its control records in another place.
 #[test]
 fn the_first_run_reads_only_its_own_pointer_before_it_takes_the_lease() {
     let scenario = Scenario::new("p-403", Backend::Gcs, Fixture::Native);
@@ -649,19 +647,12 @@ fn the_first_run_reads_only_its_own_pointer_before_it_takes_the_lease() {
         .collect();
     let control = format!("{}/_clyote/control/pipelines/", scenario.prefix());
     let reads: Vec<_> = reads.into_iter().collect();
-    // The former-store probe: a destination that holds no control state of its own is asked for
-    // this one object.
-    let former = format!(
-        "{}/{}/control/pipelines/fase1-native/commit-pointer.json",
-        scenario.prefix(),
-        clyote_core::legacy_store::HIDDEN_AREA
-    );
     let location = format!(
         "{}/_clyote/location/fase1-native/place.json",
         scenario.prefix()
     );
-    // Its pointer, the records of the output contract version of its own data, its location
-    // record and the probe: nothing of another pipeline, and nothing is there yet.
+    // Its pointer, the records of the output contract version of its own data and its location
+    // record: nothing of another pipeline, and nothing is there yet.
     let own = |object: &str| {
         object.strip_prefix(&control).is_some_and(|rest| {
             rest.ends_with("/commit-pointer.json") || rest.contains("/output-contract/v")
@@ -671,17 +662,10 @@ fn the_first_run_reads_only_its_own_pointer_before_it_takes_the_lease() {
         reads
             .iter()
             .any(|(object, _)| own(object) && object.ends_with("/commit-pointer.json"))
-            && reads.contains(&(former.as_str(), 404))
-            && reads.iter().all(|(object, status)| {
-                *status == 404 && (own(object) || *object == former || *object == location)
-            }),
+            && reads
+                .iter()
+                .all(|(object, status)| { *status == 404 && (own(object) || *object == location) }),
         "{reads:?}"
     );
-    let probes = || {
-        let log = scenario.fake().log();
-        log.iter().filter(|entry| entry.object == former).count()
-    };
-    assert_eq!(probes(), 1, "the first run looks once");
     scenario.run_key("p2").assert_succeeded("second run");
-    assert_eq!(probes(), 1, "a later run does not look again");
 }

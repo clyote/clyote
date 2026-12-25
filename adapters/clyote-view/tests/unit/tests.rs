@@ -431,7 +431,6 @@ fn the_committed_cursor_is_a_valid_sync_token_that_round_trips() {
         pointer_generation: 3,
         consumed_objects: 2,
         consumed_sha256: "e".repeat(64),
-        migrated: false,
     };
     let state = cursor_state(&cursor);
     assert!(clyote_core::commit::sync_token_state_is_valid(&state));
@@ -845,7 +844,6 @@ fn a_committed_cursor_that_cannot_be_read_is_refused_with_its_own_code() {
         pointer_generation: 3,
         consumed_objects: 2,
         consumed_sha256: "e".repeat(64),
-        migrated: false,
     };
     for state in [
         json!({"state_type": "sync_token", "token": "{"}),
@@ -1231,7 +1229,7 @@ fn a_stream_of_another_pipeline_is_read_under_that_pipeline_id() {
 }
 
 #[test]
-fn an_origin_written_under_an_older_contract_version_is_refused_with_the_migration_code() {
+fn an_origin_of_another_contract_is_refused_as_a_run_is() {
     let mut origin = Origin::default();
     let part = ObjectRef {
         path: "staging/origin/run-1/attempt/part.avro".to_owned(),
@@ -1241,12 +1239,12 @@ fn an_origin_written_under_an_older_contract_version_is_refused_with_the_migrati
         records: 1,
     };
     publish(&mut origin, &[part]);
-    // No version is recorded, so the origin is read as version 2.
+    // The origin holds data and no version record.
     let _ = clyote_core::sources::failure::take_failure();
     let refused = require_current_origins(&mut origin, [ORIGIN].into_iter());
     assert!(matches!(refused, Err(ExecutionError::Unsupported)));
     let noted = clyote_core::sources::failure::take_failure().expect("the refusal is noted");
-    assert_eq!(noted.code, clyote_core::commit::MIGRATION_REQUIRED);
+    assert_eq!(noted.code, clyote_core::commit::OTHER_CONTRACT);
     assert_eq!(origin.output_reads, 0, "an object was read");
 }
 

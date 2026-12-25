@@ -302,51 +302,6 @@ fn command_count_and_trace_use_bounded_operation_labels() {
         1
     );
 
-    // A span nested in a command that is counted once elsewhere (`clyote ops migrate`): it keeps
-    // its outcome and detail as attributes and its Error status, and adds no count and no series.
-    let migrated = super::observed_command("clyote-ops.migrate", "other", || {
-        let nested = Operation::start("clyote.migrate", &[]);
-        nested.finish_span("failed", &[("mode", "tables")]);
-        ExitCode::from(crate::exit::EXIT_FAILURE)
-    });
-    assert_eq!(migrated, ExitCode::from(crate::exit::EXIT_FAILURE));
-    metrics.force_flush().unwrap();
-    let commands = counter_points(&metric_exporter, "clyote-mcp.commands");
-    assert_eq!(
-        series(
-            &commands,
-            &[
-                ("operation", "clyote-ops.migrate"),
-                ("outcome", "failed"),
-                ("code", "exit_failure")
-            ]
-        ),
-        Some(1),
-        "the command is counted once"
-    );
-    assert!(
-        commands
-            .iter()
-            .all(|(labels, _)| !labels.contains(&KeyValue::new("operation", "clyote.migrate"))),
-        "the nested span is not a series: {commands:?}"
-    );
-    let spans = span_exporter.get_finished_spans().unwrap();
-    let nested = spans
-        .iter()
-        .find(|span| span.name == "clyote.migrate")
-        .expect("the nested span");
-    assert_eq!(nested.status, Status::error("failed"));
-    assert!(nested.attributes.contains(&KeyValue::new("mode", "tables")));
-    assert!(
-        nested
-            .attributes
-            .contains(&KeyValue::new("outcome", "failed"))
-    );
-    let outer = spans
-        .iter()
-        .find(|span| span.name == "clyote-ops.migrate")
-        .expect("the command span");
-    assert_eq!(nested.parent_span_id, outer.span_context.span_id());
     // A harness that runs tests one after another on one thread must not hand the next test a
     // provider that is shut down.
     TEST_PROVIDERS.with(|slot| slot.set(None));

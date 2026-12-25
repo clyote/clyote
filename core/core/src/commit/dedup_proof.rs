@@ -45,7 +45,7 @@ where
                 && entry.mode == WriteMode::AppendDeduped
                 && !entry.dedup_delta
                 && entry.deduplicated_by.as_deref() == Some(rule)
-                // The very object the record staged: a migration or a repair writes another.
+                // The very object the record staged: a repair writes another.
                 && entry.objects.contains(last)
         }))
 }

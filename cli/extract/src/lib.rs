@@ -251,7 +251,7 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Clean up, audit and migrate what a destination stores.
+    /// Clean up and audit what a destination stores.
     Ops {
         /// Arguments of `clyote ops`, as `clyote ops clean orders` passes `clean orders`
         #[arg(

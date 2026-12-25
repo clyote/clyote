@@ -63,21 +63,6 @@ pub(super) fn ops_clean(
     Ok(command_report(captured))
 }
 
-pub(super) fn ops_migrate(
-    server: &Server,
-    arguments: &Arguments<'_>,
-    id: &Value,
-    admitted: &Admitted,
-) -> Result<Reply, Stop> {
-    let mut argv = ops_words("migrate");
-    arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
-    argv.push(plan_or_yes(
-        arguments.value("plan") == Some(&Value::Bool(true)),
-    ));
-    name_pipeline(&mut argv, admitted);
-    ops_run(server, id, admitted, argv)
-}
-
 pub(super) fn ops_iceberg(
     server: &Server,
     arguments: &Arguments<'_>,

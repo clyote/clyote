@@ -836,10 +836,6 @@ Beside the eight cases, the Gate runs these proofs, through the `clyote` binary 
   the period of each of the three, `skip_existing` and `when_changed` are refused for each with
   `CLY-REPAIR-DEDUP-FORMAT-UNSUPPORTED`, and an Avro `append_deduped` stream is merged by key. `duckdb` writes no file
   format. The `gcs`, `s3` and `azure_blob` stores have no repair test with another format than Parquet.
-- **A view migrated by `clyote ops migrate`**, in the in-memory harness of the core tests
-  (`core/core/tests/unit/execution/tests/repair_run.rs`): a `replace` repair of a period that cuts through migrated
-  parts replaces it, removes the superseded parts from the view and deletes them at their migrated names, and a repair
-  of an `append_deduped` stream merges into the migrated view by key. A repair never reads the moved-part records.
 
 The emulators are third-party implementations: a pass shows that the repair works over each store's protocol against a
 server Clyote did not write, and says nothing about the cloud services. The `flat_parts` layout shares the commit path

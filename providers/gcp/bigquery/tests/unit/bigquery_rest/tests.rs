@@ -1180,33 +1180,33 @@ fn ensure_table_patches_only_when_allowed() {
 }
 
 #[test]
-fn bigquery_schema_relation_accepts_a_payload_column_renamed_in_place() {
+fn bigquery_schema_relation_accepts_a_payload_column_out_of_its_place() {
     use clyote_core::output_contract::{PAYLOAD_COLUMN, RETIRED_PAYLOAD_COLUMN};
     let id = column("id", "INT64", "REQUIRED");
     let extracted = column("extracted", "TIMESTAMP", "NULLABLE");
     let loaded = column("loaded", "TIMESTAMP", "NULLABLE");
     let payload = column(PAYLOAD_COLUMN, "STRING", "NULLABLE");
-    // The payload column sorts last in the desired schema. A table the migration renamed keeps
-    // it where the old name sorted, which BigQuery cannot change.
+    // The payload column sorts last in the desired schema. A table may hold it elsewhere, which
+    // BigQuery cannot change.
     let desired = columns(vec![
         id.clone(),
         extracted.clone(),
         loaded.clone(),
         payload.clone(),
     ]);
-    let renamed = columns(vec![
+    let moved = columns(vec![
         id.clone(),
         payload.clone(),
         extracted.clone(),
         loaded.clone(),
     ]);
-    assert_eq!(relate(&renamed, &desired), SchemaRelation::Same);
+    assert_eq!(relate(&moved, &desired), SchemaRelation::Same);
 
     // A column that sorts after the table's own columns is still an additive tail.
     let note = column("note", "STRING", "NULLABLE");
     assert_eq!(
         relate(
-            &renamed,
+            &moved,
             &columns(vec![
                 id.clone(),
                 extracted.clone(),

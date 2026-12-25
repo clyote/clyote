@@ -298,21 +298,6 @@ const HELPER_METRICS: &[(&str, &str, &str)] = &[
         "cli/extract/src/commands/telemetry.rs",
         "bytes",
     ),
-    (
-        "clyote.migrate.parts_rewritten",
-        "cli/ops/src/commands/migrate.rs",
-        "count",
-    ),
-    (
-        "clyote.migrate.tables_renamed",
-        "cli/ops/src/commands/migrate.rs",
-        "count",
-    ),
-    (
-        "clyote.migrate.failures",
-        "cli/ops/src/commands/migrate.rs",
-        "count",
-    ),
 ];
 
 /// Instrument builders whose name is not a literal (file, first word of the argument, why it is
@@ -332,11 +317,6 @@ const METRIC_BUILDERS: &[(&str, &str, &str)] = &[
         "cli/extract/src/commands/telemetry.rs",
         "name",
         "the `bytes` closure of `Telemetry::new`: HELPER_METRICS",
-    ),
-    (
-        "cli/ops/src/commands/migrate.rs",
-        "name",
-        "the `count` function: HELPER_METRICS",
     ),
 ];
 

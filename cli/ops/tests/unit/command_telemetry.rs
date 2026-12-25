@@ -47,7 +47,6 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
             "history audit",
             "history index",
             "iceberg",
-            "migrate",
             "repartition"
         ]
     );
@@ -93,7 +92,6 @@ fn the_wrapper_observes_the_command_clap_selects() {
     // The commands that had a span are left to it, so they are counted once.
     for words in [
         &["clyote-ops", "clean"][..],
-        &["clyote-ops", "migrate", "--pipeline", "p.yaml"],
         &["clyote-ops", "history", "audit", "--pipeline", "p.yaml"],
     ] {
         assert_eq!(selected(words), Some(&CommandTelemetry::Own), "{words:?}");
@@ -126,7 +124,6 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
         "clyote-ops.clean",
         "clyote-ops.history",
         "clyote-ops.iceberg",
-        "clyote-ops.migrate",
         "clyote-ops.repartition",
     ] {
         assert!(

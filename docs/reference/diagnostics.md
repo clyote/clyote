@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1032 codes in 118 families.
+1022 codes in 117 families.
 
 ## adapter
 
@@ -265,10 +265,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-CONTRACT-FORMER-NAME-STORE` | The destination holds the control state of a store under the product's former name, and none of its own, so this run refuses. | Clyote does not read or migrate a store under the former name: write to a new location. |
-| `CLY-CONTRACT-MIGRATION-IDENTITY-UNAVAILABLE` | A stream of the destination holds data but its output identity or schema document is missing, so its parts cannot be migrated. | Restore the identity records of the stream or reset the stream, then run clyote ops migrate NAME again. |
-| `CLY-CONTRACT-MIGRATION-REQUIRED` | The destination holds data written under an older output contract version, so this run, repair or companion refuses before it writes. | Run clyote ops migrate NAME, which moves the destination and the stages the file declares to the current output contract version in place. |
-| `CLY-CONTRACT-MIGRATION-UNSUPPORTED` | This destination type or publication cannot be moved to the current output contract version in place. | An Iceberg-published destination is not migrated in place: publish the stream to a new table, as the output says, or keep running the earlier release. |
 | `CLY-CONTRACT-VERSION-NEWER` | The destination holds data written under a newer output contract version than this build writes, so this run, repair or companion refuses before it writes. | This destination was written by a newer version: upgrade this binary and its companions to that release, then run again. Nothing was changed. |
 
 ## control
@@ -281,7 +277,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-CONTROL-MOVED` | The control records are not where the document points or not there any more, or those found are not of the data beside it. | Do what the line above says: it names the settings to write, or how to start from the beginning. No command moves records. |
 | `CLY-CONTROL-PLACE-REQUIRED` | This destination holds rows only and no place for the control records is given. | Write a `control` block with a gcs, s3 or azure_blob bucket, or postgres, in the destination, or set CLYOTE_CONTROL_BUCKET. |
 | `control_bucket_invalid` | The value of CLYOTE_CONTROL_BUCKET is not a valid Cloud Storage bucket name. | Set CLYOTE_CONTROL_BUCKET to the name of the bucket alone, with no gs:// and no path. |
-| `control_state_invalid` | The control state could not be validated. | Check the selected control location and investigate pointer or manifest integrity. |
+| `control_state_invalid` | The control state could not be validated. | Check the control location, pointer and manifest integrity. Data of another output contract is not read: start in a new location. |
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |
 | `view_materialization_limit_exceeded` | The committed view exceeded its materialization limit. | Narrow the requested view or increase its applicable limit. |
@@ -876,17 +872,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; tools for stages take view, files and derived. | Give a pipeline whose source has a type the tool takes, or run the clyote command yourself for another type. |
 | `CLY-MCP-STAGE-SAMPLE-FAILED` | The sample tool of clyote mcp failed on a stage whose program named no code of its own. | Read `messages`, fix the stage's SQL or schema, then call validate and sample again. |
 | `CLY-MCP-WORKDIR-INVALID` | The working directory of clyote mcp is not a directory, is the home directory or `/`, or was not named although --allow-effects was given. | Give --workdir a project directory, or start clyote mcp in one. |
-
-## migrate
-
-| Code | Meaning | Action |
-| --- | --- | --- |
-| `databricks_column_mapping_required` | A Databricks table has no column mapping, so Delta cannot rename its column and the migration stops before it changes any table. | Enable column mapping on each table as the output says, after checking its readers, then run clyote ops migrate again. |
-| `migrate_column_dependency` | Something the migration cannot make again depends on a column it renames (a view, computed column, index or check), so it stops before any table changes. | Drop what depends on the column, run clyote ops migrate again, then make it again over the new column name. |
-| `migrate_columns_conflict` | A table or sheet holds both the old and the new name of a renamed column, so renaming would lose one of them and the migration stops. | Merge the two columns or drop the one you do not need, then run clyote ops migrate again. |
-| `migrate_failed` | The migration stopped part-way: a part could not be rewritten, a table could not be renamed, or the version could not be recorded. | Read the cause in the output, fix it, and run clyote ops migrate again; it resumes and repeats nothing. |
-| `migrate_scope_invalid` | The pipeline ID or the --timeout-seconds value of the migration is invalid. | Pass a valid pipeline file and a --timeout-seconds value from 1 to 604800. |
-| `migrate_unavailable` | The migration could not open the control state or the data of the destination. | Check the destination location, credentials and access, then retry. |
 
 ## model
 

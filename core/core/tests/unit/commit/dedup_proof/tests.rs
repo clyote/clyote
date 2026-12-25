@@ -60,9 +60,9 @@ fn an_object_the_record_did_not_stage_is_not_proven() {
         timeout(),
     )
     .unwrap();
-    // As a migration leaves it: the same directory, another name.
+    // The same directory, another name.
     let rewritten = object(
-        "staging/conn/run-1/attempt/stream-00000/contract-2-part-00000.parquet",
+        "staging/conn/run-1/attempt/stream-00000/part-00009.parquet",
         7,
     );
     assert!(

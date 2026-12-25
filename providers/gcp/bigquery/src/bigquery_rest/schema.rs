@@ -90,10 +90,10 @@ pub(super) fn relate(actual: &Value, desired: &Value) -> SchemaRelation {
 }
 
 /// [`relate`] for a table whose payload column is not where the desired schema puts it. A table
-/// that `clyote ops migrate` renamed keeps the column where its old name sorted, BigQuery cannot
-/// move a column, and every statement Clyote writes names its columns, so the position carries
-/// no meaning. The payload column must still have the desired type and mode, and the other
-/// columns are related as they stand.
+/// that had a column appended after the payload column keeps that order, BigQuery cannot move a
+/// column, and every statement Clyote writes names its columns, so the position carries no
+/// meaning. The payload column must still have the desired type and mode, and the other columns
+/// are related as they stand.
 fn relate_with_payload_aside(actual: &Value, desired: &Value) -> SchemaRelation {
     let (Some(actual_fields), Some(desired_fields)) = (fields(actual), fields(desired)) else {
         return SchemaRelation::Different;

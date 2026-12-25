@@ -142,7 +142,7 @@ extract:
 - A `postgres` destination that shares the schema keeps its own rows under other names. Two pipelines have rows of their own, by their `id`.
 - The lease and the pointer follow the same rule as in an object store: a write names the generation of the row it read, and only one of two writers changes it. When the answer to a write is lost, the run reads the row back.
 - The connection carries only control records. It is checked before each call and opened again when the server or the network closed it.
-- `status`, `show state`, `show run`, `reset state`, `ops migrate` and `serve` readiness open the same server, so they need the same secret.
+- `status`, `show state`, `show run`, `reset state` and `serve` readiness open the same server, so they need the same secret.
 - The role needs to read, insert, update and delete rows of the control table. It also needs the right to create the schema or the table when they do not exist. With both there, these grants are enough:
 
 ```sql

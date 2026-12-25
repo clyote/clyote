@@ -1,11 +1,10 @@
-//! The output contract through `clyote enrich run`, on a local destination: a destination still on
-//! contract version 2 is refused before anything is written, and an enrich output carries the six
+//! The output contract through `clyote enrich run`, on a local destination: a destination of
+//! another contract is refused before anything is written, and an enrich output carries the six
 //! `_clyote_*` columns of the contract with its names and types and records the contract version as
 //! an extractor destination does.
 //!
-//! The version 2 destination is made from a real run of the current build: the version records of
-//! the stage's pipelines are removed and the commit pointers stay, which is what a destination of
-//! the release before the version record looks like.
+//! The refused destination is made from a real run of the current build: the version records of
+//! the stage's pipelines are removed and the commit pointers stay.
 
 #[path = "support/fake_vertex.rs"]
 mod fake_vertex;
@@ -59,9 +58,9 @@ fn version_record(world: &World, pipeline: &str) -> PathBuf {
     )
 }
 
-/// Makes the data of `pipelines` what the release before the version record left: the record is
-/// removed and the commit pointer, which holds the committed view, stays.
-fn make_version_2(world: &World, pipelines: &[&str]) {
+/// Removes the version record of each of `pipelines`; the commit pointer, which holds the
+/// committed view, stays.
+fn remove_version_records(world: &World, pipelines: &[&str]) {
     for pipeline in pipelines {
         let record = version_record(world, pipeline);
         assert!(
@@ -73,7 +72,7 @@ fn make_version_2(world: &World, pipelines: &[&str]) {
     for pipeline in pipelines {
         assert_eq!(
             data_version(world, pipeline),
-            DataVersion::Version(2),
+            DataVersion::Unrecorded,
             "{pipeline}"
         );
     }
@@ -152,18 +151,18 @@ fn part_footer(bytes: &[u8]) -> (Vec<(String, DataType)>, Option<String>) {
 }
 
 #[test]
-fn enrich_run_refuses_a_destination_on_contract_version_2_and_writes_nothing() {
-    let world = World::new("v2-refused");
+fn enrich_run_refuses_a_destination_of_another_contract_and_writes_nothing() {
+    let world = World::new("unrecorded-refused");
     world.publish_origin("origin-1", &[Memo::stored("r1")]);
     let (fake, _) = responder::start(Script::default());
-    let mut settings = Settings::new("surveys-v2", &fake.endpoint);
+    let mut settings = Settings::new("surveys-unrecorded", &fake.endpoint);
     settings.ops = Ops::TranscriptOnly;
     let pipeline = world.write_pipeline(&settings);
     let (code, first, stderr) = world.run(&pipeline, "key-1");
     assert_eq!(code, Some(0), "{first} {stderr}");
 
-    let output = output_pipeline("surveys-v2");
-    for id in ["surveys-v2", output.as_str()] {
+    let output = output_pipeline("surveys-unrecorded");
+    for id in ["surveys-unrecorded", output.as_str()] {
         assert_eq!(
             data_version(&world, id),
             DataVersion::Version(CONTRACT_VERSION),
@@ -171,9 +170,8 @@ fn enrich_run_refuses_a_destination_on_contract_version_2_and_writes_nothing() {
         );
     }
 
-    // The destination as the release before the version record left it, with a window the next
-    // run would enrich.
-    make_version_2(&world, &["surveys-v2", output.as_str()]);
+    // The destination holds data with no version record, with a window the next run would enrich.
+    remove_version_records(&world, &["surveys-unrecorded", output.as_str()]);
     world.publish_origin("origin-2", &[Memo::stored("r2")]);
     let calls = fake.seen().len();
     let before = listing(&world.destination());
@@ -183,14 +181,14 @@ fn enrich_run_refuses_a_destination_on_contract_version_2_and_writes_nothing() {
     assert_ne!(code, Some(0), "{refused} {stderr}");
     assert_eq!(
         refused["code"],
-        commit::MIGRATION_REQUIRED,
+        commit::OTHER_CONTRACT,
         "{refused} {stderr}"
     );
     assert!(
         refused["hint"]
             .as_str()
-            .is_some_and(|hint| hint.contains("clyote ops migrate")),
-        "the refusal names the command: {refused}"
+            .is_some_and(|hint| hint.contains("start in a new location")),
+        "the refusal says where to start: {refused}"
     );
     assert_eq!(fake.seen().len(), calls, "a refused run called the model");
     assert_eq!(listing(&world.destination()), before, "a refused run wrote");

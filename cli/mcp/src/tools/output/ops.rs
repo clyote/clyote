@@ -2,8 +2,7 @@
 //! Sources, all under `cli/ops/src/commands/`: `attachments.rs` (`InventoryReport`,
 //! `SyncReport`), `export.rs` (`export_to_jsonl`), `flat_parts.rs`, `gc.rs` and `gc/local.rs`,
 //! `history.rs` (`HistoryAuditReport`, `RunIndexReport` and `CollectReport` of
-//! `core/core/src/commit/`), `migrate.rs` (`report_value`, `outcome_value`) and
-//! `repartition.rs`. The properties are built from lists of pairs: see `repair.rs`.
+//! `core/core/src/commit/`) and `repartition.rs`. The properties are built from lists of pairs: see `repair.rs`.
 use serde_json::{Value, json};
 
 use super::repair::{flag, instant, note, nullable_counter, nullable_text, props, text};
@@ -19,7 +18,6 @@ pub(super) const NAMES: &[&str] = &[
     "ops_clean",
     "ops_history_audit",
     "ops_history_index",
-    "ops_migrate",
     "ops_repartition",
 ];
 
@@ -400,110 +398,6 @@ fn history_index() -> Value {
     )
 }
 
-/// `clyote ops migrate`: `outcome_value`.
-fn migrate() -> Value {
-    let step = object(
-        props([
-            ("from", counter()),
-            ("to", counter()),
-            (
-                "streams",
-                list_of(object(
-                    props([
-                        ("stream", text()),
-                        ("already_current", flag()),
-                        ("parts", counter()),
-                        ("records", counter()),
-                        ("bytes", counter()),
-                        ("parts_rewritten", counter()),
-                        ("parts_deleted", counter()),
-                        ("parts_kept", counter()),
-                        ("table", text()),
-                        ("missing", flag()),
-                        (
-                            "renamed",
-                            list_of(object(
-                                props([("from", text()), ("to", text())]),
-                                &["from", "to"],
-                            )),
-                        ),
-                        ("identity", text()),
-                    ]),
-                    &["stream"],
-                )),
-            ),
-            (
-                "parts_settled",
-                note(
-                    counter(),
-                    "Present only when an earlier attempt left superseded parts and this one deleted them.",
-                ),
-            ),
-        ]),
-        &["from", "to", "streams"],
-    );
-    let stage = object(
-        props([
-            ("tool", text()),
-            ("stage", text()),
-            ("table", nullable_text()),
-            ("pipeline_id", text()),
-            (
-                "status",
-                note(
-                    text(),
-                    "The same words as the pipeline's own, or `skipped`.",
-                ),
-            ),
-            ("from_version", nullable_counter()),
-            ("to_version", counter()),
-            ("mode", text()),
-            ("steps", list_of(step.clone())),
-            ("steps_remaining", counter()),
-            (
-                "code",
-                note(text(), "A skipped stage: why no step applies."),
-            ),
-        ]),
-        &["tool", "stage", "status"],
-    );
-    note(
-        object(
-            props([
-                (
-                    "status",
-                    note(text(), "`new`, `current`, `planned` or `migrated`."),
-                ),
-                ("from_version", nullable_counter()),
-                ("to_version", counter()),
-                (
-                    "mode",
-                    note(
-                        text(),
-                        "How the destination was moved: `objects`, `tables`, `version_only` or `none`.",
-                    ),
-                ),
-                ("steps", list_of(step)),
-                (
-                    "steps_remaining",
-                    note(counter(), "Steps a dry run did not report."),
-                ),
-                ("stages", list_of(stage)),
-            ]),
-            &[
-                "status",
-                "from_version",
-                "to_version",
-                "mode",
-                "steps",
-                "steps_remaining",
-                "stages",
-            ],
-        ),
-        "What the migration did or, with `plan`, would do: the steps of the pipeline's own destination, then one report for each stage.",
-    )
-}
-
 /// `clyote ops repartition --plan`.
 fn repartition_plan() -> Value {
     note(
@@ -555,7 +449,6 @@ pub(super) fn success(name: &str) -> Option<Success> {
         "ops_clean" => document(any_of([gc(), super::enrich::cache_prune()])),
         "ops_history_audit" => document(history_audit()),
         "ops_history_index" => document(history_index()),
-        "ops_migrate" => document(migrate()),
         "ops_repartition" => document(any_of([repartition_plan(), repartition_apply()])),
         _ => return None,
     })

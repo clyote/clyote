@@ -257,12 +257,7 @@ pub fn read_run_manifest_with_history(
                         .checked_add(encoded.len())
                         .filter(|bytes| *bytes <= MAX_MAINTENANCE_OUTPUT_JSON_BYTES)
                         .ok_or(CommitError::InvalidManifest)?;
-                    history.complete(super::moved_parts::verify_recorded_output(
-                        store,
-                        pipeline_id,
-                        object,
-                        history.timeout(timeout)?,
-                    ))?;
+                    history.complete(store.verify_output(object, history.timeout(timeout)?))?;
                     outputs.push(output);
                 }
                 Ok(false)
@@ -375,12 +370,8 @@ pub fn read_run_manifest_with_history(
                 }
                 verify_batch.push(object.clone());
                 if verify_batch.len() == batch_size {
-                    history.complete(super::moved_parts::verify_recorded_outputs(
-                        store,
-                        pipeline_id,
-                        &verify_batch,
-                        history.timeout(timeout)?,
-                    ))?;
+                    history
+                        .complete(store.verify_outputs(&verify_batch, history.timeout(timeout)?))?;
                     history.check()?;
                     verify_batch.clear();
                 }
@@ -411,12 +402,7 @@ pub fn read_run_manifest_with_history(
             }
         }
         if !verify_batch.is_empty() {
-            history.complete(super::moved_parts::verify_recorded_outputs(
-                store,
-                pipeline_id,
-                &verify_batch,
-                history.timeout(timeout)?,
-            ))?;
+            history.complete(store.verify_outputs(&verify_batch, history.timeout(timeout)?))?;
             history.check()?;
         }
         if reference.records != records {

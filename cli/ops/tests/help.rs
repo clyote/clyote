@@ -84,7 +84,6 @@ fn clyote_ops_help_text_subtree_and_refusals() {
         "flat-parts",
         "clean",
         "history",
-        "migrate",
         "repartition",
     ] {
         assert!(

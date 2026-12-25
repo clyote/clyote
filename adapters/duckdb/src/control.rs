@@ -202,46 +202,6 @@ impl DuckDbControlStore {
 }
 
 impl CommitControlPort for DuckDbControlStore {
-    /// Whether the control table of a release under the former name exists in the database and
-    /// holds the commit pointer of the pipeline. Asked only when this build's table holds no
-    /// control state of the pipeline.
-    fn holds_former_name_store(
-        &mut self,
-        pipeline_id: &str,
-        _timeout: std::time::Duration,
-    ) -> Result<bool, CommitError> {
-        let current = self.objects_table();
-        let Some((schema, table)) = current.rsplit_once('.') else {
-            return Ok(false);
-        };
-        let former = clyote_core::legacy_store::former_stored_name(table);
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| CommitError::StoreFailure)?;
-        let exists: bool = connection
-            .query_row(
-                "SELECT COUNT(*) > 0 FROM information_schema.tables \
-                 WHERE table_catalog = current_database() AND table_schema = 'main' \
-                 AND table_name = ?",
-                duckdb::params![former],
-                |row| row.get(0),
-            )
-            .map_err(|_| CommitError::StoreFailure)?;
-        if !exists {
-            return Ok(false);
-        }
-        match connection.query_row(
-            &format!("SELECT generation FROM {schema}.{former} WHERE path = ?"),
-            duckdb::params![clyote_core::commit::pointer_path(pipeline_id)],
-            |row| row.get::<_, i64>(0),
-        ) {
-            Ok(_) => Ok(true),
-            Err(Error::QueryReturnedNoRows) => Ok(false),
-            Err(_) => Err(CommitError::StoreFailure),
-        }
-    }
-
     fn read(
         &mut self,
         path: &str,

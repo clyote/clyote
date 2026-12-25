@@ -33,7 +33,6 @@ use commands::export::ExportArgs;
 use commands::flat_parts::FlatPartsArgs;
 use commands::history::HistoryArgs;
 use commands::iceberg::IcebergArgs;
-use commands::migrate::MigrateArgs;
 use commands::repartition::RepartitionArgs;
 
 #[derive(Parser)]
@@ -42,7 +41,7 @@ use commands::repartition::RepartitionArgs;
     version,
     disable_help_subcommand = true,
     arg_required_else_help = true,
-    about = "Operator commands for Clyote: cleaning of staged objects and caches, flat parts publication, archive chain audit, run index repair and output contract migration"
+    about = "Operator commands for Clyote: cleaning of staged objects and caches, flat parts publication, archive chain audit and run index repair"
 )]
 struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or
@@ -75,8 +74,6 @@ enum Command {
     History(HistoryArgs),
     /// Expire old snapshot references of the Iceberg tables a destination publishes.
     Iceberg(IcebergArgs),
-    /// Move a destination's data to the current output contract version, in place; --plan writes nothing.
-    Migrate(MigrateArgs),
     /// Rewrite a committed object stream from a saved plan, without reading the source.
     Repartition(RepartitionArgs),
     /// Generate shell completions (`bash`, `zsh`, `fish`).
@@ -167,14 +164,6 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             },
         },
         Ann {
-            path: &["migrate"],
-            takes_documents: &["pipeline:reads"],
-            effect: Effect::ChangesState,
-            effect_flags: &[],
-            reaches: &[Reach::Destination],
-            unavailable_feature: None,
-        },
-        Ann {
             path: &["repartition"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::ChangesState,
@@ -206,7 +195,6 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (&["history", "audit"], CommandTelemetry::Own),
     (&["history", "index"], CommandTelemetry::Own),
     (&["iceberg"], CommandTelemetry::Own),
-    (&["migrate"], CommandTelemetry::Own),
     (&["repartition"], CommandTelemetry::Own),
     (&["completions"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
@@ -236,7 +224,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 }
 
 /// The command, inside the span of the wrapper in [`run`] when `COMMAND_TELEMETRY` observes it.
-/// `clean`, `export`, `history`, `migrate` and `repartition` open their own spans here.
+/// `clean`, `export`, `history` and `repartition` open their own spans here.
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Attachments(args) => commands::attachments::attachments(args, cli.json),
@@ -256,9 +244,6 @@ fn dispatch(cli: Cli) -> ExitCode {
         }),
         Command::Iceberg(args) => clyote_runtime::telemetry::command("clyote-ops.iceberg", || {
             commands::iceberg::iceberg(args, cli.json)
-        }),
-        Command::Migrate(args) => clyote_runtime::telemetry::command("clyote-ops.migrate", || {
-            commands::migrate::migrate(args)
         }),
         Command::Repartition(args) => {
             clyote_runtime::telemetry::command("clyote-ops.repartition", || {

@@ -17,5 +17,3 @@ docs/architecture/window-bounds-in-identity-2026-11-24.md | dated architecture r
 docs/architecture/conditional-get-note.md | design note written under the former name: its commands and paths are those of that day; kept as history
 docs/architecture/idle-run-note.md | design note written under the former name: its commands and paths are those of that day; kept as history
 docs/architecture/run-index-note.md | design note written under the former name: its commands and paths are those of that day; kept as history
-docs/reference/output-contract.md | says what happens to a store written under the former name
-core/core/src/legacy_store.rs | the one module that holds the spellings of the former stored names (`_runnel/` area, `_runnel_*` columns) so that new code can recognise and refuse an old store

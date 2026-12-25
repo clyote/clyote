@@ -1894,7 +1894,6 @@ dependencies = [
  "chrono",
  "clyote-core",
  "clyote-gcp-auth",
- "clyote-http",
  "clyote-local",
  "jsonschema",
  "serde_json",

@@ -563,56 +563,6 @@ mod run_path {
         assert_eq!(sent[2].1, json!({"1": {"type": "TEXT", "value": path}}));
     }
 
-    /// The comment and the name of the control table of an earlier release, built from the current
-    /// ones so that no old spelling is written here.
-    fn former_table() -> (String, String) {
-        (
-            clyote_core::legacy_store::former_stored_name("clyote-snowflake-control-v1"),
-            clyote_core::legacy_store::former_stored_name("clyote_control_objects"),
-        )
-    }
-
-    #[test]
-    fn a_schema_that_holds_the_former_control_table_with_the_pipeline_pointer_is_refused() {
-        let (comment, table) = former_table();
-        let (mut store, sent) = control(vec![json!([[comment]]), json!([["3", "e30="]])]);
-        assert_eq!(store.holds_former_name_store("orders", IO), Ok(true));
-        let sent = sent.lock().unwrap();
-        assert_eq!(sent.len(), 2);
-        assert!(
-            sent[0].0.contains("INFORMATION_SCHEMA.TABLES"),
-            "{}",
-            sent[0].0
-        );
-        assert_eq!(sent[0].1["2"]["value"], table);
-        assert_eq!(
-            sent[1].0,
-            format!(
-                "SELECT \"generation\" FROM \"ANALYTICS\".\"RAW\".\"{table}\" WHERE \"path\" = ?"
-            )
-        );
-        assert_eq!(
-            sent[1].1,
-            json!({"1": {"type": "TEXT", "value": "pipelines/orders/commit-pointer.json"}})
-        );
-    }
-
-    #[test]
-    fn a_schema_without_the_former_table_or_its_pointer_is_not_refused() {
-        let (comment, _) = former_table();
-        // No such table: one question, no read of a table that does not exist.
-        let (mut store, sent) = control(vec![json!([])]);
-        assert_eq!(store.holds_former_name_store("orders", IO), Ok(false));
-        assert_eq!(sent.lock().unwrap().len(), 1);
-        // A table of that name this destination did not make is not a marker.
-        let (mut store, sent) = control(vec![json!([["another comment"]])]);
-        assert_eq!(store.holds_former_name_store("orders", IO), Ok(false));
-        assert_eq!(sent.lock().unwrap().len(), 1);
-        // The former table holds no pointer of this pipeline.
-        let (mut store, _) = control(vec![json!([[comment]]), json!([])]);
-        assert_eq!(store.holds_former_name_store("orders", IO), Ok(false));
-    }
-
     #[test]
     fn a_planned_store_records_the_writes_of_a_publication_and_sends_none() {
         let (mut store, sent) = control(vec![json!([]), json!([])]);

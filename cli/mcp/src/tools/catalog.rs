@@ -31,10 +31,6 @@ const SOURCE_SECRET: Property = optional(
     Kind::TextList { secrets: true },
     "With `manifest`: secrets of the source as references, `NAME=env:VARIABLE`.",
 );
-/// What `confirm` is for `ops_migrate`, which names no stream and needs none with `plan`.
-const MIGRATE_CONFIRM: &str = "`<pipeline id>:migrate`. Required unless `plan` is true.";
-const MIGRATE_ABOUT: &str = "`clyote ops migrate`: move a Pipeline's destination data to the current output contract version, in place, one version at a time. This rewrites committed data: `confirm` is required unless `plan` is true. With `plan` it writes nothing and reports what would be rewritten or renamed. A call stops after 900 seconds; running again finishes a migration that stopped halfway.";
-
 // Small commands use the same path handling and argument encoding as the hand-written wrappers.
 macro_rules! command_tool {
     ($name:literal, $description:literal, $class:expr, $network:expr, $companion:expr,
@@ -1138,25 +1134,6 @@ pub(crate) const TOOLS: &[Tool] = &[
             OPTIONAL_CONFIRM,
         ],
         call: ops_history_index,
-    },
-    Tool {
-        name: "ops_migrate",
-        title: "",
-        description: MIGRATE_ABOUT,
-        class: Class::Deletes {
-            effect: "migrate",
-            scope: None,
-        },
-        network: true,
-        companion: Some(Companion::Ops),
-        one_of: &[],
-        properties: &[
-            DESTINATION_PIPELINE,
-            optional("plan", Kind::Boolean, "Write nothing. Needs no `confirm`."),
-            TIMEOUT,
-            optional("confirm", Kind::Confirm, MIGRATE_CONFIRM),
-        ],
-        call: ops_migrate,
     },
     Tool {
         name: "ops_repartition",

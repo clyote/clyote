@@ -511,8 +511,8 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
     let mut control = budget.bound(control);
     let mut data = budget.bound(data);
     // A completed publication record can name this run even if a later checkpoint copy failed.
-    // A local view is read on every run, so that rows rewritten without a new run, as
-    // `clyote ops migrate` does, reach the folders too.
+    // A local view is read on every run, so that rows a maintenance command rewrites without a new
+    // run reach the folders too.
     if !is_local(loaded)
         && loaded.commit_granularity != clyote_core::CommitGranularity::Window
         && let Some(idle) = &manifest.idle

@@ -17,13 +17,13 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use clyote_core::commit::{
-    CommitControlPort, CommitError, DataVersion, MAX_OBJECT_BYTES, MAX_OBJECT_DECODE_MEMORY_BYTES,
+    CommitControlPort, CommitError, MAX_OBJECT_BYTES, MAX_OBJECT_DECODE_MEMORY_BYTES,
     MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
-use clyote_core::product::command::{CLI, OPS};
+use clyote_core::product::command::CLI;
 use clyote_core::transform::Tool;
 use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
 use clyote_runtime::derived::convert::{batches_to_rows, committed_batches, empty_batch};
@@ -524,15 +524,14 @@ fn committed(
         )
     };
     let mut store = store_of(loaded)?.ok_or_else(never)?;
-    if let DataVersion::Version(version) =
-        clyote_core::commit::read_data_version(&mut store, pipeline_id, READ_TIMEOUT)
-            .map_err(|error| read_failed(table, &error))?
-        && version < clyote_core::output_contract::CONTRACT_VERSION
+    if clyote_core::commit::read_data_version(&mut store, pipeline_id, READ_TIMEOUT)
+        .map_err(|error| read_failed(table, &error))?
+        .is_older()
     {
         return Err(Refusal::before(
-            clyote_core::commit::MIGRATION_REQUIRED,
+            clyote_core::commit::OTHER_CONTRACT,
             format!(
-                "{} holds data of an earlier output contract: `{OPS} migrate` moves it.",
+                "{} holds data of an output contract this version does not read: start in a new place.",
                 table.label()
             ),
         ));
