@@ -499,6 +499,10 @@ fn run_controlled(
         identity,
         schema: config.schema.as_ref(),
         pins,
+        append_targets: selected
+            .iter()
+            .map(|stream| (stream.stream_key.clone(), target_of(&config)))
+            .collect(),
     };
     destinations::run_under_control(
         &mut store,
