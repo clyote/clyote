@@ -1,9 +1,8 @@
-//! Shared pipeline loading (offline and with ports) plus compiled-adapter checks for the
+//! Shared offline pipeline loading plus compiled-adapter checks for the
 //! `clyote` and `clyote-transform` binaries.
 use std::path::Path;
 
-use clyote_core::execution::{Clock, HttpPort, Limits, SecretPort};
-use clyote_core::{LoadPorts, LoadScope, ValidatedConfiguration, ValidationFailure};
+use clyote_core::{LoadScope, ValidatedConfiguration, ValidationFailure};
 
 /// The Pipeline document a command was given. A command without one is refused before any
 /// effect.
@@ -26,37 +25,6 @@ pub fn load_pipeline(
 ) -> Result<ValidatedConfiguration, ValidationFailure> {
     register();
     clyote_core::load_pipeline(required_pipeline(pipeline)?, LoadScope::All, None)
-}
-
-/// Registers via `register`, loads the pipeline with caller-supplied ports for dynamic HTTP
-/// components, and ensures the destination (and source, if compiled) adapters are present. The
-/// pipeline's selection is narrowed to `stream` when one is named (see
-/// `clyote_core::load_pipeline_stream`).
-#[allow(clippy::too_many_arguments)]
-pub fn load_executable_stream(
-    pipeline: Option<&Path>,
-    scope: LoadScope,
-    stream: Option<&str>,
-    http: &mut dyn HttpPort,
-    secrets: &mut dyn SecretPort,
-    clock: &mut dyn Clock,
-    limits: &Limits,
-    register: impl FnOnce(),
-) -> Result<ValidatedConfiguration, ValidationFailure> {
-    register();
-    let path = required_pipeline(pipeline)?;
-    let ports = Some(LoadPorts {
-        http,
-        secrets,
-        clock,
-        limits,
-    });
-    let loaded = match stream {
-        Some(stream) => clyote_core::load_pipeline_stream(path, scope, ports, stream)?,
-        None => clyote_core::load_pipeline(path, scope, ports)?,
-    };
-    require_compiled_adapters_for_source(loaded.plan.source_type(), &loaded.destination_type)?;
-    Ok(loaded)
 }
 
 /// Registers via `register` and loads the stage `stage` of `tool` (the only one when none is named)
