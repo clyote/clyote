@@ -80,6 +80,12 @@ impl RecordSink for Committing {
         self.commits.push((checkpoint.clone(), self.ids.len()));
         Ok(Some(self.commits.len() as u64))
     }
+
+    fn discard_uncommitted(&mut self, _: usize) -> Result<bool> {
+        self.ids
+            .truncate(self.commits.last().map_or(0, |(_, rows)| *rows));
+        Ok(true)
+    }
 }
 
 impl Committing {
@@ -153,6 +159,24 @@ fn read(
     states: BTreeMap<usize, Value>,
     lines: bool,
 ) -> (Result<ExecutionOutcome>, Committing, Vec<CursorNote>) {
+    read_within(plan, pages, states, lines, &limits())
+}
+
+/// The defaults with a deadline no test reaches.
+fn limits() -> Limits {
+    Limits {
+        elapsed: Duration::from_secs(10_000),
+        ..Limits::default()
+    }
+}
+
+fn read_within(
+    plan: &ExecutionPlan,
+    pages: Vec<String>,
+    states: BTreeMap<usize, Value>,
+    lines: bool,
+    limits: &Limits,
+) -> (Result<ExecutionOutcome>, Committing, Vec<CursorNote>) {
     let clock = Arc::new(Mutex::new(Duration::ZERO));
     let mut source = Source {
         pages: pages.into(),
@@ -160,17 +184,13 @@ fn read(
         lines,
     };
     let mut sink = Committing::default();
-    let limits = Limits {
-        elapsed: Duration::from_secs(10_000),
-        ..Limits::default()
-    };
     let _ = crate::cursor_notes::take();
     let outcome = plan.execute_with_cursor_state(
         &mut source,
         &mut Secrets::default(),
         &mut SharedTime(clock),
         &mut sink,
-        &limits,
+        limits,
         Mode::Extract,
         &BTreeMap::new(),
         states,
@@ -386,4 +406,113 @@ fn a_stream_not_marked_commits_only_where_it_did() {
     );
     outcome.unwrap();
     assert!(sink.commits.is_empty(), "{:?}", sink.made());
+}
+
+/// The dated stream, reading to a limit instead of stopping near it.
+fn plan_without_soft_stop() -> ExecutionPlan {
+    let mut plan = plan_of(dated(), 2, |_| {});
+    plan.set_interval_policy(&json!({"limits":{"soft_stop":1}}));
+    plan
+}
+
+#[test]
+fn a_limit_after_a_commit_succeeds_with_windows_remaining() {
+    // Two pages fit five records; the third is refused. The second page ends inside a day, so
+    // the commit before it is the last one and its two rows are dropped.
+    let (outcome, sink, _) = read_within(
+        &plan_without_soft_stop(),
+        pages(&[&[(1, 1), (2, 2)], &[(3, 3), (4, 3)], &[(5, 3), (6, 3)]]),
+        BTreeMap::new(),
+        false,
+        &Limits {
+            records: 5,
+            ..limits()
+        },
+    );
+    let outcome = outcome.unwrap();
+    assert!(outcome.report.windows_remaining);
+    assert_eq!(outcome.report.records, 2);
+    assert_eq!(outcome.next_cursor_states[&0], json!("2026-09-02"));
+    assert_eq!(sink.ids, [1, 2]);
+    assert_eq!(sink.made(), [(json!("2026-09-02"), 2, 1)]);
+}
+
+#[test]
+fn a_limit_before_any_commit_fails_as_before() {
+    let (outcome, sink, _) = read_within(
+        &plan_of(dated(), 2, |_| {}),
+        pages(&[&[(1, 2), (2, 2)], &[(3, 2), (4, 2)]]),
+        BTreeMap::new(),
+        false,
+        &Limits {
+            records: 3,
+            ..limits()
+        },
+    );
+    assert_eq!(
+        outcome.unwrap_err().primary_error(),
+        &ExecutionError::Budget
+    );
+    assert!(sink.commits.is_empty(), "{:?}", sink.made());
+}
+
+#[test]
+fn max_runs_finishes_a_jira_first_load() {
+    // Twenty issues, oldest change first, and runs that may take ten records each.
+    let issues: Vec<(u64, u32)> = (1..=20).map(|day| (u64::from(day), day)).collect();
+    let limits = Limits {
+        records: 10,
+        ..limits()
+    };
+    let plan = plan_of(dated(), 2, |_| {});
+    let mut states: BTreeMap<usize, Value> = BTreeMap::new();
+    let mut written = BTreeSet::new();
+    let mut runs = 0;
+    loop {
+        // The source lists what changed at or after the cursor.
+        let from = states
+            .get(&0)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let left: Vec<(u64, u32)> = issues
+            .iter()
+            .copied()
+            .filter(|(_, day)| format!("2026-09-{day:02}") >= from)
+            .collect();
+        let mut chunks: Vec<&[(u64, u32)]> = left.chunks(2).collect();
+        chunks.push(&[]);
+        let (outcome, sink, _) = read_within(&plan, pages(&chunks), states.clone(), false, &limits);
+        let outcome = outcome.unwrap();
+        written.extend(sink.ids);
+        states = outcome.next_cursor_states;
+        runs += 1;
+        if !outcome.report.windows_remaining {
+            break;
+        }
+        assert!(runs < 5, "no progress: {states:?}");
+    }
+    assert_eq!(runs, 3);
+    assert_eq!(written, (1..=20).collect());
+}
+
+#[test]
+fn empty_windows_do_not_make_transactions() {
+    let mut cursor = dated();
+    cursor["step"] = json!("P1D");
+    cursor["cursor_granularity"] = json!("P1D");
+    cursor["end_datetime"] = json!("2026-09-05");
+    cursor["end_time_option"] =
+        json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
+    let mut plan = plan_of(cursor, 2, |_| {});
+    plan.set_commit_pace(&json!({}));
+    // Only the first of the five days has records.
+    let (outcome, sink, _) = read(
+        &plan,
+        pages(&[&[(1, 1), (2, 1)], &[], &[], &[], &[], &[]]),
+        BTreeMap::new(),
+        false,
+    );
+    assert_eq!(outcome.unwrap().next_cursor_states[&0], json!("2026-09-05"));
+    assert_eq!(sink.made(), [(json!("2026-09-01"), 2, 2)]);
 }
