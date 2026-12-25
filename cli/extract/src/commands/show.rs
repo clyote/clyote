@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use clyote_runtime::pipeline_arg::{self, PipelineName, Selector, Takes};
+use clyote_runtime::pipeline_arg::{self, PipelineName, PipelineOption, Selector, Takes};
 
 use super::{destination, inspect, source, state_show, status};
 
@@ -55,9 +55,8 @@ pub(crate) enum ShowCommand {
         /// The id of the run, or the file of a run record.
         #[arg(value_name = "RUN")]
         run: String,
-        /// The pipeline of the run, by name or file; not needed when there is only one.
-        #[arg(long)]
-        pipeline: Option<PathBuf>,
+        #[command(flatten)]
+        pipeline: PipelineOption,
         /// Print the run as JSON.
         #[arg(long)]
         json: bool,
@@ -124,15 +123,15 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
         }
         ShowCommand::Run {
             run,
-            mut pipeline,
+            pipeline,
             json: local,
         } => {
             let json = local || json;
             if is_file(&run) {
                 return inspect::file(Path::new(&run), json);
             }
-            match pipeline_arg::resolve_flag(&mut pipeline, "show run", json) {
-                Ok(()) => status::status(status::StatusArgs::one(pipeline, run, json)),
+            match pipeline.resolve("show run", json) {
+                Ok(pipeline) => status::status(status::StatusArgs::one(pipeline, run, json)),
                 Err(code) => code,
             }
         }

@@ -9,8 +9,8 @@ const PARENT: u64 = 0xb7ad_6b71_6920_3331;
 
 /// The stages of the bundle's Pipeline, each with the service and the span of its run.
 const STAGES: [(&str, &str); 2] = [
-    ("clyote-transform", "transform.run"),
-    ("clyote-enrich", "enrich.run"),
+    ("clyote-transform", "clyote.transform.run"),
+    ("clyote-enrich", "clyote.enrich.run"),
 ];
 
 /// `clyote run` over the bundle's Pipeline with `more`, under [`PARENT`] when `parent` says so.

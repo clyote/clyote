@@ -111,6 +111,20 @@ fn dedup_token_is_stable_per_pipeline_run_and_stream() {
 }
 
 #[test]
+fn a_document_opens_loopback_http_with_allow_insecure_loopback() {
+    let mut document = json!({
+        "type": "clickhouse", "url": "http://127.0.0.1:8123", "database": "db",
+        "user_secret": "env:USER", "password_secret": "env:PASSWORD",
+        "schema": {"type": "object"},
+    });
+    let parse =
+        |document: &Value| clyote_clickhouse::DestinationConfig::parse(document).map(|_| ());
+    assert_eq!(parse(&document), Err("/url".to_owned()));
+    document["allow_insecure_loopback"] = json!(true);
+    assert_eq!(parse(&document), Ok(()));
+}
+
+#[test]
 fn tls_required_by_default_and_loopback_http_only_when_explicit() {
     assert!(validate_clickhouse_url("https://ch.example.com:8443", false).is_ok());
     assert!(validate_clickhouse_url("http://ch.example.com:8123", false).is_err());
@@ -489,7 +503,7 @@ fn dates_far_from_today_are_kept_or_named() {
     }});
     let documents = buffered_run::Documents::new("clickhouse-dates");
     let loaded = documents.load(&format!(
-        "type: clickhouse\nurl: {url}\ndatabase: default\ntable_prefix: {prefix}\nallow_insecure_http_loopback: true\nuser_secret: env:CLYOTE_TEST_CLICKHOUSE_USER\npassword_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: append\nschema: {schema}\n"
+        "type: clickhouse\nurl: {url}\ndatabase: default\ntable_prefix: {prefix}\nallow_insecure_loopback: true\nuser_secret: env:CLYOTE_TEST_CLICKHOUSE_USER\npassword_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD\nwrite_mode: append\nschema: {schema}\n"
     ));
     let (manifest, _) = ClickHouseRuntime
         .run(
@@ -660,7 +674,7 @@ extract:
     config:
       url: {url}
       database: default
-      allow_insecure_http_loopback: true
+      allow_insecure_loopback: true
     secrets:
       user_secret: env:CLYOTE_TEST_CLICKHOUSE_USER
       password_secret: env:CLYOTE_TEST_CLICKHOUSE_PASSWORD

@@ -28,7 +28,7 @@ fn the_summary_says_one_line_a_field_with_the_command_that_finds_its_rows() {
     let mut cut = cut_for_summary(nulls).remove("items").unwrap();
     cut.fields[0].find_rows = Some(query_command("orders", "items", &cut.fields[0].raw_ids));
     assert_eq!(
-        summary_lines(&cut, "clyote show run r1 --pipeline orders"),
+        summary_lines(&cut, "clyote show run r1 -s orders"),
         [
             "  amount: 12 value(s) written as null (not the declared type). Find the rows: clyote query orders \"SELECT * FROM items WHERE _clyote_raw_id IN ('id-0','id-1','id-2')\""
         ]
@@ -42,11 +42,11 @@ fn the_summary_stops_at_five_fields_and_says_how_many_more_there_are() {
         .collect();
     let mut nulls = stream(fields);
     nulls.other_fields = 4;
-    let lines = summary_lines(&nulls, "clyote show run r1 --pipeline orders");
+    let lines = summary_lines(&nulls, "clyote show run r1 -s orders");
     assert_eq!(lines.len(), 6);
     assert_eq!(
         lines[5],
-        "  and 7 more field(s): clyote show run r1 --pipeline orders"
+        "  and 7 more field(s): clyote show run r1 -s orders"
     );
 }
 
@@ -54,7 +54,7 @@ fn the_summary_stops_at_five_fields_and_says_how_many_more_there_are() {
 fn the_commands_are_written_as_the_cli_takes_them() {
     assert_eq!(
         show_run_command("orders", "r1"),
-        "clyote show run r1 --pipeline orders"
+        "clyote show run r1 -s orders"
     );
     assert_eq!(
         query_command("orders", "items", &["a".to_owned(), "b".to_owned()]),
@@ -108,7 +108,7 @@ fn a_status_lists_every_field_and_the_nulls_of_the_source_apart() {
 fn no_control_character_of_a_field_name_reaches_a_line() {
     let mut nulls = stream(vec![field("amo\u{1b}[31munt", 1)]);
     nulls.null_in_source.insert("no\rte".to_owned(), 1);
-    let summary = summary_lines(&nulls, "clyote show run r1 --pipeline orders");
+    let summary = summary_lines(&nulls, "clyote show run r1 -s orders");
     let mut status = json!({});
     mark_result(
         &mut status,

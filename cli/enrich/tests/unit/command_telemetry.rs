@@ -28,7 +28,7 @@ fn every_visible_command_has_exactly_one_telemetry_entry() {
         .filter(|(path, _)| !INTERNAL.contains(&path[0]))
         .copied()
         .collect();
-    verify_table("enrich", COMMAND_ANNOTATIONS, &visible)
+    verify_table("clyote.enrich", COMMAND_ANNOTATIONS, &visible)
         .unwrap_or_else(|errors| panic!("clyote enrich telemetry drifted:\n{}", errors.join("\n")));
 }
 
@@ -71,19 +71,19 @@ fn the_wrapper_observes_the_command_clap_selects() {
             "--pipeline",
             "p.yaml"
         ]),
-        Some(&observed_as("enrich.validate", "validation"))
+        Some(&observed_as("clyote.enrich.validate", "validation"))
     );
     assert_eq!(
         selected(&["clyote-enrich", "status", "--pipeline", "p.yaml"]),
-        Some(&observed_as("enrich.status", "other"))
+        Some(&observed_as("clyote.enrich.status", "other"))
     );
     assert_eq!(
         selected(&["clyote-enrich", "ledger", "release", "--entry", "e1"]),
-        Some(&observed_as("enrich.ledger.release", "other"))
+        Some(&observed_as("clyote.enrich.ledger.release", "other"))
     );
     assert_eq!(
         selected(&["clyote-enrich", "taxonomy", "drift"]),
-        Some(&observed_as("enrich.taxonomy.drift", "other"))
+        Some(&observed_as("clyote.enrich.taxonomy.drift", "other"))
     );
     assert_eq!(
         selected(&[
@@ -95,7 +95,7 @@ fn the_wrapper_observes_the_command_clap_selects() {
             "--by",
             "me"
         ]),
-        Some(&observed_as("enrich.taxonomy.approve", "other"))
+        Some(&observed_as("clyote.enrich.taxonomy.approve", "other"))
     );
     assert_eq!(
         selected(&["clyote-enrich", "eval", "--help"]),
@@ -128,10 +128,10 @@ fn an_observed_command_does_not_open_a_span_of_its_own() {
     // `run`, `plan` and `eval` keep theirs, in the dispatch.
     let main = include_str!("../../src/app.rs");
     for operation in [
-        "enrich.run",
-        "enrich.plan",
-        "enrich.eval",
-        "enrich.cache.prune",
+        "clyote.enrich.run",
+        "clyote.enrich.plan",
+        "clyote.enrich.eval",
+        "clyote.enrich.cache.prune",
     ] {
         assert!(
             main.contains(&format!("telemetry::command(\"{operation}\"")),

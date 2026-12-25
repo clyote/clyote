@@ -317,7 +317,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     let add = blocks(derived, "sh")[0];
     assert_eq!(
         commands(add, "clyote"),
-        [format!("clyote create stage --pipeline {NAME} --kind transform").as_str()]
+        [format!("clyote create stage -s {NAME} --kind transform").as_str()]
     );
     succeeded(&scratch.run_in(&scratch.bundle(), add));
 

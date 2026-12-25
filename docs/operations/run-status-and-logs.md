@@ -10,7 +10,7 @@ pointer there is refused with `pipeline_not_found` (exit 2), never reported as a
 ```sh
 cargo run --locked -p clyote -- show run \
   00000000-0000-5000-8000-000000000000 \
-  --pipeline PIPELINE_FILE \
+  -s PIPELINE_FILE \
   --json
 ```
 

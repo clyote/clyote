@@ -1451,7 +1451,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-STATUS-LIMIT-INVALID` | list runs was given a --limit outside 1 to 100, so it listed nothing. | Pass a --limit from 1 to 100: `clyote list runs PIPELINE --limit 10`. |
-| `CLY-STATUS-RUN-ID-INVALID` | show run was given a run id that is not a UUID, so it looked nothing up. | Pass the id as run prints it: `clyote show run RUN_ID --pipeline FILE`. `clyote list runs` lists the ids. |
+| `CLY-STATUS-RUN-ID-INVALID` | show run was given a run id that is not a UUID, so it looked nothing up. | Pass the id as run prints it: `clyote show run RUN_ID -s FILE`. `clyote list runs` lists the ids. |
 | `CLY-STATUS-RUN-NOT-FOUND` | The destination holds no record of the run for this pipeline, so status exits 1. A run that found nothing new stores no record. | Check the run id and the Pipeline document; a run that reported idle leaves no record to find. |
 | `CLY-STATUS-UNAVAILABLE` | status could not read the state of the run: the destination's control state could not be opened or read, or it is not valid. No detail is printed. | Check access to the destination and its credentials, then run status again. |
 

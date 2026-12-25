@@ -11,7 +11,7 @@ not a production-support claim.
 The example reads the orders of an example shop, with the manifest `shop` at
 `manifests/shop/manifest.yaml` ([one to copy](../examples/shop-transform/manifests/shop/manifest.yaml), whose
 address `https://api.example.com/v1/` is an example). Start from `clyote create pipeline orders-bigquery --source shop
---destination bigquery` with `--destination-value` for `project_id`, `dataset_id` and `location`
+--destination bigquery` with `--destination-value` for `project`, `dataset` and `location`
 (see [`clyote create pipeline`](../reference/cli.md#clyote-create-pipeline)), then set the write
 mode and `output.table_prefix` in the generated `pipeline.yaml` to the intended BigQuery resources.
 The Pipeline below holds the same values.
@@ -28,8 +28,8 @@ extract:
   destination:
     manifest: bigquery
     config:
-      project_id: replace-with-your-gcp-project
-      dataset_id: clyote
+      project: replace-with-your-gcp-project
+      dataset: clyote
       location: US
   streams:
     - name: orders
@@ -129,8 +129,8 @@ needs its separately provisioned table-write permissions.
 
 If a stream's committed table differs in any way (project, dataset, or table
 name) from its deployment-and-pipeline-scoped target, the run fails before
-any provider effect with `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a changed `project_id`,
-`dataset_id`, or `table_prefix`. Clyote never renames, migrates, or silently
+any provider effect with `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a changed `project`,
+`dataset`, or `table_prefix`. Clyote never renames, migrates, or silently
 re-points such a stream: keeping its cursor would move it onto an empty table
 and lose history. The only adoption step is `clyote reset state` for the
 stream. It clears the cursor and the committed table reference together, and

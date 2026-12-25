@@ -96,7 +96,7 @@ fn tool_with_receiver(receiver: Option<&otlp::Receiver>) {
 fn otlp_signals_join_the_child_run_to_its_tool_call() {
     let receiver = otlp::Receiver::start();
     tool_with_receiver(Some(&receiver));
-    let tool = receiver.assert_signals("clyote-mcp", "clyote-mcp.tool.call");
+    let tool = receiver.assert_signals("clyote-mcp", "clyote.mcp.tool.call");
     let run = receiver.assert_span("clyote", "clyote.run");
     assert_eq!(run.trace_id, tool.trace_id);
     assert_eq!(run.parent_span_id, tool.span_id);
@@ -160,7 +160,7 @@ fn otlp_sigterm_after_a_tool_call_flushes_its_span() {
     let status = server.wait().unwrap();
     drop(input);
     assert!(status.success(), "{status}");
-    receiver.assert_signals("clyote-mcp", "clyote-mcp.tool.call");
+    receiver.assert_signals("clyote-mcp", "clyote.mcp.tool.call");
 }
 
 #[cfg(feature = "otel-otlp")]
@@ -170,7 +170,7 @@ fn otlp_without_an_endpoint_starts_no_export() {
 }
 
 /// A `tools/call` with no tool name is answered as invalid params, and it is still one span and
-/// one count of `clyote-mcp.commands`, with the tool name `unknown` and the code of an invalid
+/// one count of `clyote.mcp.commands`, with the tool name `unknown` and the code of an invalid
 /// argument.
 #[cfg(feature = "otel-otlp")]
 #[test]
@@ -221,11 +221,11 @@ fn otlp_a_tool_call_without_a_name_has_a_span_and_a_count() {
         responses[2]["error"]["message"],
         json!("`arguments` is an object.")
     );
-    receiver.assert_span("clyote-mcp", "clyote-mcp.tool.call");
+    receiver.assert_span("clyote-mcp", "clyote.mcp.tool.call");
     assert_eq!(
         receiver.metric_total(
             "clyote-mcp",
-            "clyote-mcp.commands",
+            "clyote.mcp.commands",
             Some(("refusal.code", "CLY-MCP-ARGUMENT-INVALID"))
         ),
         2
@@ -233,14 +233,14 @@ fn otlp_a_tool_call_without_a_name_has_a_span_and_a_count() {
     assert_eq!(
         receiver.metric_total(
             "clyote-mcp",
-            "clyote-mcp.commands",
+            "clyote.mcp.commands",
             Some(("tool.name", "unknown"))
         ),
         2
     );
 }
 
-/// A server that refuses to start counts one `clyote-mcp.start_failures` by the class of its
+/// A server that refuses to start counts one `clyote.mcp.start_failures` by the class of its
 /// refusal, and still exits with code 2.
 #[cfg(feature = "otel-otlp")]
 #[test]
@@ -265,7 +265,7 @@ fn otlp_a_refusal_to_start_is_counted_by_its_class() {
     assert_eq!(
         receiver.metric_total(
             "clyote-mcp",
-            "clyote-mcp.start_failures",
+            "clyote.mcp.start_failures",
             Some(("class", "arguments"))
         ),
         1

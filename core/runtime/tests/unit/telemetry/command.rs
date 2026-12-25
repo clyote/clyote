@@ -69,7 +69,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     );
 
     let operation = Operation::start(
-        "clyote-mcp.tool.call",
+        "clyote.mcp.tool.call",
         &[("tool.name", "run"), ("tool.effect", "writes_destination")],
     );
     operation.finish("cancelled");
@@ -81,7 +81,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
         .flat_map(|scope| scope.metrics())
         .next()
         .unwrap();
-    assert_eq!(metric.name(), "clyote-mcp.commands");
+    assert_eq!(metric.name(), "clyote.mcp.commands");
     let AggregatedMetrics::U64(MetricData::Sum(sum)) = metric.data() else {
         panic!("command counter")
     };
@@ -95,7 +95,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     );
     let spans = span_exporter.get_finished_spans().unwrap();
     assert_eq!(spans.len(), 1);
-    assert_eq!(spans[0].name, "clyote-mcp.tool.call");
+    assert_eq!(spans[0].name, "clyote.mcp.tool.call");
     assert!(
         spans[0]
             .attributes
@@ -114,7 +114,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
 
     // A call that finishes with closed details: they are span attributes and counter labels, and
     // the series without details keeps its two labels.
-    let refused = Operation::start("clyote-mcp.tool.call", &[("tool.effect", "none")]);
+    let refused = Operation::start("clyote.mcp.tool.call", &[("tool.effect", "none")]);
     refused.finish_with(
         "failed",
         &[
@@ -176,7 +176,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     metrics.force_flush().unwrap();
     // The newest export holds the counter's running total: one series with its one closed label.
     // The labels and the series count are in the message when this fails.
-    let exported = counter_points(&metric_exporter, "clyote-mcp.start_failures");
+    let exported = counter_points(&metric_exporter, "clyote.mcp.start_failures");
     assert_eq!(
         exported,
         vec![(vec![KeyValue::new("class", "validation")], 1)],
@@ -205,7 +205,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
     assert_eq!(negative, ExitCode::from(crate::exit::EXIT_FAILURE));
     metrics.force_flush().unwrap();
 
-    let commands = counter_points(&metric_exporter, "clyote-mcp.commands");
+    let commands = counter_points(&metric_exporter, "clyote.mcp.commands");
     assert_eq!(
         series(
             &commands,
@@ -248,7 +248,7 @@ fn command_count_and_trace_use_bounded_operation_labels() {
         ),
         Some(1)
     );
-    let started = counter_points(&metric_exporter, "clyote-mcp.start_failures");
+    let started = counter_points(&metric_exporter, "clyote.mcp.start_failures");
     // The `validation` class was counted once above, by the direct call of the first section.
     assert_eq!(series(&started, &[("class", "validation")]), Some(2));
     assert_eq!(

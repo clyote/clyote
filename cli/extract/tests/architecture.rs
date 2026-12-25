@@ -4237,7 +4237,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "telemetry",
-        172,
+        200,
         "an instrument, span or service name (`clyote_core::product::telemetry`, `binary`); each is a literal that the telemetry guard reads",
     ),
     (
@@ -4623,7 +4623,7 @@ fn product_name_scanner_sorts_literals_into_categories() {
         (r#"uri: "clyote://docs/guide","#, &["uri"]),
         (r#"api_version: "clyote/v1","#, &["document"]),
         (
-            r#"telemetry::command("clyote-ops.gc", run)"#,
+            r#"telemetry::command("clyote.ops.gc", run)"#,
             &["telemetry"],
         ),
         (r#"observed("clyote.run.records")"#, &["telemetry"]),

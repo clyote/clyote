@@ -14,7 +14,7 @@ use clyote_core::downstream_trigger::{
     CommitNotification, DownstreamRule, RUN_COMMITTED_EVENT_TYPE, evaluate_downstream_triggers,
 };
 use clyote_core::serve_auth::{
-    RotatableBearerAuth, TokenSlot, resolve_slots, token_header_name, validate_serve_bind_security,
+    RotatableBearerAuth, ServeCredentials, validate_serve_bind_security,
 };
 use clyote_core::serve_contract::{ServeTriggerRequest, ServeTriggerResponse};
 use clyote_runtime::cancellation::{self, SignalCancellation};
@@ -29,16 +29,8 @@ use crate::telemetry;
 use listener::{Answer, Gate, Listener};
 
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
-const TOKEN_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_TOKEN;
-const TOKEN_DIGEST_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_TOKEN_SHA256;
-const PREVIOUS_TOKEN_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN;
-const PREVIOUS_TOKEN_DIGEST_ENV: &str =
-    clyote_core::product::env::TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256;
-const TOKEN_HEADER_ENV: &str = clyote_core::product::env::TRANSFORM_SERVE_TOKEN_HEADER;
-/// The header that carries the raw token unless `CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER` renames it.
-const DEFAULT_TOKEN_HEADER: &str = clyote_core::product::header::TRANSFORM_SERVE_TOKEN;
 
-/// Authentication of `clyote-transform serve`: the current and the previous token, accepted from
+/// Authentication of the listener for commit events: the current and the previous token, accepted from
 /// `Authorization: Bearer <token>` or raw from the token header. Behind Cloud Run IAM the
 /// `Authorization` header holds a Google identity token, so callers there use the token header.
 struct ServeAuth {
@@ -47,62 +39,18 @@ struct ServeAuth {
     header: String,
 }
 
-/// The four token variables of `clyote-transform serve`, as read.
-#[derive(Clone, Copy, Default)]
-struct TokenValues<'a> {
-    token: Option<&'a str>,
-    token_digest: Option<&'a str>,
-    previous: Option<&'a str>,
-    previous_digest: Option<&'a str>,
-}
-
 impl ServeAuth {
-    /// The authentication the variables configure, or `None` when no token or digest is set. Each
-    /// of the current and the previous slot holds a token or its SHA-256 digest, not both. A token
-    /// under 32 bytes and a malformed digest are refused.
-    fn from_values(values: &TokenValues<'_>, header: Option<&str>) -> Result<Option<Self>, String> {
-        let digests = resolve_slots(&[
-            TokenSlot {
-                token_variable: TOKEN_ENV,
-                token: values.token,
-                digest_variable: TOKEN_DIGEST_ENV,
-                digest: values.token_digest,
-            },
-            TokenSlot {
-                token_variable: PREVIOUS_TOKEN_ENV,
-                token: values.previous,
-                digest_variable: PREVIOUS_TOKEN_DIGEST_ENV,
-                digest: values.previous_digest,
-            },
-        ])?;
-        if digests.is_empty() {
-            return Ok(None);
-        }
-        let header = token_header_name(header, DEFAULT_TOKEN_HEADER)
-            .map_err(|message| format!("{TOKEN_HEADER_ENV}: {message}"))?;
-        let tokens = RotatableBearerAuth::from_digests(digests)?;
-        Ok(Some(Self { tokens, header }))
+    /// The authentication the variables of `clyote serve` configure, or `None` when they set no
+    /// token.
+    fn from_env() -> Result<Option<Self>, String> {
+        ServeCredentials::from_env()?.map(Self::new).transpose()
     }
 
-    fn from_env() -> Result<Option<Self>, String> {
-        let read = |name: &str| match std::env::var(name) {
-            Ok(value) => Ok(Some(value)),
-            Err(std::env::VarError::NotPresent) => Ok(None),
-            Err(std::env::VarError::NotUnicode(_)) => Err(format!("{name} must be valid UTF-8")),
-        };
-        let token = read(TOKEN_ENV)?;
-        let token_digest = read(TOKEN_DIGEST_ENV)?;
-        let previous = read(PREVIOUS_TOKEN_ENV)?;
-        let previous_digest = read(PREVIOUS_TOKEN_DIGEST_ENV)?;
-        Self::from_values(
-            &TokenValues {
-                token: token.as_deref(),
-                token_digest: token_digest.as_deref(),
-                previous: previous.as_deref(),
-                previous_digest: previous_digest.as_deref(),
-            },
-            read(TOKEN_HEADER_ENV)?.as_deref(),
-        )
+    fn new(credentials: ServeCredentials) -> Result<Self, String> {
+        Ok(Self {
+            tokens: RotatableBearerAuth::from_digests(credentials.digests)?,
+            header: credentials.header,
+        })
     }
 
     fn authorizes(&self, headers: &HeaderMap) -> bool {
@@ -259,11 +207,11 @@ pub struct ServeArgs {
     /// JSON array of downstream rules targeting this pipeline.
     #[arg(long)]
     pub rules: PathBuf,
-    /// HTTP socket. Non-loopback addresses require CLYOTE_TRANSFORM_SERVE_TOKEN (at least 32 bytes), sent
-    /// as `X-Clyote-Transform-Token: <token>` or `Authorization: Bearer <token>`, or its digest in
-    /// CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256 (from `clyote serve token-digest`). CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN
-    /// or CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation;
-    /// CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER renames the header. The
+    /// HTTP socket. Non-loopback addresses require CLYOTE_SERVE_AUTH_TOKEN (at least 32 bytes), sent
+    /// as `X-Clyote-Token: <token>` or `Authorization: Bearer <token>`, or its digest in
+    /// CLYOTE_SERVE_AUTH_TOKEN_SHA256 (from `clyote serve token-digest`). CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN
+    /// or CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256 is accepted too, for rotation;
+    /// CLYOTE_SERVE_AUTH_HEADER renames the header. The
     /// `/commit` route receives Pub/Sub push and Eventarc calls, which cannot add a header, so it
     /// is not usable behind a token until Google identity-token verification exists.
     #[arg(long, default_value = "127.0.0.1:8080")]
@@ -348,7 +296,7 @@ fn serve_inner(args: &ServeArgs) -> Result<(), String> {
 /// One run of the pipeline, and the answer of the request that asked for it.
 fn run_once(run: &RunArgs) -> Answer {
     let mut console = Collect::default();
-    let operation = clyote_runtime::telemetry::Operation::start("transform.run", &[]);
+    let operation = clyote_runtime::telemetry::Operation::start("clyote.transform.run", &[]);
     let exit = command::execute(run, &ProcessStores, &SignalCancellation, &mut console);
     operation.finish_exit(ExitCode::from(exit));
     let parsed: Option<ServeTriggerResponse> = console
@@ -495,6 +443,7 @@ fn trigger_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clyote_core::serve_auth::TokenValues;
     use serde_json::json;
 
     #[test]
@@ -573,7 +522,7 @@ mod tests {
         previous: Option<&str>,
         header: Option<&str>,
     ) -> Result<Option<ServeAuth>, String> {
-        ServeAuth::from_values(
+        configured(
             &TokenValues {
                 token,
                 previous,
@@ -581,6 +530,15 @@ mod tests {
             },
             header,
         )
+    }
+
+    fn configured(
+        values: &TokenValues<'_>,
+        header: Option<&str>,
+    ) -> Result<Option<ServeAuth>, String> {
+        ServeCredentials::from_values(values, header)?
+            .map(ServeAuth::new)
+            .transpose()
     }
 
     fn auth() -> ServeAuth {
@@ -728,8 +686,8 @@ mod tests {
         for token in [CURRENT, PREVIOUS] {
             // A refusal later than authentication answers 404 for this route.
             for headers in [
-                format!("{iam}X-Clyote-Transform-Token: {token}\r\n"),
-                format!("x-clyote-transform-token: {token}\r\n"),
+                format!("{iam}X-Clyote-Token: {token}\r\n"),
+                format!("x-clyote-token: {token}\r\n"),
                 format!("Authorization: Bearer {token}\r\n"),
             ] {
                 let response = get_with(&headers);
@@ -737,8 +695,8 @@ mod tests {
             }
         }
         for headers in [
-            format!("{iam}X-Clyote-Transform-Token: wrong\r\n"),
-            format!("{iam}X-Clyote-Token: {CURRENT}\r\n"),
+            format!("{iam}X-Clyote-Token: wrong\r\n"),
+            format!("{iam}X-Other-Token: {CURRENT}\r\n"),
             iam.to_owned(),
             String::new(),
         ] {
@@ -751,7 +709,7 @@ mod tests {
     fn a_401_carries_the_challenge_and_neither_it_nor_its_log_holds_the_token() {
         let response = answer(&format!(
             "POST /commit?access={CURRENT} HTTP/1.1\r\nHost: localhost\r\n\
-             Authorization: Bearer {CURRENT}x\r\nX-Clyote-Transform-Token: {CURRENT}y\r\n\
+             Authorization: Bearer {CURRENT}x\r\nX-Clyote-Token: {CURRENT}y\r\n\
              Content-Length: 0\r\nConnection: close\r\n\r\n"
         ));
         assert!(response.starts_with("HTTP/1.1 401"), "{response}");
@@ -986,7 +944,7 @@ mod tests {
             previous_digest: Some(&previous),
             ..TokenValues::default()
         };
-        let auth = ServeAuth::from_values(&values, None).unwrap().unwrap();
+        let auth = configured(&values, None).unwrap().unwrap();
         assert!(
             auth.tokens
                 .verify_request(Some(&format!("Bearer {CURRENT}")), None)
@@ -1004,7 +962,7 @@ mod tests {
             previous_digest: Some(&previous),
             ..TokenValues::default()
         };
-        let auth = ServeAuth::from_values(&mixed, None).unwrap().unwrap();
+        let auth = configured(&mixed, None).unwrap().unwrap();
         assert!(auth.tokens.verify_token(CURRENT) && auth.tokens.verify_token(PREVIOUS));
     }
 
@@ -1016,18 +974,21 @@ mod tests {
             token_digest: Some("sha256:abc"),
             ..TokenValues::default()
         };
-        let message = ServeAuth::from_values(&bad, None).err().unwrap();
+        let message = configured(&bad, None).err().unwrap();
         assert!(
             message.starts_with("CLY-SERVE-AUTH-DIGEST-MALFORMED"),
             "{message}"
         );
-        assert!(message.contains(TOKEN_DIGEST_ENV), "{message}");
+        assert!(
+            message.contains(clyote_core::product::env::SERVE_AUTH_TOKEN_SHA256),
+            "{message}"
+        );
         let both = TokenValues {
             previous: Some(CURRENT),
             previous_digest: Some(&digest),
             ..TokenValues::default()
         };
-        let message = ServeAuth::from_values(&both, None).err().unwrap();
+        let message = configured(&both, None).err().unwrap();
         assert!(
             message.starts_with("CLY-SERVE-AUTH-TOKEN-AND-DIGEST"),
             "{message}"

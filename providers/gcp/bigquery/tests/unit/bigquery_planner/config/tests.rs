@@ -154,16 +154,16 @@ fn validates_google_cloud_project_id_grammar_offline() {
         "abcdefghijklmnopqrstuvwxyz12345",
     ] {
         let mut config = destination_config("append");
-        config["project_id"] = json!(project);
+        config["project"] = json!(project);
         assert_eq!(
             DestinationConfig::parse(&config).unwrap_err().path,
-            "/project_id",
+            "/project",
             "{project}"
         );
     }
     for project in ["abc123", "a2345678901234567890123456789", "a-b-c-123"] {
         let mut config = destination_config("append");
-        config["project_id"] = json!(project);
+        config["project"] = json!(project);
         assert!(DestinationConfig::parse(&config).is_ok(), "{project}");
     }
 }

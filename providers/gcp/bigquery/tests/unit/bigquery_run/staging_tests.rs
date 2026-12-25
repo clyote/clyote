@@ -230,7 +230,7 @@ fn load(extra_destination: &str) -> clyote_core::ValidatedConfiguration {
     .unwrap();
     std::fs::write(
         root.join("destination.yaml"),
-        format!("type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: {extra_destination}\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n"),
+        format!("type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: {extra_destination}\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n"),
     )
     .unwrap();
     let loaded = fixture_pipeline::load(

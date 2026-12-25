@@ -63,7 +63,7 @@ fn a_run_exports_its_records_and_duration_by_pipeline_and_outcome_only() {
         record_run(meter, "orders", "succeeded", 30, Duration::from_millis(500));
         record_run(meter, "orders", "failed", 5, Duration::from_millis(250));
     };
-    let (unit, points) = exported("transform.run.records", record).unwrap();
+    let (unit, points) = exported("clyote.transform.run.records", record).unwrap();
     assert_eq!(unit, "{record}");
     assert_eq!(points.len(), 2, "one series per outcome: {points:?}");
     for (labels, value, _) in &points {
@@ -77,7 +77,7 @@ fn a_run_exports_its_records_and_duration_by_pipeline_and_outcome_only() {
         }
     }
 
-    let (unit, points) = exported("transform.run.duration", record).unwrap();
+    let (unit, points) = exported("clyote.transform.run.duration", record).unwrap();
     assert_eq!(unit, "s");
     assert_eq!(points.len(), 2);
     let succeeded = points
@@ -100,7 +100,7 @@ fn an_outcome_outside_the_closed_set_is_counted_as_unknown() {
     for outcome in ["", "canary-outcome", "SUCCEEDED", "commit_failed"] {
         assert_eq!(closed_outcome(outcome), "unknown", "{outcome:?}");
     }
-    let (_, points) = exported("transform.run.records", |meter| {
+    let (_, points) = exported("clyote.transform.run.records", |meter| {
         record_run(
             meter,
             "orders",
@@ -116,7 +116,7 @@ fn an_outcome_outside_the_closed_set_is_counted_as_unknown() {
 
 #[test]
 fn a_rejection_is_counted_by_its_closed_reason_alone() {
-    let (unit, points) = exported("transform.serve.rejections", |meter| {
+    let (unit, points) = exported("clyote.transform.serve.rejections", |meter| {
         for reason in REJECTION_REASONS {
             record_rejection(meter, reason);
         }
@@ -140,7 +140,7 @@ fn a_rejection_is_counted_by_its_closed_reason_alone() {
 
 #[test]
 fn a_receive_failure_is_counted_without_a_label() {
-    let (unit, points) = exported("transform.serve.receive_failures", |meter| {
+    let (unit, points) = exported("clyote.transform.serve.receive_failures", |meter| {
         record_receive_failure(meter);
     })
     .unwrap();

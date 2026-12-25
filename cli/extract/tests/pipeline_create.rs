@@ -1174,8 +1174,8 @@ fn placeholder(value: &Value) -> String {
         "repositories" => r#"["example"]"#.to_owned(),
         "bucket" => "example-bucket".to_owned(),
         "host" => "db.example.invalid".to_owned(),
-        "project_id" => "example-project".to_owned(),
-        "dataset_id" => "example_dataset".to_owned(),
+        "project" => "example-project".to_owned(),
+        "dataset" => "example_dataset".to_owned(),
         "location" => "EU".to_owned(),
         // The `sheets` type takes an id of at least 20 characters, or the URL of one.
         "spreadsheet" => "example-spreadsheet-id".to_owned(),
@@ -1229,7 +1229,7 @@ fn conditionally_required(described: &Value) -> std::collections::BTreeSet<Strin
 fn unpublished_alternative(destination: &str) -> &'static [&'static str] {
     match destination {
         "redshift" => &["workgroup_name"],
-        "snowflake" => &["user", "private_key_secret", "public_key_fingerprint"],
+        "snowflake" => &["username", "private_key_secret", "public_key_fingerprint"],
         _ => &[],
     }
 }

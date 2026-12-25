@@ -279,7 +279,7 @@ transform:
 `clyote run`, `clyote validate pipeline`, `clyote sample`, `clyote status`, `clyote show pipeline` and `clyote serve --rules` take one
 stage as `PIPELINE.STAGE`, which narrows them to one stage. A name that is no stage is refused (`CLY-STAGE-NOT-FOUND`). `clyote validate`
 checks every stage, with the tool's own offline check as a child for each when the tool is installed.
-`clyote create stage --pipeline FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
+`clyote create stage -s FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
 stage's lines, keeps every other byte, writes one starter SQL file for each table, and writes nothing when a check
 fails. The table of a stream is `<stream>_clean`, unless `--transform-table` names it. A column of an output table is a boolean, an integer, a number or a string (with `date`, `time`, `date-time`
 or `decimal` formats): a stream's arrays and objects reach the SQL as JSON text, and the written schema declares them
@@ -612,8 +612,11 @@ existing run outcome when one was recorded. A terminal outcome is returned
 as JSON with HTTP 200. A request that could not reach a terminal outcome
 returns HTTP 503 for retry.
 
-The default socket is `127.0.0.1:8080`. Set `CLYOTE_TRANSFORM_SERVE_TOKEN` to require an
-`Authorization: Bearer` token, or `CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256` (from `clyote serve token-digest`) to keep only its SHA-256 digest in the process. The token or its digest is required for non-loopback binds.
+The default socket is `127.0.0.1:8080`. Set `CLYOTE_SERVE_AUTH_TOKEN` to require a token, or
+`CLYOTE_SERVE_AUTH_TOKEN_SHA256` (from `clyote serve token-digest`) to keep only its SHA-256 digest in the
+process. The token or its digest is required for non-loopback binds. The listener takes it as `clyote serve`
+does, in `X-Clyote-Token` or `Authorization: Bearer`, with the same
+[serve authentication variables](../reference/cli.md#serve-authentication-variables).
 Use an authenticated HTTPS ingress for external delivery.
 
 One run goes at a time, and a commit that arrives meanwhile waits for it. The service takes 64

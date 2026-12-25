@@ -31,8 +31,8 @@ fn metadata_policies_preserve_fixed_bigquery_uuids_and_output_identities() {
     let context: RecordContext = serde_json::from_value(fixture["context"].clone()).unwrap();
     let config = DestinationConfig::parse(&json!({
         "type":"bigquery",
-        "project_id":"clyote-test-1",
-        "dataset_id":"analytics",
+        "project":"clyote-test-1",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"api",
         "write_mode":"append",

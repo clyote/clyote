@@ -200,8 +200,8 @@ fn configured_bigquery_publication_stages_and_commits_multiple_streams_together(
         .to_utc();
     let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -491,8 +491,8 @@ fn configured_bigquery_adapter_publishes_all_five_mode_pairs_offline() {
         };
         let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
             "type":"bigquery",
-            "project_id":"demo-project",
-            "dataset_id":"analytics",
+            "project":"demo-project",
+            "dataset":"analytics",
             "location":"US",
             "table_prefix":"clyote",
             "write_mode":write_mode,
@@ -672,8 +672,8 @@ fn configured_bigquery_preflight_rejects_invalid_pair_and_byte_budget_before_eff
     let destination = |write_mode| {
         crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
             "type":"bigquery",
-            "project_id":"demo-project",
-            "dataset_id":"analytics",
+            "project":"demo-project",
+            "dataset":"analytics",
             "location":"US",
             "table_prefix":"clyote",
             "write_mode":write_mode,
@@ -781,8 +781,8 @@ fn configured_bigquery_target_creation_failure_keeps_cursor_and_table_pointer_un
         .to_utc();
     let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -925,8 +925,8 @@ fn configured_bigquery_query_submission_and_completion_failures_keep_authority_u
         .to_utc();
     let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -1281,8 +1281,8 @@ fn configured_bigquery_stage_failure_never_publishes_cursor_or_table_reference()
         .to_utc();
     let config = crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -1432,8 +1432,8 @@ fn configured_bigquery_stage_failure_never_publishes_cursor_or_table_reference()
 fn ownership_test_config() -> crate::bigquery_planner::DestinationConfig {
     crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",
@@ -2017,8 +2017,8 @@ const ADDITIVE_STREAM: &str = "[null,\"items\"]";
 fn additive_test_config(properties: Value) -> crate::bigquery_planner::DestinationConfig {
     crate::bigquery_planner::DestinationConfig::parse(&serde_json::json!({
         "type":"bigquery",
-        "project_id":"demo-project",
-        "dataset_id":"analytics",
+        "project":"demo-project",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"clyote",
         "write_mode":"append",

@@ -4,7 +4,7 @@
 //! When the flags give none and one Pipeline of the bundle reads that very file, that Pipeline's
 //! values and network settings are used, and the command says so. A file that only has the id of a
 //! manifest a Pipeline reads gets nothing of it: a secret goes to the host the manifest names.
-//! `--pipeline` names the Pipeline instead.
+//! `-s` names the Pipeline instead.
 use crate::commands::pipeline::{Problem, source_values_of_flags};
 use crate::commands::stages::quoted_text as quoted;
 use clyote_core::read_document_value;
@@ -15,11 +15,14 @@ use std::process::ExitCode;
 /// The manifest a command was given: by name or file, or through a Pipeline.
 #[derive(clap::Args, Debug, Clone)]
 pub(crate) struct SubjectArgs {
-    /// The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`.
-    #[arg(value_name = "MANIFEST", required_unless_present = "pipeline")]
+    /// The manifest: its id under `manifests/`, or its file. Not needed with `-s`.
+    #[arg(value_name = "MANIFEST", required_unless_present_any = ["pipeline", "select"])]
     pub(crate) name: Option<String>,
     /// A Pipeline that reads the manifest: its values, secrets and network settings are used.
-    #[arg(long)]
+    #[arg(short = 's', long = "select", value_name = "PIPELINE")]
+    pub(crate) select: Option<String>,
+    /// How one command passes its Pipeline to another.
+    #[arg(long, hide = true, conflicts_with = "select")]
     pub(crate) pipeline: Option<PathBuf>,
     /// The project: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".")]
@@ -28,23 +31,26 @@ pub(crate) struct SubjectArgs {
     #[arg(
         long = "source-value",
         value_name = "NAME=VALUE",
-        conflicts_with = "pipeline"
+        conflicts_with_all = ["pipeline", "select"]
     )]
     pub(crate) source_value: Vec<String>,
     /// A secret of the source, as a reference: NAME=env:VARIABLE. Repeatable.
     #[arg(
         long = "source-secret",
         value_name = "NAME=REFERENCE",
-        conflicts_with = "pipeline"
+        conflicts_with_all = ["pipeline", "select"]
     )]
     pub(crate) source_secret: Vec<String>,
 }
 
 impl SubjectArgs {
-    /// `--pipeline` as other commands read it: a file, or the name of a pipeline, looked up in
-    /// the bundle of `--dir` first.
+    /// `-s` as other commands read it: a file, or the name of a pipeline, looked up in the bundle
+    /// of `--dir` first. Its value is left in `pipeline`.
     pub(crate) fn name_pipeline(&mut self, command: &str, json: bool) -> Result<(), ExitCode> {
         use clyote_runtime::pipeline_arg::{PIPELINES, pipelines_in, resolve_flag};
+        if let Some(select) = self.select.take() {
+            self.pipeline = Some(PathBuf::from(select));
+        }
         // Without the option the manifest is what was named; no pipeline is picked for it.
         let Some(typed) = self.pipeline.as_deref().and_then(Path::to_str) else {
             return Ok(());
@@ -60,6 +66,7 @@ impl SubjectArgs {
     pub(crate) fn of_pipeline(pipeline: PathBuf) -> Self {
         Self {
             name: None,
+            select: None,
             pipeline: Some(pipeline),
             dir: PathBuf::from("."),
             source_value: Vec::new(),
@@ -135,10 +142,10 @@ pub(crate) fn detect_words(pipeline: Option<&Path>) -> String {
 }
 
 /// The manifest the Pipeline reads, by position, with `--dir` when its bundle is not `here`.
-/// `--pipeline` is left for a Pipeline the position cannot stand for.
+/// `-s` is left for a Pipeline the position cannot stand for.
 fn words_for(here: &Path, pipeline: &Path) -> String {
     position_words(here, pipeline)
-        .unwrap_or_else(|| format!("--pipeline {}", quoted(&pipeline.display().to_string())))
+        .unwrap_or_else(|| format!("-s {}", quoted(&pipeline.display().to_string())))
 }
 
 /// `None` when `detect pagination <manifest>` would not read what the Pipeline reads: it takes the

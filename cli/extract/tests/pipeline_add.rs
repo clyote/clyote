@@ -59,7 +59,7 @@ impl Bundle {
 
     fn add(&self, extra: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["--json", "create", "stage", "--pipeline"])
+            .args(["--json", "create", "stage", "-s"])
             .arg(self.pipeline())
             .args(extra)
             // No companion tool is installed for these tests: the stage's own check is skipped.
@@ -219,7 +219,7 @@ fn the_command_says_that_the_tables_are_replaced() {
     let bundle = Bundle::new();
     for extra in [&["--plan"][..], &[]] {
         let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-            .args(["create", "stage", "--kind", "transform", "--pipeline"])
+            .args(["create", "stage", "--kind", "transform", "-s"])
             .arg(bundle.pipeline())
             .args(extra)
             .env("CLYOTE_TRANSFORM_BIN", "/nonexistent/clyote-transform")

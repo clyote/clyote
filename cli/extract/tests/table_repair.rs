@@ -1495,7 +1495,7 @@ mod mysql_server {
     impl Db for Mysql {
         fn destination(&self) -> String {
             format!(
-                "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {}\n    database: {}\n    user: root\n    allow_plain_loopback: true\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n",
+                "destination:\n  manifest: mysql\n  config:\n    host: 127.0.0.1\n    port: {}\n    database: {}\n    username: root\n    ssl_mode: disable\n  secrets:\n    password_secret: env:CLYOTE_TEST_MYSQL_PASSWORD\n",
                 self.port, self.database
             )
         }

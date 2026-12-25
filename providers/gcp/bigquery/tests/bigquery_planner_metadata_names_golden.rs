@@ -26,8 +26,8 @@ const GOLDEN_ADDED: &[&str] = &[
 fn destination(write_mode: &str) -> DestinationConfig {
     DestinationConfig::parse(&json!({
         "type":"bigquery",
-        "project_id":"clyote-test-1",
-        "dataset_id":"analytics",
+        "project":"clyote-test-1",
+        "dataset":"analytics",
         "location":"US",
         "table_prefix":"api",
         "write_mode":write_mode,

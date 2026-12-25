@@ -30,11 +30,11 @@ config_schema:
   type: object
   additionalProperties: false
   required:
-    - project_id
-    - dataset_id
+    - project
+    - dataset
     - location
   properties:
-    dataset_id:
+    dataset:
       maxLength: 1024
       minLength: 1
       pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
@@ -43,7 +43,7 @@ config_schema:
       maxLength: 128
       minLength: 1
       type: string
-    project_id:
+    project:
       maxLength: 30
       minLength: 6
       pattern: "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"

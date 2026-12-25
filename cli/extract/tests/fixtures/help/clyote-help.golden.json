@@ -612,12 +612,13 @@
           "help": "The stage id. Default `<pipeline id>-transform` or `<pipeline id>-enrich`"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The pipeline to add the stage to, by name or file; not needed when there is only one"
+          "help": "The pipeline, by name or file; not needed when there is only one"
         },
         {
           "long": "--kind",
@@ -919,12 +920,13 @@
           "help": "The id of the stage"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The pipeline of the stage, by name or file; not needed when there is only one"
+          "help": "The pipeline, by name or file; not needed when there is only one"
         },
         {
           "long": "--plan",
@@ -1323,12 +1325,13 @@
           "help": "The id of the run, or the file of a run record"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The pipeline of the run, by name or file; not needed when there is only one"
+          "help": "The pipeline, by name or file; not needed when there is only one"
         },
         {
           "long": "--json",
@@ -1361,12 +1364,13 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`"
+          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `-s`"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
           "help": "A Pipeline that reads the manifest: its values, secrets and network settings are used"
@@ -1449,11 +1453,11 @@
           "--plan"
         ],
         [
-          "--pipeline",
+          "--select",
           "--source-secret"
         ],
         [
-          "--pipeline",
+          "--select",
           "--source-value"
         ]
       ]
@@ -1480,12 +1484,13 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `--pipeline`"
+          "help": "The manifest: its id under `manifests/`, or its file. Not needed with `-s`"
         },
         {
-          "long": "--pipeline",
+          "long": "--select",
+          "short": "-s",
           "value_name": "PIPELINE",
-          "value_type": "path",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
           "help": "A Pipeline that reads the manifest: its values, secrets and network settings are used"
@@ -1577,11 +1582,11 @@
           "--plan"
         ],
         [
-          "--pipeline",
+          "--select",
           "--source-secret"
         ],
         [
-          "--pipeline",
+          "--select",
           "--source-value"
         ]
       ]
@@ -2194,7 +2199,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "Run the pipeline's transform stage when a commit of an upstream pipeline matches a rule of this JSON file, in place of running the pipeline on request. The listener reads the `CLYOTE_TRANSFORM_SERVE_*` variables"
+          "help": "Run the pipeline's transform stage when a commit of an upstream pipeline matches a rule of this JSON file, in place of running the pipeline on request. The listener checks the same token and header variables, `CLYOTE_SERVE_AUTH_*`"
         }
       ],
       "conflicts": [

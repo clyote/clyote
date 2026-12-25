@@ -39,7 +39,7 @@ fn incremental_documents(
     let destination_document = if cfg!(feature = "gcs") {
         r#"{"type":"gcs","bucket":"example-bucket","format":"avro","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"},"date":{"type":"string","format":"date"}}}}"#
     } else {
-        r#"{"type":"bigquery","project_id":"demo-project","dataset_id":"analytics","location":"US","table_prefix":"clyote","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"},"date":{"type":"string","format":"date"}}}}"#
+        r#"{"type":"bigquery","project":"demo-project","dataset":"analytics","location":"US","table_prefix":"clyote","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"},"date":{"type":"string","format":"date"}}}}"#
     };
     let destination = fixture.write("destination.json", destination_document);
     (source, pipeline, destination)
@@ -143,7 +143,7 @@ fn native_read_emits_records_and_candidate_state_without_destination_writes() {
     let destination_document = if cfg!(feature = "gcs") {
         r#"{"type":"gcs","bucket":"example-bucket","format":"avro","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"}}}}"#
     } else {
-        r#"{"type":"bigquery","project_id":"demo-project","dataset_id":"analytics","location":"US","table_prefix":"clyote","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"}}}}"#
+        r#"{"type":"bigquery","project":"demo-project","dataset":"analytics","location":"US","table_prefix":"clyote","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"}}}}"#
     };
     let destination = fixture.write("destination.json", destination_document);
     let before = fixture.count();

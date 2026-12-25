@@ -23,7 +23,7 @@ fn now() -> DateTime<Utc> {
 
 fn config(mode: &str, guard: Option<bool>) -> crate::bigquery_planner::DestinationConfig {
     let mut document = json!({
-        "type":"bigquery", "project_id":"demo-project", "dataset_id":"analytics",
+        "type":"bigquery", "project":"demo-project", "dataset":"analytics",
         "location":"US", "table_prefix":"clyote", "write_mode":mode,
         "schema":{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}
     });

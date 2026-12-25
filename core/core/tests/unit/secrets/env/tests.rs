@@ -104,16 +104,11 @@ fn serve_token_variables_are_never_accepted_as_an_env_reference() {
             "CLYOTE_SERVE_AUTH_TOKEN_SHA256",
             "CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN",
             "CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN_SHA256",
-            "CLYOTE_TRANSFORM_SERVE_TOKEN",
-            "CLYOTE_TRANSFORM_SERVE_TOKEN_SHA256",
-            "CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN",
-            "CLYOTE_TRANSFORM_SERVE_PREVIOUS_TOKEN_SHA256",
         ]
     );
     // Neighbours stay readable.
     assert!(EnvSyntax.parses("env:CLYOTE_SERVE_AUTH_HEADER"));
-    assert!(EnvSyntax.parses("env:CLYOTE_TRANSFORM_SERVE_TOKEN_HEADER"));
-    assert!(EnvSyntax.parses("env:MY_CLYOTE_TRANSFORM_SERVE_TOKEN"));
+    assert!(EnvSyntax.parses("env:MY_CLYOTE_SERVE_AUTH_TOKEN"));
 }
 
 /// The variable of a reserved name holds a value in the process, and `access` and `is_set` still

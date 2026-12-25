@@ -49,7 +49,7 @@ fn sync_token_state_round_trips_across_two_reads_without_a_record_cursor() {
     let destination = fixture.write("destination.json", if cfg!(feature = "gcs") {
         r#"{"type":"gcs","bucket":"example-bucket","format":"avro","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"}}}}"#
     } else {
-        r#"{"type":"bigquery","project_id":"demo-project","dataset_id":"analytics","location":"US","table_prefix":"clyote","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"}}}}"#
+        r#"{"type":"bigquery","project":"demo-project","dataset":"analytics","location":"US","table_prefix":"clyote","write_mode":"append","schema":{"type":"object","properties":{"id":{"type":"integer"}}}}"#
     });
     let loaded = load_files(&source, &pipeline, &destination).unwrap();
     let mut http = TokenReplies { seen: Vec::new() };

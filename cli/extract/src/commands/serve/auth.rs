@@ -3,18 +3,10 @@ use std::fmt;
 use std::net::{TcpListener, ToSocketAddrs};
 
 use clyote_core::serve_auth::{
-    RotatableBearerAuth, TokenSlot, resolve_slots, token_header_name, validate_serve_bind_security,
+    RotatableBearerAuth, ServeCredentials, validate_serve_bind_security,
 };
 use hyper::header::{self, HeaderMap};
 
-const SERVE_AUTH_TOKEN_ENV: &str = clyote_core::product::env::SERVE_AUTH_TOKEN;
-const SERVE_AUTH_TOKEN_DIGEST_ENV: &str = clyote_core::product::env::SERVE_AUTH_TOKEN_SHA256;
-const SERVE_AUTH_PREVIOUS_TOKEN_ENV: &str = clyote_core::product::env::SERVE_AUTH_PREVIOUS_TOKEN;
-const SERVE_AUTH_PREVIOUS_TOKEN_DIGEST_ENV: &str =
-    clyote_core::product::env::SERVE_AUTH_PREVIOUS_TOKEN_SHA256;
-const SERVE_AUTH_HEADER_ENV: &str = clyote_core::product::env::SERVE_AUTH_HEADER;
-/// The header that carries the raw token unless `CLYOTE_SERVE_AUTH_HEADER` renames it.
-pub(super) const DEFAULT_TOKEN_HEADER: &str = clyote_core::product::header::SERVE_TOKEN;
 const CLOUD_RUN_SERVICE_ENV: &str = "K_SERVICE";
 
 /// Default bind address: `0.0.0.0` in Cloud Run (`K_SERVICE` set), `127.0.0.1` elsewhere.
@@ -79,46 +71,13 @@ impl fmt::Debug for ServeAuth {
 }
 
 impl ServeAuth {
+    /// The authentication the serve variables configure, or `None` when they set no token.
     fn from_env() -> Result<Option<Self>, String> {
-        let read = |name: &str| match std::env::var(name) {
-            Ok(value) => Ok(Some(value)),
-            Err(std::env::VarError::NotPresent) => Ok(None),
-            Err(std::env::VarError::NotUnicode(_)) => {
-                Err(format!("{name} must contain valid UTF-8"))
-            }
-        };
-        let token = read(SERVE_AUTH_TOKEN_ENV)?;
-        let token_digest = read(SERVE_AUTH_TOKEN_DIGEST_ENV)?;
-        let previous = read(SERVE_AUTH_PREVIOUS_TOKEN_ENV)?;
-        let previous_digest = read(SERVE_AUTH_PREVIOUS_TOKEN_DIGEST_ENV)?;
-        let digests = resolve_slots(&[
-            TokenSlot {
-                token_variable: SERVE_AUTH_TOKEN_ENV,
-                token: token.as_deref(),
-                digest_variable: SERVE_AUTH_TOKEN_DIGEST_ENV,
-                digest: token_digest.as_deref(),
-            },
-            TokenSlot {
-                token_variable: SERVE_AUTH_PREVIOUS_TOKEN_ENV,
-                token: previous.as_deref(),
-                digest_variable: SERVE_AUTH_PREVIOUS_TOKEN_DIGEST_ENV,
-                digest: previous_digest.as_deref(),
-            },
-        ])?;
-        if digests.is_empty() {
+        let Some(credentials) = ServeCredentials::from_env()? else {
             return Ok(None);
-        }
-        let configured = match std::env::var(SERVE_AUTH_HEADER_ENV) {
-            Ok(name) => Some(name),
-            Err(std::env::VarError::NotPresent) => None,
-            Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(format!("{SERVE_AUTH_HEADER_ENV} must contain valid UTF-8"));
-            }
         };
-        let name = token_header_name(configured.as_deref(), DEFAULT_TOKEN_HEADER)
-            .map_err(|message| format!("{SERVE_AUTH_HEADER_ENV}: {message}"))?;
-        Self::from_digests(digests)?
-            .with_token_header(&name)
+        Self::from_digests(credentials.digests)?
+            .with_token_header(&credentials.header)
             .map(Some)
     }
 

@@ -316,7 +316,7 @@ impl World {
         std::fs::write(
             &destination,
             format!(
-                "type: mysql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nuser: root\npassword_secret: {PASSWORD_REFERENCE}\nallow_plain_loopback: true\ntable_prefix: clyote\nwrite_mode: {mode}\n{}schema: {schema}\n",
+                "type: mysql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nusername: root\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntable_prefix: clyote\nwrite_mode: {mode}\n{}schema: {schema}\n",
                 self.port, self.database, self.extra
             ),
         )
@@ -1390,7 +1390,7 @@ impl World {
         std::fs::write(
             &destination,
             format!(
-                "type: mysql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nuser: root\npassword_secret: {PASSWORD_REFERENCE}\nallow_plain_loopback: true\ntable_prefix: clyote\nwrite_mode: {mode}\n{}schema: {schema}\n",
+                "type: mysql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nusername: root\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntable_prefix: clyote\nwrite_mode: {mode}\n{}schema: {schema}\n",
                 self.port, self.database, self.extra
             ),
         )

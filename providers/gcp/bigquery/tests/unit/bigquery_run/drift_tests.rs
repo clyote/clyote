@@ -189,7 +189,7 @@ const STREAM: &str = "[null,\"items\"]";
 /// The destination document of a run: the columns it declares and the lines after them.
 fn destination(write_mode: &str, properties: &str, extra: &str) -> String {
     format!(
-        "type: bigquery\nproject_id: demo-project\ndataset_id: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: {write_mode}\nschema:\n  type: object\n  required: [id]\n  properties: {properties}\n{extra}"
+        "type: bigquery\nproject: demo-project\ndataset: analytics\nlocation: US\ntable_prefix: clyote\nwrite_mode: {write_mode}\nschema:\n  type: object\n  required: [id]\n  properties: {properties}\n{extra}"
     )
 }
 

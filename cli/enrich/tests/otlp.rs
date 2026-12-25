@@ -19,7 +19,7 @@ fn configured_receiver_gets_all_three_signals() {
         b"",
     );
     assert_eq!(result.status.code(), Some(2), "{result:?}");
-    receiver.assert_signals("clyote-enrich", "enrich.plan");
+    receiver.assert_signals("clyote-enrich", "clyote.enrich.plan");
 }
 
 #[test]
@@ -46,17 +46,17 @@ fn a_failing_validate_exports_its_span_count_start_failure_and_event() {
         &["validate", "--pipeline", "missing-observability-test.yaml"],
     );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
-    receiver.assert_signals("clyote-enrich", "enrich.validate");
+    receiver.assert_signals("clyote-enrich", "clyote.enrich.validate");
     let counted = |label: (&str, &str)| {
-        receiver.metric_total("clyote-enrich", "clyote-enrich.commands", Some(label))
+        receiver.metric_total("clyote-enrich", "clyote.enrich.commands", Some(label))
     };
-    assert_eq!(counted(("operation", "enrich.validate")), 1);
+    assert_eq!(counted(("operation", "clyote.enrich.validate")), 1);
     assert_eq!(counted(("outcome", "failed")), 1);
     assert_eq!(counted(("code", "not_started")), 1);
     assert_eq!(
         receiver.metric_total(
             "clyote-enrich",
-            "clyote-enrich.start_failures",
+            "clyote.enrich.start_failures",
             Some(("class", "validation"))
         ),
         1
@@ -64,7 +64,7 @@ fn a_failing_validate_exports_its_span_count_start_failure_and_event() {
     let finished = receiver
         .log_events()
         .into_iter()
-        .find(|event| event["operation"] == "enrich.validate")
+        .find(|event| event["operation"] == "clyote.enrich.validate")
         .expect("the finish event reached the collector");
     assert_eq!(finished["outcome"], "failed");
     assert_eq!(finished["code"], "not_started");
@@ -79,9 +79,9 @@ fn a_command_with_its_own_span_is_counted_once() {
     );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let commands = |label: Option<(&str, &str)>| {
-        receiver.metric_total("clyote-enrich", "clyote-enrich.commands", label)
+        receiver.metric_total("clyote-enrich", "clyote.enrich.commands", label)
     };
-    assert_eq!(commands(Some(("operation", "enrich.plan"))), 1);
+    assert_eq!(commands(Some(("operation", "clyote.enrich.plan"))), 1);
     assert_eq!(commands(None), 1, "one command, one count");
 }
 
@@ -92,7 +92,7 @@ fn a_command_that_only_prints_exports_no_span_or_count() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(receiver.span_names("clyote-enrich").is_empty());
     assert_eq!(
-        receiver.metric_total("clyote-enrich", "clyote-enrich.commands", None),
+        receiver.metric_total("clyote-enrich", "clyote.enrich.commands", None),
         0
     );
 }
