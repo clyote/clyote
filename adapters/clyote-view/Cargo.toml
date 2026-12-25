@@ -11,8 +11,8 @@ rust-version.workspace = true
 description = "The clyote-view source of Clyote: reads the committed views another pipeline wrote."
 
 [dependencies]
-clyote-core = { path = "../../core/core", version = "=0.4.4" }
-clyote-formats = { path = "../../core/formats", version = "=0.4.4" }
+clyote-core = { path = "../../core/core", version = "=0.1.0" }
+clyote-formats = { path = "../../core/formats", version = "=0.1.0" }
 serde_json.workspace = true
 
 [lints]
