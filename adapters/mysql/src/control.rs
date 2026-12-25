@@ -37,7 +37,7 @@ pub(crate) type Result<T> = std::result::Result<T, CommitError>;
 
 pub(crate) struct Session {
     runtime: tokio::runtime::Runtime,
-    conn: Option<Conn>,
+    connection: Option<Conn>,
     /// Whether a transaction this session started is open: the server rolls back the whole of it
     /// on a deadlock, so no single statement of it can be sent again.
     in_transaction: bool,
@@ -76,7 +76,7 @@ impl Session {
             .enable_all()
             .build()
             .map_err(|_| STORAGE)?;
-        let conn = runtime
+        let connection = runtime
             .block_on(async { tokio::time::timeout(IO, Conn::new(options)).await })
             .map_err(|_| {
                 crate::refusal::saw_class("timeout");
@@ -88,7 +88,7 @@ impl Session {
             })?;
         let mut session = Self {
             runtime,
-            conn: Some(conn),
+            connection: Some(connection),
             in_transaction: false,
             contended: None,
         };
@@ -181,12 +181,12 @@ impl Session {
     }
 
     fn text_once(&mut self, sql: &str, timeout: Duration) -> Result<u64> {
-        let conn = self.conn.as_mut().ok_or(STORAGE)?;
+        let connection = self.connection.as_mut().ok_or(STORAGE)?;
         match self
             .runtime
-            .block_on(async { tokio::time::timeout(timeout, conn.query_drop(sql)).await })
+            .block_on(async { tokio::time::timeout(timeout, connection.query_drop(sql)).await })
         {
-            Ok(Ok(())) => Ok(conn.affected_rows()),
+            Ok(Ok(())) => Ok(connection.affected_rows()),
             Ok(Err(error)) => {
                 crate::refusal::saw(&error);
                 self.contended = crate::refusal::contention(&error);
@@ -194,19 +194,18 @@ impl Session {
             }
             Err(_) => {
                 crate::refusal::saw_class("timeout");
-                self.conn.take();
+                self.connection.take();
                 Err(STORAGE)
             }
         }
     }
 
     fn exec_once(&mut self, sql: &str, params: Params, timeout: Duration) -> Result<u64> {
-        let conn = self.conn.as_mut().ok_or(STORAGE)?;
-        match self
-            .runtime
-            .block_on(async { tokio::time::timeout(timeout, conn.exec_drop(sql, params)).await })
-        {
-            Ok(Ok(())) => Ok(conn.affected_rows()),
+        let connection = self.connection.as_mut().ok_or(STORAGE)?;
+        match self.runtime.block_on(async {
+            tokio::time::timeout(timeout, connection.exec_drop(sql, params)).await
+        }) {
+            Ok(Ok(())) => Ok(connection.affected_rows()),
             Ok(Err(error)) => {
                 crate::refusal::saw(&error);
                 self.contended = crate::refusal::contention(&error);
@@ -214,7 +213,7 @@ impl Session {
             }
             Err(_) => {
                 crate::refusal::saw_class("timeout");
-                self.conn.take();
+                self.connection.take();
                 Err(STORAGE)
             }
         }
@@ -226,10 +225,10 @@ impl Session {
         params: Params,
         timeout: Duration,
     ) -> Result<Vec<T>> {
-        let conn = self.conn.as_mut().ok_or(STORAGE)?;
+        let connection = self.connection.as_mut().ok_or(STORAGE)?;
         match self
             .runtime
-            .block_on(async { tokio::time::timeout(timeout, conn.exec(sql, params)).await })
+            .block_on(async { tokio::time::timeout(timeout, connection.exec(sql, params)).await })
         {
             Ok(Ok(rows)) => Ok(rows),
             Ok(Err(error)) => {
@@ -239,7 +238,7 @@ impl Session {
             }
             Err(_) => {
                 crate::refusal::saw_class("timeout");
-                self.conn.take();
+                self.connection.take();
                 Err(STORAGE)
             }
         }
@@ -250,12 +249,12 @@ impl Session {
     /// by the run's receipt.
     pub fn commit(&mut self) -> Result<()> {
         self.in_transaction = false;
-        let Some(conn) = self.conn.as_mut() else {
+        let Some(connection) = self.connection.as_mut() else {
             return Err(CommitError::OutcomeUnknown);
         };
         match self
             .runtime
-            .block_on(async { tokio::time::timeout(IO, conn.query_drop("COMMIT")).await })
+            .block_on(async { tokio::time::timeout(IO, connection.query_drop("COMMIT")).await })
         {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error @ mysql_async::Error::Server(_))) => {
@@ -263,11 +262,11 @@ impl Session {
                 Err(STORAGE)
             }
             Ok(Err(_)) => {
-                self.conn.take();
+                self.connection.take();
                 Err(CommitError::OutcomeUnknown)
             }
             Err(_) => {
-                self.conn.take();
+                self.connection.take();
                 Err(CommitError::OutcomeUnknown)
             }
         }
