@@ -1,10 +1,13 @@
-//! The sink wrapper that feeds the quality checks (see [`crate::quality`]). It sits between the
-//! source and the destination's sink, so it sees the records as the destination receives them,
-//! counts them into the checks' counters and passes every page on unchanged. A commit unit ends at
-//! a checkpoint and at the end of the run; the wrapper evaluates the unit before the checkpoint is
-//! taken, so a failed check stops that unit's commit.
+//! The sink wrapper between the source and the destination's sink, under `protect`: every
+//! destination of a committed run receives its records through it.
+//!
+//! It adds the columns `record_as: flat` takes from inside an object, for a destination that takes
+//! each column from the record by its name. It feeds the quality checks (see [`crate::quality`]):
+//! it sees the records as the destination receives them and counts them into the checks' counters.
+//! A commit unit ends at a checkpoint and at the end of the run; the wrapper evaluates the unit
+//! before the checkpoint is taken, so a failed check stops that unit's commit.
 use super::{DestinationBufferMetrics, ExecutionError, RecordSink, Result};
-use crate::mapping::RecordContext;
+use crate::mapping::{RecordColumns, RecordContext, StreamColumns};
 use crate::quality::{QualityPlan, QualityRun};
 use crate::sources::SourceRunContext;
 use serde_json::Value;
@@ -13,6 +16,8 @@ use std::collections::BTreeMap;
 pub(crate) struct QualitySink<'a> {
     inner: &'a mut dyn RecordSink,
     run: QualityRun,
+    /// The streams whose records get their opened columns here.
+    opened: RecordColumns,
     /// A check with `on_fail: fail` stopped a checkpoint: the error the runner saw is not the cause.
     stopped: bool,
 }
@@ -22,8 +27,32 @@ impl<'a> QualitySink<'a> {
         Self {
             inner,
             run,
+            opened: RecordColumns::default(),
             stopped: false,
         }
+    }
+
+    /// Add to the records of the streams of `opened` the columns taken from inside their objects.
+    pub(crate) fn opening(mut self, opened: RecordColumns) -> Self {
+        self.opened = opened;
+        self
+    }
+}
+
+/// Add the opened columns to `records`, charging what they grew by and `held` to the run's memory.
+fn open_records(
+    memory: Option<std::sync::Arc<super::MemoryBudget>>,
+    columns: &StreamColumns,
+    records: &mut [Value],
+    held: usize,
+) -> Result<Option<super::MemoryPermit>> {
+    let grown = columns
+        .open_all(records)
+        .map_err(|_| ExecutionError::Response)?
+        .saturating_add(held);
+    match memory {
+        Some(memory) if grown > 0 => Ok(Some(memory.acquire_forced(grown)?)),
+        _ => Ok(None),
     }
 }
 
@@ -75,12 +104,33 @@ impl RecordSink for QualitySink<'_> {
     }
 
     fn page(&mut self, stream_index: usize, records: &[Value]) -> Result<()> {
-        self.inner.page(stream_index, records)?;
-        self.run.observe(stream_index, records);
-        Ok(())
+        let Some(columns) = self.opened.of(stream_index) else {
+            self.inner.page(stream_index, records)?;
+            self.run.observe(stream_index, records);
+            return Ok(());
+        };
+        // The columns go into a copy: the source keeps its page.
+        let held = records.iter().fold(0_usize, |total, record| {
+            total.saturating_add(super::retained_value_bytes(record))
+        });
+        let mut records = records.to_vec();
+        let _memory = open_records(
+            self.inner.admitted_run_memory(),
+            columns,
+            &mut records,
+            held,
+        )?;
+        self.run.observe(stream_index, &records);
+        self.inner.owned_page(stream_index, records)
     }
 
-    fn owned_page(&mut self, stream_index: usize, records: Vec<Value>) -> Result<()> {
+    fn owned_page(&mut self, stream_index: usize, mut records: Vec<Value>) -> Result<()> {
+        let _memory = match self.opened.of(stream_index) {
+            Some(columns) => {
+                open_records(self.inner.admitted_run_memory(), columns, &mut records, 0)?
+            }
+            None => None,
+        };
         if !self.run.checks(stream_index) {
             return self.inner.owned_page(stream_index, records);
         }
@@ -89,10 +139,11 @@ impl RecordSink for QualitySink<'_> {
         self.inner.owned_page(stream_index, records)
     }
 
-    /// A typed columnar page cannot be read here, so a checked stream declines it: the source
-    /// then sends the same rows as records, which are counted, rather than go uncounted.
+    /// A typed columnar page cannot be read or opened here, so a stream that is checked or opened
+    /// declines it: the source then sends the same rows as records, rather than go uncounted or
+    /// unopened.
     fn typed_page(&mut self, stream_index: usize, page: &dyn std::any::Any) -> Result<bool> {
-        if self.run.checks(stream_index) {
+        if self.run.checks(stream_index) || self.opened.of(stream_index).is_some() {
             return Ok(false);
         }
         self.inner.typed_page(stream_index, page)
@@ -325,11 +376,13 @@ impl RecordSink for QualitySink<'_> {
     }
 }
 
-/// Run `execute` over `context` with the plan's checks armed, and apply them: a check with
+/// Run `execute` over `context` with the records of `opened` opened and the plan's checks armed,
+/// and apply them: a check with
 /// `on_fail: fail` that does not pass ends the run with [`ExecutionError::QualityCheckFailed`]
 /// before the caller publishes anything. What was evaluated is kept in `plan` either way.
 pub(crate) fn execute_checked<T>(
     plan: &QualityPlan,
+    opened: RecordColumns,
     context: SourceRunContext<'_>,
     execute: impl FnOnce(SourceRunContext<'_>) -> Result<T>,
 ) -> Result<T> {
@@ -353,7 +406,7 @@ pub(crate) fn execute_checked<T>(
     } = context;
     // The checks sit under `protect`: they read the rows as they will be written.
     let (sink, protection) = sink.into_parts();
-    let mut checked = QualitySink::new(sink, run);
+    let mut checked = QualitySink::new(sink, run).opening(opened);
     let result = execute(SourceRunContext {
         config,
         secret_references,
@@ -377,7 +430,10 @@ pub(crate) fn execute_checked<T>(
     match result {
         Ok(outcome) => {
             let (report, failed) = run.finish();
-            plan.finish(report);
+            // A plan without checks keeps no report: nothing was evaluated.
+            if !plan.is_empty() {
+                plan.finish(report);
+            }
             if failed {
                 Err(ExecutionError::QualityCheckFailed)
             } else {

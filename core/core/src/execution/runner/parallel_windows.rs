@@ -360,12 +360,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         replayed_records += received - records.len();
                         coordinator.before_effect()?;
                         coordinator.remaining()?;
-                        super::write_sink_page(
+                        let written = super::write_sink_page(
                             coordinator.sink,
                             &coordinator.plan.streams[index],
                             index,
                             records,
-                        )
+                        );
+                        coordinator.opened_memory = None;
+                        written
                     }
                     Event::Complete(mut output) => {
                         unmerged_reports

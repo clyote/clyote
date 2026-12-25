@@ -135,35 +135,6 @@ impl<'a> NativeMetadataSink<'a> {
         }
         self.plan.mapper_of(stream_index)
     }
-
-    /// The columns to open in the records of a page that goes to tables as it is: `record_as:
-    /// flat`. API records are opened where they are read.
-    fn opened_columns(&self, stream_index: usize) -> Option<&'a crate::mapping::StreamColumns> {
-        let plan = self.plan;
-        if plan.source_type() == crate::sources::SourceType::API.as_str()
-            || plan.mapper_of(stream_index).is_some()
-        {
-            return None;
-        }
-        plan.record_columns_of(stream_index)
-    }
-
-    /// Open `records` for the sink, charging what they grew by and `held` to the run's memory.
-    fn open_records(
-        &self,
-        columns: &crate::mapping::StreamColumns,
-        records: &mut [Value],
-        held: usize,
-    ) -> Result<Option<super::MemoryPermit>> {
-        let grown = columns
-            .open_all(records)
-            .map_err(|_| ExecutionError::Response)?
-            .saturating_add(held);
-        match self.admitted_run_memory() {
-            Some(memory) if grown > 0 => Ok(Some(memory.acquire_forced(grown)?)),
-            _ => Ok(None),
-        }
-    }
 }
 
 impl RecordSink for NativeMetadataSink<'_> {
@@ -237,14 +208,10 @@ impl RecordSink for NativeMetadataSink<'_> {
         Ok(taken)
     }
 
-    fn owned_page(&mut self, stream_index: usize, mut records: Vec<Value>) -> Result<()> {
+    fn owned_page(&mut self, stream_index: usize, records: Vec<Value>) -> Result<()> {
         if self.page_mapper(stream_index).is_none() {
             self.pass_on(stream_index);
             self.count_read(stream_index, records.len());
-            let _memory = match self.opened_columns(stream_index) {
-                Some(columns) => self.open_records(columns, &mut records, 0)?,
-                None => None,
-            };
             return self.sink.owned_page(stream_index, records);
         }
         self.page(stream_index, &records)
@@ -254,16 +221,7 @@ impl RecordSink for NativeMetadataSink<'_> {
         self.count_read(stream_index, records.len());
         if self.page_mapper(stream_index).is_none() {
             self.pass_on(stream_index);
-            let Some(columns) = self.opened_columns(stream_index) else {
-                return self.sink.page(stream_index, records);
-            };
-            // The columns go into a copy: the source keeps its page.
-            let held = records.iter().fold(0_usize, |total, record| {
-                total.saturating_add(super::retained_value_bytes(record))
-            });
-            let mut records = records.to_vec();
-            let _memory = self.open_records(columns, &mut records, held)?;
-            return self.sink.owned_page(stream_index, records);
+            return self.sink.page(stream_index, records);
         }
         let Some(mapper) = self.plan.mapper_of(stream_index) else {
             return Err(ExecutionError::Configuration);

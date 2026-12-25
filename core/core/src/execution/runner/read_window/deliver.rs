@@ -233,13 +233,16 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         } else if matches!(self.mode, Mode::Extract | Mode::Read | Mode::Sample { .. }) {
             self.before_effect()?;
             crate::sources::failure::set_step("sink_page");
-            if self.parallel_worker {
+            let written = if self.parallel_worker {
                 self.sink
                     .owned_page(index, records)
-                    .map_err(ExecutionError::from_sink_page)?;
+                    .map_err(ExecutionError::from_sink_page)
             } else {
-                super::super::write_sink_page(self.sink, stream, index, records)?;
-            }
+                super::super::write_sink_page(self.sink, stream, index, records)
+            };
+            // The opened columns went with the page: their charge ends with it.
+            self.opened_memory = None;
+            written?;
             // A sample hands its records over to be shown, and moves no cursor.
             if !matches!(self.mode, Mode::Sample { .. }) {
                 cursor_candidate = page_cursor_candidate;

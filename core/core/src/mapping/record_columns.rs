@@ -44,6 +44,21 @@ impl RecordColumns {
     pub(crate) fn of(&self, index: usize) -> Option<&StreamColumns> {
         self.0.get(&index)
     }
+
+    /// The streams with a column to open that `keep` takes.
+    pub(crate) fn opened_where(&self, keep: impl Fn(usize) -> bool) -> Self {
+        Self(
+            self.0
+                .iter()
+                .filter(|(index, columns)| !columns.opened.is_empty() && keep(**index))
+                .map(|(index, columns)| (*index, columns.clone()))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 impl StreamColumns {
