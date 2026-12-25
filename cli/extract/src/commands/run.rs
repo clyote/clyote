@@ -968,6 +968,7 @@ pub(super) fn extract(
                         .filter(|_| failure.safe_code() == clyote_core::quality::CODE_CHECK_FAILED),
                     failure.history_diagnostic(),
                     &run_ids,
+                    source_message.as_deref(),
                 );
                 return failure_exit;
             }
@@ -1326,6 +1327,7 @@ fn print_run_error_with_history(
     details: Option<clyote_core::ValidationFailure>,
     history_error: Option<&clyote_core::commit::HistoryReadDiagnostic>,
     run_ids: &[String],
+    source_message: Option<&str>,
 ) {
     result::print_run_error_in_chain(
         console,
@@ -1336,6 +1338,7 @@ fn print_run_error_with_history(
         details,
         history_error,
         run_ids,
+        source_message,
     );
 }
 
