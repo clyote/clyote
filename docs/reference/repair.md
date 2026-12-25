@@ -321,6 +321,9 @@ manifest declares it, in the same folder of the destination.
   read as a date (null, a date-time without a zone, epoch seconds) lies in the folder of the day it was extracted.
   `skip_existing` and `when_changed` look only in the folder of the day they write to, so they do not find a row an
   earlier day left, and write it again.
+  The same happens to a stream partitioned by `_clyote_scope_interval_start` or `_clyote_scope_interval_end`: its
+  folder is the day of the window, and the windows of a repair do not start where those of the live run did. Use
+  `--dedup replace` there: it reads every folder.
 - Content, for `when_changed`, is a SHA-256 over the stream's own columns. Clyote's columns (`_clyote_…`) are
   left out, because they differ between any two extractions. A changed row is written as a second version of its
   key. A reader that wants one row per key ranks the versions, for example by the cursor field, and by
