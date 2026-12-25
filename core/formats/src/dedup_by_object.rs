@@ -298,17 +298,18 @@ fn read_object(
     reference: &ObjectRef,
     meter: &mut RetainedMeter,
     progress: &mut dyn DeduplicationProgress,
-) -> Result<Vec<u8>, ExecutionError> {
+) -> Result<bytes::Bytes, ExecutionError> {
     progress.checkpoint()?;
     let bytes = progress.read_committed(reference, MAX_OBJECT_BYTES)?;
     meter.charge(bytes.len())?;
-    Ok(bytes)
+    Ok(bytes.into())
 }
 
-/// Decodes one committed object row by row.
+/// Decodes one committed object row by row. The Parquet and ORC readers share `bytes`, so the
+/// memory the caller charged for them is what the object takes.
 fn visit_object(
     rule: &Rule<'_>,
-    bytes: &[u8],
+    bytes: &bytes::Bytes,
     meter: &mut RetainedMeter,
     progress: &mut dyn DeduplicationProgress,
     visit: &mut Write<'_>,
@@ -324,8 +325,8 @@ fn visit_object(
             progress,
             &mut |record| visit(meter, record),
         ),
-        DestinationFormat::Parquet => super::decode::visit_parquet_records(
-            bytes,
+        DestinationFormat::Parquet => super::decode::visit_shared_parquet_records(
+            bytes.clone(),
             Some(rule.schema),
             max_bytes,
             max_records,
@@ -333,8 +334,8 @@ fn visit_object(
             meter,
             visit,
         ),
-        DestinationFormat::Orc => super::orc_read::visit_orc_records(
-            bytes,
+        DestinationFormat::Orc => super::orc_read::visit_shared_orc_records(
+            bytes.clone(),
             rule.schema,
             max_bytes,
             max_records,

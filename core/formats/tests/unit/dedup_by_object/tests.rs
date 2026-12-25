@@ -913,3 +913,30 @@ fn the_winners_of_a_merged_stream_leave_the_spill_directory() {
     assert_eq!(of_the_last, [1], "only its own winners are on disk");
     std::fs::remove_dir_all(&spill.dir).unwrap();
 }
+
+#[test]
+fn the_reader_of_a_committed_object_shares_its_bytes() {
+    let (schema, key) = (schema(), vec![vec!["id".to_owned()]]);
+    for format in [DestinationFormat::Parquet, DestinationFormat::Orc] {
+        let mut reads = Reads::default();
+        let objects = write(&mut reads, format, &schema, "shared", &[row(1, "a")], 1);
+        let bytes = bytes::Bytes::from(reads.0[&objects[0].path].clone());
+        let mut rule = colliding_rule(&schema, &key);
+        rule.format = format;
+        let mut shared = false;
+
+        visit_object(
+            &rule,
+            &bytes,
+            &mut RetainedMeter::unbounded(),
+            &mut reads,
+            &mut |_, _| {
+                shared = !bytes.is_unique();
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert!(shared, "{format:?}: the reader holds a copy");
+    }
+}
