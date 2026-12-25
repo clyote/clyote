@@ -18,7 +18,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - **A due run waits for a slot.** A tick of an entry timed by `schedule` alone that finds no free slot, or its previous run going, is held and starts when a run ends, where it was skipped. It counts as `held` and logs `clyote_serve_tick_held`. See [From 0.4.4 to 0.4.5](docs/operations/upgrading.md#from-044-to-045).
 - **The `failure_message` of a manifest's `split_window` is shown** with the error that ends a run whose window cannot be split further, as `Source message:` and in `source_message` with `--json`, as the `error_message` of a retry rule is. See [The message of a rule](docs/reference/clyote-manifest.md#the-message-of-a-rule).
-- **The PostgreSQL connection over TLS** no longer needs `x509-cert` and `der`.
+- **The PostgreSQL connection over TLS** no longer needs `x509-cert` and `der`. It binds SCRAM to a server certificate signed with ECDSA and SHA-512 too.
 
 ### Fixed
 

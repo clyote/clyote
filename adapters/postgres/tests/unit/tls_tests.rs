@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 // keys were not kept.
 const RSA_SHA256: &str = include_str!("tls/rsa-sha256.pem");
 const ECDSA_SHA384: &str = include_str!("tls/ecdsa-sha384.pem");
+const ECDSA_SHA512: &str = include_str!("tls/ecdsa-sha512.pem");
 const ED25519: &str = include_str!("tls/ed25519.pem");
 const RSA_PSS: &str = include_str!("tls/rsa-pss.pem");
 
@@ -43,6 +44,10 @@ fn binds_the_hash_of_the_certificate_by_the_hash_of_its_signature() {
         (
             ECDSA_SHA384,
             "7681878583f2774a9340f1bdaae2029b02b84ede0a6b0ff6cb32eda6d6387ae8d9c0ad16860bf5aa6b76ec74c6c3329e",
+        ),
+        (
+            ECDSA_SHA512,
+            "58f74162a18abf5eee4886ea71573c1bd522acdc35078483695d18c57f65829c2898a59effd0ce3c7729bbe93d38b76997f4703fb2ad20c7a8f11c3e0ce8d07b",
         ),
     ] {
         assert_eq!(
