@@ -48,7 +48,7 @@ pub(super) enum WindowRead {
     /// Read to its last page; `split` when it was split into two windows queued in its place.
     Read { split: bool, ignored: bool },
     /// The stream has read all it needs (a sample, a check, a schema sample), or this window is
-    /// to be read again in halves (`halving`).
+    /// to be read again in shorter ones (`halving`).
     Stop,
 }
 
@@ -141,6 +141,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let mut reset_attempts = 0usize;
         let mut records_since_reset = 0usize;
         let mut halvable = self.halvable(window, interval);
+        if halvable.is_some() {
+            self.watch_span(index);
+        }
         self.begin_window(window, interval);
         'pages: loop {
             crate::sources::failure::set_step("window_pages");

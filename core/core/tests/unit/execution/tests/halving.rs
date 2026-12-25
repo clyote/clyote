@@ -1,5 +1,6 @@
-//! A window that takes a quarter of a limit is read again in halves, from the last commit: every
-//! row once, down to one day, and only with a sink that can drop what it has not committed.
+//! A window that takes a quarter of a limit is read again in shorter ones, from the last commit:
+//! every row once, down to one day, only with a sink that can drop what it has not committed, and
+//! the step doubles back where windows use little.
 use super::safe_points::{Committing, dated, limits, plan_of};
 use super::*;
 
@@ -38,12 +39,63 @@ impl HttpPort for Daily {
             .skip(usize::try_from((page - 1) * 2).unwrap_or_default())
             .take(2)
             .collect();
-        Ok(HttpResponse {
-            status: 200,
-            headers: BTreeMap::new(),
-            body: json!({ "items": items }).to_string().into_bytes(),
-        })
+        Ok(page_of(&items))
     }
+}
+
+fn page_of(items: &[Value]) -> HttpResponse {
+    HttpResponse {
+        status: 200,
+        headers: BTreeMap::new(),
+        body: json!({ "items": items }).to_string().into_bytes(),
+    }
+}
+
+/// A newest-first stream whose requests send both ends of windows of `step` from `start`.
+fn windowed(format: &str, granularity: &str, step: &str, start: &str, page: u64) -> ExecutionPlan {
+    let mut cursor = dated();
+    cursor.as_object_mut().unwrap().remove("oldest_first");
+    cursor["datetime_format"] = json!(format);
+    cursor["cursor_granularity"] = json!(granularity);
+    cursor["step"] = json!(step);
+    cursor["start_datetime"] = json!(start);
+    cursor["end_time_option"] =
+        json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
+    plan_of(cursor, page, |_| {})
+}
+
+fn daily(step: &str, end: u32) -> ExecutionPlan {
+    let mut cursor = dated();
+    cursor.as_object_mut().unwrap().remove("oldest_first");
+    cursor["step"] = json!(step);
+    cursor["cursor_granularity"] = json!("P1D");
+    cursor["end_datetime"] = json!(format!("2026-09-{end:02}"));
+    cursor["end_time_option"] =
+        json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
+    plan_of(cursor, 2, |_| {})
+}
+
+fn extract(
+    plan: &ExecutionPlan,
+    source: &mut dyn HttpPort,
+    sink: &mut Committing,
+    limits: &Limits,
+    states: BTreeMap<usize, Value>,
+) -> ExecutionOutcome {
+    plan.execute_with_cursor_state(
+        source,
+        &mut Secrets::default(),
+        &mut Time::default(),
+        sink,
+        limits,
+        Mode::Extract,
+        &BTreeMap::new(),
+        states,
+        true,
+        None,
+        None,
+    )
+    .unwrap()
 }
 
 /// Windows of `step` from 1 September to day `end`, read with `pages` pages at most.
@@ -54,14 +106,6 @@ fn read(
     pages: usize,
     keeps_rows: bool,
 ) -> (ExecutionOutcome, Committing, Vec<(u64, u64)>) {
-    let mut cursor = dated();
-    cursor.as_object_mut().unwrap().remove("oldest_first");
-    cursor["step"] = json!(step);
-    cursor["cursor_granularity"] = json!("P1D");
-    cursor["end_datetime"] = json!(format!("2026-09-{end:02}"));
-    cursor["end_time_option"] =
-        json!({"type":"RequestOption","inject_into":"request_parameter","field_name":"end"});
-    let plan = plan_of(cursor, 2, |_| {});
     let mut source = Daily {
         records,
         asked: Vec::new(),
@@ -70,21 +114,13 @@ fn read(
         keeps_rows,
         ..Committing::default()
     };
-    let outcome = plan
-        .execute_with_cursor_state(
-            &mut source,
-            &mut Secrets::default(),
-            &mut Time::default(),
-            &mut sink,
-            &Limits { pages, ..limits() },
-            Mode::Extract,
-            &BTreeMap::new(),
-            BTreeMap::new(),
-            true,
-            None,
-            None,
-        )
-        .unwrap();
+    let outcome = extract(
+        &daily(step, end),
+        &mut source,
+        &mut sink,
+        &Limits { pages, ..limits() },
+        BTreeMap::new(),
+    );
     (outcome, sink, source.asked)
 }
 
@@ -102,9 +138,19 @@ fn once_each(ids: &[u64]) -> bool {
 
 #[test]
 fn a_window_too_large_for_the_run_is_halved_and_finishes() {
-    // Sixteen records are nine pages: the sixth of 24 is a quarter.
+    // Sixteen records are nine pages: the sixth of 24 is a quarter. Twelve records were read by
+    // then, over eleven days, so the step is five days.
     let (outcome, sink, asked) = read("P16D", 16, vec![1; 16], 24, false);
-    assert_eq!(asked, times(&[((1, 16), 6), ((1, 8), 5), ((9, 16), 5)]));
+    assert_eq!(
+        asked,
+        times(&[
+            ((1, 16), 6),
+            ((1, 5), 3),
+            ((6, 10), 3),
+            ((11, 15), 3),
+            ((16, 16), 1),
+        ])
+    );
     assert_eq!(sink.ids.len(), 16);
     assert!(once_each(&sink.ids), "{:?}", sink.ids);
     assert_eq!(outcome.report.records, 16);
@@ -119,15 +165,16 @@ fn rows_read_before_a_window_is_halved_arrive_once() {
     records[0] = 1;
     records[8..16].fill(2);
     let (outcome, sink, asked) = read("P8D", 24, records, 32, false);
-    // The halved step stays for the windows after it.
+    // The last window used little, so the one after it is twice as long again.
     assert_eq!(
         asked,
         times(&[
             ((1, 8), 1),
             ((9, 16), 8),
-            ((9, 12), 5),
-            ((13, 16), 5),
-            ((17, 20), 1),
+            ((9, 11), 4),
+            ((12, 14), 4),
+            ((15, 17), 3),
+            ((18, 20), 1),
             ((21, 24), 1),
         ])
     );
@@ -135,6 +182,26 @@ fn rows_read_before_a_window_is_halved_arrive_once() {
     assert!(once_each(&sink.ids), "{:?}", sink.ids);
     assert_eq!(outcome.report.records, 17);
     assert_eq!(outcome.next_cursor_states[&0], json!("2026-09-24"));
+}
+
+#[test]
+fn a_shortened_step_grows_back_and_never_passes_the_manifest() {
+    // Forty records, all in the first eight days.
+    let (_, sink, asked) = read("P8D", 26, vec![5; 8], 64, false);
+    assert_eq!(
+        asked,
+        times(&[
+            ((1, 8), 16),
+            ((1, 3), 8),
+            ((4, 6), 8),
+            ((7, 9), 6),
+            ((10, 12), 1),
+            ((13, 18), 1),
+            ((19, 26), 1),
+        ])
+    );
+    assert_eq!(sink.ids.len(), 40);
+    assert!(once_each(&sink.ids), "{:?}", sink.ids);
 }
 
 #[test]
@@ -152,4 +219,115 @@ fn a_window_is_read_whole_when_the_sink_cannot_drop_its_rows() {
     assert_eq!(asked, times(&[((1, 16), 9)]));
     assert_eq!(sink.ids.len(), 16);
     assert_eq!(outcome.report.records, 16);
+}
+
+#[test]
+fn empty_windows_are_not_read_again_after_a_limit() {
+    // Twelve empty windows of two days, then rows; five pages a run.
+    let mut plan = daily("P2D", 26);
+    plan.set_commit_pace(&json!({}));
+    plan.set_interval_policy(&json!({"limits":{"soft_stop":1}}));
+    let mut records = vec![0; 26];
+    records[24..].fill(2);
+    let limits = Limits {
+        pages: 5,
+        ..limits()
+    };
+    let mut states: BTreeMap<usize, Value> = BTreeMap::new();
+    let mut cursors = Vec::new();
+    let mut written = Vec::new();
+    loop {
+        let mut source = Daily {
+            records: records.clone(),
+            asked: Vec::new(),
+        };
+        let mut sink = Committing::default();
+        let outcome = extract(&plan, &mut source, &mut sink, &limits, states);
+        written.extend(sink.ids);
+        states = outcome.next_cursor_states;
+        cursors.push(states[&0].clone());
+        if !outcome.report.windows_remaining {
+            break;
+        }
+        assert!(cursors.len() < 6, "{cursors:?}");
+    }
+    assert_eq!(
+        cursors,
+        [
+            json!("2026-09-10"),
+            json!("2026-09-19"),
+            json!("2026-09-24"),
+            json!("2026-09-26"),
+        ]
+    );
+    assert_eq!(written, [2500, 2501, 2600, 2601]);
+}
+
+/// Records at the given instants, newest first, a hundred a page.
+struct Instants(Vec<DateTime<Utc>>);
+
+impl HttpPort for Instants {
+    fn send(&mut self, request: &HttpRequest, _: usize, _: Duration) -> Result<HttpResponse> {
+        let url = safe_url(&request.url)?;
+        let parameter = |name: &str| {
+            url.query_pairs()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.into_owned())
+                .ok_or(ExecutionError::Http)
+        };
+        let start = parse_datetime(&parameter("start")?)?;
+        let end = parse_datetime(&parameter("end")?)?;
+        let page: usize = parameter("page")?
+            .parse()
+            .map_err(|_| ExecutionError::Http)?;
+        let from = self.0.partition_point(|at| *at < start);
+        let to = self.0.partition_point(|at| *at <= end);
+        let items: Vec<Value> = (from..to)
+            .rev()
+            .skip((page - 1) * 100)
+            .take(100)
+            .map(|position| {
+                json!({
+                    "id": position + 1,
+                    "date": self.0[position].format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                })
+            })
+            .collect();
+        Ok(page_of(&items))
+    }
+}
+
+#[test]
+fn a_month_of_records_behind_a_two_year_step_loads_over_a_few_runs() {
+    // 10,000 records in the last 30 days, and 100 pages of 100 a run.
+    let month = parse_datetime("2026-08-28T00:00:00Z").unwrap();
+    let mut source = Instants(
+        (0..10_000_i64)
+            .map(|n| month + chrono::Duration::seconds(2_591_940 * n / 10_000 + 30))
+            .collect(),
+    );
+    let mut plan = windowed(
+        "%Y-%m-%dT%H:%M:%SZ",
+        "PT1S",
+        "P2Y",
+        "2024-09-28T00:00:00Z",
+        100,
+    );
+    plan.set_commit_pace(&json!({}));
+    let mut states: BTreeMap<usize, Value> = BTreeMap::new();
+    let mut written = Vec::new();
+    let mut runs = 0;
+    loop {
+        let mut sink = Committing::default();
+        let outcome = extract(&plan, &mut source, &mut sink, &limits(), states);
+        written.extend(sink.ids);
+        states = outcome.next_cursor_states;
+        runs += 1;
+        if !outcome.report.windows_remaining {
+            break;
+        }
+        assert!(runs < 6, "no end: {states:?}");
+    }
+    written.sort_unstable();
+    assert_eq!(written, (1..=10_000).collect::<Vec<u64>>());
 }

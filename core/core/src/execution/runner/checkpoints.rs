@@ -84,6 +84,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         } else {
             // A later window reads the boundary records again, as after a commit.
             let records = self.checkpoint_boundary_at(index, Some(&candidate));
+            self.keep_finished(index, &candidate, &records);
             self.restart_boundary(index, &candidate, records);
         }
         if cursor.end_option.is_some() {
@@ -522,7 +523,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     let (candidate, report, cleanups) =
                         committed.ok_or(ExecutionError::Configuration)?;
                     self.async_cleanup_requests.truncate(cleanups);
-                    self.stop_child_backfill(index, child, candidate, report);
+                    self.stop_child_backfill(index, child, candidate, report)?;
                     return Ok(collected);
                 }
                 Err(error) => return Err(error),
@@ -599,7 +600,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         child: &Stream,
         candidate: Value,
         published: super::ExecutionReport,
-    ) {
+    ) -> Result<()> {
+        // The quality checks do not judge the rows left out.
+        self.sink.discard_uncommitted(index)?;
         self.cursor_candidates.insert(index, candidate);
         let mut published = self.report_as_committed(published);
         published.discard_checkpoint_tail = true;
@@ -609,6 +612,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.note_owed_report(index, child, retries);
         }
         self.sink.windows_remaining(index);
+        Ok(())
     }
 
     /// `published`, the report as of a commit, for a run that ends there with windows left:

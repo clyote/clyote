@@ -1,14 +1,20 @@
 //! A datetime window too large for the run. When one window alone has used a quarter of the run's
 //! requests, pages or records and is not at its end, the run goes back to the stream's last
-//! commit, halves the step and reads the older half first.
+//! commit and reads on in shorter windows: half as long, or half the time between the lowest and
+//! the highest cursor value read, when that is less. So one shrink is enough for records spread
+//! evenly, whichever order the source lists them in. After a window that used less than a
+//! sixteenth of each limit the step doubles again, up to the manifest's.
 //!
-//! It ends: a step is halved only after a quarter of a limit went into one window, and nothing
-//! spent is given back, so that happens three times at most before the limit itself. From there a
-//! window is read as any other, and the limit ends the stream at its last commit.
+//! A burst, many records close together, gives a short span and a step shorter than the time
+//! around it needs: the windows there use little and the step doubles back. A burst that the
+//! shortest window cannot hold is read on, and the limit ends the stream as it ends any window.
+//!
+//! It ends: a step shrinks only after a quarter of a limit went into one window, and nothing
+//! spent is given back, so that happens three times at most before the limit itself.
 
 use std::collections::VecDeque;
 
-use chrono::TimeDelta;
+use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{Map, Value};
 
 use super::Runner;
@@ -20,10 +26,41 @@ use crate::execution::cursor::{
 };
 use crate::execution::{Clock, ExecutionError, HttpPort, Mode, RecordSink, Result};
 
+/// The windows of one stream, so that they can be cut again with another step.
+pub(super) struct Steps {
+    /// The run before the stream's first request.
+    start: Committed,
+    /// The start of the first window the run planned and the end of the last one.
+    first: Value,
+    last: Value,
+    /// The plan left windows after `last` to a later run.
+    more: bool,
+    /// The step in force, once a window was too large.
+    shorter: Option<TimeDelta>,
+}
+
+/// The windows left after a step changed.
+pub(super) struct Cut {
+    pub(super) intervals: VecDeque<(Map<String, Value>, usize)>,
+    pub(super) more_windows: bool,
+    pub(super) last_end: Option<Value>,
+}
+
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
+    /// The windows of stream `index` as planned, from `first` to `last`, with `more` after them.
+    pub(super) fn open_steps(&self, index: usize, first: Value, last: Value, more: bool) -> Steps {
+        Steps {
+            start: self.run_as_it_is(index),
+            first,
+            last,
+            more,
+            shorter: None,
+        }
+    }
+
     /// The requests, pages and records used before `interval` is read, when the run may read it
-    /// again in halves: one stream whose request sends the window's start and end, read window by
-    /// window, and a window longer than the shortest step.
+    /// again in shorter windows: one stream whose request sends the window's start and end, read
+    /// window by window, and a window longer than the shortest step.
     pub(super) fn halvable(
         &self,
         window: &Window<'_>,
@@ -44,7 +81,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             && cursor.end_option.is_some()
             && window.stream.repair_requests_interval_start()
             && self.checkpoints(window.stream, window.partition)
-            && halved_step(cursor, interval).is_some())
+            && shorter_step(cursor, interval, None).is_some())
         .then(|| self.used())
     }
 
@@ -57,8 +94,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .any(|((used, then), limit)| used > then && (used - then).saturating_mul(4) >= limit)
     }
 
-    /// Drop what was read of stream `index` since its last commit, to read the window in halves.
-    /// False when the run cannot: the window is then read on.
+    /// Whether less than a sixteenth of every limit was used since `began`.
+    fn took_little(&self, began: [usize; 3]) -> bool {
+        self.used()
+            .into_iter()
+            .zip(began)
+            .zip(self.count_limits())
+            .all(|((used, then), limit)| used.saturating_sub(then).saturating_mul(16) < limit)
+    }
+
+    /// Drop what was read of stream `index` since its last commit, to read the window again in
+    /// shorter ones. False when the run cannot: the window is then read on.
     pub(super) fn drop_to_halve(&mut self, index: usize) -> Result<bool> {
         if !self.can_go_back(index)
             || self.usage.partitions() >= self.limits.partitions
@@ -70,46 +116,106 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         Ok(true)
     }
 
-    /// The windows left after [`drop_to_halve`](Self::drop_to_halve), in steps half as long as
-    /// `interval`: from where the run went back to, or from `first` when the stream had not
-    /// committed, to `end`. The flag says the run cannot read them all.
-    pub(super) fn halved_windows(
+    /// The windows left after [`drop_to_halve`](Self::drop_to_halve) dropped `interval`: from
+    /// where the run went back to, in a shorter step.
+    pub(super) fn shorten(
         &mut self,
+        steps: &mut Steps,
         cursor: &Cursor,
         index: usize,
         interval: &Map<String, Value>,
-        start: &Committed,
-        first: &Value,
-        end: &Value,
-    ) -> Result<(VecDeque<(Map<String, Value>, usize)>, bool)> {
-        let step = halved_step(cursor, interval).ok_or(ExecutionError::Configuration)?;
-        let from = match self.go_back_to_last_commit(index, start) {
+    ) -> Result<Cut> {
+        let step = shorter_step(cursor, interval, self.span_read(index))
+            .ok_or(ExecutionError::Configuration)?;
+        steps.shorter = Some(step);
+        let from = match self.go_back_to_last_commit(index, &steps.start) {
             // The next request starts after a window's end, and at a value between two pages.
-            Some((value, true)) => parse_cursor_datetime(cursor, &value)?
-                .checked_add_signed(cursor.granularity)
-                .ok_or(ExecutionError::Configuration)?,
+            Some((value, true)) => after(cursor, &value)?,
             Some((value, false)) => parse_cursor_datetime(cursor, &value)?,
-            None => parse_cursor_datetime(cursor, first)?,
+            None => parse_cursor_datetime(cursor, &steps.first)?,
         };
-        let (windows, more) = windows_between(
+        self.cut(steps, cursor, from, step)
+    }
+
+    /// The windows left in a step twice as long, after `interval` used little of the run since
+    /// `began`. `None` when the step stays.
+    pub(super) fn lengthen(
+        &self,
+        steps: &mut Steps,
+        cursor: &Cursor,
+        interval: &Map<String, Value>,
+        began: [usize; 3],
+    ) -> Result<Option<Cut>> {
+        let longest = match cursor.step {
+            Some(CursorStep::Fixed(step)) => step,
+            Some(CursorStep::Months(months)) => TimeDelta::days(31 * i64::from(months)),
+            None => return Ok(None),
+        };
+        let Some(step) = steps.shorter.filter(|step| *step < longest) else {
+            return Ok(None);
+        };
+        if !self.took_little(began) || self.usage.partitions() >= self.limits.partitions {
+            return Ok(None);
+        }
+        let step = step
+            .checked_add(&step)
+            .map_or(longest, |twice| twice.min(longest));
+        steps.shorter = Some(step);
+        let end = interval
+            .get("end_time")
+            .ok_or(ExecutionError::Configuration)?;
+        self.cut(steps, cursor, after(cursor, end)?, step).map(Some)
+    }
+
+    /// The windows of `step` from `from` to the end of those planned, as many as the run can
+    /// still read.
+    fn cut(
+        &self,
+        steps: &Steps,
+        cursor: &Cursor,
+        from: DateTime<Utc>,
+        step: TimeDelta,
+    ) -> Result<Cut> {
+        let (windows, cut_short) = windows_between(
             cursor,
             from,
-            parse_cursor_datetime(cursor, end)?,
+            parse_cursor_datetime(cursor, &steps.last)?,
             step,
             self.limits
                 .partitions
                 .saturating_sub(self.usage.partitions()),
         )?;
-        Ok((
-            windows.into_iter().map(|window| (window, 0)).collect(),
-            more,
-        ))
+        let last_end = if cut_short {
+            windows
+                .last()
+                .and_then(|window| window.get("end_time"))
+                .cloned()
+        } else {
+            Some(steps.last.clone())
+        };
+        Ok(Cut {
+            intervals: windows.into_iter().map(|window| (window, 0)).collect(),
+            more_windows: steps.more || cut_short,
+            last_end,
+        })
     }
 }
 
-/// Half the length of `interval`, in whole units of what the request can say, and no shorter than
-/// a day, or the manifest's own step when that is shorter. `None` when it cannot be shorter.
-fn halved_step(cursor: &Cursor, interval: &Map<String, Value>) -> Option<TimeDelta> {
+/// The instant one granularity after `value`, where the window after it starts.
+fn after(cursor: &Cursor, value: &Value) -> Result<DateTime<Utc>> {
+    parse_cursor_datetime(cursor, value)?
+        .checked_add_signed(cursor.granularity)
+        .ok_or(ExecutionError::Configuration)
+}
+
+/// Half the length of `interval`, or half the time `read` between its lowest and highest cursor
+/// value when that is less; in whole units of what the request can say, and no shorter than a
+/// day, or the manifest's own step when that is shorter. `None` when it cannot be shorter.
+fn shorter_step(
+    cursor: &Cursor,
+    interval: &Map<String, Value>,
+    read: Option<(DateTime<Utc>, DateTime<Utc>)>,
+) -> Option<TimeDelta> {
     if cursor.granularity_months != 0 {
         return None;
     }
@@ -133,8 +239,12 @@ fn halved_step(cursor: &Cursor, interval: &Map<String, Value>) -> Option<TimeDel
     if length <= floor {
         return None;
     }
+    let half = read
+        .map(|(low, high)| high.signed_duration_since(low) / 2)
+        .filter(|half| *half > TimeDelta::zero())
+        .map_or(length / 2, |half| half.min(length / 2));
     let unit_micros = unit.num_microseconds().filter(|micros| *micros > 0)?;
-    let units = (length / 2).max(floor).num_microseconds()? / unit_micros;
+    let units = half.max(floor).num_microseconds()? / unit_micros;
     let step = TimeDelta::microseconds(units.max(1).checked_mul(unit_micros)?);
     (step < length).then_some(step)
 }

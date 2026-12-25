@@ -228,6 +228,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             && stream.repair_requests_interval_start()
             && execution::cursor::coarser_than_a_second(&cursor.format).is_some();
         let mut seen = CursorValues::default();
+        let mut span: Option<(DateTime<Utc>, DateTime<Utc>)> = None;
         for record in records {
             let value = record
                 .get(&cursor.field)
@@ -247,9 +248,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             };
             page.readable += 1;
             if let Some(at) = at {
+                let (low, high) = span.unwrap_or((at, at));
+                span = Some((low.min(at), high.max(at)));
                 seen.finer_than_granularity |= windowed && !on_granularity(cursor, at);
                 seen.finer_than_format |= repeats && !sent_whole(cursor, at);
             }
+        }
+        if let Some(span) = span {
+            self.note_span(window.index, span);
         }
         if seen != CursorValues::default() {
             self.report

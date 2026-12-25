@@ -6,10 +6,12 @@
 //!
 //! A run near one of its limits commits at the next such place and ends the stream there. A run
 //! that reaches the limit first goes back to its last commit: it succeeds, with windows left.
-//! A window too large for the run goes back the same way, to be read in halves (`halving`).
+//! A window too large for the run goes back the same way, to be read in shorter ones (`halving`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
+
+use chrono::{DateTime, Utc};
 
 use super::checkpoints::is_backfill_limit;
 use super::commit_due::{CommitDue, DUE_AFTER_FILES, DUE_AFTER_TABLES, json_bytes};
@@ -37,8 +39,10 @@ pub(in crate::execution) struct StreamCommits {
     unsorted: bool,
     /// The stream has committed in this run.
     committed: bool,
-    /// The window being read is to be read again in halves.
+    /// The window being read is to be read again in shorter ones.
     halve: bool,
+    /// The lowest and the highest datetime cursor value read in that window.
+    span: Option<(DateTime<Utc>, DateTime<Utc>)>,
 }
 
 /// The run as of one commit, or as of the stream's start.
@@ -80,6 +84,7 @@ impl StreamCommits {
             unsorted: false,
             committed: false,
             halve: false,
+            span: None,
         }
     }
 }
@@ -397,6 +402,42 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
     }
 
+    /// A window of stream `index` ended and its commit waits. With nothing written since the
+    /// last one, a run that reaches a limit can still end here: the empty years before an account
+    /// began are not read again.
+    pub(super) fn keep_finished(
+        &mut self,
+        index: usize,
+        cursor: &Value,
+        boundary: &BTreeMap<String, u32>,
+    ) {
+        let commits = self.commits.get(&index);
+        if commits.is_some_and(|commits| commits.due.holds_rows()) {
+            return;
+        }
+        let control = commits
+            .and_then(|commits| commits.kept.as_ref())
+            .is_some_and(|kept| kept.control);
+        self.keep_committed(index, cursor, boundary, true, control);
+    }
+
+    /// Note the cursor values of the window about to be read, from none.
+    pub(super) fn watch_span(&mut self, index: usize) {
+        self.commits_of(index).span = None;
+    }
+
+    /// Records of stream `index` were read with cursor values from `low` to `high`.
+    pub(super) fn note_span(&mut self, index: usize, (low, high): (DateTime<Utc>, DateTime<Utc>)) {
+        if let Some(commits) = self.commits.get_mut(&index) {
+            let (from, to) = commits.span.unwrap_or((low, high));
+            commits.span = Some((from.min(low), to.max(high)));
+        }
+    }
+
+    pub(super) fn span_read(&self, index: usize) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        self.commits.get(&index).and_then(|commits| commits.span)
+    }
+
     /// Whether the stream still knows where to go back to: it has not committed, or the commit
     /// kept is one it can return to.
     pub(super) fn can_go_back(&self, index: usize) -> bool {
@@ -405,7 +446,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .is_none_or(|commits| commits.kept.is_some() || !commits.committed)
     }
 
-    /// Ask for the window being read to be read again in halves.
+    /// Ask for the window being read to be read again in shorter ones.
     pub(super) fn ask_to_halve(&mut self, index: usize) {
         let commits = self.commits_of(index);
         commits.halve = true;
@@ -512,7 +553,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             return Ok(false);
         }
         let control = kept.control;
-        Ok(self.sink.discard_uncommitted(index)? || control)
+        // Rows are counted when a commit waits until it is due: with none written since the
+        // last one, the sink has nothing to leave out.
+        let nothing_written = self.plan.commit_pace.when_due
+            && self
+                .commits
+                .get(&index)
+                .is_some_and(|commits| !commits.due.holds_rows());
+        Ok(nothing_written || self.sink.discard_uncommitted(index)? || control)
     }
 
     /// Whether the run has used its soft share (`limits.soft_stop`) of its time, requests, pages
