@@ -7,7 +7,7 @@ Incremental reads need a cursor: a stream declares a `cursor_field` ([database c
 | Type | Reads | Sync modes | Change capture | Status | Feature |
 |---|---|---|---|---|---|
 | [`api`](api.md) | An HTTP API described by a manifest | `full_refresh`, `incremental` (cursor) | none | Tested | `http` |
-| [`gtfs-realtime`](gtfs-realtime.md) | GTFS Realtime feeds (vehicle positions, trip updates, alerts); a shipped `api` manifest | `full_refresh`, `incremental` (header time) | none | Experimental | `protobuf` |
+| [`gtfs-realtime`](gtfs-realtime.md) | GTFS Realtime feeds (vehicle positions, trip updates, alerts); an `api` manifest, not shipped: `clyote create manifest gtfs-realtime --from-registry` | `full_refresh`, `incremental` (header time) | none | Experimental | `protobuf` |
 | [`postgres`](postgres.md) | Tables | `full_refresh`, `incremental` (cursor) | logical replication: Experimental | Tested | `postgres` |
 | [`mysql`](mysql.md) | Tables | `full_refresh`, `incremental` (cursor) | binlog: Experimental | Tested | `mysql` |
 | [`mssql`](mssql.md) | Tables | `full_refresh`, `incremental` (cursor) | Change Tracking: Experimental | Experimental | `mssql` |

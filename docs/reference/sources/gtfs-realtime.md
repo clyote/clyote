@@ -1,8 +1,13 @@
 # gtfs-realtime source
 
-A shipped native manifest for GTFS Realtime feeds: vehicle positions, trip updates and service
+A native manifest for GTFS Realtime feeds: vehicle positions, trip updates and service
 alerts. It is an `api` source, so a Pipeline names it by id like any manifest; the files are in
-`sources/gtfs-realtime/`.
+`sources/gtfs-realtime/`. The binary does not hold this manifest. Download it into the project before
+a Pipeline names it:
+
+```sh
+clyote create manifest gtfs-realtime --from-registry
+```
 
 ## At a glance
 
@@ -14,7 +19,7 @@ alerts. It is an `api` source, so a Pipeline names it by id like any manifest; t
 | Change capture | No. |
 | What a stream is | One feed URL of the publisher: `vehicle_positions`, `trip_updates` or `alerts`. A record is one entity of the feed. |
 | Required settings | `vehicle_positions_url`, `trip_updates_url`, `alerts_url`. `auth_mode: api_key` and a secret reference `api_key` when the publisher asks for a key. |
-| Against a real server | Not run. The tests read synthetic snapshots through the shipped descriptor. |
+| Against a real server | Not run. The tests read synthetic snapshots through the checked-in descriptor. |
 
 ## How the feed is read
 
