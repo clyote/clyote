@@ -75,7 +75,7 @@ fn spilled_with(
         &mut meter,
         &mut NoopDeduplicationProgress,
         budget,
-        &mut |_, row| {
+        &mut |_, _, row| {
             out.push(row);
             Ok(())
         },
@@ -551,7 +551,8 @@ fn a_committed_object_spills_and_merges_the_same_winners_in_every_format() {
                 1_000,
                 &mut meter,
                 &mut NoopDeduplicationProgress,
-                &mut |_, row| {
+                false,
+                &mut |_, _, row| {
                     out.push(row);
                     Ok(())
                 },
@@ -600,7 +601,7 @@ fn the_spill_merge_reads_a_key_by_its_column_type() {
         &mut meter,
         &mut NoopDeduplicationProgress,
         TINY,
-        &mut |_, _| Ok(()),
+        &mut |_, _, _| Ok(()),
     )
     .unwrap();
     assert_eq!(winners, 1);

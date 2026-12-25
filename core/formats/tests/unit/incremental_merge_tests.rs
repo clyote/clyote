@@ -88,14 +88,14 @@ fn encode(rows: &[Value]) -> Vec<u8> {
 
 fn incremental(
     committed: &[Vec<u8>],
-    new_rows: Vec<Value>,
+    mut new_rows: Vec<Value>,
     meter: &mut RetainedMeter,
 ) -> Option<crate::dedup::IncrementalMerge> {
     match merge_incremental_with_progress(
         DestinationFormat::Avro,
         &schema(),
         committed,
-        new_rows,
+        &mut new_rows,
         &key(),
         Some(&cursor()),
         MAX_RECORDS,
@@ -185,7 +185,7 @@ fn a_key_held_by_two_committed_objects_is_not_merged_incrementally() {
         DestinationFormat::Avro,
         &schema(),
         &committed,
-        vec![row(2, "c", 1)],
+        &mut vec![row(2, "c", 1)],
         &key(),
         Some(&cursor()),
         MAX_RECORDS,
@@ -334,14 +334,14 @@ fn encode_jsonl(rows: &[Value]) -> Vec<u8> {
 fn staged(
     format: DestinationFormat,
     committed: &[Vec<u8>],
-    new_rows: Vec<Value>,
+    mut new_rows: Vec<Value>,
 ) -> (Vec<usize>, Vec<Value>) {
     let mut meter = RetainedMeter::unbounded();
     match merge_incremental_with_progress(
         format,
         &schema(),
         committed,
-        new_rows,
+        &mut new_rows,
         &key(),
         Some(&cursor()),
         MAX_RECORDS,

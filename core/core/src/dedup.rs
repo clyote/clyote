@@ -20,6 +20,19 @@ use std::collections::{BTreeMap, BTreeSet};
 /// run's new records, each. A run may read more than this in total; its merge may not.
 pub const MAX_DEDUP_BYTES: usize = 256 * 1024 * 1024;
 
+/// `12400000` as `12,400,000`, for a message that names a count of rows or of files.
+pub fn grouped_count(count: u64) -> String {
+    let digits = count.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 /// The version of what makes two rows rows of one key. Raise it when two keys that differed
 /// become equal, so that a table deduplicated by the old rule is checked again.
 const KEY_RULE_VERSION: u32 = 1;

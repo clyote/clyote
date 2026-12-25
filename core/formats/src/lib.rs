@@ -21,6 +21,7 @@ mod csv_read;
 mod decimal;
 mod decode;
 mod dedup;
+mod dedup_by_object;
 mod dedup_sink;
 mod dedup_spill;
 mod file_references;

@@ -313,7 +313,7 @@ pub fn merge_output_records(
     format: DestinationFormat,
     schema: &Value,
     committed_objects: &[Vec<u8>],
-    new_records: Vec<Value>,
+    mut new_records: Vec<Value>,
     primary_key: &[Vec<String>],
     cursor: Option<&CursorColumn>,
     max_records: usize,
@@ -323,7 +323,7 @@ pub fn merge_output_records(
         format,
         schema,
         committed_objects,
-        new_records,
+        &mut new_records,
         primary_key,
         cursor,
         max_records,
@@ -334,12 +334,14 @@ pub fn merge_output_records(
     .map(|deduplicated| deduplicated.rows)
 }
 
+/// A refusal that reached no row of `new_records` leaves them there, so the caller can merge the
+/// view another way. The charges of the refused call stay on `meter`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn merge_output_records_with_progress(
     format: DestinationFormat,
     schema: &Value,
     committed_objects: &[Vec<u8>],
-    new_records: Vec<Value>,
+    new_records: &mut Vec<Value>,
     primary_key: &[Vec<String>],
     cursor: Option<&CursorColumn>,
     max_records: usize,
@@ -404,9 +406,10 @@ pub(crate) fn merge_output_records_with_progress(
         records.extend(decoded);
     }
     let committed = records.into_iter().map(|record| (record, false));
-    let current = new_records.into_iter().map(|record| (record, true));
+    let mut current = std::mem::take(new_records).into_iter();
+    let rows = current.len();
     let deduplicated = deduplicate_ranked_with_progress(
-        committed.chain(current),
+        committed.chain(current.by_ref().map(|record| (record, true))),
         KeyRule {
             paths: primary_key,
             columns: &KeyColumns::of(schema),
@@ -416,9 +419,40 @@ pub(crate) fn merge_output_records_with_progress(
         max_bytes,
         progress,
         meter,
-    )?;
+    );
+    if deduplicated.is_err() && current.len() == rows {
+        *new_records = current.collect();
+    }
+    let deduplicated = deduplicated?;
     meter.release(total_object_bytes);
     Ok(deduplicated)
+}
+
+/// The winners of the run's rows alone, in key order, with the rows charged to `meter` as
+/// [`merge_output_records_with_progress`] takes them.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn deduplicate_current(
+    schema: &Value,
+    records: Vec<Value>,
+    primary_key: &[Vec<String>],
+    cursor: Option<&CursorColumn>,
+    max_records: usize,
+    max_bytes: usize,
+    progress: &mut dyn DeduplicationProgress,
+    meter: &mut RetainedMeter,
+) -> Result<Deduplicated, ExecutionError> {
+    deduplicate_ranked_with_progress(
+        records.into_iter().map(|record| (record, true)),
+        KeyRule {
+            paths: primary_key,
+            columns: &KeyColumns::of(schema),
+        },
+        cursor,
+        max_records,
+        max_bytes,
+        progress,
+        meter,
+    )
 }
 
 /// What an incremental merge stages: the committed objects it rewrites, and the rows that replace them.
@@ -458,7 +492,7 @@ pub(crate) fn merge_incremental_with_progress(
     format: DestinationFormat,
     schema: &Value,
     committed_objects: &[Vec<u8>],
-    new_records: Vec<Value>,
+    new_records: &mut Vec<Value>,
     primary_key: &[Vec<String>],
     cursor: Option<&CursorColumn>,
     max_records: usize,
@@ -541,7 +575,7 @@ pub(crate) fn merge_incremental_with_progress(
                 .insert(key.clone(), committed.len())
                 .is_some()
             {
-                return Ok(IncrementalOutcome::Whole(new_records));
+                return Ok(IncrementalOutcome::Whole(std::mem::take(new_records)));
             }
             committed.push((object, key, record));
         }
@@ -560,7 +594,7 @@ pub(crate) fn merge_incremental_with_progress(
         key_bytes = key_bytes.saturating_add(entry);
         winners.insert(key.clone(), (rank, None));
     }
-    for (offset, record) in new_records.into_iter().enumerate() {
+    for (offset, record) in std::mem::take(new_records).into_iter().enumerate() {
         let position = committed.len() + offset;
         if position.is_multiple_of(256) {
             progress.checkpoint()?;
