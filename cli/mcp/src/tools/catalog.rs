@@ -243,6 +243,11 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Output write mode.",
             ),
             optional(
+                "record_as",
+                Kind::Choice(&["json", "fields", "flat"]),
+                "Columns of a record; default fields.",
+            ),
+            optional(
                 "force",
                 Kind::Boolean,
                 "Replace a Pipeline or manifest that exists; a `plan` needs none.",

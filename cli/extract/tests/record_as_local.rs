@@ -2,6 +2,9 @@
 //! read back from the committed rows.
 #![cfg(all(feature = "localfs", any(feature = "http", feature = "files")))]
 
+#[cfg(feature = "http")]
+#[path = "support/companion_binary.rs"]
+mod companion_binary;
 #[path = "support/record_as.rs"]
 mod support;
 
@@ -28,19 +31,29 @@ fn local(workspace: &Workspace, word: &str, store: &str) -> String {
 
 /// The committed rows of the stream under `root`, by their `id`.
 fn committed(root: &Path) -> Vec<Value> {
+    committed_of(root, "orders", "orders", DestinationFormat::Jsonl)
+}
+
+/// The committed rows of `stream` of the pipeline `pipeline` under `root`, by their `id`.
+fn committed_of(
+    root: &Path,
+    pipeline: &str,
+    stream: &str,
+    format: DestinationFormat,
+) -> Vec<Value> {
     let mut store = LocalObjectStore::open_existing(root.to_owned()).unwrap();
-    let key = serde_json::to_string(&(None::<&str>, "orders")).unwrap();
+    let key = serde_json::to_string(&(None::<&str>, stream)).unwrap();
     let mut rows: Vec<Value> = Vec::new();
     let _: Option<_> = read_view_increment(
         &mut store,
-        "orders",
+        pipeline,
         &key,
         TIMEOUT,
         None::<&ViewCursor>,
         |store, identity, batch: &[ObjectRef]| {
             let schema = clyote_core::commit::read_schema_document(
                 store,
-                "orders",
+                pipeline,
                 &identity.schema,
                 TIMEOUT,
             )
@@ -52,7 +65,7 @@ fn committed(root: &Path) -> Vec<Value> {
                     .map_err(|e| format!("{e:?}"))?;
                 rows.extend(
                     clyote_formats::decode_committed_records(
-                        DestinationFormat::Jsonl,
+                        format,
                         &bytes,
                         &schema,
                         identity,
@@ -88,7 +101,56 @@ mod api {
     use serde_json::Value;
 
     use super::support::{Api, Workspace, rendered};
-    use super::{APPEND, committed, local, payloads};
+    use super::{APPEND, committed, committed_of, companion_binary, local, payloads};
+    use clyote_core::execution::DestinationFormat;
+
+    #[test]
+    fn a_transform_stage_reads_the_opened_column() {
+        let workspace = Workspace::new("stage");
+        let api = Api::start(&workspace);
+        let destination = local(&workspace, "flat", "store").replace("jsonl", "parquet");
+        let stage = "transform:
+  names-stage:
+    inputs: [{stream: orders}]
+    outputs:
+      names:
+        sql: names.sql
+        primary_key: [id]
+        schema:
+          type: object
+          properties:
+            id: {type: integer}
+            customer_name: {type: [string, \"null\"]}
+";
+        workspace.write(
+            "pipelines/names.sql",
+            "SELECT id, customer_name FROM orders",
+        );
+        workspace.pipeline(
+            &api.source(),
+            &destination,
+            "incremental",
+            &format!("{APPEND}{stage}"),
+        );
+        let transform =
+            companion_binary::companion_binary("clyote-transform-cli", "clyote-transform");
+        let output = workspace.run_with(
+            "stage-1",
+            "CLYOTE_TRANSFORM_BIN",
+            transform.to_str().unwrap(),
+        );
+        assert!(output.status.success(), "{}", rendered(&output));
+
+        let rows = committed_of(
+            &workspace.0.join("store"),
+            "names-stage--names",
+            "names",
+            DestinationFormat::Parquet,
+        );
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[0]["customer_name"], "Ana");
+        assert!(rows[1]["customer_name"].is_null(), "{rows:?}");
+    }
 
     #[test]
     fn each_value_writes_its_columns_and_the_same_payload() {

@@ -264,6 +264,19 @@
           "help": "How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append"
         },
         {
+          "long": "--record-as",
+          "value_name": "RECORD_AS",
+          "value_type": "string",
+          "possible_values": [
+            "json",
+            "fields",
+            "flat"
+          ],
+          "required": false,
+          "repeatable": false,
+          "help": "How a record becomes the columns of its table. Default fields: one for each field, objects as JSON"
+        },
+        {
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",

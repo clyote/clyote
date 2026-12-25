@@ -357,6 +357,33 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
 }
 
 #[test]
+fn create_pipeline_tool_passes_record_as() {
+    let dir = scenario_dir("create-record-as");
+    let data = dir.join("work/data");
+    let mut session = Session::start(&dir, &[], &[]);
+    let plan = session.call(
+        "create_pipeline",
+        json!({
+            "name": "pokemon", "source": "pokeapi", "destination": "local",
+            "destination_value": [format!("path={}", data.display()), "format=parquet"],
+            "record_as": "flat", "plan": true
+        }),
+    );
+    assert_eq!(plan["isError"], false, "{plan}");
+    let content = plan["structuredContent"]["output"]["content"]
+        .as_str()
+        .expect("a plan holds the Pipeline");
+    assert!(content.contains("record_as: flat"), "{content}");
+    let refused = session.call(
+        "create_pipeline",
+        json!({"name": "pokemon", "source": "pokeapi", "record_as": "nested", "plan": true}),
+    );
+    assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"]);
+    assert_no_child_ran(&refused);
+    session.finish();
+}
+
+#[test]
 fn validate_confines_the_pipelines_listed_in_a_serve_project() {
     let dir = scenario_dir("serve-project-guard");
     let work = dir.join("work");
@@ -3236,7 +3263,8 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                 "source_secret": ["token=env:SOURCE_TEST_TOKEN"],
                 "destination_secret": ["token=env:DESTINATION_TEST_TOKEN"],
                 "destination_value": [format!("path={}", work.join("pokemon").display()), "format=parquet"],
-                "stream": ["pokemon"], "mode": "full_refresh", "write_mode": "append", "dir": ".", "force": true
+                "stream": ["pokemon"], "mode": "full_refresh", "write_mode": "append",
+                "record_as": "json", "dir": ".", "force": true
             }),
         ),
         (

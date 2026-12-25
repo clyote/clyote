@@ -197,6 +197,23 @@ fn validate() -> Value {
             "cursor_definition_sha256": string(),
             "selected_streams": counter(),
             "ignored_streams": ignored,
+            "record_as": object(
+                json!({
+                    "value": {"type": "string", "description": "`json` or `flat`."},
+                    "streams": {
+                        "type": "array",
+                        "items": object(
+                            json!({
+                                "stream": string(),
+                                "columns": counter(),
+                                "objects_opened": counter()
+                            }),
+                            &["stream", "columns", "objects_opened"],
+                        )
+                    }
+                }),
+                &["value", "streams"],
+            ),
             "insecure_transport": object(
                 json!({
                     "insecure_http_hosts": {"type": "array", "items": string()},

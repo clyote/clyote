@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- **`record_as` of a destination says how a record becomes columns:** `json` keeps only the key and cursor columns beside the whole record, `fields` (the default, and what runs today) gives one column for each field, and `flat` gives one column for each field inside the declared objects, such as `customer_name`. The record kept in `_clyote_record_json` and the row id are the same with each. `create pipeline` takes `--record-as` and asks for it at a terminal, `validate` says what `flat` opens, `show destination --json` shows the values and the name limit, and the MCP tool `create_pipeline` takes it. See [How a record becomes columns](docs/reference/record-as.md).
+
 ### Fixed
 
 - **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged.

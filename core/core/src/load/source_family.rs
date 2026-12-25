@@ -633,6 +633,7 @@ pub(super) fn load_registered_source(
     )?;
     if let Some(authored) = authored.filter(|_| record_as != super::record_as::RecordAs::Fields) {
         plan.set_record_columns(crate::mapping::RecordColumns::new(
+            record_as.word(),
             &stream_names,
             &authored,
             &destination,

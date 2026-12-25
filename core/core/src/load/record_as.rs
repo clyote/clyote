@@ -31,7 +31,7 @@ pub(super) enum RecordAs {
 }
 
 impl RecordAs {
-    fn word(self) -> &'static str {
+    pub(super) fn word(self) -> &'static str {
         match self {
             Self::Json => "json",
             Self::Fields => "fields",

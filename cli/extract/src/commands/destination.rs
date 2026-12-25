@@ -158,6 +158,7 @@ fn describe(id: &str, json: bool) -> Result<(), String> {
             "dual_source": flag("dual_source"),
             "cdc_supported": flag("cdc_supported"),
             "schema_drift": entry.manifest.get("schema_drift").cloned().unwrap_or(serde_json::Value::Null),
+            "record_as": entry.manifest.get("record_as").cloned().unwrap_or(serde_json::Value::Null),
             "values": values.iter().map(|value| value.to_json()).collect::<Vec<_>>(),
         });
         if let Some(feature) = feature {

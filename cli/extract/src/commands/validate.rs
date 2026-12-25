@@ -31,6 +31,9 @@ struct ReportWithNotices<'a> {
     /// Present only when a stage's tables keep rows the source no longer has.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_rows_notice: Option<String>,
+    /// Present only with `record_as: json` or `flat`: the columns of each stream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    record_as: Option<serde_json::Value>,
     /// The streams with `protect`, and what is done to each field.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     protected: Vec<clyote_core::protect::ProtectedStream>,
@@ -121,6 +124,45 @@ fn experimental_report(destination_type: &str) -> Option<serde_json::Value> {
 fn insecure_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde_json::Value> {
     let hosts = loaded.plan.insecure_http_hosts().entries();
     (!hosts.is_empty()).then(|| super::insecure_transport::report(&hosts))
+}
+
+/// One line for each stream that `record_as: json` or `flat` writes, with what `flat` opened.
+fn record_as_lines(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> {
+    let word = loaded.plan.record_as();
+    loaded
+        .plan
+        .record_as_streams()
+        .into_iter()
+        .map(|(stream, columns, objects)| {
+            let columns = counted(columns, "column");
+            let line = format!("{stream}: record as {word}, {columns}");
+            match objects {
+                _ if word != "flat" => line,
+                0 => format!("{line}, no object opened"),
+                _ => format!("{line}, {} opened", counted(objects, "object")),
+            }
+        })
+        .collect()
+}
+
+/// The `record_as` block of the JSON report, when it is not `fields`.
+fn record_as_report(loaded: &clyote_core::ValidatedConfiguration) -> Option<serde_json::Value> {
+    let word = loaded.plan.record_as();
+    (word != "fields").then(|| {
+        let streams: Vec<serde_json::Value> = loaded
+            .plan
+            .record_as_streams()
+            .into_iter()
+            .map(|(stream, columns, objects_opened)| {
+                serde_json::json!({
+                    "stream": stream,
+                    "columns": columns,
+                    "objects_opened": objects_opened,
+                })
+            })
+            .collect();
+        serde_json::json!({"value": word, "streams": streams})
+    })
 }
 
 /// The warnings of `loaded`: those of its cursor formats, then the missing place of its control
@@ -481,6 +523,7 @@ impl Checked {
             && loaded.plan.interval_shorter_than_deadline().is_none()
             && !is_experimental(&loaded.destination_type)
             && loaded.plan.protection().is_empty()
+            && loaded.plan.record_as() == "fields"
             && load_warnings(loaded).is_empty()
     }
 
@@ -504,6 +547,7 @@ impl Checked {
             experimental_destination: experimental_report(&loaded.destination_type),
             parallel_notice: self.held.clone(),
             kept_rows_notice: self.kept.clone(),
+            record_as: record_as_report(loaded),
             protected: super::protected::streams(loaded),
             protect_notice: super::protected::unrecorded(loaded),
             warnings: load_warnings(loaded),
@@ -574,6 +618,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             }
             clyote_runtime::outln!("{}", said("Pipeline", &checked_line(pipeline, &loaded)));
             let protected = [
+                record_as_lines(&loaded),
                 super::protected::lines(&loaded),
                 super::protected::warnings(&loaded),
                 super::notify::lines(&document, Some(&loaded)),

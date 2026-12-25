@@ -1400,6 +1400,7 @@ fn when_changed_sees_a_change_in_the_payload_of_json() {
     let mut plan = parquet_plan_over(|_| {}, schema.clone());
     let destination = json!({"schema": schema});
     plan.set_record_columns(crate::mapping::RecordColumns::new(
+        "json",
         &[Some("items".to_owned())],
         &destination,
         &destination,

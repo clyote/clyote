@@ -731,6 +731,21 @@ impl ExecutionPlan {
         self.record_columns.of(index)
     }
 
+    /// The `destination.record_as` this run writes with: `fields` without the key.
+    pub fn record_as(&self) -> &'static str {
+        self.record_columns.word()
+    }
+
+    /// With `record_as: json` or `flat`, each selected stream with the number of columns of its
+    /// schema as written and the number of objects opened into them. Empty with `fields`.
+    pub fn record_as_streams(&self) -> Vec<(&str, usize, usize)> {
+        self.selected
+            .iter()
+            .filter_map(|&index| self.record_columns.of(index))
+            .map(crate::mapping::StreamColumns::summary)
+            .collect()
+    }
+
     /// The destination schema of the stream as it was before `record_as` chose its columns: the
     /// form a value arrives in is read from it, so that the record is that of `fields`.
     pub(crate) fn authored_schema_of(&self, index: usize) -> Option<&Value> {

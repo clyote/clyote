@@ -176,6 +176,8 @@ The word after `validate` says what is checked. A value that is a file is checke
 | `clyote validate project <file>` | The serve project and every Pipeline it lists. |
 | `clyote validate` | Every pipeline and every manifest of the project and of the configuration directory. A serve project is checked by its file only. |
 
+For a Pipeline with [`record_as`](record-as.md) `json` or `flat`, `validate pipeline` adds one line for each stream, such as `orders: record as flat, 5 columns, 2 objects opened`, and `--json` has `record_as`. `show destination <name> --json` shows the values of `record_as` the destination takes.
+
 `clyote validate` alone exits with `0` when all is valid and `2` when anything is not. A folder with no
 pipeline and no manifest is refused with `CLY-VALIDATE-BUNDLE-EMPTY`.
 
@@ -362,6 +364,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. |
 | `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the key columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
 | `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default `overwrite` when every stream is a full refresh and the destination has it, else `append`; the output says which. When that `append` comes with streams read in full, whose rows every run would add again, a warning names them and says what to change; with `--json` and over MCP it is in `warnings`. |
+| `--record-as json\|fields\|flat` | [`destination.record_as`](record-as.md): the columns of the table. Default `fields`, which writes no key. It needs `--destination`. At a terminal it is asked after the destination question, or with `--interactive`, for a destination that offers more than one value. `json` writes no schema for a manifest source. |
 | `--dir PATH` | The project directory; defaults to the current directory. No git command is run. |
 | `--force` | Replace generated files that already exist. A path that holds a link is always refused. |
 | `--interactive` | Ask for every value the flags did not give, optional ones too. Needs a terminal on stdin. Excludes `--yes`. |

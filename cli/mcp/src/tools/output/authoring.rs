@@ -255,6 +255,7 @@ fn destination_describe() -> Value {
             "dual_source": {"type": "boolean"},
             "cdc_supported": {"type": "boolean"},
             "schema_drift": {"description": "The schema drift policy the destination declares, `null` when it declares none."},
+            "record_as": {"description": "The words of `record_as` the destination takes and its longest column name, `null` when it declares none."},
             "values": value_description(),
             "feature": {"type": "string", "description": "The Cargo feature to rebuild with, when the type is not available."},
             "specification": {"type": "object", "description": "The JSON Schema of the Destination document; only a destination this build compiles has one."}
@@ -271,6 +272,7 @@ fn destination_describe() -> Value {
             "dual_source",
             "cdc_supported",
             "schema_drift",
+            "record_as",
             "values",
         ],
     )

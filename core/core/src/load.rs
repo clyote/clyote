@@ -986,6 +986,7 @@ fn load_resolved_documents(
     )?;
     if let Some(authored) = authored.filter(|_| record_as != record_as::RecordAs::Fields) {
         plan.set_record_columns(crate::mapping::RecordColumns::new(
+            record_as.word(),
             &schema_drift::names_of(&source),
             &authored,
             &destination,

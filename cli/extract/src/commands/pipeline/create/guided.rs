@@ -22,6 +22,7 @@ use crate::commands::{
     values::{Role, values_of},
 };
 use clyote_core::product::command::CLI;
+use clyote_core::product::document::VIEW_KIND;
 use clyote_core::secrets::EnvSecrets;
 use clyote_runtime::view;
 use serde_json::{Map, Value};
@@ -242,6 +243,61 @@ pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>,
             _ => Err("not a destination of the list".to_owned()),
         },
     )
+}
+
+/// How each record is written, asked where the destination writes its records in more than one
+/// way. `None` where there is one way only, which is not asked.
+pub(super) fn record_as(
+    prompter: &mut dyn Prompter,
+    destination: &str,
+    source_kind: &str,
+) -> Result<Option<String>, Vec<Problem>> {
+    // A view reads a table whose columns are chosen, and a files source gives an object as text,
+    // which `flat` cannot open: the load would refuse the answer after every question.
+    let entry = clyote_core::destinations::catalog_entry(destination);
+    let offered: Vec<&str> = entry
+        .as_ref()
+        .and_then(|entry| entry.manifest.get("record_as")?.get("values")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|word| source_kind != "files" || *word != "flat")
+        .collect();
+    if source_kind == VIEW_KIND || offered.len() < 2 {
+        return Ok(None);
+    }
+    prompter.tell(
+        "How should each record become columns? Every table also keeps the whole record as JSON.",
+    );
+    prompter.tell(
+        r#"For the record {"id": 7, "customer": {"name": "Ana"}, "items": [1, 2]}, with key id:"#,
+    );
+    for (word, line) in [
+        (
+            "fields",
+            "  fields  id, customer, items; objects and lists as JSON (default)",
+        ),
+        (
+            "flat",
+            "  flat    id, customer_name, items; objects opened into columns",
+        ),
+        ("json", "  json    id only; the key and cursor columns"),
+    ] {
+        if offered.contains(&word) {
+            prompter.tell(line);
+        }
+    }
+    ask(
+        prompter,
+        "Record as [fields]:",
+        "--record-as",
+        |answer| match answer {
+            "" => Ok("fields".to_owned()),
+            word if offered.contains(&word) => Ok(word.to_owned()),
+            _ => Err(format!("one of {}", offered.join(", "))),
+        },
+    )
+    .map(Some)
 }
 
 /// The base URL and the request path of an address: everything up to its last segment, and that
