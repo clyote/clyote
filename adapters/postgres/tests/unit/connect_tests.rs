@@ -1,7 +1,7 @@
 //! Sign-in and refusal against a PostgreSQL that takes only `hostssl` with SCRAM, through
 //! `connect_client` as the product calls it. `dev/scripts/test-postgres-tls.sh` starts the server,
-//! names its port, and sets `SSL_CERT_FILE` to its certificate authority, or leaves it unset for
-//! the test that needs the authority to be unknown.
+//! names its port, and sets `SSL_CERT_FILE` to its certificate authority, or leaves it out for the
+//! test that needs the authority to be unknown (cargo then names the store of the system).
 use super::*;
 use postgres::config::ChannelBinding;
 use std::net::{IpAddr, Ipv4Addr};
@@ -64,7 +64,6 @@ fn a_result_of_several_mebibytes_comes_back_whole_over_tls() {
 #[test]
 #[ignore = "run with dev/scripts/test-postgres-tls.sh"]
 fn a_server_of_an_unknown_authority_is_refused() {
-    assert!(std::env::var_os("SSL_CERT_FILE").is_none());
     let result = connect_client(&mut options("127.0.0.1"), SslMode::Require, None);
     assert!(matches!(result, Err(ExecutionError::Http)));
     let why = handshake_refusal(options("127.0.0.1"));

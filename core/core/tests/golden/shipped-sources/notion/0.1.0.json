@@ -1,0 +1,114 @@
+{
+  "id": "notion",
+  "lowered_sha256": "bb905b43b4fd41c0587b0826d580aa228a2e5c9cf30eaab618e81ee1470f001b",
+  "manifest_sha256": "47c7adf05b3d2f18c5c4ef22d25d06758ddd87f205d92a37b0774f774335ff4a",
+  "streams": [
+    {
+      "cursor_definition_sha256": "3a5f995655adff855b03d5f19be2899e96bdadd285821c13ed0737e2d7ac3b96",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"data_sources\"]",
+        "version": 1
+      },
+      "definition_sha256": "fa228b5ab588b666329b47a306b400ac56297c022fb748be27d47454f6792951",
+      "name": "data_sources",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "4df2b14eef136453159477a5bbe09cc3c9873da6be5104d60fed008d81ae077c",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "a847de5c07258e5d506633b17ba470877575c8396e832ddedbe47544acf8b01c",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"pages\"]",
+        "version": 1
+      },
+      "definition_sha256": "e206336c5459fba97c2ca59374daab15f76f82740bcdc20bf35e2dd460940ace",
+      "name": "pages",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "ac355026d5a9f4202e442e48322085606d3b0d87eb73d0aeaf3fc5e79f112343",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "567be5dafa6d8e01ecec710bee77d3c1c82e3b5714edd0088cfb775f805368f0",
+      "cursor_field": "last_edited_time",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "last_edited_time",
+          "format": "%Y-%m-%dT%H:%M:%S.%3fZ",
+          "kind": "datetime",
+          "scope": "partition"
+        },
+        "partitions": [
+          {
+            "field": "data_source_id",
+            "incremental_dependency": false,
+            "key": "id",
+            "parents": [
+              "[null,\"data_sources\"]"
+            ],
+            "router": "parent"
+          }
+        ],
+        "stream": "[null,\"data_source_rows\"]",
+        "version": 1
+      },
+      "definition_sha256": "d73b797c08899130697e3e245f08a24f00afc57dcececcf4d796c9db0f34cf1a",
+      "name": "data_source_rows",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "9879c75e296f383475a1febdbe69d8022bbb1f2c040d65e664784401ea8905dd",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "2075b773dcc70cc250728b74bf0cfd984763a3ff73d4480d13c89cdc330c83b5",
+      "cursor_field": null,
+      "cursor_meaning": {
+        "stream": "[null,\"users\"]",
+        "version": 1
+      },
+      "definition_sha256": "bc4b5a167f148556941680a545cf4e380fb1e87b6e1fe29a5485b7d6f682e48c",
+      "name": "users",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "6c71b31aebef19a73cdcb5c66151359b59d63fc26042f235ab4e6d9c9bd87f2a",
+      "source_mode": "full_refresh",
+      "supported_sync_modes": [
+        "full_refresh"
+      ]
+    }
+  ],
+  "version": "0.1.0"
+}
