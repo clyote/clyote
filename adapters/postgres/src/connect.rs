@@ -1,9 +1,9 @@
 //! TLS and client-certificate setup for the PostgreSQL wire client.
+use crate::tls::MakeConnector;
 use clyote_core::execution::ExecutionError;
 use postgres::config::SslMode;
 use postgres::{Config, NoTls};
 use std::sync::Arc;
-use tokio_postgres_rustls::MakeRustlsConnect;
 
 pub(super) fn connect_client(
     options: &mut Config,
@@ -52,7 +52,7 @@ fn tls_connector(
         Vec<rustls::pki_types::CertificateDer<'static>>,
         rustls::pki_types::PrivateKeyDer<'static>,
     )>,
-) -> Result<MakeRustlsConnect, ExecutionError> {
+) -> Result<MakeConnector, ExecutionError> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = rustls_platform_verifier::Verifier::new(Arc::clone(&provider))
         .map_err(|_| ExecutionError::Configuration)?;
@@ -67,5 +67,5 @@ fn tls_connector(
             .map_err(|_| ExecutionError::Configuration)?,
         None => builder.with_no_client_auth(),
     };
-    Ok(MakeRustlsConnect::new(config))
+    Ok(MakeConnector::new(config))
 }
