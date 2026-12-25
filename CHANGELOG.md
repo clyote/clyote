@@ -19,6 +19,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 ### Security
 
 - **`protect` follows names joined with dots.** A source can send `address.street`, or the first names of a longer path such as `a.b` of `a.b.c`, as one key: the field under it is hashed or dropped, and such a key in another spelling is refused with `CLY-PROTECT-FIELD-MISMATCH`.
+- **The download address of an export job is no longer written to the control records.** A retry of the run asks the provider for it again, and a retry after the job's time limit fails where the stored address was tried before. [Erase it](docs/operations/personal-data.md#erase-it) says how to remove what earlier releases wrote.
 
 ## [0.4.2] - 2026-12-25
 

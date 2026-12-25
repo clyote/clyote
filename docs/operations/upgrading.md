@@ -5,6 +5,7 @@
 Your data, state and documents stay where they are.
 
 - **A date needs a year of four digits.** A source that writes `25-12-24` in a column of type `date`, or in a timestamp without a zone, had these days stored in the year 25. They are now treated as any other text that is not a date: null and counted, or a stopped run where the column is required, where the table cannot take it, or where a `files` stream declares it. To keep the text, declare the column as a string. Rows already loaded keep the day of the year 25.
+- **A download address of an export job is not kept.** A retry of a run whose download failed polls the job again for the address. After the job's time limit such a retry fails with `CLY-EXECUTION-SOURCE-JOB-CONTROL`, where an earlier release tried the address it had stored: start a new run, which creates the job again.
 
 ## From 0.4.0 to 0.4.2
 

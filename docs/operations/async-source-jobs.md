@@ -16,6 +16,13 @@ Successful creation persists the provider job identifier; later attempts can
 resume polling or download without creating a new export. Polling, target
 lookup, download, and cleanup retain their compiled bounded retry policies.
 
+A download address is not written to the control records, because it can carry
+its own permission to read the file. A later attempt of the same run polls the
+job again and uses the address the provider gives then. A retry after the job's
+time limit fails with `CLY-EXECUTION-SOURCE-JOB-CONTROL`; a new run creates the
+job again. A target that is an identifier, from which the `download_request`
+builds its own URL, is stored as before.
+
 An explicit manifest `IGNORE` for a non-success response means no data. During
 creation, polling, target lookup, or download, Clyote persists `Skipped` before
 returning success with no records. A skipped creation has no provider job ID;
@@ -62,7 +69,7 @@ A credentialed download goes only to an origin Clyote trusts:
 
 An origin is scheme, host and port. A different port, `http`, or a host that only
 starts with a trusted name is a different origin. Clyote checks the target before
-it builds the request, and again when a stored target is reused on recovery, so
+it builds the request, also when a release before 0.4.3 stored the target, so
 no credential is attached and no request is sent to an untrusted target. The
 run fails with `CLY-EXECUTION-DOWNLOAD-ORIGIN-REFUSED`. That error names no URL.
 
@@ -91,10 +98,10 @@ A download with no credential (a pre-signed URL on another host, with
 The new field is absent from existing pipelines, so their document hashes and
 job identities do not change. Clyote computes a job's identity from the request
 shape and configuration, not from this list. The origin list is read each time a
-plan is compiled, and a stored download target is checked against the current list
-before its request: a `Completed` job whose stored target is no longer trusted
-fails with `DownloadOriginRefused` and sends nothing, and the same job downloads
-once the origin is trusted again. Adding the field to a pipeline file still
+plan is compiled, and an address that a release before 0.4.3 stored is checked
+against the current list before its request: a `Completed` job whose stored target
+is no longer trusted fails with `DownloadOriginRefused` and sends nothing, and the
+same job downloads once the origin is trusted again. Adding the field to a pipeline file still
 changes that file's own hash, as any edit does. This behavior is covered by offline
 tests against fake HTTP; it has not been exercised against a live provider.
 

@@ -693,17 +693,22 @@ fn execute_async_job_attempt<C: Clock + ?Sized>(
                     .filter(|target| !target.is_empty() && target.len() <= 16_384)
                     .ok_or(ExecutionError::Response)?;
                 check_download_target(target, target_is_id)?;
-                record.mark_completed(target.to_owned())?;
-                check_cancelled()?;
-                control.before_effect(clock.now())?;
-                let timeout = control.bound_timeout(clock.now(), remaining(clock.elapsed())?)?;
-                generation = Some(control.compare_and_swap_source_job_record(
-                    &key,
-                    generation,
-                    record.encode()?,
-                    clock.now(),
-                    timeout,
-                )?);
+                // An address can carry its own permission to read the data, so only an id is
+                // stored. The job stays running, and a later attempt asks for the address again.
+                if target_is_id {
+                    record.mark_completed(target.to_owned())?;
+                    check_cancelled()?;
+                    control.before_effect(clock.now())?;
+                    let timeout =
+                        control.bound_timeout(clock.now(), remaining(clock.elapsed())?)?;
+                    generation = Some(control.compare_and_swap_source_job_record(
+                        &key,
+                        generation,
+                        record.encode()?,
+                        clock.now(),
+                        timeout,
+                    )?);
+                }
                 check_cancelled()?;
                 control.before_effect(clock.now())?;
                 let timeout = control.bound_timeout(clock.now(), remaining(clock.elapsed())?)?;

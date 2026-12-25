@@ -890,9 +890,16 @@ fn async_retriever_creates_polls_downloads_decodes_and_resumes_by_logical_run() 
         Some("export-file")
     );
 
-    // A later attempt of the same logical run reuses the completed record and
-    // downloads again so output can be rebuilt after an uncommitted attempt.
-    let mut resume_http = AsyncHttp::new(vec![(200, download_body)]);
+    // A later attempt of the same logical run keeps the provider job, asks for the download
+    // address again and downloads so output can be rebuilt after an uncommitted attempt.
+    let mut resume_http = AsyncHttp::new(vec![
+        (
+            200,
+            br#"{"status":"DONE","download_url":"https://files.example.invalid/job-1.json"}"#
+                .to_vec(),
+        ),
+        (200, download_body),
+    ]);
     let mut resumed_sink = Sink::default();
     execute_async_fixture(
         &plan,
@@ -903,9 +910,13 @@ fn async_retriever_creates_polls_downloads_decodes_and_resumes_by_logical_run() 
         &Limits::default(),
     )
     .unwrap();
-    assert_eq!(resume_http.requests.len(), 1);
+    assert_eq!(resume_http.requests.len(), 2);
     assert_eq!(
         resume_http.requests[0].0,
+        "https://api.example.invalid/exports/job-1"
+    );
+    assert_eq!(
+        resume_http.requests[1].0,
         "https://files.example.invalid/job-1.json"
     );
 
@@ -1334,7 +1345,8 @@ fn source_adapter_read_failure_keeps_async_job_available_for_recovery() {
         .filter_map(|(_, bytes)| super::source_job::SourceJobRecord::decode(bytes).ok())
         .next()
         .expect("the provider job is durably resumable");
-    assert_eq!(job.status, super::source_job::SourceJobStatus::Completed);
+    assert_eq!(job.status, super::source_job::SourceJobStatus::Running);
+    assert!(job.download_target.is_none());
     assert_eq!(job.provider_job_id.as_deref(), Some("job-read-failure"));
 }
 
