@@ -607,3 +607,10 @@ fn the_spill_merge_reads_a_key_by_its_column_type() {
     drop(session);
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_row_with_the_private_number_key_comes_out_as_it_went_in() {
+    let row = json!({"id": 1, "a": {"$serde_json::private::Number": "1"}});
+    let out = spilled(&[(row.clone(), true)], &id_key(), None).unwrap();
+    assert_eq!(out, vec![row]);
+}

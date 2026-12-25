@@ -408,8 +408,11 @@ where
                         state.bytes -= bytes.len();
                         queue.changed.notify_all();
                         drop(state);
-                        let records =
-                            serde_json::from_slice(&bytes).map_err(|_| ExecutionError::Response)?;
+                        // The strict reader: plain serde_json reads an object under its private
+                        // number key as a number.
+                        let Ok(Value::Array(records)) = crate::parse_strict_json(&bytes) else {
+                            return Err(ExecutionError::Response);
+                        };
                         // The queued bytes are gone and the decoded page is the consumer's.
                         drop((bytes, permit));
                         if panicked.load(Ordering::Acquire) {

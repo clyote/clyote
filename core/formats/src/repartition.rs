@@ -323,8 +323,8 @@ impl<O: ObjectPort> RepartitionWriter<O> {
             // Reserve for JSON tree nodes and object-map overhead as well as string contents.
             let payload_charge = payload.len().saturating_mul(64);
             meter.charge(payload_charge)?;
-            let mut original: Value =
-                serde_json::from_str(payload).map_err(|_| ExecutionError::Response)?;
+            let mut original = clyote_core::parse_strict_json(payload.as_bytes())
+                .map_err(|_| ExecutionError::Response)?;
             let object = original.as_object_mut().ok_or(ExecutionError::Response)?;
             if self.mapping.source_partitioned {
                 // An earlier maintenance preserves the original payload verbatim, so it
