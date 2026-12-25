@@ -2,6 +2,7 @@
 //! object port of one store, forwarded in full as the runtime uses them (including listing and
 //! exact-generation deletion of control objects), so that a clone is another handle on the same
 //! objects. Generic over the storage client; the emulator tests use it with the S3 client.
+// Each test binary that includes this file uses a part of it.
 #![allow(dead_code)]
 use clyote_core::{
     commit::{CasResult, CommitControlPort, CommitError, ListedObject, ObjectRef, VersionedObject},
