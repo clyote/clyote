@@ -32,6 +32,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **Batch mode of `enrich` makes its job for a window of thousands of calls.** The record of the job held the response schema once for each call and passed the 1 MiB a record may take, so every run stopped with `ENR-RESULT-CACHE-FAILED` before the model was asked. Each schema is kept once now, what does not fit goes in the next job, and one schema too large for any job stops the run with `ENR-BATCH-SCHEMA-TOO-LARGE`. A job left open by 0.4.2 is collected as before.
 - **`ndjson` streaming sources** read the last line of a response the server ends without a line feed, when it is a whole JSON object. It was dropped.
 - A run stopped because the windows of a parent stream pass `limits.max_partitions` says how many are needed.
 - A cursor of format `%Y-%m-%dT%H:00:00.0000000%z` is read. No value in it was read before.

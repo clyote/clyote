@@ -239,10 +239,11 @@ A run does what is due, in this order:
    least `min_items` calls wait or the oldest has waited `max_wait_seconds`. Rows that ask the same (the same model,
    prompt, input and settings) make one call: it is sent once, and every such row gets its answer. `min_items`,
    `queued_calls` and `max_calls_per_run` count these different calls, not rows, so a small window with many repeats
-   may wait until `max_wait_seconds`. At most 50,000 calls and 64 MiB of
-   requests go in one job (a larger request goes alone); the rest wait for the next submission. A call that reads the answer of another (a summary of a transcript) has no text
-   to send before that answer arrives, so it goes in a later job: a window with such operations takes one submit
-   interval per step.
+   may wait until `max_wait_seconds`. At most 50,000 calls and 64 MiB of requests go in one job (a larger request goes
+   alone), and no more than its record holds: each different response schema is kept there once, up to 900 KiB in all,
+   and a single schema over that stops the run with `ENR-BATCH-SCHEMA-TOO-LARGE`. The rest wait for the next
+   submission. A call that reads the answer of another (a summary of a transcript) has no text to send before that
+   answer arrives, so it goes in a later job: a window with such operations takes one submit interval per step.
 4. **Commit.** A window with nothing left to ask is built and committed by the normal run. The executor finds every
    answer in the cache and makes no model call.
 
@@ -273,7 +274,7 @@ bucket because the provider reads and writes them there:
 | Object | Holds |
 | --- | --- |
 | `state.json` | last submit time, last poll time, and since when calls have waited |
-| `jobs/<id>.json` | one job: its fixed name (`enrich-<pipeline>-<id>`), attempt, phase (`created`, `open`, `succeeded`, `failed`), the provider's job name, the spend of its answers |
+| `jobs/<id>.json` | one job: its fixed name (`enrich-<pipeline>-<id>`), attempt, phase (`created`, `open`, `succeeded`, `failed`), the provider's job name, the response schemas its answers are checked against, the spend of its answers |
 | `keys/<id>.json` | every call of the job: call key, operation and result id. Written, with the record, before the job is created |
 | `input/<id>.jsonl` | the requests, one `{"request": ...}` line each |
 | `output/<id>/` | the folder the provider writes its `predictions*.jsonl` in |
