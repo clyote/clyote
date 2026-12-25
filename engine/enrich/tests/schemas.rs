@@ -182,3 +182,21 @@ fn the_enrich_schema_takes_the_batch_block_with_batch_mode_only() {
     });
     assert!(!validator.is_valid(&unknown["enrich"]));
 }
+
+#[test]
+fn the_enrich_schema_takes_an_operation_model_as_the_provider_names_it() {
+    let validator = validator("enrich.schema.json");
+    let with = |model: Option<Value>| {
+        edited(|c| {
+            c["enrich"][STAGE]["outputs"]["memo_enrichment"]["operations"]["sentiment"]["model"] =
+                json!("qwen2.5:14b");
+            if let Some(model) = model {
+                c["enrich"][STAGE]["model"] = model;
+            }
+        })["enrich"]
+            .clone()
+    };
+    assert!(!validator.is_valid(&with(None)), "a Vertex name has no `:`");
+    let ollama = json!({"provider": "ollama", "name": "qwen2.5:7b"});
+    assert!(validator.is_valid(&with(Some(ollama))));
+}

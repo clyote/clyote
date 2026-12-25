@@ -442,7 +442,7 @@ trial by hand with a local Ollama server; no hosted service has been run.
 
 ### One model per task
 
-A stage names one model in `enrich.<stage>.model.name`. An operation that sets `model:` uses that name instead, for generation, token counting and batch submission; an operation that sets none uses the stage's. The name is a Vertex model name of up to 128 letters, digits, `.`, `-` and `_`. The project, location, endpoint and credentials stay those of the stage, so every model of a stage must be served there. A single explicit model remains the right default for a small job: add an override only when two tasks of one stage justify two models.
+A stage names one model in `enrich.<stage>.model.name`. An operation that sets `model:` uses that name instead, for generation, token counting and batch submission; an operation that sets none uses the stage's. The name follows the rule of `model.name` for the stage's provider: with `vertex`, up to 128 letters, digits, `.`, `-` and `_`; with `ollama` or `chat_completions`, the name the endpoint takes, such as `qwen2.5:14b`, up to 128 characters without spaces. The project, location, endpoint and credentials stay those of the stage, so every model of a stage must be served there. A single explicit model remains the right default for a small job: add an override only when two tasks of one stage justify two models.
 
 The names below are examples of operator-chosen pins, not a statement about the quality or the price of any model. Check that each is offered in your project and location before a run. This recipe has not been run.
 
