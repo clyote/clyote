@@ -718,6 +718,13 @@ the pipeline has several smart classifications, and exit with `0` done, `2` refu
 documents, an invalid draft, nothing to sample, a version that is not newer) and `3` failed after the work began (the
 model or a store). `--json` prints the result as JSON; a refusal prints its diagnostics as `clyote validate` does.
 
+**What a classification answers.** A label of the taxonomy, or `other` when none fits. With `multi_label: true` it gives
+every label that applies, each once, and `other` only alone. An answer that names a label twice, `other` beside a label, or
+a label the taxonomy does not have is `invalid_output` for that row. A classification with `prompt:` sends the text of the
+template in place of the built-in instruction and the list of labels. The template reads, beside `input`, `text` and
+`metadata`: `labels` (each with `id`, `description` and `examples`), `taxonomy_name`, `taxonomy_version`, `multi_label`
+and `other_label`.
+
 ### `clyote enrich taxonomy propose`
 
 ```sh

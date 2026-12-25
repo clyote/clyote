@@ -19,6 +19,8 @@ pub const MAX_LABELS: usize = 128;
 const MAX_EXAMPLES: usize = 10;
 const MAX_TEXT_BYTES: usize = 500;
 const MAX_EXAMPLE_BYTES: usize = 300;
+/// The status a run reports while a smart classification has no approved taxonomy file.
+pub const WAITING_FOR_TAXONOMY: &str = "waiting_for_taxonomy";
 
 /// One label: an identifier the model returns, what it means and optional examples.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -26,7 +26,6 @@ mod analysis;
 mod block;
 mod budget;
 mod cache;
-mod classify;
 mod clock;
 mod columns;
 pub mod diagnostics;
@@ -65,10 +64,6 @@ pub use cache::{
     CacheError, CacheKey, CachedResult, MAX_CACHED_RESULT_BYTES, MemoryCache, ResultCache,
     result_id,
 };
-pub use classify::{
-    CLASSIFY_MAX_OUTPUT_TOKENS, Classified, Classifier, ClassifierPlan, Verdict,
-    WAITING_FOR_TAXONOMY,
-};
 pub use clock::{Clock, SystemClock, VirtualClock};
 pub use columns::{CLYOTE_ENRICH_STATUSES, Column, operation_columns, output_schema, row_columns};
 pub use diagnostics::Diagnostic;
@@ -103,7 +98,7 @@ pub use propose::{
 pub use rate::{Aimd, Permit, TokenBucket};
 pub use schema::check_stream_schemas;
 pub use taxonomy::{
-    Approved, Label, Proposed, Taxonomy, TaxonomyIdentity, TaxonomyStatus,
+    Approved, Label, Proposed, Taxonomy, TaxonomyIdentity, TaxonomyStatus, WAITING_FOR_TAXONOMY,
     approve as approve_taxonomy, is_taxonomy_name, parse as parse_taxonomy,
     parse_yaml as parse_taxonomy_yaml,
 };
