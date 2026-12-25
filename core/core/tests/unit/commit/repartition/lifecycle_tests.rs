@@ -123,6 +123,7 @@ fn publication_preserves_state_and_reconciles_lost_acknowledgement() {
         stream: "items".into(),
         uri: "gs://test-bucket/_clyote/staging/conn/maintenance/first/stream=items/partition_date=2026-01-01/part-00000.avro".into(),
         generation: 1, sha256: "a".repeat(64), bytes: 10, records: 1,
+        cursor: None,
     }]);
     let retry = run_repartition_resumable(
         &mut store,

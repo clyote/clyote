@@ -108,6 +108,10 @@ impl clyote_core::commit::CommitControlPort for BackfillControl {
         clyote_core::commit::CommitControlPort::confirm_place(&mut self.real, pipeline_id, timeout)
     }
 
+    fn control_read_limit(&self) -> usize {
+        clyote_core::commit::CommitControlPort::control_read_limit(&self.real)
+    }
+
     fn read(
         &mut self,
         path: &str,

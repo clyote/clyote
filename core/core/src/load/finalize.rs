@@ -186,17 +186,7 @@ pub(super) fn finalize_validated_configuration(
         && let [stream] = selected_streams.as_slice()
         && stream.source_mode == commit::SourceSyncMode::Incremental
         && plan.can_checkpoint(stream.source_index)
-        && plan.selected_destination_write_modes() == [commit::WriteMode::Append]
-        && destinations::capabilities(
-            &destination_type,
-            destinations::DestinationOperation::NativeRun,
-        )
-        .is_some_and(|capabilities| {
-            capabilities.checkpoint == destinations::CheckpointBehavior::Independent
-                && capabilities
-                    .checkpoint_write_modes
-                    .contains(&commit::WriteMode::Append)
-        })
+        && commits_windows_by_default(&destination_type, &plan)
     {
         commit_granularity = CommitGranularity::Window;
     }
@@ -274,6 +264,33 @@ pub(super) fn finalize_validated_configuration(
         table_home: None,
         write_parallelism: 1,
     })
+}
+
+/// Whether an incremental stream that may checkpoint commits each window when the Pipeline does
+/// not say: the destination commits windows by itself and takes the stream's write mode.
+/// Quality checks judge each commit, so a Pipeline with checks gets no default it did not have.
+fn commits_windows_by_default(destination_type: &str, plan: &execution::ExecutionPlan) -> bool {
+    let [mode] = plan.selected_destination_write_modes() else {
+        return false;
+    };
+    let checked = !plan.quality().is_empty();
+    let by_mode = match mode {
+        commit::WriteMode::Append => true,
+        commit::WriteMode::AppendDeduped => !checked,
+        _ => false,
+    };
+    by_mode
+        && !(checked
+            && destinations::registered(destination_type)
+                .is_some_and(|found| found.contract.checks_keep_one_commit()))
+        && destinations::capabilities(
+            destination_type,
+            destinations::DestinationOperation::NativeRun,
+        )
+        .is_some_and(|capabilities| {
+            capabilities.checkpoint == destinations::CheckpointBehavior::Independent
+                && capabilities.checkpoint_write_modes.contains(mode)
+        })
 }
 
 pub(super) fn build_stream_cursor_identities(

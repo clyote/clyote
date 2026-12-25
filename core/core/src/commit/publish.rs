@@ -461,6 +461,7 @@ fn commit_prepared(
     if archive::bounded_pointer_len(&candidate)? > MAX_POINTER_BYTES {
         return Err(CommitError::PointerTooLarge);
     }
+    refuse_unreadable_record(&record, record_bytes.len(), store.control_read_limit())?;
     let record_generation =
         match store.create_immutable(&prepared_path, record_bytes.clone(), timeout) {
             Ok(generation) => generation,
@@ -579,6 +580,38 @@ fn commit_prepared(
             }
         }
     }
+}
+
+/// Refuses a commit record that a later read would not be given, before any of it is written. A
+/// record that lists kept files is held to the limit of every store; another one to what `limit`
+/// says this store reads.
+fn refuse_unreadable_record(
+    record: &PreparedCommitRecord,
+    bytes: usize,
+    limit: usize,
+) -> Result<(), CommitError> {
+    let keeps = record
+        .streams
+        .iter()
+        .any(|stream| !stream.kept_objects.is_empty());
+    let limit = if keeps { MAX_POINTER_BYTES } else { limit };
+    if bytes <= limit {
+        return Ok(());
+    }
+    let advice = if keeps {
+        "The table has too many files to be merged file by file. Use a database or a warehouse \
+         for this table."
+    } else {
+        "The run writes too many files for one commit record. Bring fewer rows in one run."
+    };
+    crate::sources::failure::note_refused_line(format!(
+        "{}: the commit record of this run takes {} KiB and {} KiB is the most here. Nothing was \
+         published and the table is as it was. {advice}",
+        CommitError::PointerTooLarge.code(),
+        bytes.div_ceil(1024),
+        limit / 1024,
+    ));
+    Err(CommitError::PointerTooLarge)
 }
 
 /// Read back a pointer after an unsuccessful response to a conditional write.

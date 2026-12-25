@@ -86,6 +86,8 @@ enum Behavior {
     Script(&'static [Answer], Duration),
     /// Answers `502 failed` at once.
     Fail,
+    /// Answers the stored failure of an earlier run under the same key at once.
+    StoredFailure,
     /// Refused at once: another process holds the pipeline's lease.
     Refused,
     /// Panics at once.
@@ -194,6 +196,7 @@ impl HostedRunner for FakeRunner {
                 (200, self.scripted(&pipeline.id, script, index))
             }
             Behavior::Fail => (502, br#"{"code":"execution_failed"}"#.to_vec()),
+            Behavior::StoredFailure => (502, br#"{"status":"failed","reused":true}"#.to_vec()),
             Behavior::Refused => (
                 502,
                 br#"{"code":"pipeline_active","run_id":"held-by-peer"}"#.to_vec(),
@@ -1094,6 +1097,48 @@ fn a_held_tick_is_replaced_by_the_next_one() {
 }
 
 #[test]
+fn a_held_tick_waits_out_the_failures_of_its_pipeline() {
+    let clock = VirtualClock::new();
+    let stopping = Arc::new(AtomicBool::new(false));
+    let runner = FakeRunner::new(
+        &clock,
+        &stopping,
+        BTreeMap::from([("orders".to_owned(), Behavior::Fail)]),
+    );
+    let host = host(
+        vec![
+            scheduled("orders", "* * * * *")
+                .with_failure_backoff(Some(FailureBackoffPolicy::default())),
+        ],
+        &[],
+        4,
+        &runner,
+        &clock,
+        &stopping,
+    );
+    let orders = Arc::clone(host.pipeline("orders").unwrap());
+    let going = host.try_start(&orders).unwrap();
+    let event = host.fire(&orders, Duration::from_secs(START)).unwrap();
+    assert_eq!(event["message"], "clyote_serve_tick_held");
+    host.run(going, "request-1");
+    let counts = host.counts()["orders"].clone();
+    assert_eq!(host.active(), 0);
+    assert_eq!(runner.keys("orders"), ["request-1"], "{counts}");
+    assert_eq!(counts["skipped_backoff"], 1, "{counts}");
+}
+
+#[test]
+fn a_stored_failure_does_not_make_the_next_tick_wait() {
+    let policy = Some(FailureBackoffPolicy::default());
+    let rig = one_second_rig(Behavior::StoredFailure, policy);
+    rig.run_for(10);
+    let counts = rig.counts("fails");
+    assert_eq!(counts["skipped_backoff"], 0, "{counts}");
+    assert!(counts["failed"].as_u64().unwrap() >= 10, "{counts}");
+    rig.stop();
+}
+
+#[test]
 fn an_interval_entry_still_skips() {
     let (host, runner, blocker) = blocked(HostedPipeline::new(
         "orders".into(),
@@ -1168,5 +1213,42 @@ fn a_clock_that_jumps_a_week_forward_starts_one_run() {
     for id in ["caught-up", "as-before"] {
         assert_eq!(rig.counts(id)["next_run_at"], "2027-01-23T09:00:00Z");
     }
+    rig.stop();
+}
+
+#[test]
+fn a_loop_that_wakes_just_before_a_run_is_due_still_runs_it() {
+    let quick = Behavior::Succeed(Duration::ZERO);
+    let ids = ["caught-up", "as-before"];
+    let rig = started_rig(
+        vec![
+            scheduled("caught-up", "*/5 * * * *").with_catch_up(Some(Duration::from_secs(60))),
+            scheduled("as-before", "*/5 * * * *"),
+        ],
+        ids.into_iter().map(|id| (id.to_owned(), quick)).collect(),
+        &[],
+        4,
+    );
+    for id in ids {
+        assert!(
+            pipeline_jitter(id, 300) > Duration::from_millis(100),
+            "{id}"
+        );
+    }
+    // From 08:00:00 to 08:10:00: the run of 08:10 starts a moment later, after its jitter.
+    rig.clock.advance(Duration::from_secs(600));
+    rig.settle();
+    rig.run_for(10);
+    assert_eq!(
+        rig.runner.keys("caught-up"),
+        ["interval:2027-01-15T08:10:00Z"]
+    );
+    assert_eq!(
+        rig.runner.keys("as-before"),
+        [
+            "interval:2027-01-15T08:00:00Z",
+            "interval:2027-01-15T08:10:00Z"
+        ]
+    );
     rig.stop();
 }

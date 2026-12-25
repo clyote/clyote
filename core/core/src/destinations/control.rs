@@ -122,6 +122,10 @@ impl CommitControlPort for ControlHandle {
         self.store.refuse_other_data(pipeline_id, prefixes, timeout)
     }
 
+    fn control_read_limit(&self) -> usize {
+        self.store.control_read_limit()
+    }
+
     fn read(
         &mut self,
         path: &str,

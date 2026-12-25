@@ -76,11 +76,33 @@ pub(crate) fn visit_orc_records(
     meter: &mut RetainedMeter,
     visit: &mut dyn FnMut(&mut RetainedMeter, Value) -> Result<(), ExecutionError>,
 ) -> Result<(), ExecutionError> {
+    let bytes = bytes::Bytes::copy_from_slice(bytes);
+    visit_shared_orc_records(
+        bytes,
+        schema,
+        max_bytes,
+        max_records,
+        progress,
+        meter,
+        visit,
+    )
+}
+
+/// [`visit_orc_records`] of a buffer the reader shares with the caller instead of copying.
+pub(crate) fn visit_shared_orc_records(
+    bytes: bytes::Bytes,
+    schema: &Value,
+    max_bytes: usize,
+    max_records: usize,
+    progress: &mut dyn DeduplicationProgress,
+    meter: &mut RetainedMeter,
+    visit: &mut dyn FnMut(&mut RetainedMeter, Value) -> Result<(), ExecutionError>,
+) -> Result<(), ExecutionError> {
     if bytes.len() > max_bytes || max_records == 0 {
         return Err(ExecutionError::Budget);
     }
     let columns = parquet_columns(schema)?;
-    let builder = ArrowReaderBuilder::try_new(bytes::Bytes::copy_from_slice(bytes))
+    let builder = ArrowReaderBuilder::try_new(bytes)
         .map_err(|_| ExecutionError::Sink)?
         .with_timestamp_precision(TimestampPrecision::Microsecond);
     if builder.file_metadata().number_of_rows() > max_records as u64 {

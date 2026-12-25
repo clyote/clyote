@@ -380,6 +380,11 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: repair_hold.clone(),
                 deferred_metadata,
+                protection_at_first_commit: if self.selected.len() == 1 {
+                    protection_updates.clone()
+                } else {
+                    Vec::new()
+                },
             };
             supervisor
                 .record_secret_versions(&BTreeMap::new(), clock.now())
@@ -425,6 +430,7 @@ impl ExecutionPlan {
                     result = Err(error);
                 }
             }
+            supervisor.record_owed_protection(clock.now());
             // A failure a retry would repeat ends the generation: the next attempt starts over.
             if result
                 .as_ref()
@@ -597,6 +603,7 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
             };
             let spills = sink.spills_deduplication();
             let dedup_bytes = dedup_read_cap(
@@ -839,6 +846,7 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
             };
             let finished = {
                 let mut progress = RunDeduplicationProgress {
@@ -1262,6 +1270,7 @@ impl ExecutionPlan {
                 checkpoints_published: false,
                 repair: None,
                 deferred_metadata: BTreeMap::new(),
+                protection_at_first_commit: Vec::new(),
             };
             let buffer_peak = (outcome.report.destination_buffer_peak_bytes > 0)
                 .then_some(outcome.report.destination_buffer_peak_bytes as u64);
@@ -1368,6 +1377,11 @@ impl ExecutionPlan {
             );
             let holder = (pipeline_id, run_id.as_str(), attempt_id.as_str());
             self.record_quality(store, holder, "committed", lease_policy.renewal_timeout);
+        } else {
+            // An idle run committed nothing, so it says nothing of the tables it read.
+            for stream in &self.selected_stream_keys {
+                crate::dedup::forget_by_object(stream);
+            }
         }
         let prior_requests = outcome.report.requests;
         let prior_bytes = outcome.report.response_bytes;

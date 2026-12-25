@@ -744,7 +744,9 @@ replaced, 637 were kept, 1 new file was written.` `--json` adds `merged_by_file`
 table with `stream`, `rows_read`, `files_read`, `files_replaced`, `files_kept` and `files_written`. A replaced
 file was written again without the rows the run changed, or together with other small files. The run also
 writes the event `clyote_run_merged_by_file` (see
-[observability](../operations/observability.md#a-table-merged-one-file-at-a-time)).
+[observability](../operations/observability.md#a-table-merged-one-file-at-a-time)). An output of a
+`transform` or `enrich` stage says the same; when `clyote run` runs the stage, `merged_by_file` is in the
+stage's entry of `stages`.
 
 A run that succeeded but wrote no record and advanced the cursor of none of its incremental streams
 says so, and stays a success (exit code 0). `--json` adds `progress: false` and `progress_streams`, one
@@ -927,7 +929,7 @@ The verbs cover the `transform` and `enrich` stages of a Pipeline, and `pipeline
 | Command | What it does with stages |
 |---|---|
 | `clyote run` | Runs the `transform` stages after the extraction, and the `enrich` stages with `--with-enrich`. `run orders.extract`, `orders.transform` or `orders.enrich` runs one step alone, for [three separate jobs](../operations/transform.md#one-job-or-three). `run orders.<stage>` runs one stage over what is committed. |
-| `clyote run --plan` | Says what would run and the most the `enrich` stages may cost. Nothing is written and no model is called. For an `append_deduped` stream into files it also says that each run reads the whole table. |
+| `clyote run --plan` | Says what would run and the most the `enrich` stages may cost. Nothing is written and no model is called. Without `--json`, for an `append_deduped` stream of the extraction into files, it also says that each run reads the whole table. |
 | `clyote validate pipeline` | Checks the stages offline. |
 | `clyote sample pipeline.stage` | Runs a `transform` stage and prints the result, writing nothing; `--input FILE` reads a local Parquet file. |
 | `clyote show pipeline pipeline.stage` | Shows the stage, the columns it writes and, for an `enrich` stage, [what it sends to the model](../operations/enrich.md#what-a-stage-sends). |

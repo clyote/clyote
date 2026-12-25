@@ -129,3 +129,15 @@ fn a_record_that_would_be_too_large_is_refused_before_any_object_is_read() {
     // A table the whole merge takes is left to it.
     assert!(choose(&preflights, 100_000, 1 << 20).unwrap().is_empty());
 }
+
+#[test]
+fn a_table_merged_whole_adds_nothing_to_the_record_of_another() {
+    // Together the two lists are over one commit record; the one merged by object is not.
+    let preflights = [
+        preflight(0, view(4_000, 1, 1), false),
+        preflight(1, view(2_000, 100, 1), false),
+    ];
+    let choice = choose(&preflights, 100_000, 1 << 20).unwrap();
+    assert!(!choice[&1].whole_first);
+    assert!(!choice.contains_key(&0), "its list would not fit beside");
+}

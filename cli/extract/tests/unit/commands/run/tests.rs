@@ -469,6 +469,7 @@ fn cli_failure_projection_never_advertises_partial_outputs() {
             sha256: "a".repeat(64),
             bytes: 3,
             records: 1,
+            cursor: None,
         }],
         external_outputs: Vec::new(),
         cursor_boundaries: Default::default(),
@@ -5652,6 +5653,7 @@ fn succeeded_object_manifest(
                 sha256: "3".repeat(64),
                 bytes: 10,
                 records: 3,
+                cursor: None,
             })
             .collect(),
         external_outputs: Vec::new(),

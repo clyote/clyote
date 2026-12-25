@@ -4,7 +4,13 @@
 
 Your data, state and documents stay where they are.
 
-- **Without `commit_granularity`, a window is no longer committed on its own.** A single incremental `append` stream commits when a commit is due ([When a run commits](../reference/delivery-guarantees.md#when-a-run-commits)), so a short run commits once. Set `commit_granularity: window` to keep a commit after every window. A Pipeline with quality checks keeps it without the key.
+- **PostgreSQL, MySQL and SQL Server commit during the run.** An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits while it reads: its rows, the cursor and the pointer in one transaction. It is the default for a Pipeline with one selected stream and no quality checks, and `commit_granularity: window` now does the same where it used to publish the windows with the run. A short run looks the same. A long one shows its rows earlier, and a run that fails keeps the windows it committed. The history of runs has no new entries.
+- **The cursor of such a stream ends at the last window read,** not at the greatest record. Use a lookback for a source that indexes records late.
+- **DuckDB commits an `append_deduped` stream during the run by default too,** as it did for `append`.
+- **A Pipeline with quality checks keeps what it did:** one commit per run into PostgreSQL, MySQL and SQL Server and for `append_deduped`, one per window where that was the default already. A Pipeline that writes `commit_granularity: window` judges each window, and into the three databases now keeps the windows before a failed one.
+- **The run record of a failed run lists what it committed** into a database: `checkpoint_outputs` with `stream`, `records` and `cursor`, and no `uri`.
+- **To keep one commit at the end,** write `commit_granularity: run`.
+- **Without `commit_granularity`, a window is no longer committed on its own.** A single incremental stream commits when a commit is due ([When a run commits](../reference/delivery-guarantees.md#when-a-run-commits)), so a short run commits once. Set `commit_granularity: window` to keep a commit after every window. A Pipeline with quality checks keeps it without the key.
 - **A run also stops early for requests, pages and records,** as it did for its deadline: from `limits.soft_stop` of the limit it ends with `windows_remaining: true`. Set `soft_stop: 1` to read to the limit.
 - **A window too large for the run is read again in halves,** with shorter request windows than the
   manifest's `step`, down to one day. It costs requests once and lets a long backfill commit.
@@ -14,7 +20,7 @@ Your data, state and documents stay where they are.
 ### Going back to 0.4.5
 
 - **Take `commit_granularity: often` out of every Pipeline and `oldest_first` out of every manifest first.** 0.4.5 refuses both.
-- The cursor and the committed output are read as before.
+- **Tables, cursors and the pointer are as before.** 0.4.5 goes on from the last commit.
 
 ## From 0.4.4 to 0.4.5
 
@@ -22,13 +28,14 @@ Your data, state and documents stay where they are.
 
 - **A serve project keeps every `schedule`.** One that does not fire at a constant interval, such as `0 9 * * 1-5`, was refused with `CLY-SERVE-CADENCE-UNSUPPORTED`. That code is now for a schedule that never fires. A schedule that fires at a constant interval, read in UTC, ticks as before, with the same idempotency keys.
 - **A tick of an entry timed by `schedule` alone is held, not skipped,** when no slot is free or its previous run goes. This is so for every such entry, the one with no `schedule` (`*/15 * * * *`) too. It counts as `held` and logs `clyote_serve_tick_held`, and no longer as `skipped_busy` or `skipped_running` with `clyote_serve_interval_skipped`. An alert on skipped ticks now sees entries with `interval_seconds` only: add one on `clyote_serve_tick_held` at `WARNING`, a tick that never ran ([A due run waits](cloud-run-scheduling.md#a-due-run-waits)).
+- **`N/S` in a `schedule` means from `N` on, every `S`.** `0/15 * * * *` fired once an hour and now fires four times. Write `0 * * * *` to keep one run an hour. `validate pipeline` prints the next runs.
 - **`clyote validate` says the next runs.** `validate pipeline` prints a `Next runs:` line for a Pipeline with a `schedule`, and `--json` has `schedule`. In `validate project --json`, `cadence_seconds` and `phase_seconds` are `null` for an entry whose schedule does not fire at a constant interval in UTC.
 - **`limits.max_records` and `limits.max_total_bytes` no longer hold back the size of a DuckDB table.** An `append_deduped` run was refused when the table had more rows than the limit after the merge. They count what the run brings. If you relied on that as a cap, count the rows of the table after the run.
 - **A listed column that a PostgreSQL table does not have is `CLY-COLUMNS-UNKNOWN`.** It was `CLY-EXECUTION-CONFIGURATION`, or `CLY-SOURCE-HTTP` in the snapshot of change capture. Change an alert or a script that matches the old code.
 - **New keys, both optional:** `schedule_time_zone` of a Pipeline and `catch_up_seconds` of a serve project entry ([Schedules and time zones](cloud-run-scheduling.md#schedules-and-time-zones)).
 - **`limits.max_records` and `limits.max_total_bytes` no longer cap an `append_deduped` table in a directory or a bucket.** They bound what one run brings. A table that does not fit them is merged one file at a time, with no setting. If you used one of them as a ceiling for the table, there is none now: watch the size of the table where you read it.
 - **A table that had grown too large for a run takes its next run** with nothing done by hand. That run reads the table twice, once to check that each key has one row. A table that holds a key more than once, or has `date_partitioning`, is still refused ([Large deduplicated tables](../reference/delivery-guarantees.md#large-deduplicated-tables)).
-- **The same holds for the outputs of `transform` and `enrich`:** `limits.max_records` bounds the new rows of an output, no longer its table.
+- **The same holds for the outputs of `transform` and `enrich`:** `limits.max_records` bounds the new rows of an output, no longer its table. A table that still cannot be merged is refused in its own turn, with `CLY-RUN-BUDGET`, after the outputs before it were written; it was refused before the first, with `CLY-TRANSFORM-LIMIT-EXCEEDED`. A retry over the same input skips the outputs that are done.
 - **Such a run reads the whole table,** so its time grows with the table. Raise `limits.deadline_seconds` when a run stops with `CLY-EXECUTION-DEADLINE`.
 - **Four names are taken: `google-ads`, `meta-ads`, `notion` and `zendesk`.** These sources now come with the binary. `create manifest <name>`, and `create pipeline <name>` with `--url` or `--from-openapi`, refuse a new draft of one of these names (`CLY-MANIFEST-ID-AMBIGUOUS`): a script that does this needs another name. A manifest your project already has under one of them is still used. If its `version` is later than the packaged one, it is shown as `experimental`, as the packaged source is.
 

@@ -123,6 +123,10 @@ mod ports {
             self.store.confirm_place(pipeline_id, timeout)
         }
 
+        fn control_read_limit(&self) -> usize {
+            self.store.control_read_limit()
+        }
+
         fn read(
             &mut self,
             path: &str,

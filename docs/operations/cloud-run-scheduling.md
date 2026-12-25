@@ -390,7 +390,7 @@ pipelines:
   queued, while the pipeline's previous run goes (`skipped_running`), or when every slot of the
   process (`max_concurrent_runs`) or of the pipeline's class is held (`skipped_busy`). An entry
   timed by `schedule` alone holds it instead: see [a due run waits](#a-due-run-waits). Either kind
-  skips a tick while its timer waits after failed runs (`skipped_backoff`). Each skip logs
+  skips a tick, a held one too, while its timer waits after failed runs (`skipped_backoff`). Each skip logs
   `clyote_serve_interval_skipped` with a `reason` and the entry in `pipeline_id`: at `WARNING` for
   `skipped_busy`, at `INFO` for the others.
 - Every run of the process executes inside it, so sources that name one `budget_group` share the
@@ -414,7 +414,8 @@ pipelines:
 Check a serve project offline with `clyote validate project serve.yaml`. With `--json`, each entry
 has `schedule`, `schedule_time_zone`, `next_runs` (the next three, in UTC) and `catch_up_seconds`;
 `cadence_seconds` and `phase_seconds` are numbers for a timer at a constant interval in UTC and
-`null` otherwise. Without `--serve-project`, `clyote serve` keeps no timer. The design and a local
+`null` otherwise. An entry timed by `interval_seconds` has `schedule` and `schedule_time_zone`
+`null`. Without `--serve-project`, `clyote serve` keeps no timer. The design and a local
 load test are in [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
 
 ### Schedules and time zones
@@ -433,7 +434,8 @@ schedule_time_zone: America/Sao_Paulo
 `--json` `schedule` holds `expression`, `time_zone` and `next_runs`. With `interval_seconds` these
 are the times of the `schedule`; in a serve project the runs repeat every `interval_seconds`.
 
-- The five fields are read in the time zone. The syntax accepted does not change.
+- The five fields are read in the time zone. The syntax accepted does not change. A step after a
+  single number starts there and goes on to the end of the field: `5/15` is `5,20,35,50`.
 - Day of month and day of week: when both are limited, a day that matches either one fires (the
   usual rule of cron). A field that lists every value counts as not limited. `7` is Sunday, like
   `0`.
@@ -481,7 +483,7 @@ The key makes a second start safe, because the control store knows the run:
 | The occurrence already | What catching up does |
 |---|---|
 | ran and succeeded | Answers with the stored result (`reused`) and reads no records from the source. A source that lists its streams is still asked for the list. |
-| ran and failed, and the failure is recorded | Answers with the stored failure and does not run again. It counts as `failed`. |
+| ran and failed, and the failure is recorded | Answers with the stored failure and does not run again. It counts as `failed`, with no backoff. |
 | failed before the run was recorded | Runs again. |
 | is held by another process | Is refused with `pipeline_active` and counts as `failed`, with no backoff. That process finishes it. |
 | was interrupted, and its lease expired | Runs again, as a new attempt. |

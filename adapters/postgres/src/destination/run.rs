@@ -156,10 +156,7 @@ pub fn run_postgres_with_ports(
     )?;
     let mut sink = control
         .record_sink(&config, streams)
-        .map_err(|_| RunFailure::Adapter)?
-        .with_window_checkpoints(
-            loaded.commit_granularity == clyote_core::CommitGranularity::Window,
-        );
+        .map_err(|_| RunFailure::Adapter)?;
     // A repair commits each window itself and never moves the live cursor: it stages nothing
     // between windows and reads no checkpoint of its own.
     if let Some(repair) = loaded.plan.repair() {
@@ -167,6 +164,24 @@ pub fn run_postgres_with_ports(
         if repair.dedup.compares_keys() {
             sink = sink.with_required_primary_keys(true);
         }
+    } else if loaded.commit_granularity == clyote_core::CommitGranularity::Window {
+        // A window is written under this run's identity before the run ends, so what continues
+        // the committed view is proven before the source is read.
+        let proofs = match clyote_core::commit::read_pointer_snapshot(
+            &mut control,
+            &loaded.pipeline_id,
+            Duration::from_secs(10),
+        )? {
+            Some(pointer) => continuation_proofs(
+                &mut control,
+                &loaded.pipeline_id,
+                &pointer,
+                &config,
+                &loaded.plan.selected_stream_descriptors(),
+            )?,
+            None => BTreeMap::new(),
+        };
+        sink = sink.with_window_commits(config.clone(), &loaded.pipeline_id, proofs);
     }
 
     let execution = loaded

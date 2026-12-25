@@ -259,10 +259,10 @@ fn summarize_event(
         "clyote_partition_retries" => summarize_partition_retries(fields, &mut parts),
         "clyote_run_resources" => summarize_resources(fields, &mut parts),
         clyote_core::product::event::RUN_MERGED_BY_FILE => {
-            push_str(fields, "stream", "stream", &mut parts);
             push_u64(fields, "rows_read", "rows_read", &mut parts);
             push_u64(fields, "files_read", "files_read", &mut parts);
             push_u64(fields, "files_replaced", "files_replaced", &mut parts);
+            push_u64(fields, "files_kept", "files_kept", &mut parts);
             push_u64(fields, "files_written", "files_written", &mut parts);
         }
         "clyote_events_publication" => {

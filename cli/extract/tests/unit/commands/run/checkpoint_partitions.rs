@@ -578,3 +578,211 @@ fn a_stream_partitioned_by_routers_still_refuses_checkpoints() {
         failure.0.iter().map(|item| &item.code).collect::<Vec<_>>()
     );
 }
+
+#[cfg(feature = "localfs")]
+use clyote_core::execution::{SecretPort, SecretValue};
+
+/// A local directory that refuses writes of a stream's record while `refuse` is set.
+#[cfg(feature = "localfs")]
+struct RecordRefused {
+    store: clyote_local::LocalObjectStore,
+    refuse: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(feature = "localfs")]
+impl clyote_core::commit::CommitControlPort for RecordRefused {
+    fn read(
+        &mut self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<Option<clyote_core::commit::VersionedObject>, clyote_core::commit::CommitError>
+    {
+        self.store.read(path, timeout)
+    }
+
+    fn create_immutable(
+        &mut self,
+        path: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, clyote_core::commit::CommitError> {
+        self.store.create_immutable(path, bytes, timeout)
+    }
+
+    fn compare_and_swap(
+        &mut self,
+        path: &str,
+        expected_generation: Option<u64>,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<clyote_core::commit::CasResult, clyote_core::commit::CommitError> {
+        if path.contains("/definitions/") && self.refuse.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(clyote_core::commit::CommitError::StoreFailure);
+        }
+        self.store
+            .compare_and_swap(path, expected_generation, bytes, timeout)
+    }
+
+    fn verify_output(
+        &mut self,
+        object: &clyote_core::commit::ObjectRef,
+        timeout: Duration,
+    ) -> Result<(), clyote_core::commit::CommitError> {
+        self.store.verify_output(object, timeout)
+    }
+
+    fn read_output(
+        &mut self,
+        object: &clyote_core::commit::ObjectRef,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, clyote_core::commit::CommitError> {
+        self.store.read_output(object, max_bytes, timeout)
+    }
+}
+
+#[cfg(feature = "localfs")]
+fn stream_record(
+    store: &mut clyote_local::LocalObjectStore,
+) -> clyote_core::schema_drift::StreamDefinition {
+    clyote_core::commit::read_stream_definition(
+        store,
+        "synthetic",
+        "[null,\"items\"]",
+        Duration::from_secs(5),
+    )
+    .unwrap()
+    .expect("a protected stream has a record")
+    .1
+}
+
+/// The source of a protected backfill: it keeps the record as the failing request finds it, and
+/// with `refusing` has the record's writes refused from the first request to that one.
+#[cfg(feature = "localfs")]
+struct WatchedRecords {
+    inner: DailyRecords,
+    store: clyote_local::LocalObjectStore,
+    refusing: bool,
+    refuse: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    seen: Option<clyote_core::schema_drift::StreamDefinition>,
+}
+
+#[cfg(feature = "localfs")]
+impl HttpPort for WatchedRecords {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let response = self.inner.send(request, max_bytes, timeout)?;
+        let answered = response.status == 200;
+        self.refuse.store(
+            self.refusing && answered,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        if !answered {
+            self.seen = Some(stream_record(&mut self.store));
+        }
+        Ok(response)
+    }
+}
+
+#[cfg(feature = "localfs")]
+struct ProtectKey(&'static str);
+
+#[cfg(feature = "localfs")]
+impl SecretPort for ProtectKey {
+    fn access(&mut self, resource: &str, _: Duration) -> Result<SecretValue, ExecutionError> {
+        Ok(SecretValue {
+            version: resource.to_owned(),
+            value: self.0.to_owned(),
+        })
+    }
+}
+
+/// A checkpoint of an object destination records what its rows were written under. A write that
+/// is refused is made again once the read ends, also when the run fails.
+#[cfg(feature = "localfs")]
+#[test]
+fn protection_is_recorded_after_a_checkpoint_in_a_local_directory() {
+    let fixture = FixtureDir::new();
+    let source = fixture.write(
+        "protect-source.json",
+        &SOURCE.replace(
+            r#""date":{"type":"string","format":"date"}"#,
+            r#""date":{"type":"string","format":"date"},"email":{"type":"string"}"#,
+        ),
+    );
+    let pipeline = fixture.write(
+        "protect-pipeline.yaml",
+        "id: synthetic\ncommit_granularity: window\noutput:\n  protect_key: projects/1/secrets/protect-key/versions/1\nstreams:\n  - name: items\n    sync_mode: incremental\n    protect:\n      email: hash\n",
+    );
+    let destination = fixture.write(
+        "protect-destination.yaml",
+        "type: gcs\nbucket: example-bucket\nformat: avro\nwrite_mode: append\nschema:\n  type: object\n  required: [id]\n  properties:\n    id: {type: integer}\n    date: {type: string, format: date}\n    email: {type: string}\n",
+    );
+    let loaded = load_files(&source, &pipeline, &destination).unwrap();
+    for refusing in [false, true] {
+        let marker = fixture.write(&format!("local-{refusing}/marker"), "");
+        let store =
+            clyote_local::LocalObjectStore::new(marker.parent().unwrap().join("store")).unwrap();
+        let refuse = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let run = |run_id: &str, key: &'static str, fail_on: &'static str, refusing: bool| {
+            let mut control = RecordRefused {
+                store: store.clone(),
+                refuse: refuse.clone(),
+            };
+            let mut http = WatchedRecords {
+                inner: DailyRecords {
+                    days: Vec::new(),
+                    fail_on: Some(fail_on),
+                },
+                store: store.clone(),
+                refusing,
+                refuse: refuse.clone(),
+                seen: None,
+            };
+            let (manifest, _) = run_with_ports(
+                &loaded,
+                run_id,
+                "attempt",
+                "test-worker",
+                &Limits::default(),
+                store.clone(),
+                &mut control,
+                &mut http,
+                &mut ProtectKey(key),
+                &mut SharedClock(std::sync::Arc::new(std::sync::Mutex::new(
+                    DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
+                        .unwrap()
+                        .to_utc(),
+                ))),
+                &clyote_core::execution::NeverCancelled,
+                clyote_core::commit::gcs_run_lease_policy(60).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(manifest.status, TerminalStatus::Failed);
+            (
+                http.seen.expect("the failing day was asked for"),
+                stream_record(&mut store.clone()),
+            )
+        };
+        let (_, first) = run(
+            "run-1",
+            "protect-local-first-key-0123456789",
+            "2024-01-03",
+            false,
+        );
+        let (seen, after) = run(
+            "run-2",
+            "protect-local-second-key-012345678",
+            "2024-01-04",
+            refusing,
+        );
+        // Written by the commit itself, unless the write was refused until the read ended.
+        assert_eq!(seen.pending.is_some(), refusing);
+        assert!(after.pending.is_none());
+        assert_ne!(after.protect_key_check, first.protect_key_check);
+    }
+}

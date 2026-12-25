@@ -36,6 +36,11 @@ pub struct DestinationRunControl<'a, S> {
     /// context (`true` is a refresh). Empty once reserved, and for a run that reserved before
     /// reading its source.
     pub(super) deferred_metadata: BTreeMap<String, bool>,
+    /// The `protect` records to write as soon as the run's first commit lands, by stream: from
+    /// then on rows written under them are visible whatever becomes of the run. Until then the
+    /// record written before the read stands. One that cannot be written stays here for the next
+    /// commit and for the end of the read.
+    pub(super) protection_at_first_commit: Vec<(String, crate::schema_drift::StreamDefinition)>,
 }
 
 impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
@@ -59,6 +64,10 @@ impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
         timeout: Duration,
     ) -> std::result::Result<(), crate::commit::CommitError> {
         self.store.confirm_place(pipeline_id, timeout)
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.store.control_read_limit()
     }
 
     fn read(
@@ -153,6 +162,36 @@ impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
 }
 
 impl<S: crate::commit::CommitControlPort> DestinationRunControl<'_, S> {
+    /// Write the records a landed commit owes. One that cannot be written stays owed.
+    fn record_committed_protection(&mut self) {
+        let store = &mut *self.store;
+        let (pipeline_id, timeout) = (self.pipeline_id, self.policy.renewal_timeout);
+        self.protection_at_first_commit
+            .retain(|(stream, definition)| {
+                crate::commit::record_stream_protection(
+                    &mut *store,
+                    pipeline_id,
+                    stream,
+                    definition,
+                    timeout,
+                )
+                .is_err()
+            });
+    }
+
+    /// Once the read ends, however it ended: write the record a landed commit could not, while
+    /// the run still holds its lease.
+    pub(super) fn record_owed_protection(&mut self, now: DateTime<Utc>) {
+        if self.checkpoints_published
+            && !self.protection_at_first_commit.is_empty()
+            && self
+                .verify_ownership(now, self.policy.renewal_timeout)
+                .is_ok()
+        {
+            self.record_committed_protection();
+        }
+    }
+
     /// Construct supervision for a freshly claimed fenced maintenance attempt.
     #[allow(clippy::too_many_arguments)]
     pub fn for_claim<'a>(
@@ -187,6 +226,7 @@ impl<S: crate::commit::CommitControlPort> DestinationRunControl<'_, S> {
             checkpoints_published: false,
             repair: None,
             deferred_metadata: BTreeMap::new(),
+            protection_at_first_commit: Vec::new(),
         })
     }
 
@@ -315,6 +355,10 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
 
     fn adopt_pointer_generation(&mut self, generation: u64) {
         self.generation = generation;
+        if !self.protection_at_first_commit.is_empty() {
+            self.checkpoints_published = true;
+            self.record_committed_protection();
+        }
     }
 
     fn pipeline_id(&self) -> Option<&str> {

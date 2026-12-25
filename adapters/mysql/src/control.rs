@@ -272,6 +272,11 @@ impl Session {
         }
     }
 
+    /// Whether the connection was given up after a statement whose end it never heard.
+    pub fn is_lost(&self) -> bool {
+        self.connection.is_none()
+    }
+
     pub fn table(&mut self, name: &str) -> Result<Option<String>> {
         let rows: Vec<(String, Option<String>)> = self.query(
             "SELECT TABLE_COMMENT, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",

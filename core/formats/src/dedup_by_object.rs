@@ -30,7 +30,7 @@ use clyote_core::execution::{
     ByObjectStream, DeduplicationProgress, DestinationFormat, ExecutionError,
 };
 use clyote_core::sources::failure::note_refused_line;
-use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use parquet::file::metadata::ParquetMetaDataReader;
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -298,17 +298,18 @@ fn read_object(
     reference: &ObjectRef,
     meter: &mut RetainedMeter,
     progress: &mut dyn DeduplicationProgress,
-) -> Result<Vec<u8>, ExecutionError> {
+) -> Result<bytes::Bytes, ExecutionError> {
     progress.checkpoint()?;
     let bytes = progress.read_committed(reference, MAX_OBJECT_BYTES)?;
     meter.charge(bytes.len())?;
-    Ok(bytes)
+    Ok(bytes.into())
 }
 
-/// Decodes one committed object row by row.
+/// Decodes one committed object row by row. The Parquet and ORC readers share `bytes`, so the
+/// memory the caller charged for them is what the object takes.
 fn visit_object(
     rule: &Rule<'_>,
-    bytes: &[u8],
+    bytes: &bytes::Bytes,
     meter: &mut RetainedMeter,
     progress: &mut dyn DeduplicationProgress,
     visit: &mut Write<'_>,
@@ -324,8 +325,8 @@ fn visit_object(
             progress,
             &mut |record| visit(meter, record),
         ),
-        DestinationFormat::Parquet => super::decode::visit_parquet_records(
-            bytes,
+        DestinationFormat::Parquet => super::decode::visit_shared_parquet_records(
+            bytes.clone(),
             Some(rule.schema),
             max_bytes,
             max_records,
@@ -333,8 +334,8 @@ fn visit_object(
             meter,
             visit,
         ),
-        DestinationFormat::Orc => super::orc_read::visit_orc_records(
-            bytes,
+        DestinationFormat::Orc => super::orc_read::visit_shared_orc_records(
+            bytes.clone(),
             rule.schema,
             max_bytes,
             max_records,
@@ -364,13 +365,23 @@ fn visit_object(
 /// Whether a committed Parquet file has the field IDs the table gives its columns. A reader of
 /// the table finds a column by its ID, so a file written before `table: iceberg`, or for another
 /// table, is written again instead of kept.
-fn holds_field_ids(
+pub(crate) fn holds_field_ids(
     bytes: &[u8],
     field_ids: &BTreeMap<String, i64>,
 ) -> Result<bool, ExecutionError> {
-    let builder = ParquetRecordBatchReaderBuilder::try_new(bytes::Bytes::copy_from_slice(bytes))
+    // The footer ends the file: the schema's bytes, their length in four and the magic in four.
+    let end = bytes.len().checked_sub(8).ok_or(ExecutionError::Sink)?;
+    let length: [u8; 4] = bytes[end..end + 4]
+        .try_into()
         .map_err(|_| ExecutionError::Sink)?;
-    let columns = builder.parquet_schema().root_schema().get_fields();
+    let start = usize::try_from(u32::from_le_bytes(length))
+        .ok()
+        .and_then(|length| end.checked_sub(length))
+        .ok_or(ExecutionError::Sink)?;
+    // Only the schema is decoded, so the file is not copied.
+    let schema = ParquetMetaDataReader::decode_schema(&bytes[start..end])
+        .map_err(|_| ExecutionError::Sink)?;
+    let columns = schema.root_schema().get_fields();
     Ok(columns.iter().all(|column| {
         let info = column.get_basic_info();
         if !info.has_id() {

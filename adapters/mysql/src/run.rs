@@ -382,10 +382,34 @@ fn run(invocation: RunInvocation<'_>) -> RunResult {
         IO,
     )?;
     let mut publisher = store.publisher();
-    let sink = Sink::new(store.db.clone(), config, &loaded.plan, &loaded.pipeline_id)?
-        .with_window_checkpoints(
-            loaded.commit_granularity == clyote_core::CommitGranularity::Window,
-        );
+    let mut sink = Sink::new(store.db.clone(), config, &loaded.plan, &loaded.pipeline_id)?
+        .with_reconnect(options.clone());
+    // A repair commits its windows itself; a live run with `commit_granularity: window` commits
+    // each one as it goes.
+    if loaded.plan.repair().is_none()
+        && loaded.commit_granularity == clyote_core::CommitGranularity::Window
+    {
+        // A window is written under this run's identity before the run ends, so what continues
+        // the committed view is proven before the source is read.
+        let mut proofs = BTreeMap::new();
+        if let Some(pointer) = commit::read_pointer_snapshot(&mut store, &loaded.pipeline_id, IO)? {
+            for stream in loaded.plan.selected_stream_descriptors() {
+                if let Some(view) = pointer.external_streams.get(&stream.stream_key)
+                    && view.identity != identity
+                    && let Some(proof) = commit::external_evolution_proof(
+                        &mut store,
+                        &loaded.pipeline_id,
+                        &view.identity,
+                        &identity,
+                        IO,
+                    )?
+                {
+                    proofs.insert(stream.stream_key, proof);
+                }
+            }
+        }
+        sink = sink.with_window_commits(config, &loaded.pipeline_id, proofs)?;
+    }
     let result = loaded
         .plan
         .execute_or_resume_selected_streams_with_destination_pins(
@@ -638,7 +662,7 @@ fn publish(
             target,
             mode: config.mode,
             source_mode: stream.descriptor.source_mode,
-            records: stream.rows,
+            records: stream.rows + stream.checkpointed,
             evolution,
         });
     }

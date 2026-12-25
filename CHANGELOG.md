@@ -11,6 +11,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - **`incremental.oldest_first` of a manifest** says that the source lists the oldest records first. A run then commits between two pages, with no `step`, and checks the order as it reads (`CLY-RUN-CURSOR-NOT-SORTED`). See [A source that lists the oldest records first](docs/reference/clyote-manifest.md#a-source-that-lists-the-oldest-records-first).
 - **`commit_granularity: often` of a Pipeline** commits while the run reads, and `validate` refuses it, with the reason, for a stream with no safe point.
+- **The run record of a failed run lists the rows it committed into a database,** and their cursor, under `checkpoint_outputs`.
 - **`clyote serve --serve-project` keeps every `schedule`,** such as `0 9 * * 1-5` or `0 6 1 * *`. It took only one that fires at a constant interval. See [Schedules and time zones](docs/operations/cloud-run-scheduling.md#schedules-and-time-zones).
 - **`schedule_time_zone` of a Pipeline** names the time zone its `schedule` is read in, such as `America/Sao_Paulo`. The default is UTC.
 - **`catch_up_seconds` of a serve project entry** runs, when the process starts, the last occurrence that passed while it was down, if it is at most that old.
@@ -20,6 +21,9 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
+- **PostgreSQL, MySQL and SQL Server commit during the run,** rows, cursor and pointer in one transaction, instead of publishing all of them at the end. It is the default for an incremental `append` or `append_deduped` stream with a stepped datetime cursor; `commit_granularity: run` publishes once. See [From 0.4.5 to 0.4.6](docs/operations/upgrading.md#from-045-to-046).
+- **`append_deduped` into DuckDB commits during the run by default,** as `append` does.
+- **The `protect` record of a run is written at its first commit,** not only after its last.
 - **A commit is made when one is due, not after every window,** for a Pipeline with no `commit_granularity` and no quality checks. `window` keeps a commit after every window. See [When a run commits](docs/reference/delivery-guarantees.md#when-a-run-commits) and [From 0.4.5 to 0.4.6](docs/operations/upgrading.md#from-045-to-046).
 - **A request window too large for a run is read in halves.** When one window has used a quarter of the run's requests, pages or records, the run goes back to its last commit and halves the step, down to one day. It applies to streams whose request sends both ends of the window, one stream to a run, into a directory, a bucket or DuckDB.
 - **A run that reaches a limit after a commit ends well,** with `windows_remaining: true`, and from `limits.soft_stop` of its requests, pages or records it stops at the next safe point, as it does for its deadline. `clyote run` says `More to read: the next run goes on from here.`
@@ -32,12 +36,16 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
+- **Files written before `table: iceberg` are written again under `incremental_merge` too.** A file whose keys did not change stayed in the table with no field IDs.
+- **A schema change writes the table again at once with `compact_every_runs` above 1.** The run that changed the schema added its rows beside files of the earlier one until the next compaction.
+- **A run with more files than one commit record can list publishes nothing.** In a directory, Google Cloud Storage or Azure, a run whose commit record passed 1 MiB published the files and then failed with `CLY-COMMIT-POINTER-TOO-LARGE`. It is refused before anything is published, and says what to do.
 - **A DuckDB table larger than the limits of a run takes the next `append_deduped` run.** The destination counted the whole table after the merge against `limits.max_records` and `limits.max_total_bytes`, so a table with more rows (100,000 by default) took no further run. It counts the rows the run brings, one for each key. `overwrite_deduped` is bounded as before, because its rows are the whole new table. If you used these limits as a ceiling for the table, they are not one now. See [Size of a deduplicated table](docs/reference/destinations/duckdb.md#size-of-a-deduplicated-table).
 - **`ops clean` removes what a repair of an `append_deduped` stream staged and never published.** A window that failed or was cut off left files in a `merge-NNNNN/` folder that no command removed. The files a view or the history names stay, as do those of a running attempt and those younger than `--min-age-hours`.
 - **A list added with `value_type: string` says what to write.** An `add_fields` value that evaluated to a list or an object stopped the run with `CLY-EXECUTION-CONFIGURATION` and no more. The code is the same, and the message names the field: join a list into one text with `{{ record.tags | join(',') }}`, or leave `value_type` out.
 - **A refused date format names its key.** A format such as `%.3f` in the `incremental` block of a manifest was refused at the block, with a code and no more. The path now ends at `format`, `read_formats/<n>`, `start/format` or `end/format`, and the message lists the formats.
 - **A PostgreSQL source names a listed column the table does not have.** It stopped with `CLY-EXECUTION-CONFIGURATION`, or for the snapshot of change capture with `CLY-SOURCE-HTTP`, and no name. It is `CLY-COLUMNS-UNKNOWN` with the table and the column, as with the other database sources. Change an alert that matches the old code.
 - **Row events of a run that kept files in the table,** as with `incremental_merge: true`, no longer tell an updated row as a new one in a later run.
+- **A schedule with a step after a single number keeps its step.** `0/15 * * * *` was accepted and fired once an hour, as `0 * * * *`; it fires at 0, 15, 30 and 45, and `0 9/4 * * *` at 9, 13, 17 and 21.
 
 ## [0.4.4] - 2026-12-26
 
@@ -56,8 +64,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
-- **An Avro table with a decimal column is read back.** `query`, `transform`, `enrich` and `ops export` refused its files with `CLY-QUERY-READ-FAILED` or `CLY-EXECUTION-UNSUPPORTED`; the load itself was right, and the files need no change.
-- **A file destination still reads after a column leaves or changes type.** `query`, `transform`, `enrich`, `ops export` and an incremental `append_deduped` run failed on the files written before a field left the schema, or changed to a wider type the drift policy applied: `CLY-QUERY-READ-FAILED` or `CLY-EXECUTION-UNSUPPORTED`. In all five formats a removed column is now left out and a widened one is given in its new type. See [Support by destination](docs/reference/schema-drift.md#support-by-destination).
+- **An Avro table with a decimal column is read back.** `query`, `transform`, `enrich` and `export` refused its files with `CLY-QUERY-READ-FAILED` or `CLY-EXECUTION-UNSUPPORTED`; the load itself was right, and the files need no change.
+- **A file destination still reads after a column leaves or changes type.** `query`, `transform`, `enrich`, `export` and an incremental `append_deduped` run failed on the files written before a field left the schema, or changed to a wider type the drift policy applied: `CLY-QUERY-READ-FAILED` or `CLY-EXECUTION-UNSUPPORTED`. In all five formats a removed column is now left out and a widened one is given in its new type. See [Support by destination](docs/reference/schema-drift.md#support-by-destination).
 - **`transform`, `enrich` and `query` read a date partitioned stream whose records are filtered, transformed or normalized.** `transform` and `enrich` stopped with `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY: CLY-EXECUTION-UNSUPPORTED` and wrote nothing, and `query` with `CLY-QUERY-READ-FAILED`, as if the stream's files were damaged. `ops attachments` reads such a stream too.
 - **A hidden parent stream is no stream to select.** For a manifest with `parent_streams`, `create pipeline` wrote such a parent among the streams and then stopped with `CLY-STREAM-UNDECLARED`. It is left out, and `list streams` and `add stream` no longer offer it.
 - **A value only the selected sign-in reads is asked for by name.** With `auth.type: selective`, `create pipeline` refused a missing one as `CLY-MANIFEST-COMPONENT-UNSUPPORTED`. It is `CLY-VALUE-REQUIRED` now, with the flag that gives it: `--source-secret` for a secret. See [From 0.4.3 to 0.4.4](docs/operations/upgrading.md#from-043-to-044).

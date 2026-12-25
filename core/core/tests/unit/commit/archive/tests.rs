@@ -246,6 +246,7 @@ fn failed_outcome(store: &mut Store, run: &str) -> ObjectRef {
         step_failure: None,
         resolved_secret_versions: BTreeMap::new(),
         ended_by_expiry: false,
+        committed_rows: Vec::new(),
     };
     let bytes = serde_json::to_vec(&outcome).unwrap();
     let path = format!("outcomes/{CONN}/{run}/attempt.json");

@@ -35,7 +35,7 @@ pub fn grouped_count(count: u64) -> String {
 }
 
 /// What one run read and wrote of a table it merged one committed object at a time.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ByObjectReport {
     pub stream: String,
     pub rows_read: u64,
@@ -91,6 +91,11 @@ pub fn note_by_object_written(stream: &str, files: u64) {
             report.files_written = files;
         }
     });
+}
+
+/// Drops what was noted of `stream`, for a run that committed nothing.
+pub(crate) fn forget_by_object(stream: &str) {
+    BY_OBJECT.with_borrow_mut(|noted| noted.retain(|report| report.stream != stream));
 }
 
 /// The tables merged by object since the last call.

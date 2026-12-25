@@ -218,6 +218,36 @@ fn a_file_without_the_iceberg_field_ids_is_written_again() {
 }
 
 #[test]
+fn an_incremental_merge_keeps_no_file_without_the_iceberg_field_ids() {
+    let mut project = project("iceberg-kept", "parquet", "append_deduped");
+    project.destination["incremental_merge"] = json!(true);
+    let mut store = Store::new("iceberg-kept");
+    let seed = commit(
+        &project,
+        &mut store,
+        "r1",
+        rows(1..=4, 1),
+        &Bounds::records(32),
+    );
+    let table = IcebergFieldIds::default();
+    let iceberg = Bounds {
+        field_ids: Some(&table),
+        ..Bounds::records(32)
+    };
+
+    let numbered = commit(&project, &mut store, "r2", rows(5..=5, 2), &iceberg);
+    assert!(seed.iter().all(|object| !numbered.contains(object)));
+    assert_eq!(records(&numbered), 5);
+
+    let added = commit(&project, &mut store, "r3", rows(6..=6, 3), &iceberg);
+    assert_eq!(
+        added[..numbered.len()],
+        numbered[..],
+        "files with the IDs are kept"
+    );
+}
+
+#[test]
 fn a_table_over_max_total_bytes_takes_the_next_run() {
     use sha2::{Digest, Sha256};
     // Names that do not compress away, so every format holds more bytes than the run may read.
@@ -244,6 +274,64 @@ fn a_table_over_max_total_bytes_takes_the_next_run() {
         assert_eq!(added[..seed.len()], seed[..], "{format}");
         assert_eq!(records(&added), 9, "{format}");
     }
+}
+
+/// The files compress to far less than the limit, and so do the table's rows as JSON. Only the
+/// table and the run's rows together are over it.
+#[test]
+fn a_table_that_fits_only_without_the_runs_rows_takes_the_next_run() {
+    let long = "seed ".repeat(1_200);
+    let named = |ids: std::ops::RangeInclusive<u64>, revision| -> Vec<Value> {
+        ids.map(|id| row(id, revision, &long)).collect()
+    };
+    let json_bytes: usize = named(1..=32, 1)
+        .iter()
+        .map(|row| row.to_string().len())
+        .sum();
+    for incremental_merge in [false, true] {
+        let label = format!("together-{incremental_merge}");
+        let mut project = project(&label, "parquet", "append_deduped");
+        project.destination["incremental_merge"] = json!(incremental_merge);
+        let mut store = Store::new(&label);
+        let seed = commit(
+            &project,
+            &mut store,
+            "r1",
+            named(1..=32, 1),
+            &Bounds::records(128),
+        );
+        let read: u64 = seed.iter().map(|object| object.bytes).sum();
+        assert!(read < json_bytes as u64, "{label}: the files alone fit");
+        let bounds = Bounds {
+            records: 128,
+            total_bytes: json_bytes * 3 / 2,
+            spill: None,
+            field_ids: None,
+        };
+
+        let added = commit(&project, &mut store, "r2", named(33..=64, 2), &bounds);
+
+        assert_eq!(added[..seed.len()], seed[..], "{label}: every file is kept");
+        assert_eq!(records(&added), 64, "{label}");
+    }
+}
+
+#[test]
+fn a_schema_change_writes_every_file_again_between_compactions() {
+    let mut project = project("evolved", "parquet", "append_deduped");
+    project.destination["compact_every_runs"] = json!(3);
+    let mut store = Store::new("evolved");
+    let bounds = Bounds::records(32);
+    let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
+    project.destination["schema"]["properties"]["note"] = json!({"type": "string"});
+
+    let evolved = commit(&project, &mut store, "r2", rows(5..=5, 2), &bounds);
+
+    assert!(
+        seed.iter().all(|object| !evolved.contains(object)),
+        "no file of the earlier schema stays: {evolved:?}"
+    );
+    assert_eq!(records(&evolved), 5);
 }
 
 #[test]
@@ -398,11 +486,11 @@ fn the_spill_cap_moves_the_stream_to_the_merge_by_object() {
 #[derive(Clone)]
 enum Meanwhile {
     /// The first committed file takes longer to read than the lease lasts.
-    TheLeaseRunsOut(Time),
+    LeaseRunsOut(Time),
     /// Another writer replaces the view just before the run publishes.
-    TheViewMoves,
+    ViewMoves,
     /// The pointer cannot be written after the commit record was.
-    ThePublicationFails,
+    PublicationFails,
 }
 
 #[derive(Clone)]
@@ -462,13 +550,13 @@ impl CommitControlPort for Interrupted {
         let publishes = path.ends_with("/commit-pointer.json")
             && serde_json::from_slice::<CommitPointer>(&bytes)
                 .is_ok_and(|pointer| pointer.active_run.is_none());
-        if matches!(self.meanwhile, Meanwhile::ThePublicationFails)
+        if matches!(self.meanwhile, Meanwhile::PublicationFails)
             && publishes
             && self.armed.swap(false, Ordering::SeqCst)
         {
             return Err(CommitError::StoreFailure);
         }
-        if matches!(self.meanwhile, Meanwhile::TheViewMoves)
+        if matches!(self.meanwhile, Meanwhile::ViewMoves)
             && publishes
             && self.armed.swap(false, Ordering::SeqCst)
         {
@@ -505,7 +593,7 @@ impl CommitControlPort for Interrupted {
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Vec<u8>, CommitError> {
-        if let Meanwhile::TheLeaseRunsOut(time) = &self.meanwhile
+        if let Meanwhile::LeaseRunsOut(time) = &self.meanwhile
             && self.armed.swap(false, Ordering::SeqCst)
         {
             *time.0.lock().unwrap() = at("2026-11-01T01:02:00Z");
@@ -521,7 +609,7 @@ fn a_lost_lease_between_two_files_commits_nothing() {
     let bounds = Bounds::records(4);
     let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
     let mut time = Time::new("2026-11-01T01:00:00Z");
-    let mut slow = Interrupted::new(&store, Meanwhile::TheLeaseRunsOut(time.clone()));
+    let mut slow = Interrupted::new(&store, Meanwhile::LeaseRunsOut(time.clone()));
     let before = store.output_reads();
 
     let result = run_at(
@@ -545,7 +633,7 @@ fn a_moved_view_refuses_the_kept_files() {
     let mut store = Store::new("moved");
     let bounds = Bounds::records(4);
     let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
-    let mut racing = Interrupted::new(&store, Meanwhile::TheViewMoves);
+    let mut racing = Interrupted::new(&store, Meanwhile::ViewMoves);
 
     let (manifest, _) = run_bounded(
         &project,
@@ -571,7 +659,7 @@ fn a_crash_between_record_and_pointer_leaves_the_old_table() {
     let mut store = Store::new("publication");
     let bounds = Bounds::records(4);
     let seed = commit(&project, &mut store, "r1", rows(1..=4, 1), &bounds);
-    let mut failing = Interrupted::new(&store, Meanwhile::ThePublicationFails);
+    let mut failing = Interrupted::new(&store, Meanwhile::PublicationFails);
 
     let result = run_bounded(
         &project,

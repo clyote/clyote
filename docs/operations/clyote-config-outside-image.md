@@ -187,11 +187,13 @@ published object that another revision may need to fetch during a restart.
 The Pipeline `limits` block selects execution limits, and its `resources` block can set
 `batch_records`, `batch_bytes`, `record_bytes` and `parent_cache_bytes` (process memory is set with `--memory-limit-bytes`);
 explicit run or serve flags take precedence. When a destination supports window commits, a
-pipeline with one eligible incremental stream in `append` commits while it reads, the output
-and cursor together, when a commit is due
-([When a run commits](../reference/delivery-guarantees.md#when-a-run-commits)). Set
-`commit_granularity: window` to commit after each completed datetime window. Set `commit_granularity: run` to publish once after a successful run. Full refresh,
-overwrite, deduplicating writes, and pipelines with multiple streams default to run-level
+pipeline with one eligible incremental stream in `append` (or `append_deduped` into DuckDB,
+PostgreSQL, MySQL or SQL Server) commits while it reads, the output and cursor together, when a
+commit is due ([When a run commits](../reference/delivery-guarantees.md#when-a-run-commits));
+[with quality checks](../reference/delivery-guarantees.md#several-streams-with-window-commits) some
+of these keep one commit per run. Set `commit_granularity: window` to commit after each completed
+datetime window, or `run` to publish once after a successful run. Full refresh,
+overwrite, `overwrite_deduped`, and pipelines with multiple streams default to run-level
 commits. `files.reuse_existing` is also a Pipeline setting. Log level remains a process setting via `--log-level` or
 `CLYOTE_LOG_LEVEL`, and `--log-format json` writes structured logs as JSON lines. To read a past period again, use
 [`clyote repair`](../reference/repair.md) with `--from` and `--to`.

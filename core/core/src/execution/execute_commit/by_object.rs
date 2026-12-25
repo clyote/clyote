@@ -42,6 +42,8 @@ struct Candidate<'a> {
     bytes: u64,
     proven: bool,
     whole_first: bool,
+    /// What a commit record takes to list every object of the view.
+    listed: usize,
 }
 
 /// The streams this run may merge by object, by stream index. `run_rows` answers `None` when the
@@ -56,9 +58,8 @@ pub(super) fn object_merges<'a, S: CommitControlPort>(
     mut timeout: impl FnMut(&mut S) -> Result<Duration, ExecutionError>,
 ) -> Result<BTreeMap<usize, ByObjectStream>, ExecutionError> {
     let mut candidates = Vec::new();
-    // What the whole merges would read, and what the commit record would list.
+    // What the whole merges would read.
     let mut read_bytes = 0_u64;
-    let mut record_bytes = RECORD_MARGIN_BYTES;
     for (stream, (index, source_mode, _, _, view, appends_delta)) in streams.iter().zip(preflights)
     {
         if *source_mode != SourceSyncMode::Incremental || stream.mode != WriteMode::AppendDeduped {
@@ -74,11 +75,6 @@ pub(super) fn object_merges<'a, S: CommitControlPort>(
                 )
             });
         read_bytes = read_bytes.saturating_add(bytes);
-        record_bytes = record_bytes.saturating_add(
-            serde_json::to_vec(&view.objects)
-                .map_err(|_| ExecutionError::Sink)?
-                .len(),
-        );
         if *appends_delta || view.objects.is_empty() || stream.date_partitioned {
             continue;
         }
@@ -94,6 +90,9 @@ pub(super) fn object_merges<'a, S: CommitControlPort>(
             bytes,
             proven: false,
             whole_first: rows.saturating_add(held as u64) <= limits.max_records as u64,
+            listed: serde_json::to_vec(&view.objects)
+                .map_err(|_| ExecutionError::Sink)?
+                .len(),
         });
     }
     let read_bytes_fit = read_bytes <= limits.read_bytes as u64;
@@ -129,13 +128,23 @@ pub(super) fn object_merges<'a, S: CommitControlPort>(
             remaining = remaining.saturating_sub(candidate.bytes);
         }
     }
-    if record_bytes > MAX_POINTER_BYTES {
-        // Without the merge by object the other streams are refused as they were before.
-        return match candidates.iter().find(|candidate| !candidate.whole_first) {
-            Some(candidate) => Err(too_many_objects(candidate)),
-            None => Ok(BTreeMap::new()),
-        };
+    // Only a stream merged by object lists the files it keeps in the commit record.
+    let record_bytes = candidates
+        .iter()
+        .filter(|candidate| !candidate.whole_first)
+        .fold(RECORD_MARGIN_BYTES, |total, candidate| {
+            total.saturating_add(candidate.listed)
+        });
+    if record_bytes > MAX_POINTER_BYTES
+        && let Some(candidate) = candidates.iter().find(|candidate| !candidate.whole_first)
+    {
+        return Err(too_many_objects(candidate));
     }
+    // A table tried whole first goes by object only if the record can still list its files;
+    // else the whole merge refuses it as before.
+    candidates.retain(|candidate| {
+        !candidate.whole_first || record_bytes.saturating_add(candidate.listed) <= MAX_POINTER_BYTES
+    });
     Ok(candidates
         .into_iter()
         .map(|candidate| {

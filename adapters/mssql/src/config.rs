@@ -299,6 +299,10 @@ impl DestinationContract for MssqlDestinationContract {
         Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
     }
 
+    fn checks_keep_one_commit(&self) -> bool {
+        true
+    }
+
     fn login_secret(
         &self,
         config: &serde_json::Map<String, serde_json::Value>,
@@ -334,7 +338,7 @@ impl DestinationContract for MssqlDestinationContract {
             mode_pairs: destinations::STANDARD_MODE_PAIRS,
             default_write_mode: Some(WriteMode::Overwrite),
             control_columns: true,
-            checkpoint: destinations::CheckpointBehavior::WithRun,
+            checkpoint: destinations::CheckpointBehavior::Independent,
             checkpoint_write_modes: &[WriteMode::Append, WriteMode::AppendDeduped],
             unsupported_config_fields: &[],
         })

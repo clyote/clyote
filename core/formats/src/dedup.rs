@@ -101,6 +101,7 @@ pub fn deduplicate_ranked(
         max_bytes,
         &mut super::NoopDeduplicationProgress,
         &mut RetainedMeter::unbounded(),
+        None,
     )
     .map(|deduplicated| deduplicated.rows)
 }
@@ -119,6 +120,11 @@ const WINNER_ENTRY_OVERHEAD: usize =
 /// `records` arrive already charged to `meter` (when the caller retained them); each row that
 /// loses is released, and each key a winner adds is charged, so the meter holds exactly what the
 /// winner map holds. A key that does not fit fails with a budget error, losing no row silently.
+///
+/// With `taken`, a refusal for room loses no row of the run: one that does not win is kept there,
+/// still charged, and a key that does not fit moves the run's rows the map holds there too, each
+/// with its position in `records`.
+#[allow(clippy::too_many_arguments)]
 fn deduplicate_ranked_with_progress(
     records: impl IntoIterator<Item = (Value, bool)>,
     key_rule: KeyRule<'_>,
@@ -127,6 +133,7 @@ fn deduplicate_ranked_with_progress(
     max_bytes: usize,
     progress: &mut dyn DeduplicationProgress,
     meter: &mut RetainedMeter,
+    mut taken: Option<&mut Vec<(usize, Value)>>,
 ) -> Result<Deduplicated, ExecutionError> {
     let KeyRule { paths, columns } = key_rule;
     if paths.is_empty() || max_records == 0 || max_bytes == 0 {
@@ -135,9 +142,11 @@ fn deduplicate_ranked_with_progress(
     if paths.iter().any(Vec::is_empty) {
         return Err(ExecutionError::Configuration);
     }
-    let mut rows = BTreeMap::<Vec<u8>, (WinnerRank, Value, usize)>::new();
+    // Each winner with the bytes its row retains and, for a run row to give back, its position.
+    let mut rows = BTreeMap::<Vec<u8>, (WinnerRank, Value, usize, Option<usize>)>::new();
     let mut encoded_bytes = 0_usize;
     let mut key_bytes = 0_usize;
+    let mut kept_bytes = 0_usize;
     for (position, (record, current_run)) in records.into_iter().enumerate() {
         if position.is_multiple_of(256) {
             progress.checkpoint()?;
@@ -158,26 +167,85 @@ fn deduplicate_ranked_with_progress(
         // when its key never competes.
         let rank = WinnerRank::of(&record, cursor, current_run, position)?;
         let retained = retained_value_bytes(&record);
-        match rows.get(&key) {
-            Some((winner, _, _)) if *winner >= rank => meter.release(retained),
-            Some(_) => {
-                let replaced = rows.insert(key, (rank, record, retained));
-                meter.release(replaced.map_or(0, |(_, _, bytes)| bytes));
-            }
+        let back = (current_run && taken.is_some()).then_some(position);
+        let lost = match rows.get(&key) {
+            Some((winner, ..)) if *winner >= rank => Some((record, retained, back)),
+            Some(_) => rows
+                .insert(key, (rank, record, retained, back))
+                .map(|(_, record, bytes, back)| (record, bytes, back)),
             None => {
                 let entry = key.len().saturating_add(WINNER_ENTRY_OVERHEAD);
-                meter.charge(entry)?;
+                if let Err(error) = meter.charge(entry) {
+                    if let Some(taken) = taken {
+                        taken.extend(back.map(|at| (at, record)));
+                        taken.extend(
+                            rows.into_values()
+                                .filter_map(|(_, record, _, back)| back.map(|at| (at, record))),
+                        );
+                    }
+                    return Err(error);
+                }
                 key_bytes = key_bytes.saturating_add(entry);
-                rows.insert(key, (rank, record, retained));
+                rows.insert(key, (rank, record, retained, back));
+                None
+            }
+        };
+        if let Some((record, bytes, back)) = lost {
+            match (back, taken.as_deref_mut()) {
+                (Some(at), Some(taken)) => {
+                    kept_bytes = kept_bytes.saturating_add(bytes);
+                    taken.push((at, record));
+                }
+                _ => meter.release(bytes),
             }
         }
     }
     meter.release(key_bytes);
-    let retained_bytes = rows.values().map(|(_, _, bytes)| *bytes).sum();
+    // The caller drops the rows that did not win with `taken`.
+    meter.release(kept_bytes);
+    let retained_bytes = rows.values().map(|(_, _, bytes, _)| *bytes).sum();
     Ok(Deduplicated {
-        rows: rows.into_values().map(|(_, record, _)| record).collect(),
+        rows: rows.into_values().map(|(_, record, ..)| record).collect(),
         retained_bytes,
     })
+}
+
+/// Puts the run's rows back in the order they came in: those of `taken` by their positions, then
+/// `rest`, which was never taken.
+fn give_back(mut taken: Vec<(usize, Value)>, rest: impl Iterator<Item = Value>) -> Vec<Value> {
+    taken.sort_unstable_by_key(|(position, _)| *position);
+    taken
+        .into_iter()
+        .map(|(_, record)| record)
+        .chain(rest)
+        .collect()
+}
+
+/// The size of `records` as JSON.
+fn encoded_bytes_of(records: &[Value]) -> Result<usize, ExecutionError> {
+    records.iter().try_fold(0_usize, |total, record| {
+        let encoded = serde_json::to_vec(record).map_err(|_| ExecutionError::Sink)?;
+        Ok(total.saturating_add(encoded.len()))
+    })
+}
+
+/// Refuse a merge whose committed rows and run's rows are over the limits together. It is asked
+/// before one of the run's rows is taken, so the caller still holds them all and can merge the
+/// table one committed file at a time.
+fn refuse_unless_fits(
+    new_records: &[Value],
+    committed_rows: usize,
+    committed_bytes: usize,
+    max_records: usize,
+    max_bytes: usize,
+) -> Result<(), ExecutionError> {
+    let rows = committed_rows.saturating_add(new_records.len());
+    if rows > max_records
+        || committed_bytes.saturating_add(encoded_bytes_of(new_records)?) > max_bytes
+    {
+        return Err(ExecutionError::Budget);
+    }
+    Ok(())
 }
 
 /// The canonical bytes of `record`'s primary key, which order the compacted output. A key part
@@ -355,12 +423,14 @@ pub fn merge_output_records(
         max_bytes,
         &mut super::NoopDeduplicationProgress,
         &mut RetainedMeter::unbounded(),
+        false,
     )
     .map(|deduplicated| deduplicated.rows)
 }
 
-/// A refusal that reached no row of `new_records` leaves them there, so the caller can merge the
-/// view another way. The charges of the refused call stay on `meter`.
+/// A refusal that reached no row of `new_records` leaves them there, and with `keeps_rows` so does
+/// one for room that came later, so the caller can merge the view another way. The charges of the
+/// refused call stay on `meter`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn merge_output_records_with_progress(
     format: DestinationFormat,
@@ -373,6 +443,7 @@ pub(crate) fn merge_output_records_with_progress(
     max_bytes: usize,
     progress: &mut dyn DeduplicationProgress,
     meter: &mut RetainedMeter,
+    keeps_rows: bool,
 ) -> Result<Deduplicated, ExecutionError> {
     if max_records == 0 || max_bytes == 0 {
         return Err(ExecutionError::Configuration);
@@ -432,9 +503,18 @@ pub(crate) fn merge_output_records_with_progress(
         };
         records.extend(decoded);
     }
+    let committed_bytes = encoded_bytes_of(&records)?;
+    refuse_unless_fits(
+        new_records,
+        records.len(),
+        committed_bytes,
+        max_records,
+        max_bytes,
+    )?;
     let committed = records.into_iter().map(|record| (record, false));
     let mut current = std::mem::take(new_records).into_iter();
     let rows = current.len();
+    let mut taken = keeps_rows.then(Vec::new);
     let deduplicated = deduplicate_ranked_with_progress(
         committed.chain(current.by_ref().map(|record| (record, true))),
         KeyRule {
@@ -446,9 +526,14 @@ pub(crate) fn merge_output_records_with_progress(
         max_bytes,
         progress,
         meter,
+        taken.as_mut(),
     );
-    if deduplicated.is_err() && current.len() == rows {
-        *new_records = current.collect();
+    if deduplicated.is_err() {
+        match taken {
+            Some(taken) => *new_records = give_back(taken, current),
+            None if current.len() == rows => *new_records = current.collect(),
+            None => {}
+        }
     }
     let deduplicated = deduplicated?;
     meter.release(total_object_bytes);
@@ -479,6 +564,7 @@ pub(crate) fn deduplicate_current(
         max_bytes,
         progress,
         meter,
+        None,
     )
 }
 
@@ -526,6 +612,7 @@ pub(crate) fn merge_incremental_with_progress(
     max_bytes: usize,
     progress: &mut dyn DeduplicationProgress,
     meter: &mut RetainedMeter,
+    keeps_rows: bool,
 ) -> Result<IncrementalOutcome, ExecutionError> {
     if primary_key.is_empty() || max_records == 0 || max_bytes == 0 {
         return Err(ExecutionError::Configuration);
@@ -609,9 +696,16 @@ pub(crate) fn merge_incremental_with_progress(
             committed.push((object, key, record));
         }
     }
+    refuse_unless_fits(
+        new_records,
+        committed.len(),
+        encoded_bytes,
+        max_records,
+        max_bytes,
+    )?;
     // The winners, ranked exactly as the full merge ranks them: committed rows first, in order,
     // then the run's rows in response order.
-    let mut winners = BTreeMap::<Vec<u8>, (WinnerRank, Option<Value>)>::new();
+    let mut winners = BTreeMap::<Vec<u8>, (WinnerRank, Option<(usize, Value)>)>::new();
     let mut key_bytes = 0_usize;
     for (position, (_, key, record)) in committed.iter().enumerate() {
         if position.is_multiple_of(256) {
@@ -623,46 +717,61 @@ pub(crate) fn merge_incremental_with_progress(
         key_bytes = key_bytes.saturating_add(entry);
         winners.insert(key.clone(), (rank, None));
     }
-    for (offset, record) in std::mem::take(new_records).into_iter().enumerate() {
+    // With `keeps_rows` the run's rows that do not win stay charged here, for a refusal of room.
+    let mut taken = Vec::new();
+    let mut kept_bytes = 0_usize;
+    let mut refused = None;
+    let mut current = std::mem::take(new_records).into_iter().enumerate();
+    for (offset, record) in current.by_ref() {
         let position = committed.len() + offset;
         if position.is_multiple_of(256) {
             progress.checkpoint()?;
         }
-        if position >= max_records {
-            return Err(ExecutionError::Budget);
-        }
-        let encoded = serde_json::to_vec(&record)
-            .map_err(|_| ExecutionError::Sink)?
-            .len();
-        encoded_bytes = encoded_bytes.saturating_add(encoded);
-        if encoded_bytes > max_bytes {
-            return Err(ExecutionError::Budget);
-        }
         let key = primary_key_bytes(&record, primary_key, &columns)?;
         let rank = WinnerRank::of(&record, cursor, true, position)?;
-        let retained = retained_value_bytes(&record);
         let beaten = matches!(winners.get(&key), Some((winner, _)) if *winner >= rank);
-        if beaten {
-            meter.release(retained);
-            continue;
-        }
-        match winners.insert(key.clone(), (rank, Some(record))) {
-            Some((_, Some(previous))) => meter.release(retained_value_bytes(&previous)),
-            Some((_, None)) => {}
-            None => {
-                let entry = key.len().saturating_add(WINNER_ENTRY_OVERHEAD);
-                meter.charge(entry)?;
-                key_bytes = key_bytes.saturating_add(entry);
+        let lost = if beaten {
+            Some((position, record))
+        } else {
+            match winners.insert(key.clone(), (rank, Some((position, record)))) {
+                Some((_, previous)) => previous,
+                None => {
+                    let entry = key.len().saturating_add(WINNER_ENTRY_OVERHEAD);
+                    if let Err(error) = meter.charge(entry) {
+                        refused = Some(error);
+                        break;
+                    }
+                    key_bytes = key_bytes.saturating_add(entry);
+                    None
+                }
+            }
+        };
+        if let Some((position, record)) = lost {
+            let retained = retained_value_bytes(&record);
+            if keeps_rows {
+                kept_bytes = kept_bytes.saturating_add(retained);
+                taken.push((position, record));
+            } else {
+                meter.release(retained);
             }
         }
     }
+    if let Some(error) = refused {
+        if keeps_rows {
+            taken.extend(winners.into_values().filter_map(|(_, row)| row));
+            *new_records = give_back(taken, current.map(|(_, record)| record));
+        }
+        return Err(error);
+    }
+    drop(taken);
+    meter.release(kept_bytes);
     meter.release(key_bytes);
     meter.release(total_object_bytes);
     // A key is changed when its current-run winner differs from its committed row, or has none.
     let mut replaced = std::collections::BTreeSet::<usize>::new();
     let mut rows = BTreeMap::<Vec<u8>, Value>::new();
     for (key, (_, winner)) in winners {
-        let Some(record) = winner else {
+        let Some((_, record)) = winner else {
             continue;
         };
         match committed_by_key.get(&key) {

@@ -162,7 +162,8 @@ expired. A holder whose lease was taken over fails with `lease_lost` and writes 
 ## What a commit makes visible
 
 A run's rows are staged with `COPY ... FROM STDIN` into session-local temporary tables, one source
-page at a time. Publication is then one transaction:
+page at a time. Publication is then one transaction, at the end of the run or, with
+[window commits](#window-commits), at the end of each window:
 
 1. lock the pointer row and check the lease;
 2. create or widen the stream tables;
@@ -187,6 +188,18 @@ reports success without writing anything again; when it is not, the transaction 
 the run fails. When even this cannot be read, the run ends with `commit_outcome_unknown` and the
 next run of the pipeline decides from the pointer. Running the same run key again returns the
 committed outcome and publishes nothing a second time.
+
+### Window commits
+
+An incremental `append` or `append_deduped` stream with a stepped datetime cursor commits each
+window as it is read: that is the default for a Pipeline with one selected stream and no quality
+checks, and `commit_granularity: window` asks for it. Each window is one transaction with the steps
+above, except that the run stays active and leaves no run record: its staged rows move into the
+table, the staging is emptied, and the cursor and the pointer advance with them. A reader sees the
+rows of a window as soon as it commits. When the answer to such a commit is lost, the destination
+reads the pointer back; the staging went with the connection, so the run stops there and the next
+one goes on from the pointer. A table created or widened for a committed window stays when the run
+fails later. `commit_granularity: run` publishes once, at the end.
 
 ## Schema evolution
 
@@ -284,10 +297,9 @@ to temporary files.
 
 ## Limits
 
-* The commit unit is the run. With `commit_granularity: window` the run reads as many datetime
-  windows as its `limits.partitions` hold, publishes them with the cursor at the end of the last,
-  and reports that windows remain; a backfill of more windows than `max_partitions` is read over
-  chained runs. A run that stops part way does not keep its earlier windows.
+* The commit unit is the run, or the window ([window commits](#window-commits)). A run reads as
+  many datetime windows as its `limits.partitions` hold and reports that windows remain; a
+  backfill of more windows than `max_partitions` is read over chained runs.
 * The destination keeps no staging between processes. A run that fails before its commit is
   recorded as failed and the next run extracts again.
 * One table per stream. A stream that flattens to the name of another stream, or to
