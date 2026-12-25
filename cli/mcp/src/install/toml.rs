@@ -27,13 +27,26 @@ pub(super) struct Table {
     pub(super) env_vars: Vec<String>,
 }
 
+/// Where `quote` closes the string that `text` is the rest of. In `"`, a backslash takes the
+/// character after it into the string.
+fn closing(text: &str, quote: char) -> Option<usize> {
+    let mut escaped = false;
+    text.char_indices()
+        .find(|&(_, character)| {
+            let closes = character == quote && !escaped;
+            escaped = quote == '"' && character == '\\' && !escaped;
+            closes
+        })
+        .map(|(at, _)| at)
+}
+
 /// The dotted key at the start of `text`, quoted parts taken whole, and what follows it.
 fn key_path(text: &str) -> (Vec<String>, &str) {
     let mut path = Vec::new();
     let mut rest = text.trim_start();
     loop {
         let (part, after) = match rest.chars().next() {
-            Some(quote @ ('"' | '\'')) => match rest[1..].find(quote) {
+            Some(quote @ ('"' | '\'')) => match closing(&rest[1..], quote) {
                 Some(end) => (rest[1..=end].to_owned(), &rest[end + 2..]),
                 None => return (path, rest),
             },
@@ -203,18 +216,20 @@ pub(super) fn get(text: &str, name: &str) -> Result<Option<Table>, &'static str>
     Ok(Some(table))
 }
 
-/// The keys of an inline table, `{ A = "1", B = "2" }`, whose values are strings.
-fn inline_keys(value: &str) -> Vec<String> {
+/// The keys of an inline table, `{ A = "1", B = "2" }`, whose values are strings. `None` when it is
+/// not read to its closing brace, so that a key it holds may be missing.
+fn inline_keys(value: &str) -> Option<Vec<String>> {
     let mut keys = Vec::new();
-    let mut rest = value.trim_start().strip_prefix('{').unwrap_or_default();
+    let mut rest = value.trim_start().strip_prefix('{')?;
     loop {
         let (key, after) = key_path(rest);
         let Some(after) = after.strip_prefix('=') else {
-            return keys;
+            return (key.is_empty() && after.starts_with('}')).then_some(keys);
         };
         keys.push(key.join("."));
-        // The next pair starts after the first comma that no string holds.
-        let (mut quote, mut escaped, mut next) = (None, false, None);
+        // The pair ends at the first comma or brace that no string holds. A table or a list as a
+        // value holds its own, so it is not followed.
+        let (mut quote, mut escaped, mut end) = (None, false, None);
         for (at, character) in after.char_indices() {
             match quote {
                 Some(_) if escaped => escaped = false,
@@ -222,17 +237,18 @@ fn inline_keys(value: &str) -> Vec<String> {
                 Some(open) if character == open => quote = None,
                 Some(_) => {}
                 None if matches!(character, '"' | '\'') => quote = Some(character),
-                None if character == ',' => {
-                    next = Some(at + 1);
+                None if matches!(character, '{' | '[') => break,
+                None if matches!(character, ',' | '}') => {
+                    end = Some((at, character));
                     break;
                 }
                 None => {}
             }
         }
-        let Some(next) = next else {
-            return keys;
-        };
-        rest = &after[next..];
+        match end? {
+            (at, ',') => rest = &after[at + 1..],
+            _ => return Some(keys),
+        }
     }
 }
 
@@ -247,11 +263,17 @@ pub(super) fn paths(text: &str, name: &str) -> Result<Vec<Vec<String>>, &'static
         }
         let mut path = entry.table[2..].to_vec();
         path.extend(entry.key.iter().cloned());
-        if path == ["env"] {
-            let variables = inline_keys(&entry.value).into_iter();
-            paths.extend(variables.map(|variable| vec!["env".to_owned(), variable]));
-        } else {
-            paths.push(path);
+        // An `env` that is not read to its end is named whole.
+        match (path == ["env"])
+            .then(|| inline_keys(&entry.value))
+            .flatten()
+        {
+            Some(variables) => paths.extend(
+                variables
+                    .into_iter()
+                    .map(|variable| vec!["env".to_owned(), variable]),
+            ),
+            None => paths.push(path),
         }
     }
     Ok(paths)
@@ -387,6 +409,37 @@ mod tests {
                 vec!["tools", "run", "mode"],
             ]
         );
+    }
+
+    #[test]
+    fn an_inline_env_gives_every_variable_or_the_whole_of_it() {
+        let env = |value: &str| {
+            let text = format!("[mcp_servers.n]\nenv = {value}\n");
+            paths(&text, "n").unwrap()
+        };
+        let named = |names: &[&str]| -> Vec<Vec<String>> {
+            names
+                .iter()
+                .map(|name| vec!["env".to_owned(), (*name).to_owned()])
+                .collect()
+        };
+        assert_eq!(env("{ }"), named(&[]));
+        assert_eq!(
+            env(r#"{ "A\"B" = "1", LD_PRELOAD = "/x" }"#),
+            named(&[r#"A\"B"#, "LD_PRELOAD"])
+        );
+        assert_eq!(
+            env(r#"{ "A\"=" = "}", LD_PRELOAD = "/x" }"#),
+            named(&[r#"A\"="#, "LD_PRELOAD"])
+        );
+        for unread in [
+            r#"{ A = { B = "1" }, LD_PRELOAD = "/x" }"#,
+            r#"{ A = ["}"], LD_PRELOAD = "/x" }"#,
+            r#"{ A = "1", B, LD_PRELOAD = "/x" }"#,
+            r#""LD_PRELOAD""#,
+        ] {
+            assert_eq!(env(unread), [vec!["env".to_owned()]], "{unread}");
+        }
     }
 
     #[test]
