@@ -9,11 +9,19 @@ NFR-10 asks CI to check dependency vulnerabilities and licenses, to update depen
 | `cargo deny check licenses bans sources advisories` | job `deny` in `.github/workflows/supply-chain.yml`, through `dev/scripts/gate.sh deny` | License allow-list, banned crates, wildcard version requirements, crate sources, RustSec advisories and yanked crates in `Cargo.lock` |
 | `cargo audit` | job `deny`, later step | RustSec advisories. Unmaintained, unsound and notice advisories are warnings, and warnings fail the job |
 | Workflow policy | `cli/extract/tests/workflow_policy.rs`, run by `cargo test` | Every workflow in `.github/workflows/` |
+| zizmor 1.33.1 | job `zizmor` | Weaknesses of severity high and above in the workflows and in the Dependabot configuration |
+| grype 0.124.0, through [`dev/scripts/scan-image.sh`](../../dev/scripts/scan-image.sh) | job `grype`, and `.github/workflows/compose.yml` | Vulnerabilities of the image of severity high and above that have a fix |
 | Audit record | this page, section of 2026-11-26 | The advisories found, fixed and accepted, with the follow-up that removes each acceptance |
 
-The supply-chain workflow has one job, `deny`, which runs both tools: they read the same advisory database and the same `Cargo.lock`. The `cargo audit` steps run even when `cargo deny` fails, so one run reports both. The workflow runs on pull requests that change `Cargo.lock`, a `Cargo.toml`, `deny.toml`, `.cargo/audit.toml`, `dev/scripts/gate.sh` or the workflow itself. It also runs on push to `main`, every Monday at 04:23 UTC and on demand. The weekly run finds advisories that appear without a code change.
+The job `deny` runs the first two tools: they read the same advisory database and the same `Cargo.lock`. The `cargo audit` steps run even when `cargo deny` fails, so one run reports both. The workflow runs on pull requests that change `Cargo.lock`, a `Cargo.toml`, `deny.toml`, `.cargo/audit.toml`, `dev/scripts/gate.sh`, `dev/scripts/scan-image.sh`, `deploy/Dockerfile`, `.github/dependabot.yml` or a workflow. It also runs on push to `main`, every Monday at 04:23 UTC and on demand. The weekly run finds advisories that appear without a code change.
 
-The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow installs `cargo-deny` 0.20.2 and `cargo-audit` 0.23.0 with `cargo install --locked`. Change a tool version in the workflow and in this page together.
+The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow installs `cargo-deny` 0.20.2 and `cargo-audit` 0.23.0 with `cargo install --locked`. Change a tool version in the workflow and in this page together. zizmor and grype run from their images, pinned by version and digest, in the workflow and in `scan-image.sh`.
+
+## The image
+
+The job `grype` builds the `rootfs` stage of `deploy/Dockerfile`: every OS package of the release image, without compiling Clyote, so it takes minutes. `compose.yml` scans the whole image of the commit. The scan fails only for a vulnerability that has a fix (`--only-fixed`), because one that has none cannot be acted on here; to list all of them, run grype without that option. When the job fails, update the digests of the base images ([base images](release.md#update-a-base-image)); a new release is what gives users the fix.
+
+grype reads the OS packages from the package database of the image. It does not read what is compiled into `clyote`: the crates are checked in `Cargo.lock` by the job `deny`, and DuckDB as said below.
 
 ## Workflow policy
 
@@ -25,7 +33,7 @@ The test holds every workflow to these rules:
 - Every job that runs steps has `timeout-minutes`. A job that calls a reusable workflow has neither a runner nor a timeout; the called file is checked on its own.
 - `runs-on` is `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-15`. `-latest` aliases are refused.
 - No `run:` script interpolates `github.event` or `github.head_ref`, and none pipes `curl` or `wget` into `sh`, `bash` or `sudo`.
-- Every `actions/checkout` step says `persist-credentials: false`, so the token does not stay in the git configuration for later steps. `KEEPS_CREDENTIALS` in the test names the jobs that run `git fetch` afterwards and keep it.
+- Every `actions/checkout` step says `persist-credentials: false`, so the token does not stay in the git configuration for later steps. A job that runs `git fetch` afterwards needs no token: the repository is public.
 
 Existing violations are listed in `KNOWN_GAPS` in the test, with a reason. The test fails on any violation not in that list and on any listed gap that no longer occurs, so a fixed gap must be removed from the list. Do not add a gap to hide a new violation. Fix the workflow, or get an owner decision recorded in the change.
 
@@ -67,6 +75,8 @@ Dependabot opens pull requests against `main` ([configuration](../../.github/dep
 
 - Security updates, when an advisory names a fixed version.
 - Each week, one pull request for all of it together (a multi-ecosystem group): `Cargo.lock` inside the version requirements the manifests already state (`versioning-strategy: lockfile-only`), the pinned GitHub Actions, and the digests and patch tags of the base images of `deploy/Dockerfile`.
+
+The weekly pull request takes a release only once it is 7 days old (`cooldown`), so that a release that is withdrawn or found malicious in its first days is not proposed. Security updates do not wait.
 
 A change of a version requirement in a `Cargo.toml` (a new minor of a `0.x` crate, a new major), a new Rust toolchain and a new Debian release are done by hand, in batches. Every change reaches `main` through a pull request that passes the required checks. A change to `Cargo.lock` is committed with the dependency change that causes it.
 

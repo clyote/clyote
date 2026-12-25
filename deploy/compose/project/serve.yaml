@@ -1,0 +1,7 @@
+# What the `clyote` service runs. Check a change with `clyote validate project serve.yaml`.
+api_version: clyote/v1
+kind: serve
+limits:
+  max_concurrent_runs: 1
+pipelines:
+  - pipeline: pipelines/orders/pipeline.yaml

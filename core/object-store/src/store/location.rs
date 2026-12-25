@@ -6,6 +6,11 @@
 //! records are in, whether a commit pointer was written there, and the places a `reset state` took
 //! the pipeline away from. A place is `null` for the destination itself. It holds no credential.
 //!
+//! The version is 2 once a tool keeps records of its own for the pipeline in a declared place, as
+//! `clyote enrich` does with the model answers it paid for and what it spent. The releases before
+//! 0.4.2 read them beside the data, where the new ones are not, so they would pay again and count
+//! a limit from less than was spent: they know version 1 alone and refuse the record.
+//!
 //! It is written before the first commit pointer goes to a declared place, without `committed`.
 //! Every write of the pointer there then makes sure the record says `committed`, so a process that
 //! stops between the two is made good by the next run; a reader writes nothing. Else only
@@ -41,7 +46,7 @@
 use super::ObjectStore;
 use crate::client::StorageClient;
 use clyote_core::commit::{
-    CONTROL_MOVED, CasResult, CommitControlPort, CommitError, VersionedObject,
+    CONTROL_MOVED, CasResult, CommitControlPort, CommitError, DESTINATION_PLACE, VersionedObject,
     hidden_area::{LOCATION_DIR, control_object_name, hidden_root},
     pointer_path,
 };
@@ -52,6 +57,10 @@ use std::time::Duration;
 
 /// The version of the record.
 const VERSION: u64 = 1;
+/// The version of the record of a pipeline whose tool records are in the declared place.
+const TOOL_VERSION: u64 = 2;
+/// How often the record is read again when another writer changes it first.
+const MARK_ATTEMPTS: u32 = 5;
 
 /// The most places a record lists as left. A move that would add one more is refused: dropping
 /// the oldest would let a run go on from its stale records.
@@ -64,6 +73,8 @@ struct Record {
     /// A commit pointer was written in `control`.
     committed: bool,
     left: Vec<Value>,
+    /// A tool keeps records of its own in the declared place.
+    tools: bool,
 }
 
 /// What was found where a record lies.
@@ -109,8 +120,9 @@ fn record_name(root: &str, pipeline_id: &str) -> String {
 }
 
 /// The bytes of a record.
-fn record_bytes(control: &Value, committed: bool, left: &[Value]) -> Vec<u8> {
-    let mut record = json!({"version": VERSION, "control": control});
+fn record_bytes(control: &Value, committed: bool, left: &[Value], tools: bool) -> Vec<u8> {
+    let version = if tools { TOOL_VERSION } else { VERSION };
+    let mut record = json!({"version": version, "control": control});
     if committed {
         record["committed"] = Value::Bool(true);
     }
@@ -123,7 +135,8 @@ fn record_bytes(control: &Value, committed: bool, left: &[Value]) -> Vec<u8> {
 /// The record in `bytes`; `None` for bytes that are no record of this version.
 fn parse(bytes: &[u8]) -> Option<Record> {
     let record: Value = serde_json::from_slice(bytes).ok()?;
-    if record.get("version")?.as_u64()? != VERSION {
+    let version = record.get("version")?.as_u64()?;
+    if version != VERSION && version != TOOL_VERSION {
         return None;
     }
     let left = match record.get("left") {
@@ -138,6 +151,7 @@ fn parse(bytes: &[u8]) -> Option<Record> {
         control: record.get("control")?.clone(),
         committed,
         left,
+        tools: version == TOOL_VERSION,
     })
 }
 
@@ -150,7 +164,7 @@ fn stored(object: Option<&VersionedObject>) -> Stored {
 /// A recorded place as a message names it.
 fn describe(place: &Value) -> String {
     if place.is_null() {
-        return "the destination itself, with no control block".to_owned();
+        return DESTINATION_PLACE.to_owned();
     }
     let part = |name: &str| place.get(name).and_then(Value::as_str);
     let name = ["bucket", "container", "database"]
@@ -377,7 +391,7 @@ impl<C: StorageClient> ObjectStore<C> {
             Refusal::Unreadable => {
                 // With no control block the records are beside the data: `null`.
                 let written =
-                    String::from_utf8_lossy(&record_bytes(&self.place_here(), false, &[]))
+                    String::from_utf8_lossy(&record_bytes(&self.place_here(), false, &[], false))
                         .into_owned();
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} cannot be understood by this build. It says where \
@@ -495,7 +509,7 @@ impl<C: StorageClient> ObjectStore<C> {
                 &self.bucket,
                 name,
                 Some(object.generation),
-                record_bytes(&here, true, &record.left),
+                record_bytes(&here, true, &record.left, record.tools),
                 timeout,
             )?;
             if written == CasResult::Conflict {
@@ -575,7 +589,7 @@ impl<C: StorageClient> ObjectStore<C> {
             &self.bucket,
             &name,
             None,
-            record_bytes(&here, false, &[]),
+            record_bytes(&here, false, &[], false),
             timeout,
         )?;
         if written == CasResult::Conflict {
@@ -600,9 +614,67 @@ impl<C: StorageClient> ObjectStore<C> {
                 control: here,
                 committed: false,
                 left: Vec::new(),
+                tools: false,
             }),
         );
         Ok(())
+    }
+
+    /// Make the record beside the data say that a tool keeps records of the pipeline in the
+    /// declared place ([`CommitControlPort::hold_tool_records`]), writing the record when there is
+    /// none. The pointer was read just before, so the place is one the pipeline may use.
+    pub(super) fn mark_tool_records(
+        &mut self,
+        pipeline_id: &str,
+        timeout: Duration,
+    ) -> Result<(), CommitError> {
+        if self.records_read.is_none() {
+            return Ok(());
+        }
+        let name = record_name(&self.control_root, pipeline_id);
+        let here = self.place_here();
+        for _ in 0..MARK_ATTEMPTS {
+            let object = self.read_record(&name, pipeline_id, timeout)?;
+            // What else the record says stays as it is.
+            let (generation, record) = match object {
+                None => (
+                    None,
+                    Record {
+                        control: here.clone(),
+                        committed: false,
+                        left: Vec::new(),
+                        tools: true,
+                    },
+                ),
+                Some(object) => {
+                    let Some(mut record) = parse(&object.bytes) else {
+                        return Err(self.refused(&name, pipeline_id, None, Refusal::Unreadable));
+                    };
+                    if record.left.contains(&here) {
+                        let refusal = Refusal::Left(false);
+                        return Err(self.refused(&name, pipeline_id, Some(&record), refusal));
+                    }
+                    if record.tools {
+                        self.remember(&name, Stored::Record(record));
+                        return Ok(());
+                    }
+                    record.tools = true;
+                    (Some(object.generation), record)
+                }
+            };
+            let written = self.client.compare_exchange_control(
+                &self.bucket,
+                &name,
+                generation,
+                record_bytes(&record.control, record.committed, &record.left, true),
+                timeout,
+            )?;
+            if written != CasResult::Conflict {
+                self.remember(&name, Stored::Record(record));
+                return Ok(());
+            }
+        }
+        Err(CommitError::ConcurrentModification)
     }
 
     /// [`clyote_core::commit::CommitControlPort::recorded_elsewhere`].
@@ -677,7 +749,7 @@ impl<C: StorageClient> ObjectStore<C> {
                 &self.bucket,
                 &name,
                 Some(object.generation),
-                record_bytes(&here, false, &left),
+                record_bytes(&here, false, &left, record.tools),
                 timeout,
             )?;
             if written == CasResult::Conflict {
@@ -689,6 +761,7 @@ impl<C: StorageClient> ObjectStore<C> {
                     control: here,
                     committed: false,
                     left,
+                    tools: record.tools,
                 }),
             );
         }
@@ -766,7 +839,7 @@ impl<C: StorageClient> ObjectStore<C> {
                 &self.bucket,
                 &name,
                 Some(object.generation),
-                record_bytes(&here, false, &record.left),
+                record_bytes(&here, false, &record.left, record.tools),
                 timeout,
             )?;
             if written == CasResult::Conflict {
@@ -778,6 +851,7 @@ impl<C: StorageClient> ObjectStore<C> {
                     control: here,
                     committed: false,
                     left: record.left,
+                    tools: record.tools,
                 }),
             );
         }

@@ -40,11 +40,32 @@ RUN mkdir -p /out/docs /out/manifests \
         cp "$path" "/out/manifests/$name.yaml" || exit 1; \
     done < sources/image-manifest-allowlist.sha256
 
-FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS base
-RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates passwd tini \
+# The runtime is distroless: glibc and the certificate authorities, no shell and no package manager.
+# What clyote needs besides comes from the pinned Debian image of the same release: libgcc_s, which
+# the executable links, and tini, its init. Their dpkg entries come with them, so that a scanner of
+# the image sees both. This stage also holds the accounts of the image.
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS system
+RUN apt-get update && apt-get install --yes --no-install-recommends tini \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 65532 clyote \
-    && useradd --uid 65532 --gid clyote --home-dir /home/clyote --create-home clyote
+    && mkdir -p /rootfs/etc /rootfs/usr/bin /rootfs/var/lib/dpkg/status.d /home-directory/clyote \
+    && cp --parents "$(find /usr/lib -name libgcc_s.so.1)" /rootfs \
+    && cp /usr/bin/tini-static /rootfs/usr/bin/tini \
+    && cp --parents /usr/share/doc/tini/copyright /usr/share/doc/gcc-14-base/copyright /rootfs \
+    && for package in libgcc-s1 tini; do \
+        dpkg-query --status "$package" > "/rootfs/var/lib/dpkg/status.d/$package" || exit 1; \
+    done \
+    && printf '%s\n' \
+        'root:x:0:0:root:/root:/sbin/nologin' \
+        'nobody:x:65534:65534:nobody:/nonexistent:/sbin/nologin' \
+        'clyote:x:65532:65532:clyote:/home/clyote:/sbin/nologin' > /rootfs/etc/passwd \
+    && printf '%s\n' 'root:x:0:' 'nobody:x:65534:' 'clyote:x:65532:' > /rootfs/etc/group
+
+# Everything of the image but Clyote: what a scanner of the image reads (supply-chain.yml).
+FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b AS rootfs
+COPY --from=system /rootfs/ /
+COPY --from=system --chown=65532:65532 /home-directory/ /home/
+
+FROM rootfs AS base
 COPY --from=compiled /out/bin/ /usr/local/bin/
 COPY --from=compiled /out/docs/ /usr/share/doc/clyote/
 COPY --from=compiled /out/manifests/ /usr/share/clyote/manifests/

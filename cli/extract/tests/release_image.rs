@@ -179,11 +179,14 @@ fn the_release_dockerfile_copies_exactly_the_declared_binaries() {
             "COPY --from=skeleton /skeleton/ ./",
             "COPY --from=duckdb /opt/duckdb /opt/duckdb",
             "COPY . .",
+            "COPY --from=system /rootfs/ /",
+            "COPY --from=system --chown=65532:65532 /home-directory/ /home/",
             "COPY --from=compiled /out/bin/ /usr/local/bin/",
             "COPY --from=compiled /out/docs/ /usr/share/doc/clyote/",
             "COPY --from=compiled /out/manifests/ /usr/share/clyote/manifests/",
         ],
-        "a dependency layer, then the sources; the runtime stage copies the binaries and official manifests"
+        "a dependency layer, then the sources; the runtime takes libgcc, tini and the accounts from \
+         the Debian image, then the binaries and official manifests"
     );
     assert!(
         builds
@@ -896,6 +899,36 @@ fn the_publish_script_refuses_before_any_upload() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("clyote is missing"));
     assert!(!log.exists(), "no upload happened");
     let _ = fs::remove_dir_all(&directory);
+}
+
+/// deploy/compose runs the published image of this release, pins every other image by digest and
+/// opens no port beyond loopback.
+#[test]
+fn the_compose_example_runs_this_release_and_opens_nothing_to_the_network() {
+    let compose = yaml("deploy/compose/compose.yaml");
+    let version = quoted_after(&read("Cargo.toml"), "[workspace.package]", "version")
+        .expect("the workspace has a version");
+    for (name, service) in compose["services"].as_object().expect("services") {
+        let image = service["image"]
+            .as_str()
+            .expect("a service names its image");
+        if name == "clyote" {
+            assert_eq!(
+                image,
+                format!("${{CLYOTE_IMAGE:-ghcr.io/clyote/clyote:{version}}}")
+            );
+        } else {
+            assert!(image.contains("@sha256:"), "{name}: {image} has no digest");
+        }
+        assert_ne!(service["network_mode"], "host", "{name}");
+        for port in service["ports"].as_array().into_iter().flatten() {
+            assert!(
+                port.as_str()
+                    .is_some_and(|port| port.starts_with("127.0.0.1:")),
+                "{name}: the port {port} is open to the network"
+            );
+        }
+    }
 }
 
 #[test]

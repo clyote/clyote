@@ -1,7 +1,7 @@
 name: Supply chain
-# Dependency license, source, ban and advisory checks (NFR-10). Configuration: deny.toml and
-# .cargo/audit.toml. See docs/operations/supply-chain.md. The weekly run finds advisories
-# published without a code change.
+# Dependency license, source, ban and advisory checks (NFR-10), the workflows with zizmor and the OS
+# packages of the image with grype. Configuration: deny.toml and .cargo/audit.toml. See
+# docs/operations/supply-chain.md. The weekly run finds advisories published without a code change.
 on:
   pull_request:
     paths:
@@ -11,7 +11,10 @@ on:
       - deny.toml
       - .cargo/audit.toml
       - dev/scripts/gate.sh
-      - .github/workflows/supply-chain.yml
+      - dev/scripts/scan-image.sh
+      - deploy/Dockerfile
+      - .github/dependabot.yml
+      - .github/workflows/**
   push:
     branches:
       - main
@@ -48,3 +51,31 @@ jobs:
       - name: Audit Cargo.lock
         if: ${{ !cancelled() }}
         run: cargo audit
+  zizmor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Check the workflows with zizmor 1.33.1
+        env:
+          # Read only. With it zizmor also asks GitHub about the actions that are used.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker run --rm --env GH_TOKEN --volume "$PWD:/repository:ro" --workdir /repository \
+            ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 \
+            --min-severity=high .
+  grype:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # The `rootfs` stage holds every OS package of the image and compiles nothing. compose.yml
+      # scans the whole image.
+      - name: Build the OS part of the image
+        run: docker build --file deploy/Dockerfile --target rootfs --tag clyote-rootfs .
+      - name: Scan it with grype
+        run: dev/scripts/scan-image.sh clyote-rootfs

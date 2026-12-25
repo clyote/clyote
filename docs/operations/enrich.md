@@ -155,7 +155,7 @@ exit code 0, `waiting_operations`, `rows_waiting` and the commands that give the
   read, nothing is written and the cursor does not move. The first run after the approval reads everything that
   accumulated.
 - When some can run, their columns are written, the waiting columns are empty and the cursor moves. The stage records
-  in its destination (`_clyote/enrich/<stage>/waiting.json`) which operations wait and where its input stood. The
+  in its destination, or in the place its `control` block names (`_clyote/control/enrich/<stage>/waiting.json`), which operations wait and where its input stood. The
   first run that finds one approved reads the input from there again: the rows are written over by key, results that
   are cached are not paid for, and the run is under the usual budget and limits. A run that stops at a limit leaves
   the record, and the next run goes on.
@@ -194,6 +194,10 @@ moved audio file, and a new pipeline over the same input reuse paid results. A c
 taxonomy or chat-completions `endpoint` changes the digest. `clyote run --plan` shows the effect before a run. The version lock of a taxonomy is written to
 `[<prefix>/]_clyote/control/enrich/<pipeline>/taxonomies/<name>/v<N>.lock.json` before the run, and a version whose labels
 changed is refused with `ENR-TAXONOMY-EDITED-WITHOUT-VERSION` (exit code 2).
+
+With a `control` block, the answers, the locks and the other records of this page are in the place it names, not
+beside the data, and the Pipelines whose block names the same place share the cache. See
+[What `enrich` keeps](../reference/destinations/README.md#what-enrich-keeps).
 
 ## Batch mode: `mode: batch`
 
@@ -255,7 +259,9 @@ object of [Token limits](#token-limits). The cost of a job is added to the ledge
 Each job uses one model and can submit at most `enrich.<stage>.limits.max_calls_per_run` generation requests when that cap is set.
 
 **State.** Everything lives in the destination's control area, under
-`[<prefix>/]_clyote/control/enrich/<pipeline>/batch/`, so a restart, or another process, keeps the cadence:
+`[<prefix>/]_clyote/control/enrich/<pipeline>/batch/`, so a restart, or another process, keeps the cadence. With a
+`control` block it is in the place the block names, except `input/` and `output/`, which stay in the destination
+bucket because the provider reads and writes them there:
 
 | Object | Holds |
 | --- | --- |
@@ -669,8 +675,8 @@ cx:
 - Removing a field keeps its cache entries. `clyote ops clean <pipeline> --cache --plan` reports the entries no
   named pipeline references; name every other pipeline of the destination with `--keep`, because the entries of a
   pipeline that is not named count as unreferenced and would be paid for again. The command refuses, `--yes`
-  included, when a pipeline of the project has an enrich stage on the same destination and is not named, or cannot
-  be read. A plan creates and writes nothing. Without `--plan` it asks, or takes `--yes`, and removes the
+  included, when a pipeline of the project has an enrich stage on the same destination, or with a `control` block that names the same
+  place, and is not named, or cannot be read. A plan creates and writes nothing. Without `--plan` it asks, or takes `--yes`, and removes the
   unreferenced entries stored more than `--retention-days` (30) days ago.
   On a local destination, pruning removes the cache entry from the index. A checkpoint can still hold
   its bytes while the checkpoint is referenced by other results or billed usage.
@@ -724,7 +730,7 @@ clyote enrich taxonomy propose cli/enrich/examples/herbarium-memos/pipelines/her
 5. The draft is written create-only to
    `[<prefix>/]_clyote/control/enrich/<pipeline>/taxonomies/<name>/v<N>.draft.yaml` in the destination's store, as
    `status: draft` with `proposed: {reason: initial, model, sample_digest, cost_usd, at}` and `parent_version` when an
-   approved file exists. It is also written as a file to edit, beside the taxonomy file as
+   approved file exists. With a `control` block it is written in the place the block names. It is also written as a file to edit, beside the taxonomy file as
    `<file name>.v<N>.draft.yaml`, or in `--out-dir` as `v<N>.draft.yaml`; a file that is there is kept. The command
    ends with the `approve` command for that file.
 
@@ -792,7 +798,8 @@ larger than one period's total completes over several periods and publishes once
 
 **The cache a stop leaves.** A paid answer is kept, create-only, at
 `[<prefix>/]_clyote/control/enrich/shared/cache/<operation>/<result id>.json` in the destination; for a local
-destination the same entries live in the checkpoint directory `.enrich-paid-<digest>` beside it. Nothing expires
+destination the same entries live in the checkpoint directory `.enrich-paid-<digest>` beside it, and with a
+`control` block they are in the place it names. Nothing expires
 them: only `clyote ops clean --cache` removes entries, and only the analysis-field entries that no named pipeline
 references any more and that were stored more than `--retention-days` (30) days ago; an entry of any other operation stays until
 someone deletes it. A cached answer costs no tokens against any of the three limits when a later run reuses it:
@@ -899,11 +906,12 @@ key, with the stage's id in place of `<stage>`. The spend records and the ledger
 ## Run stats, the spend records and the drift check
 
 After a run's output commit, `clyote run --with-enrich` writes one stats object for each operation of each output table, create-only,
-to `[<prefix>/]_clyote/control/enrich/<pipeline>/stats/dt=<day>/<table>/<operation>/<run_id>.json` in the destination (`<day>`
-is the UTC date of the run's start). These records describe committed rows and feed the drift check.
+to `[<prefix>/]_clyote/control/enrich/<pipeline>/stats/dt=<day>/<table>/<operation>/<run_id>.json` in the destination, or
+in the place its `control` block names (`<day>` is the UTC date of the run's start). These records describe committed rows and feed the drift check.
 
 Each object holds what the operation paid in that run, not what cached results once cost: `provider_calls`,
-`cache_hits`, `input_tokens`, `output_tokens` and `cost_usd`, and the number of rows that got a result. A
+`cache_hits`, `input_tokens`, `output_tokens` and `cost_usd`, the number of rows that got a result and `model`, the
+name the operation asked (records of releases before 0.4.2 have none). A
 classification adds `classification`: the `taxonomy_version` (`name@version`) the rows were classified against, how many
 rows got a label, the rows per label (a multi-label row counts once for each label), the rows labelled `other`, the
 most frequent `other_suggestion` texts with their counts (at most 100; the item texts and the audio are never kept) and

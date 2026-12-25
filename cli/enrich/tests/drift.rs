@@ -548,6 +548,7 @@ fn spend_of_another_day_does_not_count_against_today() {
         cost_usd: 1000.0,
         items: 1,
         classification: None,
+        model: None,
     };
     stats::write_run(&s.store(), PIPELINE, &[stat]).unwrap();
     s.settings.max_tokens = Some(20_000);

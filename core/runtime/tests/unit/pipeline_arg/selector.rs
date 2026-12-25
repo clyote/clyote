@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clyote_core::transform::Tool;
 use serde_json::json;
 
-use super::{Part, Places, Refused, choose, part, split};
+use super::{Part, Places, Refused, choose, part, split, split_after};
 
 struct Scratch(PathBuf);
 
@@ -74,6 +74,39 @@ fn a_value_is_split_at_the_longest_pipeline_name() {
     ] {
         assert_eq!(split(&places, &known, value), expected, "{value}");
     }
+}
+
+/// The MCP server checks one file and gives its child `FILE.PART`: a file of that whole name, or a
+/// shorter one the value starts with, is another document.
+#[test]
+fn a_part_of_the_checked_file_is_never_another_file() {
+    let scratch = Scratch::new("checked");
+    let places = scratch.places();
+    let folder = places.project.join("a.yaml.d");
+    std::fs::create_dir_all(&folder).unwrap();
+    let checked = folder.join("orders.yaml");
+    let checked = checked.to_str().unwrap();
+    for other in [
+        checked.to_owned(),
+        format!("{checked}.extract"),
+        format!("{checked}.extract.x.yaml"),
+        places.project.join("a.yaml").display().to_string(),
+    ] {
+        std::fs::write(other, ORDERS).unwrap();
+    }
+    for part in ["extract", "extract.x.yaml", "extract.x.yaml.y"] {
+        assert_eq!(
+            split_after(Some(checked), &format!("{checked}.{part}")),
+            Some((checked, Some(part)))
+        );
+    }
+    assert_eq!(split_after(Some(checked), checked), Some((checked, None)));
+    // Any other value is read as before.
+    for value in ["orders", &format!("{checked}x")] {
+        assert_eq!(split_after(Some(checked), value), None);
+    }
+    assert_eq!(split_after(None, checked), None);
+    assert_eq!(split_after(Some(""), ".extract"), None);
 }
 
 #[test]

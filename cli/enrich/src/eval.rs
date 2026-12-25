@@ -547,7 +547,7 @@ pub fn execute(args: &EvalArgs, console: &mut dyn Console) -> u8 {
         .unwrap_or_default();
     crate::store::remember_prefix(loaded, &prefix);
     let results = match ProcessStores::open(loaded, &bucket, &prefix) {
-        Ok(store) => Arc::new(ResultStore::for_process(store, &prefix)),
+        Ok(store) => Arc::new(ResultStore::of_stage(store, loaded, &prefix)),
         Err(code) => {
             return clyote_runtime::result::start_failed(console, json, None, None, code, None);
         }
@@ -568,6 +568,20 @@ pub fn execute(args: &EvalArgs, console: &mut dyn Console) -> u8 {
             );
         }
     };
+    // What is about to be paid for is recorded where the Pipeline's records are.
+    if let Err(detail) = results.hold() {
+        return refuse(
+            console,
+            json,
+            &Diagnostic::new(
+                "ENR-SPEND-STORE-FAILED",
+                "destination",
+                "/enrich/budget",
+                "The store that records billed usage failed, so the run stopped.",
+            )
+            .with_detail(detail),
+        );
+    }
     let today = chrono::Utc::now().date_naive();
     let period = valid.block.budget.as_ref().and_then(|budget| budget.period);
     let priced = valid.block.model.pricing.is_some();

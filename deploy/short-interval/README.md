@@ -10,7 +10,7 @@ The cadence is `interval_seconds: 20` next to `schedule: "* * * * *"` in the Pip
 |---|---|---|---|
 | One serve process, its own timer | `serve.yaml`, `clyote-serve.service` or `kubernetes-deployment.yaml` | One long-lived `clyote serve --serve-project`; the runs happen inside it | The default. A machine of any size: nothing starts or stops between two pulls, and no external timer is involved. |
 | systemd timer, one `clyote run` per pull | `clyote-pull.service`, `clyote-pull.timer` | A new `clyote run` process every 20 seconds | The host already runs systemd and a serve process is not wanted. Each pull pays a process start, the source's TLS handshake and the control-store reads of a run. |
-| Loop container, one `clyote run` per pull | `pull-loop.sh` | A shell loop that starts `clyote run` every 20 seconds | A Deployment is wanted and the serve project is not. A Kubernetes CronJob cannot fire more than once a minute. |
+| Loop container, one `clyote run` per pull | `pull-loop.sh` | A shell loop that starts `clyote run` every 20 seconds, in an [image with a shell](../../docs/operations/release-image.md#a-shell-on-top-of-the-image) | A Deployment is wanted and the serve project is not. A Kubernetes CronJob cannot fire more than once a minute. |
 
 A local timer that triggers a long-lived serve process covers nothing the serve project does not already do. With `clyote serve NAME` (one Pipeline) each `POST /run` starts a `clyote run` child process, so a timer plus `curl` costs the same as the one-shot form, and the in-process interval loop of that mode answers only a Cloud Scheduler request. With `--serve-project` the process holds a timer for each listed Pipeline, so the timer is the serve process itself.
 

@@ -665,10 +665,21 @@ pub fn execute<K: CancellationPort>(
     };
     // The result cache and the taxonomy locks share one store of the destination.
     let results = match ProcessStores::open(&loaded, &bucket, &prefix) {
-        Ok(store) => Arc::new(ResultStore::for_process(store, &prefix)),
+        Ok(store) => Arc::new(ResultStore::of_stage(store, &loaded, &prefix).carrying_over()),
         Err(code) => return start_failed(console, json, None, display_idempotency_key, code, None),
     };
     notice::begin(&loaded.pipeline_id, None);
+    // A place this Pipeline must not use is refused before anything is read, written or paid for.
+    if results.hold().is_err() {
+        return start_failed(
+            console,
+            json,
+            None,
+            display_idempotency_key,
+            "commit_failed",
+            None,
+        );
+    }
     if let Err(failure) = lock_taxonomies(&valid, &loaded.pipeline_id, &results) {
         return start_failed(
             console,

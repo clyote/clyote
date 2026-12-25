@@ -177,7 +177,7 @@ fn read_limits(stage: &Stage<'_>, with_usage: bool) -> Result<Limits, clyote_enr
             format!("the destination cannot be opened: {code}"),
         )
     })?;
-    let results = ResultStore::for_process(store, &prefix);
+    let results = ResultStore::of_stage(store, loaded, &prefix);
     let now = Utc::now();
     let stage_usage = limits::stage_usage(
         &results,

@@ -77,8 +77,9 @@ jobs:
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
       GATE_PART: ${{ matrix.part }}
     steps:
-      # Keeps the token: dev/scripts/fetch-sources-index-base.sh runs git fetch later in this job.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Fetch the published index of main (the immutability test reads it)
         run: dev/scripts/fetch-sources-index-base.sh
       - name: Free disk space
@@ -209,8 +210,9 @@ jobs:
       LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
       FEATURE_GROUP: ${{ matrix.group }}
     steps:
-      # Keeps the token: dev/scripts/fetch-sources-index-base.sh runs git fetch later in this job.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Fetch the published index of main (clyote-core's tests read it)
         run: dev/scripts/fetch-sources-index-base.sh
       - name: Free disk space

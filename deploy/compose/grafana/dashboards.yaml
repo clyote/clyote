@@ -1,0 +1,8 @@
+# Loads the dashboard of this folder into Grafana.
+apiVersion: 1
+providers:
+  - name: clyote
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

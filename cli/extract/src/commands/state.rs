@@ -250,6 +250,14 @@ fn start_over_warning(moved: &Moved) -> String {
             moved.place
         )
     };
+    if moved.enrich_left {
+        said.push_str(
+            " The answers `clyote enrich` paid for and what it spent stay in that place too: \
+             before the next run, copy what is under `_clyote/control/enrich/` there to the new \
+             place, or the run pays for those answers again and `budget.max_tokens` counts from \
+             less than was spent.",
+        );
+    }
     if moved.flat_parts {
         said.push_str(
             " With `layout: flat_parts`, move the published folder of each stream away before \
@@ -481,6 +489,8 @@ struct Moved {
     flat_parts: bool,
     /// Nothing was left anywhere: the records are gone from where the document points.
     lost: bool,
+    /// What an enrich stage that starts over kept stays in a place its next run does not read.
+    enrich_left: bool,
 }
 
 /// The place the control records were made in, when a document now points somewhere with none; with
@@ -568,12 +578,28 @@ fn moved_from(
     if pipeline.is_none() {
         only_stages.extend(found.into_iter().map(|(stage, ..)| stage));
     }
+    // Beside the data is where the next run of an enrich stage still looks; another control
+    // place is not.
+    let enrich_left = !lost
+        && place != clyote_core::commit::DESTINATION_PLACE
+        && starts_an_enrich_stage(args, &only_stages);
     Ok(Some(Moved {
         place,
         only_stages,
         flat_parts,
         lost,
+        enrich_left,
     }))
+}
+
+/// Whether one of the stages that start over is an enrich stage; `only_stages` empty means all.
+fn starts_an_enrich_stage(args: &ResetStateArgs, only_stages: &[String]) -> bool {
+    pipeline_value(args).is_some_and(|(_, document)| {
+        staged(&document).iter().any(|stage| {
+            stage.tool == Tool::Enrich
+                && (only_stages.is_empty() || only_stages.contains(&stage.stage))
+        })
+    })
 }
 
 /// What has to start over of the records of `ids`, which lie under one of `prefixes` in the store

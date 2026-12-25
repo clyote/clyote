@@ -144,14 +144,22 @@ const HELPER_EVENTS: &[(&str, &str)] = &[
 /// `clyote_` strings that are not events: a table, a column, a header, a slot, a key (name, what).
 const NOT_EVENTS: &[(&str, &str)] = &[
     ("clyote_cdc", "the base of a Postgres replication slot name"),
+    ("clyote_control_checks", "a SQL view of the runs"),
+    ("clyote_control_cursors", "a SQL view of the runs"),
+    ("clyote_control_model_spend", "a SQL view of the runs"),
     (
         "clyote_control_objects",
         "the control table of a SQL destination",
     ),
+    ("clyote_control_run_streams", "a SQL view of the runs"),
+    ("clyote_control_running", "a SQL view of the runs"),
+    ("clyote_control_runs", "a SQL view of the runs"),
+    ("clyote_count", "a SQL function the views of the runs call"),
     (
         "clyote_existing",
         "the alias of the stored row in a repair statement",
     ),
+    ("clyote_json", "a SQL function the views of the runs call"),
     (
         "clyote_manifest_id",
         "a metadata key of a compiled manifest",
@@ -181,6 +189,7 @@ const NOT_EVENTS: &[(&str, &str)] = &[
         "clyote_table_owners",
         "the owners table of the SQL Server destination",
     ),
+    ("clyote_time", "a SQL function the views of the runs call"),
     ("clyote_type", "a keyword of the compiled JSON schema"),
     ("clyote_version", "a key of the pipeline lock file"),
     (

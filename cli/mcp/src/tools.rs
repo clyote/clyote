@@ -921,6 +921,13 @@ fn spawn(
     // The last look before the child starts: the files the guard admitted are still the same.
     admitted.verify(&server.workdir)?;
     clyote_runtime::telemetry::configure_child(&mut command);
+    // `FILE.PART` in `argv` is a part of the file the guard checked, whatever else is on the disk.
+    let checked = clyote_core::product::env::PIPELINE_FILE;
+    if admitted.pipeline().as_os_str().is_empty() {
+        command.env_remove(checked);
+    } else {
+        command.env(checked, admitted.pipeline());
+    }
     command.args(argv);
     match server.running.run(id, command) {
         Ended::Finished(captured) => Ok(captured),
@@ -1125,8 +1132,8 @@ pub(super) fn name_part(
 }
 
 /// The Pipeline `file` and one part as one word, for each argument of `named` that the call gives:
-/// `FILE.extract.STREAM`, `FILE.TOOL.STAGE` or `FILE.STEP`, the forms that cannot be read as
-/// anything else.
+/// `FILE.extract.STREAM`, `FILE.TOOL.STAGE` or `FILE.STEP`, the forms that name one part only.
+/// [`spawn`] says which file it is, so the word is never taken for another file.
 fn part_words(arguments: &Arguments<'_>, file: &Path, named: &[&str]) -> Vec<OsString> {
     named
         .iter()

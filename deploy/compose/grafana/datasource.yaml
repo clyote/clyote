@@ -1,0 +1,16 @@
+# The connection of Grafana to the database, as the role that only reads the views of the runs.
+apiVersion: 1
+datasources:
+  - name: Clyote
+    uid: clyote-postgres
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: clyote_reader
+    isDefault: true
+    editable: false
+    jsonData:
+      database: clyote
+      sslmode: disable
+      postgresVersion: 1700
+    secureJsonData:
+      password: $CLYOTE_READER_PASSWORD

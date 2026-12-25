@@ -282,6 +282,7 @@ impl PgControlStore {
     /// Connect with `password` and make sure the target schema and the control table exist. The
     /// table is created under an advisory lock that serializes only this DDL; the lease never
     /// depends on it. An existing schema or table is used as it is, and nothing is ever dropped.
+    /// The SQL views of the runs are then made beside the table; see `run_views`.
     pub fn connect(config: &DestinationConfig, password: &str) -> Result<Self, OpenError> {
         let mut session =
             Session::open(Connector::new(config, password)).map_err(|_| OpenError::Connect)?;
@@ -290,6 +291,7 @@ impl PgControlStore {
         let client = session.client().map_err(|_| OpenError::Connect)?;
         ensure_control_table(client, &config.target_schema, &objects)
             .map_err(|_| OpenError::ControlTable)?;
+        super::run_views::ensure(client, &config.database, &config.target_schema);
         Ok(Self {
             session: Arc::new(Mutex::new(session)),
             objects,

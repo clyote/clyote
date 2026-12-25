@@ -112,6 +112,7 @@ fn drifted_stats(run: &str) -> OperationRunStats {
             }],
             suggestions_digest: "sha256:00".to_owned(),
         }),
+        model: None,
     }
 }
 

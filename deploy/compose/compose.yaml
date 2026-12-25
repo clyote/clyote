@@ -1,92 +1,115 @@
-# Clyote loads the issues and pull requests of the public GitHub repository rust-lang/log into
-# PostgreSQL 17. No account and no token: GitHub then allows 60 requests an hour, and this load takes 8.
+# PostgreSQL 17 and `clyote serve` from the published image. The rows and the control records are in
+# one database, and nothing listens outside this machine.
 #
-#   cp .env.example .env     # then replace the placeholder password in .env
-#   docker compose --file compose.yaml up --build --exit-code-from run
+#   cp .env.example .env     # then replace the three passwords in .env
+#   docker compose up --detach
 #
-# This file was validated as a file. It has not been run: the image is built by deploy/Dockerfile in
-# the release profile, which was not built for this example. Read docs/operations/docker-compose.md.
+# `--profile grafana` adds Grafana with a dashboard of the runs, on http://127.0.0.1:3000, and
+# `--profile ollama` a model server. Read docs/operations/docker-compose.md.
 #
 # `clyote` shares the network of the `postgres` service, so it reaches the database on `localhost`.
 # The PostgreSQL destination accepts `ssl_mode: disable` only for a loopback host; to reach a
 # database at another host name, leave `ssl_mode` out and give the server a certificate (TLS with
 # host name verification is the default).
+#
+# The images are pinned by digest. `clyote` is pinned by its release version; CLYOTE_IMAGE names
+# another image, such as one you built.
 
-name: clyote-github-postgres
+name: clyote
 
 services:
   postgres:
-    image: postgres:17
+    image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    restart: unless-stopped
     environment:
       POSTGRES_DB: clyote
       POSTGRES_USER: clyote
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, see .env.example}
+      # The password is asked for on the loopback address too, where `clyote` connects from.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready --username=clyote --dbname=clyote"]
+      # Over TCP: the temporary server that initializes a new database listens on its socket only.
+      test:
+        - CMD
+        - pg_isready
+        - --host=127.0.0.1
+        - --username=clyote
+        - --dbname=clyote
       interval: 5s
       timeout: 5s
-      retries: 12
+      retries: 24
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
-  # Writes the Pipeline (github to postgres) into the `bundle` volume, then exits.
-  create:
-    image: clyote-example:postgres-destination
-    build:
-      context: ../..
-      dockerfile: deploy/Dockerfile
-      target: runtime
-      args:
-        # The two features this load needs: the HTTP source and the PostgreSQL destination.
-        # `env:` references resolve in every build.
-        CLYOTE_FEATURES: http,postgres-destination
+  clyote:
+    image: ${CLYOTE_IMAGE:-ghcr.io/clyote/clyote:0.4.2}
+    restart: unless-stopped
     network_mode: "service:postgres"
     depends_on:
       postgres:
         condition: service_healthy
+        restart: true
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, see .env.example}
     command:
-      - create
-      - pipeline
-      - github-issues
-      - --source=github
-      - --source-value=owner=rust-lang
-      - --source-value=repositories=["log"]
-      - --stream=issues:incremental
-      - --destination=postgres
-      - --destination-value=host=localhost
-      - --destination-value=database=clyote
-      - --destination-value=username=clyote
-      - --destination-value=ssl_mode=disable
-      - --destination-secret=password_secret=env:POSTGRES_PASSWORD
-      - --write-mode=append_deduped
-      - --force
-      - --yes
+      - serve
+      - --serve-project=/project/serve.yaml
     volumes:
-      - bundle:/home/clyote
+      - ./project:/project:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
-  # One load. A later run reads only what changed; the table `clyote_issues` keeps one row for each issue.
-  run:
-    image: clyote-example:postgres-destination
-    pull_policy: never
-    network_mode: "service:postgres"
+  # Creates `clyote_reader`, a role that reads the views of the runs and nothing else, then exits.
+  grafana-role:
+    image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    profiles:
+      - grafana
     depends_on:
-      create:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: clyote
+      PGUSER: clyote
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, see .env.example}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?set GRAFANA_DB_PASSWORD in .env, see .env.example}
+    entrypoint:
+      - bash
+      - /role.sh
+    volumes:
+      - ./grafana/role.sh:/role.sh:ro
+
+  grafana:
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    profiles:
+      - grafana
+    restart: unless-stopped
+    depends_on:
+      grafana-role:
         condition: service_completed_successfully
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, see .env.example}
-    command:
-      - run
-      - pipelines/github-issues/pipeline.yaml
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env, see .env.example}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/runs.json
+      CLYOTE_READER_PASSWORD: ${GRAFANA_DB_PASSWORD:?set GRAFANA_DB_PASSWORD in .env, see .env.example}
+    ports:
+      - "127.0.0.1:3000:3000"
     volumes:
-      - bundle:/home/clyote
+      - ./grafana/datasource.yaml:/etc/grafana/provisioning/datasources/clyote.yaml:ro
+      - ./grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/clyote.yaml:ro
+      - ./grafana/runs.json:/etc/grafana/dashboards/runs.json:ro
+      - grafana-data:/var/lib/grafana
 
-  # Optional: a model server for an `enrich` stage with `provider: ollama`. It starts only with
-  # `--profile ollama`. A stage reaches it at `endpoint: http://ollama:11434` with
-  # `allow_private_http: true`. Read docs/operations/docker-compose.md.
+  # Optional: a model server for an `enrich` stage with `provider: ollama`. A stage reaches it at
+  # `endpoint: http://ollama:11434` with `allow_private_http: true`.
   ollama:
-    image: ollama/ollama:0.40.16
+    image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
     profiles:
       - ollama
     volumes:
@@ -94,5 +117,5 @@ services:
 
 volumes:
   postgres-data:
-  bundle:
+  grafana-data:
   ollama-data:

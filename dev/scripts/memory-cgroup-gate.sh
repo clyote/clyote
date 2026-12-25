@@ -18,7 +18,8 @@
 # nothing it spends is part of a measurement.
 #
 # `run` starts every workload of dev/scripts/memory-gate-workloads.tsv in its own container from the
-# production runtime base image with LIMIT_MIB of memory, no swap, one CPU and a memory-backed
+# Debian image of the production runtime (the same release and the same C library as its distroless
+# base, with the shell the gate needs) with LIMIT_MIB of memory, no swap, one CPU and a memory-backed
 # /tmp, so the memory of the whole process tree and its temporary files counts. A workload whose
 # process is `production-binary` runs the shipped `clyote` as a child of its test binary (the
 # binary is mounted at /gate/clyote, named by GATE_CLYOTE); the provider it reads from lives in
@@ -31,7 +32,7 @@
 # Evidence goes to EVIDENCE_DIR (default target/memory-gate/evidence-LIMIT_MIB). Needs a GitHub-managed Linux runner with Docker
 # and cgroup v2 (a kernel with `memory.peak`, 5.19 or later), Rust, and the toolchain and
 # runtime images named below (GATE_TOOLCHAIN_IMAGE, GATE_RUNTIME_IMAGE). Their defaults are the
-# digest-pinned references of the deploy/Dockerfile's builder and runtime stages, and
+# digest-pinned references of the deploy/Dockerfile's `builder` and `system` stages, and
 # cli/extract/tests/dockerfile_pins.rs fails when they differ; set a variable only for a run
 # that must use another image. Only `pull` pulls an image; `run` refuses when the runtime image is missing.
 set -euo pipefail
@@ -42,7 +43,7 @@ source dev/scripts/ci-environment.sh
 # Refuse before Docker discovery, build, cleanup, or a daemon pipeline.
 clyote_require_hosted_linux
 toolchain_image=${GATE_TOOLCHAIN_IMAGE:-rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730}
-runtime_image=${GATE_RUNTIME_IMAGE:-debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c}
+runtime_image=${GATE_RUNTIME_IMAGE:-debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979}
 target=target/memory-gate
 binary=$target/memory-workloads
 clyote=$target/clyote

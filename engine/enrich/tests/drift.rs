@@ -107,7 +107,15 @@ fn the_stats_of_a_run_count_labels_other_and_what_was_paid() {
 #[test]
 fn a_stats_object_reads_back_equal_and_a_foreign_text_is_skipped() {
     let stats = stats_of(&rows(2, 2), "run-1");
-    assert_eq!(OperationRunStats::from_json(&stats.to_json()), Some(stats));
+    assert_eq!(
+        OperationRunStats::from_json(&stats.to_json()),
+        Some(stats.clone())
+    );
+    let named = OperationRunStats {
+        model: Some("gemini-2.5-flash".to_owned()),
+        ..stats
+    };
+    assert_eq!(OperationRunStats::from_json(&named.to_json()), Some(named));
     assert_eq!(OperationRunStats::from_json("not json"), None);
     assert_eq!(OperationRunStats::from_json("{\"kind\":\"other\"}"), None);
     // The text is canonical: the same stats always give the same bytes.
