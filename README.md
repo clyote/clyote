@@ -111,6 +111,7 @@ These APIs are ready to use, by their name after `--source`:
 | Source | Reads | Stability |
 |---|---|---|
 | [`github`](sources/github/README.md) | Repositories, and the issues, pull requests, commits and releases of those you name | Experimental |
+| [`google-analytics`](sources/google-analytics/README.md) | Six daily reports of one Google Analytics 4 property, with a service account | Experimental |
 | [`hubspot`](sources/hubspot/README.md) | Contacts, companies, deals and owners | Experimental |
 | [`jira`](sources/jira/README.md) | Issues, projects, users, fields and statuses of a Jira Cloud site | Experimental |
 | [`pokeapi`](sources/pokeapi/README.md) | The public list of Pokémon, with no account | Stable |

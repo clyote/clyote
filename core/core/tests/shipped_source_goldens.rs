@@ -44,6 +44,7 @@ fn sample_config(id: &str) -> Value {
     match id {
         "api" => json!({"page_size": 100}),
         "github" => json!({"owner": "rust-lang", "repositories": ["log"]}),
+        "google-analytics" => json!({"property_id": "123456789", "start_date": "2026-01-01"}),
         "hubspot" | "stripe" => json!({}),
         "jira" => json!({"site": "example.atlassian.net", "email": "reader@example.com"}),
         "salesforce" => json!({"my_domain": "example", "client_id": "example-client"}),
@@ -65,6 +66,7 @@ fn sample_config(id: &str) -> Value {
 /// Pipeline resolves no secret.
 fn sample_secrets(id: &str) -> &'static [&'static str] {
     match id {
+        "google-analytics" => &["service_account_key"],
         "hubspot" => &["access_token"],
         "jira" => &["api_token"],
         "salesforce" | "shopify" => &["client_secret"],

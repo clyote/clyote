@@ -211,6 +211,7 @@ fn the_experimental_ids_of_the_embedded_index_are_these() {
     assert_eq!(word("github"), Some("experimental"));
     assert_eq!(word("gtfs-realtime"), Some("experimental"));
     for id in [
+        "google-analytics",
         "hubspot",
         "jira",
         "salesforce",

@@ -174,6 +174,7 @@ fn every_shipped_source_directory_holds_a_manifest_an_adapter_reads() {
         [
             "api",
             "github",
+            "google-analytics",
             "gtfs-realtime",
             "hubspot",
             "jira",

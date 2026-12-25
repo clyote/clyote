@@ -1,8 +1,9 @@
 {
-  "origin": "Written for Clyote in the kind: manifest format against the public documentation of each API: PokeAPI (https://pokeapi.co/docs/v2, resource lists and pagination) and the GitHub REST API (https://docs.github.com/en/rest, the pages the manifest's description lists). The PokeAPI file replaced, on 2026-11-30, an earlier file whose independent authorship the audit disputed. The GitHub file is, byte for byte, the one published in clyote/clyote-sources. The HubSpot, Jira, Salesforce, Shopify, Slack and Stripe files were written for Clyote against the public documentation of each API, the pages each manifest's description lists, and are, byte for byte, the ones published in clyote/clyote-sources.",
+  "origin": "Written for Clyote in the kind: manifest format against the public documentation of each API: PokeAPI (https://pokeapi.co/docs/v2, resource lists and pagination) and the GitHub REST API (https://docs.github.com/en/rest, the pages the manifest's description lists). The PokeAPI file replaced, on 2026-11-30, an earlier file whose independent authorship the audit disputed. The GitHub file is, byte for byte, the one published in clyote/clyote-sources. The Google Analytics, HubSpot, Jira, Salesforce, Shopify, Slack and Stripe files were written for Clyote against the public documentation of each API, the pages each manifest's description lists, and are, byte for byte, the ones published in clyote/clyote-sources.",
   "license": "Listed in the image allowlist under the product license.",
   "patterns": [
     "sources/github/0.1.0/manifest.yaml",
+    "sources/google-analytics/0.1.0/manifest.yaml",
     "sources/hubspot/0.1.0/manifest.yaml",
     "sources/hubspot/0.1.1/manifest.yaml",
     "sources/jira/0.1.0/manifest.yaml",
@@ -17,6 +18,7 @@
   ],
   "files": [
     "sources/github/0.1.0/manifest.yaml",
+    "sources/google-analytics/0.1.0/manifest.yaml",
     "sources/hubspot/0.1.0/manifest.yaml",
     "sources/hubspot/0.1.1/manifest.yaml",
     "sources/jira/0.1.0/manifest.yaml",

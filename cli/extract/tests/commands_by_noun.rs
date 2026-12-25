@@ -145,6 +145,7 @@ type Shipped = (
 
 const SHIPPED: &[Shipped] = &[
     ("github", "0.1.0", &[("0.1.0", "2026-12-22")]),
+    ("google-analytics", "0.1.0", &[("0.1.0", "2026-12-25")]),
     (
         "hubspot",
         "0.1.1",
@@ -187,10 +188,16 @@ fn shipped_row((id, version, published): &Shipped) -> String {
 
 /// The same for `--json`.
 fn shipped_json((id, version, published): &Shipped) -> Value {
+    // The one that signs in with `oauth2_jwt_bearer`, which came with 0.4.4.
+    let min_clyote = if *id == "google-analytics" {
+        "0.4.4"
+    } else {
+        "0.3.1"
+    };
     let versions: Vec<Value> = published
         .iter()
         .map(|(version, date)| {
-            json!({"version": version, "min_clyote": "0.3.1", "date": date, "supported": true})
+            json!({"version": version, "min_clyote": min_clyote, "date": date, "supported": true})
         })
         .collect();
     json!({"id": id, "version": version, "kind": "manifest", "origin": "shipped", "path": null,

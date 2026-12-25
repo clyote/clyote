@@ -44,6 +44,22 @@
         }
       ]
     },
+    "google-analytics": {
+      "stability": "experimental",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "min_clyote": "0.4.4",
+          "date": "2026-12-25",
+          "files": [
+            {
+              "path": "google-analytics/0.1.0/manifest.yaml",
+              "sha256": "83090861dda093b08e2fcbe18a44584a3bb681a1f46061eecd3e079f3b2e5be6"
+            }
+          ]
+        }
+      ]
+    },
     "gtfs-realtime": {
       "stability": "experimental",
       "versions": [

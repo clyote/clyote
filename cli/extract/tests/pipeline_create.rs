@@ -1176,6 +1176,9 @@ fn placeholder(value: &Value) -> String {
         "path" => "/var/lib/clyote/store".to_owned(),
         // The site of the `jira` manifest, whose pattern takes an Atlassian address.
         "site" => "example.atlassian.net".to_owned(),
+        // The values of the `google-analytics` manifest: a numeric id and a day.
+        "property_id" => "123456789".to_owned(),
+        "start_date" => "2026-01-01".to_owned(),
         // The repositories of the `github` manifest: a JSON array of names.
         "repositories" => r#"["example"]"#.to_owned(),
         "bucket" => "example-bucket".to_owned(),

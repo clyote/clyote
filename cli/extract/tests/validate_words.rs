@@ -474,6 +474,14 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
             r#"repositories=["example"]"#,
         ],
         "sheets" => &["--source-value", "spreadsheet=stand-in-spreadsheet-id"],
+        "google-analytics" => &[
+            "--source-value",
+            "property_id=123456789",
+            "--source-value",
+            "start_date=2026-01-01",
+            "--source-secret",
+            "service_account_key=env:EXAMPLE_SECRET",
+        ],
         "hubspot" => &["--source-secret", "access_token=env:EXAMPLE_SECRET"],
         "jira" => &[
             "--source-value",
