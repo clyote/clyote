@@ -92,7 +92,7 @@ Give the three tasks the same `CLYOTE_TRACEPARENT` and their spans are one trace
 export CLYOTE_TRACEPARENT="00-$(openssl rand -hex 16)-$(openssl rand -hex 8)-01"
 ```
 
-`clyote.run` of the extract task, `transform.run` and `enrich.run` then have that span id as their parent. If your scheduler exports a span for the run, use its trace id and span id; else the trace view shows the parent as missing.
+`clyote.run` of the extract task, `clyote.transform.run` and `clyote.enrich.run` then have that span id as their parent. If your scheduler exports a span for the run, use its trace id and span id; else the trace view shows the parent as missing.
 
 ## The orchestrator contract
 

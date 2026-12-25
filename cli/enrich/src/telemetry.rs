@@ -71,12 +71,12 @@ fn record(meter: &Meter, usage: &Usage<'_>) {
         labels
     };
     meter
-        .u64_counter("enrich.model.calls")
+        .u64_counter("clyote.enrich.model.calls")
         .with_unit("{call}")
         .build()
         .add(usage.calls, &labels(&[]));
     let tokens = meter
-        .u64_counter("enrich.model.tokens")
+        .u64_counter("clyote.enrich.model.tokens")
         .with_unit("{token}")
         .build();
     for (direction, count) in [
@@ -87,13 +87,13 @@ fn record(meter: &Meter, usage: &Usage<'_>) {
     }
     if usage.cost.is_finite() && usage.cost >= 0.0 {
         meter
-            .f64_counter("enrich.model.cost")
+            .f64_counter("clyote.enrich.model.cost")
             .with_unit("{USD}")
             .build()
             .add(usage.cost, &labels(&[]));
     }
     let retries = meter
-        .u64_counter("enrich.model.retries")
+        .u64_counter("clyote.enrich.model.retries")
         .with_unit("{retry}")
         .build();
     for reason in clyote_enrich::RetryReason::ALL {
@@ -111,7 +111,7 @@ fn record(meter: &Meter, usage: &Usage<'_>) {
     }
     if let Some(stop_reason) = usage.stop_reason {
         meter
-            .u64_counter("enrich.run.stops")
+            .u64_counter("clyote.enrich.run.stops")
             .with_unit("{stop}")
             .build()
             .add(

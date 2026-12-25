@@ -409,7 +409,7 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
     let tool_name = tool.map_or("unknown", |tool| tool.name);
     // The span starts first, so a call the audit log refuses is a span, a count and an event too.
     let operation = clyote_runtime::telemetry::Operation::start(
-        "clyote-mcp.tool.call",
+        "clyote.mcp.tool.call",
         &[("tool.effect", span_effect(tool, arguments))],
     );
     // A call with an effect is recorded before it runs, and does not run when that fails. The

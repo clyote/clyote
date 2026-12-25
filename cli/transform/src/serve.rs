@@ -348,7 +348,7 @@ fn serve_inner(args: &ServeArgs) -> Result<(), String> {
 /// One run of the pipeline, and the answer of the request that asked for it.
 fn run_once(run: &RunArgs) -> Answer {
     let mut console = Collect::default();
-    let operation = clyote_runtime::telemetry::Operation::start("transform.run", &[]);
+    let operation = clyote_runtime::telemetry::Operation::start("clyote.transform.run", &[]);
     let exit = command::execute(run, &ProcessStores, &SignalCancellation, &mut console);
     operation.finish_exit(ExitCode::from(exit));
     let parsed: Option<ServeTriggerResponse> = console

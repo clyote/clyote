@@ -9,7 +9,7 @@ use std::ffi::OsString;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandTelemetry {
     /// The dispatch of the binary starts the process telemetry once and observes the command with
-    /// [`super::observed_command`]: the span `operation`, one `{service}.commands` count, the finish
+    /// [`super::observed_command`]: the span `operation`, one `{prefix}.commands` count, the finish
     /// event and, on exit code `2`, one start failure of `start_failure_class` unless the command
     /// counted it itself.
     Observed {
@@ -36,7 +36,7 @@ pub type CommandTable = [(&'static [&'static str], CommandTelemetry)];
 
 /// The span name of the command at `path` of the binary whose spans start with `prefix`: the
 /// prefix and the path with dots, and `_` for `-` (`clyote ops` + `flat-parts` is
-/// `clyote-ops.flat_parts`).
+/// `clyote.ops.flat_parts`).
 pub fn operation_name(prefix: &str, path: &[&str]) -> String {
     format!("{prefix}.{}", path.join(".").replace('-', "_"))
 }

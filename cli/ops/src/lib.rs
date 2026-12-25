@@ -183,14 +183,14 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
 const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (
         &["attachments", "inventory"],
-        observed("clyote-ops.attachments.inventory"),
+        observed("clyote.ops.attachments.inventory"),
     ),
     (
         &["attachments", "sync"],
-        observed("clyote-ops.attachments.sync"),
+        observed("clyote.ops.attachments.sync"),
     ),
     (&["export"], CommandTelemetry::Own),
-    (&["flat-parts"], observed("clyote-ops.flat_parts")),
+    (&["flat-parts"], observed("clyote.ops.flat_parts")),
     (&["clean"], CommandTelemetry::Own),
     (&["history", "audit"], CommandTelemetry::Own),
     (&["history", "index"], CommandTelemetry::Own),
@@ -228,25 +228,25 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Attachments(args) => commands::attachments::attachments(args, cli.json),
-        Command::Export(args) => clyote_runtime::telemetry::command("clyote-ops.export", || {
+        Command::Export(args) => clyote_runtime::telemetry::command("clyote.ops.export", || {
             commands::export::export(args, cli.json)
         }),
         Command::FlatParts(args) => commands::flat_parts::flat_parts(args),
-        Command::Clean(args) => clyote_runtime::telemetry::command("clyote-ops.clean", || {
+        Command::Clean(args) => clyote_runtime::telemetry::command("clyote.ops.clean", || {
             let globals = commands::clean::Globals {
                 log_level: cli.log_level.as_deref(),
                 quiet: cli.quiet,
             };
             commands::clean::clean(args, &globals)
         }),
-        Command::History(args) => clyote_runtime::telemetry::command("clyote-ops.history", || {
+        Command::History(args) => clyote_runtime::telemetry::command("clyote.ops.history", || {
             commands::history::history(args)
         }),
-        Command::Iceberg(args) => clyote_runtime::telemetry::command("clyote-ops.iceberg", || {
+        Command::Iceberg(args) => clyote_runtime::telemetry::command("clyote.ops.iceberg", || {
             commands::iceberg::iceberg(args, cli.json)
         }),
         Command::Repartition(args) => {
-            clyote_runtime::telemetry::command("clyote-ops.repartition", || {
+            clyote_runtime::telemetry::command("clyote.ops.repartition", || {
                 commands::repartition::repartition(args)
             })
         }

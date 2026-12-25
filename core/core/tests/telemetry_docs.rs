@@ -7,7 +7,7 @@
 //! - **events**: the `clyote_*` names written as the `"message"` or `"event"` of an event line, as
 //!   an `*_EVENT` constant or through the credential log, and `enrich.limit_reached`;
 //! - **metrics**: every instrument built from a meter, the ones built through a helper (listed in
-//!   [`HELPER_METRICS`] with the helper) and the `{binary}.commands` and `{binary}.start_failures`
+//!   [`HELPER_METRICS`] with the helper) and the `{prefix}.commands` and `{prefix}.start_failures`
 //!   pair of each binary that starts `ProcessTelemetry` (listed in [`COMMAND_FAMILY`]);
 //! - **spans**: every span the code starts, through `Phase`, `FileSpan`, `Operation`, the command
 //!   wrappers, the tables of the command wrappers and `span_builder`.
@@ -306,7 +306,7 @@ const METRIC_BUILDERS: &[(&str, &str, &str)] = &[
     (
         "core/runtime/src/telemetry/command.rs",
         "format!",
-        "`{service}.commands` and `{service}.start_failures` of `Providers::new`: COMMAND_FAMILY",
+        "`{prefix}.commands` and `{prefix}.start_failures` of `Providers::new`: COMMAND_FAMILY",
     ),
     (
         "core/core/src/telemetry/features.rs",
@@ -321,8 +321,9 @@ const METRIC_BUILDERS: &[(&str, &str, &str)] = &[
 ];
 
 /// The binaries that start `ProcessTelemetry` (service name, crate directory). `Providers::new`
-/// (core/runtime/src/telemetry/command.rs) builds `{service}.commands` and
-/// `{service}.start_failures` for each, as `format!("{service}.commands")`.
+/// (core/runtime/src/telemetry/command.rs) builds `{prefix}.commands` and
+/// `{prefix}.start_failures` for each, as `format!("{prefix}.commands")`, where the prefix is the
+/// service name with its first `-` as a dot.
 const COMMAND_FAMILY: &[(&str, &str)] = &[
     ("clyote", "cli/extract"),
     ("clyote-transform", "cli/transform"),
@@ -736,10 +737,11 @@ fn metrics_of(sources: &[Source], found: &mut Emitted) {
         }
     }
     for (name, place) in &services {
+        let prefix = name.replacen('-', ".", 1);
         for counter in ["commands", "start_failures"] {
             found
                 .metrics
-                .entry(format!("{name}.{counter}"))
+                .entry(format!("{prefix}.{counter}"))
                 .or_insert_with(|| format!("{place} (`Providers::new`)"));
         }
         if !COMMAND_FAMILY
@@ -747,7 +749,7 @@ fn metrics_of(sources: &[Source], found: &mut Emitted) {
             .any(|(listed, _)| *listed == name.as_str())
         {
             found.unclassified.push(format!(
-                "{place}: the binary `{name}` starts `ProcessTelemetry`, so the code builds `{name}.commands` and `{name}.start_failures`. Add (`{name}`, its crate directory) to COMMAND_FAMILY in {THIS_TEST} and a row for each name to the metrics table of {PAGE}"
+                "{place}: the binary `{name}` starts `ProcessTelemetry`, so the code builds `{prefix}.commands` and `{prefix}.start_failures`. Add (`{name}`, its crate directory) to COMMAND_FAMILY in {THIS_TEST} and a row for each name to the metrics table of {PAGE}"
             ));
         }
     }
@@ -1237,12 +1239,12 @@ fn a_name_removed_from_the_page_fails() {
         "{problems:?}"
     );
     // The command counters of a binary are named by a family, not a literal, and are checked too.
-    let family = documented(&page.replace("`clyote-enrich.commands`", "`removed`"));
+    let family = documented(&page.replace("`clyote.enrich.commands`", "`removed`"));
     let problems = metric_problems(&EMITTED, &family);
     assert!(
         problems
             .iter()
-            .any(|p| p.contains("`clyote-enrich.commands`")),
+            .any(|p| p.contains("`clyote.enrich.commands`")),
         "{problems:?}"
     );
 }
@@ -1469,7 +1471,7 @@ fn the_lists_of_this_test_match_the_code() {
     // The family: the binaries and the one place that builds the names.
     let family_site = "core/runtime/src/telemetry/command.rs";
     for suffix in ["commands", "start_failures"] {
-        let built = format!("format!(\"{{service}}.{suffix}\")");
+        let built = format!("format!(\"{{prefix}}.{suffix}\")");
         if !text_of(family_site).is_some_and(|text| text.contains(&built)) {
             stale.push(format!(
                 "COMMAND_FAMILY: {family_site} no longer builds `{built}`"
@@ -1531,16 +1533,16 @@ fn mcp_tool_calls_have_a_span_a_counter_and_an_event() {
     assert!(
         emitted
             .spans
-            .get("clyote-mcp.tool.call")
+            .get("clyote.mcp.tool.call")
             .is_some_and(|place| place.starts_with("cli/mcp/src/tools.rs")),
         "{:?}",
-        emitted.spans.get("clyote-mcp.tool.call")
+        emitted.spans.get("clyote.mcp.tool.call")
     );
-    assert!(page.spans.contains("clyote-mcp.tool.call"));
-    // The counter: `Operation::finish_with` counts `{service}.commands` for the service
+    assert!(page.spans.contains("clyote.mcp.tool.call"));
+    // The counter: `Operation::finish_with` counts `{prefix}.commands` for the service
     // `clyote-mcp`, and writes the `clyote_command_finished` event.
-    assert!(emitted.metrics.contains_key("clyote-mcp.commands"));
-    assert!(page.metrics.contains("clyote-mcp.commands"));
+    assert!(emitted.metrics.contains_key("clyote.mcp.commands"));
+    assert!(page.metrics.contains("clyote.mcp.commands"));
     assert!(
         emitted
             .events
@@ -1552,8 +1554,8 @@ fn mcp_tool_calls_have_a_span_a_counter_and_an_event() {
     // The shape of `call`: one start, then every exit finishes the operation, then the audit record.
     let start = tools
         .text
-        .find("\"clyote-mcp.tool.call\"")
-        .expect("`call` starts the span `clyote-mcp.tool.call`");
+        .find("\"clyote.mcp.tool.call\"")
+        .expect("`call` starts the span `clyote.mcp.tool.call`");
     assert!(
         tools.text[..start]
             .trim_end()

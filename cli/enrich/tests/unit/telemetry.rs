@@ -74,15 +74,15 @@ fn usage_metrics_distinguish_estimates_from_reported_usage() {
             &usage("run", "orders", Outcome::Completed, 2, 8, 3, 0.0625),
         );
     });
-    assert_eq!(metrics["enrich.model.calls"].len(), 2);
-    assert_eq!(total(&metrics["enrich.model.calls"]), 5.0);
-    assert_eq!(metrics["enrich.model.tokens"].len(), 4);
-    assert_eq!(total(&metrics["enrich.model.tokens"]), 26.0);
-    assert_eq!(metrics["enrich.model.cost"].len(), 2);
-    assert_eq!(total(&metrics["enrich.model.cost"]), 0.1875);
+    assert_eq!(metrics["clyote.enrich.model.calls"].len(), 2);
+    assert_eq!(total(&metrics["clyote.enrich.model.calls"]), 5.0);
+    assert_eq!(metrics["clyote.enrich.model.tokens"].len(), 4);
+    assert_eq!(total(&metrics["clyote.enrich.model.tokens"]), 26.0);
+    assert_eq!(metrics["clyote.enrich.model.cost"].len(), 2);
+    assert_eq!(total(&metrics["clyote.enrich.model.cost"]), 0.1875);
     for mode in ["plan", "run"] {
         assert!(
-            metrics["enrich.model.cost"]
+            metrics["clyote.enrich.model.cost"]
                 .iter()
                 .any(|(labels, _)| labels.contains(&KeyValue::new("mode", mode))),
             "{mode}"
@@ -109,9 +109,9 @@ fn the_model_instruments_carry_the_pipeline_and_a_closed_outcome() {
         ["completed", "limit_reached", "waiting_for_batch", "failed"]
     );
     for name in [
-        "enrich.model.calls",
-        "enrich.model.tokens",
-        "enrich.model.cost",
+        "clyote.enrich.model.calls",
+        "clyote.enrich.model.tokens",
+        "clyote.enrich.model.cost",
     ] {
         for (labels, _) in &metrics[name] {
             assert!(
@@ -125,11 +125,15 @@ fn the_model_instruments_carry_the_pipeline_and_a_closed_outcome() {
                 "{name}: {labels:?}"
             );
             // The mode, the pipeline and the outcome, and the direction of a token count.
-            let expected = if name == "enrich.model.tokens" { 4 } else { 3 };
+            let expected = if name == "clyote.enrich.model.tokens" {
+                4
+            } else {
+                3
+            };
             assert_eq!(labels.len(), expected, "{name}: {labels:?}");
         }
     }
-    assert_eq!(metrics["enrich.model.calls"].len(), outcomes.len());
+    assert_eq!(metrics["clyote.enrich.model.calls"].len(), outcomes.len());
 }
 
 #[test]
@@ -148,7 +152,7 @@ fn retries_and_stops_are_counted_by_closed_reason_and_no_text_is_a_label() {
             },
         );
     });
-    let retried = &metrics["enrich.model.retries"];
+    let retried = &metrics["clyote.enrich.model.retries"];
     assert_eq!(
         retried.len(),
         2,
@@ -164,7 +168,7 @@ fn retries_and_stops_are_counted_by_closed_reason_and_no_text_is_a_label() {
         assert!(point.0.contains(&KeyValue::new("pipeline_id", "orders")));
         assert!(point.0.contains(&KeyValue::new("mode", "run")));
     }
-    let stops = &metrics["enrich.run.stops"];
+    let stops = &metrics["clyote.enrich.run.stops"];
     assert_eq!(stops.len(), 1);
     assert_eq!(stops[0].1, 1.0);
     assert!(
@@ -182,6 +186,6 @@ fn a_run_that_did_not_stop_and_did_not_retry_records_neither_counter() {
             &usage("run", "orders", Outcome::Completed, 1, 1, 1, 0.0),
         );
     });
-    assert!(!metrics.contains_key("enrich.model.retries"));
-    assert!(!metrics.contains_key("enrich.run.stops"));
+    assert!(!metrics.contains_key("clyote.enrich.model.retries"));
+    assert!(!metrics.contains_key("clyote.enrich.run.stops"));
 }
