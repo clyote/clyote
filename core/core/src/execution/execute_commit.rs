@@ -15,7 +15,9 @@ use super::{
     LeaseSupervisor, Limits, Mode, SecretPort,
 };
 use crate::sources::SourceRunContext;
-use by_object::{SelectedStream, WholeMergeLimits, object_merges, outgrows_the_merge};
+use by_object::{
+    SelectedStream, WholeMergeLimits, by_object_only, object_merges, outgrows_the_merge,
+};
 pub(super) use preflight::StreamCommitPreflight;
 use std::collections::BTreeMap;
 
@@ -794,7 +796,17 @@ impl ExecutionPlan {
                     work_budget,
                     renewal_timeout: lease_policy.renewal_timeout,
                 };
+                let by_object_only = by_object_only(&input.by_object);
                 sink.finish_deduplicated_supervised_with_metrics(input, &mut progress)
+                    .and_then(|completion| {
+                        // A stream whose committed rows the sink was not given, and that it does
+                        // not say it merged, would be replaced by the run's rows alone.
+                        by_object_only
+                            .iter()
+                            .all(|index| completion.incremental.contains_key(index))
+                            .then_some(completion)
+                            .ok_or(ExecutionError::Sink)
+                    })
                     .map_err(|error| (Some(crate::execution::FailureStep::DedupFinish), error))
             });
             // Deduplication may renew the lease while reading and compacting

@@ -153,6 +153,15 @@ pub(super) fn object_merges<'a, S: CommitControlPort>(
         .collect())
 }
 
+/// The streams whose committed rows the sink is not given.
+pub(super) fn by_object_only(by_object: &BTreeMap<usize, ByObjectStream>) -> Vec<usize> {
+    by_object
+        .iter()
+        .filter(|(_, stream)| !stream.whole_first)
+        .map(|(index, _)| *index)
+        .collect()
+}
+
 /// Whether a merge was refused because of the size of what it holds.
 pub(super) fn outgrows_the_merge(error: &ExecutionError) -> bool {
     matches!(
