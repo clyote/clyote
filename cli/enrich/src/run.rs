@@ -847,6 +847,8 @@ pub fn execute<K: CancellationPort>(
         let run_stats = SharedStats::default();
         // A refusal left by an earlier run of this process is not this run's.
         let _ = take_refusal();
+        // Nor is a warning of the count of an earlier run.
+        let _ = clyote_core::sources::warnings::take();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let objects = ProcessStores::objects(&loaded, &bucket);
@@ -935,6 +937,11 @@ pub fn execute<K: CancellationPort>(
             console.err(&found.message);
         }
         let refusal = take_refusal();
+        // What the source warns about, such as short CSV rows read as null: standard error, so a
+        // reader of the JSON result gets it too.
+        for warning in clyote_core::sources::warnings::take() {
+            console.err(&format!("Warning: {warning}"));
+        }
         let usage = totals.get();
         crate::telemetry::usage(&crate::telemetry::Usage {
             mode: "run",
