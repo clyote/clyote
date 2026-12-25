@@ -11,14 +11,19 @@ mod fixture;
 mod responder;
 
 use clyote_core::destinations::DestinationStore;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration as Seconds, Utc};
 use clyote_core::commit::hidden_area::hidden_root;
 use clyote_core::execution::{DeduplicationProgress, ExecutionError};
-use clyote_enrich::{CacheKey, Executor, ResultCache, RunOptions};
+use clyote_enrich::{
+    CacheKey, EnrichedRow, ExecItem, Executor, Model, ResultCache, RunContext, RunOptions,
+    SystemClock,
+};
 use clyote_enrich_cli::batch::blobs::LocalBlobs;
 use clyote_enrich_cli::batch::records::{JobPhase, JobRecord};
+use clyote_enrich_cli::batch::replay::ReplayModel;
 use clyote_enrich_cli::batch::{BatchStage, BatchStore, Step, Waiting};
 use clyote_enrich_cli::store::{ProcessStores, ResultStore};
 use clyote_enrich_cli::validate::{ValidateArgs, check};
@@ -138,16 +143,27 @@ fn stage_of(
 
 impl Rig {
     /// The items of the survey_memos `from..to`.
-    fn items(&self, from: usize, to: usize) -> Vec<clyote_enrich::ExecItem> {
-        let rows: Vec<serde_json::Value> = (from..to)
-            .map(|index| {
-                let id = format!("r{index:02}");
-                let file = self.world.audio_file(&id);
+    fn items(&self, from: usize, to: usize) -> Vec<ExecItem> {
+        self.items_of((from..to).map(|index| (index, index)))
+    }
+
+    /// The survey_memos `rows`, over `files` audio objects in turn: rows of the same object make
+    /// the same request.
+    fn repeated(&self, rows: std::ops::Range<usize>, files: usize) -> Vec<ExecItem> {
+        self.items_of(rows.map(|row| (row, row % files)))
+    }
+
+    /// The items of the rows named by `(row, audio object)`.
+    fn items_of(&self, rows: impl Iterator<Item = (usize, usize)>) -> Vec<ExecItem> {
+        let rows: Vec<serde_json::Value> = rows
+            .map(|(row, object)| {
+                let id = format!("r{row:02}");
+                let file = self.world.audio_file(&format!("r{object:02}"));
                 json!({
                     "survey_id": format!("conv-{id}"),
                     "memo_id": id,
                     PATH: format!("file://{}", file.display()),
-                    SHA256: format!("{index:064x}"),
+                    SHA256: format!("{object:064x}"),
                     CONTENT_TYPE: "audio/wav",
                     SIZE: 1000,
                     STATUS: "stored",
@@ -181,6 +197,22 @@ impl Rig {
             Step::Waiting(waiting) => waiting,
             Step::Ready(_) => panic!("the window is ready, it should wait"),
         }
+    }
+
+    /// The rows the executor builds from what the batch kept, as a run does for a ready window.
+    fn rows(&self, items: &[ExecItem]) -> Vec<EnrichedRow> {
+        let store = Arc::clone(&self.store);
+        let make = move || Box::new(ReplayModel::new(Arc::clone(&store))) as Box<dyn Model>;
+        let clock = SystemClock::new();
+        let cancel = AtomicBool::new(false);
+        let context = RunContext {
+            make_model: &make,
+            cache: self.results.as_ref(),
+            clock: &clock,
+            spend: None,
+            cancel: &cancel,
+        };
+        self.executor.run(items, &context, &mut |_| Ok(())).rows
     }
 
     fn jobs(&self) -> Vec<JobRecord> {
@@ -593,4 +625,69 @@ fn an_output_file_over_the_limit_is_left_for_a_run_that_can_read_it() {
     rig.stage = stage_of(&rig.valid, &rig.results, &rig.store);
     assert!(matches!(rig.advance(&items, 20).unwrap(), Step::Ready(_)));
     assert_eq!(rig.calls("POST"), 1);
+}
+
+#[test]
+fn the_same_request_of_many_rows_is_asked_once_and_answers_every_row() {
+    let rig = rig(
+        "stage-repeats",
+        Ops::TranscriptOnly,
+        "    min_items: 11\n    max_wait_seconds: 600\n    poll_interval_seconds: 10\n",
+        None,
+    );
+    rig.batch.lock().unwrap().running_polls = 0;
+    let items = rig.repeated(0..500, 10);
+    // Ten different calls are below `min_items`, however many rows make them.
+    let first = rig.waiting(&items, 0);
+    assert_eq!((first.queued_calls, first.submitted), (10, None));
+    let late = rig.waiting(&items, 600);
+    assert!(late.submitted.is_some(), "{late:?}");
+    assert_eq!(late.queued_calls, 0);
+    assert_eq!(rig.jobs()[0].calls, 10);
+    assert_eq!(rig.store.keys(&rig.jobs()[0].id).unwrap().len(), 10);
+    let Step::Ready(spend) = rig.advance(&items, 610).unwrap() else {
+        panic!("the job answered, the window is ready");
+    };
+    assert_eq!(spend.operations["transcript"].calls, 10);
+    assert!((spend.operations["transcript"].cost_usd - 10.0 * CALL_USD).abs() < 1e-12);
+    let (_, tokens) =
+        clyote_enrich_cli::spend::spent_on(&rig.results, PIPELINE, base().date_naive()).unwrap();
+    assert_eq!(
+        tokens,
+        10 * (responder::INPUT_TOKENS + responder::OUTPUT_TOKENS)
+    );
+    let rows = rig.rows(&items);
+    assert_eq!(rows.len(), 500);
+    assert!(rows.iter().all(|row| row.columns["transcript"].is_string()));
+    // A later run finds the same answers for new rows that ask the same.
+    let later = rig.repeated(500..520, 10);
+    assert!(matches!(rig.advance(&later, 700).unwrap(), Step::Ready(_)));
+    assert_eq!(rig.calls("POST"), 1);
+}
+
+#[test]
+fn a_failed_job_and_a_failed_line_count_alike_for_every_row_of_a_call() {
+    let rig = rig(
+        "stage-repeats-failed",
+        Ops::TranscriptOnly,
+        "    poll_interval_seconds: 10\n    submit_interval_seconds: 60\n",
+        None,
+    );
+    {
+        let mut script = rig.batch.lock().unwrap();
+        script.running_polls = 0;
+        script.outcomes = vec![BatchOutcome::Fail, BatchOutcome::Succeed];
+        script.error_operations = vec!["transcript".to_owned()];
+    }
+    let items = rig.repeated(0..6, 2);
+    rig.waiting(&items, 0);
+    // The first job failed: its two calls go once more, for all six rows.
+    assert!(rig.waiting(&items, 60).submitted.is_some());
+    assert!(rig.jobs().iter().all(|job| job.calls == 2));
+    assert!(matches!(rig.advance(&items, 70).unwrap(), Step::Ready(_)));
+    assert_eq!(rig.store.failed_keys().unwrap().len(), 2);
+    let rows = rig.rows(&items);
+    assert_eq!(rows.len(), 6);
+    assert!(rows.iter().all(|row| row.status() == "failed"));
+    assert_eq!(rig.calls("POST"), 2);
 }
