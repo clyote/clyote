@@ -1962,6 +1962,9 @@ fn sa_jwt() -> Value {
     json!({"type":"JwtAuth",
         "secret_key":"{{ json_loads(config['credentials']['service_account_info'])['private_key'] }}",
         "algorithm":"RS256","token_duration":600,"header_prefix":"Bearer",
+        "jwt_headers":{
+            "kid":"{{ json_loads(config['credentials']['service_account_info'])['private_key_id'] }}"
+        },
         "jwt_payload":{
             "iss":"{{ json_loads(config['credentials']['service_account_info'])['client_email'] }}",
             "aud":"{{ json_loads(config['credentials']['service_account_info'])['token_uri'] }}"
@@ -1990,11 +1993,12 @@ fn a_jwt_signs_with_the_private_key_of_a_secret_json_and_names_itself_from_its_p
     let outcome = run(&plan, &mut http, &clock, secrets).unwrap();
     let sent = http.header(0, "authorization").unwrap();
     let key = decoding_key(Algorithm::RS256, RSA_PKCS8);
-    let (_, claims) = verify(
+    let (header, claims) = verify(
         sent.strip_prefix("Bearer ").unwrap(),
         &key,
         Algorithm::RS256,
     );
+    assert_eq!(header["kid"], "kid-9");
     assert_eq!(claims["iss"], "svc@proj.example.invalid");
     assert_eq!(claims["aud"], "https://oauth.example.invalid/token");
     // Neither the key nor the JSON reaches the report.

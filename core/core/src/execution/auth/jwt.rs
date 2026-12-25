@@ -450,7 +450,13 @@ impl Jwt {
         for (name, entry) in &self.extra_headers {
             header.insert(name.clone(), entry.value(context)?);
         }
+        // Offline (`now == 0` with placeholders) a value read from a secret JSON has no JSON to
+        // read yet: it is rendered at the first real signing.
+        let waits = |template: &Template| offline && template.reads_json();
         for (name, template) in &self.named_headers {
+            if waits(template) {
+                continue;
+            }
             let value = template.render(context)?;
             if !value.is_empty() {
                 header.insert(name.clone(), value.into());
@@ -466,9 +472,7 @@ impl Jwt {
             claims.insert(name.clone(), entry.value(context)?);
         }
         for (name, template) in &self.named_claims {
-            // Offline (`now == 0` with placeholders) a claim read from a secret JSON has no
-            // JSON to read yet: it is rendered at the first real signing.
-            if offline && template.reads_json() {
+            if waits(template) {
                 continue;
             }
             let value = template.render(context)?;
