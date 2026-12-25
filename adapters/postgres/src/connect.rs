@@ -69,3 +69,7 @@ fn tls_connector(
     };
     Ok(MakeConnector::new(config))
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/connect_tests.rs"]
+mod tests;
