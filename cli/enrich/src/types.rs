@@ -100,7 +100,7 @@ fn json_of(data_type: &DataType) -> Value {
 }
 
 /// `property` without its null: the type of a key column, which holds none.
-fn never_null(property: &Value) -> Value {
+pub(crate) fn never_null(property: &Value) -> Value {
     let mut property = property.clone();
     if let Some(object) = property.as_object_mut() {
         object.remove("nullable");

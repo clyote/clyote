@@ -97,7 +97,7 @@ one to propose and approve, the model and `--enrich-max-tokens`. The model is `-
 `vertex`; for a [local model](#enrich-with-a-local-model-experimental) it is `--enrich-provider ollama --enrich-model NAME`; for a
 [chat-completions endpoint](#chat-completions-endpoints-experimental) it is `--enrich-provider chat_completions
 --enrich-endpoint URL --enrich-model NAME`, with `--enrich-api-key-secret REF` when it takes a key. `clyote enrich taxonomy approve` writes its backfill as
-three files beside the Pipeline, described below, for a Pipeline in either form.
+a Pipeline beside this one, described below.
 
 ## What a run commits, and what stops it
 
@@ -777,11 +777,17 @@ kept. Review of the file is a pull request in the configuration repository.
 
 When the classification has `on_version_change: reclassify` (or `{reclassify: since, ...}`), `approve` also writes the
 backfill pipeline stub beside the pipeline document, create-only (a file that is there is kept):
-`<pipeline>-reclassify-<operation>-v<N>.yaml`, and the view manifest it names, `manifests/<pipeline>-reclassify-<operation>-v<N>/manifest.yaml`. The stub reads the committed
-view of `<pipeline>--<table>` (a `view` source over the same destination) and runs only that classification
-over the same text (`from: input.<column>`), keyed by the input key and `<operation>_taxonomy_version`, into the table
-`<operation>_v<N>`. The main table is never rewritten. A `since:` date is recorded as a comment: the enrich stage has
-no row filter yet. The stub passes `clyote validate`; run it once with its own idempotency key.
+`<stage>-reclassify-<operation>-v<N>.yaml`. The stub reads **the input of the stage** and runs that classification over
+it, together with the operations it reads its text from, so `from: input.<column>`, `from: audio` and
+`from: <operation>` read what they read in the stage. It keeps every setting of the stage that changes what is sent or
+what it costs: `model`, `audio`, `mode`, `batch`, `rate`, `budget`, `limits`, `allow_input`, `skip`, `only`, `recency`,
+and `prompt`, `metadata` and `model` of each operation. A transcript or summary that is already in the cache is not paid
+again. It writes the table `<operation>_v<N>`, keyed by the input's primary key, with `<operation>_taxonomy_version`
+beside the labels; the main table is never rewritten and the other operations' texts are not stored again. When the
+stage reads a `view` or `files` source, the stub has the same `source` block; else `approve` also writes the view
+manifest it names, `manifests/<stage>-reclassify-<operation>-v<N>/manifest.yaml`. A `since:` date is recorded as a
+comment: the enrich stage has no row filter yet. Run it once, with its own idempotency key:
+`clyote run <stage>-reclassify-<operation>-v<N>.yaml --with-enrich --idempotency-key <key>`.
 
 ## Token limits
 

@@ -153,17 +153,23 @@ fn write_new(path: &Path, text: &str) -> Result<bool, String> {
     }
 }
 
-/// The destination block the stage `stage` writes to, as the person wrote it, which a stub
-/// beside the document repeats.
-fn destination_block(documents: &Documents, stage: &str) -> Option<serde_json::Value> {
-    let text = std::fs::read_to_string(documents.pipeline.as_ref()?).ok()?;
-    let document: serde_json::Value = serde_saphyr::from_str(&text).ok()?;
-    written_destination(&document, stage).cloned()
+/// The Pipeline document as the person wrote it, which a stub repeats parts of, and whether the
+/// stage reads its `source` as it is (a `view` or `files` source).
+fn written_pipeline(documents: &Documents) -> Result<(serde_json::Value, bool), String> {
+    let path = documents
+        .pipeline
+        .as_deref()
+        .ok_or("no Pipeline document is named")?;
+    let written = clyote_core::read_document_value(path, "pipeline")
+        .map_err(|_| "the Pipeline document does not read".to_owned())?;
+    let in_place = clyote_core::stage_reads_in_place(path)
+        .map_err(|_| "the source of the Pipeline does not read".to_owned())?;
+    Ok((written, in_place))
 }
 
 /// The stage's own `destination`, else the extraction's: under `extract`, or at the top in the
 /// older form.
-fn written_destination<'a>(
+pub(super) fn written_destination<'a>(
     document: &'a serde_json::Value,
     stage: &str,
 ) -> Option<&'a serde_json::Value> {
@@ -226,27 +232,34 @@ pub fn execute(args: &ApproveArgs, console: &mut dyn Console) -> u8 {
     let mut files = Vec::new();
     let mut backfill_id = None;
     if target.classification.on_version_change != VersionChange::NewItemsOnly {
-        // A stage is loaded under its own id.
-        let destination = destination_block(&args.documents, &valid.loaded.pipeline_id);
-        let stub = match backfill::stub(&valid, &target, &approved, destination.as_ref()) {
+        let (written, in_place) = match written_pipeline(&args.documents) {
+            Ok(read) => read,
+            Err(reason) => {
+                return failed(console, json, write_failed(&directory, &reason));
+            }
+        };
+        let stub = match backfill::stub(&valid, &target, &approved, &written, in_place) {
             Ok(stub) => stub,
             Err(diagnostic) => return failed(console, json, diagnostic),
         };
-        let Some(manifests) = manifests_of(&directory) else {
-            return failed(
-                console,
-                json,
-                write_failed(&directory, "the pipeline is not in a `pipelines` directory"),
-            );
-        };
-        let manifest = manifests.join(&stub.pipeline_id).join("manifest.yaml");
-        for (path, text) in [
-            (
-                directory.join(format!("{}.yaml", stub.pipeline_id)),
-                &stub.pipeline,
-            ),
-            (manifest, &stub.manifest),
-        ] {
+        let mut documents = vec![(
+            directory.join(format!("{}.yaml", stub.pipeline_id)),
+            &stub.pipeline,
+        )];
+        if let Some(manifest) = &stub.manifest {
+            let Some(manifests) = manifests_of(&directory) else {
+                return failed(
+                    console,
+                    json,
+                    write_failed(&directory, "the pipeline is not in a `pipelines` directory"),
+                );
+            };
+            documents.push((
+                manifests.join(&stub.pipeline_id).join("manifest.yaml"),
+                manifest,
+            ));
+        }
+        for (path, text) in documents {
             if let Some(parent) = path.parent()
                 && let Err(error) = std::fs::create_dir_all(parent)
             {
