@@ -217,7 +217,9 @@ impl ExecutionPlan {
     }
 
     /// Checkpoint a stepped datetime stream, or a child after each window of its incremental
-    /// parent. Object sinks may stage parts for multiple output dates at each checkpoint.
+    /// parent, or a stream that lists the oldest records first between its pages (with quality
+    /// checks, which judge each commit, only under `often`). Object sinks may stage parts for
+    /// multiple output dates at each checkpoint.
     pub(crate) fn can_checkpoint(&self, index: usize) -> bool {
         if self.delegated_incremental.contains_key(&index) {
             return self.date_partitioning_of(index).is_none();
@@ -226,7 +228,11 @@ impl ExecutionPlan {
             self.checkpoint_parent(stream).is_some()
                 || (stream.partition.is_none()
                     && stream.cursor.as_ref().is_some_and(|cursor| {
-                        cursor.kind == super::cursor::CursorKind::Datetime && cursor.step.is_some()
+                        (cursor.kind == super::cursor::CursorKind::Datetime
+                            && cursor.step.is_some())
+                            || (cursor.oldest_first
+                                && cursor.kind != super::cursor::CursorKind::SyncToken
+                                && (self.quality.is_empty() || self.commit_pace.often))
                     }))
         })
     }
