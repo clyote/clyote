@@ -696,6 +696,10 @@ impl<O: ObjectPort> RecordSink for ConfiguredRecordSink<O> {
         }
     }
 
+    fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool, ExecutionError> {
+        self.discard_objects(stream_index)
+    }
+
     fn take_checkpoint_objects(
         &mut self,
         stream_index: usize,

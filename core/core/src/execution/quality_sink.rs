@@ -260,8 +260,11 @@ impl RecordSink for QualitySink<'_> {
 
     /// Rows the run drops are not judged.
     fn discard_uncommitted(&mut self, stream_index: usize) -> Result<bool> {
-        self.run.discard_unit(stream_index);
-        self.inner.discard_uncommitted(stream_index)
+        let dropped = self.inner.discard_uncommitted(stream_index)?;
+        if dropped {
+            self.run.discard_unit(stream_index);
+        }
+        Ok(dropped)
     }
 
     fn checkpoint_published(&mut self, stream_index: usize) {

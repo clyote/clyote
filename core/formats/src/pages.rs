@@ -67,6 +67,20 @@ impl<O: ObjectPort> ConfiguredRecordSink<O> {
         buffered.is_some_and(|bytes| bytes >= CONFIRM_PAGES_MIN_BYTES)
     }
 
+    /// Leave out what the sink holds of `stream_index` and no commit has published: the open
+    /// parts and the objects staged for it. False for a sink that does not checkpoint.
+    pub(super) fn discard_objects(&mut self, stream_index: usize) -> Result<bool, ExecutionError> {
+        match self {
+            Self::Avro(sink) if sink.checkpoints => sink.discard_stream(stream_index)?,
+            Self::Parquet(sink) if sink.checkpoints => sink.discard_stream(stream_index)?,
+            Self::Csv(sink) if sink.checkpoints => sink.discard_stream(stream_index)?,
+            Self::Orc(sink) if sink.checkpoints => sink.discard_stream(stream_index)?,
+            Self::Jsonl(sink) if sink.checkpoints => sink.discard_stream(stream_index)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
     /// Stage everything buffered for `stream_index` and move out the objects staged for it, when
     /// `enabled(checkpoints, confirm_pages)` says the run takes them; `None` otherwise.
     pub(super) fn take_objects(
