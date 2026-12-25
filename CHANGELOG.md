@@ -7,6 +7,17 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- **`clyote serve --serve-project` keeps every `schedule`,** such as `0 9 * * 1-5` or `0 6 1 * *`. It took only one that fires at a constant interval. See [Schedules and time zones](docs/operations/cloud-run-scheduling.md#schedules-and-time-zones).
+- **`schedule_time_zone` of a Pipeline** names the time zone its `schedule` is read in, such as `America/Sao_Paulo`. The default is UTC.
+- **`catch_up_seconds` of a serve project entry** runs, when the process starts, the last occurrence that passed while it was down, if it is at most that old.
+- **`validate` says the next runs** of a `schedule`, warns of one that never fires, and `validate project --json` has them for each entry.
+
+### Changed
+
+- **A due run waits for a slot.** A tick of an entry timed by `schedule` alone that finds no free slot, or its previous run going, is held and starts when a run ends, where it was skipped. It counts as `held` and logs `clyote_serve_tick_held`. See [From 0.4.4 to 0.4.5](docs/operations/upgrading.md#from-044-to-045).
+
 ## [0.4.4] - 2026-12-26
 
 ### Added

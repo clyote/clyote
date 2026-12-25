@@ -51,6 +51,8 @@ The rest of this page is about the Service.
 ## The two checks of the Service
 
 A Cloud Scheduler job calls `POST /run` on the pipeline's Cloud Run Service, which scales to zero.
+The job has its own schedule and time zone: for a Pipeline with `schedule_time_zone`, give the job
+the same zone (`--time-zone`).
 Two checks stand in front of the application, and a call must pass both:
 
 1. **Cloud Run IAM** (when the Service requires authentication). The job uses a dedicated scheduler
@@ -379,18 +381,18 @@ pipelines:
     class: backfill
 ```
 
-- Each pipeline runs on its own timer, at `interval_seconds`, else at the uniform period and
-  offset of its `schedule` (a schedule that does not fire at a constant interval is refused with
-  `CLY-SERVE-CADENCE-UNSUPPORTED`). Ticks fall on wall-clock boundaries plus the per-pipeline
-  jitter, and a run's idempotency key is `interval:<tick>`, so two instances on one tick derive one
-  run ID and the lease refuses the second. Cloud Scheduler is not needed.
-- A tick is skipped, never queued, while the pipeline's previous run goes (`skipped_running`), or
-  when every slot of the process (`max_concurrent_runs`) or of the pipeline's class is held
-  (`skipped_busy`), or while the timer waits after failed runs (`skipped_backoff`). Each skip logs
+- Each pipeline runs on its own timer: every `interval_seconds` when it has that key, else where
+  its `schedule` fires ([schedules and time zones](#schedules-and-time-zones)). A run starts after
+  the per-pipeline jitter, and its idempotency key is `interval:<tick>`, the tick in UTC, so two
+  instances on one tick derive one run ID and the lease refuses the second. Cloud Scheduler is not
+  needed.
+- A tick that cannot start is skipped or held. An entry with `interval_seconds` skips it, never
+  queued, while the pipeline's previous run goes (`skipped_running`), or when every slot of the
+  process (`max_concurrent_runs`) or of the pipeline's class is held (`skipped_busy`). An entry
+  timed by `schedule` alone holds it instead: see [a due run waits](#a-due-run-waits). Either kind
+  skips a tick while its timer waits after failed runs (`skipped_backoff`). Each skip logs
   `clyote_serve_interval_skipped` with a `reason` and the entry in `pipeline_id`: at `WARNING` for
-  `skipped_busy`, at `INFO` for the others. A skipped tick is not made up later, so for a daily
-  entry it is a day without a run. With `max_concurrent_runs: 1` and two daily entries at the same
-  hour, one of them can be skipped every day: give them different hours, or allow more runs at once.
+  `skipped_busy`, at `INFO` for the others.
 - Every run of the process executes inside it, so sources that name one `budget_group` share the
   group's window and pause. `memory_bytes` (else `--memory-limit-bytes`, else the instance memory)
   is split evenly among `max_concurrent_runs`; `--max-active-runs` is not read.
@@ -409,9 +411,81 @@ pipelines:
   pipeline that committed new rows, instead of on a timer, one at a time with one follow-up held. See
   [transform stages in a serve project](transform.md#transform-stages-in-a-serve-project).
 
-Check a serve project offline with `clyote validate project serve.yaml`. Without
-`--serve-project`, `clyote serve` is unchanged. The design and a local load test are in
-[multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
+Check a serve project offline with `clyote validate project serve.yaml`. With `--json`, each entry
+has `schedule`, `schedule_time_zone`, `next_runs` (the next three, in UTC) and `catch_up_seconds`;
+`cadence_seconds` and `phase_seconds` are numbers for a timer at a constant interval in UTC and
+`null` otherwise. Without `--serve-project`, `clyote serve` keeps no timer. The design and a local
+load test are in [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
+
+### Schedules and time zones
+
+A serve project keeps every valid `schedule`: `0 9 * * 1-5`, `0 6 1 * *`, `0,10 * * * *`. A
+Pipeline says the time zone with `schedule_time_zone`, an IANA name such as `America/Sao_Paulo`;
+without it the schedule is read in UTC.
+
+```yaml
+id: orders
+schedule: "0 9 * * 1-5"
+schedule_time_zone: America/Sao_Paulo
+```
+
+`clyote validate pipeline` prints the next three runs of a `schedule` in its time zone, and with
+`--json` `schedule` holds `expression`, `time_zone` and `next_runs`. With `interval_seconds` these
+are the times of the `schedule`; in a serve project the runs repeat every `interval_seconds`.
+
+- The five fields are read in the time zone. The syntax accepted does not change.
+- Day of month and day of week: when both are limited, a day that matches either one fires (the
+  usual rule of cron). A field that lists every value counts as not limited. `7` is Sunday, like
+  `0`.
+- Clock changes. When the hour field lists every hour, the schedule follows real time: each real
+  minute whose local time matches fires. In any other schedule each local occurrence fires exactly
+  once: one that falls in the hour that does not exist fires at the first instant after it (two that
+  land on the same instant fire once), one in the hour that repeats fires in the first pass only.
+- A schedule that never fires (`0 0 31 2 *`) is refused in a serve project
+  (`CLY-SERVE-CADENCE-UNSUPPORTED`), and `validate` of the Pipeline warns.
+
+`schedule_time_zone` goes with `schedule` alone: without a `schedule`, with `interval_seconds` or
+with a name that is no time zone it is refused (`CLY-SCHEDULE-TIME-ZONE-INVALID`). It changes the
+Pipeline's SHA-256, as any key does, so update the `sha256` of its entry.
+
+### A due run waits
+
+For an entry timed by `schedule` alone, a tick that finds no free slot, or its previous run going,
+is held and starts when a run of the process ends, under its own key. An entry holds one tick at
+most, the latest: a newer one replaces it, and the replaced one never runs. A tick held logs
+`clyote_serve_tick_held` with `pipeline_id`, `idempotency_key` and `reason` (`skipped_busy` or
+`skipped_running`), at `INFO`; at `WARNING`, with the key in `replaced`, when it replaces one. A
+stop drops what is held.
+
+The counts of `clyote_serve_summary` have `held` for these ticks, and `next_run_at` for each entry
+with a timer. A held tick is not counted as `skipped_busy` or `skipped_running`.
+
+### Catch up after a stop
+
+A tick that passes while the process is down is not run, unless its entry says how old it may be:
+
+```yaml
+pipelines:
+  - pipeline: orders/pipeline.yaml
+    catch_up_seconds: 21600
+```
+
+With `catch_up_seconds` (1 to 604800), a process that starts when the last occurrence is at most
+that old runs it once, at once, under that occurrence's own key. Older occurrences are not run. An
+entry with `after` does not take the key. After a long sleep, as of a suspended machine, a timer
+starts at most one run: without the key the one it was waiting for, with it the latest missed
+occurrence, when that is young enough.
+
+The key makes a second start safe, because the control store knows the run:
+
+| The occurrence already | What catching up does |
+|---|---|
+| ran and succeeded | Answers with the stored result (`reused`) and reads no records from the source. A source that lists its streams is still asked for the list. |
+| ran and failed, and the failure is recorded | Answers with the stored failure and does not run again. It counts as `failed`. |
+| failed before the run was recorded | Runs again. |
+| is held by another process | Is refused with `pipeline_active` and counts as `failed`, with no backoff. That process finishes it. |
+| was interrupted, and its lease expired | Runs again, as a new attempt. |
+| ran and found nothing new | Runs again and reads the source: such a run is not recorded. |
 
 ## Server timeouts and limits
 

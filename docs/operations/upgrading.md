@@ -1,5 +1,20 @@
 # Upgrading
 
+## From 0.4.4 to 0.4.5
+
+Your data, state and documents stay where they are.
+
+- **A serve project keeps every `schedule`.** One that does not fire at a constant interval, such as `0 9 * * 1-5`, was refused with `CLY-SERVE-CADENCE-UNSUPPORTED`. That code is now for a schedule that never fires. A schedule that fires at a constant interval, read in UTC, ticks as before, with the same idempotency keys.
+- **A tick of an entry timed by `schedule` alone is held, not skipped,** when no slot is free or its previous run goes. This is so for every such entry, the one with no `schedule` (`*/15 * * * *`) too. It counts as `held` and logs `clyote_serve_tick_held`, and no longer as `skipped_busy` or `skipped_running` with `clyote_serve_interval_skipped`. An alert on skipped ticks now sees entries with `interval_seconds` only: add one on `clyote_serve_tick_held` at `WARNING`, a tick that never ran ([A due run waits](cloud-run-scheduling.md#a-due-run-waits)).
+- **`clyote validate` says the next runs.** `validate pipeline` prints a `Next runs:` line for a Pipeline with a `schedule`, and `--json` has `schedule`. In `validate project --json`, `cadence_seconds` and `phase_seconds` are `null` for an entry whose schedule does not fire at a constant interval in UTC.
+- **New keys, both optional:** `schedule_time_zone` of a Pipeline and `catch_up_seconds` of a serve project entry ([Schedules and time zones](cloud-run-scheduling.md#schedules-and-time-zones)).
+
+### Going back to 0.4.4
+
+- **Take `schedule_time_zone` out of every Pipeline first.** 0.4.4 refuses a Pipeline with the key (`CLY-DOCUMENT-UNKNOWN-FIELD`).
+- **Take `catch_up_seconds` out of the serve project** (`CLY-SERVE-PROJECT-INVALID`).
+- **A serve project with a schedule that does not fire at a constant interval is refused** (`CLY-SERVE-CADENCE-UNSUPPORTED`). Remove the entry and start its runs with a scheduler outside.
+
 ## From 0.4.3 to 0.4.4
 
 Your data, state and documents stay where they are.
