@@ -73,17 +73,19 @@ impl RecordColumns {
 
     /// The streams with a column to open that `keep` takes.
     pub(crate) fn opened_where(&self, keep: impl Fn(usize) -> bool) -> Self {
-        Self(
-            self.0
+        Self {
+            word: self.word,
+            streams: self
+                .streams
                 .iter()
                 .filter(|(index, columns)| !columns.opened.is_empty() && keep(**index))
                 .map(|(index, columns)| (*index, columns.clone()))
                 .collect(),
-        )
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.streams.is_empty()
     }
 }
 
