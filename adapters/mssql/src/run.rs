@@ -11,6 +11,7 @@ use clyote_core::execution::{
     CancellationPort, Clock, CommittedExecutionError, DestinationRunContext, DestinationSecretPin,
     ExecutionError, HttpPort, Limits, SecretPort, resolve_destination_secret,
 };
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::control::{Connector, Control, Session, TIMEOUT};
@@ -139,10 +140,7 @@ pub fn run(
                 .saturating_mul(16)
                 .saturating_add(256 * 1024),
         );
-    let mut sink = Staging::new(settings, connector, &streams, buffer_limit)?
-        .with_window_checkpoints(
-            loaded.commit_granularity == clyote_core::CommitGranularity::Window,
-        );
+    let mut sink = Staging::new(settings, connector, &streams, buffer_limit)?;
     // A repair commits each window itself and never moves the live cursor: it stages nothing
     // between windows and reads no checkpoint of its own.
     if let Some(repair) = loaded.plan.repair() {
@@ -152,6 +150,29 @@ pub fn run(
             repair.dedup.compares_keys(),
             &streams,
         );
+    } else if loaded.commit_granularity == clyote_core::CommitGranularity::Window {
+        // A window is written under this run's identity before the run ends, so what continues
+        // the committed view is proven before the source is read.
+        let mut proofs = BTreeMap::new();
+        if let Some(pointer) =
+            commit::read_pointer_snapshot(&mut store, &loaded.pipeline_id, TIMEOUT)?
+        {
+            for stream in &streams {
+                if let Some(view) = pointer.external_streams.get(&stream.stream_key)
+                    && view.identity != identity
+                    && let Some(proof) = commit::external_evolution_proof(
+                        &mut store,
+                        &loaded.pipeline_id,
+                        &view.identity,
+                        &identity,
+                        TIMEOUT,
+                    )?
+                {
+                    proofs.insert(stream.stream_key.clone(), proof);
+                }
+            }
+        }
+        sink = sink.with_window_commits(settings, &loaded.pipeline_id, proofs);
     }
     let result = loaded
         .plan

@@ -13,7 +13,9 @@
 #[path = "../../../dev/test-fixtures/src/pipeline.rs"]
 mod fixture_pipeline;
 
-use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus, run_outcome_state};
+use clyote_core::commit::{
+    CommitPointer, RunFailure, RunManifest, TerminalStatus, run_outcome_state,
+};
 use clyote_core::execution::{
     CancellationPort, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits, SecretPort,
     SecretValue, SystemClock,
@@ -696,6 +698,8 @@ enum Cut {
 
 struct Relay {
     port: u16,
+    /// Commits the relay lets through before it cuts.
+    skip: Arc<AtomicUsize>,
     fired: Arc<AtomicBool>,
     /// While false and after the cut, the relay accepts a connection and drops it at once, so the
     /// run cannot ask the server what became of its `COMMIT`.
@@ -705,6 +709,13 @@ struct Relay {
 impl Relay {
     fn start(cut: Cut) -> Self {
         Self::start_with(cut, true)
+    }
+
+    /// A relay that cuts at the commit after the first `skip` of a run.
+    fn start_at(cut: Cut, skip: usize) -> Self {
+        let relay = Self::start_with(cut, true);
+        relay.skip.store(skip, Ordering::SeqCst);
+        relay
     }
 
     fn start_unreachable_after_cut(cut: Cut) -> Self {
@@ -717,8 +728,10 @@ impl Relay {
         let armed = Arc::new(AtomicBool::new(true));
         let fired = Arc::new(AtomicBool::new(false));
         let reachable = Arc::new(AtomicBool::new(reachable_after_cut));
+        let skip = Arc::new(AtomicUsize::new(0));
         let (armed_flag, fired_flag, reachable_flag) =
             (armed.clone(), fired.clone(), reachable.clone());
+        let skip_count = skip.clone();
         // Every connection the relay carries. A server that cannot be reached after the cut is
         // unreachable for the connections already open as well as for new ones.
         let open: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
@@ -740,11 +753,13 @@ impl Relay {
                     armed_flag.clone(),
                     fired_flag.clone(),
                     (open.clone(), reachable_flag.clone()),
+                    skip_count.clone(),
                 );
             }
         });
         Self {
             port,
+            skip,
             fired,
             reachable,
         }
@@ -766,8 +781,8 @@ fn packet(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
     Ok(packet)
 }
 
-/// True for the SQL batch that commits the publication transaction. A batch is packet type 1 with
-/// its text in UTF-16LE; no other batch of the destination holds a `COMMIT`.
+/// True for the SQL batch that commits the publication transaction, or a window's. A batch is
+/// packet type 1 with its text in UTF-16LE; no other batch of the destination holds a `COMMIT`.
 fn is_commit_batch(bytes: &[u8]) -> bool {
     let needle: Vec<u8> = "COMMIT TRANSACTION"
         .encode_utf16()
@@ -783,6 +798,7 @@ fn relay_connection(
     armed: Arc<AtomicBool>,
     fired: Arc<AtomicBool>,
     carried: (Arc<Mutex<Vec<TcpStream>>>, Arc<AtomicBool>),
+    skip: Arc<AtomicUsize>,
 ) {
     // Server to client: forwarded until the relay decides the client must not hear any more.
     let silenced = Arc::new(AtomicBool::new(false));
@@ -802,12 +818,15 @@ fn relay_connection(
             let _ = to.shutdown(Shutdown::Both);
         });
     }
-    // Client to server, one TDS packet at a time; the publication transaction is the only batch that
-    // sends `COMMIT TRANSACTION`.
+    // Client to server, one TDS packet at a time; the publication transaction and a window's are
+    // the only batches that send `COMMIT TRANSACTION`.
     let (mut from, mut to) = (client.try_clone().unwrap(), server.try_clone().unwrap());
     std::thread::spawn(move || {
         while let Ok(bytes) = packet(&mut from) {
-            if is_commit_batch(&bytes) && armed.swap(false, Ordering::SeqCst) {
+            let commit = is_commit_batch(&bytes);
+            if commit && skip.load(Ordering::SeqCst) > 0 {
+                skip.fetch_sub(1, Ordering::SeqCst);
+            } else if commit && armed.swap(false, Ordering::SeqCst) {
                 fired.store(true, Ordering::SeqCst);
                 // Before the server hears the COMMIT, no connection of the run can reach it any more.
                 if !carried.1.load(Ordering::SeqCst) {
@@ -1604,11 +1623,36 @@ impl HttpPort for DailyHttp {
     }
 }
 
+/// [`DailyHttp`] with a look at the request's day before it is answered: what the windows before
+/// it left, as another connection sees it, or a change made under the run's feet.
+struct WatchedHttp<W: FnMut(&str)> {
+    inner: DailyHttp,
+    watch: W,
+}
+
+impl<W: FnMut(&str)> HttpPort for WatchedHttp<W> {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let day = request
+            .url
+            .split("start=")
+            .nth(1)
+            .and_then(|rest| rest.split('&').next())
+            .unwrap();
+        (self.watch)(day);
+        self.inner.send(request, max_bytes, timeout)
+    }
+}
+
 /// A run that holds at most `partitions` windows.
 fn run_daily(
     loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
-    http: &mut DailyHttp,
+    http: &mut impl HttpPort,
     partitions: usize,
 ) -> RunResult {
     clyote_mssql::run(
@@ -1717,6 +1761,182 @@ fn a_failure_in_a_later_chained_run_keeps_the_windows_of_the_runs_before_it() {
         id_name(&world, "id"),
         pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3")])
     );
+}
+
+// ---- windows committed during the run --------------------------------------------------------
+
+/// The pointer's row in the control table.
+const POINTER_ROW: &str =
+    "[path] = HASHBYTES('SHA2_256', 'pipelines/items-pipeline/commit-pointer.json')";
+
+/// The cursor of `items` as the commit pointer holds it, and how often each record at its value
+/// was published.
+fn committed_cursor(world: &World) -> Option<(Value, BTreeMap<String, u32>)> {
+    let rows = world.rows(&format!(
+        "SELECT CAST([bytes] AS varchar(max)) FROM {} WHERE {POINTER_ROW}",
+        world.table("clyote_control_objects")
+    ));
+    let pointer: CommitPointer = serde_json::from_str(rows.first()?[0].as_deref()?).unwrap();
+    pointer
+        .cursor_states
+        .get("items")
+        .map(|state| (state.value.clone(), state.boundary_records.clone()))
+}
+
+/// Four daily windows, each committed during the run.
+fn windowed(world: &mut World, mode: &str) -> clyote_core::ValidatedConfiguration {
+    world.pipeline_extra = "commit_granularity: window\n".to_owned();
+    world.load(
+        mode,
+        &cursor_properties(),
+        &["id", "name", "updated_at"],
+        true,
+    )
+}
+
+fn daily() -> DailyHttp {
+    DailyHttp {
+        days: Arc::new(Mutex::new(Vec::new())),
+        fail_on: None,
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_window_commit_moves_rows_cursor_and_pointer_together() {
+    for mode in ["append", "append_deduped"] {
+        let mut world = World::new("together");
+        let loaded = windowed(&mut world, mode);
+        let mut seen = Vec::new();
+        let manifest = {
+            let mut http = WatchedHttp {
+                inner: daily(),
+                watch: |day: &str| {
+                    if day != "2024-01-01" {
+                        seen.push((
+                            id_name(&world, "id"),
+                            committed_cursor(&world).map(|(value, _)| value),
+                        ));
+                    }
+                },
+            };
+            run_daily(&loaded, "run-1", &mut http, 1_000).unwrap().0
+        };
+        assert_eq!(manifest.status, TerminalStatus::Succeeded, "{mode}");
+        assert_eq!(
+            seen,
+            [
+                (pairs(&[(1, "day-1")]), Some(json!("2024-01-01"))),
+                (
+                    pairs(&[(1, "day-1"), (2, "day-2")]),
+                    Some(json!("2024-01-02"))
+                ),
+                (
+                    pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3")]),
+                    Some(json!("2024-01-03"))
+                ),
+            ],
+            "{mode}"
+        );
+        assert_eq!(
+            id_name(&world, "id"),
+            pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3"), (4, "day-4")]),
+            "{mode}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_connection_killed_during_a_window_commit_keeps_the_last_one() {
+    for (cut, kept) in [
+        // The second window never committed: the first is the last one.
+        (Cut::BeforeCommit, pairs(&[(1, "day-1")])),
+        // It committed and only the answer was lost: the pointer says so, and it is kept. The
+        // staging went with the connection, so the run stops at the next window.
+        (Cut::AfterCommitSent, pairs(&[(1, "day-1"), (2, "day-2")])),
+    ] {
+        let mut world = World::new("cutwindow");
+        let relay = Relay::start_at(cut, 1);
+        world.port = relay.port;
+        let loaded = windowed(&mut world, "append");
+        let failed = run_daily(&loaded, "run-1", &mut daily(), 1_000);
+        assert!(
+            relay.fired.load(Ordering::SeqCst),
+            "the relay never saw the COMMIT"
+        );
+        assert_eq!(run_outcome_state(&failed).0, "failed");
+        assert_eq!(id_name(&world, "id"), kept);
+
+        let (manifest, _) = run_daily(&loaded, "run-2", &mut daily(), 1_000).unwrap();
+        assert_eq!(manifest.status, TerminalStatus::Succeeded);
+        assert_eq!(
+            id_name(&world, "id"),
+            pairs(&[(1, "day-1"), (2, "day-2"), (3, "day-3"), (4, "day-4")])
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_lost_lease_stops_the_next_window_commit() {
+    let mut world = World::new("lostlease");
+    let loaded = windowed(&mut world, "append");
+    let failed = {
+        let mut http = WatchedHttp {
+            inner: daily(),
+            watch: |day: &str| {
+                // Another holder writes the pointer while the second window is read.
+                if day == "2024-01-02" {
+                    admin().run(&format!(
+                        "UPDATE {} SET [generation] = [generation] + 1 WHERE {POINTER_ROW}",
+                        world.table("clyote_control_objects")
+                    ));
+                }
+            },
+        };
+        run_daily(&loaded, "run-1", &mut http, 1_000)
+    };
+    assert_ne!(run_outcome_state(&failed).0, "succeeded");
+    assert_eq!(id_name(&world, "id"), pairs(&[(1, "day-1")]));
+    assert_eq!(
+        committed_cursor(&world).map(|(value, _)| value),
+        Some(json!("2024-01-01"))
+    );
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn a_load_killed_at_every_commit_equals_an_uninterrupted_load() {
+    let expected = {
+        let mut world = World::new("whole");
+        let loaded = windowed(&mut world, "append");
+        run_daily(&loaded, "run-1", &mut daily(), 1_000).unwrap();
+        (id_name(&world, "id"), committed_cursor(&world))
+    };
+    for cut in [Cut::BeforeCommit, Cut::AfterCommitSent] {
+        let mut cuts = 0;
+        loop {
+            let mut world = World::new("everycommit");
+            let relay = Relay::start_at(cut, cuts);
+            world.port = relay.port;
+            let loaded = windowed(&mut world, "append");
+            let _ = run_daily(&loaded, "run-1", &mut daily(), 1_000);
+            if !relay.fired.load(Ordering::SeqCst) {
+                break;
+            }
+            cuts += 1;
+            // The next run goes through the spent relay, from what was committed.
+            let (manifest, _) = run_daily(&loaded, "run-2", &mut daily(), 1_000).unwrap();
+            assert_eq!(manifest.status, TerminalStatus::Succeeded, "commit {cuts}");
+            assert_eq!(
+                (id_name(&world, "id"), committed_cursor(&world)),
+                expected,
+                "commit {cuts}"
+            );
+        }
+        assert_eq!(cuts, 5, "four windows and the end of the run");
+    }
 }
 
 // ---- types -----------------------------------------------------------------------------------

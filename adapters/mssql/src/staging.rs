@@ -1,17 +1,21 @@
 //! Each run has one session, one temporary table per stream and no durable staging.
 use std::{borrow::Cow, collections::BTreeMap};
 
-use clyote_core::commit::{CommitError, CursorCheckpoint, WriteMode};
+use clyote_core::commit::{
+    CommitError, CommitPointer, CursorCheckpoint, EvolutionProof, ExternalCommittedOutput,
+    ExternalTableRef, SourceSyncMode, VersionedObject, WriteMode,
+};
 use clyote_core::execution::{
     DestinationBufferMetrics, DestinationRecordSink, ExecutionError, RecordSink,
-    SelectedStreamDescriptor,
+    SelectedStreamDescriptor, SourceSchemaObservation,
 };
+use clyote_core::mapping::RecordContext;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tiberius::{ColumnData, TokenRow};
 
 use crate::DestinationConfig;
-use crate::control::{CONTROL_TABLE, Connector, OWNERS_TABLE, Session, TIMEOUT};
+use crate::control::{CONTROL_TABLE, Connector, Control, OWNERS_TABLE, Session, TIMEOUT};
 use crate::refusal;
 use crate::sql::{Column, columns, move_rows, quote};
 
@@ -57,7 +61,10 @@ impl Layout {
 pub(crate) struct Stage {
     name: String,
     pub(crate) target: String,
+    /// Rows staged and not committed yet.
     pub(crate) count: i64,
+    /// Rows the windows of the run already committed.
+    checkpointed: u64,
     pub(crate) mode: WriteMode,
     pub(crate) layout: Layout,
     required_cursor: Option<(String, bool)>,
@@ -81,9 +88,25 @@ pub(crate) struct Staging {
     /// Set for a repair run: each window commits its rows and the repair's progress in one
     /// transaction.
     repair: Option<RepairCommit>,
-    /// `commit_granularity: window`: the run reads datetime windows on demand and publishes
-    /// those it read with the run, one transaction (no publication per window).
-    window_checkpoints: bool,
+    /// `commit_granularity: window`: each window commits its rows, the cursor and the pointer
+    /// in one transaction while the run goes.
+    window_commits: Option<WindowCommits>,
+    source_schema_observations: BTreeMap<usize, SourceSchemaObservation>,
+}
+
+/// What a run's sink needs to commit a window while it goes.
+struct WindowCommits {
+    settings: DestinationConfig,
+    pipeline_id: String,
+    /// Per stream key, the proof that this run's schema continues the view the pointer holds.
+    evolutions: BTreeMap<String, EvolutionProof>,
+}
+
+/// A transaction in the middle of a run that committed: the pointer's generation, and the
+/// context of the next unit when this one held a record.
+struct Landed {
+    generation: u64,
+    context: Option<RecordContext>,
 }
 
 /// What a repair run's sink needs to commit a window.
@@ -92,7 +115,7 @@ struct RepairCommit {
     pipeline_id: String,
 }
 
-/// The longest one statement of a repair window may run.
+/// The longest one statement of a commit in the middle of a run may run.
 const REPAIR_STATEMENT: std::time::Duration = std::time::Duration::from_secs(600);
 
 impl Staging {
@@ -151,6 +174,7 @@ impl Staging {
                     name,
                     target,
                     count: 0,
+                    checkpointed: 0,
                     mode,
                     repair_keys: Vec::new(),
                     source_mode: stream.source_mode,
@@ -199,15 +223,113 @@ impl Staging {
             contexts: BTreeMap::new(),
             connector,
             repair: None,
-            window_checkpoints: false,
+            window_commits: None,
+            source_schema_observations: BTreeMap::new(),
         })
     }
 
-    /// `commit_granularity: window`: the run reads datetime windows on demand, as many as its
-    /// limits hold, and the run's commit publishes them with the cursor at the end of the last.
-    pub(crate) fn with_window_checkpoints(mut self, enabled: bool) -> Self {
-        self.window_checkpoints = enabled;
+    /// `commit_granularity: window`: commit each window of the run in one SQL Server
+    /// transaction, its rows, the cursor and the commit pointer. `evolutions` holds, per stream
+    /// key, the proof that this run's schema continues the view the pointer holds.
+    pub(crate) fn with_window_commits(
+        mut self,
+        settings: &DestinationConfig,
+        pipeline_id: &str,
+        evolutions: BTreeMap<String, EvolutionProof>,
+    ) -> Self {
+        self.window_commits = Some(WindowCommits {
+            settings: settings.clone(),
+            pipeline_id: pipeline_id.to_owned(),
+            evolutions,
+        });
         self
+    }
+
+    /// Commit the staged rows of a window, the stream's cursor and the commit pointer in one
+    /// transaction. `None` when there was nothing to commit.
+    fn commit_checkpoint(
+        &mut self,
+        index: usize,
+        checkpoint: &CursorCheckpoint,
+        expected_generation: Option<u64>,
+        now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
+    ) -> Result<Option<u64>, CommitError> {
+        // Without the generation the lease holder last saw there is no fence.
+        let expected = expected_generation.ok_or(CommitError::InvalidPreparedOutput)?;
+        let commits = self
+            .window_commits
+            .as_ref()
+            .ok_or(CommitError::InvalidPreparedOutput)?;
+        let settings = &commits.settings;
+        let stage = self
+            .tables
+            .get(&index)
+            .ok_or(CommitError::InvalidPreparedOutput)?;
+        let stream_key = stage.layout.stream.clone();
+        if stage.source_mode != SourceSyncMode::Incremental
+            || !matches!(stage.mode, WriteMode::Append | WriteMode::AppendDeduped)
+            || !self.contexts.contains_key(&stream_key)
+        {
+            return Err(CommitError::InvalidPreparedOutput);
+        }
+        let staged = u64::try_from(stage.count).map_err(|_| CommitError::StoreFailure)?;
+        let output = ExternalCommittedOutput {
+            stream: stream_key.clone(),
+            identity: settings
+                .output_identity()
+                .map_err(|_| CommitError::InvalidPreparedOutput)?,
+            target: ExternalTableRef {
+                project: settings.database.clone(),
+                dataset: settings.target_schema.clone(),
+                table: stage.target.clone(),
+            },
+            mode: stage.mode,
+            source_mode: stage.source_mode,
+            records: staged,
+            evolution: commits.evolutions.get(&stream_key).cloned(),
+        };
+        let observation = self.source_schema_observations.get(&index).copied();
+        let landed = commit_unit(
+            &mut self.session,
+            &self.connector,
+            stage,
+            settings,
+            &commits.pipeline_id,
+            expected,
+            |tx, target, current| {
+                if staged > 0 {
+                    stage.move_into(&mut tx.session, target, REPAIR_STATEMENT)?;
+                }
+                clyote_core::commit::external_checkpoint_pointer(
+                    current.generation,
+                    &current.bytes,
+                    expected,
+                    &output,
+                    checkpoint,
+                    observation,
+                    now(),
+                )
+            },
+        )?;
+        let Some(landed) = landed else {
+            return Ok(None);
+        };
+        if let Some(stage) = self.tables.get_mut(&index) {
+            stage.checkpointed += staged;
+        }
+        self.restart_stage(index, landed.context);
+        Ok(Some(landed.generation))
+    }
+
+    /// The stage holds no committed row: its positions start again, and the next unit takes the
+    /// context the pointer now holds.
+    fn restart_stage(&mut self, index: usize, context: Option<RecordContext>) {
+        if let Some(stage) = self.tables.get_mut(&index) {
+            stage.count = 0;
+            if let Some(next) = context {
+                self.contexts.insert(stage.layout.stream.clone(), next);
+            }
+        }
     }
 
     /// Commit each window of a repair in one SQL Server transaction: the rows, as the repair's
@@ -241,7 +363,6 @@ impl Staging {
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> Result<clyote_core::execution::RepairWindowCommitted, CommitError> {
-        use crate::control::Control;
         use clyote_core::commit::RepairDedup;
         let expected = expected_generation.ok_or(CommitError::InvalidPreparedOutput)?;
         let repair = self
@@ -272,210 +393,232 @@ impl Staging {
                 })
                 .collect::<Result<Vec<_>, _>>()?
         };
-        // The pointer, the table and the stage are one session's transaction.
-        let placeholder = Session::new(self.connector.clone())?;
-        let session = std::mem::replace(&mut self.session, placeholder);
-        let mut tx = Control::new(session, &settings.target_schema, true)?;
-        let outcome = (|| {
-            tx.session.batch(
-                "SET XACT_ABORT ON; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; BEGIN TRANSACTION;",
-                REPAIR_STATEMENT,
-            )?;
-            let path = clyote_core::commit::pointer_path(&pipeline_id);
-            let current =
-                clyote_core::commit::CommitControlPort::read(&mut tx, &path, REPAIR_STATEMENT)?
-                    .ok_or(CommitError::InvalidPointer)?;
-            if current.generation != expected {
-                return Err(CommitError::FencedOwner);
-            }
-            let target = stage.prepare_target(&mut tx.session, &settings, &pipeline_id)?;
-            let mut counts = window.counts;
-            counts.rows_written = 0;
-            let staged = u64::try_from(stage.count).map_err(|_| CommitError::StoreFailure)?;
-            if staged > 0 {
-                let columns = &stage.layout.columns;
-                let written = |row: Option<tiberius::Row>| -> Result<u64, CommitError> {
-                    let count: i32 = row
-                        .ok_or(CommitError::StoreFailure)?
-                        .try_get(0)
-                        .map_err(|_| CommitError::StoreFailure)?
-                        .ok_or(CommitError::StoreFailure)?;
-                    u64::try_from(count).map_err(|_| CommitError::StoreFailure)
-                };
-                let inserted = match window.dedup {
-                    // An `append_deduped` stream's window goes through the statement a live run
-                    // merges its rows with: the row with the greatest cursor value stays, a tie
-                    // goes to the row extracted last, and rows of keys the window does not hold
-                    // stay as they are.
-                    RepairDedup::Replace | RepairDedup::Merge
-                        if stage.mode == WriteMode::AppendDeduped =>
-                    {
-                        tx.session.batch(
-                            &move_rows(
-                                &target,
-                                &stage.name,
-                                columns,
-                                WriteMode::AppendDeduped,
-                                stage.layout.cursor.as_deref(),
-                                &stage
-                                    .layout
-                                    .primary_key
-                                    .iter()
-                                    .map(|path| path[0].clone())
-                                    .collect::<Vec<_>>(),
-                            )?,
-                            REPAIR_STATEMENT,
-                        )?;
-                        staged
-                    }
-                    RepairDedup::Replace | RepairDedup::Merge => {
-                        let cursor = stage
-                            .layout
-                            .cursor
-                            .as_deref()
-                            .or(stage.repair_cursor.as_deref())
-                            .ok_or(CommitError::InvalidPreparedOutput)?;
-                        let kind = columns
-                            .iter()
-                            .find(|column| column.name == cursor)
-                            .map(|column| column.kind)
-                            .ok_or(CommitError::InvalidPreparedOutput)?;
-                        tx.session.batch(
-                            &crate::sql::repair_delete_window(
-                                &target,
-                                cursor,
-                                kind,
-                                window.begin,
-                                window.end,
-                            )?,
-                            REPAIR_STATEMENT,
-                        )?;
-                        written(tx.session.query(
-                            &crate::sql::repair_insert_all(&target, &stage.name, columns)?,
-                            &[],
-                            REPAIR_STATEMENT,
-                        )?)?
-                    }
-                    RepairDedup::SkipExisting | RepairDedup::WhenChanged => {
-                        if window.dedup == RepairDedup::WhenChanged {
+        let mut counts = window.counts;
+        counts.rows_written = 0;
+        let landed = commit_unit(
+            &mut self.session,
+            &self.connector,
+            stage,
+            &settings,
+            &pipeline_id,
+            expected,
+            |tx, target, current| {
+                let staged = u64::try_from(stage.count).map_err(|_| CommitError::StoreFailure)?;
+                if staged > 0 {
+                    let columns = &stage.layout.columns;
+                    let written = |row: Option<tiberius::Row>| -> Result<u64, CommitError> {
+                        let count: i32 = row
+                            .ok_or(CommitError::StoreFailure)?
+                            .try_get(0)
+                            .map_err(|_| CommitError::StoreFailure)?
+                            .ok_or(CommitError::StoreFailure)?;
+                        u64::try_from(count).map_err(|_| CommitError::StoreFailure)
+                    };
+                    let inserted = match window.dedup {
+                        // An `append_deduped` stream's window goes through the statement a live run
+                        // merges its rows with: the row with the greatest cursor value stays, a tie
+                        // goes to the row extracted last, and rows of keys the window does not hold
+                        // stay as they are.
+                        RepairDedup::Replace | RepairDedup::Merge
+                            if stage.mode == WriteMode::AppendDeduped =>
+                        {
+                            stage.move_into(&mut tx.session, target, REPAIR_STATEMENT)?;
+                            staged
+                        }
+                        RepairDedup::Replace | RepairDedup::Merge => {
+                            let cursor = stage
+                                .layout
+                                .cursor
+                                .as_deref()
+                                .or(stage.repair_cursor.as_deref())
+                                .ok_or(CommitError::InvalidPreparedOutput)?;
+                            let kind = columns
+                                .iter()
+                                .find(|column| column.name == cursor)
+                                .map(|column| column.kind)
+                                .ok_or(CommitError::InvalidPreparedOutput)?;
                             tx.session.batch(
-                                &crate::sql::repair_delete_changed(
-                                    &target,
+                                &crate::sql::repair_delete_window(
+                                    target,
+                                    cursor,
+                                    kind,
+                                    window.begin,
+                                    window.end,
+                                )?,
+                                REPAIR_STATEMENT,
+                            )?;
+                            written(tx.session.query(
+                                &crate::sql::repair_insert_all(target, &stage.name, columns)?,
+                                &[],
+                                REPAIR_STATEMENT,
+                            )?)?
+                        }
+                        RepairDedup::SkipExisting | RepairDedup::WhenChanged => {
+                            if window.dedup == RepairDedup::WhenChanged {
+                                tx.session.batch(
+                                    &crate::sql::repair_delete_changed(
+                                        target,
+                                        &stage.name,
+                                        columns,
+                                        &keys,
+                                    )?,
+                                    REPAIR_STATEMENT,
+                                )?;
+                            }
+                            written(tx.session.query(
+                                &crate::sql::repair_insert_absent(
+                                    target,
                                     &stage.name,
                                     columns,
                                     &keys,
                                 )?,
+                                &[],
                                 REPAIR_STATEMENT,
-                            )?;
+                            )?)?
                         }
-                        written(tx.session.query(
-                            &crate::sql::repair_insert_absent(
-                                &target,
-                                &stage.name,
-                                columns,
-                                &keys,
-                            )?,
-                            &[],
-                            REPAIR_STATEMENT,
-                        )?)?
-                    }
-                };
-                counts.rows_written = inserted;
-                let kept_out = staged.saturating_sub(inserted);
-                match window.dedup {
-                    RepairDedup::Replace | RepairDedup::Merge => {}
-                    RepairDedup::SkipExisting => counts.rows_skipped_existing += kept_out,
-                    RepairDedup::WhenChanged => counts.rows_skipped_unchanged += kept_out,
-                }
-                tx.session
-                    .batch(&format!("DELETE FROM {}", stage.name), REPAIR_STATEMENT)?;
-            }
-            let output = clyote_core::commit::ExternalCommittedOutput {
-                stream: stream_key.clone(),
-                identity: settings
-                    .output_identity()
-                    .map_err(|_| CommitError::InvalidPreparedOutput)?,
-                target: clyote_core::commit::ExternalTableRef {
-                    project: settings.database.clone(),
-                    dataset: settings.target_schema.clone(),
-                    table: stage.target.clone(),
-                },
-                mode: WriteMode::Append,
-                source_mode: window_source_mode(stage),
-                records: staged,
-                evolution: None,
-            };
-            let progress = clyote_core::commit::RepairProgress {
-                repair_id: window.repair_id.to_owned(),
-                done_through: window.done_through,
-                windows: window.windows,
-                counts,
-            };
-            let Some((pointer, next_bytes)) = clyote_core::commit::external_repair_window_pointer(
-                current.generation,
-                &current.bytes,
-                expected,
-                &output,
-                &progress,
-                now(),
-            )?
-            else {
-                return Ok(None);
-            };
-            match clyote_core::commit::CommitControlPort::compare_and_swap(
-                &mut tx,
-                &path,
-                Some(current.generation),
-                next_bytes,
-                REPAIR_STATEMENT,
-            )? {
-                clyote_core::commit::CasResult::Written { generation } => {
-                    let next_context = match pointer.active_run.as_ref() {
-                        Some(active) if staged > 0 => clyote_core::commit::record_context_in(
-                            &pointer,
-                            &pipeline_id,
-                            &active.run_id,
-                            &active.attempt_id,
-                            &stream_key,
-                        )?,
-                        _ => None,
                     };
-                    tx.session
-                        .batch("COMMIT TRANSACTION;", REPAIR_STATEMENT)
-                        .map_err(|_| CommitError::OutcomeUnknown)?;
-                    Ok(Some((generation, counts, next_context)))
+                    counts.rows_written = inserted;
+                    let kept_out = staged.saturating_sub(inserted);
+                    match window.dedup {
+                        RepairDedup::Replace | RepairDedup::Merge => {}
+                        RepairDedup::SkipExisting => counts.rows_skipped_existing += kept_out,
+                        RepairDedup::WhenChanged => counts.rows_skipped_unchanged += kept_out,
+                    }
                 }
-                clyote_core::commit::CasResult::Conflict => {
-                    Err(CommitError::ConcurrentModification)
-                }
-            }
-        })();
-        if outcome.as_ref().is_ok_and(Option::is_some) {
-            // Committed: nothing to undo.
-        } else {
-            let _ = tx
-                .session
-                .batch("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;", TIMEOUT);
-        }
-        tx.session.clear_deadline();
-        self.session = tx.session;
-        let Some((generation, counts, next_context)) = outcome? else {
+                let output = clyote_core::commit::ExternalCommittedOutput {
+                    stream: stream_key.clone(),
+                    identity: settings
+                        .output_identity()
+                        .map_err(|_| CommitError::InvalidPreparedOutput)?,
+                    target: clyote_core::commit::ExternalTableRef {
+                        project: settings.database.clone(),
+                        dataset: settings.target_schema.clone(),
+                        table: stage.target.clone(),
+                    },
+                    mode: WriteMode::Append,
+                    source_mode: window_source_mode(stage),
+                    records: staged,
+                    evolution: None,
+                };
+                let progress = clyote_core::commit::RepairProgress {
+                    repair_id: window.repair_id.to_owned(),
+                    done_through: window.done_through,
+                    windows: window.windows,
+                    counts,
+                };
+                clyote_core::commit::external_repair_window_pointer(
+                    current.generation,
+                    &current.bytes,
+                    expected,
+                    &output,
+                    &progress,
+                    now(),
+                )
+            },
+        )?;
+        let Some(landed) = landed else {
             return Ok(clyote_core::execution::RepairWindowCommitted {
                 generation: None,
                 counts: window.counts,
             });
         };
-        if let Some(stage) = self.tables.get_mut(&index) {
-            stage.count = 0;
-        }
-        if let Some(next) = next_context {
-            self.contexts.insert(stream_key, next);
-        }
+        self.restart_stage(index, landed.context);
         Ok(clyote_core::execution::RepairWindowCommitted {
-            generation: Some(generation),
+            generation: Some(landed.generation),
             counts,
         })
     }
+}
+
+/// One transaction in the middle of a run, for a repair's window and a live window alike: the
+/// pointer is read under an update lock at the generation the lease holder last saw, the stream's
+/// table is made as the end of the run makes it, `apply` moves the staged rows and answers with
+/// the next pointer, and the rows, the empty stage and the pointer are committed together. A
+/// commit whose answer was lost is decided by reading the pointer back. `None`, with everything
+/// rolled back, when `apply` leaves the pointer as it is.
+fn commit_unit(
+    session: &mut Session,
+    connector: &Connector,
+    stage: &Stage,
+    settings: &DestinationConfig,
+    pipeline_id: &str,
+    expected: u64,
+    apply: impl FnOnce(
+        &mut Control,
+        &str,
+        &VersionedObject,
+    ) -> Result<Option<(CommitPointer, Vec<u8>)>, CommitError>,
+) -> Result<Option<Landed>, CommitError> {
+    use clyote_core::commit::{CasResult, CommitControlPort};
+    // The pointer, the table and the stage are one session's transaction.
+    let placeholder = Session::new(connector.clone())?;
+    let taken = std::mem::replace(session, placeholder);
+    let mut tx = Control::new(taken, &settings.target_schema, true)?;
+    let outcome = (|| -> Result<Option<Landed>, CommitError> {
+        tx.session.batch(
+            "SET XACT_ABORT ON; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; BEGIN TRANSACTION;",
+            REPAIR_STATEMENT,
+        )?;
+        let path = clyote_core::commit::pointer_path(pipeline_id);
+        let current = tx
+            .read(&path, REPAIR_STATEMENT)?
+            .ok_or(CommitError::InvalidPointer)?;
+        if current.generation != expected {
+            return Err(CommitError::FencedOwner);
+        }
+        let target = stage.prepare_target(&mut tx.session, settings, pipeline_id)?;
+        let Some((pointer, next_bytes)) = apply(&mut tx, &target, &current)? else {
+            return Ok(None);
+        };
+        // `TRUNCATE`, not `DELETE`: a heap keeps the pages of deleted rows.
+        if stage.count > 0 {
+            tx.session
+                .batch(&format!("TRUNCATE TABLE {}", stage.name), REPAIR_STATEMENT)?;
+        }
+        let CasResult::Written { generation } = tx.compare_and_swap(
+            &path,
+            Some(current.generation),
+            next_bytes,
+            REPAIR_STATEMENT,
+        )?
+        else {
+            return Err(CommitError::ConcurrentModification);
+        };
+        let context = match pointer.active_run.as_ref() {
+            Some(active) if stage.count > 0 => clyote_core::commit::record_context_in(
+                &pointer,
+                pipeline_id,
+                &active.run_id,
+                &active.attempt_id,
+                &stage.layout.stream,
+            )?,
+            _ => None,
+        };
+        // A lost answer: the next statement opens a session again, and its update lock waits
+        // for a commit the server is still finishing.
+        if tx
+            .session
+            .batch("COMMIT TRANSACTION;", REPAIR_STATEMENT)
+            .is_err()
+            && !tx
+                .read(&path, REPAIR_STATEMENT)
+                .is_ok_and(|held| held.is_some_and(|held| held.generation == generation))
+        {
+            return Err(CommitError::OutcomeUnknown);
+        }
+        Ok(Some(Landed {
+            generation,
+            context,
+        }))
+    })();
+    if !outcome.as_ref().is_ok_and(Option::is_some) {
+        let _ = tx
+            .session
+            .batch("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;", TIMEOUT);
+    }
+    tx.session.clear_deadline();
+    *session = tx.session;
+    outcome
 }
 
 fn window_source_mode(stage: &Stage) -> clyote_core::commit::SourceSyncMode {
@@ -501,7 +644,46 @@ impl RecordSink for Staging {
     }
 
     fn wants_checkpoints(&self) -> bool {
-        self.repair.is_some() || self.window_checkpoints
+        self.repair.is_some() || self.window_commits.is_some()
+    }
+
+    fn source_schema_observations(
+        &mut self,
+        observations: &BTreeMap<usize, SourceSchemaObservation>,
+    ) {
+        self.source_schema_observations = observations
+            .iter()
+            .filter(|(index, _)| self.tables.contains_key(index))
+            .map(|(index, value)| (*index, *value))
+            .collect();
+    }
+
+    fn checkpoint(
+        &mut self,
+        stream_index: usize,
+        checkpoint: &CursorCheckpoint,
+        expected_generation: Option<u64>,
+    ) -> SinkResult<Option<u64>> {
+        self.checkpoint_with_clock(
+            stream_index,
+            checkpoint,
+            expected_generation,
+            &chrono::Utc::now,
+        )
+    }
+
+    fn checkpoint_with_clock(
+        &mut self,
+        stream_index: usize,
+        checkpoint: &CursorCheckpoint,
+        expected_generation: Option<u64>,
+        now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
+    ) -> SinkResult<Option<u64>> {
+        self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
+            .map_err(|_| {
+                refusal::note("database_commit_failed");
+                ExecutionError::CheckpointCommit
+            })
     }
 
     fn repair_commits_in_destination(&self) -> bool {
@@ -784,16 +966,17 @@ impl Stage {
         Ok(target)
     }
 
-    pub(crate) fn publish(
+    /// Move the staged rows into the table, as the write mode says, inside the caller's
+    /// transaction.
+    fn move_into(
         &self,
         session: &mut Session,
-        settings: &DestinationConfig,
-        pipeline_id: &str,
-    ) -> Result<u64, CommitError> {
-        let target = self.prepare_target(session, settings, pipeline_id)?;
+        target: &str,
+        timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
         session.batch(
             &move_rows(
-                &target,
+                target,
                 &self.name,
                 &self.layout.columns,
                 self.mode,
@@ -805,10 +988,20 @@ impl Stage {
                     .map(|path| path[0].clone())
                     .collect::<Vec<_>>(),
             )?,
-            TIMEOUT,
-        )?;
+            timeout,
+        )
+    }
+
+    pub(crate) fn publish(
+        &self,
+        session: &mut Session,
+        settings: &DestinationConfig,
+        pipeline_id: &str,
+    ) -> Result<u64, CommitError> {
+        let target = self.prepare_target(session, settings, pipeline_id)?;
+        self.move_into(session, &target, TIMEOUT)?;
         if matches!(self.mode, WriteMode::Append | WriteMode::Overwrite) {
-            return Ok(self.count as u64);
+            return Ok(self.count as u64 + self.checkpointed);
         }
         let count = session
             .query(&format!("SELECT COUNT_BIG(*) FROM {target}"), &[], TIMEOUT)?
