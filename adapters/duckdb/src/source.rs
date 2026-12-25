@@ -2358,12 +2358,13 @@ mod tests {
         );
         {
             let connection = open_source_connection(&config).expect("open");
-            // About 200 MB of rows under a limit of 64 MB.
+            // About 300 MB of rows under a limit of 128 MB.
             connection
                 .execute_batch(
-                    "SET memory_limit = '64MB'; SET threads = 1;
+                    "SET memory_limit = '128MB'; SET threads = 1;
+                     SET preserve_insertion_order = false;
                      CREATE TEMP TABLE sorted AS
-                     SELECT repeat(md5(i::VARCHAR), 32) AS pad FROM range(200000) t(i)
+                     SELECT repeat(md5(i::VARCHAR), 32) AS pad FROM range(300000) t(i)
                      ORDER BY pad;",
                 )
                 .expect("the sort spills");

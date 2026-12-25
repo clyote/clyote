@@ -21,7 +21,7 @@ use clyote_core::execution::{
 };
 use clyote_core::output_contract::{
     CONTROL_COLUMNS, EXTRACTED_AT_COLUMN, GENERATION_ID_COLUMN, LOADED_AT_COLUMN, META_COLUMN,
-    RAW_ID_COLUMN, conformance,
+    PAYLOAD_COLUMN, RAW_ID_COLUMN, conformance,
 };
 use clyote_snowflake::{
     CONTROL_OBJECTS_TABLE, SnowflakeHttpPort, SnowflakeRuntime, SqlApiError, SqlApiHttpResponse,
