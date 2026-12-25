@@ -16,9 +16,10 @@ use crate::format::FormatOptions;
 
 /// What is read after the file's own text. The reader closes an open quote at the end of its
 /// input without a word, so this comes back as a row of its own only when every quote was closed.
-const END_OF_FILE: &[u8] = b"\nclyote-end-of-file";
+/// The mark is outside ASCII, so it holds no delimiter a stream can name.
+const END_OF_FILE: &str = "\n\u{ffff}";
 /// The one cell of the row [`END_OF_FILE`] makes.
-const END_MARK: &str = "clyote-end-of-file";
+const END_MARK: &str = "\u{ffff}";
 
 const LONGER_ROW: &str = "A row of an object does not fit its header, so the run stopped before it committed. Quote a cell that holds the delimiter, or name the missing column in the header.";
 
@@ -106,7 +107,7 @@ impl TableReader for CsvTable<'_> {
             .has_headers(true)
             // Rows of another width are checked here: a short one is read.
             .flexible(true)
-            .from_reader(self.text.chain(END_OF_FILE));
+            .from_reader(self.text.chain(END_OF_FILE.as_bytes()));
         let headers = reader.headers().map_err(|_| DecodeError::Unreadable)?;
         if headers.is_empty() {
             return Err(DecodeError::Unreadable);

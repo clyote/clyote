@@ -717,7 +717,6 @@ fn azure_blob_webhook_requests_are_acknowledged_after_each_batch_commits() {
 /// A ClickHouse server reduced to what the publication of a run asks for.
 #[cfg(feature = "clickhouse")]
 mod clickhouse_stand_in {
-    use std::io::Read;
     use std::sync::{Arc, Mutex};
     use std::thread;
 

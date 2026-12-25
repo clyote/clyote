@@ -1249,7 +1249,13 @@ fn source_adapter_read_deletes_async_job_after_successful_extraction() {
     assert_eq!(prepared.async_cleanup_requests.len(), 1);
 
     let mut sink = Sink::default();
+    // The address of the download is not stored, so the read asks for it again.
     let mut http = AsyncHttp::new(vec![
+        (
+            200,
+            br#"{"status":"DONE","download_url":"https://files.example.invalid/job.json"}"#
+                .to_vec(),
+        ),
         (200, br#"{"records":[{"id":1}]}"#.to_vec()),
         (204, Vec::new()),
     ]);
@@ -1276,9 +1282,9 @@ fn source_adapter_read_deletes_async_job_after_successful_extraction() {
     )
     .expect("read succeeds and runs best-effort cleanup");
 
-    assert_eq!(http.requests.len(), 2);
+    assert_eq!(http.requests.len(), 3);
     assert_eq!(
-        http.requests[1].0,
+        http.requests[2].0,
         "https://api.example.invalid/exports/job-delete/delete"
     );
     assert_eq!(sink.pages, vec![(0, vec![json!({"id":1})])]);

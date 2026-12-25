@@ -1417,15 +1417,36 @@ fn a_csv_file_that_ends_where_its_quotes_are_closed_is_read() {
         let (_, records) = csv(text, None).expect(text);
         assert_eq!(records, [json!({"id": 1, "note": "a"})], "{text:?}");
     }
-    let (_, records) = csv("id,note\n1,5\" pipe\n2,clyote-end-of-file\n", None).expect("cells");
+    let (_, records) = csv("id,note\n1,5\" pipe\n2,\u{ffff}\n", None).expect("cells");
     assert_eq!(records[0]["note"], json!("5\" pipe"));
-    assert_eq!(records[1]["note"], json!("clyote-end-of-file"));
+    assert_eq!(records[1]["note"], json!("\u{ffff}"));
     for text in ["", "\n", "\r\n\r\n"] {
         assert_eq!(
             csv(text, None).err(),
             Some(DecodeError::Unreadable),
             "{text:?}"
         );
+    }
+}
+
+#[test]
+fn a_csv_file_ends_whatever_character_is_its_delimiter() {
+    for delimiter in (b'!'..=b'~').filter(|byte| *byte != b'"' && !byte.is_ascii_digit()) {
+        let options = FormatOptions {
+            delimiter,
+            ..FormatOptions::default()
+        };
+        let text = format!("0{0}1\n2{0}3\n", char::from(delimiter));
+        let (_, batches) = crate::decode::decode_format(
+            crate::format::Format::Csv,
+            text.clone().into_bytes(),
+            None,
+            &options,
+            text_budget(),
+        )
+        .unwrap_or_else(|error| panic!("{text:?}: {error:?}"));
+        let rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
+        assert_eq!(rows, 1, "{text:?}");
     }
 }
 
