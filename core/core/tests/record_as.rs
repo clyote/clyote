@@ -20,7 +20,7 @@ impl Staged {
         std::fs::create_dir_all(path.join("pipelines")).unwrap();
         let shipped =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml");
-        let records = "    records_path: [results]\n";
+        let records = "    records_path:\n      - results\n";
         let manifest = std::fs::read_to_string(shipped).unwrap();
         assert!(manifest.contains(records));
         std::fs::write(

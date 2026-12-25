@@ -1,0 +1,148 @@
+{
+  "id": "stripe",
+  "lowered_sha256": "86d438b713a0761484cd1cbce99aa80e39a4e808835a81deddc0f39c18257c3b",
+  "manifest_sha256": "fd009dec053b3cf9b4291071bb3954e886acae46e6a9308e730d9d89deabcfd3",
+  "streams": [
+    {
+      "cursor_definition_sha256": "096c9260c75f1db3618ee16de3f4ec9472a087e317294bd25b8de1b661a951de",
+      "cursor_field": "created",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "created",
+          "format": "%s",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"customers\"]",
+        "version": 1
+      },
+      "definition_sha256": "8d763fee80791e096eed6cd87d58ad0c00276e9626aca533c22cc4e36948fc32",
+      "name": "customers",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "276f13ddcfd6e4b9ddece458f6b510edbb8491dcb034a071fb9455b31999236f",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "ca7ff22fe19b8f5ab3f6dc1f3db2bdc904dc897edcefd972e39aa25375bf60fc",
+      "cursor_field": "created",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "created",
+          "format": "%s",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"charges\"]",
+        "version": 1
+      },
+      "definition_sha256": "eafbf23d96039d743a4e03aae21be24545f24d42ddd1d1424e05a5680155ff50",
+      "name": "charges",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "63f747d1a2c2c15839e5b84e898f74dcd6e31142e916aa7922128abbcff68d67",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "e2b37ccd416c0e8bc22f7aa4d1dbd5ffb81c47d2e29b0f8af0ebca87e5574e0b",
+      "cursor_field": "created",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "created",
+          "format": "%s",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"invoices\"]",
+        "version": 1
+      },
+      "definition_sha256": "2a98800dcb37595b2864e0a839527c968f19afe503ef43d54b7bb83bc9cf3061",
+      "name": "invoices",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "0c80857bd4efe49a6c93ab744afe4182ea88736ca90f44c239537c3740b5bbe0",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "8ec5b52d1d6f98b48fc9d50dc5aab4572541d4c26ace58f3f81fd8bce9a15bca",
+      "cursor_field": "created",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "created",
+          "format": "%s",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"subscriptions\"]",
+        "version": 1
+      },
+      "definition_sha256": "17b2efaeb67319dad50189fc07f7aaaf31b2ce47f6e7bbced415207280d2acd6",
+      "name": "subscriptions",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "64486e7c7769c473b23e757dca6fa83bdd5b262a2e5eca42f94af0e5fd53edcc",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    },
+    {
+      "cursor_definition_sha256": "326c8bd53c56abe07229882270e0d1435896ef760bc24f5b7b6784f45a347703",
+      "cursor_field": "created",
+      "cursor_meaning": {
+        "cursor": {
+          "field": "created",
+          "format": "%s",
+          "kind": "datetime"
+        },
+        "stream": "[null,\"refunds\"]",
+        "version": 1
+      },
+      "definition_sha256": "14b03910250327b1ba58b190382e9a46afa62497f3315beaceafe12f0ac2a2fd",
+      "name": "refunds",
+      "namespace": null,
+      "primary_key": [
+        [
+          "id"
+        ]
+      ],
+      "schema_is_dynamic": false,
+      "schema_sha256": "00b55c055ca04ea9036a490163c3be3fae0b05ce2f6b9d2e423879bf40388606",
+      "source_mode": "incremental",
+      "supported_sync_modes": [
+        "full_refresh",
+        "incremental"
+      ]
+    }
+  ],
+  "version": "0.1.0"
+}
