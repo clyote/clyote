@@ -24,7 +24,7 @@ pub struct IntervalConfig {
 
 /// Parse and validate a single 5-field cron component (`minute`, `hour`, `dom`, `month`, `dow`)
 /// into a membership bitmap indexed by value `0..=max`.
-fn expand_cron_field(field: &str, min: u32, max: u32) -> Option<Vec<bool>> {
+pub(crate) fn expand_cron_field(field: &str, min: u32, max: u32) -> Option<Vec<bool>> {
     if field.is_empty() {
         return None;
     }

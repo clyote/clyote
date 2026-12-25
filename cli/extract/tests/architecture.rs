@@ -4770,6 +4770,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "serve_contract",
     "adapters",
     "attachments",
+    "calendar",
     "candidate",
     "commit",
     "config_versions",

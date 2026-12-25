@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1028 codes in 118 families.
+1029 codes in 118 families.
 
 ## adapter
 
@@ -1311,6 +1311,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-SCHEDULE-INVALID` | An optional schedule must be a five-field numeric Unix-cron expression (minute hour day-of-month month day-of-week). | Write schedule as five numeric Unix-cron fields: minute hour day-of-month month day-of-week. |
+| `CLY-SCHEDULE-TIME-ZONE-INVALID` | schedule_time_zone is not an IANA name, has no schedule to be read in, or stands beside interval_seconds. | Write an IANA name such as America/Sao_Paulo beside schedule, and without interval_seconds, or remove schedule_time_zone. |
 
 ## schema
 
