@@ -355,6 +355,11 @@ or cursor, and record it. A database destination (PostgreSQL, MySQL, SQL Server)
 instead, so its `field_changes` is always `[]`. A required column, a key column, a constraint such
 as an enum or a pattern, and a nested value fail the record on every destination.
 
+A ClickHouse server before 26.7 or 26.8 holds only the years 1900 to 2299 in a date-time or a date
+column, and there a value outside them is `nulled`, with `type_mismatch`, in an optional column that
+is not the primary key or the cursor
+([ClickHouse](destinations/clickhouse.md#dates-outside-1900-to-2299)).
+
 ## Schema drift
 
 A change in the stream's schema between runs is classified and decided by policy before the run writes. An applied change appears in the run's status output only. It adds no column, and `_clyote_metadata_json` is unchanged: its `field_changes` still records only the values that did not fit their column. A refused change writes nothing. The classes, the policy keys and the typed-column mapping are in [Schema drift](schema-drift.md).

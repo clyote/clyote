@@ -63,7 +63,7 @@ fn a_run_publishes_once_and_an_identical_second_run_publishes_nothing_new() {
     let scenario = Scenario::on_emulator("emu-once", &endpoint, Fixture::Native);
     scenario.source.set_phase(Phase::A);
 
-    let first = scenario.run_key("lote-1");
+    let first = scenario.run_key("batch-1");
     first.assert_succeeded("the first run");
     assert!(!first.reused());
     assert_eq!(first.records(), 25);
@@ -83,14 +83,14 @@ fn a_run_publishes_once_and_an_identical_second_run_publishes_nothing_new() {
     assert!(!published.is_empty());
 
     // The same key again is answered from the record of the first run.
-    let replay = scenario.run_key("lote-1");
+    let replay = scenario.run_key("batch-1");
     assert_eq!(replay.exit, Some(0), "{replay:?}");
     assert!(replay.reused(), "{replay:?}");
     assert_eq!(data_objects(&scenario), published);
 
     // A new key with nothing new at the source reads, finds nothing, and writes no row or object.
     let requests = scenario.source.requests().len();
-    let idle = scenario.run_key("lote-2");
+    let idle = scenario.run_key("batch-2");
     assert_eq!(idle.exit, Some(0), "{idle:?}");
     assert!(idle.idle(), "{idle:?}");
     assert!(
@@ -119,7 +119,7 @@ fn changed_and_new_rows_reach_the_next_view_and_nothing_is_lost() {
     };
     let scenario = Scenario::on_emulator("emu-next", &endpoint, Fixture::Native);
     scenario.commit_phase_a_then_b();
-    let second = scenario.run_key("lote-2");
+    let second = scenario.run_key("batch-2");
     second.assert_succeeded("the run on the changed source");
     let recon = scenario.recon(Phase::B);
     recon.assert_no_loss("phase B");

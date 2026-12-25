@@ -115,8 +115,11 @@ const KAFKA_MODE_PAIRS: &[ModePair] = &[
 ];
 
 /// The write mode of a source mode for this document, or the refusal that names what is missing.
-fn mode_for(cfg: &KafkaDestinationConfig, source: SourceSyncMode) -> Result<WriteMode, Diagnostic> {
-    if !capabilities().supports_pair(source, cfg.mode) {
+fn mode_for(
+    config: &KafkaDestinationConfig,
+    source: SourceSyncMode,
+) -> Result<WriteMode, Diagnostic> {
+    if !capabilities().supports_pair(source, config.mode) {
         return Err(clyote_core::diagnostic(
             "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
@@ -124,7 +127,7 @@ fn mode_for(cfg: &KafkaDestinationConfig, source: SourceSyncMode) -> Result<Writ
             "Kafka destination supports append only.",
         ));
     }
-    if source == SourceSyncMode::Incremental && cfg.control.is_none() {
+    if source == SourceSyncMode::Incremental && config.control.is_none() {
         return Err(clyote_core::diagnostic(
             "CLY-SYNC-DESTINATION-INCOMPATIBLE",
             "destination",
@@ -132,7 +135,7 @@ fn mode_for(cfg: &KafkaDestinationConfig, source: SourceSyncMode) -> Result<Writ
             "An incremental stream needs a control location: a topic holds no cursor, so set control to the store that keeps it (object store, directory or PostgreSQL).",
         ));
     }
-    Ok(cfg.mode)
+    Ok(config.mode)
 }
 
 fn capabilities() -> OperationCapabilities {
@@ -204,8 +207,8 @@ impl DestinationContract for KafkaDestinationContract {
     }
 
     fn validate(&self, value: &Value, streams: &[StreamSelection]) -> Vec<Diagnostic> {
-        let cfg = match KafkaDestinationConfig::parse(value) {
-            Ok(cfg) => cfg,
+        let config = match KafkaDestinationConfig::parse(value) {
+            Ok(config) => config,
             Err(path) => return vec![invalid(path)],
         };
         let mut errors = Vec::new();
@@ -215,11 +218,11 @@ impl DestinationContract for KafkaDestinationContract {
                 Some("incremental") => SourceSyncMode::Incremental,
                 _ => continue,
             };
-            if let Err(refusal) = mode_for(&cfg, source_mode) {
+            if let Err(refusal) = mode_for(&config, source_mode) {
                 errors.push(refusal);
             }
         }
-        if let Some(Err((path, message))) = cfg.control.as_ref().map(ControlLocation::check) {
+        if let Some(Err((path, message))) = config.control.as_ref().map(ControlLocation::check) {
             errors.push(clyote_core::diagnostic(
                 INVALID,
                 "destination",
@@ -232,7 +235,7 @@ impl DestinationContract for KafkaDestinationContract {
 
     fn load(&self, value: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         KafkaDestinationConfig::parse(value)
-            .map(|cfg| Arc::new(LoadedKafka(cfg)) as Arc<dyn LoadedDestination>)
+            .map(|config| Arc::new(LoadedKafka(config)) as Arc<dyn LoadedDestination>)
             .map_err(invalid)
     }
 }
@@ -260,17 +263,17 @@ pub enum Stop {
 /// [`Stop::Cancelled`] when `check` says so, [`Stop::Failed`] for any failure of the brokers.
 pub fn publish_stream(
     producer: &mut dyn TopicProducer,
-    cfg: &KafkaDestinationConfig,
+    config: &KafkaDestinationConfig,
     messages: &[OutgoingMessage],
     check: &mut dyn FnMut() -> Result<(), Stop>,
 ) -> Result<usize, Stop> {
-    let partitions = producer.partitions(&cfg.topic).map_err(|failure| {
+    let partitions = producer.partitions(&config.topic).map_err(|failure| {
         steps::note("topic_partitions", failure.reason());
         Stop::Failed
     })?;
     let limits = BatchLimits {
-        max_records: cfg.batch_max_records,
-        max_bytes: cfg.batch_max_bytes,
+        max_records: config.batch_max_records,
+        max_bytes: config.batch_max_bytes,
     };
     let mut acknowledged = 0_usize;
     for batch in plan_batches(messages, &partitions, limits) {
@@ -281,7 +284,7 @@ pub fn publish_stream(
             .map(|position| &messages[*position])
             .collect();
         producer
-            .send(&cfg.topic, batch.partition, &members)
+            .send(&config.topic, batch.partition, &members)
             .map_err(|failure| {
                 steps::note("batch_send", failure.reason());
                 Stop::Failed
@@ -422,21 +425,21 @@ fn topic_target_ok(target: &ExternalTableRef) -> bool {
     !target.project.is_empty() && target.dataset == TARGET_COLLECTION && !target.table.is_empty()
 }
 
-fn target_of(cfg: &KafkaDestinationConfig) -> ExternalTableRef {
+fn target_of(config: &KafkaDestinationConfig) -> ExternalTableRef {
     ExternalTableRef {
         project: TARGET_CLUSTER.to_owned(),
         dataset: TARGET_COLLECTION.to_owned(),
-        table: cfg.topic.clone(),
+        table: config.topic.clone(),
     }
 }
 
 /// The password of the login, resolved and pinned for the run, when the document has a login. A
 /// document with none needs nothing.
 fn login_password(
-    cfg: &KafkaDestinationConfig,
+    config: &KafkaDestinationConfig,
     secrets: &mut dyn SecretBackend,
 ) -> Result<(Option<String>, Vec<DestinationSecretPin>), RunFailure> {
-    let Some(sasl) = &cfg.sasl else {
+    let Some(sasl) = &config.sasl else {
         return Ok((None, Vec::new()));
     };
     let resolved = clyote_core::execution::resolve_destination_secret(
@@ -467,7 +470,7 @@ fn login_password(
 /// path of the commit protocol, which the next run settles.
 fn run_controlled(
     invocation: RunInvocation<'_>,
-    cfg: KafkaDestinationConfig,
+    config: KafkaDestinationConfig,
     location: &ControlLocation,
     factory: &ProducerFactory,
 ) -> RunResult {
@@ -477,7 +480,7 @@ fn run_controlled(
     let mut store = location
         .open(&mut *invocation.secrets, StoreAccess::Create)
         .map_err(RunFailure::Execution)?;
-    let (password, pins) = login_password(&cfg, &mut *invocation.secrets)?;
+    let (password, pins) = login_password(&config, &mut *invocation.secrets)?;
     let selected = loaded.plan.selected_stream_descriptors();
     let sink = ControlledSink {
         contexts: BTreeMap::new(),
@@ -485,17 +488,21 @@ fn run_controlled(
             .iter()
             .map(|stream| (stream.source_index, stream.stream_key.clone()))
             .collect(),
-        primary_keys: primary_keys(&selected, cfg.message_key),
-        max_message_bytes: cfg.max_message_bytes,
+        primary_keys: primary_keys(&selected, config.message_key),
+        max_message_bytes: config.max_message_bytes,
         messages_by_stream: BTreeMap::new(),
         held: BufferedRows::for_run(limits, loaded.plan.resources().memory_bytes),
     };
-    let identity = LoadedKafka(cfg.clone()).output_identity();
+    let identity = LoadedKafka(config.clone()).output_identity();
     let destination = ControlledDestination {
         record_prefix: KAFKA_COMMIT_PREFIX,
         identity,
-        schema: cfg.schema.as_ref(),
+        schema: config.schema.as_ref(),
         pins,
+        append_targets: selected
+            .iter()
+            .map(|stream| (stream.stream_key.clone(), target_of(&config)))
+            .collect(),
     };
     destinations::run_under_control(
         &mut store,
@@ -503,7 +510,7 @@ fn run_controlled(
         destination,
         sink,
         |mut messages, facts, _| {
-            let mut producer = factory(&cfg, password.as_deref()).map_err(|failure| {
+            let mut producer = factory(&config, password.as_deref()).map_err(|failure| {
                 steps::note("producer_connect", failure.reason());
                 PublishFailure::Rejected("destination_write_failed")
             })?;
@@ -523,17 +530,16 @@ fn run_controlled(
             let mut published = Vec::with_capacity(selected.len());
             for stream in &selected {
                 let rows = messages.remove(&stream.source_index).unwrap_or_default();
-                let count =
-                    publish_stream(producer.as_mut(), &cfg, &rows, &mut check).map_err(|stop| {
-                        match stop {
-                            Stop::Cancelled => PublishFailure::Cancelled,
-                            Stop::Failed => PublishFailure::Rejected("destination_write_failed"),
-                        }
-                    })?;
+                let count = publish_stream(producer.as_mut(), &config, &rows, &mut check).map_err(
+                    |stop| match stop {
+                        Stop::Cancelled => PublishFailure::Cancelled,
+                        Stop::Failed => PublishFailure::Rejected("destination_write_failed"),
+                    },
+                )?;
                 published.push(PublishedStream {
                     stream_key: stream.stream_key.clone(),
-                    target: target_of(&cfg),
-                    mode: cfg.mode,
+                    target: target_of(&config),
+                    mode: config.mode,
                     source_mode: stream.source_mode,
                     records: count as u64,
                 });
@@ -575,12 +581,12 @@ impl DestinationRuntime for KafkaDestinationRuntime {
     }
 
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
-        let cfg = destination_config(invocation.loaded)
+        let config = destination_config(invocation.loaded)
             .cloned()
             .ok_or(RunFailure::Execution("destination_invalid"))?;
-        match cfg.control.clone() {
-            Some(location) => run_controlled(invocation, cfg, &location, &self.factory),
-            None => run_without_control(invocation, cfg, &self.factory),
+        match config.control.clone() {
+            Some(location) => run_controlled(invocation, config, &location, &self.factory),
+            None => run_without_control(invocation, config, &self.factory),
         }
     }
 
@@ -593,7 +599,7 @@ impl DestinationRuntime for KafkaDestinationRuntime {
 /// kept.
 fn run_without_control(
     invocation: RunInvocation<'_>,
-    cfg: KafkaDestinationConfig,
+    config: KafkaDestinationConfig,
     factory: &ProducerFactory,
 ) -> RunResult {
     let RunInvocation {
@@ -618,7 +624,7 @@ fn run_without_control(
     {
         return Err(RunFailure::Execution("incremental_unsupported"));
     }
-    let (password, _) = login_password(&cfg, &mut *secrets)?;
+    let (password, _) = login_password(&config, &mut *secrets)?;
     let stream_keys: BTreeMap<usize, String> = selected
         .iter()
         .map(|stream| (stream.source_index, stream.stream_key.clone()))
@@ -633,8 +639,8 @@ fn run_without_control(
             clock.now(),
         ),
         stream_keys,
-        primary_keys: primary_keys(&selected, cfg.message_key),
-        max_message_bytes: cfg.max_message_bytes,
+        primary_keys: primary_keys(&selected, config.message_key),
+        max_message_bytes: config.max_message_bytes,
         messages_by_stream: BTreeMap::new(),
         held: BufferedRows::for_run(limits, loaded.plan.resources().memory_bytes),
     };
@@ -672,7 +678,7 @@ fn run_without_control(
             )
         })?;
 
-    let mut producer = factory(&cfg, password.as_deref()).map_err(|failure| {
+    let mut producer = factory(&config, password.as_deref()).map_err(|failure| {
         steps::note("producer_connect", failure.reason());
         RunFailure::Execution("destination_write_failed")
     })?;
@@ -683,7 +689,7 @@ fn run_without_control(
             Ok(())
         }
     };
-    let identity = LoadedKafka(cfg.clone()).output_identity();
+    let identity = LoadedKafka(config.clone()).output_identity();
     let mut external_outputs = Vec::new();
     let mut total_records = 0_u64;
     for stream in &selected {
@@ -692,18 +698,19 @@ fn run_without_control(
             .get(&stream.source_index)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let count = publish_stream(producer.as_mut(), &cfg, messages, &mut check).map_err(
-            |stop| match stop {
-                Stop::Cancelled => RunFailure::Execution("cancelled"),
-                Stop::Failed => RunFailure::Execution("destination_write_failed"),
-            },
-        )?;
+        let count =
+            publish_stream(producer.as_mut(), &config, messages, &mut check).map_err(|stop| {
+                match stop {
+                    Stop::Cancelled => RunFailure::Execution("cancelled"),
+                    Stop::Failed => RunFailure::Execution("destination_write_failed"),
+                }
+            })?;
         total_records += count as u64;
         external_outputs.push(ExternalCommittedOutput {
             stream: stream.stream_key.clone(),
             identity: identity.clone(),
-            target: target_of(&cfg),
-            mode: cfg.mode,
+            target: target_of(&config),
+            mode: config.mode,
             source_mode: stream.source_mode,
             records: count as u64,
             evolution: None,

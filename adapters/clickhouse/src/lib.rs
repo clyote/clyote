@@ -7,6 +7,7 @@ pub mod client;
 pub mod config;
 pub mod contract_migration;
 pub mod control;
+mod dates;
 pub mod publish;
 pub mod refusal;
 pub mod run;
@@ -19,16 +20,11 @@ pub use control::{
     ClickHouseControlStore, Lease, PriorPublication, PublicationMarker, prior_publication,
 };
 pub use publish::{PublishedStream, Publisher, StreamRows};
-pub use run::clickhouse_run_lease_policy;
 pub use sink::ClickHouseRecordSink;
-pub use types::{
-    ClickHouseColumn, ClickHouseType, EvolutionDiff, map_json_schema_type, plan_schema_evolution,
-    quote_identifier,
-};
+pub use types::{ClickHouseColumn, ClickHouseType, map_json_schema_type, quote_identifier};
 
 pub const DESTINATION_TYPE: &str = "clickhouse";
 pub const OUTPUT_FORMAT: &str = "clickhouse-json-each-row-v1";
-pub const CLICKHOUSE_COMMIT_PREFIX: &str = "clickhouse-commits";
 
 const SUPPORTED_FIELDS: &[&str] = &[
     "type",

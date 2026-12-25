@@ -136,13 +136,12 @@ impl Kind {
             (Self::TimestampNtz, Value::String(text)) => {
                 chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
                     .ok()
+                    .filter(|_| clyote_core::time::has_full_year(text))
                     .filter(|time| time.and_utc().timestamp_subsec_nanos() % 1000 == 0)
                     .map(|time| time.format("%Y-%m-%d %H:%M:%S%.f").to_string())
             }
             (Self::Date, Value::String(text)) => {
-                chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
-                    .ok()
-                    .map(|date| date.to_string())
+                clyote_core::time::parse_date(text).map(|date| date.to_string())
             }
             _ => None,
         }

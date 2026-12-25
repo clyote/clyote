@@ -545,8 +545,8 @@ impl Stream {
     /// Renders the request path. A config key that nobody set renders as empty text, as an
     /// undefined name does (a provider's path reads a key its spec misspells, so its
     /// request goes out with `category=`). A key the URL reads as a secret is never filled in.
-    fn render_path(&self, ctx: &Context<'_>) -> Result<String> {
-        let rendered = self.path.render(ctx);
+    fn render_path(&self, context: &Context<'_>) -> Result<String> {
+        let rendered = self.path.render(context);
         if !matches!(rendered, Err(ExecutionError::Template)) {
             return rendered;
         }
@@ -556,28 +556,28 @@ impl Stream {
             .into_iter()
             .filter(|key| {
                 !self.url_secrets.contains(key)
-                    && crate::secret_paths::lookup(ctx.config, key).is_none()
+                    && crate::secret_paths::lookup(context.config, key).is_none()
             })
             .collect();
         if unset.is_empty() {
             return rendered;
         }
-        let mut config = ctx.config.clone();
+        let mut config = context.config.clone();
         for key in &unset {
             crate::secret_paths::insert(&mut config, key, Value::String(String::new()));
         }
         self.path.render(&Context {
             config: &config,
-            partition: ctx.partition,
-            interval: ctx.interval,
-            state: ctx.state,
-            now: ctx.now,
+            partition: context.partition,
+            interval: context.interval,
+            state: context.state,
+            now: context.now,
         })
     }
 
     pub(super) fn request(
         &self,
-        ctx: &Context<'_>,
+        context: &Context<'_>,
         pages: &PageState,
         chunk_index: Option<usize>,
     ) -> Result<HttpRequest> {
@@ -588,30 +588,30 @@ impl Stream {
             .filter(|token| !token.is_null());
         let mut partition_with_token;
         let scoped;
-        let ctx = if let Some(token) = token {
-            partition_with_token = ctx.partition.clone();
+        let context = if let Some(token) = token {
+            partition_with_token = context.partition.clone();
             partition_with_token.insert(crate::expression::NEXT_PAGE_TOKEN.into(), token);
             scoped = Context {
-                config: ctx.config,
+                config: context.config,
                 partition: &partition_with_token,
-                interval: ctx.interval,
-                state: ctx.state,
-                now: ctx.now,
+                interval: context.interval,
+                state: context.state,
+                now: context.now,
             };
             &scoped
         } else {
-            ctx
+            context
         };
         // A secret in the URL must not reshape it: no delimiter, escape or space (the error names
         // no value).
         for key in &self.url_secrets {
-            if !scalar(secret_at(ctx.config, key)?)
+            if !scalar(secret_at(context.config, key)?)
                 .is_ok_and(|value| super::auth::url_component_safe(&value))
             {
                 return Err(ExecutionError::UnsafeRequest);
             }
         }
-        let base = safe_url(&self.url.render(ctx)?)?;
+        let base = safe_url(&self.url.render(context)?)?;
         let next_url = self.pagination.as_ref().and_then(|p| p.next_url(pages));
         let mut url = if let Some(next) = next_url {
             let mut url = next_page_url(&base, next)?;
@@ -634,7 +634,7 @@ impl Stream {
             }
             url
         } else {
-            let path = self.render_path(ctx)?;
+            let path = self.render_path(context)?;
             if path.is_empty() {
                 base.clone()
             } else {
@@ -740,7 +740,7 @@ impl Stream {
         for (k, v) in &self.query {
             let values = match v {
                 // An empty value is no value: the option is dropped, as an undefined one is.
-                QueryParameter::Template(value) => match value.option_values(ctx)? {
+                QueryParameter::Template(value) => match value.option_values(context)? {
                     values if values.is_empty() => continue,
                     values => values,
                 },
@@ -763,7 +763,7 @@ impl Stream {
             )?;
         }
         for (k, v) in &self.headers {
-            let text = v.render_option(ctx)?;
+            let text = v.render_option(context)?;
             if text.is_empty() {
                 continue;
             }
@@ -784,7 +784,7 @@ impl Stream {
                         match part {
                             super::auth::TokenPart::Text(text) => token.push_str(text),
                             super::auth::TokenPart::Secret(key) => {
-                                token.push_str(&scalar(secret_at(ctx.config, key)?)?);
+                                token.push_str(&scalar(secret_at(context.config, key)?)?);
                             }
                         }
                     }
@@ -792,11 +792,11 @@ impl Stream {
                 }
                 RequestAuth::Basic { username, password } => {
                     let username = match username {
-                        BasicUser::Config(key) => scalar(secret_at(ctx.config, key)?)?,
+                        BasicUser::Config(key) => scalar(secret_at(context.config, key)?)?,
                         BasicUser::Literal(text) => text.clone(),
                     };
                     let password = match password {
-                        Some(BasicPassword::Config(key)) => scalar(secret_at(ctx.config, key)?)?,
+                        Some(BasicPassword::Config(key)) => scalar(secret_at(context.config, key)?)?,
                         Some(BasicPassword::Placeholder(text)) => text.clone(),
                         None => String::new(),
                     };
@@ -810,7 +810,7 @@ impl Stream {
                 }
                 RequestAuth::Bearer { token } => inject(
                     &auth.option().ok_or(ExecutionError::Configuration)?,
-                    vec![format!("Bearer {}", scalar(secret_at(ctx.config, token)?)?)],
+                    vec![format!("Bearer {}", scalar(secret_at(context.config, token)?)?)],
                 )?,
                 RequestAuth::ApiKeyBody { .. }
                 | RequestAuth::OAuth(_)
@@ -848,7 +848,7 @@ impl Stream {
                 continue;
             };
             inject(o, {
-                let value = ctx
+                let value = context
                     .partition
                     .get(field)
                     .ok_or(ExecutionError::Configuration)?;
@@ -875,8 +875,8 @@ impl Stream {
                 // is sent as written.
                 let offset_value;
                 let start_value = match c.kind {
-                    super::cursor::CursorKind::Datetime => &ctx.interval["start_time"],
-                    super::cursor::CursorKind::Incrementing => match ctx.state.get(&c.field) {
+                    super::cursor::CursorKind::Datetime => &context.interval["start_time"],
+                    super::cursor::CursorKind::Incrementing => match context.state.get(&c.field) {
                         Some(committed) if c.start_offset != 0 => {
                             offset_value = Value::String(
                                 super::cursor::integer_cursor_value(committed)?
@@ -901,10 +901,10 @@ impl Stream {
             if c.kind == super::cursor::CursorKind::Datetime
                 && let Some(o) = &c.end_option
             {
-                inject(o, vec![scalar(&ctx.interval["end_time"])?])?;
+                inject(o, vec![scalar(&context.interval["end_time"])?])?;
             }
             if let Some(token) = &c.sync_token {
-                let value = ctx
+                let value = context
                     .state
                     .get("token")
                     .and_then(Value::as_str)
@@ -914,7 +914,11 @@ impl Stream {
                 }
             }
         }
-        let mut value = self.body.as_ref().map(|b| b.render(ctx, 0)).transpose()?;
+        let mut value = self
+            .body
+            .as_ref()
+            .map(|b| b.render(context, 0))
+            .transpose()?;
         // A form field joins a form body, or makes one when the requester sends none;
         // it never mixes with a JSON field.
         let body_format = match (form_fields, json_fields) {
@@ -980,7 +984,7 @@ impl Stream {
             if object.contains_key(field) {
                 return Err(ExecutionError::Collision);
             }
-            let key = scalar(secret_at(ctx.config, key)?)?;
+            let key = scalar(secret_at(context.config, key)?)?;
             object.insert(field.clone(), key.into());
         }
         let (body, json_rpc_id) = if let Some(value) = value {

@@ -844,31 +844,6 @@ fn write_data_manifest<'a>(
         .map_err(|_| ExecutionError::Configuration)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-fn manifest_list_bytes(
-    spec: &SnapshotSpec<'_>,
-    manifest_location: &str,
-    manifest_length: usize,
-) -> Result<Vec<u8>, ExecutionError> {
-    let added_records: i64 = spec.files.iter().map(|file| file.record_count).sum();
-    let added = ManifestListEntry {
-        manifest_path: manifest_location.to_string(),
-        manifest_length: manifest_length as i64,
-        partition_spec_id: 0,
-        sequence_number: spec.sequence_number,
-        min_sequence_number: spec.sequence_number,
-        added_snapshot_id: spec.snapshot_id,
-        added_files_count: i32::try_from(spec.files.len())
-            .map_err(|_| ExecutionError::Configuration)?,
-        existing_files_count: 0,
-        deleted_files_count: 0,
-        added_rows_count: added_records,
-        existing_rows_count: 0,
-        deleted_rows_count: 0,
-    };
-    manifest_list_bytes_with_entries(spec, Some(&added))
-}
-
 fn manifest_list_bytes_with_entries(
     spec: &SnapshotSpec<'_>,
     added: Option<&ManifestListEntry>,

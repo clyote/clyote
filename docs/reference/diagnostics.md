@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1017 codes in 118 families.
+1022 codes in 117 families.
 
 ## adapter
 
@@ -37,12 +37,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-API-BUDGET-REGEX-INVALID` | An API budget path_pattern does not compile within Clyote's limits, or uses look-around or backreferences. | Use a path_pattern of at most 512 bytes that the Rust regex engine compiles, without look-around or backreferences. |
 | `CLY-API-BUDGET-TEMPLATE-UNSUPPORTED` | An API budget rate limit or matcher weight template reads a clock, stream, or secret value, or does not render to a positive integer. | Build the template from non-secret pipeline config only, so that it renders to a positive integer. |
 | `CLY-API-BUDGET-UNSUPPORTED` | The api_budget block is outside its limits for policies, header names or status codes, or has a field it does not take. | Give at most 64 policies and 64 rate_limit_statuses, header names that are tokens, and no other field. |
-
-## append
-
-| Code | Meaning | Action |
-| --- | --- | --- |
-| `CLY-APPEND-IDENTITY-MISMATCH` | Append requires byte-identical canonical output-schema and format identities. | Write with the output schema and format the stream already has, set schema_drift for additive changes, or write to a new location. |
 
 ## async
 
@@ -115,6 +109,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `ENR-BATCH-JOB-FAILED` | A batch job failed or expired, was submitted once more and failed again, so the window failed and committed nothing. | Read the provider's job state, fix the cause (quota, model, input), then run again: the collected answers are cached. |
 | `ENR-BATCH-REQUIRES-BATCH-MODE` | enrich.<stage>.batch is set but the mode is not batch. | Set enrich.<stage>.mode to batch, or remove enrich.<stage>.batch. |
+| `ENR-BATCH-SCHEMA-TOO-LARGE` | The response schema of one call is larger than the record of a batch job holds, so the run stopped and committed nothing. | Ask for fewer fields or labels in the operation, or set enrich.<stage>.mode to online. |
 | `ENR-BATCH-SUBMIT-FAILED` | The provider refused a batch job call (create, search or status), so the run stopped and committed nothing. | Check the model settings, the quota and the access of the Vertex service agent to the destination bucket. |
 
 ## bigquery
@@ -440,6 +435,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
+| `CLY-DUCKDB-COLUMN-TYPE-UNSUPPORTED` | A column of a DuckDB source has a type that cannot be read without changing its values, such as TIME WITH TIME ZONE, TIME_NS or UHUGEINT inside another type. | Leave the column out with columns, or read a view that casts it to VARCHAR. |
 | `CLY-DUCKDB-CONFIG-INVALID` | The DuckDB source pipeline has a missing or invalid config object or database path. | Provide a valid local database file path in source.config.path. |
 | `CLY-DUCKDB-CURSOR-INVALID` | A DuckDB source stream cursor_field is not a safe SQL column identifier. | Set cursor_field to a valid column name. |
 | `CLY-DUCKDB-CURSOR-KIND-INVALID` | A DuckDB source stream cursor_kind is not incrementing (datetime is not supported), or is set without cursor_field. | Use an integer cursor_field, or leave cursor_field out and read the stream with sync_mode full_refresh. |
@@ -503,7 +499,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EVENTS-PUBLISH-UNAVAILABLE` | The publish service stayed throttled or unavailable through the retries; the events stay pending. | Retry the run; the next run publishes the pending events. |
 | `CLY-EVENTS-READ-FAILED` | A committed object or the commit history could not be read back for its events. | Retry the run; the next run publishes the pending events. |
 | `CLY-EVENTS-ROW-INVALID` | A row could not be read by the events templates, or has no version column, so the row was skipped and counted; the cursor moves past it. | Fix the events templates. |
-| `CLY-EVENTS-ROW-SKIPPED` | A row's event could not be built, so the row was skipped and counted; the cursor moves past it. | Read skip_reason in the clyote_events_publication event, then fix the templates or the data. |
 | `CLY-EVENTS-SCHEMA-MISMATCH` | The columns of a committed object do not match the current schema of its stream, so its rows cannot be decoded. | Restore the schema the named run committed with, or move the event cursor past that run to skip its events. |
 | `CLY-EVENTS-STREAM-REMOVED` | A pending run wrote a stream that the commit pointer no longer holds, so its events cannot be built. | Restore the stream to the pipeline, or move the event cursor past the named run to skip its events. |
 
@@ -558,7 +553,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-SESSION-TOKEN-MISSING` | The session login response carried no session token. | Check the login request and the credentials in secrets: the login answered without a session token. |
 | `CLY-EXECUTION-SINGLE-STREAM-COMMIT-REQUIRED` | The durable commit path needs exactly one selected stream, and this run selected a different number. | Select exactly one stream in the pipeline, or split the streams across several pipelines, then run again. |
 | `CLY-EXECUTION-SINK` | Writing a page to the destination sink, or reading a committed output object, failed, so the run stops. | Run clyote check <pipeline> to test the storage and permissions of the destination, then run again. |
-| `CLY-EXECUTION-SOURCE-CURSOR-INVALID` | A committed source cursor cannot be read: it is corrupt or of another schema version, so the run refuses to start from it. | Reset the stream with clyote reset state PIPELINE.STREAM. The next run reads the whole origin view: the destination must deduplicate. |
+| `CLY-EXECUTION-SOURCE-CURSOR-INVALID` | A committed source cursor is corrupt, of another schema version, or names a place the source no longer has (restored, or log dropped). The run refuses it. | Reset the stream with clyote reset state PIPELINE.STREAM. The next run reads the whole origin view: the destination must deduplicate. |
 | `CLY-EXECUTION-SOURCE-JOB-CONTROL` | Durable async-source job state could not be read or fenced safely. | Run again once no other run holds the pipeline; docs/operations/async-source-jobs.md says how an interrupted job resumes. |
 | `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY` | An origin object does not match the reference its committed pointer records, or its bytes do not decode, so nothing from it is emitted. | Check the origin's committed objects against its pointer; if the origin republished the view, run the origin again, then run this stream. |
 | `CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH` | The origin a view reads does not carry the _clyote_* control columns in its committed schema, so the run refuses before it emits a row. | Read an origin that a pipeline committed with the control columns. The cursor did not advance. |
@@ -630,13 +625,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-FILES-LIMITS-REQUIRED` | A selected stream whose manifest stream has a file_uploader has no files block in the pipeline, so its allowed origins and size caps are not explicit. | Add a files block with allowed_origins and the size caps to the stream selection, or deselect the stream. |
 | `CLY-FILES-LIST-LIMIT` | A record's list of files is longer than max_files_per_run, so the run stops before it downloads any file of that page. The list is never shortened. | Raise max_files_per_run to hold the longest list, or point list_path at the field that holds the files. |
 | `CLY-FILES-OBJECT-TOO-LARGE` | An object under a files stream's prefix is over the bytes, rows or memory one object may take, so the run stopped before it committed. | Raise limits.max_total_bytes or limits.max_records (at most 64 MiB and 1,000,000 rows an object), list fewer columns, or write smaller objects. |
-| `CLY-FILES-OBJECT-UNREADABLE` | An object under a files stream's prefix is not a Parquet file the reader decodes, so the run stopped before it committed. | Remove or fix the named object, or give it a name that is not read: a last segment starting with _ or ., or another extension than .parquet. |
+| `CLY-FILES-OBJECT-UNREADABLE` | An object under a files stream's prefix does not decode in the stream's format, so the run stopped before it committed. | Remove or fix the named object, or give it a name that is not read: a last segment starting with _ or ., or another extension than the format's. |
 | `CLY-FILES-PATH-CREDENTIALS` | A files stream path carries user information, a query or a fragment, where a credential or signature could be. | Write the path as <scheme>://<bucket>/<prefix>/ only; credentials come from the store's own chain, or from source.secrets of the pipeline for an az:// path. |
 | `CLY-FILES-PATH-INVALID` | A files stream path is not a URI <scheme>://<bucket>/<prefix>/ with a valid bucket and a prefix that ends with /. | Write the path as <scheme>://<bucket>/<prefix>/ with a scheme of gs, s3 or az (or file:///dir/), ending with /, without empty, . or .. segments. |
 | `CLY-FILES-PATH-OVERLAP` | Two files streams' paths overlap: one prefix starts the other in the same bucket, so an object would be read by both. | Give each stream a prefix of its own that no other stream's prefix starts. |
 | `CLY-FILES-POOL-MEMORY` | The memory limit is smaller than what the downloads of every partition worker hold together, so the run is refused before its first request. | Lower partitions.concurrency, files.concurrency or files.upload_chunk_bytes, or raise the run's memory limit. |
 | `CLY-FILES-PREFIX-TOO-LARGE` | A files stream's prefix lists more than 100,000 objects, or its consumed set no longer fits the cursor records, so the run read nothing. | Split the prefix into several streams, or move consumed objects out of it. |
-| `CLY-FILES-SCHEMA-MISMATCH` | An object of a files stream differs from its stream: other columns, a declared column missing or of an incompatible type, or a null in a required one. | Rewrite the named object so it holds the stream's columns with compatible types, or read it as a stream of its own; the cursor did not advance. |
+| `CLY-FILES-SCHEMA-MISMATCH` | An object of a files stream does not fit: other columns or types, a null in a required one, a row longer than its header, or a column name twice. | Rewrite the named object so its rows and columns fit the header and the stream, or read it as a stream of its own; the cursor did not advance. |
 | `CLY-FILES-SCHEME-UNSUPPORTED` | A files stream path names a store this build does not read: its scheme is not file, gs, s3 or az, or its feature (gcs, s3, azure) is not compiled in. | Use a file:///, gs://, s3:// or az:// path, and for the last three a build with the gcs, s3 or azure feature (docs/operations/build-features.md). |
 | `CLY-FILES-SINK-UNAVAILABLE` | The destination could not open a file sink for a download worker, so the run stops before it lands a file. | Check the destination's storage client and credentials, then run again. |
 | `CLY-FILES-SOURCE-INVALID` | The manifest is not a files manifest. | Set kind to files at the top level of the manifest. |
@@ -1214,6 +1209,9 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-REPAIR-NO-START-BOUND` | A repair names a stream that sends no window start to the API, so each window would read the same data. | Declare the start option on the incremental block, or add `--client-side-range` to read each partition to the present once and keep only the rows of the range. |
 | `CLY-REPAIR-NOT-FOUND` | No repair of the pipeline has the given ID, so nothing is abandoned. | Check the ID with clyote list repairs. |
 | `CLY-REPAIR-OVERLAP` | A repair's range overlaps an open repair of the same stream. | Continue that repair, or abandon it. |
+| `CLY-REPAIR-PARTITION-STATE-FULL` | The saved position is full and may have dropped partitions, so --dedup replace cannot tell which to read again and would delete their rows. | Abandon an open replacing repair first, then use --dedup skip_existing or when_changed, which delete nothing and need a primary key. |
+| `CLY-REPAIR-REPLACE-ADDED-CURSOR` | A replacing repair of a date partitioned stream whose add_fields writes the cursor cannot tell which rows of a period to remove. | Use --dedup skip_existing or when_changed, with a primary key, or transform_before_filtering: true in a Pipeline with a new id and destination. |
+| `CLY-REPAIR-REPLACE-IGNORED` | A replacing repair got an ignored error that is not a 404 or 410 from a partition or parent, so nothing of the window was committed or deleted. | Run it again when the source answers, or leave a partition or parent that never answers out of the list, which deletes its rows of the period. |
 | `CLY-REPAIR-REPLACE-MEMORY` | The objects holding rows of a replacing window do not fit the memory budget to be rewritten, so nothing of the window was committed or deleted. | Raise --memory-limit-bytes and run the repair again. |
 | `CLY-REPAIR-REPLACE-READ` | The objects that hold rows of a replacing repair's window could not be read, so nothing of the window was committed or deleted. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-RUNNING` | The named repair's run holds the pipeline's lease, so the repair is not abandoned. | Cancel the run, or wait for it. |
@@ -1329,6 +1327,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SECRET-BACKEND-UNAVAILABLE` | The secret backend cannot be opened, or an env: reference names a variable with no value. | Set the variable named by each env: reference, or fix CLYOTE_LOCAL_SECRETS_FILE. |
 | `CLY-SECRET-ENV-RESERVED` | A secret given as env: names a variable that holds a serve token (clyote serve), which a document may not read. | Reference another variable or a secret manager entry; see docs/reference/cli.md for the four reserved names. |
 | `CLY-SECRET-REFERENCE-INVALID` | An entry of secrets is not a reference that can be read under that key. | Write each secret as a reference, such as env:NAME, under its config field name. The message says what is wrong with this one. |
+| `CLY-SECRET-REFERENCE-NOT-ALLOWED` | A document names a secret of a store that is not among the references the server was given with --secret-ref, so it is not read. | Start clyote mcp with --secret-ref and that reference, once for each secret of a store a document may read. |
 | `CLY-SECRET-REFERENCE-REQUIRED` | A credential must be a reference under secrets. | Name each credential field under secrets, as a reference such as env:NAME, and not as a plain value. |
 | `CLY-SECRET-WRITER-UNAVAILABLE` | The plan needs coordinated secret rotation, which the local secret backend cannot write. | Use a secret backend that can be written, or rotate the secrets by hand and run again. |
 | `secret_unavailable` | A secret of the destination could not be read. | Set the variable the reference names, or check the access to the secret backend. |
@@ -1350,6 +1349,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SERVE-CLASS-INVALID` | A serve project class has an invalid name or a max_concurrent_runs above the process's. | Name the class with lowercase letters, digits, - or _, and cap it at most at limits.max_concurrent_runs. |
 | `CLY-SERVE-CLASS-UNKNOWN` | A pipeline of a serve project names a class the project does not declare. | Declare the class under classes, or leave class out for the default class. |
 | `CLY-SERVE-LIMITS-INVALID` | Each run's share of the serve project's memory is below 8 times the batch and record sizes together. | Raise limits.memory_bytes, lower limits.max_concurrent_runs, or lower resources.batch_bytes and resources.record_bytes. |
+| `CLY-SERVE-LOOP-NOT-STARTED` | clyote serve did not start: the system refused a thread for a loop of the service, so a pipeline or the webhook listener would never have run. | Raise the limit of processes and threads of the service, or its memory, and start it again. |
 | `CLY-SERVE-PIPELINE-DUPLICATE` | Two entries of a serve project name the same pipeline id. | List each pipeline once. |
 | `CLY-SERVE-PIPELINE-PIN-MISMATCH` | A pipeline document's SHA-256 differs from the sha256 its serve project entry pins. | Update the entry's sha256 after editing the document, or restore the pinned document. |
 | `CLY-SERVE-PROJECT-INVALID` | A serve project is not a mapping with api_version clyote/v1, kind serve, limits and pipelines, or holds another key. | Fix the field at the reported path; see schemas/clyote-serve.schema.json. |

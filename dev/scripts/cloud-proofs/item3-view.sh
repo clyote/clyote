@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Item 3 of the cloud proof: a clyote-view derived pipeline reads the origin's committed
-# view from GCS, in append_deduped mode (the M3 rule: rows keyed on _clyote_raw_id). Steps: first
+# view from GCS, in append_deduped mode (rows keyed on _clyote_raw_id). Steps: first
 # read, incremental read after a second origin extract, replay after a state reset, and a read while
 # the origin commits. After each step the derived output is compared with the origin's Parquet: the
 # row counts, and the sets of _clyote_raw_id in both directions.

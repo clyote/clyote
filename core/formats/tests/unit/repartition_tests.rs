@@ -162,6 +162,64 @@ fn verified_mapper_accepts_only_well_formed_stream_mode_identity_wrappers() {
     }
 }
 
+/// A repair reads the rows of a stream whose identity binds a composition. A repartition, which
+/// would make them again, does not take it, and neither takes an altered wrapper.
+#[test]
+fn a_bound_composition_is_read_and_not_repartitioned() {
+    for format in [DestinationFormat::Avro, DestinationFormat::Parquet] {
+        let (source, mapper, _, _) = setup(format);
+        let base = policy().identity_document(&mapper);
+        let identity_of = |document: &Value| OutputIdentity {
+            schema: clyote_core::mapping::schema_document_identity(document).unwrap(),
+            format: mapper.identity().format,
+        };
+        let composition =
+            json!({"policy":"partition-record-composition-v1","declarations_sha256":"00"});
+        let wrapped = |inner: &Value| {
+            json!({
+                "mapping_policy":inner["mapping_policy"].clone(),
+                "base_output":inner.clone(),
+                "composition":composition.clone(),
+            })
+        };
+        let mode = json!({
+            "mapping_policy":base["mapping_policy"].clone(),
+            "base_output":base.clone(),
+            "stream_write_mode":{"policy":"clyote-stream-write-mode-v1","mode":"append"},
+        });
+        for document in [wrapped(&base), wrapped(&mode)] {
+            let identity = identity_of(&document);
+            let read = crate::repartition::reading_mapper(&document, &identity, format).unwrap();
+            assert_eq!(read.format_schema(), mapper.format_schema());
+            assert!(crate::repartition::verified_mapper(&document, &identity, format).is_err());
+            assert!(matches!(
+                RepartitionMapping::new(
+                    &document,
+                    &identity,
+                    &base,
+                    &identity_of(&base),
+                    format,
+                    policy()
+                ),
+                Err(ExecutionError::Unsupported)
+            ));
+            let mut extra = document.clone();
+            extra["unexpected"] = json!(true);
+            let mut other_policy = document.clone();
+            other_policy["mapping_policy"] = json!("mismatched");
+            for altered in [extra, other_policy, wrapped(source.identity_document())] {
+                assert!(
+                    crate::repartition::reading_mapper(&altered, &identity_of(&altered), format)
+                        .is_err()
+                );
+            }
+            assert!(
+                crate::repartition::reading_mapper(&document, &identity_of(&base), format).is_err()
+            );
+        }
+    }
+}
+
 fn source_bytes(
     store: &Store,
     source: &Mapper,

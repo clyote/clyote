@@ -5,7 +5,6 @@
 //! All source responses, output objects and control records are in memory.
 
 #[path = "unit/tests.rs"]
-#[allow(dead_code)]
 mod support;
 
 use clyote_core::{

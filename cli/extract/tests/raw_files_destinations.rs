@@ -1,6 +1,6 @@
-//! Raw-file landing and the destination adapters (slice 3 of the raw-files design): the real adapters
-//! of this build, behind `clyote validate`, refuse a pipeline whose stream lands files unless the
-//! adapter can hold them. Nothing here downloads a file or touches a network.
+//! Raw-file landing and the destination adapters: the real adapters of this build, behind `clyote
+//! validate`, refuse a pipeline whose stream lands files unless the adapter can hold them. Nothing
+//! here downloads a file or touches a network.
 #![cfg(all(
     feature = "http",
     any(

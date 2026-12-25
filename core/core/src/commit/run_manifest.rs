@@ -44,7 +44,7 @@ pub struct RunManifest {
     /// Where a deduplicating finish failed, and of what kind. Absent unless that finish failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_failure: Option<crate::execution::ExecutionFailure>,
-    /// Optional structured step-level failure metadata (`25-2`), omitted when absent.
+    /// Optional structured step-level failure metadata, omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_failure: Option<PersistedStepFailure>,
     /// Optional transport identifier (for example `"http"`), omitted when absent.

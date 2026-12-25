@@ -3,7 +3,6 @@
 //! A full-refresh baseline run followed by incremental runs that append, keeping
 //! history intact and resuming cleanly after an interrupted run.
 #[path = "unit/tests.rs"]
-#[allow(dead_code)]
 mod support;
 
 use chrono::{DateTime, Utc};

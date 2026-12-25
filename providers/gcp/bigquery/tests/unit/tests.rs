@@ -8,7 +8,6 @@ use std::time::Duration;
 
 #[path = "../../../gcs/tests/unit/fake_storage.rs"]
 mod fake_storage;
-#[allow(unused_imports)]
 pub(crate) use clyote_gcs::GcsObjectStore;
 pub(crate) use fake_storage::FakeStorage;
 

@@ -4,6 +4,7 @@
 //! that follow a single object. Faults and the hosts of the requests it saw are scripted and
 //! recorded in [`State`]; the `put`, `insert`, `body` and `names` helpers let a test stand in for the
 //! provider that reads and writes the same bucket.
+// Each test binary that includes this file uses a part of it.
 #![allow(dead_code)]
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};

@@ -178,6 +178,12 @@ impl Project {
         (project, created)
     }
 
+    /// Writes the `settings.yaml` of the project, with `blocks` under its head.
+    fn settings(&self, blocks: &str) {
+        let text = format!("api_version: clyote/v1\nkind: settings\n{blocks}");
+        std::fs::write(self.0.join("settings.yaml"), text).unwrap();
+    }
+
     fn dot_env(&self, text: &str) {
         std::fs::write(self.0.join(".env"), text).unwrap();
     }
@@ -192,6 +198,8 @@ impl Project {
             .env_remove("CLYOTE_DOTENV")
             .env_remove("CLYOTE_CONTROL_BUCKET")
             .env_remove("CLYOTE_TEST_TODAY")
+            .env_remove("CLYOTE_LOG_LEVEL")
+            .env_remove("CLYOTE_QUIET")
             .env_remove(VARIABLE)
             .envs(environment.iter().copied())
             .output()
@@ -506,6 +514,65 @@ fn a_secret_that_expires_is_warned_about_from_fourteen_days_before_and_the_comma
     );
     let shown = succeeded(&project.run(&["show", "pipeline", "orders", "--json"], &[]));
     assert!(shown.contains("\"secret_expiry\""), "{shown}");
+}
+
+#[test]
+fn settings_yaml_says_how_many_days_ahead_an_expiry_is_warned_about() {
+    let api = Api::start(401);
+    let (project, _) = Project::with(
+        &api,
+        "bearer",
+        &["--source-secret-expires", "api_token=2031-03-15"],
+    );
+    let event = "\"event\":\"clyote_secret_expiring\"";
+    // Twenty days before the date: farther than the 14 days a command takes on its own.
+    let today = [("CLYOTE_TEST_TODAY", "2031-02-23")];
+    let text = succeeded(&project.run(&["validate", "pipeline", "orders"], &today));
+    assert!(!text.contains(event), "{text}");
+
+    project.settings("secrets:\n  expiry_notice_days: 30\n");
+    let text = succeeded(&project.run(&["validate", "pipeline", "orders"], &today));
+    assert_eq!(text.matches(event).count(), 1, "{text}");
+    assert!(text.contains("\"days_left\":20"), "{text}");
+}
+
+#[test]
+fn the_log_level_of_settings_yaml_holds_until_a_flag_names_another() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    project.settings("log:\n  level: error\n  format: json\n");
+    let key = [(VARIABLE, KEY)];
+    let severity = |name: &str| format!("\"severity\":\"{name}\"");
+
+    let output = project.run(&["run", "orders"], &key);
+    let text = succeeded(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for below in ["DEBUG", "INFO", "WARNING"] {
+        assert!(!stderr.contains(&severity(below)), "{text}");
+    }
+
+    // The same folder with a flag: the lifecycle of the run, and the warning of plain HTTP.
+    let output = project.run(&["--log-level", "info", "run", "orders"], &key);
+    let text = succeeded(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for written in ["INFO", "WARNING"] {
+        assert!(stderr.contains(&severity(written)), "{text}");
+    }
+}
+
+#[test]
+fn validate_names_settings_yaml_as_the_source_of_the_log_level() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    project.settings("log:\n  level: error\n");
+
+    let output = project.run(&["validate", "pipeline", "orders", "--json"], &[]);
+    let text = succeeded(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["settings"]["values"]["log.level"], "settings.yaml",
+        "{text}"
+    );
 }
 
 #[test]

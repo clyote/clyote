@@ -316,7 +316,7 @@ fn battles(bucket: &str) -> (String, Value) {
 }
 
 #[test]
-fn t45_an_input_of_another_pipeline_is_read_from_its_own_origin_under_its_relation() {
+fn an_input_of_another_pipeline_is_read_from_its_own_origin_under_its_relation() {
     let pipeline = joining();
     assert!(codes(&pipeline, Some("api")).is_empty());
     assert!(bundle_codes(&pipeline, None, &[battles("example-bucket")]).is_empty());
@@ -339,7 +339,7 @@ fn t45_an_input_of_another_pipeline_is_read_from_its_own_origin_under_its_relati
 }
 
 #[test]
-fn t46_a_stage_over_its_own_streams_keeps_the_view_document_of_one_origin() {
+fn a_stage_over_its_own_streams_keeps_the_view_document_of_one_origin() {
     let companion = companion_of(&pokemon_with_stage(), &raw_destination());
     assert_eq!(companion.origin["streams"], json!([{"name": "pokemon"}]));
     // A stream of the Pipeline read under another name names only the stream.
@@ -354,7 +354,7 @@ fn t46_a_stage_over_its_own_streams_keeps_the_view_document_of_one_origin() {
 }
 
 #[test]
-fn t47_an_input_outside_the_bundle_or_in_another_store_is_refused() {
+fn an_input_outside_the_bundle_or_in_another_store_is_refused() {
     let pipeline = joining();
     let at = "/transform/pokemon-transform/inputs/1/pipeline".to_owned();
     let elsewhere = [("CLY-STAGE-INPUT-ELSEWHERE", at.clone())];
@@ -553,7 +553,7 @@ fn bundle_codes(
 }
 
 #[test]
-fn t40_a_stage_id_another_file_of_the_bundle_takes_is_refused() {
+fn a_stage_id_another_file_of_the_bundle_takes_is_refused() {
     let pipeline = pokemon_with_stage();
     let stage = "/transform/pokemon-transform".to_owned();
     let free = [("other.yaml".to_owned(), json!({"id": "berries"}))];
@@ -590,7 +590,7 @@ fn t40_a_stage_id_another_file_of_the_bundle_takes_is_refused() {
 }
 
 #[test]
-fn t40_a_view_pipeline_whose_origin_is_in_the_bundle_belongs_in_the_origin() {
+fn a_view_pipeline_whose_origin_is_in_the_bundle_belongs_in_the_origin() {
     let mut view = pokemon_with_stage();
     view["id"] = json!("pokemon-clean");
     let origin =

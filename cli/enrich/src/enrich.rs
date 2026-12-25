@@ -439,7 +439,15 @@ impl EnrichProducer {
                                 let total = batch_items.len() as u64;
                                 self.limit_reached(&reached, done, total.saturating_sub(done))
                             }
-                            None => error,
+                            None => {
+                                if let Some(message) = stage.take_unread() {
+                                    self.failed.set(Failure {
+                                        code: "ENR-RESULT-CACHE-FAILED",
+                                        message,
+                                    });
+                                }
+                                error
+                            }
                         })
                 })?;
                 match step {
@@ -580,7 +588,10 @@ impl EnrichProducer {
                 for (counts, operation) in counts.iter_mut().zip(&output.operations) {
                     counts.add(operation, &outcome.rows);
                 }
-                let rows = output_rows(target, &items, &outcome.rows);
+                let rows = output_rows(target, &items, &outcome.rows).ok_or_else(|| {
+                    notice::stopped(Stop::INPUT_FAILED, None, Some("output_rows"));
+                    ExecutionError::Configuration
+                })?;
                 batches.extend(to_batches(&self.pipeline, target, &table, &rows)?);
             }
             if visited && all_retryable {
@@ -957,35 +968,38 @@ fn error_codes(row: &EnrichedRow) -> Vec<String> {
 }
 
 /// One output row per enriched row: each declared column from the enrichment when it holds it,
-/// otherwise from the input row, otherwise absent (a null cell).
+/// otherwise from the input row, otherwise absent (a null cell). `rows` are in the order of
+/// `items`, one each, and are joined by that order: two items can have the same key, as two versions
+/// of one row do. `None` when `rows` are not that.
 fn output_rows(
     target: &SchemaRef,
     items: &[clyote_enrich::ExecItem],
     rows: &[EnrichedRow],
-) -> Vec<Value> {
-    let inputs: BTreeMap<&str, &Map<String, Value>> = items
-        .iter()
-        .map(|item| (item.key.as_str(), &item.columns))
-        .collect();
-    rows.iter()
-        .map(|row| {
-            let mut out = Map::new();
-            for field in target.fields() {
-                let name = field.name();
-                let value = match row.columns.get(name) {
-                    Some(value) => Some(value.clone()),
-                    None => inputs
-                        .get(row.key.as_str())
-                        .and_then(|columns| columns.get(name))
-                        .cloned(),
-                };
-                if let Some(value) = value.filter(|value| !value.is_null()) {
-                    out.insert(name.clone(), value);
-                }
+) -> Option<Vec<Value>> {
+    if items.len() != rows.len()
+        || items
+            .iter()
+            .zip(rows)
+            .any(|(item, row)| item.key != row.key)
+    {
+        return None;
+    }
+    let rows = items.iter().zip(rows).map(|(item, row)| {
+        let mut out = Map::new();
+        for field in target.fields() {
+            let name = field.name();
+            let value = row
+                .columns
+                .get(name)
+                .or_else(|| item.columns.get(name))
+                .cloned();
+            if let Some(value) = value.filter(|value| !value.is_null()) {
+                out.insert(name.clone(), value);
             }
-            Value::Object(out)
-        })
-        .collect()
+        }
+        Value::Object(out)
+    });
+    Some(rows.collect())
 }
 
 /// The first column of `target` that `rows` do not fit, and the type of the value that does not.

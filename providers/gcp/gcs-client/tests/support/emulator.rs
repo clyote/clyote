@@ -1,6 +1,7 @@
 //! Shared setup of the `floci-gcp` emulator tests: switching them on, finding the emulator, a
 //! bucket per test that is emptied and removed afterwards, and plain REST calls for the checks
 //! that must not go through the client under test. See `emulator_gcs.rs` for how to run them.
+// Each test binary that includes this file uses a part of it.
 #![allow(dead_code)]
 use clyote_gcs_client::GoogleStorageClient;
 use std::{sync::atomic::AtomicU64, time::Duration};

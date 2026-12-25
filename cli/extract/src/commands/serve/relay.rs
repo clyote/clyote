@@ -5,11 +5,13 @@
 //! reaches the service log.
 use clyote_runtime::log::HTTP_ERROR_FIELDS;
 
+use crate::commands::telemetry::SOURCE_WARNING_EVENT;
+
 /// The structured events a `run` child writes that the service forwards to its own log. Every other
 /// event of the child is dropped, so a child's free text never reaches the service log.
-pub(super) const FORWARDED_EVENTS: [&str; 48] = [
+pub(super) const FORWARDED_EVENTS: [&str; 49] = [
     "clyote_run_lifecycle",
-    "clyote_run_terminal",
+    clyote_core::product::event::RUN_TERMINAL,
     clyote_core::product::event::RUN_START_FAILED,
     "clyote_serve_backoff_skipped",
     "clyote_insecure_transport",
@@ -22,7 +24,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 48] = [
     "clyote_schema_coerced",
     "clyote_stream_definition_changed",
     "clyote_run_budget_refused",
-    "clyote_run_dedup_refused",
+    clyote_core::product::event::RUN_DEDUP_REFUSED,
     "clyote_run_soft_stop",
     "clyote_run_no_progress",
     "clyote_child_window_partial",
@@ -42,6 +44,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 48] = [
     "clyote_response_ignored",
     clyote_core::product::event::MORE_PAGES,
     clyote_core::product::event::CURSOR_WARNING,
+    SOURCE_WARNING_EVENT,
     clyote_core::product::event::PARALLEL_ADJUSTED,
     clyote_core::product::event::SECRET_EXPIRING,
     "clyote_file_retry",
@@ -125,6 +128,9 @@ const COLUMN_MAX_BYTES: usize = 128;
 /// The longest advice text (`remedy`, `operator_action`, `warning`) an event forwards, in bytes.
 const ADVICE_TEXT_MAX_BYTES: usize = 512;
 
+/// The longest warning of a source an event forwards, in bytes.
+const SOURCE_WARNING_MAX_BYTES: usize = 4096;
+
 /// The event `line`, one line of a child's stderr, becomes in the service log, or `None` when the
 /// line is not JSON or is not one of the [`FORWARDED_EVENTS`].
 pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
@@ -149,7 +155,14 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
     let enrich_stop = event_name == "clyote_enrich_stopped";
     let definition_change = event_name == "clyote_stream_definition_changed";
     let secret_expiring = event_name == clyote_core::product::event::SECRET_EXPIRING;
+    let source_warned = event_name == SOURCE_WARNING_EVENT;
     if let Some(fields) = event.as_object_mut() {
+        // The warning of a source names tables, columns and files in any letters, and is longer
+        // than advice, so it has a rule of its own.
+        let source_warning = source_warned
+            .then(|| fields.remove("warning"))
+            .flatten()
+            .filter(|warning| warning.as_str().is_some_and(is_source_warning));
         // The etag refusal names `unknown form` with a space, which the closed-token check
         // below would drop, so the three values the producer writes are kept apart.
         let etag_reason = etag_event
@@ -279,6 +292,9 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
         project_relay_fields(fields);
         if let Some(reason) = etag_reason {
             fields.insert("reason".into(), reason);
+        }
+        if let Some(warning) = source_warning {
+            fields.insert("warning".into(), warning);
         }
         // The one thing the event says about what the stream did: one of its three closed names.
         if beyond_event
@@ -513,6 +529,12 @@ fn is_advice_text(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= ADVICE_TEXT_MAX_BYTES
         && text.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+}
+
+/// Whether `text` may be forwarded as the warning of a source: at most
+/// [`SOURCE_WARNING_MAX_BYTES`] bytes and no control character.
+fn is_source_warning(text: &str) -> bool {
+    text.len() <= SOURCE_WARNING_MAX_BYTES && !text.chars().any(char::is_control)
 }
 
 /// Retry telemetry forwards only the closed counter names and unsigned counts, never partition

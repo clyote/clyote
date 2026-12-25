@@ -64,7 +64,8 @@ Text: `lower`, `upper`, `strip`, `lstrip`, `rstrip`, `format`, `startswith`, `en
 
 Source at most 16 KiB; at most 32 statements, 4096 nodes and 16 levels of statement nesting; 64 levels
 of expression depth; a fuel limit of 200,000 engine instructions per render; no text, list or repeat built
-by an operator or method above 64 KiB (100,000 items); render output at most 64 KiB. An integer beyond the
+by an operator or method above 64 KiB (100,000 items); no text built by the filter `replace` or `join`
+above 64 MiB; render output at most 64 KiB. An integer beyond the
 signed 64-bit range in a value a template reads makes the evaluation refuse; it is never turned into a float.
 
 ## What is checked offline, and what is not

@@ -148,6 +148,7 @@ fn test_serve_args() -> ServeArgs {
         max_active_runs: 1,
         resources: ResourceArgs::default(),
         webhook: Default::default(),
+        given: Default::default(),
     }
 }
 

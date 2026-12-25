@@ -19,12 +19,10 @@
 )]
 
 #[cfg(any(feature = "gcs", feature = "bigquery", feature = "databricks"))]
-#[allow(dead_code)]
 #[path = "audit_regression/fake_gcs.rs"]
 mod fake_gcs;
 #[path = "support/object_doubles.rs"]
 mod object_doubles;
-#[allow(dead_code)]
 #[path = "support/serve_port.rs"]
 mod serve_port;
 

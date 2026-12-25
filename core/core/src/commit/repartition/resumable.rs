@@ -238,7 +238,7 @@ fn publish_repartition_resumable<S: CommitControlPort>(
             .schema_version
             .max(POINTER_SCHEMA_VERSION_RESUMABLE_MAINTENANCE);
         let bounded = control.supervise_lease(clock(), remaining(started, timeout, timeout)?)?;
-        archive::archive_overflow(control, &plan.pipeline_id, &mut candidate, bounded)?;
+        commit::archive::archive_overflow(control, &plan.pipeline_id, &mut candidate, bounded)?;
         commit::view_segments::segment_stream_views(
             control,
             &plan.pipeline_id,

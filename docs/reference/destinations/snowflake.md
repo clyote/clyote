@@ -275,8 +275,6 @@ offline. A hybrid table would enforce the key, and this destination does not use
   private address, so private connectivity endpoints are not supported.
 - A staging table left by a run whose outcome was unknown, or whose process died, is not removed
   by a later run. It is a transient table named `clyote_stage_<32 hex digits>`.
-- The crate still holds an earlier planner for loading Parquet files from an external stage
-  (`COPY INTO`). No run uses it.
 
 ## What was not verified
 

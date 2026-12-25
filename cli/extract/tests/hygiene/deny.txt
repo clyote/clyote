@@ -78,7 +78,7 @@ vendor-word ramp
 vendor-word linear
 vendor-word monday
 
-# Telephone exchange words (items 1 to 4 of the herbarium cleanup). `call` and `caller` are not
+# Telephone exchange words. `call` and `caller` are not
 # denied: they are common in code, where they mean a model call or the caller of a function.
 exact call-reason
 exact hold music
@@ -98,7 +98,7 @@ word dialer
 word recording_media
 word recordings
 
-# Trucking words of the growth topic and driver values (items 2 and 6). ELD, EFS and BOL are not
+# Trucking words. ELD, EFS and BOL are not
 # denied: as short acronyms they match unrelated names.
 word fuel_card
 word home_time
@@ -136,7 +136,7 @@ word truck
 word freight
 word freightview
 
-# The growth-driver family of names the cleanup renamed. `driver` alone stays allowed: it is a database
+# The growth-driver family of names. `driver` alone stays allowed: it is a database
 # driver and the publication driver of the runtime.
 exact driver_matched
 exact driver.csv
@@ -150,3 +150,14 @@ exact driver-list
 # recognises an old store). `anywhere` also catches it inside a longer word, a path or an identifier.
 anywhere runnel
 exact RNL-
+
+# Portuguese. Code, comments, documents and test data are written in English. These are words and
+# endings that no other text of the repository has: accented test data for Unicode stays free.
+exact ção
+exact ções
+word não
+word você
+word também
+word então
+word até
+word já

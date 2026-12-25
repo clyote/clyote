@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Clyote settings",
+  "description": "settings.yaml (kind: settings): the optional file beside pipelines/ and manifests/ with the defaults the Pipelines of the folder share. A flag wins over it, then the environment, then the Pipeline. It holds names of secrets, never a value. Keys not listed here are rejected. This schema checks shape only; clyote validate stays authoritative.",
+  "type": "object",
+  "required": ["api_version", "kind"],
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "description": "The only api_version a settings file may declare.",
+      "const": "clyote/v1"
+    },
+    "kind": {
+      "description": "The document kind.",
+      "const": "settings"
+    },
+    "control": {
+      "description": "The control location of every Pipeline of the folder that writes to gcs, s3 or azure_blob and names none of its own. Other destination types do not take it from this file.",
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The store that keeps the control records: gcs, s3, azure_blob or postgres.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "bucket": {
+          "description": "The bucket of a gcs or s3 control location.",
+          "type": "string",
+          "minLength": 1
+        },
+        "container": {
+          "description": "The container of an azure_blob control location.",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "Not used here: a default of every Pipeline keeps no control records on a machine's disk.",
+          "type": "string",
+          "minLength": 1
+        },
+        "prefix": {
+          "description": "Optional prefix inside the control location.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "region": {
+          "description": "The region of an s3 control location.",
+          "type": "string",
+          "minLength": 1
+        },
+        "endpoint": {
+          "description": "The endpoint of an s3 or azure_blob control location, for a store that is not the provider's own.",
+          "type": "string",
+          "minLength": 1
+        },
+        "account": {
+          "description": "The storage account of an azure_blob control location.",
+          "type": "string",
+          "minLength": 1
+        },
+        "auth": {
+          "description": "The authentication mode of an azure_blob control location.",
+          "type": "string",
+          "minLength": 1
+        },
+        "client_id": {
+          "description": "The client identity of an azure_blob control location that uses a managed identity.",
+          "type": "string",
+          "minLength": 1
+        },
+        "allow_insecure_loopback": {
+          "description": "Allows a plain HTTP loopback endpoint, for tests.",
+          "type": "boolean"
+        },
+        "host": {
+          "description": "The server of a postgres control location.",
+          "type": "string",
+          "minLength": 1
+        },
+        "port": {
+          "description": "The port of a postgres control location (default 5432).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "database": {
+          "description": "The database of a postgres control location.",
+          "type": "string",
+          "minLength": 1
+        },
+        "username": {
+          "description": "The role of a postgres control location.",
+          "type": "string",
+          "minLength": 1
+        },
+        "target_schema": {
+          "description": "The schema of a postgres control location; `clyote` when left out.",
+          "type": "string",
+          "minLength": 1
+        },
+        "ssl_mode": {
+          "description": "The TLS mode of a postgres control location, verify-full by default.",
+          "type": "string",
+          "enum": ["verify-full", "disable"]
+        },
+        "connect_timeout_seconds": {
+          "description": "The connection timeout of a postgres control location.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "statement_timeout_seconds": {
+          "description": "The statement and lock timeout of a postgres control location (default 30).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      }
+    },
+    "control_secret": {
+      "description": "Secret of the control location, when its store needs a credential, such as env:NAME.",
+      "type": "string",
+      "maxLength": 512
+    },
+    "telemetry": {
+      "description": "Where clyote run, with its stages, and clyote serve send traces, metrics and logs when no OTEL_EXPORTER_OTLP_* endpoint is set.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "description": "The base address of an OTLP collector over HTTP, with no user, password, query or fragment.",
+          "type": "string",
+          "pattern": "^https?://[^@?#\\s]+$",
+          "maxLength": 2048
+        },
+        "headers_secret": {
+          "description": "Secret whose value is the headers of the collector, written as OTEL_EXPORTER_OTLP_HEADERS is.",
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "notify": {
+      "description": "The targets of a Pipeline that has no notify key of its own.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["url"],
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "Secret that holds the address, such as env:NAME, never the address.",
+            "type": "string"
+          },
+          "on": {
+            "description": "What the target is told of; failure when left out.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": ["failure", "recovery", "schema_change"]
+            }
+          }
+        }
+      }
+    },
+    "enrich": {
+      "description": "The token limit of the installation, which the CLYOTE_TOKEN_LIMIT variables set too and win over.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "token_limit": {
+          "description": "The tokens the installation may spend in a period, as CLYOTE_TOKEN_LIMIT.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "token_limit_period": {
+          "description": "The period of the limit, as CLYOTE_TOKEN_LIMIT_PERIOD.",
+          "enum": ["day", "month"]
+        },
+        "token_ledger": {
+          "description": "Where the running total lives, as CLYOTE_TOKEN_LEDGER: an absolute directory, or a gs://, s3://, az:// or postgres:// address. A postgres:// ledger takes its user and password reference from the CLYOTE_TOKEN_LEDGER_USERNAME and CLYOTE_TOKEN_LEDGER_SECRET variables.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

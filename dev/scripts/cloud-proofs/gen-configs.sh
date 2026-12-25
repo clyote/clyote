@@ -103,7 +103,7 @@ sed 's/path: pokemon$/path: clyote-e2e-does-not-exist/' "$CLOUD_PROOF_SOURCE_MAN
 write_origin "$CONFIGS/failing" clyote-e2e-failing 200 e2e-view/failing/ "$failing_manifest"
 rm -f -- "$failing_manifest"
 
-# A clyote-view stream must write a deduplicating mode (the M3 guard refuses append): the view source
+# A clyote-view stream must write a deduplicating mode (append is refused): the view source
 # keys rows on _clyote_raw_id, so a replay does not duplicate them. The RSS measurement (item 5) is
 # therefore of a view read with dedup buffering included.
 write_derived "$CONFIGS/derived" clyote-e2e-derived clyote-e2e-pokemon e2e-view/derived/ append_deduped

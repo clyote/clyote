@@ -2169,3 +2169,74 @@ fn a_fresh_database_and_one_with_its_own_marker_are_not_refused() {
         ))
     );
 }
+
+#[test]
+fn a_column_whose_name_holds_a_tab_keeps_its_value() {
+    use clyote_core::execution::{DestinationRecordSink, RecordSink};
+
+    register().unwrap();
+    let path = std::env::temp_dir().join(format!(
+        "clyote-duckdb-tab-name-{}-{}.duckdb",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap()
+    ));
+    let control = DuckDbControlStore::open(&path).unwrap();
+    // The cursor names the same column, so its own check reads it by that path too.
+    let mut sink = control
+        .record_sink([(
+            0,
+            "items".to_owned(),
+            SourceSyncMode::Incremental,
+            vec![vec!["id".to_owned()]],
+            Some("seen\tat".to_owned()),
+        )])
+        .unwrap();
+    sink.page(
+        0,
+        &[
+            serde_json::json!({"id": 1, "seen\tat": 5, "a \"b\" \\c": "quoted"}),
+            serde_json::json!({"id": 1, "seen\tat": 2, "a \"b\" \\c": "older"}),
+        ],
+    )
+    .unwrap();
+    let config = DestinationConfig::parse(&serde_json::json!({
+        "type":"duckdb",
+        "path":path,
+        "write_mode":"append_deduped",
+        "schema":{"type":"object","properties":{
+            "id":{"type":"integer"},
+            "seen\tat":{"type":"integer"},
+            "a \"b\" \\c":{"type":"string"}
+        }}
+    }))
+    .unwrap();
+    sink.finish_selected(&BTreeMap::new())
+        .unwrap()
+        .publish(
+            &config,
+            "items-pipeline",
+            &active_run_for_streams("run-tab", "attempt-tab", &["items"]),
+            &BTreeMap::new(),
+            &clyote_core::execution::Limits::default(),
+            &clyote_core::execution::NeverCancelled,
+            &clyote_core::execution::SystemClock::default(),
+            std::time::Duration::ZERO,
+            std::time::Duration::from_secs(30),
+        )
+        .unwrap();
+    drop(control);
+
+    let connection = open(&path).unwrap();
+    let row: (i64, String) = connection
+        .query_row(
+            "SELECT \"seen\tat\", \"a \"\"b\"\" \\c\" FROM clyote_items",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (5, "quoted".to_owned()));
+    drop(connection);
+    for suffix in ["", ".wal"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+}

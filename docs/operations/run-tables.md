@@ -22,6 +22,8 @@ The first run that opens the store to write makes them, and says once, on standa
   ```
 
 - The role that made a view owns it. A later release that adds a column must run once with that role.
+- The four functions the views call are written again whenever a view is made or replaced, and writing one needs to own it. So make a dropped view again with the role that made the views.
+- Give Clyote a schema in which only its role can create objects. See [Tables](../reference/destinations/postgres.md#tables) for the `public` schema of an older database.
 - `clyote_control_runs`, `clyote_control_run_streams`, `clyote_control_cursors`, `clyote_control_checks`, `clyote_control_running` and `clyote_control_model_spend` are names Clyote takes in that schema, with the functions `clyote_json`, `clyote_time`, `clyote_count` and `clyote_stream`. Each view is named after the table it reads.
 - A table or a view of yours that already has one of the view names is left as it is: that view is not made, and the line that says where the views are says which.
 - No stream table takes a view name, as none takes the name of the control table. With the default `table_prefix` that is a stream called `control_runs`, `control_run_streams`, `control_cursors`, `control_checks`, `control_running` or `control_model_spend`: it is refused with `CLY-POSTGRES-DESTINATION-TABLE-NAME-CONFLICT`. A table an earlier release wrote under such a name is not changed; give the destination another `table_prefix` to go on writing.

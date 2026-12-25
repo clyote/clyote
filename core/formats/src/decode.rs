@@ -82,7 +82,7 @@ where
     let object_budget = memory_limit
         .checked_sub(schema_workspace)
         .ok_or(ExecutionError::Budget)?;
-    let (mapper, _, _) = crate::repartition::verified_mapper(schema_document, identity, format)?;
+    let mapper = crate::repartition::reading_mapper(schema_document, identity, format)?;
     let schema = mapper.format_schema();
     let progress = &mut NoopDeduplicationProgress;
 

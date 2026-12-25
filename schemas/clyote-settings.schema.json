@@ -189,6 +189,77 @@
           "minLength": 1
         }
       }
+    },
+    "log": {
+      "description": "The structured events of clyote run, with its stages, and clyote serve.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "description": "The level of the events, as --log-level, which wins over it, as --quiet and the CLYOTE_LOG_LEVEL and CLYOTE_QUIET variables do.",
+          "enum": ["error", "warn", "info", "debug"]
+        },
+        "format": {
+          "description": "How events and errors are written, as --log-format, which wins over it. With --json it is not read.",
+          "enum": ["auto", "human", "json"]
+        }
+      }
+    },
+    "secrets": {
+      "description": "About the secrets the Pipelines of the folder name. It holds none.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expiry_notice_days": {
+          "description": "How many days before the expires_on of a secret the warnings start; 14 when left out.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365
+        }
+      }
+    },
+    "resources": {
+      "description": "What the process of a command that runs a Pipeline of the folder may use. The variables of the same names win over it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "instance_memory_bytes": {
+          "description": "The most memory the process may use, in bytes, as CLYOTE_INSTANCE_MEMORY_BYTES; with a smaller limit of the container, that one counts.",
+          "type": "integer",
+          "minimum": 67108864,
+          "maximum": 1099511627776
+        },
+        "dedup_spill_dir": {
+          "description": "The absolute path of the folder spill files go to, as CLYOTE_DEDUP_SPILL_DIR. A command of the MCP server does not take it.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "serve": {
+      "description": "Where clyote serve listens and how many runs it holds, as its flags, which win over it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bind": {
+          "description": "The address to bind, as --bind. An address other than loopback still needs a serve token.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "port": {
+          "description": "The port to listen on, as --port; 8080 when neither says.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "max_active_runs": {
+          "description": "The extraction runs executed at once, as --max-active-runs; 1 when neither says. A serve project has its own limits.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      }
     }
   }
 }

@@ -277,6 +277,73 @@ fn lines_of_json_yield_records_and_a_field_of_the_line_as_position() {
 }
 
 #[test]
+fn the_last_line_of_an_ended_body_needs_no_line_feed() {
+    let (wire, body) = pipe();
+    let mut link = ScriptLink::default();
+    link.answers
+        .push_back(Ok(opened("application/x-ndjson", body)));
+    let mut feed = lines(OnClose::Finish, 4096);
+    feed.connect(None, &mut link).unwrap();
+    wire.send(Wire::Bytes(b"{\"seq\": 1}\n{\"seq\": 2}".to_vec()))
+        .unwrap();
+    drop(wire);
+    for seq in ["1", "2"] {
+        let read = item(feed.poll(Duration::from_secs(5)).unwrap());
+        assert_eq!(read.position.as_deref(), Some(seq));
+    }
+    assert_eq!(feed.poll(Duration::from_secs(5)), Ok(FeedPoll::End));
+}
+
+#[test]
+fn a_long_poll_answer_without_a_line_feed_is_read_and_moves_the_position() {
+    let mut link = ScriptLink::default();
+    let mut feed = lines(OnClose::Reconnect, 4096);
+    let mut committed = None;
+    for seq in ["1", "2"] {
+        let (wire, body) = pipe();
+        link.answers
+            .push_back(Ok(opened("application/x-ndjson", body)));
+        feed.connect(committed, &mut link).unwrap();
+        wire.send(Wire::Bytes(format!("{{\"seq\": {seq}}}").into_bytes()))
+            .unwrap();
+        drop(wire);
+        let read = item(feed.poll(Duration::from_secs(5)).unwrap());
+        assert_eq!(read.position.as_deref(), Some(seq));
+        assert_eq!(feed.poll(Duration::from_secs(5)), Err(FeedError::Reconnect));
+        committed = Some(seq);
+    }
+    assert_eq!(link.opens, [None, Some("1".to_owned())]);
+}
+
+#[test]
+fn a_rest_that_is_no_whole_object_or_that_a_failure_left_is_dropped() {
+    // A number could be the start of a longer one.
+    let (wire, body) = pipe();
+    let mut link = ScriptLink::default();
+    link.answers
+        .push_back(Ok(opened("application/x-ndjson", body)));
+    let mut feed = lines(OnClose::Finish, 4096);
+    feed.connect(None, &mut link).unwrap();
+    wire.send(Wire::Bytes(b"12".to_vec())).unwrap();
+    drop(wire);
+    assert_eq!(feed.poll(Duration::from_secs(5)), Ok(FeedPoll::End));
+
+    for (failure, error) in [
+        (Wire::Reset, FeedError::Disconnected),
+        (Wire::TimedOut, FeedError::Reconnect),
+    ] {
+        let (wire, body) = pipe();
+        link.answers
+            .push_back(Ok(opened("application/x-ndjson", body)));
+        let mut feed = lines(OnClose::Finish, 4096);
+        feed.connect(None, &mut link).unwrap();
+        wire.send(Wire::Bytes(b"{\"seq\": 3}".to_vec())).unwrap();
+        wire.send(failure).unwrap();
+        assert_eq!(feed.poll(Duration::from_secs(5)), Err(error));
+    }
+}
+
+#[test]
 fn a_line_over_the_maximum_or_not_json_fails_the_stream() {
     let (wire, body) = pipe();
     let mut link = ScriptLink::default();

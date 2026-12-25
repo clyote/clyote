@@ -320,14 +320,14 @@ fn dedup_refusal_event(
             true,
         ),
         ExecutionError::DedupSpillUnusable => (
-            "Set CLYOTE_DEDUP_SPILL_DIR to an existing absolute directory the run can write, and CLYOTE_DEDUP_SPILL_MAX_BYTES to a positive whole number",
+            "Set CLYOTE_DEDUP_SPILL_DIR, or resources.dedup_spill_dir of settings.yaml, to an existing absolute directory the run can write, and CLYOTE_DEDUP_SPILL_MAX_BYTES to a positive whole number",
             true,
         ),
         _ => return None,
     };
     Some(serde_json::json!({
         "severity": "ERROR",
-        "message": "clyote_run_dedup_refused",
+        "message": clyote_core::product::event::RUN_DEDUP_REFUSED,
         "code": error.to_string(),
         "run_id": run_id,
         "pipeline_id": pipeline_id,

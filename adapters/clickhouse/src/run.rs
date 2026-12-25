@@ -10,8 +10,8 @@ use crate::publish::{PublishedStream, Publisher, StreamRows};
 use crate::sink::{contract_columns, encode_clickhouse_row};
 use crate::types::{ClickHouseColumn, map_json_schema_type};
 use clyote_core::commit::{
-    CommitError, ExternalCommittedOutput, ExternalTableRef, LeasePolicy, ManifestCounts,
-    ManifestInputs, RunFailure, RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
+    ExternalCommittedOutput, ExternalTableRef, ManifestCounts, ManifestInputs, RunFailure,
+    RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
 };
 use clyote_core::destinations::{
     DestinationRuntime, DynSecrets, LoadedDestination, Prepared, RunInvocation, RunOutputs,
@@ -25,16 +25,6 @@ use clyote_core::sources::SourceRunContext;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
-
-pub fn clickhouse_run_lease_policy(run_deadline_seconds: u64) -> Result<LeasePolicy, CommitError> {
-    LeasePolicy::new(
-        Duration::from_secs(run_deadline_seconds.saturating_add(60)),
-        Duration::from_secs(10),
-        Duration::from_secs(2),
-        Duration::from_secs(run_deadline_seconds),
-        Duration::from_secs(10),
-    )
-}
 
 struct ClickHouseBufferSink {
     load: RunLoad,
@@ -110,7 +100,12 @@ pub struct ClickHouseRuntime;
 
 impl ClickHouseRuntime {
     /// The run, before a failure is noted under its step; see [`DestinationRuntime::run`].
-    fn run_unnoted(invocation: RunInvocation<'_>) -> RunResult {
+    /// `committed` is set once the rows are published: the states a streaming source settles its
+    /// batch against.
+    fn run_unnoted(
+        invocation: RunInvocation<'_>,
+        committed: &mut Option<BTreeMap<usize, Value>>,
+    ) -> RunResult {
         let RunInvocation {
             loaded,
             run_id,
@@ -150,6 +145,8 @@ impl ClickHouseRuntime {
                 data_columns.push(name.clone());
             }
         }
+        // The columns of the destination's schema come first; the contract columns follow.
+        let declared = columns.len();
         columns.extend(contract_columns(config.use_json_type));
 
         // An incremental stream appends: a replacement would drop the rows an earlier run kept.
@@ -200,6 +197,11 @@ impl ClickHouseRuntime {
             config: config.clone(),
         }
         .output_identity();
+        // The values of each stream whose year the server does not hold, by column.
+        let mut unheld_dates = BTreeMap::new();
+        // What the read says is left for the next run.
+        let mut windows_remaining = false;
+        let mut partition_states_evicted = 0;
         let outcome = (|| -> Result<Vec<PublishedStream>, RunFailure> {
             let has_terminal = control
                 .has_terminal_record(&client, http, &loaded.pipeline_id, run_id)
@@ -210,6 +212,8 @@ impl ClickHouseRuntime {
                 let markers = control
                     .publication_markers(&client, http, &loaded.pipeline_id, run_id)
                     .map_err(RunFailure::Execution)?;
+                // Nothing was read, so there is no batch to answer or to give up.
+                *committed = Some(BTreeMap::new());
                 return selected
                     .iter()
                     .map(
@@ -218,6 +222,7 @@ impl ClickHouseRuntime {
                                 stream_key: stream.stream_key.clone(),
                                 target_table: marker.target_table,
                                 records: marker.rows,
+                                left_staging: None,
                             }),
                             _ => Err(RunFailure::Execution("control_state_invalid")),
                         },
@@ -329,6 +334,8 @@ impl ClickHouseRuntime {
                         },
                     )
                 })?;
+            windows_remaining = outcome.report.windows_remaining;
+            partition_states_evicted = outcome.report.partition_states_evicted;
             // The cursor each stream proposes, with the generation of this run. It is written
             // with the stream's marker and takes effect only when that stream is published.
             let checkpoints = loaded
@@ -346,6 +353,26 @@ impl ClickHouseRuntime {
                         .collect()
                 })
                 .collect();
+            // The dates and times of the declared columns are written once every row is read
+            // and before the first is staged; the contract columns were as each row was encoded.
+            let mut clamps = BTreeMap::new();
+            for (stream, primary_key) in selected.iter().zip(&primary_keys) {
+                let Some(rows) = buffer.rows_by_stream.get_mut(&stream.source_index) else {
+                    continue;
+                };
+                let mut keys: Vec<&str> = primary_key.iter().map(String::as_str).collect();
+                keys.extend(stream.cursor_field.as_deref());
+                let unheld = crate::dates::prepare_dates(
+                    &client,
+                    http,
+                    &columns[..declared],
+                    &keys,
+                    rows,
+                    &mut clamps,
+                )
+                .map_err(RunFailure::Execution)?;
+                unheld_dates.insert(stream.source_index, unheld);
+            }
             let streams: Vec<StreamRows<'_>> = selected
                 .iter()
                 .zip(&primary_keys)
@@ -382,6 +409,8 @@ impl ClickHouseRuntime {
             let published = publisher
                 .publish(http, &streams)
                 .map_err(RunFailure::Execution)?;
+            // The rows are visible and their cursors stored, even if the final record fails.
+            *committed = Some(outcome.next_cursor_states);
             control
                 .record_terminal(
                     &client,
@@ -419,8 +448,22 @@ impl ClickHouseRuntime {
         let published = outcome?;
         let mut external_outputs = Vec::new();
         let mut total_records = 0u64;
+        let mut publication_warnings = Vec::new();
         for (stream, output) in selected.iter().zip(published) {
             total_records += output.records;
+            let table = format!("{}.{}", config.database, output.target_table);
+            for (column, unheld) in unheld_dates.get(&stream.source_index).into_iter().flatten() {
+                let warning = crate::dates::unheld_warning(&table, column, unheld);
+                // In the run's result, and in the log of a run that no person watches.
+                clyote_core::sources::warnings::note(warning.clone());
+                publication_warnings.push(warning);
+            }
+            if let Some(table) = output.left_staging {
+                publication_warnings.push(format!(
+                    "The rows are published, and the ClickHouse staging table {}.{table} was not dropped. Drop it by hand: no later run uses that name.",
+                    config.database
+                ));
+            }
             external_outputs.push(ExternalCommittedOutput {
                 stream: output.stream_key,
                 identity: identity.clone(),
@@ -475,13 +518,13 @@ impl ClickHouseRuntime {
             memory_estimate: None,
             continuation: BTreeMap::new(),
             ended_by_expiry: false,
-            windows_remaining: false,
-            partition_states_evicted: 0,
+            windows_remaining,
+            partition_states_evicted,
             checkpoint_outputs: Vec::new(),
             dedup_deltas: false,
             run_progress: None,
             idle: None,
-            publication_warnings: Vec::new(),
+            publication_warnings,
             partition_retries: BTreeMap::new(),
             repair_stop: None,
         };
@@ -528,7 +571,12 @@ impl DestinationRuntime for ClickHouseRuntime {
     }
 
     fn run(&self, invocation: RunInvocation<'_>, _: Option<&Prepared>) -> RunResult {
-        let result = Self::run_unnoted(invocation);
+        let loaded = invocation.loaded;
+        let mut committed = None;
+        let result = Self::run_unnoted(invocation, &mut committed);
+        // Settled here, so once on every way out: with the published states, or with none, and
+        // then the sender of a batch is told to send it again.
+        loaded.plan.settle_streams(committed.as_ref());
         if let Err(failure) = &result {
             crate::refusal::note_failure(failure);
         }

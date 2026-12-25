@@ -123,11 +123,11 @@ fn the_rows_of_two_runs_carry_the_context_of_their_run() {
             );
             assert_eq!(
                 row[EXTRACTED_AT_COLUMN],
-                json!(at(start).to_rfc3339_opts(chrono::SecondsFormat::Micros, true))
+                json!(at(start).format("%Y-%m-%d %H:%M:%S%.6f").to_string())
             );
             assert_eq!(
                 row[LOADED_AT_COLUMN],
-                json!(at(start + 1).to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
+                json!(at(start + 1).format("%Y-%m-%d %H:%M:%S%.6f").to_string()),
                 "the load instant is the clock's reading when the load began"
             );
             assert_eq!(

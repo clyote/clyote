@@ -25,6 +25,8 @@ const GC_CODE: &str = if cfg!(any(feature = "gcs", feature = "local")) {
     "CLY-COMMAND-NOT-COMPILED"
 };
 
+/// `flat-parts` has no row: its `--json` failure writes the document on stdout and nothing on
+/// stderr, and `flat_parts_inputs.rs` pins its refusals byte for byte.
 const ROWS: &[Row] = &[
     Row {
         args: &["history", "audit", "--pipeline", "missing.yaml"],
@@ -95,13 +97,6 @@ const ROWS: &[Row] = &[
         code: GCS_CODE,
     },
 ];
-
-/// Commands whose `--json` failure still writes the document on stdout and nothing on stderr, as
-/// `clyote ops` did before this rule. Each is to move to the rule above and leave this list; a command
-/// that is not named here and breaks the rule fails the table. `flat-parts` is the one left: its
-/// refusals are pinned byte for byte in `flat_parts_inputs.rs`.
-#[allow(dead_code)]
-const NOT_YET_ON_THE_RULE: &[&str] = &["flat-parts"];
 
 #[test]
 fn a_failing_ops_command_names_its_code_on_stderr_and_keeps_stdout_for_the_json_document() {

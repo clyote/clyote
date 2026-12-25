@@ -93,7 +93,7 @@ fn types_that_hold_every_old_value_are_widenings() {
 }
 
 #[test]
-fn r14_structured_values_to_string_are_breaking_even_when_widening_is_enabled() {
+fn structured_values_to_string_are_breaking_even_when_widening_is_enabled() {
     let text = shape(json!({"v": {"type": "string"}}), &["v"]);
     for kind in ["object", "array"] {
         let old = shape(json!({"v": {"type": kind}}), &["v"]);
@@ -464,7 +464,7 @@ fn a_cursor_change_names_the_old_and_the_new_field_and_kind() {
 }
 
 #[test]
-fn r14_a_streaming_position_field_is_part_of_the_cursor_definition() {
+fn a_streaming_position_field_is_part_of_the_cursor_definition() {
     let named = definition(&[], Some("seq"), Some("sync_token"));
     let other = definition(&[], Some("other_seq"), Some("sync_token"));
     let changes = compare_definitions(&named, &other, false);

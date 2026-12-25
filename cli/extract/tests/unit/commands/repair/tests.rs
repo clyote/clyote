@@ -393,6 +393,7 @@ fn plan_with<'a>(
         whole_range: false,
         partitions: None,
         dedup: "replace",
+        replace_warning: None,
         dedup_basis: "no_primary_key",
         primary_key: None,
         count,

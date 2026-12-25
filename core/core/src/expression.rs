@@ -104,7 +104,7 @@ fn day_delta_call(args: &str) -> Result<Expr> {
         return Err(invalid());
     }
     let days: i64 = days.parse().map_err(|_| invalid())?;
-    if days.abs() > 36_500 {
+    if days.unsigned_abs() > 36_500 {
         return Err(invalid());
     }
     let format = match format {
@@ -616,42 +616,44 @@ impl Expr {
         }
         Err(invalid())
     }
-    fn eval(&self, ctx: &Context<'_>, page: Option<&Page<'_>>) -> Result<Value> {
+    fn eval(&self, context: &Context<'_>, page: Option<&Page<'_>>) -> Result<Value> {
         Ok(match self {
             Self::Literal(v) => v.clone(),
             Self::Config(k) | Self::OptionalConfig(k) => {
-                ctx.config.get(k).cloned().unwrap_or(Value::Null)
+                context.config.get(k).cloned().unwrap_or(Value::Null)
             }
-            Self::ConfigOr(k, default) => ctx.config.get(k).unwrap_or(default).clone(),
+            Self::ConfigOr(k, default) => context.config.get(k).unwrap_or(default).clone(),
             Self::ConfigPath(keys) => {
-                let mut value = keys.first().and_then(|key| ctx.config.get(key));
+                let mut value = keys.first().and_then(|key| context.config.get(key));
                 for key in keys.iter().skip(1) {
                     value = value.and_then(|value| value.as_object()?.get(key));
                 }
                 value.cloned().unwrap_or(Value::Null)
             }
             // A key the slice does not hold reads as nothing, as an undefined name does.
-            Self::Partition(k) => syntax::partition_value(ctx.partition, k).unwrap_or(Value::Null),
-            Self::SliceExtra(k) => ctx
+            Self::Partition(k) => {
+                syntax::partition_value(context.partition, k).unwrap_or(Value::Null)
+            }
+            Self::SliceExtra(k) => context
                 .partition
                 .get(EXTRA_FIELDS)
                 .and_then(|extras| extras.get(k))
                 .cloned()
                 .ok_or_else(invalid)?,
             Self::Component(path) => {
-                let mut value = ctx.partition.get(COMPONENTS_VALUES);
+                let mut value = context.partition.get(COMPONENTS_VALUES);
                 for key in path {
                     value = value.and_then(|value| value.get(key));
                 }
                 value.cloned().ok_or_else(invalid)?
             }
-            Self::Interval(k) => ctx.interval.get(k).cloned().ok_or_else(invalid)?,
-            Self::State(k) => ctx.state.get(k).cloned().unwrap_or(Value::Null),
-            Self::Today => ctx.now.format("%Y-%m-%d").to_string().into(),
+            Self::Interval(k) => context.interval.get(k).cloned().ok_or_else(invalid)?,
+            Self::State(k) => context.state.get(k).cloned().unwrap_or(Value::Null),
+            Self::Today => context.now.format("%Y-%m-%d").to_string().into(),
             // A datetime renders as Python's `str(datetime)`.
-            Self::Now => crate::pycompat::datetime_text(&ctx.now.fixed_offset()).into(),
+            Self::Now => crate::pycompat::datetime_text(&context.now.fixed_offset()).into(),
             Self::DayDelta(days, format) => {
-                let moved = ctx
+                let moved = context
                     .now
                     .checked_add_signed(chrono::Duration::days(*days))
                     .ok_or_else(invalid)?;
@@ -659,11 +661,11 @@ impl Expr {
                     .map_err(|_| invalid())?
                     .into()
             }
-            Self::IntervalPresent => (!ctx.interval.is_empty()).into(),
-            Self::StateEmpty => ctx.state.is_empty().into(),
-            Self::ConfigHas(key) => ctx.config.contains_key(key).into(),
+            Self::IntervalPresent => (!context.interval.is_empty()).into(),
+            Self::StateEmpty => context.state.is_empty().into(),
+            Self::ConfigHas(key) => context.config.contains_key(key).into(),
             Self::StrToDatetime(e) => {
-                let text = scalar(&e.eval(ctx, page)?)?;
+                let text = scalar(&e.eval(context, page)?)?;
                 // `isoparse` reads eight digits as a date and has no epoch reading.
                 let date = if text.bytes().all(|b| b.is_ascii_digit()) {
                     NaiveDate::parse_from_str(&text, "%Y%m%d")
@@ -677,13 +679,13 @@ impl Expr {
                 };
                 crate::pycompat::datetime_text(&date.fixed_offset()).into()
             }
-            Self::Head(e, count) => match e.eval(ctx, page)? {
+            Self::Head(e, count) => match e.eval(context, page)? {
                 Value::String(text) => text.chars().take(*count).collect::<String>().into(),
                 _ => return Err(invalid()),
             },
             Self::Shift(e, shift) => {
                 let date = shift
-                    .apply(parse_datetime(&scalar(&e.eval(ctx, page)?)?)?)
+                    .apply(parse_datetime(&scalar(&e.eval(context, page)?)?)?)
                     .ok_or_else(invalid)?;
                 // A date moved by a duration is still a date (Python's `date - timedelta`),
                 // and a datetime still a datetime.
@@ -694,7 +696,7 @@ impl Expr {
                 }
             }
             Self::Format(e, fmt) => {
-                let value = e.eval(ctx, page)?;
+                let value = e.eval(context, page)?;
                 let date = parse_datetime(&scalar(&value)?)?;
                 // `%f` is six digits of microseconds, as the engine writes it.
                 crate::pycompat::strftime(&date.fixed_offset(), fmt)
@@ -702,30 +704,30 @@ impl Expr {
                     .into()
             }
             Self::Conditional(c, y, n) => {
-                if truthy(&c.eval(ctx, page)?) {
-                    y.eval(ctx, page)?
+                if truthy(&c.eval(context, page)?) {
+                    y.eval(context, page)?
                 } else {
-                    n.eval(ctx, page)?
+                    n.eval(context, page)?
                 }
             }
             Self::Page(root, segments) => {
                 let page = page.ok_or_else(invalid)?;
-                page_read(*root, segments, ctx, page).unwrap_or(Value::Null)
+                page_read(*root, segments, context, page).unwrap_or(Value::Null)
             }
             Self::IsDefined(operand) => match operand.as_ref() {
                 Self::Page(root, segments) => {
                     let page = page.ok_or_else(invalid)?;
-                    page_read(*root, segments, ctx, page).is_some().into()
+                    page_read(*root, segments, context, page).is_some().into()
                 }
                 _ => return Err(invalid()),
             },
-            Self::RequestUrl => ctx
+            Self::RequestUrl => context
                 .partition
                 .get(REQUEST_URL)
                 .cloned()
                 .ok_or_else(invalid)?,
             Self::TextTest(value, test, argument) => {
-                match (value.eval(ctx, page)?, argument.eval(ctx, page)?) {
+                match (value.eval(context, page)?, argument.eval(context, page)?) {
                     (Value::String(text), Value::String(affix)) => match test {
                         filters::TextTest::StartsWith => text.starts_with(affix.as_str()),
                         filters::TextTest::EndsWith => text.ends_with(affix.as_str()),
@@ -750,10 +752,10 @@ impl Expr {
             | Self::IsType(..)
             | Self::JsonField(..)
             | Self::Get(..)
-            | Self::Filter(..) => self.eval_filter_chain(ctx, page)?,
-            Self::Not(e) => (!truthy(&e.eval(ctx, page)?)).into(),
+            | Self::Filter(..) => self.eval_filter_chain(context, page)?,
+            Self::Not(e) => (!truthy(&e.eval(context, page)?)).into(),
             Self::Join(e, separator) => {
-                let Value::Array(items) = e.eval(ctx, page)? else {
+                let Value::Array(items) = e.eval(context, page)? else {
                     return Err(invalid());
                 };
                 items
@@ -763,7 +765,7 @@ impl Expr {
                     .join(separator)
                     .into()
             }
-            Self::SplitAt(e, separator, index) => match e.eval(ctx, page)? {
+            Self::SplitAt(e, separator, index) => match e.eval(context, page)? {
                 Value::String(text) => text
                     .split(separator.as_str())
                     .nth(*index)
@@ -771,13 +773,13 @@ impl Expr {
                 _ => Value::Null,
             },
             Self::Binary(a, op, b) => {
-                let left = a.eval(ctx, page)?;
+                let left = a.eval(context, page)?;
                 match op {
                     Op::And if !truthy(&left) => left,
                     Op::Or if truthy(&left) => left,
-                    Op::And | Op::Or => b.eval(ctx, page)?,
+                    Op::And | Op::Or => b.eval(context, page)?,
                     _ => {
-                        let right = b.eval(ctx, page)?;
+                        let right = b.eval(context, page)?;
                         match op {
                             Op::Eq => equal(&left, &right),
                             Op::Ne => !equal(&left, &right),
@@ -974,25 +976,25 @@ impl Template {
         self.0.iter().any(|part| matches!(part, Part::Engine(_)))
     }
     /// Evaluate a template from [`Template::parse_page`] against one page.
-    pub(crate) fn page_value(&self, ctx: &Context<'_>, page: &Page<'_>) -> Result<Value> {
+    pub(crate) fn page_value(&self, context: &Context<'_>, page: &Page<'_>) -> Result<Value> {
         match self.0.as_slice() {
-            [Part::Expression(e)] => e.eval(ctx, Some(page)),
-            [Part::Engine(engine)] => engine.evaluate(ctx, Some(page)),
-            _ if self.is_text_and_expressions() => self.render_page(ctx, page).map(Value::from),
+            [Part::Expression(e)] => e.eval(context, Some(page)),
+            [Part::Engine(engine)] => engine.evaluate(context, Some(page)),
+            _ if self.is_text_and_expressions() => self.render_page(context, page).map(Value::from),
             _ => Err(invalid()),
         }
     }
     /// Evaluate a record transformation template. A sole expression keeps its
     /// native JSON type; mixed text and expressions produce a string.
-    pub(crate) fn record_value(&self, ctx: &Context<'_>, page: &Page<'_>) -> Result<Value> {
+    pub(crate) fn record_value(&self, context: &Context<'_>, page: &Page<'_>) -> Result<Value> {
         if let [Part::Expression(expression)] = self.0.as_slice() {
-            return expression.eval(ctx, Some(page));
+            return expression.eval(context, Some(page));
         }
         if let [Part::Engine(engine)] = self.0.as_slice() {
-            return engine.evaluate(ctx, Some(page));
+            return engine.evaluate(context, Some(page));
         }
         let mut rendered = String::new();
-        render_parts(&self.0, ctx, Some(page), &mut rendered, false)?;
+        render_parts(&self.0, context, Some(page), &mut rendered, false)?;
         Ok(Value::String(rendered))
     }
     /// The `parameters` keys this template reads.
@@ -1099,24 +1101,24 @@ impl Template {
         }
         Ok(Self(parts))
     }
-    pub(crate) fn value(&self, ctx: &Context<'_>) -> Result<Value> {
+    pub(crate) fn value(&self, context: &Context<'_>) -> Result<Value> {
         if let [Part::Expression(e)] = self.0.as_slice() {
-            return e.eval(ctx, None);
+            return e.eval(context, None);
         }
         if let [Part::Engine(engine)] = self.0.as_slice() {
-            return engine.evaluate(ctx, None);
+            return engine.evaluate(context, None);
         }
-        Ok(self.render(ctx)?.into())
+        Ok(self.render(context)?.into())
     }
-    pub(crate) fn render(&self, ctx: &Context<'_>) -> Result<String> {
+    pub(crate) fn render(&self, context: &Context<'_>) -> Result<String> {
         let mut out = String::new();
-        render_parts(&self.0, ctx, None, &mut out, false)?;
+        render_parts(&self.0, context, None, &mut out, false)?;
         Ok(out)
     }
     /// As `render`, for a request parameter or header: an absent key renders as an empty text.
-    pub(crate) fn render_option(&self, ctx: &Context<'_>) -> Result<String> {
+    pub(crate) fn render_option(&self, context: &Context<'_>) -> Result<String> {
         let mut out = String::new();
-        render_parts(&self.0, ctx, None, &mut out, true).map(|()| out)
+        render_parts(&self.0, context, None, &mut out, true).map(|()| out)
     }
     /// The config paths a Jinja template reads as values (see `Analysis::whole_config_reads`),
     /// or `None` for the older grammar, whose reads the first key names exactly.

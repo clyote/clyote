@@ -26,39 +26,10 @@ pub struct CommitReceipt {
     pub idle: Option<Box<super::RunManifest>>,
 }
 
-/// Persist an immutable prepared record, then publish the resulting one-stream view.
-/// A CAS conflict leaves every staged data object unreachable from the old pointer.
-pub fn commit_full_refresh(
-    store: &mut impl CommitControlPort,
-    prepared: PreparedStream,
-    owner: &str,
-    fence: u64,
-    now: DateTime<Utc>,
-    timeout: std::time::Duration,
-) -> Result<CommitReceipt, CommitError> {
-    if prepared.source_mode != SourceSyncMode::FullRefresh {
-        return Err(CommitError::FullRefreshOnly);
-    }
-    commit_selected_streams(store, vec![prepared], owner, fence, now, timeout)
-}
-
-pub fn commit_incremental(
-    store: &mut impl CommitControlPort,
-    prepared: PreparedStream,
-    owner: &str,
-    fence: u64,
-    now: DateTime<Utc>,
-    timeout: std::time::Duration,
-) -> Result<CommitReceipt, CommitError> {
-    if prepared.source_mode != SourceSyncMode::Incremental {
-        return Err(CommitError::InvalidPreparedOutput);
-    }
-    commit_selected_streams(store, vec![prepared], owner, fence, now, timeout)
-}
-
 /// Publish all selected stream transitions by changing the pipeline pointer
 /// once. Every stream is validated and applied to a private candidate first;
-/// a failure before the final CAS leaves the previous pointer authoritative.
+/// a failure before the final CAS leaves the previous pointer authoritative and
+/// every staged data object unreachable from it.
 pub fn commit_selected_streams(
     store: &mut impl CommitControlPort,
     prepared: Vec<PreparedStream>,
@@ -759,7 +730,7 @@ impl CommitPointer {
     /// Apply the one-stream full-refresh transition before a conditional pointer write.
     pub fn prepare_full_refresh(&self, prepared: PreparedStream) -> Result<Self, CommitError> {
         self.validate_prepared(&prepared)?;
-        // A repair run only appends, window by window (R1 and R2 of the repair state contract).
+        // A repair run only appends, window by window.
         if prepared.source_mode != SourceSyncMode::FullRefresh
             || prepared.cursor_checkpoint.is_some()
             || self.repair_run_active()
@@ -850,7 +821,7 @@ impl CommitPointer {
     }
 
     /// The view append of one repair window: the rows join the stream's view and the history, and
-    /// the live cursor stays as it is (R1). The entry's progress is applied by the caller in the
+    /// the live cursor stays as it is. The entry's progress is applied by the caller in the
     /// same transition. For an `append_deduped` stream the prepared objects are the merge of the
     /// view and the window, and they replace the view, as an `append_deduped` run's do.
     pub(super) fn prepare_repair_window(
@@ -870,7 +841,7 @@ impl CommitPointer {
     /// becomes `kept` (the objects of the committed view the window leaves as they are, by
     /// reference and in view order) followed by the window's own objects. The objects the swap
     /// leaves out are the ones the period superseded; the caller deletes them after the swap lands.
-    /// The history records the window's objects, as every window's. The live cursor stays (R1).
+    /// The history records the window's objects, as every window's. The live cursor stays.
     pub(super) fn prepare_repair_replacement(
         &self,
         mut prepared: PreparedStream,

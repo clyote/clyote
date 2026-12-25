@@ -210,6 +210,20 @@ fn the_instance_override_is_decimal_bytes_from_64_mib_to_1_tib() {
 }
 
 #[test]
+fn an_instance_override_that_is_not_a_number_of_bytes_is_said() {
+    for text in ["2Gi", "512MB", "1.5e9", "-1"] {
+        let words = unread_memory_words(text).unwrap();
+        assert!(
+            words.contains("CLYOTE_INSTANCE_MEMORY_BYTES") && words.contains("2147483648"),
+            "{words}"
+        );
+    }
+    for text in ["536870912\n", "1048576", "", "  "] {
+        assert_eq!(unread_memory_words(text), None, "{text:?}");
+    }
+}
+
+#[test]
 fn a_cgroup_limit_counts_only_when_it_is_a_real_limit() {
     let host = Some(16 * GIB);
     assert_eq!(parse_cgroup_limit("max\n", host), None);
@@ -444,4 +458,48 @@ fn pipeline_resources_set_batching_and_ignore_memory_limit_bytes() {
         .unwrap();
     assert_eq!(shared_flagged.memory_bytes, 128 * MIB);
     assert_eq!(shared_flagged.parent_cache_bytes, 32 * MIB);
+}
+
+#[test]
+fn the_memory_of_the_file_is_the_most_the_process_may_use() {
+    let of = |file, container| memory_without_variable(file, container, false, Some(16 * GIB));
+    assert_eq!(of(None, None), None);
+    assert_eq!(of(None, Some(GIB)), Some(GIB));
+    assert_eq!(of(Some(2 * GIB), None), Some(2 * GIB));
+    assert_eq!(of(Some(2 * GIB), Some(GIB)), Some(GIB));
+    assert_eq!(of(Some(GIB), Some(2 * GIB)), Some(GIB));
+}
+
+#[test]
+fn under_the_mcp_server_the_memory_of_the_file_only_lowers() {
+    let of = |file, container, host| memory_without_variable(file, container, true, host);
+    assert_eq!(of(Some(GIB), None, Some(16 * GIB)), Some(GIB));
+    assert_eq!(of(Some(32 * GIB), None, Some(16 * GIB)), None);
+    // With no limit of the container, no more than 4 GiB: a larger value would give a transform
+    // more than it has without the key.
+    assert_eq!(of(Some(15 * GIB), None, Some(16 * GIB)), Some(4 * GIB));
+    assert_eq!(of(Some(2 * GIB), Some(GIB), Some(16 * GIB)), Some(GIB));
+    assert_eq!(of(Some(GIB), Some(2 * GIB), None), Some(GIB));
+    // Nothing to compare with: the file is not taken.
+    assert_eq!(of(Some(GIB), None, None), None);
+}
+
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
+#[test]
+fn the_spill_variable_wins_over_the_folder_of_the_file() {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    let file = || Some(PathBuf::from("/mnt/spill"));
+    assert_eq!(
+        named_spill_dir(Some(OsString::from("/var/spill")), file()),
+        Some(OsString::from("/var/spill"))
+    );
+    for variable in [None, Some(OsString::new())] {
+        assert_eq!(
+            named_spill_dir(variable, file()),
+            Some(OsString::from("/mnt/spill"))
+        );
+    }
+    assert_eq!(named_spill_dir(None, None), None);
 }

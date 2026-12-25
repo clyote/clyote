@@ -1,7 +1,5 @@
-//! Inbound `clyote serve` authentication & bind security (`51-1`, `51-2`, `51-3`, `43-2`).
+//! Inbound `clyote serve` authentication & bind security.
 use std::{fmt, net::IpAddr};
-
-use serde::{Deserialize, Serialize};
 
 use crate::digest::{is_lowercase_sha256_hex, sha256_hex};
 use crate::security_hardening::constant_time_eq;
@@ -225,7 +223,7 @@ impl LogLimiter {
     }
 }
 
-/// Multi-token rotatable bearer auth (`51-1`). It holds the SHA-256 digests of the active tokens,
+/// Multi-token rotatable bearer auth. It holds the SHA-256 digests of the active tokens,
 /// never a token: a presented token is hashed and its digest compared in constant time.
 #[derive(Clone)]
 pub struct RotatableBearerAuth {
@@ -303,56 +301,11 @@ impl RotatableBearerAuth {
     }
 }
 
-/// Generic OIDC JWT/JWKS verification policy (`51-2`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OidcVerificationPolicy {
-    pub issuer: String,
-    pub audience: String,
-    pub jwks_uri: String,
-    pub allowed_algorithms: Vec<String>,
-}
-
-/// Minimal decoded JWT header/claims for OIDC policy validation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OidcTokenClaims {
-    pub alg: String,
-    pub iss: String,
-    pub aud: String,
-    pub sub: String,
-    pub exp: u64,
-}
-
-/// Validate OIDC token claims against `policy` at `now_epoch_secs` (`51-2`).
-pub fn validate_oidc_claims(
-    policy: &OidcVerificationPolicy,
-    claims: &OidcTokenClaims,
-    now_epoch_secs: u64,
-) -> Result<(), String> {
-    if claims.alg.eq_ignore_ascii_case("none")
-        || !policy.allowed_algorithms.iter().any(|a| a == &claims.alg)
-    {
-        return Err(format!("disallowed JWT algorithm `{}`", claims.alg));
-    }
-    if claims.iss != policy.issuer {
-        return Err(format!("issuer mismatch: `{}`", claims.iss));
-    }
-    if claims.aud != policy.audience {
-        return Err(format!("audience mismatch: `{}`", claims.aud));
-    }
-    if claims.sub.trim().is_empty() {
-        return Err("missing subject claim".to_string());
-    }
-    if claims.exp <= now_epoch_secs {
-        return Err("token is expired".to_string());
-    }
-    Ok(())
-}
-
-/// Fail-closed guard refusing non-loopback `serve` binds without authentication (`51-3`, `43-2`).
+/// Fail-closed guard refusing non-loopback `serve` binds without authentication.
 pub fn validate_serve_bind_security(bind_addr: IpAddr, has_auth: bool) -> Result<(), String> {
     if !bind_addr.is_loopback() && !has_auth {
         return Err(format!(
-            "refusing non-loopback bind `{bind_addr}` without bearer or OIDC authentication"
+            "refusing non-loopback bind `{bind_addr}` without a serve token"
         ));
     }
     Ok(())
@@ -363,7 +316,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn verifies_rotatable_bearer_oidc_claims_and_bind_guard() {
+    fn the_current_and_the_previous_token_pass_and_an_open_bind_needs_one() {
         let auth = RotatableBearerAuth::new(["tok-old", "tok-new"]).unwrap();
         assert!(!format!("{auth:?}").contains("tok-old"));
         assert!(auth.verify_header("Bearer tok-old"));
@@ -378,22 +331,6 @@ mod tests {
         assert!(auth.verify_request(Some("Bearer tok-old"), Some("wrong")));
         assert!(!auth.verify_request(Some("Bearer wrong"), Some("wrong")));
         assert!(!auth.verify_request(None, None));
-
-        let policy = OidcVerificationPolicy {
-            issuer: "https://accounts.google.com".to_string(),
-            audience: "https://clyote.example.com".to_string(),
-            jwks_uri: "https://www.googleapis.com/oauth2/v3/certs".to_string(),
-            allowed_algorithms: vec!["RS256".to_string()],
-        };
-        let valid = OidcTokenClaims {
-            alg: "RS256".to_string(),
-            iss: "https://accounts.google.com".to_string(),
-            aud: "https://clyote.example.com".to_string(),
-            sub: "svc@proj.example.invalid".to_string(),
-            exp: 2000,
-        };
-        assert!(validate_oidc_claims(&policy, &valid, 1000).is_ok());
-        assert!(validate_oidc_claims(&policy, &valid, 2000).is_err());
 
         assert!(validate_serve_bind_security("127.0.0.1".parse().unwrap(), false).is_ok());
         assert!(validate_serve_bind_security("0.0.0.0".parse().unwrap(), false).is_err());

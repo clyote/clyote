@@ -567,6 +567,48 @@ fn the_reads_of_a_partition_end_one_granularity_after_its_cursor_or_at_the_range
         resolved.read_limit(at("2026-03-02T10:00:05Z")),
         at("2026-03-02T10:00:06Z")
     );
+    // With no granularity, one unit of the request format covers the cursor's own rows.
+    let seconds = plan_without_granularity("%Y-%m-%dT%H:%M:%SZ", "P1D");
+    let resolved = seconds
+        .resolve_repair(
+            &request("2026-03-01", "2026-03-04", "P1D"),
+            Some(&pointer_of_hour(&seconds)),
+        )
+        .unwrap();
+    assert_eq!(
+        resolved.read_limit(at("2026-03-02T10:00:05Z")),
+        at("2026-03-02T10:00:06Z")
+    );
+    assert_eq!(resolved.read_limit(at("2026-03-04")), at("2026-03-04"));
+    let days = plan_without_granularity("%Y-%m-%d", "P4D");
+    let resolved = days
+        .resolve_repair(
+            &request("2026-03-01", "2026-03-04", "P1D"),
+            Some(&pointer_of_day(&days)),
+        )
+        .unwrap();
+    assert_eq!(resolved.read_limit(at("2026-03-01")), at("2026-03-02"));
+    assert_eq!(resolved.read_limit(at("2026-03-02")), at("2026-03-03"));
+    assert_eq!(resolved.read_limit(at("2026-05-01")), at("2026-03-04"));
+    // A fraction of a second has its unit too.
+    for (format, unit) in [
+        ("%Y-%m-%dT%H:%M:%S.%_msZ", Duration::milliseconds(1)),
+        ("%Y-%m-%dT%H:%M:%S.%fZ", Duration::microseconds(1)),
+    ] {
+        let fraction = plan_without_granularity(format, "P1D");
+        let resolved = fraction
+            .resolve_repair(
+                &request("2026-03-01", "2026-03-04", "P1D"),
+                Some(&pointer_of_fraction(&fraction)),
+            )
+            .unwrap();
+        let live = at("2026-03-02T10:00:05Z");
+        assert_eq!(resolved.read_limit(live), live + unit, "{format}");
+    }
+}
+
+fn pointer_of_fraction(plan: &ExecutionPlan) -> CommitPointer {
+    pointer(plan, "2026-05-01T00:00:00.000000Z")
 }
 
 fn plan_with_hour_cursor() -> ExecutionPlan {
@@ -575,6 +617,14 @@ fn plan_with_hour_cursor() -> ExecutionPlan {
 
 fn pointer_of_hour(plan: &ExecutionPlan) -> CommitPointer {
     pointer(plan, "2026-05-01T00:00:00Z")
+}
+
+fn plan_without_granularity(format: &str, step: &str) -> ExecutionPlan {
+    plan(cursor(format, step, "PT0S"))
+}
+
+fn pointer_of_day(plan: &ExecutionPlan) -> CommitPointer {
+    pointer(plan, "2026-05-01")
 }
 
 fn tenant_digest(tenant: &str) -> String {
@@ -644,6 +694,45 @@ fn a_stream_with_a_cursor_per_partition_and_no_value_that_reads_has_no_live_curs
             .unwrap();
         assert_eq!(refused.code, RepairRefusalCode::NoLiveCursor);
     }
+}
+
+#[test]
+fn replace_is_refused_when_the_saved_position_may_have_dropped_partitions() {
+    let (source, pipeline) = partitioned_source(false);
+    let plan = plan_of(&source, &pipeline);
+    // 817 partitions of one day each take 65,361 bytes of the 65,536 a state may hold.
+    let ask = |dedup: RepairDedup, partitions: usize| {
+        let state = (0..partitions)
+            .map(|n| (format!("{n:064x}"), json!("2026-05-01")))
+            .collect::<serde_json::Map<_, _>>();
+        let pointer = pointer_named(&plan, "items", Value::Object(state));
+        let mut asked = request("2026-03-01", "2026-03-04", "P1D");
+        asked.dedup = dedup;
+        plan.resolve_repair(&asked, Some(&pointer))
+    };
+    assert_eq!(
+        code_of(ask(RepairDedup::Replace, 817)),
+        RepairRefusalCode::PartitionStateFull
+    );
+    assert!(ask(RepairDedup::SkipExisting, 817).is_ok());
+    assert!(ask(RepairDedup::WhenChanged, 817).is_ok());
+    assert!(ask(RepairDedup::Replace, 800).is_ok());
+
+    // With a replacing repair open, the other values are an overlap until it is abandoned.
+    let pointer_with = |partitions: usize| {
+        let state = (0..partitions)
+            .map(|n| (format!("{n:064x}"), json!("2026-05-01")))
+            .collect::<serde_json::Map<_, _>>();
+        pointer_named(&plan, "items", Value::Object(state))
+    };
+    let asked = request("2026-03-01", "2026-03-04", "P1D");
+    let first = plan.resolve_repair(&asked, Some(&pointer_with(1))).unwrap();
+    let open = with_entries(pointer_with(817), vec![entry_of(&first, 1)]);
+    let refusal = plan
+        .resolve_repair(&asked, Some(&open))
+        .err()
+        .expect("the state is full");
+    assert!(refusal.detail.contains("abandon the open repair"));
 }
 
 #[test]
@@ -1111,6 +1200,7 @@ fn every_refusal_code_is_a_registered_diagnostic() {
         Code::Overlap,
         Code::BoundUnrepresentable,
         Code::CursorFormatCoarser,
+        Code::PartitionStateFull,
     ] {
         assert!(
             crate::diagnostic_registry::lookup(code.code()).is_some(),
@@ -1139,6 +1229,85 @@ fn a_window_keeps_its_records_leaves_the_range_ones_to_other_windows_and_counts_
     // A value the cursor's format cannot read has no place.
     assert_eq!(judge("not a date"), None);
     assert_eq!(resolution.judge(&json!(20260305), begin, end), None);
+}
+
+/// A plan whose output holds the cursor column `date` as `column` declares it.
+fn plan_with_cursor_column(cursor: Value, column: Value) -> ExecutionPlan {
+    let (source, pipeline) = with_cursor(cursor);
+    let schema = json!({"type":"object","properties":{"id":{"type":"integer"},"date":column}});
+    let mapper = crate::mapping::Mapper::compile(&schema, "parquet").unwrap();
+    let mut destination = destination(DestinationFormat::Parquet, WriteMode::Append);
+    destination.schema = schema;
+    let mut plan =
+        compile_with_mapper(&source, &pipeline, Some(mapper), Some(destination)).unwrap();
+    plan.set_cursor_identity(CursorIdentity {
+        manifest_version: "0.1.0".into(),
+        manifest_sha256: "a".repeat(64),
+        cursor_definition_sha256: "b".repeat(64),
+        cursor_meaning: None,
+    });
+    plan
+}
+
+/// The repair of the first two days of March over a column declared as `column`, with a cursor
+/// written in `format`.
+fn resolve_over_column(format: &str, granularity: &str, column: Value) -> RepairResolution {
+    let plan = plan_with_cursor_column(cursor(format, "P1D", granularity), column);
+    let live = write_cursor_datetime(&plan.streams[0].cursor.clone().unwrap(), at("2026-05-01"));
+    let pointer = pointer(&plan, &live);
+    plan.resolve_repair(&request("2026-03-01", "2026-03-03", "P1D"), Some(&pointer))
+        .unwrap()
+}
+
+#[test]
+fn a_date_time_column_is_judged_as_it_is_stored_whatever_the_cursor_writes() {
+    let second = "PT1S";
+    let micro = "PT0.000001S";
+    for (format, granularity) in [
+        ("%Y-%m-%dT%H:%M:%SZ", second),
+        ("%Y-%m-%dT%H:%M:%S.%fZ", micro),
+        ("%Y-%m-%dT%H:%M:%S%z", second),
+        ("%Y-%m-%dT%H:%M:%S.%f%z", micro),
+        ("%Y-%m-%dT%H:%M:%S", second),
+        ("%Y-%m-%dT%H:%M:%S.%f", micro),
+        ("%Y-%m-%d %H:%M:%S", second),
+        ("%Y-%m-%d %H:%M:%S.%f", micro),
+        ("%Y-%m-%dT%H:%M:%S+0000", second),
+        ("%Y-%m-%dT%H:%M:%S+00:00", second),
+        ("%Y-%m-%dT%H:00:00.0000000%z", "PT1H"),
+    ] {
+        let resolution = resolve_over_column(
+            format,
+            granularity,
+            json!({"type":"string","format":"date-time"}),
+        );
+        let stored = json!("2026-03-01T10:20:30Z");
+        let judged = |begin: &str, end: &str| resolution.judge_stored(&stored, at(begin), at(end));
+        assert_eq!(
+            judged("2026-03-01", "2026-03-02"),
+            Some(RecordVerdict::Keep),
+            "{format}"
+        );
+        assert_eq!(
+            judged("2026-03-02", "2026-03-03"),
+            Some(RecordVerdict::Elsewhere),
+            "{format}"
+        );
+    }
+}
+
+#[test]
+fn a_text_column_is_read_only_in_the_formats_of_the_cursor() {
+    let resolution = resolve_over_column("%Y-%m-%dT%H:%M:%S", "PT1S", json!({"type":"string"}));
+    let (begin, end) = (at("2026-03-01"), at("2026-03-02"));
+    assert_eq!(
+        resolution.judge_stored(&json!("2026-03-01T10:20:30Z"), begin, end),
+        None
+    );
+    assert_eq!(
+        resolution.judge_stored(&json!("2026-03-01T10:20:30"), begin, end),
+        Some(RecordVerdict::Keep)
+    );
 }
 
 fn fractional_read_cursor() -> Value {
@@ -1245,4 +1414,44 @@ fn a_window_bound_the_cursor_column_cannot_hold_is_refused_naming_the_type_and_t
         .unwrap();
     let refusal = end_only.check_bounds_representable(&date).unwrap_err();
     assert!(refusal.detail.contains("2026-03-02T12:00:00Z"), "{refusal}");
+}
+
+/// `add_fields` writes the cursor, and a record of the source is judged by the one it was sent with.
+#[test]
+fn a_replace_over_a_cursor_that_add_fields_writes_is_refused_by_date_and_warned_elsewhere() {
+    let (mut source, pipeline) = with_cursor(day_cursor());
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":[
+        {"type":"FieldSpec","path":["date"],"value":"{{ record['modified'] }}"}
+    ]}]);
+    let partitioned = DestinationConfig {
+        date_partitioning: Some(
+            crate::date_partitioning::DatePartitionPolicy::new(
+                vec!["date".into()],
+                crate::date_partitioning::DateFieldKind::DateTime,
+            )
+            .unwrap(),
+        ),
+        ..destination(DestinationFormat::Parquet, WriteMode::Append)
+    };
+    let asked = request("2026-03-01", "2026-03-04", "P1D");
+    let by_date = plan_for(&source, &pipeline, partitioned.clone());
+    let refused = by_date.resolve_repair(&asked, Some(&pointer(&by_date, "2026-05-01")));
+    assert_eq!(code_of(refused), RepairRefusalCode::ReplaceAddedCursor);
+
+    let whole = plan_for(
+        &source,
+        &pipeline,
+        destination(DestinationFormat::Parquet, WriteMode::Append),
+    );
+    let resolved = whole
+        .resolve_repair(&asked, Some(&pointer(&whole, "2026-05-01")))
+        .unwrap();
+    assert!(resolved.replace_warning().is_some());
+
+    source["streams"][0]["reader"]["record_select"]["transform_before_filtering"] = json!(true);
+    let judged_after = plan_for(&source, &pipeline, partitioned);
+    let resolved = judged_after
+        .resolve_repair(&asked, Some(&pointer(&judged_after, "2026-05-01")))
+        .unwrap();
+    assert_eq!(resolved.replace_warning(), None);
 }

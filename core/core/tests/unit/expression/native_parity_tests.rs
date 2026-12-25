@@ -594,6 +594,7 @@ fn day_delta_matches_engine() {
         "{{ day_delta(-1, '%ms') }}",
         "{{ day_delta(-1, '%Z') }}",
         "{{ day_delta(-36501) }}",
+        "{{ day_delta(-9223372036854775808) }}",
     ] {
         assert_not_native(source);
     }

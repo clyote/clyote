@@ -326,7 +326,7 @@ mod help_drift_tests {
     use super::{COMMAND_ANNOTATIONS, Cli};
 
     #[test]
-    fn u14_t24_clyote_ops_help_tree_has_no_drift() {
+    fn clyote_ops_help_tree_has_no_drift() {
         verify_tree(&Cli::command(), COMMAND_ANNOTATIONS)
             .unwrap_or_else(|errors| panic!("clyote ops help drifted:\n{}", errors.join("\n")));
     }

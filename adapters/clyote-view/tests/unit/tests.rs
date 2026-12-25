@@ -1158,7 +1158,7 @@ fn origin_takes_only_an_explicit_address_with_no_destination_type_or_pipeline() 
 }
 
 #[test]
-fn t46_a_document_of_one_origin_keeps_its_plan() {
+fn a_document_of_one_origin_keeps_its_plan() {
     // No stream names an origin of its own, so the plan holds no map of them: it is the plan the
     // document compiled to before a stream could name one.
     let plan = compile_document(&valid_document()).unwrap();
@@ -1174,7 +1174,7 @@ fn t46_a_document_of_one_origin_keeps_its_plan() {
 }
 
 #[test]
-fn t45_a_stream_may_be_read_from_another_pipeline_of_the_store() {
+fn a_stream_may_be_read_from_another_pipeline_of_the_store() {
     let mut document = valid_document();
     document["streams"] = json!([
         {"name": "surveys"},
@@ -1209,7 +1209,7 @@ fn t45_a_stream_may_be_read_from_another_pipeline_of_the_store() {
 }
 
 #[test]
-fn t45_a_stream_of_another_pipeline_is_read_under_that_pipeline_id() {
+fn a_stream_of_another_pipeline_is_read_under_that_pipeline_id() {
     // One pipeline committed to the store. The stream read under its id gives its rows; the
     // same stream name read under another pipeline id finds no commit, so nothing is read.
     let mut origin = Origin::default();

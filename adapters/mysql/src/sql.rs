@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use clyote_core::commit::CommitError;
 use mysql_async::Value as Parameter;
 use serde_json::Value;
@@ -145,8 +145,8 @@ impl Kind {
                 value.as_str().ok_or(INVALID)?.as_bytes().to_vec(),
             )),
             Self::Date => {
-                let date = NaiveDate::parse_from_str(value.as_str().ok_or(INVALID)?, "%Y-%m-%d")
-                    .map_err(|_| INVALID)?;
+                let date =
+                    clyote_core::time::parse_date(value.as_str().ok_or(INVALID)?).ok_or(INVALID)?;
                 Ok(Parameter::Bytes(
                     date.format("%Y-%m-%d").to_string().into_bytes(),
                 ))
@@ -160,7 +160,9 @@ impl Kind {
                         .naive_utc()
                 } else {
                     NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
-                        .map_err(|_| INVALID)?
+                        .ok()
+                        .filter(|_| clyote_core::time::has_full_year(text))
+                        .ok_or(INVALID)?
                 };
                 Ok(Parameter::Bytes(
                     datetime

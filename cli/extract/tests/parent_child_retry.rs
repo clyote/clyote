@@ -4,7 +4,6 @@
 //! read through the object commit path, alongside incremental dedup and failure rollback.
 
 #[path = "unit/tests.rs"]
-#[allow(dead_code)]
 mod support;
 
 use chrono::{DateTime, Utc};

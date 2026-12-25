@@ -3355,4 +3355,19 @@ fn the_run_views_are_made_once_and_left_to_a_newer_release() {
         world.table("clyote_control_model_spend")
     ));
     assert_eq!(kept, [texts(&[Some("0")])]);
+
+    // A view that is made again comes with its functions, whatever had their names.
+    client
+        .batch_execute(&format!(
+            "CREATE OR REPLACE FUNCTION {}(document bytea) RETURNS jsonb LANGUAGE sql STABLE STRICT AS 'SELECT NULL::jsonb'; DROP VIEW {}",
+            world.table("clyote_json"),
+            world.table("clyote_control_checks")
+        ))
+        .unwrap();
+    drop(PgControlStore::connect(&config, &password()).unwrap());
+    let read = world.rows(&format!(
+        "SELECT ({}(convert_to('[1]', 'UTF8')) IS NOT NULL)::text",
+        world.table("clyote_json")
+    ));
+    assert_eq!(read, [texts(&[Some("true")])]);
 }

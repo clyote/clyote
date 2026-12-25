@@ -123,17 +123,15 @@ impl ExecutionPlan {
         Ok(())
     }
 
-    /// Release the connections of every session. A later read opens them again from the
-    /// committed position.
-    pub fn close_streams(&self) {
-        for session in lock(&self.streaming.sessions).values_mut() {
-            session.close();
-        }
-    }
-
     /// A run ended. `committed` is what it committed (the next state of each stream), or none
     /// when it failed: each session settles the batch it handed out against it.
-    pub(super) fn settle_streams(&self, committed: Option<&BTreeMap<usize, Value>>) {
+    ///
+    /// The committed runs of this crate call it themselves. A destination that reads the source
+    /// with `execute_selected_checked` and publishes on its own calls it once, after the
+    /// publication and its final record: with `Some` when the rows are published, even if only
+    /// the final record then failed, and with `None` on every other way out with an error.
+    /// A batch that is never settled is not confirmed to its sender.
+    pub fn settle_streams(&self, committed: Option<&BTreeMap<usize, Value>>) {
         for (index, session) in lock(&self.streaming.sessions).iter_mut() {
             match committed {
                 Some(states) => session.confirm_pending(

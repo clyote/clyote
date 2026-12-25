@@ -6,10 +6,8 @@
 //! `ops attachments`, `serve` and `notify`. `ops clean` stops at its listing, for the same
 //! reason as `ops flat-parts`; the unit tests of the `gcs` store prove what it keeps.
 
-#[allow(dead_code)]
 #[path = "../../extract/tests/audit_regression/fake_gcs.rs"]
 mod fake_gcs;
-#[allow(dead_code)]
 #[path = "../../extract/tests/audit_regression/source.rs"]
 mod source;
 

@@ -65,6 +65,47 @@ fn read(
     } else if settings.notify().is_some() {
         sources.value("notify", settings::FILE);
     }
+    if environment(env::LOG_LEVEL).is_some() || environment(env::QUIET).as_deref() == Some("1") {
+        sources.value("log.level", ENVIRONMENT);
+    } else if settings.log_level().is_some() {
+        sources.value("log.level", settings::FILE);
+    }
+    if settings.log_format().is_some() {
+        sources.value("log.format", settings::FILE);
+    }
+    if settings.expiry_notice_days().is_some() {
+        sources.value("secrets.expiry_notice_days", settings::FILE);
+    }
+    for (label, variable, in_file) in [
+        (
+            "resources.instance_memory_bytes",
+            env::INSTANCE_MEMORY_BYTES,
+            settings.instance_memory_bytes().is_some(),
+        ),
+        (
+            "resources.dedup_spill_dir",
+            env::DEDUP_SPILL_DIR,
+            settings.dedup_spill_dir().is_some(),
+        ),
+    ] {
+        if environment(variable).is_some() {
+            sources.value(label, ENVIRONMENT);
+        } else if in_file {
+            sources.value(label, settings::FILE);
+        }
+    }
+    for (label, in_file) in [
+        ("serve.bind", settings.serve_bind().is_some()),
+        ("serve.port", settings.serve_port().is_some()),
+        (
+            "serve.max_active_runs",
+            settings.serve_max_active_runs().is_some(),
+        ),
+    ] {
+        if in_file {
+            sources.value(label, settings::FILE);
+        }
+    }
     let endpoints = [
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",

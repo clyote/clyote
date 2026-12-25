@@ -647,7 +647,16 @@ fn a_manifest_list_with_overflowing_or_negative_counts_is_refused() {
             schema_id: 0,
             partition: PartitionSpec::Unpartitioned,
         };
-        manifest_list_bytes(&spec, "gs://bucket/table/metadata/new-m0.avro", 10).unwrap()
+        let added = ManifestListEntry {
+            manifest_path: "gs://bucket/table/metadata/new-m0.avro".into(),
+            sequence_number: 2,
+            min_sequence_number: 2,
+            added_snapshot_id: 2,
+            added_files_count: 0,
+            added_rows_count: 0,
+            ..base.clone()
+        };
+        manifest_list_bytes_with_entries(&spec, Some(&added)).unwrap()
     };
     let overflowing = ManifestListEntry {
         added_rows_count: i64::MAX,

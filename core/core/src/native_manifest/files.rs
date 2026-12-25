@@ -4,7 +4,8 @@
 //! reads back as a `files` block. Anything the block cannot say is refused by name on import.
 use serde_json::{Value, json};
 
-use super::{copy_fields, invalid, lower_auth};
+use super::auth::lower_auth;
+use super::{copy_fields, invalid};
 use crate::Diagnostic;
 
 const TARGET_URL: &str = "{{ download_target }}";

@@ -46,7 +46,7 @@ mod continuation;
 mod contract_version;
 mod moved_parts;
 pub use contract_version::{
-    DataVersion, ExternalMigration, FORMER_NAME_STORE, MAX_DELETABLE_PARTS, MIGRATION_COMMAND,
+    DataVersion, ExternalMigration, FORMER_NAME_STORE, MAX_DELETABLE_PARTS,
     MIGRATION_IDENTITY_UNAVAILABLE, MIGRATION_REQUIRED, MIGRATION_UNSUPPORTED, ObjectMigration,
     PartRewrite, STEPS, Step, StreamMigration, VERSION_NEWER, adopt_external_identities,
     check_current_contract, identity_unavailable_streams, migrate_identity_document,
@@ -224,9 +224,9 @@ pub use port::{
     UntilDeadline, VersionedObject,
 };
 pub use publish::{
-    CommitReceipt, commit_full_refresh, commit_incremental, commit_selected_streams,
-    commit_selected_streams_cancellable, commit_selected_streams_or_release_idle,
-    commit_selected_streams_supervised, commit_selected_streams_supervised_with_buffer_peak,
+    CommitReceipt, commit_selected_streams, commit_selected_streams_cancellable,
+    commit_selected_streams_or_release_idle, commit_selected_streams_supervised,
+    commit_selected_streams_supervised_with_buffer_peak,
     commit_selected_streams_supervised_with_metrics, commit_selected_streams_with_progress,
 };
 pub use recovery::{
@@ -244,7 +244,7 @@ pub use repartition::{
     RepartitionCursor, RepartitionOutcome, RepartitionPlan, RepartitionRecord, RepartitionSnapshot,
     decode_repartition_record, next_repartition_batch, next_repartition_input,
     plan_repartition_segmented, repartition_completed_resumable, repartition_plan_digest,
-    run_repartition_resumable, validate_repartition_claim, visit_maintenance_objects,
+    run_repartition_resumable, validate_repartition_claim,
 };
 pub use reset::{StateResetCleared, StateResetReceipt, reset_stream_state};
 pub use run::{

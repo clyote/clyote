@@ -47,7 +47,7 @@ The client sends to a partition it names, so the destination chooses the partiti
 | --- | --- | --- |
 | `bootstrap_servers` | Yes | The brokers to ask first, each as `host:port` (a bracketed host for an IPv6 address). At most 16, none twice. The client learns the rest of the cluster from them. |
 | `topic` | Yes | The topic. Letters, digits, `.`, `_` and `-`, at most 249 bytes. |
-| `tls` | No | Whether the connection uses TLS (default `true`). The broker's certificate is checked against the platform trust store. A private certificate authority has to be in that store; the destination has no setting for one. |
+| `tls` | No | Whether the connection uses TLS (default `true`). The broker's certificate is checked against the platform trust store. A private certificate authority has to be in that store; the destination has no setting for one (see [a private certificate authority](../../operations/egress.md#for-every-connection-of-the-process)). |
 | `sasl_mechanism` | No | `plain`, `scram-sha-256` or `scram-sha-512`. Set it with `sasl_username` and `sasl_password_secret`, or set none of the three. |
 | `sasl_username` | With `sasl_mechanism` | The user name of the login. |
 | `sasl_password_secret` | With `sasl_mechanism` | A secret reference to the password. The password is never a field of a document, a log line or a diagnostic. The resolved version is recorded with the run. |
@@ -127,6 +127,8 @@ The run checks its cancellation and the time left before each batch, sends no fu
 The messages a run holds until it sends them count against the run's memory budget, as they do for the other destinations that buffer a run.
 
 The topic is written first and the pointer second. The pointer carries the cursor and the receipt in one conditional write, so a cursor never moves without the receipt, and never moves for a run that did not finish its batches. A run that finds a cursor reads the source from it. A run with no new records moves no cursor. A cursor written for another cursor field or kind is refused with `cursor_identity_mismatch`.
+
+With a `control` location, a stream keeps appending to the topic of its first committed rows. A document that names another one (`topic`) is refused before the source is read and before anything is sent, with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, in a message that names the stream and both targets. Put the former setting back, or run `clyote reset state <pipeline>.<stream>`: the next run then reads that stream from the start and writes it to the new target.
 
 ## Delivery is at-least-once
 

@@ -586,6 +586,9 @@ pub enum ExecutionError {
     RepairReplaceMemory(String),
     /// The objects a replacing repair's window supersedes could not be read.
     RepairReplaceRead,
+    /// A partition, or a parent, of a replacing repair answered with an error that the manifest
+    /// ignores and that does not say there is no data, so its rows cannot be replaced.
+    RepairReplaceIgnored,
     /// A `RequestPath` next-page URL left the stream's base URL origin, or
     /// carried userinfo or a fragment.
     NextPageUrlRejected,
@@ -649,7 +652,7 @@ pub enum ExecutionError {
     /// `api_budget` limits: every member of a group must declare the same limits.
     BudgetGroupMismatch,
     /// An OAuth `token_rotation` the manifest declares is malformed or cannot be served
-    /// by this runtime (AD-7). Displays as its validation code.
+    /// by this runtime. Displays as its validation code.
     RefreshTokenUpdater,
     /// An origin object does not match the reference its committed pointer records: its bytes,
     /// digest, generation or row count differ, or its bytes do not decode. Nothing from it is emitted.
@@ -664,7 +667,8 @@ pub enum ExecutionError {
         stream: String,
         field: String,
     },
-    /// A committed source cursor cannot be read: it is corrupt, or it names another schema version.
+    /// A committed source cursor cannot be read: it is corrupt, it names another schema version, or
+    /// it names a place the source no longer has, because it was restored or its log was dropped.
     /// The run refuses to start from it; resetting the stream's state reads the origin again.
     SourceCursorInvalid,
     /// The origin a view source reads does not write the column profile and record layout its source
@@ -819,6 +823,7 @@ impl ExecutionError {
             Self::RepairDedupRead => "CLY-REPAIR-DEDUP-READ",
             Self::RepairReplaceMemory(_) => "CLY-REPAIR-REPLACE-MEMORY",
             Self::RepairReplaceRead => "CLY-REPAIR-REPLACE-READ",
+            Self::RepairReplaceIgnored => "CLY-REPAIR-REPLACE-IGNORED",
             Self::Unsupported => "CLY-EXECUTION-UNSUPPORTED",
             Self::Template => "CLY-EXECUTION-TEMPLATE",
             Self::TemplateUnsupported => "CLY-EXECUTION-TEMPLATE-UNSUPPORTED",
@@ -983,6 +988,11 @@ impl std::fmt::Display for ExecutionError {
             Self::RepairReplaceRead => write!(
                 f,
                 "{}: the objects that hold rows of the window could not be read, so the window was not replaced and nothing of it was committed or deleted. Run the repair again.",
+                self.code()
+            ),
+            Self::RepairReplaceIgnored => write!(
+                f,
+                "{}: a partition or parent answered with an error that the manifest ignores, so its rows cannot be replaced; nothing of this window was committed or deleted. Run the repair again when the source answers, or use --dedup skip_existing or when_changed. If it never answers, leave it out of the stream's list: replace then deletes its rows of the period.",
                 self.code()
             ),
             Self::RepairDedupRead => write!(

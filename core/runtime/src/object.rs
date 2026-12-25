@@ -289,7 +289,21 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
                         resources::default_dedup_spill()
                     }
                 });
-            let sink = sink.with_dedup_spill(spill.as_ref())?;
+            // The error names the variable only: a folder of `settings.yaml` is said here.
+            let sink = sink
+                .with_dedup_spill(spill.as_ref())
+                .inspect_err(|error| {
+                    if resources::spill_named_by_settings() {
+                        log::emit(&serde_json::json!({
+                            "severity": "ERROR",
+                            "message": clyote_core::product::event::RUN_DEDUP_REFUSED,
+                            "code": error.to_string(),
+                            "run_id": run_id,
+                            "pipeline_id": loaded.pipeline_id,
+                            "reason": "resources.dedup_spill_dir of settings.yaml is no directory the run can write",
+                        }));
+                    }
+                })?;
             let sink = sink.with_write_parallelism(loaded.write_parallelism);
             let raw_names = loaded.raw_names();
             let raw_path = loaded.raw_path();

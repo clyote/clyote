@@ -584,6 +584,8 @@ pub(super) struct PlanReport<'a> {
     /// What the documents say of the stream's partitions, for a stream that has some.
     pub partitions: Option<PartitionsReport>,
     pub dedup: &'static str,
+    /// What a `replace` of this stream warns about besides removing the period.
+    pub replace_warning: Option<String>,
     /// `argument`, `primary_key`, `no_primary_key` or `write_mode_append_deduped`; the value is `merge` for the last.
     pub dedup_basis: &'static str,
     /// The primary key as dotted paths, `None` when the stream declares none.
@@ -682,6 +684,9 @@ impl PlanReport<'_> {
                 "period_replaced",
                 "the rows the source returns for each window replace what the destination holds for that period, so a row the destination held that the source no longer returns for the period is removed; each window is read in full and written before the rows it replaces are removed".to_owned(),
             ));
+        }
+        if let Some(warning) = &self.replace_warning {
+            warnings.push(("add_fields_writes_cursor", warning.clone()));
         }
         warnings.extend(self.count.warnings());
         warnings

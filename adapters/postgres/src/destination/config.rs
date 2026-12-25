@@ -12,14 +12,10 @@ use serde_json::Value;
 use std::{any::Any, net::IpAddr, sync::Arc};
 
 pub(crate) const DESTINATION_TYPE: &str = "postgres";
-/// The destination type string, for the composition root's not-compiled registration.
-pub const TYPE_NAME: &str = DESTINATION_TYPE;
 /// The prefix of the terminal records this destination keeps in its control table. The command
 /// line declares it for a build that leaves the destination out, so `status` and `state reset`
 /// on a PostgreSQL run name the missing feature.
 pub const COMMIT_PREFIX: &str = "postgres-commits";
-/// The Cargo feature of the command-line crate that compiles this destination in.
-pub const CLI_FEATURE: &str = "postgres-destination";
 const OUTPUT_FORMAT: &str = "postgres-typed-row-v1";
 
 pub(crate) const SUPPORTED_FIELDS: &[&str] = &[

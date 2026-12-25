@@ -1,5 +1,6 @@
 //! `clyote serve`: authenticated on-demand HTTP run requests for a Cloud Run
 //! Service. Each accepted request runs a child `clyote run`.
+use clyote_core::settings::Settings;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{PipelineName, Refused, Takes};
 use std::collections::BTreeSet;
@@ -81,9 +82,41 @@ pub(crate) struct ServeArgs {
     /// The address and port of the listener a webhook stream needs; see `clyote run --help`.
     #[command(flatten)]
     webhook: super::webhook::WebhookArgs,
+    #[arg(skip)]
+    pub(crate) given: Given,
+}
+
+/// Which options with a default the command line gave: any other may come from `settings.yaml`.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Given {
+    pub(crate) port: bool,
+    pub(crate) max_active_runs: bool,
 }
 
 impl ServeArgs {
+    /// Where to listen: `--bind` and `--port`, else `serve` of `settings`, else what is built in.
+    fn address(&self, settings: Option<&Settings>) -> (Option<String>, u16) {
+        let bind = self
+            .bind
+            .clone()
+            .or_else(|| settings?.serve_bind().map(str::to_owned));
+        let port = settings
+            .and_then(Settings::serve_port)
+            .filter(|_| !self.given.port)
+            .unwrap_or(self.port);
+        (bind, port)
+    }
+
+    /// Takes `serve` of `settings` for what the command line did not say.
+    fn take_settings(&mut self, settings: &Settings) {
+        (self.bind, self.port) = self.address(Some(settings));
+        if let Some(runs) = settings.serve_max_active_runs()
+            && !self.given.max_active_runs
+        {
+            self.max_active_runs = runs;
+        }
+    }
+
     /// Takes the pipeline as every command does: by position, or the only one there is. A serve
     /// project lists its own.
     pub(crate) fn name_pipeline(
@@ -112,6 +145,9 @@ impl ServeArgs {
 }
 
 type RunRunner = dyn Fn(&str, &ServeArgs) -> (u16, Vec<u8>) + Send + Sync;
+
+/// The first line of a refusal to start.
+const CONFIGURATION_INVALID: &str = "clyote serve configuration is invalid";
 
 /// How long a stopping service waits for its runs to record their outcome: Cloud Run sends
 /// SIGKILL ten seconds after SIGTERM.
@@ -253,10 +289,19 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
     if let Some(path) = args.serve_project.clone() {
         return hosted::serve_project(args, &path);
     }
+    // A file that cannot be used is refused by the load below.
+    if let Some(Ok(Some(settings))) = args
+        .pipeline
+        .as_deref()
+        .map(clyote_core::settings::of_pipeline)
+    {
+        clyote_runtime::cli::settings_log(&settings);
+        args.take_settings(&settings);
+    }
     let loaded = match load_selected_pipeline(args.pipeline.as_deref()) {
         Ok(report) => report,
         Err(failure) => {
-            eprintln!("clyote serve configuration is invalid");
+            eprintln!("{CONFIGURATION_INVALID}");
             eprint!("{}", failure.stderr_text());
             return ExitCode::from(EXIT_NOT_STARTED);
         }
@@ -372,15 +417,25 @@ pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
         )
     });
     let supervised = webhook.clone();
-    let supervisor = webhook.and_then(|status| {
-        webhook::supervise(
-            Arc::clone(&args),
-            Arc::clone(&children),
-            Arc::clone(&service.slots),
-            Arc::clone(&stopping),
-            status,
-        )
-    });
+    let supervisor = webhook
+        .map(|status| {
+            webhook::supervise(
+                Arc::clone(&args),
+                Arc::clone(&children),
+                Arc::clone(&service.slots),
+                Arc::clone(&stopping),
+                status,
+            )
+        })
+        .transpose();
+    let Ok(supervisor) = supervisor else {
+        stopping.store(true, Ordering::SeqCst);
+        eprintln!(
+            "{}",
+            multi::loop_refused("the run that holds the webhook listener")
+        );
+        return ExitCode::from(EXIT_NOT_STARTED);
+    };
     let drain_grace = shutdown_drain_grace(SHUTDOWN_GRACE, &telemetry);
     let served = server::run_server_with_stop_time(
         listener,
@@ -1009,6 +1064,28 @@ pub(super) fn service_child_output(
     output
 }
 
+/// Whether a key of a run result lists what the run wrote: `outputs` for the object stores,
+/// `<type>_outputs` for the other destinations. `checkpoint_outputs` lists the objects a run
+/// committed window by window, which `outputs` does not hold.
+fn is_output_key(key: &str) -> bool {
+    key == "outputs" || key.ends_with("_outputs")
+}
+
+/// The fields of one row of the list `key` that leave the service.
+fn output_fields(key: &str) -> &'static [&'static str] {
+    match key {
+        "outputs" | "checkpoint_outputs" => {
+            &["stream", "uri", "generation", "sha256", "bytes", "records"]
+        }
+        "duckdb_outputs" => &["stream", "table", "records"],
+        "bigquery_outputs" => &["stream", "project", "dataset", "table", "records"],
+        _ => &[
+            "stream", "schema", "database", "catalog", "project", "dataset", "table", "topic",
+            "tab", "records",
+        ],
+    }
+}
+
 pub(crate) fn project_service_output(
     success: bool,
     stdout: &[u8],
@@ -1025,63 +1102,28 @@ pub(crate) fn project_service_output(
     };
     if success {
         object.retain(|key, _| {
-            matches!(
-                key.as_str(),
-                "run_id"
-                    | "status"
-                    | "reused"
-                    | "idle"
-                    | "published"
-                    | "manifest"
-                    | "outputs"
-                    | "bigquery_outputs"
-                    | "duckdb_outputs"
-                    | "error_code"
-                    | "code"
-                    | "partition_states_evicted"
-                    | "partition_retries"
-                    | "stages"
-            )
+            is_output_key(key)
+                || matches!(
+                    key.as_str(),
+                    "run_id"
+                        | "status"
+                        | "reused"
+                        | "idle"
+                        | "published"
+                        | "manifest"
+                        | "error_code"
+                        | "code"
+                        | "partition_states_evicted"
+                        | "partition_retries"
+                        | "stages"
+                )
         });
         project_partition_warning(object, "partition_state_warning");
-        if let Some(outputs) = object
-            .get_mut("outputs")
-            .and_then(serde_json::Value::as_array_mut)
-        {
-            for output in outputs {
-                if let Some(fields) = output.as_object_mut() {
-                    fields.retain(|key, _| {
-                        matches!(
-                            key.as_str(),
-                            "stream" | "uri" | "generation" | "sha256" | "bytes" | "records"
-                        )
-                    });
-                }
-            }
-        }
-        if let Some(outputs) = object
-            .get_mut("duckdb_outputs")
-            .and_then(serde_json::Value::as_array_mut)
-        {
-            for output in outputs {
-                if let Some(fields) = output.as_object_mut() {
-                    fields.retain(|key, _| matches!(key.as_str(), "stream" | "table" | "records"));
-                }
-            }
-        }
-        if let Some(outputs) = object
-            .get_mut("bigquery_outputs")
-            .and_then(serde_json::Value::as_array_mut)
-        {
-            for output in outputs {
-                if let Some(fields) = output.as_object_mut() {
-                    fields.retain(|key, _| {
-                        matches!(
-                            key.as_str(),
-                            "stream" | "project" | "dataset" | "table" | "records"
-                        )
-                    });
-                }
+        for (key, outputs) in object.iter_mut().filter(|(key, _)| is_output_key(key)) {
+            let kept = output_fields(key);
+            let rows = outputs.as_array_mut().into_iter().flatten();
+            for fields in rows.filter_map(serde_json::Value::as_object_mut) {
+                fields.retain(|field, _| kept.contains(&field.as_str()));
             }
         }
         (

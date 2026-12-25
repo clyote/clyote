@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote mcp",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "global_arguments": [
     {
       "long": "--json",
@@ -84,6 +84,14 @@
           "required": false,
           "repeatable": true,
           "help": "Give `clyote` this environment variable, which holds no secret. Repeat for several"
+        },
+        {
+          "long": "--secret-ref",
+          "value_name": "REFERENCE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Let a document read this secret of a store: Secret Manager, `awssm:` or the local secrets file. Repeat for several. Once one is given, no other is read; with none, a document reads each secret it names that the login can read. An `env:` name takes `--secret-env`"
         },
         {
           "long": "--config-location",
@@ -229,6 +237,14 @@
           "required": false,
           "repeatable": true,
           "help": "Give `clyote` this environment variable, which holds no secret. Repeat for several"
+        },
+        {
+          "long": "--secret-ref",
+          "value_name": "REFERENCE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "Let a document read this secret of a store: Secret Manager, `awssm:` or the local secrets file. Repeat for several. Once one is given, no other is read; with none, a document reads each secret it names that the login can read. An `env:` name takes `--secret-env`"
         },
         {
           "long": "--config-location",

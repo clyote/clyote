@@ -1012,7 +1012,7 @@ fn only_failures_a_retry_would_not_repeat_let_the_next_attempt_continue() {
 }
 
 #[test]
-fn r6_6_ignored_resumed_token_page_fails_without_publishing() {
+fn ignored_resumed_token_page_fails_without_publishing() {
     let plan = cursor_plan(WriteMode::Overwrite, true, |source| {
         source["streams"][0]["reader"]["request"]["error_rules"] = json!({
             "type": "ErrorRules",

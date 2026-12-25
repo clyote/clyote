@@ -539,20 +539,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             judge.judge(split, &mut state.batch, record)?;
         }
         if state.batch.records.len() > before {
-            if !window.parent
-                && let Some(sample_limit) = self.sample_max_records
-                && self
-                    .sample_records_taken
-                    .saturating_add(state.batch.records.len())
-                    > sample_limit
-            {
-                state.batch.records.pop();
-                if state.batch.originals.values.len() > state.batch.records.len() {
-                    state.batch.originals.values.pop();
-                }
-                self.sample_truncated = true;
-                return Ok(());
-            }
             let kept = state.batch.records.last().map_or(0, retained_value_bytes);
             let original = state
                 .batch

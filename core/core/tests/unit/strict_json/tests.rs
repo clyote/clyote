@@ -399,3 +399,20 @@ fn an_oversized_record_fails_explicitly_and_an_emit_refusal_is_reported() {
         Err(JsonItemsDecodeError::Emit(ExecutionError::Sink))
     ));
 }
+
+/// Bytes this process wrote read back as the value they were, whatever its keys and escapes are.
+#[test]
+fn written_json_reads_back_as_the_value_it_was() {
+    let marker = "$serde_json::private::Number";
+    let number: Value = serde_json::from_str("12345678901234567890.123").unwrap();
+    for value in [
+        json!({"id": 1, "payload": "{\"a\":\"line\\nbreak\"}", "n": number}),
+        json!({"a": {marker: "1"}}),
+        json!({"a": {"$serde_json::private::RawValue": "1"}}),
+        json!({"a": {"$serde_json::private::RawValue": "no JSON"}}),
+        json!([{marker: "x", "payload": "\\"}, {"payload": format!("{{\"{marker}\":\"1\"}}")}]),
+    ] {
+        let bytes = serde_json::to_vec(&value).unwrap();
+        assert_eq!(parse_written_json(&bytes).unwrap(), value);
+    }
+}

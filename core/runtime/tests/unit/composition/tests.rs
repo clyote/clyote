@@ -207,3 +207,114 @@ fn a_secret_that_a_store_cannot_give_is_named_with_its_cause() {
     assert!(unread_words(reference, SecretClass::NotFound).contains("no secret"));
     assert!(unread_words(reference, SecretClass::Denied).contains("denied"));
 }
+
+#[test]
+fn a_list_of_references_holds_a_store_to_the_secrets_it_names() {
+    register_rules();
+    let listed = "projects/local/secrets/token/versions/latest";
+    let other = "projects/local/secrets/other/versions/latest";
+    let entries = json!({
+        listed: {"version": "projects/42/secrets/token/versions/3", "value": "fixture-token"},
+        other: {"version": "projects/local/secrets/other/versions/1", "value": "fixture-other"},
+    });
+    let mut secrets = Secrets::new(Backend::Local(read(&entries).unwrap()));
+    // With no list, a document reads what it names.
+    assert!(secrets.listed.is_none());
+    assert!(secrets.access(other, Duration::from_secs(1)).is_ok());
+
+    secrets.listed = Some(vec![listed.to_owned()]);
+    assert!(secrets.access(listed, Duration::from_secs(1)).is_ok());
+    assert!(
+        secrets
+            .check_reference(listed, Duration::from_secs(1))
+            .is_ok()
+    );
+    assert!(matches!(
+        secrets.access(other, Duration::from_secs(1)),
+        Err(ExecutionError::Secret)
+    ));
+    assert!(matches!(
+        secrets.failure_class(&ExecutionError::Secret),
+        SecretClass::Denied
+    ));
+    assert!(matches!(
+        secrets.check_reference(other, Duration::from_secs(1)),
+        Err(ExecutionError::Secret)
+    ));
+    // The version a run goes on with names the project by number, as the store answered.
+    assert!(
+        secrets
+            .access(
+                "projects/42/secrets/token/versions/3",
+                Duration::from_secs(1)
+            )
+            .is_ok()
+    );
+    // Another project's number is another secret.
+    assert!(matches!(
+        secrets.access(
+            "projects/43/secrets/token/versions/3",
+            Duration::from_secs(1)
+        ),
+        Err(ExecutionError::Secret)
+    ));
+    // `env:` references have their own rule.
+    assert!(secrets.may_name("env:API_TOKEN"));
+}
+
+#[test]
+fn a_listed_reference_covers_its_numbered_versions_and_no_other_secret() {
+    register_rules();
+    let listed = ["projects/local/secrets/token/versions/latest".to_owned()];
+    assert!(reference_listed(&listed, &listed[0]));
+    assert!(reference_listed(
+        &listed,
+        "projects/local/secrets/token/versions/7"
+    ));
+    for other in [
+        "projects/local/secrets/token2/versions/7",
+        "projects/elsewhere/secrets/token/versions/latest",
+        "projects/9/secrets/token/versions/7",
+    ] {
+        assert!(!reference_listed(&listed, other), "{other}");
+    }
+    let numbered = ["projects/local/secrets/token/versions/3".to_owned()];
+    for other in [
+        "projects/local/secrets/token/versions/4",
+        "projects/local/secrets/token/versions/latest",
+    ] {
+        assert!(!reference_listed(&numbered, other), "{other}");
+    }
+}
+
+/// A password the operator gave the process is read beside the list, and a document that names it
+/// is refused all the same.
+#[test]
+fn the_operators_own_password_is_read_beside_the_list() {
+    register_rules();
+    let listed = "projects/local/secrets/token/versions/latest";
+    let ledger = "projects/local/secrets/ledger/versions/latest";
+    let entries = json!({
+        ledger: {"version": "projects/local/secrets/ledger/versions/1", "value": "fixture-ledger"},
+    });
+    let held = || {
+        let mut secrets = Secrets::new(Backend::Local(read(&entries).unwrap()));
+        secrets.listed = Some(vec![listed.to_owned()]);
+        secrets
+    };
+    assert!(!held().may_name(ledger));
+    assert!(matches!(
+        held().access(ledger, Duration::from_secs(1)),
+        Err(ExecutionError::Secret)
+    ));
+    assert!(
+        held()
+            .holding(ledger)
+            .access(ledger, Duration::from_secs(1))
+            .is_ok()
+    );
+    // With no list there is none to add to.
+    let mut open = Secrets::new(Backend::Local(read(&entries).unwrap()));
+    open.listed = None;
+    assert!(open.holding(ledger).listed.is_none());
+}

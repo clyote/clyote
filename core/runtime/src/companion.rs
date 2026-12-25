@@ -1,5 +1,5 @@
 //! Companion command surfaces: where the code that runs `clyote ops`, `clyote mcp`,
-//! `clyote-transform`, `clyote enrich` or `clyote` is, and its verification (design P4).
+//! `clyote-transform`, `clyote enrich` or `clyote` is, and its verification.
 //!
 //! The `clyote` executable holds every surface its Cargo features compile in, and declares them with
 //! [`declare_own_surfaces`]. A caller resolves a surface in this order:

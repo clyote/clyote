@@ -440,7 +440,7 @@ fn replacement_window(
     Ok(())
 }
 
-/// The spool of one run, in the directory the environment gives. `None`, with one line that says
+/// The spool of one run, in the directory the environment or `settings.yaml` gives. `None`, with one line that says
 /// so, when there is no directory or it cannot be written: the run then holds its rows in memory.
 fn open_spool(pipeline_id: &str, run_id: &str, attempt_id: &str) -> Option<Arc<SpoolSession>> {
     let config = SpoolConfig::from_environment()?;
@@ -448,8 +448,13 @@ fn open_spool(pipeline_id: &str, run_id: &str, attempt_id: &str) -> Option<Arc<S
     match SpoolSession::create(&config, &identity) {
         Ok(session) => Some(session),
         Err(error) => {
+            let from = if crate::resources::spill_named_by_settings() {
+                " (resources.dedup_spill_dir of settings.yaml)"
+            } else {
+                ""
+            };
             eprintln!(
-                "transform: no spool under {}: {error}; the run holds its rows in memory",
+                "transform: no spool under {}{from}: {error}; the run holds its rows in memory",
                 config.dir.display()
             );
             None

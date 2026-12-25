@@ -30,10 +30,12 @@
 //! **A write whose answer is lost** may have been taken by the store, so its tokens count as spent:
 //! the call is not made, the invocation goes on counting them, and its next write carries them.
 //!
-//! **The bound on overshoot** is the estimation error only. Output never exceeds the reserved
-//! `max_output_tokens_per_item`, so the total can be passed by at most the sum, over the calls in
-//! flight at once, of what each call's actual input exceeds its estimate. (Each call reserves on its
-//! own: one write per call, not one per batch of `rate.max_concurrency`; the bound is the same.)
+//! **The bound on overshoot** is the estimation error only, for the calls that report their usage.
+//! Output never exceeds the reserved `max_output_tokens_per_item`, so the total can be passed by at
+//! most the sum, over the calls in flight at once, of what each call's actual input exceeds its
+//! estimate. (Each call reserves on its own: one write per call, not one per batch of
+//! `rate.max_concurrency`; the bound is the same.) A call that ends with no usage, after a timeout for
+//! example, settles at zero, although the provider may bill it: the bound does not cover that.
 //! A batch job holds its own entry, `job-<job id>.json` in the same folder: before the job is sent its
 //! upper bound (the input it carries and the most output it may return) is written as `reserved`,
 //! the period's total is read, and the hold is taken back when the total would pass the limit. Two
@@ -52,6 +54,7 @@
 //! (`ENR-TOKEN-LEDGER-UNREACHABLE`).
 
 use clyote_core::destinations::{ControlLocation, DestinationStore, StoreAccess};
+use clyote_core::execution::SecretBackend;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -59,6 +62,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use chrono::{DateTime, Datelike, Utc};
 use clyote_core::commit::CommitControlPort;
 use clyote_enrich::{GlobalError, GlobalTokens, Level, LimitReached, Period};
+use clyote_runtime::composition;
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{Console, Process};
@@ -368,9 +372,29 @@ impl Location {
         access: StoreAccess,
     ) -> Result<Option<DestinationStore>, String> {
         crate::documents::register();
-        let mut secrets = crate::store::secret_backend()?;
+        let environment = |name: &str| std::env::var(name).ok();
+        let mut secrets: Box<dyn SecretBackend> =
+            match of_the_operator(control.secret_reference(), environment) {
+                Some(reference) => Box::new(
+                    composition::secrets_with(reference).map_err(|_| "secret_unavailable")?,
+                ),
+                None => crate::store::secret_backend()?,
+            };
         Ok(control.find(&mut *secrets, access)?)
     }
+}
+
+/// The reference of the ledger's password that the list of `--secret-ref` need not hold: the one
+/// the environment gives, for a ledger the environment names. A ledger that `settings.yaml` names
+/// stays on the list, because a project can write that file.
+fn of_the_operator(
+    reference: Option<&str>,
+    environment: impl Fn(&str) -> Option<String>,
+) -> Option<&str> {
+    reference.filter(|reference| {
+        environment(ENV_LEDGER).is_some()
+            && environment(ENV_SECRET).is_some_and(|value| value.trim() == *reference)
+    })
 }
 
 /// The installation's total, as the environment states it.

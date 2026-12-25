@@ -15,3 +15,8 @@ fn a_space_separated_datetime_with_microseconds_is_read() {
     let at = parse_one("%Y-%m-%d %H:%M:%S.%f", &json!("2024-01-02 03:04:05.123456")).unwrap();
     assert_eq!(at.timestamp_micros(), 1_704_164_645_123_456);
 }
+
+#[test]
+fn a_date_with_an_hour_and_a_wider_letter_is_no_value() {
+    assert_eq!(parse_one("%Y-%m-%dT%H", &json!("2026-01-0é12")), None);
+}

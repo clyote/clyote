@@ -188,7 +188,7 @@ impl EnginePart {
     /// values the template reads and the value it returns are charged against `allowance`.
     pub(super) fn evaluate_bounded(
         &self,
-        ctx: &Context<'_>,
+        context: &Context<'_>,
         page: &Page<'_>,
         allowance: usize,
     ) -> Result<Value> {
@@ -225,7 +225,7 @@ impl EnginePart {
         if charged > allowance {
             return Err(ExecutionError::Budget);
         }
-        let inputs = Self::inputs(ctx, Some(page))?;
+        let inputs = Self::inputs(context, Some(page))?;
         let value = match self.program.evaluate(&inputs) {
             Ok(value) => value,
             Err(Failure::Budget) => return Err(ExecutionError::Budget),
@@ -242,10 +242,10 @@ impl EnginePart {
     }
 
     /// The names a template reads, from the context and, where there is one, the page.
-    fn inputs(ctx: &Context<'_>, page: Option<&Page<'_>>) -> Result<Inputs> {
-        let mut inputs = Inputs::new(ctx.now);
+    fn inputs(context: &Context<'_>, page: Option<&Page<'_>>) -> Result<Inputs> {
+        let mut inputs = Inputs::new(context.now);
         // The page token is the request's, not part of the partition a template reads.
-        let mut visible = ctx.partition.clone();
+        let mut visible = context.partition.clone();
         let token = visible.remove(super::NEXT_PAGE_TOKEN);
         let partition = to_val(&visible)?;
         // `next_page_token` is a mapping once a page was read and `None` before.
@@ -254,18 +254,18 @@ impl EnginePart {
         });
         let from = |value: &Value| to_value(value).map_err(|_| invalid());
         inputs.insert("next_page_token", from(&wrapped)?);
-        inputs.insert("config", to_val(ctx.config)?);
+        inputs.insert("config", to_val(context.config)?);
         inputs.insert("parameters", from(&Value::Object(Map::new()))?);
         inputs.insert("stream_partition", partition);
         // The slice carries the interval beside the partition: `stream_slice.start_time`.
         let mut slice = visible.clone();
-        for (key, value) in ctx.interval {
+        for (key, value) in context.interval {
             slice.entry(key.clone()).or_insert_with(|| value.clone());
         }
         inputs.insert("stream_slice", to_val(&slice)?);
-        inputs.insert("stream_interval", to_val(ctx.interval)?);
-        inputs.insert("stream_state", to_val(ctx.state)?);
-        if let Some(values) = ctx.partition.get(super::COMPONENTS_VALUES) {
+        inputs.insert("stream_interval", to_val(context.interval)?);
+        inputs.insert("stream_state", to_val(context.state)?);
+        if let Some(values) = context.partition.get(super::COMPONENTS_VALUES) {
             inputs.insert("components_values", from(values)?);
         }
         if let Some(page) = page {
@@ -301,18 +301,18 @@ impl EnginePart {
 
     /// A lone `{{ expression }}` keeps its type, anything else is text. A name or key that is not
     /// there, used as a value, is "no value".
-    pub(super) fn evaluate(&self, ctx: &Context<'_>, page: Option<&Page<'_>>) -> Result<Value> {
-        self.evaluate_with(&Self::inputs(ctx, page)?)
+    pub(super) fn evaluate(&self, context: &Context<'_>, page: Option<&Page<'_>>) -> Result<Value> {
+        self.evaluate_with(&Self::inputs(context, page)?)
     }
 
     /// The caller supplies the sanitized URL only for response predicates.
     pub(super) fn evaluate_response_predicate(
         &self,
-        ctx: &Context<'_>,
+        context: &Context<'_>,
         page: &Page<'_>,
         request_url: &str,
     ) -> Result<Value> {
-        let mut inputs = Self::inputs(ctx, Some(page))?;
+        let mut inputs = Self::inputs(context, Some(page))?;
         inputs.insert("request_url", Engine::from(request_url));
         self.evaluate_with(&inputs)
     }
@@ -326,8 +326,8 @@ impl EnginePart {
         }
     }
 
-    pub(super) fn render(&self, ctx: &Context<'_>, page: Option<&Page<'_>>) -> Result<String> {
-        match self.program.render(&Self::inputs(ctx, page)?) {
+    pub(super) fn render(&self, context: &Context<'_>, page: Option<&Page<'_>>) -> Result<String> {
+        match self.program.render(&Self::inputs(context, page)?) {
             Ok(text) => Ok(text),
             Err(Failure::Undefined) => Ok(String::new()),
             Err(Failure::Budget) => Err(ExecutionError::Budget),

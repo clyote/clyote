@@ -147,7 +147,7 @@ impl Template {
 /// Append what `parts` render to `out`; a block renders the branch its condition selects.
 pub(super) fn render_parts(
     parts: &[Part],
-    ctx: &Context<'_>,
+    context: &Context<'_>,
     page: Option<&Page<'_>>,
     out: &mut String,
     undefined_is_empty: bool,
@@ -156,7 +156,7 @@ pub(super) fn render_parts(
         match part {
             Part::Text(text) => out.push_str(text),
             // A request option reads an absent key: undefined, an empty text.
-            Part::Expression(e) => match e.eval(ctx, page)? {
+            Part::Expression(e) => match e.eval(context, page)? {
                 // A slice key the stream does not hold is undefined, and renders empty
                 // in a path as anywhere else.
                 Value::Null
@@ -164,14 +164,14 @@ pub(super) fn render_parts(
                         || matches!(e, Expr::Partition(_) | Expr::Interval(_)) => {}
                 value => out.push_str(&scalar(&value)?),
             },
-            Part::Engine(engine) => out.push_str(&engine.render(ctx, page)?),
+            Part::Engine(engine) => out.push_str(&engine.render(context, page)?),
             Part::If(condition, then, otherwise) => {
-                let branch = if truthy(&condition.eval(ctx, page)?) {
+                let branch = if truthy(&condition.eval(context, page)?) {
                     then
                 } else {
                     otherwise
                 };
-                render_parts(branch, ctx, page, out, undefined_is_empty)?;
+                render_parts(branch, context, page, out, undefined_is_empty)?;
             }
         }
         if out.len() > 16_384 {

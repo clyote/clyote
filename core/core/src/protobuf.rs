@@ -45,6 +45,16 @@ pub fn message_to_json(
     descriptor: &prost_reflect::MessageDescriptor,
     bytes: &[u8],
 ) -> Result<Value, ProtobufFailure> {
+    serialize_message(descriptor, bytes, serde_json::value::Serializer)
+}
+
+/// One message through `serializer`, in the shape every record of a message has.
+#[cfg(feature = "protobuf")]
+fn serialize_message<S: serde::Serializer>(
+    descriptor: &prost_reflect::MessageDescriptor,
+    bytes: &[u8],
+    serializer: S,
+) -> Result<S::Ok, ProtobufFailure> {
     let message = prost_reflect::DynamicMessage::decode(descriptor.clone(), bytes)
         .map_err(|_| ProtobufFailure::Body)?;
     let options = prost_reflect::SerializeOptions::new()
@@ -52,7 +62,7 @@ pub fn message_to_json(
         .use_proto_field_name(true)
         .skip_default_fields(false);
     message
-        .serialize_with_options(serde_json::value::Serializer, &options)
+        .serialize_with_options(serializer, &options)
         .map_err(|_| ProtobufFailure::Body)
 }
 
@@ -156,6 +166,33 @@ impl MessageSchema {
 
     #[cfg(not(feature = "protobuf"))]
     pub fn decode(&self, _body: &[u8]) -> Result<Value, ProtobufFailure> {
+        Err(ProtobufFailure::NotCompiled)
+    }
+
+    /// One body as the JSON text of its record, written to `writer` as it is produced, so a
+    /// writer with a limit stops it before the whole text is in memory.
+    ///
+    /// # Errors
+    /// As [`Self::decode`]; a writer that refuses a byte is [`ProtobufFailure::Body`].
+    #[cfg(feature = "protobuf")]
+    pub fn write_json(
+        &self,
+        body: &[u8],
+        writer: impl std::io::Write,
+    ) -> Result<(), ProtobufFailure> {
+        serialize_message(
+            &self.descriptor,
+            body,
+            &mut serde_json::Serializer::new(writer),
+        )
+    }
+
+    #[cfg(not(feature = "protobuf"))]
+    pub fn write_json(
+        &self,
+        _body: &[u8],
+        _writer: impl std::io::Write,
+    ) -> Result<(), ProtobufFailure> {
         Err(ProtobufFailure::NotCompiled)
     }
 }

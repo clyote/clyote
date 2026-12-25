@@ -4,6 +4,7 @@ use std::sync::{PoisonError, RwLock};
 use serde_json::Value;
 
 use crate::Diagnostic;
+use crate::mapping::value_forms::ValueForms;
 use crate::secrets::SecretRef;
 
 pub mod columns;
@@ -374,6 +375,13 @@ pub trait SourceAdapter: Send + Sync {
     /// What the rows are. No default: a table source also names its columns, see
     /// [`SourceSink::columns`](crate::protect::SourceSink::columns).
     fn record_shape(&self) -> RecordShape;
+
+    /// The forms the columns of a selected stream take, for
+    /// [`SourceSink::value_forms`](crate::protect::SourceSink::value_forms). It is asked of the
+    /// plan a run is loaded into. By default no column takes a number.
+    fn value_forms(&self, _stream_index: usize) -> ValueForms {
+        ValueForms::default()
+    }
 
     /// What this source takes in a stream's [`row_filter`] `where`. `None` (the default): the key
     /// is refused, because the source does not read a table of a database.
@@ -751,6 +759,10 @@ pub fn execute_selected(
     selected_id: &str,
     mut context: SourceRunContext<'_>,
 ) -> Executed {
+    for stream in &context.selected_streams {
+        let forms = built_in.value_forms(stream.source_index);
+        context.sink.set_value_forms(stream.source_index, forms);
+    }
     if selected_id == built_in.source_type() {
         context.sink.set_shape(built_in.record_shape());
         return noting_unseen(built_in, context);

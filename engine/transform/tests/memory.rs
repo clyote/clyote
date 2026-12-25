@@ -5,8 +5,8 @@
 //! allocator affects its whole binary, so the measurement lives in this test binary and no other
 //! sees it. The allocator counts requested bytes, not RSS.
 //!
-//! The workload is the one the audit measured: rows of about 365 bytes, one projection that keeps
-//! every row and one aggregation into 50 groups.
+//! The workload is rows of about 365 bytes, one projection that keeps every row and one
+//! aggregation into 50 groups.
 //!
 //! Scenarios run one at a time under `SERIAL`, and each resets the peak before its measured run. A
 //! reported peak is the highest live heap during the run minus the live heap when it started.
@@ -28,15 +28,14 @@ use clyote_transform::{Batches, Limits, Relation, TransformError};
 
 /// Rows in the small run. The large run has `SCALE` times as many.
 const N: usize = 25_000;
-/// Growth factor between the small and the large run: 100 thousand to 400 thousand rows in the
-/// audit, a quarter of that here so that a debug build stays quick.
+/// Growth factor between the small and the large run: 25 thousand to 100 thousand rows, few
+/// enough for a debug build to stay quick.
 const SCALE: usize = 4;
 /// Rows in one input batch.
 const BATCH_ROWS: usize = 1_000;
 
 /// A streaming run's peak may grow by at most this factor while its input grows `SCALE` times: the
-/// acceptance of the finding (the peak at 400 thousand rows within 1.25 times the peak at 100
-/// thousand), and the factor the extractor's streaming modes are held to.
+/// factor the extractor's streaming modes are held to.
 const STREAMING_PEAK_RATIO: f64 = 1.25;
 /// Absolute ceiling on a streaming run's peak heap above baseline. Measured: 5.9 to 6.2 MiB with
 /// batches of `BATCH_ROWS` rows of about 365 bytes.
@@ -47,10 +46,10 @@ const STREAMING_PEAK_CEILING_BYTES: usize = 16 * 1024 * 1024;
 const BUFFERING_MIN_RATIO: f64 = 3.0;
 
 const PROJECTION: &str = "SELECT id, upper(name) AS name_upper, updated_at, status, \
-    amount * 2 AS amount_dobro, CAST(length(description) AS BIGINT) AS description_len \
+    amount * 2 AS amount_twice, CAST(length(description) AS BIGINT) AS description_len \
     FROM items WHERE id IS NOT NULL";
-const AGGREGATION: &str = "SELECT coalesce(category, 'sem-categoria') AS category, \
-    CAST(count(*) AS BIGINT) AS itens, sum(amount) AS amount_total FROM items GROUP BY 1";
+const AGGREGATION: &str = "SELECT coalesce(category, 'uncategorized') AS category, \
+    CAST(count(*) AS BIGINT) AS tally, sum(amount) AS amount_total FROM items GROUP BY 1";
 
 // ---------------------------------------------------------------------------
 // Counting allocator
@@ -221,7 +220,7 @@ fn streaming_peak(rows: usize) -> usize {
         &inputs,
         &[
             ("items_clean", PROJECTION),
-            ("items_por_categoria", AGGREGATION),
+            ("items_in_categories", AGGREGATION),
         ],
         &limits(),
         None,
@@ -233,13 +232,13 @@ fn streaming_peak(rows: usize) -> usize {
     )
     .expect("the run succeeds");
     assert_eq!(received["items_clean"], rows);
-    assert_eq!(received["items_por_categoria"], 50);
+    assert_eq!(received["items_in_categories"], 50);
     peak_since(baseline)
 }
 
-/// The finding: `clyote-transform` held its whole input and each whole output, so its memory grew with the
-/// number of rows. A streaming run reads and hands over a few batches at a time, so four times the
-/// rows must not take more than `STREAMING_PEAK_RATIO` times the heap.
+/// A streaming run reads and hands over a few batches at a time, and holds neither its whole input
+/// nor a whole output, so four times the rows must not take more than `STREAMING_PEAK_RATIO` times
+/// the heap.
 #[test]
 fn a_streaming_run_does_not_grow_with_the_input() {
     let _serial = serial();
@@ -279,7 +278,7 @@ fn held_peak(rows: usize) -> usize {
         &inputs,
         &[
             ("items_clean", PROJECTION),
-            ("items_por_categoria", AGGREGATION),
+            ("items_in_categories", AGGREGATION),
         ],
         &limits(),
     )

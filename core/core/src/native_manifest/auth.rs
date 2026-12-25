@@ -1,5 +1,6 @@
 //! Lowering of the `auth` block: static, OAuth, signed JWT, selective and session-token authenticators.
 
+use super::records::lower_body;
 use super::*;
 
 pub(super) fn lower_auth(

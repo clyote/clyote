@@ -64,14 +64,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let page_records = records.len() + dropped_after_reset + dropped_beyond;
         // The records removed before this point were read to be removed.
         let removed_read = dropped_after_reset + dropped_beyond + client_filtered;
-        if !parent && let Some(sample_limit) = self.sample_max_records {
-            let remaining = sample_limit.saturating_sub(self.sample_records_taken);
-            if records.len() > remaining {
-                records.truncate(remaining);
-                originals.values.truncate(remaining);
-                self.sample_truncated = true;
-            }
-        }
         crate::sources::failure::set_step("normalize");
         // The raw payload column says the record "as the source sent it": a record the
         // normalization converted keeps its text from before, which rides to the mapper in the
@@ -254,9 +246,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             }
         }
         self.report.records += record_count;
-        if !parent && self.sample_max_records.is_some() {
-            self.sample_records_taken = self.sample_records_taken.saturating_add(record_count);
-        }
         // A source-schema mismatch does not suppress a record.
         if let Some(observation) = source_schema_observation {
             self.report.schemas_validated += observation.matching;
@@ -301,9 +290,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let Some(position) = self.plan.selected.iter().position(|i| *i == window.index) else {
             return Ok(None);
         };
-        if !self.sample_compute_cursor
-            && self.plan.selected_modes[position] != SyncMode::Incremental
-        {
+        if self.plan.selected_modes[position] != SyncMode::Incremental {
             return Ok(None);
         }
         let Some(cursor) = window.stream.cursor.as_ref() else {

@@ -21,7 +21,7 @@ use hyper::HeaderMap;
 use hyper::body::Incoming;
 use serde_json::{Value, json};
 
-use super::multi::{Host, HostedPipeline, HostedRunner, SystemWallClock};
+use super::multi::{Host, HostedPipeline, HostedRunner, SystemWallClock, loop_refused};
 use super::project::{self, ServeProject, Trigger};
 use super::readiness::{self, Readiness};
 use super::routes::{Reply, read_limited};
@@ -551,6 +551,7 @@ fn pipeline_args(args: &ServeArgs, pipeline: &Path) -> ServeArgs {
         // A serve project hosts no listener: a pipeline with a webhook stream is refused
         // when its run starts, with the code that names the missing setting.
         webhook: Default::default(),
+        given: args.given,
     }
 }
 
@@ -560,7 +561,7 @@ fn refuse(message: &str) -> ExitCode {
 }
 
 /// Serve the pipelines of the serve project at `path` until SIGTERM.
-pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
+pub(super) fn serve_project(mut args: ServeArgs, path: &Path) -> ExitCode {
     if super::configured_pipeline_digest().is_some() {
         return refuse(
             "clyote serve --serve-project refuses CLYOTE_PIPELINE_CONFIG_SHA256: pin each pipeline with the sha256 of its entry",
@@ -571,19 +572,34 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
             "clyote serve --serve-project refuses CLYOTE_MANIFEST_SHA256: a single manifest pin cannot select several pipelines",
         );
     }
+    // What is the whole process's is in the file beside the serve project, not in a Pipeline's.
+    let beside = project::settings_beside(path);
+    if let Ok(Some(settings)) = &beside {
+        clyote_runtime::cli::settings_log(settings);
+        // Of `serve`, the address and the port count here: `limits` size the runs.
+        (args.bind, args.port) = args.address(Some(settings));
+    }
+    // Before the runs are sized; `limits` of the project win over it.
+    clyote_core::settings::pin_process(beside.as_ref().ok().cloned().flatten());
     let load = |pipeline: &Path| super::load_selected_pipeline(Some(pipeline));
     let project = match project::read(path, &load, &args.resources) {
         Ok(project) => project,
         Err(failure) => {
-            eprintln!("clyote serve configuration is invalid");
+            eprintln!("{}", super::CONFIGURATION_INVALID);
             eprint!("{}", failure.stderr_text());
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
+    // A file that is in the folder of no listed Pipeline: no load has said what is wrong with it.
+    if let Err(failure) = beside {
+        eprintln!("{}", super::CONFIGURATION_INVALID);
+        eprint!("{}", failure.stderr_text());
+        return ExitCode::from(EXIT_NOT_STARTED);
+    }
     let transform_program = match transform::startup_check(&project) {
         Ok(program) => program,
         Err(diagnostics) => {
-            eprintln!("clyote serve configuration is invalid");
+            eprintln!("{}", super::CONFIGURATION_INVALID);
             eprintln!("{}", Value::Array(diagnostics));
             return ExitCode::from(EXIT_NOT_STARTED);
         }
@@ -656,7 +672,13 @@ pub(super) fn serve_project(args: ServeArgs, path: &Path) -> ExitCode {
         transform: transform_program,
     };
     let (host, hosted) = build(&args, &project, parts);
-    let loops = host.spawn_loops();
+    let loops = match host.spawn_loops() {
+        Ok(loops) => loops,
+        Err(pipeline_id) => {
+            stopping.store(true, Ordering::SeqCst);
+            return refuse(&loop_refused(&format!("the timer of `{pipeline_id}`")));
+        }
+    };
     let mut maintenance_workers = Vec::new();
     for (entry, pass) in project.entries.iter().zip(maintenance_passes) {
         let (Some((policy, pass)), Some(pipeline)) = (pass, host.pipeline(entry.pipeline_id()))

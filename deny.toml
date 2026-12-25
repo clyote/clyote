@@ -44,9 +44,9 @@ allow = [
 ]
 confidence-threshold = 0.93
 
-# Workspace crates carry `Apache-2.0`, which is in the allow list above. Every
-# workspace crate sets `publish = false`, so the license check skips them and judges only the
-# dependency graph.
+# Workspace crates carry `Apache-2.0`, which is in the allow list above. `ignore` leaves out of the
+# license check only those that set `publish = false`; the crates of the `clyote` command are
+# published and are checked like any dependency.
 [licenses.private]
 ignore = true
 
@@ -55,11 +55,11 @@ multiple-versions = "warn"
 # Path dependencies are the workspace crates; registry crates must state a version requirement.
 wildcards = "deny"
 allow-wildcard-paths = true
-# NFR-9: one TLS stack, rustls. `openssl-probe` is a certificate-path helper, not OpenSSL, and stays allowed.
+# One TLS stack, rustls. `openssl-probe` is a certificate-path helper, not OpenSSL, and stays allowed.
 deny = [
-    { crate = "openssl", use-instead = "rustls", reason = "NFR-9: one TLS stack, rustls" },
-    { crate = "openssl-sys", use-instead = "rustls", reason = "NFR-9: one TLS stack, rustls" },
-    { crate = "native-tls", use-instead = "rustls", reason = "NFR-9: one TLS stack, rustls" },
+    { crate = "openssl", use-instead = "rustls", reason = "one TLS stack, rustls" },
+    { crate = "openssl-sys", use-instead = "rustls", reason = "one TLS stack, rustls" },
+    { crate = "native-tls", use-instead = "rustls", reason = "one TLS stack, rustls" },
 ]
 
 [sources]

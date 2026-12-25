@@ -18,6 +18,17 @@ enrich:
   token_limit: 1000000
   token_limit_period: month
   token_ledger: gs://acme-control/tokens
+log:
+  level: warn
+  format: json
+secrets:
+  expiry_notice_days: 30
+resources:
+  instance_memory_bytes: 2147483648
+serve:
+  bind: 0.0.0.0
+  port: 8080
+  max_active_runs: 2
 ";
 
 const HEAD: &str = "api_version: clyote/v1\nkind: settings\n";
@@ -74,6 +85,14 @@ fn every_key_is_read() {
         Some("gs://acme-control/tokens".to_owned())
     );
     assert_eq!(settings.token_variable("CLYOTE_CONTROL_BUCKET"), None);
+    assert_eq!(settings.log_level(), Some("warn"));
+    assert_eq!(settings.log_format(), Some("json"));
+    assert_eq!(settings.expiry_notice_days(), Some(30));
+    assert_eq!(settings.instance_memory_bytes(), Some(2_147_483_648));
+    assert_eq!(settings.dedup_spill_dir(), None);
+    assert_eq!(settings.serve_bind(), Some("0.0.0.0"));
+    assert_eq!(settings.serve_port(), Some(8080));
+    assert_eq!(settings.serve_max_active_runs(), Some(2));
     // A file with no default at all is a file of settings too.
     assert!(parse(HEAD).unwrap().control().is_none());
 }
@@ -342,6 +361,117 @@ fn the_control_settings_are_those_of_the_destination_manifests_and_the_schema() 
     let top: std::collections::BTreeSet<String> =
         TOP_FIELDS.iter().map(|name| (*name).to_owned()).collect();
     assert_eq!(keys(&schema["properties"]), top);
+}
+
+#[test]
+fn a_log_word_that_is_not_one_and_a_key_the_block_does_not_know_are_refused() {
+    let block = |lines: &str| format!("{HEAD}log:\n{lines}");
+    for (lines, path) in [
+        ("  level: WARN\n", "/log/level"),
+        ("  level: 2\n", "/log/level"),
+        ("  format: text\n", "/log/format"),
+    ] {
+        assert_eq!(
+            codes(&block(lines)),
+            [("CLY-SETTINGS-INVALID", path.to_owned())],
+            "{lines}"
+        );
+    }
+    assert_eq!(
+        codes(&block("  colour: none\n")),
+        [("CLY-DOCUMENT-UNKNOWN-FIELD", "/log/colour".to_owned())]
+    );
+    assert_eq!(
+        codes(&format!("{HEAD}log: warn\n")),
+        [("CLY-SETTINGS-INVALID", "/log".to_owned())]
+    );
+}
+
+#[test]
+fn expiry_notice_days_is_a_number_of_days_up_to_a_year() {
+    let block = |value: &str| format!("{HEAD}secrets:\n  expiry_notice_days: {value}\n");
+    for value in ["0", "365"] {
+        assert!(parse(&block(value)).is_ok(), "{value}");
+    }
+    for value in ["366", "-1", "1.5", "\"30\""] {
+        assert_eq!(
+            codes(&block(value)),
+            [(
+                "CLY-SETTINGS-INVALID",
+                "/secrets/expiry_notice_days".to_owned()
+            )],
+            "{value}"
+        );
+    }
+    assert_eq!(
+        codes(&format!("{HEAD}secrets:\n  backend: env\n")),
+        [("CLY-DOCUMENT-UNKNOWN-FIELD", "/secrets/backend".to_owned())]
+    );
+}
+
+#[test]
+fn resources_take_a_memory_in_range_and_an_absolute_folder() {
+    let block = |lines: &str| format!("{HEAD}resources:\n{lines}");
+    let folder = std::env::temp_dir().join("spill");
+    let settings = parse(&block(&format!(
+        "  dedup_spill_dir: {}\n",
+        folder.display()
+    )))
+    .unwrap();
+    assert_eq!(settings.dedup_spill_dir(), Some(folder.as_path()));
+    for bytes in ["67108864", "1099511627776"] {
+        assert!(parse(&block(&format!("  instance_memory_bytes: {bytes}\n"))).is_ok());
+    }
+    for bytes in ["67108863", "1099511627777", "2Gi"] {
+        assert_eq!(
+            codes(&block(&format!("  instance_memory_bytes: {bytes}\n"))),
+            [(
+                "CLY-SETTINGS-INVALID",
+                "/resources/instance_memory_bytes".to_owned()
+            )],
+            "{bytes}"
+        );
+    }
+    for folder in ["spill", "./spill", "7"] {
+        assert_eq!(
+            codes(&block(&format!("  dedup_spill_dir: {folder}\n"))),
+            [(
+                "CLY-SETTINGS-INVALID",
+                "/resources/dedup_spill_dir".to_owned()
+            )],
+            "{folder}"
+        );
+    }
+    assert_eq!(
+        codes(&block("  memory_limit_bytes: 1\n")),
+        [(
+            "CLY-DOCUMENT-UNKNOWN-FIELD",
+            "/resources/memory_limit_bytes".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn serve_takes_an_address_a_port_and_a_number_of_runs() {
+    let block = |lines: &str| format!("{HEAD}serve:\n{lines}");
+    for (lines, path) in [
+        ("  bind: \"\"\n", "/serve/bind"),
+        ("  bind: 127.0.0.1 8080\n", "/serve/bind"),
+        ("  port: 0\n", "/serve/port"),
+        ("  port: 65536\n", "/serve/port"),
+        ("  max_active_runs: 0\n", "/serve/max_active_runs"),
+        ("  max_active_runs: 4294967296\n", "/serve/max_active_runs"),
+    ] {
+        assert_eq!(
+            codes(&block(lines)),
+            [("CLY-SETTINGS-INVALID", path.to_owned())],
+            "{lines}"
+        );
+    }
+    assert_eq!(
+        codes(&block("  token: env:SERVE_TOKEN\n")),
+        [("CLY-DOCUMENT-UNKNOWN-FIELD", "/serve/token".to_owned())]
+    );
 }
 
 #[test]

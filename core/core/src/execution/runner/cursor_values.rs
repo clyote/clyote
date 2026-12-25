@@ -198,9 +198,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let Some(position) = self.plan.selected.iter().position(|i| *i == window.index) else {
             return Ok(page);
         };
-        if !self.sample_compute_cursor
-            && self.plan.selected_modes[position] != SyncMode::Incremental
-        {
+        if self.plan.selected_modes[position] != SyncMode::Incremental {
             return Ok(page);
         }
         let stream = window.stream;

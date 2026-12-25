@@ -639,12 +639,12 @@ fn value_at_output_path(record: &Value, path: &[String]) -> Option<Value> {
         None => record
             .get(clyote_core::output_contract::PAYLOAD_COLUMN)
             .and_then(Value::as_str)
-            .and_then(|envelope| serde_json::from_str::<Value>(envelope).ok())
+            .and_then(|envelope| clyote_core::parse_strict_json(envelope.as_bytes()).ok())
             .and_then(|parsed| parsed.get(first).cloned())?,
     };
     for field in &path[1..] {
         if let Some(json) = value.as_str() {
-            value = serde_json::from_str(json).ok()?;
+            value = clyote_core::parse_strict_json(json.as_bytes()).ok()?;
         }
         value = value.get(field)?.clone();
     }

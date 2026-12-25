@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn masks_the_text_and_the_encoded_forms() {
-        let secret = "TOKEN_SINTETICO_FASE1";
+        let secret = "SYNTHETIC_TOKEN_PHASE1";
         let mask = Mask::new(&[secret.to_owned()]);
         let plain = format!("Authorization: Bearer {secret}");
         let encoded = STANDARD_NO_PAD.encode(secret);

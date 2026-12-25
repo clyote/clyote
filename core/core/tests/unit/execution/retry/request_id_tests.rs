@@ -1,4 +1,4 @@
-//! The provider's request ID in a failure (review decision D-05). A response header on an
+//! The provider's request ID in a failure. A response header on an
 //! allow-list (`x-request-id`, `cf-ray`, `x-amzn-requestid`) reaches the diagnostic as one bounded
 //! string, so an operator can quote it to the provider. No other header, and no URL or body, does.
 use super::status_table_tests::{Run, Step, drive, drive_with, fast, manifest, ok_step};
@@ -22,7 +22,7 @@ fn request_id(run: &Run) -> Option<String> {
 }
 
 #[test]
-fn d05_the_first_usable_allow_listed_header_is_kept() {
+fn the_first_usable_allow_listed_header_is_kept() {
     for (headers, expected) in [
         (vec![("x-request-id", "req-123")], "req-123"),
         (
@@ -72,7 +72,7 @@ fn d05_the_first_usable_allow_listed_header_is_kept() {
 }
 
 #[test]
-fn d05_a_long_value_is_cut_to_128_bytes() {
+fn a_long_value_is_cut_to_128_bytes() {
     let long: &'static str = Box::leak("a1".repeat(100).into_boxed_str());
     let run = drive(
         Some(fast()),
@@ -85,7 +85,7 @@ fn d05_a_long_value_is_cut_to_128_bytes() {
 }
 
 #[test]
-fn d05_a_value_that_is_not_visible_ascii_is_never_kept() {
+fn a_value_that_is_not_visible_ascii_is_never_kept() {
     for value in [
         "a\u{7f}b",
         "caf\u{e9}",
@@ -100,7 +100,7 @@ fn d05_a_value_that_is_not_visible_ascii_is_never_kept() {
 }
 
 #[test]
-fn d05_no_other_header_reaches_the_diagnostic() {
+fn no_other_header_reaches_the_diagnostic() {
     let run = drive(
         Some(fast()),
         vec![failure(
@@ -121,7 +121,7 @@ fn d05_no_other_header_reaches_the_diagnostic() {
 }
 
 #[test]
-fn d05_the_id_is_the_one_of_the_last_response_and_a_later_response_without_one_clears_it() {
+fn the_id_is_the_one_of_the_last_response_and_a_later_response_without_one_clears_it() {
     let run = drive(
         Some(fast()),
         vec![
@@ -143,7 +143,7 @@ fn d05_the_id_is_the_one_of_the_last_response_and_a_later_response_without_one_c
 }
 
 #[test]
-fn d05_a_transport_failure_has_no_request_id() {
+fn a_transport_failure_has_no_request_id() {
     let run = drive(
         Some(fast()),
         vec![
@@ -156,7 +156,7 @@ fn d05_a_transport_failure_has_no_request_id() {
 }
 
 #[test]
-fn d05_a_wait_that_does_not_fit_still_names_the_request_that_asked_for_it() {
+fn a_wait_that_does_not_fit_still_names_the_request_that_asked_for_it() {
     let run = drive_with(
         manifest(None, false),
         vec![
@@ -173,7 +173,7 @@ fn d05_a_wait_that_does_not_fit_still_names_the_request_that_asked_for_it() {
 }
 
 #[test]
-fn d05_a_response_that_is_not_judged_by_headers_alone_keeps_the_id_too() {
+fn a_response_that_is_not_judged_by_headers_alone_keeps_the_id_too() {
     // An oversized body stops the run at the budget; the status line and headers had arrived.
     let run = drive(
         Some(fast()),
@@ -197,7 +197,7 @@ fn written(extra: Value) -> Value {
 }
 
 #[test]
-fn d05_the_persisted_record_reads_with_and_without_the_field() {
+fn the_persisted_record_reads_with_and_without_the_field() {
     // A record written before the field existed.
     let old: SourceHttpDiagnostic = serde_json::from_value(written(json!({}))).unwrap();
     assert!(old.is_valid());
@@ -215,7 +215,7 @@ fn d05_the_persisted_record_reads_with_and_without_the_field() {
 }
 
 #[test]
-fn d05_a_persisted_request_id_outside_the_bound_is_invalid() {
+fn a_persisted_request_id_outside_the_bound_is_invalid() {
     for bad in [
         "".to_owned(),
         "has space".to_owned(),

@@ -541,6 +541,14 @@ impl Workdir {
         {
             self.derived_root(directory, argument)?;
         }
+        // The folder a DuckDB destination spills to. DuckDB reads a relative one from the folder of
+        // the process, which is the working directory, and not from the Pipeline's.
+        if let Some(path) = block
+            .pointer("/config/temp_directory")
+            .and_then(Value::as_str)
+        {
+            self.inside(&self.root, path, argument)?;
+        }
         // A `kafka`, `pubsub` or `sheets` destination may keep its control records in a local
         // directory, which a run writes.
         if let Some(control) = block.pointer("/config/control")
@@ -899,6 +907,32 @@ mod tests {
         let outside = dir.join("outside/control").display().to_string();
         let path = bundle(&dir, "", "", API, &kafka(outside));
         assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Write)),
+            PATH_OUTSIDE
+        );
+    }
+
+    #[test]
+    fn a_spill_folder_outside_is_refused_for_a_tool_that_writes() {
+        let (dir, workdir) = sandbox("spill");
+        let duckdb = |folder: String| {
+            format!(
+                "  manifest: duckdb\n  config:\n    path: data.duckdb\n    temp_directory: {folder}\n"
+            )
+        };
+        let inside = dir.join("work/spill").display().to_string();
+        let path = bundle(&dir, "", "", API, &duckdb(inside));
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Write), Ok(()));
+        let outside = dir.join("outside/spill").display().to_string();
+        let path = bundle(&dir, "", "", API, &duckdb(outside));
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Read), Ok(()));
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Write)),
+            PATH_OUTSIDE
+        );
+        // A relative folder is read from the working directory, not from the Pipeline's folder.
+        let path = bundle(&dir, "", "", API, &duckdb("../spill".to_owned()));
         assert_eq!(
             code(workdir.pipeline(&path, "/c", Use::Write)),
             PATH_OUTSIDE

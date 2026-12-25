@@ -226,7 +226,7 @@ pub trait SecretBackend {
     fn access(&mut self, resource: &str, timeout: Duration) -> Result<SecretValue>;
 
     /// The write side, for runtimes granted permission to add a version to the pipeline's
-    /// named secrets (AD-7). A read-only runtime keeps the default, and a manifest whose OAuth
+    /// named secrets. A read-only runtime keeps the default, and a manifest whose OAuth
     /// authenticator rotates its refresh token is then refused when the run starts.
     fn writer(&mut self) -> Option<&mut dyn SecretWritePort> {
         None
@@ -796,10 +796,16 @@ pub struct BudgetRefusal {
     pub requests: usize,
     /// The value of the limit that ended the run, when the limit is a count of `limits`.
     pub ceiling: Option<usize>,
+    /// The least value of that limit that would have let the run go on, when the run knows it: the
+    /// partitions of a stream are counted before the first is read.
+    pub needed: Option<usize>,
     /// Of `max_pages` and `max_requests`, the other one allows no more than `ceiling`: raising
     /// the first alone would stop the run at the same place.
     pub paired: bool,
 }
+
+/// The most `limits.max_partitions` may be.
+pub(super) const MAX_PARTITIONS: usize = 10_000;
 
 impl BudgetRefusal {
     /// The limit that ended the run, its value and what raises it.
@@ -814,6 +820,19 @@ impl BudgetRefusal {
         let Some(ceiling) = self.ceiling else {
             return self.limit.remedy().to_owned();
         };
+        match self.needed {
+            Some(needed) if needed <= MAX_PARTITIONS => {
+                return format!(
+                    "The stream has at least {needed} partitions or windows and {key} is {ceiling}. Raise {key} to {needed} or more (at most {MAX_PARTITIONS}), read fewer parents or use a longer step"
+                );
+            }
+            Some(needed) => {
+                return format!(
+                    "The stream has at least {needed} partitions or windows and a run reads at most {MAX_PARTITIONS}, so raising {key} ({ceiling}) is not enough. Read fewer parents or use a longer step"
+                );
+            }
+            None => {}
+        }
         if !self.paired {
             return format!("The run reached {key} ({ceiling}). {}", self.limit.remedy());
         }

@@ -197,6 +197,19 @@ fn shape(path: impl Into<String>) -> ValidationFailure {
     ValidationFailure(vec![diagnostic(SHAPE, path.into(), SHAPE_MESSAGE)])
 }
 
+/// The `settings.yaml` beside the serve project file `file`; `None` when there is none.
+pub(crate) fn settings_beside(
+    file: &Path,
+) -> Result<Option<clyote_core::settings::Settings>, ValidationFailure> {
+    let folder = std::path::absolute(file)
+        .ok()
+        .and_then(|file| file.parent().map(Path::to_path_buf));
+    match folder {
+        Some(folder) => clyote_core::settings::of_folder(&folder),
+        None => Ok(None),
+    }
+}
+
 /// Read and check the serve project at `path`, loading each listed document with `load` and
 /// checking the flags' resource options against the process's split.
 pub(crate) fn read(

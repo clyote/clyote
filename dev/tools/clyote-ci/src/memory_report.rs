@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::{collections::BTreeMap, path::PathBuf};
 
 const PRODUCTION: &str = "production-binary";
-const NFR9_LINE: &str = "NFR-9 (prd.md) requires the production-binary row `gate_cli_run_gcs` at 512 MiB to stay below 409 MiB (80%). The gate margin is 350 MiB (68%).";
+const TARGET_LINE: &str = "The production-binary row `gate_cli_run_gcs` at 512 MiB must stay below 409 MiB (80%). The gate margin is 350 MiB (68%).";
 
 struct Summary {
     limit: u64,
@@ -334,7 +334,7 @@ fn limit_section(s: &Summary) -> Vec<String> {
     vec![
         format!("### {} MiB", s.limit),
         format!("#### Production binary\n\n{production_block}"),
-        format!("#### Worst cgroup peak share\n\n{share_block}\n\n{NFR9_LINE}"),
+        format!("#### Worst cgroup peak share\n\n{share_block}\n\n{TARGET_LINE}"),
         format!("#### Failures\n\n{failures_block}"),
     ]
 }

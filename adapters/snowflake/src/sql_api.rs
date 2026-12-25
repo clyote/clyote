@@ -1,5 +1,5 @@
 //! Snowflake SQL API v2 client:
-//! - `POST /api/v2/statements` with `requestId` (UUID) and `retry=true` on idempotent retries.
+//! - `POST /api/v2/statements` with `requestId` (UUID).
 //! - Asynchronous statement polling via `GET /api/v2/statements/{statementHandle}`.
 //! - Pure-Rust HTTPS through the shared hardened client (no Snowflake driver, no C library).
 
@@ -124,10 +124,11 @@ impl SnowflakeHttpPort for ReqwestSnowflakeHttp {
         if let Some(b) = body {
             req = req.body(b.to_owned());
         }
-        let resp = req.send().map_err(|error| send_failure(&error))?;
-        let status = resp.status().as_u16();
+        let response = req.send().map_err(|error| send_failure(&error))?;
+        let status = response.status().as_u16();
         let mut bytes = Vec::new();
-        resp.take(MAX_RESPONSE_BYTES + 1)
+        response
+            .take(MAX_RESPONSE_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| SqlApiError::Transport("the answer could not be read".to_owned()))?;
         if bytes.len() as u64 > MAX_RESPONSE_BYTES {
@@ -249,14 +250,14 @@ pub(crate) fn reason(error: &SqlApiError) -> clyote_core::destinations::signals:
 }
 
 /// Classify an HTTP response from `/api/v2/statements` into a [`PollState`].
-pub fn classify_response(resp: &SqlApiHttpResponse) -> Result<PollState, SqlApiError> {
-    let parsed: Option<StatementResponse> = serde_json::from_str(&resp.body).ok();
+pub fn classify_response(response: &SqlApiHttpResponse) -> Result<PollState, SqlApiError> {
+    let parsed: Option<StatementResponse> = serde_json::from_str(&response.body).ok();
     let msg = parsed
         .as_ref()
         .and_then(|p| p.message.clone())
-        .unwrap_or_else(|| resp.body.clone());
+        .unwrap_or_else(|| response.body.clone());
 
-    match resp.status {
+    match response.status {
         200 => {
             // Only the first partition of a result is in the response. This client reads small
             // results, so a result that spans more is refused instead of being read in part.
@@ -279,7 +280,7 @@ pub fn classify_response(resp: &SqlApiHttpResponse) -> Result<PollState, SqlApiE
             Ok(PollState::Pending { handle })
         }
         408 | 429 | 500 | 502 | 503 | 504 => Ok(PollState::RetryableError {
-            status: resp.status,
+            status: response.status,
             message: msg,
         }),
         status => Ok(PollState::PermanentError {
@@ -304,18 +305,16 @@ pub struct SqlApiConfig {
 }
 
 /// Submit a statement (or multi-statement block) with an explicit `request_id` and poll until completion.
-#[allow(clippy::too_many_arguments)]
 pub fn execute_statement(
     http: &mut dyn SnowflakeHttpPort,
-    cfg: &SqlApiConfig,
+    config: &SqlApiConfig,
     sql: &str,
     statement_count: usize,
     bindings: Option<&BTreeMap<String, BindParam>>,
     request_id: &str,
-    is_retry: bool,
     now_secs: i64,
 ) -> Result<Option<Vec<Vec<Option<String>>>>, SqlApiError> {
-    let (auth_val, token_type) = auth_headers(&cfg.auth, now_secs)?;
+    let (auth_val, token_type) = auth_headers(&config.auth, now_secs)?;
     let mut headers = vec![
         ("Authorization".to_owned(), auth_val),
         ("Content-Type".to_owned(), "application/json".to_owned()),
@@ -352,35 +351,32 @@ pub fn execute_statement(
     let payload = StatementRequest {
         statement: sql,
         timeout: Some(300),
-        database: Some(&cfg.database),
-        schema: Some(&cfg.schema),
-        warehouse: cfg.warehouse.as_deref(),
-        role: cfg.role.as_deref(),
+        database: Some(&config.database),
+        schema: Some(&config.schema),
+        warehouse: config.warehouse.as_deref(),
+        role: config.role.as_deref(),
         parameters: Some(params),
         bindings: api_bindings,
     };
     let body_json =
         serde_json::to_string(&payload).map_err(|e| SqlApiError::InvalidResponse(e.to_string()))?;
 
-    let base = cfg.base_url.trim_end_matches('/');
-    let mut url = format!("{base}/api/v2/statements?async=true&requestId={request_id}");
-    if is_retry {
-        url.push_str("&retry=true");
-    }
+    let base = config.base_url.trim_end_matches('/');
+    let url = format!("{base}/api/v2/statements?async=true&requestId={request_id}");
 
-    let resp = http.send(SqlApiMethod::Post, &url, &headers, Some(&body_json))?;
-    let mut state = classify_response(&resp)?;
+    let response = http.send(SqlApiMethod::Post, &url, &headers, Some(&body_json))?;
+    let mut state = classify_response(&response)?;
 
-    for _ in 0..cfg.max_polls {
+    for _ in 0..config.max_polls {
         match state {
             PollState::Succeeded(data) => return Ok(data),
             PollState::Pending { handle } => {
-                if !cfg.poll_interval.is_zero() {
-                    std::thread::sleep(cfg.poll_interval);
+                if !config.poll_interval.is_zero() {
+                    std::thread::sleep(config.poll_interval);
                 }
                 let poll_url = format!("{base}/api/v2/statements/{handle}");
-                let poll_resp = http.send(SqlApiMethod::Get, &poll_url, &headers, None)?;
-                state = classify_response(&poll_resp)?;
+                let poll_response = http.send(SqlApiMethod::Get, &poll_url, &headers, None)?;
+                state = classify_response(&poll_response)?;
             }
             PollState::RetryableError { status, message }
             | PollState::PermanentError { status, message } => {

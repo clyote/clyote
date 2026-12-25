@@ -330,12 +330,9 @@ impl RecordSink for RepairSink {
                     let value = row.entry(name.clone()).or_insert(Value::Null);
                     if column["format"] == "date-time"
                         && let Some(text) = value.as_str()
-                        && let Ok(at) = chrono::DateTime::parse_from_rfc3339(text)
+                        && let Some(stored) = crate::time::stored_instant(text)
                     {
-                        *value = Value::String(
-                            at.with_timezone(&Utc)
-                                .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
-                        );
+                        *value = Value::String(stored);
                     }
                 }
             }
@@ -546,7 +543,7 @@ fn a_repair_reads_its_windows_from_the_range_and_not_from_the_configuration() {
     assert_eq!((report.windows, report.counts.rows_written), (3, 6));
     assert_eq!(report.run_id, "repair-r1-1");
     let after = pointer_of(&store);
-    // R1: the live cursor is byte for byte what the live run left, and so is the view's identity.
+    // The live cursor is byte for byte what the live run left, and so is the view's identity.
     assert_eq!(
         serde_json::to_vec(&after.cursor_states).unwrap(),
         serde_json::to_vec(&before.cursor_states).unwrap()
@@ -1192,6 +1189,23 @@ fn seeded_parquet(
     shared: &SharedStaged,
     initial_rows: Vec<Value>,
 ) -> DedupStore {
+    seeded_parquet_to(
+        plan,
+        staged,
+        shared,
+        initial_rows,
+        json!({"id": 999, "date": "2026-09-10", "val": "tail"}),
+    )
+}
+
+/// [`seeded_parquet`] with the row of the last day, which holds the live cursor, as `tail` writes it.
+fn seeded_parquet_to(
+    plan: &ExecutionPlan,
+    staged: &Staged,
+    shared: &SharedStaged,
+    initial_rows: Vec<Value>,
+    tail: Value,
+) -> DedupStore {
     let mut store = DedupStore {
         inner: CommitStore::default(),
         staged: shared.clone(),
@@ -1202,10 +1216,7 @@ fn seeded_parquet(
         (200, json!({"items": []})),
         (200, json!({"items": []})),
         (200, json!({"items": []})),
-        (
-            200,
-            json!({"items": [{"id": 999, "date": "2026-09-10", "val": "tail"}]}),
-        ),
+        (200, json!({ "items": [tail] })),
     ]);
     plan.execute_and_commit_selected_streams(
         &mut store,
@@ -1439,6 +1450,127 @@ fn repair_over_storage_like_view(
         panic!("expected a repair run");
     };
     committed.outcome.report.repair.unwrap().counts
+}
+
+/// A `date-time` cursor column that the source writes without a zone and storage returns as a UTC
+/// instant: the replaced period holds each row once, and the count by data dates every row.
+#[test]
+fn a_replacing_repair_finds_the_rows_of_a_cursor_written_without_a_zone() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": ["integer", "null"]},
+            "date": {"type": "string", "format": "date-time"},
+            "val": {"type": "string"}
+        }
+    });
+    let mut plan = parquet_plan_over(
+        |source| {
+            let cursor = &mut source["streams"][0]["cursor_sync"];
+            cursor["datetime_format"] = json!("%Y-%m-%dT%H:%M:%S");
+            cursor["cursor_granularity"] = json!("PT1S");
+            cursor["start_datetime"] = json!("2026-09-01T00:00:00");
+            cursor["end_datetime"] = json!("2026-09-10T00:00:00");
+        },
+        schema.clone(),
+    );
+    let staged = Staged::default();
+    let shared = SharedStaged::default();
+    let row = |id: i64, day: u32, val: &str| json!({"id": id, "date": format!("2026-09-{day:02}T10:00:00"), "val": val});
+    let mut store = seeded_parquet_to(
+        &plan,
+        &staged,
+        &shared,
+        vec![row(1, 3, "old"), row(2, 4, "old")],
+        json!({"id": 999, "date": "2026-09-10T00:00:00", "val": "tail"}),
+    );
+    let pointer = pointer_of(&store.inner);
+    let resolution = plan
+        .resolve_repair(
+            &RepairRequest {
+                pipeline_id: "test",
+                stream: "items",
+                from: "2026-09-03",
+                to: "2026-09-05",
+                step: "P2D",
+                dedup: RepairDedup::Replace,
+                allow_before_start_date: false,
+                destination_supported: true,
+                now: parse_datetime(NOW).unwrap(),
+            },
+            Some(&pointer),
+        )
+        .unwrap();
+    let run_id = resolution.run_id.clone().unwrap();
+    plan.set_repair(resolution.clone());
+    let mut http = Http::new(vec![(
+        200,
+        json!({"items": [row(1, 3, "new"), row(2, 4, "new")]}),
+    )]);
+    let RepairRunOutcome::Ran(committed) = plan
+        .execute_repair_and_commit(
+            &mut store,
+            "test",
+            "a1".into(),
+            "repair-worker",
+            policy(),
+            &NeverCancelled,
+            &mut http,
+            &mut Secrets::default(),
+            &mut clock_at(NOW),
+            RepairSink::new(&run_id, "a1", &staged)
+                .with_shared(&shared)
+                .reading_like_storage(&schema),
+            &Limits::default(),
+            &BTreeMap::new(),
+            &[],
+        )
+        .unwrap()
+    else {
+        panic!("expected a repair run");
+    };
+    assert_eq!(
+        committed.outcome.report.repair.unwrap().counts.rows_removed,
+        2
+    );
+
+    let after = pointer_of(&store.inner);
+    let mut held = rows_of(&after, &staged, false)
+        .iter()
+        .map(|row| {
+            (
+                row["id"].as_i64().unwrap(),
+                row["val"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+    held.sort();
+    assert_eq!(
+        held,
+        [
+            (1, "new".to_owned()),
+            (2, "new".to_owned()),
+            (999, "tail".to_owned())
+        ]
+    );
+
+    let mut reader = RepairSink::new("count", "count", &staged).reading_like_storage(&schema);
+    let counts = crate::execution::count_view_by_data(
+        &mut store,
+        "test",
+        &resolution,
+        &after,
+        DestinationFormat::Parquet,
+        Duration::from_secs(30),
+        &mut |object: &crate::execution::CommittedObject<'_>,
+              on_rows: &mut dyn FnMut(&[Value]) -> Result<()>| {
+            reader.visit_committed_rows(object, on_rows)
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(counts.undated.rows, 0, "every stored row has a day");
+    assert_eq!(counts.days.values().map(|day| day.rows).sum::<u64>(), 3);
 }
 
 #[test]
@@ -1994,7 +2126,7 @@ fn a_replacing_repair_leaves_one_copy_of_each_row_and_deletes_what_it_superseded
     // The days of the range hold the repair's rows and no other, the rest of the view is what it was,
     // and no day has a second copy.
     assert_eq!(view_rows(&after, &staged), replaced_view());
-    // The live cursor is what it was (R1), and each window was published.
+    // The live cursor is what it was, and each window was published.
     assert_eq!(
         serde_json::to_vec(&after.cursor_states).unwrap(),
         serde_json::to_vec(&before.cursor_states).unwrap()
@@ -2417,7 +2549,7 @@ fn a_stream_with_partitions_is_repaired_one_window_at_a_time_through_every_parti
     let rows = rows_of(&after, &staged, false);
     assert_eq!(view_of_tenant(&rows, "a"), replaced_tenant_view(10, 3..=8));
     assert_eq!(view_of_tenant(&rows, "b"), replaced_tenant_view(6, 3..=6));
-    // R1: no live cursor moved, and the entry is complete through the range.
+    // No live cursor moved, and the entry is complete through the range.
     assert_eq!(
         serde_json::to_vec(&after.cursor_states).unwrap(),
         serde_json::to_vec(&before.cursor_states).unwrap()
@@ -2651,6 +2783,10 @@ impl HttpPort for JobHttp {
 }
 
 fn job_plan() -> ExecutionPlan {
+    job_plan_with(|_| {})
+}
+
+fn job_plan_with(mutate: impl FnOnce(&mut Value)) -> ExecutionPlan {
     let (mut source, pipeline) = async_documents();
     source["streams"][0]["cursor_sync"] = json!({
         "type":"DatetimeCursor","cursor_field":"date","datetime_format":"%Y-%m-%d",
@@ -2661,7 +2797,91 @@ fn job_plan() -> ExecutionPlan {
     source["streams"][0]["reader"]["creation_request"]["request_body_json"] = json!({
         "since":"{{ stream_interval.start_time }}","until":"{{ stream_interval.end_time }}"
     });
+    mutate(&mut source);
     plan_over(source, pipeline)
+}
+
+/// [`JobHttp`], but the second job asked for is answered with `status`, which the manifest ignores.
+struct IgnoredJobHttp {
+    jobs: JobHttp,
+    asked: usize,
+    status: u16,
+}
+impl HttpPort for IgnoredJobHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<HttpResponse> {
+        if request.method == HttpMethod::Post {
+            self.asked += 1;
+            if self.asked == 2 {
+                return Ok(HttpResponse {
+                    status: self.status,
+                    headers: BTreeMap::new(),
+                    body: b"{}".to_vec(),
+                });
+            }
+        }
+        self.jobs.send(request, max_bytes, timeout)
+    }
+}
+
+/// The rows of a view: each id and its version.
+type ViewRows = Vec<(String, i64)>;
+
+/// A replacing repair of a job stream with two partitions, one of whose jobs the source answers
+/// with an ignored `status`: the code of the failure, and the view before and after.
+fn replace_with_an_ignored_job(status: u16) -> (Option<&'static str>, ViewRows, ViewRows) {
+    let mut plan = job_plan_with(|source| {
+        source["streams"][0]["reader"]["partition_by"] =
+            json!({"type":"ListPartitions","values":["a","b"],"cursor_field":"tenant"});
+        source["streams"][0]["reader"]["creation_request"]["error_rules"] = json!({
+            "type":"ErrorRules",
+            "response_rules":[{"type":"ResponseRule","http_codes":[403,404],"action":"IGNORE"}]
+        });
+    });
+    let staged = Staged::default();
+    let jobs = |variant| JobHttp {
+        created: Vec::new(),
+        variant,
+    };
+    let mut store = seeded_from(&plan, &staged, &mut jobs(0));
+    let before = view_rows(&pointer_of(&store), &staged);
+    let mut http = IgnoredJobHttp {
+        jobs: jobs(1),
+        asked: 0,
+        status,
+    };
+    let (result, _, _) = run_repair_of(
+        &mut plan, &mut store, "exports", &mut http, &staged, "a1", NOW, RANGE, true,
+    );
+    let after = view_rows(&pointer_of(&store), &staged);
+    let failure = match result {
+        Ok(_) => None,
+        Err(crate::execution::CommittedExecutionError::Execution(error)) => Some(error.code()),
+        Err(crate::execution::CommittedExecutionError::Commit(error)) => panic!("{error}"),
+    };
+    (failure, before, after)
+}
+
+#[test]
+fn a_replacing_repair_of_a_job_stream_stops_at_an_ignored_answer_that_is_not_no_data() {
+    let (failure, before, after) = replace_with_an_ignored_job(403);
+    assert_eq!(failure, Some("CLY-REPAIR-REPLACE-IGNORED"));
+    assert_eq!(after, before, "the period still holds its rows");
+    let (failure, _, _) = replace_with_an_ignored_job(404);
+    assert_eq!(
+        failure, None,
+        "a partition with no data does not stop the repair"
+    );
+    // Running it again does not help with an answer that is always the same.
+    assert!(
+        crate::execution::ExecutionError::RepairReplaceIgnored
+            .to_string()
+            .contains("leave it out of the stream's list")
+    );
 }
 
 #[test]

@@ -402,7 +402,7 @@ fn encode_value(column: &Column, value: &Value, out: &mut Vec<u8>) -> Result<(),
         },
         ColumnKind::Date => {
             let text = string_of(column, value)?;
-            if chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_err() {
+            if clyote_core::time::parse_date(text).is_none() {
                 return Err(error(column, "not_a_date"));
             }
             push_escaped(&column.name, text, out)
@@ -418,10 +418,7 @@ fn encode_value(column: &Column, value: &Value, out: &mut Vec<u8>) -> Result<(),
             let text = string_of(column, value)?;
             // A value with a zone designator is refused: the column has no zone, and the server
             // would silently drop it.
-            let valid = ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"]
-                .iter()
-                .any(|format| chrono::NaiveDateTime::parse_from_str(text, format).is_ok());
-            if !valid {
+            if clyote_core::time::parse_naive_timestamp(text).is_none() {
                 return Err(error(column, "not_a_local_timestamp"));
             }
             push_escaped(&column.name, text, out)

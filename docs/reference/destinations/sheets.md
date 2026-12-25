@@ -82,6 +82,8 @@ The rows a run holds until it writes them count against the run's memory budget:
 
 The tabs are written first and the pointer second. The pointer carries the cursor and the receipt in one conditional write, so a cursor never moves without the receipt, and never for a run that did not finish its tabs. The cost of that order is the one an append to a spreadsheet already had: the delivery is at-least-once, and the next section says what that means for a retry.
 
+With a `control` location, a stream keeps appending to the tab of its first committed rows. A document that names another one (`spreadsheet_id` or `sheet_prefix`) is refused before the source is read and before anything is sent, with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, in a message that names the stream and both targets. Put the former setting back, or run `clyote reset state <pipeline>.<stream>`: the next run then reads that stream from the start and writes it to the new target.
+
 A run that finds a cursor reads the source from it. A run with no new records moves no cursor. A cursor written for another cursor field or kind is refused with `cursor_identity_mismatch`, because reading with it would skip or repeat a range.
 
 ## Control column values

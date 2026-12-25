@@ -6,6 +6,9 @@
 //! Three test files include this one (`streaming_source_run.rs`, `streaming_webhook_run.rs` and
 //! `streaming_grpc_run.rs`), so that every streaming form is judged by the same code. The destination
 //! writes Avro: its header carries the contract version and its schema carries the logical types.
+// Several test binaries include this file, and none of them uses all of it.
+#![allow(dead_code)]
+
 use apache_avro::{Reader, Schema};
 use clyote_core::commit::{
     CommitControlPort, DataVersion, output_contract_version_path, pointer_path, read_data_version,

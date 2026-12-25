@@ -31,7 +31,7 @@ impl Drop for Scratch {
 }
 
 #[test]
-fn u13_t23_lookup_never_searches_path_and_refuses_relative_env() {
+fn lookup_never_searches_path_and_refuses_relative_env() {
     let scratch = Scratch::new("t23");
     let beside = executable(&scratch.0.join("install"), "clyote-transform");
     let explicit = executable(&scratch.0.join("custom"), "my-transform");
@@ -114,7 +114,7 @@ fn u13_t23_lookup_never_searches_path_and_refuses_relative_env() {
 }
 
 #[test]
-fn u13_t23_non_executable_file_or_directory_is_refused() {
+fn non_executable_file_or_directory_is_refused() {
     let scratch = Scratch::new("non-exec");
     std::fs::create_dir_all(scratch.0.join("dir/clyote-transform")).unwrap();
     assert!(locate(&TRANSFORM, None, Some(&scratch.0.join("dir/clyote")), false).is_err());

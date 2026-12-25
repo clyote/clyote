@@ -144,6 +144,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
         let mut position = begin;
         self.report.repair.get_or_insert_with(Default::default);
+        if let Some(warning) = resolution.replace_warning() {
+            let name = crate::commit::stream_label(&resolution.stream);
+            crate::sources::warnings::note(format!("repair of {name}: {warning}"));
+        }
         // What a window of an earlier run superseded and did not get to delete is deleted first.
         if self.replaces_period(index) {
             self.settle_repair_superseded(false);

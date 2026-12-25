@@ -503,6 +503,54 @@ fn the_clock_is_the_runs_clock() {
 }
 
 #[test]
+fn the_replace_and_join_filters_are_measured_before_they_build() {
+    // Each of these would be gigabytes.
+    for source in [
+        "{{ ('a' * 65536) | replace('a', 'b' * 65536) }}",
+        "{{ (['x' * 65536] * 100000) | join }}",
+        "{{ (['x'] * 100000) | join('y' * 65536) }}",
+        "{{ (['x'] * 100000) | join(d='y' * 65536) }}",
+        "{{ ([{'name': 'x' * 65536}] * 100000) | join(attribute='name') }}",
+        "{{ [['x' * 65536] * 100000] | join }}",
+    ] {
+        assert!(
+            program(source).evaluate(&inputs(&[])).is_err(),
+            "{source} must not build the text"
+        );
+    }
+    // A lone expression hands on a text far longer than a render may be.
+    let body = [("record", json!({"body": "a\r".repeat(100_000)}))];
+    assert_eq!(
+        run("{{ record.body | replace('\\r', '') }}", &body),
+        json!("a".repeat(100_000))
+    );
+    // The filters read their arguments as they did.
+    let rows = [(
+        "record",
+        json!({"rows": [{"user": {"name": "Ana"}}, {"user": {"name": "Bo"}}]}),
+    )];
+    for source in [
+        "{{ record.rows | join(', ', attribute='user.name') }}",
+        "{{ record.rows | join(', ', 'user.name') }}",
+        "{{ record.rows | join(d=', ', attribute='user.name') }}",
+    ] {
+        assert_eq!(run(source, &rows), json!("Ana, Bo"), "{source}");
+    }
+    assert_eq!(run("{{ [1, 2] | join('-') }}", &[]), json!("1-2"));
+    assert_eq!(
+        run("{{ record.absent | join('-') }}", &[("record", json!({}))]),
+        json!("")
+    );
+    assert_eq!(run("{{ 1234 | replace(2, 5) }}", &[]), json!("1534"));
+    assert_eq!(run("{{ 'ab' | replace('', '-') }}", &[]), json!("-a-b-"));
+    assert!(
+        program("{{ [1] | join('-', d='+') }}")
+            .evaluate(&inputs(&[]))
+            .is_err()
+    );
+}
+
+#[test]
 fn the_render_is_bounded() {
     // A source over 16 KiB.
     let long = format!("{{{{ '{}' }}}}", "x".repeat(MAX_SOURCE_BYTES));
@@ -549,6 +597,50 @@ fn the_render_is_bounded() {
     assert_eq!(
         Program::compile(&deep, NAMES, Profile::Request).err(),
         Some(Refusal::Invalid)
+    );
+}
+
+#[test]
+fn replace_join_and_regex_replace_are_measured_before_they_build() {
+    assert_eq!(
+        run("{{ 'aaaa'.replace('a', 'bb', 2) }}", &[]),
+        json!("bbbbaa")
+    );
+    assert_eq!(run("{{ 'ab'.replace('', '-') }}", &[]), json!("-a-b-"));
+    assert_eq!(run("{{ '-'.join(['a', 'b', 'c']) }}", &[]), json!("a-b-c"));
+    assert_eq!(
+        run(
+            "{{ 'a1-b2' | regex_replace('([a-z])(\\\\d)', '\\\\2\\\\1$') }}",
+            &[]
+        ),
+        json!("1a$-2b$")
+    );
+    assert_eq!(
+        run(
+            "{{ 'ab' | regex_replace('(?P<x>a)', '\\\\g<x>\\\\g<x>\\\\g<none>') }}",
+            &[]
+        ),
+        json!("aab")
+    );
+    for source in [
+        "{{ ('a' * 65000).replace('a', 'b' * 65000) }}",
+        "{{ ('b' * 65000).join(['a'] * 1000) }}",
+        "{{ ('a' * 65000) | regex_replace('(a+)', '\\\\1' * 1000) }}",
+    ] {
+        assert!(
+            program(source).evaluate(&inputs(&[])).is_err(),
+            "{source} must not build the text"
+        );
+    }
+}
+
+#[test]
+fn a_day_delta_out_of_range_is_a_failure() {
+    let vars = [("record", json!({"days": i64::MAX}))];
+    assert!(
+        program("{{ day_delta(record.days) }}")
+            .evaluate(&inputs(&vars))
+            .is_err()
     );
 }
 

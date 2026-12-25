@@ -121,6 +121,40 @@ pub(crate) fn verified_mapper(
     Ok((mapper, partitioned, extracted_column))
 }
 
+/// The mapper of committed rows that are only read. A date partitioned stream whose records are
+/// filtered, transformed or normalized binds that composition to its identity, around the
+/// document [`verified_mapper`] takes. It names how the rows were made and no column of them, so
+/// the wrapper is verified and the rows are read by the document inside. A repartition makes rows
+/// again and still refuses it.
+pub(crate) fn reading_mapper(
+    document: &Value,
+    identity: &OutputIdentity,
+    format: DestinationFormat,
+) -> Result<Mapper, ExecutionError> {
+    let Some(composition) = document.get("composition") else {
+        return verified_mapper(document, identity, format).map(|(mapper, ..)| mapper);
+    };
+    let inner = &document["base_output"];
+    let expected = json!({
+        "mapping_policy": inner["mapping_policy"],
+        "base_output": inner,
+        "composition": composition,
+    });
+    if *document != expected
+        || schema_document_identity(document).as_deref() != Some(identity.schema.as_str())
+    {
+        return Err(ExecutionError::Unsupported);
+    }
+    let bound = OutputIdentity {
+        schema: schema_document_identity(inner).ok_or(ExecutionError::Unsupported)?,
+        format: identity.format.clone(),
+    };
+    match verified_mapper(inner, &bound, format)? {
+        (mapper, true, _) => Ok(mapper),
+        _ => Err(ExecutionError::Unsupported),
+    }
+}
+
 fn without_partition(schema: &Value, partitioned: bool) -> Result<Value, ExecutionError> {
     let mut schema = schema.clone();
     let properties = schema
@@ -323,8 +357,8 @@ impl<O: ObjectPort> RepartitionWriter<O> {
             // Reserve for JSON tree nodes and object-map overhead as well as string contents.
             let payload_charge = payload.len().saturating_mul(64);
             meter.charge(payload_charge)?;
-            let mut original: Value =
-                serde_json::from_str(payload).map_err(|_| ExecutionError::Response)?;
+            let mut original = clyote_core::parse_strict_json(payload.as_bytes())
+                .map_err(|_| ExecutionError::Response)?;
             let object = original.as_object_mut().ok_or(ExecutionError::Response)?;
             if self.mapping.source_partitioned {
                 // An earlier maintenance preserves the original payload verbatim, so it

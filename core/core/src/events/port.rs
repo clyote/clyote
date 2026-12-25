@@ -52,9 +52,6 @@ pub trait EventPublisher {
     fn stop_by(&mut self, _deadline: Option<std::time::Instant>) {}
 }
 
-/// The code printed with the count of rows that a publication skipped.
-pub const ROW_SKIPPED_CODE: &str = "CLY-EVENTS-ROW-SKIPPED";
-
 /// Why a row, a read or the cursor stopped or skipped an event. Each has a registered code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventError {

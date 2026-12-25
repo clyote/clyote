@@ -456,6 +456,7 @@ fn execute(mut args: PlanArgs, console: &mut dyn Console) -> u8 {
         whole_range: resolution.whole_range,
         partitions,
         dedup: resolution.dedup.as_str(),
+        replace_warning: resolution.replace_warning(),
         dedup_basis: basis.dedup,
         primary_key: (!defaults.primary_key.is_empty()).then(|| {
             defaults

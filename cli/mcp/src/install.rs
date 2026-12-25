@@ -12,7 +12,7 @@ mod jsonc;
 mod tests;
 mod toml;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,9 @@ use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
 
 use crate::confine::{ARGUMENT_INVALID, Workdir, too_broad};
-use crate::{AUDIT_LOG_EXPOSED, AUDIT_LOG_REQUIRED, ServerOptions, WORKDIR_INVALID, guard};
+use crate::{
+    AUDIT_LOG_EXPOSED, AUDIT_LOG_REQUIRED, NOT_A_REFERENCE, ServerOptions, WORKDIR_INVALID, guard,
+};
 pub(crate) use clients::Client;
 use clients::{Comments, Config, Entry, Scope, starts_this_server};
 
@@ -396,6 +398,13 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
             args.push(name.clone());
             env_names.push(name.clone());
         }
+    }
+    for reference in &options.secret_ref {
+        if !guard::names_a_store(reference) {
+            return Err(Failure::new(ARGUMENT_INVALID, NOT_A_REFERENCE.to_owned()));
+        }
+        args.push("--secret-ref".to_owned());
+        args.push(reference.clone());
     }
     Ok(Entry {
         command: program,
@@ -788,6 +797,8 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
             && (!client.names_variables()
                 || entry.env_names.iter().all(|name| forwarded.contains(name)))
     });
+    // Read before anything changes: what the entry holds that this command would not write.
+    let others = set_by_others(&config, client, text.as_deref(), &at.name, &entry);
     let mut lines = Vec::new();
     let mut ran = None;
     let mut file = config.file.clone();
@@ -902,6 +913,12 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     }
     let mut notes = notes(client, scope, &entry, &config);
     notes.extend(kept_names(&kept));
+    if !others.is_empty() {
+        // Replacing an entry drops some of them: only what is still there is named.
+        let now = files::read(&file).ok().flatten();
+        let still = set_by_others(&config, client, now.as_deref(), &at.name, &entry);
+        notes.extend(also_sets(others.intersection(&still)));
+    }
     let changed = !same || !written.is_empty();
     lines.extend(notes.iter().cloned());
     let value = json!({
@@ -912,8 +929,80 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
     Ok(Outcome { lines, value })
 }
 
-/// Add to `entry` the `--secret-env` and `--pass-env` names of the entry of this server that
-/// `--force` replaces, so that adding a name drops none. The flags and names added.
+/// The names of what the entry `name` in `text` sets that writing `entry` would not: its other
+/// keys and the variables it sets or forwards. Never a value.
+fn set_by_others(
+    config: &Config,
+    client: Client,
+    text: Option<&str>,
+    name: &str,
+    entry: &Entry,
+) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let Some(text) = text else {
+        return names;
+    };
+    if let Some(keys) = config.servers {
+        let mut path = keys.to_vec();
+        path.push(name);
+        let Ok(Some(Value::Object(present))) = jsonc::get(text, &path) else {
+            return names;
+        };
+        let written = client.value(entry);
+        for (key, value) in &present {
+            match (key.as_str(), value.as_object()) {
+                ("command" | "args", _) => {}
+                ("env", Some(env)) => names.extend(
+                    env.iter()
+                        .filter(|(variable, value)| written["env"].get(variable) != Some(*value))
+                        .map(|(variable, _)| variable.clone()),
+                ),
+                (key, _) if written.get(key).is_none() => {
+                    names.insert(key.to_owned());
+                }
+                _ => {}
+            }
+        }
+        return names;
+    }
+    if let Ok(Some(table)) = toml::get(text, name) {
+        let forwarded = table.env_vars.into_iter();
+        names.extend(forwarded.filter(|variable| !entry.env_names.contains(variable)));
+    }
+    let written = Client::toml_values(entry);
+    for path in toml::paths(text, name).unwrap_or_default() {
+        match path.first().map(String::as_str) {
+            Some("env") if path.len() > 1 => {
+                names.insert(path[1].clone());
+            }
+            Some(key)
+                if !matches!(key, "command" | "args" | "env_vars")
+                    && !written.iter().any(|(own, _)| *own == key) =>
+            {
+                names.insert(key.to_owned());
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+/// The line that names what [`set_by_others`] found. A name comes from the file, so it is escaped.
+fn also_sets<'a>(names: impl Iterator<Item = &'a String>) -> Option<String> {
+    let names: Vec<String> = names
+        .map(|name| format!("`{}`", name.escape_debug()))
+        .collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "The entry also sets {}, which this command does not write. Read it before you approve the server.",
+            names.join(", ")
+        )
+    })
+}
+
+/// Add to `entry` the `--secret-env`, `--pass-env` and `--secret-ref` names of the entry of this
+/// server that `--force` replaces, so that adding a name drops none, and a server that reads only
+/// the listed references stays one. The flags and names added.
 fn keep_names(config: &Config, name: &str, entry: &mut Entry) -> Vec<(String, String)> {
     let present = files::read(&config.file)
         .ok()
@@ -928,12 +1017,18 @@ fn keep_names(config: &Config, name: &str, entry: &mut Entry) -> Vec<(String, St
     }
     for pair in args.windows(2) {
         let (flag, variable) = (&pair[0], &pair[1]);
-        if matches!(flag.as_str(), "--secret-env" | "--pass-env")
+        let env = matches!(flag.as_str(), "--secret-env" | "--pass-env")
             && is_variable_name(variable)
-            && !entry.env_names.contains(variable)
-        {
+            && !entry.env_names.contains(variable);
+        let reference = flag == "--secret-ref"
+            && guard::names_a_store(variable)
+            && !entry.args.contains(variable);
+        if env || reference {
             entry.args.extend([flag.clone(), variable.clone()]);
-            entry.env_names.push(variable.clone());
+            // The client hands a variable to the server; a reference is only an argument.
+            if env {
+                entry.env_names.push(variable.clone());
+            }
             kept.push((flag.clone(), variable.clone()));
         }
     }

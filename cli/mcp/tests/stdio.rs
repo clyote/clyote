@@ -10,7 +10,6 @@
 
 #[path = "../../extract/tests/audit_regression/needles.rs"]
 mod needles;
-#[allow(dead_code)]
 #[path = "../../extract/tests/audit_regression/source.rs"]
 mod source;
 #[allow(dead_code)]
@@ -395,7 +394,7 @@ fn validate_confines_the_pipelines_listed_in_a_serve_project() {
 /// The port the fixture documents name.
 const FIXTURE_HOST: &str = "127.0.0.1:18081";
 /// A credential the source refuses.
-const WRONG: &str = "ERRADO_SEGREDO_FASE2_9f3a";
+const WRONG: &str = "WRONG_SECRET_PHASE2_9f3a";
 
 /// What a server without `--allow-effects` lists. `create_pipeline`, `create_stage`, `run`,
 /// `repair`, `reset_state` and `ops_migrate` are there only in the form that writes nothing.
@@ -1088,6 +1087,74 @@ fn a_step_is_a_part_of_the_checked_pipeline_and_never_another_file() {
     );
     assert_eq!(planned["isError"], false, "{planned}");
     assert!(!planned.to_string().contains("another"), "{planned}");
+
+    // One part a call: a stage and a step are two.
+    let both = session.call(
+        "run",
+        json!({"pipeline": "pipelines/pipeline.yaml", "stage": "x", "step": "extract", "plan": true}),
+    );
+    assert_eq!(codes(&both), ["CLY-MCP-ARGUMENT-INVALID"], "{both}");
+    assert_eq!(
+        both["structuredContent"]["diagnostics"][0]["path"],
+        "/arguments/step"
+    );
+}
+
+/// With `--secret-ref`, `validate` says which secret of a store a run would be refused; without
+/// it, what a document names is not looked at.
+#[test]
+fn validate_refuses_a_secret_of_a_store_that_no_secret_ref_names() {
+    let dir = scenario_dir("secret-ref");
+    let source = MockSource::start();
+    install(&dir.join("work"), "bearer", &source);
+    let named = "projects/p/secrets/other/versions/latest";
+    edit(
+        &dir.join("work/pipelines/pipeline.yaml"),
+        "env:FASE1_SECRET",
+        named,
+    );
+    let call = json!({"pipeline": "pipelines/pipeline.yaml"});
+
+    let mut open = Session::start(&dir, &[], &[]);
+    let valid = open.call("validate", call.clone());
+    assert_eq!(valid["isError"], false, "{valid}");
+    open.finish();
+
+    let listed = "projects/p/secrets/listed/versions/latest";
+    let mut held = Session::start(&dir, &["--secret-ref", listed], &[]);
+    let refused = held.call("validate", call.clone());
+    assert_eq!(
+        codes(&refused),
+        ["CLY-SECRET-REFERENCE-NOT-ALLOWED"],
+        "{refused}"
+    );
+    let message = refused["structuredContent"]["diagnostics"][0]["message"]
+        .as_str()
+        .unwrap();
+    assert!(
+        message.contains(&format!("--secret-ref {named}")),
+        "{message}"
+    );
+    held.finish();
+
+    // The password of the server's own token ledger is not one a document may name.
+    let mut ledger = Session::start(
+        &dir,
+        &["--secret-ref", listed],
+        &[("CLYOTE_TOKEN_LEDGER_SECRET", named)],
+    );
+    let refused = ledger.call("validate", call.clone());
+    assert_eq!(
+        codes(&refused),
+        ["CLY-SECRET-REFERENCE-NOT-ALLOWED"],
+        "{refused}"
+    );
+    ledger.finish();
+
+    let mut allowed = Session::start(&dir, &["--secret-ref", named], &[]);
+    let valid = allowed.call("validate", call);
+    assert_eq!(valid["isError"], false, "{valid}");
+    allowed.finish();
 }
 
 /// The manifest helpers hand back what the command printed: the description of a source, the result of the
@@ -1994,6 +2061,18 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
         assert!(stdout.is_empty());
     }
 
+    // `--secret-ref` takes a reference of a store, and prints nothing of anything else.
+    for given in ["env:API_TOKEN", "madeup-value-91bc"] {
+        let (code, stdout, stderr) = server(
+            &["--workdir", work, "--secret-ref", given],
+            &[("CLYOTE_BIN", clyote)],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.starts_with("CLY-MCP-ARGUMENT-INVALID"), "{stderr}");
+        assert!(!stderr.contains(given), "{stderr}");
+        assert!(stdout.is_empty());
+    }
+
     // A tool could read every file of the root of the file system, and one with effects takes the
     // directory it may change by name.
     for arguments in [
@@ -2456,7 +2535,7 @@ fn a_secret_that_a_companion_prints_is_masked_in_its_result_and_in_the_log() {
         "pipelines/enrich-pipeline.yaml",
         &enrich_document(&capped_enrich("derived-items")),
     );
-    const SECRET: &str = "SEGREDO_COMPANHIA_7c1e";
+    const SECRET: &str = "COMPANY_SECRET_7c1e";
     let mut session = Session::start(
         &dir,
         &[
@@ -2870,7 +2949,7 @@ fn run_of_an_enrich_stage_returns_its_configuration_refusal_before_any_model_cal
     session.finish();
 }
 
-/// T28: `reset_state` through MCP with `--allow-effects` and the typed `confirm` reaches `clyote
+/// `reset_state` through MCP with `--allow-effects` and the typed `confirm` reaches `clyote
 /// reset state` with its real arguments (`--stream`, `--yes` and the Pipeline), not
 /// removed location flags. The destination is a local directory, so the command stops at its own
 /// refusal and nothing leaves this machine.
@@ -3358,7 +3437,7 @@ fn assert_no_child_ran(result: &Value) {
     );
 }
 
-/// Guardrail (a): without `--allow-effects` no tool with an effect is offered, and each one is
+/// Without `--allow-effects` no tool with an effect is offered, and each one is
 /// refused when called by name, whatever its arguments. Each refusal is in the audit log.
 #[test]
 fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
@@ -3440,7 +3519,7 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
     }
 }
 
-/// Guardrail (b): every destructive tool takes `confirm`, `<pipeline id>:<effect>:<stream>`, and
+/// Every destructive tool takes `confirm`, `<pipeline id>:<effect>:<stream>`, and
 /// refuses a missing, wrong, partial or boolean value before any child starts. The bound on
 /// destructive calls refuses the call after the last one allowed.
 #[test]
@@ -3781,7 +3860,7 @@ fn repair_replacement_requires_confirmation_and_spends_the_destructive_budget() 
     session.finish();
 }
 
-/// Guardrail (c), T65: a Pipeline or a destination location off the lists is refused before any
+/// A Pipeline or a destination location off the lists is refused before any
 /// child starts, so the source sees no request. The lists are server options, not arguments.
 #[test]
 fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
@@ -3909,7 +3988,7 @@ fn a_call_outside_the_allow_lists_is_refused_before_any_child_starts() {
     session.finish();
 }
 
-/// Guardrail (d), T66: one line per call, appended, with the secrets masked, for a call that ran,
+/// One line per call, appended, with the secrets masked, for a call that ran,
 /// a call that was refused and a call to a tool that does not exist.
 #[test]
 fn every_call_writes_one_audit_line_with_secrets_masked() {
@@ -4126,7 +4205,7 @@ fn audit_masks_the_secret_before_a_string_is_truncated() {
     );
 }
 
-/// Guardrail (d), T67: the server refuses to start with `--allow-effects` and no audit log, and
+/// The server refuses to start with `--allow-effects` and no audit log, and
 /// with a log it cannot open for append.
 #[test]
 fn the_server_refuses_to_start_with_effects_and_no_usable_audit_log() {
@@ -4307,7 +4386,7 @@ fn scripted_companion(dir: &Path, product: &str, code: i32, stdout: &str, stderr
     path
 }
 
-/// Guardrail (e): the installation's token limit reaches the `clyote run` that runs an enrich
+/// The installation's token limit reaches the `clyote run` that runs an enrich
 /// stage, and a stop or a refusal by a limit comes back as a structured result, never as a crash
 /// of the server. A stand-in takes the place of `clyote`.
 #[test]

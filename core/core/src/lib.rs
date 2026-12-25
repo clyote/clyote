@@ -92,7 +92,6 @@ pub mod time;
 pub mod transform;
 mod validation;
 
-pub use components::default_component_type;
 pub use diagnostics::{Diagnostic, ValidationFailure};
 pub use documents::{read_document_value, valid_document_id};
 pub use egress::{
@@ -126,7 +125,7 @@ pub use diagnostics::{
     word_stderr_for_people,
 };
 pub use document::parse_config_yaml;
-pub use strict_json::parse_strict_json;
+pub use strict_json::{parse_strict_json, parse_written_json};
 pub(crate) use validation::resolve_local_ref;
 #[cfg(test)]
 pub(crate) use validation::validate_configs;

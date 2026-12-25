@@ -7,7 +7,7 @@ use super::{
     Clock, ExecutionError, HttpPort, Mode, PartitionEvictions, RecordSink, Result, Stream, SyncMode,
 };
 use crate::expression::{Context, Template, parse_datetime};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Timelike, Utc};
 use serde_json::{Map, Value};
 
 #[derive(Clone)]
@@ -708,11 +708,22 @@ pub(super) fn coarser_than_a_second(format: &str) -> Option<&'static str> {
 
 /// A date written in `format`, as the cursor writes it into a request.
 fn write_with(format: &str, at: DateTime<Utc>) -> Option<String> {
+    write_at(format, at.fixed_offset())
+}
+
+/// `at` written in `format`: at its own offset where the format writes one, and in UTC elsewhere,
+/// where a literal `Z` or `+00:00` of the format says so.
+pub(super) fn write_at(format: &str, at: DateTime<FixedOffset>) -> Option<String> {
     use std::fmt::Write;
     if format == "%ms" {
         return Some(at.timestamp_millis().to_string());
     }
     let chrono_format = format.replace("%_ms", "%3f").replace("%f", "%6f");
+    let at = if chrono_format.contains("%z") {
+        at
+    } else {
+        at.to_utc().fixed_offset()
+    };
     let mut text = String::new();
     write!(text, "{}", at.format(&chrono_format)).ok()?;
     Some(text)
@@ -786,7 +797,7 @@ pub(super) fn parse_one(format: &str, value: &Value) -> Option<DateTime<Utc>> {
                 .as_str()
                 .filter(|raw| raw.len() == 13)
                 .and_then(|raw| {
-                    NaiveDate::parse_from_str(&raw[..10], "%Y-%m-%d")
+                    NaiveDate::parse_from_str(raw.get(..10)?, "%Y-%m-%d")
                         .ok()?
                         .and_hms_opt(raw.get(11..)?.parse().ok()?, 0, 0)
                 })
@@ -802,6 +813,14 @@ pub(super) fn parse_one(format: &str, value: &Value) -> Option<DateTime<Utc>> {
                 })
                 .map(|value| value.and_utc()),
             "%Y-%m-%dT%H:%M:%S%z" | "%Y-%m-%dT%H:%M:%S.%f%z" | "%Y-%m-%dT%H:00:00.0000000%z" => {
+                // chrono reads no time without its minute, so the hourly form is read in full
+                // and taken only as a whole hour.
+                let hourly = format == "%Y-%m-%dT%H:00:00.0000000%z";
+                let spec = if hourly {
+                    "%Y-%m-%dT%H:%M:%S%.f%z".to_owned()
+                } else {
+                    format.replace(".%f", "%.f")
+                };
                 value
                     .as_str()
                     .and_then(|raw| {
@@ -809,7 +828,13 @@ pub(super) fn parse_one(format: &str, value: &Value) -> Option<DateTime<Utc>> {
                         let raw = raw
                             .strip_suffix('Z')
                             .map_or_else(|| raw.to_owned(), |rest| format!("{rest}+0000"));
-                        DateTime::parse_from_str(&raw, &format.replace(".%f", "%.f")).ok()
+                        DateTime::parse_from_str(&raw, &spec).ok()
+                    })
+                    .filter(|value| {
+                        !hourly
+                            || (value.minute() == 0
+                                && value.second() == 0
+                                && value.nanosecond() == 0)
                     })
                     .map(|value| value.with_timezone(&Utc))
             }
@@ -940,9 +965,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let Some(selected_position) = self.plan.selected.iter().position(|i| *i == index) else {
             return Ok((None, PartitionEvictions::default()));
         };
-        if !self.sample_compute_cursor
-            && self.plan.selected_modes[selected_position] != SyncMode::Incremental
-        {
+        if self.plan.selected_modes[selected_position] != SyncMode::Incremental {
             return Ok((None, PartitionEvictions::default()));
         }
         let cursor = stream

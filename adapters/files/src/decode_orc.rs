@@ -10,7 +10,9 @@ use crate::decode::{
     DecodeBudget, DecodeError, conform_batch, declared_difference, difference, normalized,
 };
 
-const BATCH_ROWS: usize = 8_192;
+/// Rows of an ORC object decoded in one batch. The reader copies a dictionary value for each row
+/// that shows it before the batch can be counted, so a batch is small.
+const ORC_BATCH_ROWS: usize = 256;
 
 pub(crate) fn decode_orc(
     bytes: Vec<u8>,
@@ -33,7 +35,7 @@ pub(crate) fn decode_orc(
         }
         None => object,
     };
-    let reader = builder.with_batch_size(BATCH_ROWS).build();
+    let reader = builder.with_batch_size(ORC_BATCH_ROWS).build();
     let mut batches = Vec::new();
     let mut memory = held;
     let mut decoded = 0_usize;
@@ -70,7 +72,7 @@ pub(crate) fn decode_orc_declared(
     if let Some(diff) = declared_difference(&object, declared) {
         return Err(DecodeError::Mismatch(diff));
     }
-    let reader = builder.with_batch_size(BATCH_ROWS).build();
+    let reader = builder.with_batch_size(ORC_BATCH_ROWS).build();
     let exact = CastOptions {
         safe: false,
         ..CastOptions::default()

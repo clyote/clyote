@@ -1,4 +1,4 @@
-//! Scripted Vertex responses from the S2 design, served only on loopback.
+//! Scripted Vertex responses, served only on loopback.
 //! These fixtures exercise the adapter contract; they are not captures from a live provider.
 #![allow(dead_code)]
 

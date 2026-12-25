@@ -804,6 +804,11 @@ pub(crate) fn execute_cdc(
             .and_then(parse_lsn_u64)
             .filter(|end| *end <= minimum)
             .ok_or(ExecutionError::Response)?;
+        // The advance stops where the log ends. Short of a committed position, the source no
+        // longer has it: it was restored, or its log was dropped.
+        if confirmed < minimum {
+            return Err(ExecutionError::SourceCursorInvalid);
+        }
     }
 
     let mut emitter = Emitter {
@@ -1823,6 +1828,25 @@ mod tests {
             let (result, _, _) = run_cdc(&mut session, &[0], BTreeMap::new());
             assert_eq!(result, Err(ExecutionError::Configuration));
         }
+    }
+
+    #[test]
+    fn a_committed_position_past_the_end_of_the_log_is_refused() {
+        let mut session =
+            ScriptedSession::answering(&[&[&["test_decoding", "true", "0/100"]], &[&["0/1F0"]]]);
+        let (result, _, _) = run_cdc(
+            &mut session,
+            &[0],
+            BTreeMap::from([(0, token("0/200", None))]),
+        );
+        assert_eq!(result, Err(ExecutionError::SourceCursorInvalid));
+        assert_eq!(
+            session.log,
+            [
+                format!("{SLOT_STATE_SQL} <- {SLOT}"),
+                format!("{SLOT_ADVANCE_SQL} <- {SLOT}, 0/200"),
+            ]
+        );
     }
 
     #[test]

@@ -779,24 +779,6 @@ where
         Flow::Continue
     }
 
-    /// The event of one row goes into the batch. A row whose event cannot be built is skipped and counted.
-    #[allow(dead_code)]
-    fn push_row(&mut self, stream: &str, row: &Value) -> Flow {
-        push_row_parts(
-            self.control,
-            self.publisher,
-            self.spec,
-            self.blocks,
-            self.limits,
-            &mut self.batch,
-            &mut self.scan,
-            &mut self.saver,
-            &self.next,
-            stream,
-            row,
-        )
-    }
-
     /// Reads the raw bytes of one committed object within `MAX_OBJECT_BYTES`.
     fn read_object_bytes(&mut self, object: &ObjectRef) -> Result<Vec<u8>, EventError> {
         let max = usize::try_from(object.bytes)
@@ -897,26 +879,9 @@ where
             &self.next,
         );
     }
-
-    /// Writes the cursor for the next row, unless it already says so.
-    #[allow(dead_code)]
-    fn save(&mut self) -> Result<(), EventError> {
-        save_cursor(
-            self.control,
-            self.blocks,
-            &mut self.scan,
-            &mut self.saver,
-            &self.next,
-        )
-    }
-
-    /// The runs covered whole before the next row, and the position inside the run that holds it.
-    #[allow(dead_code)]
-    fn progress(&self) -> (usize, Option<ResumePosition>) {
-        progress_of(self.blocks, &self.next)
-    }
 }
 
+/// The event of one row goes into the batch. A row whose event cannot be built is skipped and counted.
 #[allow(clippy::too_many_arguments)]
 fn push_row_parts<C: CommitControlPort, P: EventPublisher>(
     control: &mut C,

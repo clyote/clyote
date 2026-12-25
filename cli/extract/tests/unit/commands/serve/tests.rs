@@ -11,6 +11,7 @@ pub(super) fn test_serve_args() -> ServeArgs {
         max_active_runs: 1,
         resources: ResourceArgs::default(),
         webhook: Default::default(),
+        given: Default::default(),
     }
 }
 
@@ -131,6 +132,42 @@ fn without_a_token_a_request_from_a_web_page_starts_nothing() {
     );
     assert!(response.starts_with("HTTP/1.1 403 Forbidden"), "{response}");
     assert!(response.contains("origin_refused"), "{response}");
+}
+
+#[test]
+fn without_a_token_a_get_is_answered_only_under_localhost_or_an_address() {
+    let get = |host: &str| {
+        service_response(
+            &format!("GET /webhooks HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+            |_, _| panic!("a GET starts no run"),
+        )
+    };
+    // The service has no webhook, so a `GET` that gets through answers `404`.
+    for host in [
+        "localhost",
+        "localhost:8080",
+        "127.0.0.1:8080",
+        "[::1]:8080",
+        "[::1]",
+        "192.0.2.1",
+    ] {
+        let response = get(host);
+        assert!(response.starts_with("HTTP/1.1 404"), "{host}: {response}");
+    }
+    for host in ["rebind.example", "rebind.example:8080", "localhost.example"] {
+        let response = get(host);
+        assert!(response.starts_with("HTTP/1.1 403"), "{host}: {response}");
+        assert!(response.contains("host_refused"), "{response}");
+    }
+}
+
+#[test]
+fn without_a_token_a_post_is_answered_under_any_name() {
+    let response = service_response(
+        "POST /run HTTP/1.1\r\nHost: host.docker.internal:8080\r\nContent-Length: 0\r\n\r\n",
+        |_, _| (200, br#"{"status":"succeeded"}"#.to_vec()),
+    );
+    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
 }
 
 #[test]
@@ -539,6 +576,27 @@ fn service_success_projection_keeps_only_duckdb_output_fields() {
     assert_eq!(output["stream"], "users");
     assert_eq!(output["table"], "clyote_users");
     assert_eq!(output["records"], 3);
+}
+
+#[test]
+fn service_success_projection_keeps_where_each_other_destination_wrote() {
+    let raw = br#"{"run_id":"run-1","status":"succeeded","postgres_outputs":[{"stream":"orders","schema":"public","table":"orders","records":3,"diagnostics":"private"}],"sheets_outputs":[{"stream":"orders","spreadsheet_id":"private","tab":"orders","records":3}],"checkpoint_outputs":[{"stream":"orders","uri":"gs://bucket/orders","generation":1,"sha256":"ab","bytes":12,"records":3,"diagnostics":"private"}]}"#;
+    let (status, body) = project_service_output(true, raw, b"");
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        value["postgres_outputs"],
+        serde_json::json!([{"stream":"orders","schema":"public","table":"orders","records":3}])
+    );
+    assert_eq!(
+        value["sheets_outputs"],
+        serde_json::json!([{"stream":"orders","tab":"orders","records":3}])
+    );
+    assert_eq!(
+        value["checkpoint_outputs"],
+        serde_json::json!([{"stream":"orders","uri":"gs://bucket/orders","generation":1,"sha256":"ab","bytes":12,"records":3}])
+    );
+    assert!(!String::from_utf8(body).unwrap().contains("private"));
 }
 
 #[test]
@@ -1096,6 +1154,41 @@ fn the_active_run_limit_defaults_to_one_and_rejects_zero() {
         3
     );
     assert!(Probe::try_parse_from(["probe", "--max-active-runs", "0"]).is_err());
+}
+
+#[test]
+fn serve_of_the_settings_counts_only_where_the_words_say_nothing() {
+    let settings = clyote_core::settings::Settings::parse(
+        b"api_version: clyote/v1\nkind: settings\nserve:\n  bind: 0.0.0.0\n  port: 9000\n  max_active_runs: 3\n",
+        std::path::Path::new("/work/settings.yaml"),
+    )
+    .unwrap();
+    let mut args = ServeArgs {
+        bind: None,
+        ..test_serve_args()
+    };
+    args.take_settings(&settings);
+    assert_eq!(
+        (args.bind.as_deref(), args.port, args.max_active_runs),
+        (Some("0.0.0.0"), 9000, 3)
+    );
+    let words = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+    let mut args = test_serve_args();
+    args.given = crate::given_to_serve(&words(&[
+        "clyote",
+        "serve",
+        "orders",
+        "--port=8080",
+        "--max-active-runs",
+        "1",
+    ]));
+    args.take_settings(&settings);
+    assert_eq!(
+        (args.bind.as_deref(), args.port, args.max_active_runs),
+        (Some("127.0.0.1"), 8080, 1)
+    );
+    let given = crate::given_to_serve(&words(&["clyote", "serve", "orders"]));
+    assert!(!given.port && !given.max_active_runs);
 }
 
 #[cfg(unix)]

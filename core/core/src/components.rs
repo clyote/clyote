@@ -23,12 +23,6 @@ pub(crate) fn graph_findings(source: &Value) -> Vec<Diagnostic> {
     errors
 }
 
-/// The component type preflight assigns to an object without `type` found in
-/// `field` of a `parent` component, when there is one.
-pub fn default_component_type(parent: &str, field: &str) -> Option<&'static str> {
-    manifest::default_type(parent, field)
-}
-
 pub(crate) fn inspect_components(value: &Value, path: &str, errors: &mut Vec<Diagnostic>) {
     match value {
         Value::Object(object) => {

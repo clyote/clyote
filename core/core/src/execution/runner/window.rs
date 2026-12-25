@@ -1,6 +1,7 @@
 //! The request windows of a stream's datetime cursor, and the window a client-side
 //! incremental stream keeps records from.
 use super::super as execution;
+use super::super::ports::MAX_PARTITIONS;
 use super::Runner;
 use crate::expression::Context;
 use chrono::{DateTime, Utc};
@@ -9,6 +10,18 @@ use execution::{Clock, ExecutionError, HttpPort, RecordSink, Result, Stream};
 use serde_json::{Map, Value};
 
 impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
+    /// For a parent stream read by a repair, the clock its cursor's start is resolved at; `None`
+    /// for every other read. Such a parent is listed from that start up to the present, and its
+    /// `end` is not used: a row of the period was loaded at the period's first instant or later,
+    /// so its parent was in the list that began that long before, and may have changed since.
+    pub(super) fn repair_listing(&self, parent: bool, auxiliary: bool) -> Option<DateTime<Utc>> {
+        self.plan
+            .repair
+            .as_ref()
+            .filter(|_| parent && !auxiliary)
+            .map(|repair| repair.from.min(self.now))
+    }
+
     /// The inclusive client-side/data-feed window: the committed cursor minus lookback,
     /// floored at the configured start, through the configured end or the run clock.
     pub(super) fn client_side_window(
@@ -16,6 +29,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         cursor: &Cursor,
         partition: &Map<String, Value>,
         state: &Map<String, Value>,
+        listing: Option<DateTime<Utc>>,
     ) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
         let empty = Map::new();
         let context = Context {
@@ -25,10 +39,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             state,
             now: self.now,
         };
-        let configured_start = cursor.start.resolve(&context)?;
-        let end = match &cursor.end {
-            Some(end) => end.resolve(&context)?,
-            None => self.now,
+        let configured_start = cursor.start.resolve(&Context {
+            now: listing.unwrap_or(self.now),
+            ..context
+        })?;
+        let end = match (&cursor.end, listing) {
+            (Some(end), None) => end.resolve(&context)?,
+            _ => self.now,
         };
         let committed = state
             .get(&cursor.field)
@@ -50,7 +67,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         partition: &Map<String, Value>,
         state: &Map<String, Value>,
         checkpointed: bool,
-        end_limit: Option<DateTime<Utc>>,
+        listing: Option<DateTime<Utc>>,
     ) -> Result<(Vec<Map<String, Value>>, bool)> {
         let mut intervals = vec![Map::new()];
         let Some(cursor) = &stream.cursor else {
@@ -65,10 +82,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if cursor.kind != CursorKind::Datetime {
             return Ok((intervals, false));
         }
-        let allowed = self
-            .limits
-            .partitions
-            .saturating_sub(self.usage.partitions());
+        let used = self.usage.partitions();
+        let allowed = self.limits.partitions.saturating_sub(used);
+        // Windows past the limit, counted and not kept: the refusal says how many are needed.
+        let mut over = 0usize;
         let mut more = false;
         let empty = Map::new();
         let context = Context {
@@ -78,14 +95,15 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             state,
             now: self.now,
         };
-        let configured_start = cursor.start.resolve(&context)?;
-        let configured_end = if let Some(end) = &cursor.end {
-            end.resolve(&context)?
-        } else {
-            self.now
+        let configured_start = cursor.start.resolve(&Context {
+            now: listing.unwrap_or(self.now),
+            ..context
+        })?;
+        let configured_end = match (&cursor.end, listing) {
+            (Some(end), None) => end.resolve(&context)?,
+            _ => self.now,
         };
         let end = configured_end.min(self.now);
-        let end = end_limit.map_or(end, |limit| end.min(limit));
         // The committed cursor itself, before the lookback: a window ending at or before it was
         // read already.
         let committed = state
@@ -97,12 +115,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let mut begin = lookback_start(cursor, configured_start, committed)?;
         intervals.clear();
         while begin < end || (begin == end && !cursor.compare_strictly) {
-            if intervals.len() >= allowed {
-                if !checkpointed && self.sample_max_records.is_none() {
-                    return Err(ExecutionError::Budget);
+            let full = intervals.len() >= allowed;
+            if full {
+                if checkpointed {
+                    more = true;
+                    break;
                 }
-                more = true;
-                break;
+                over += 1;
+                // One past the most the setting takes says enough.
+                if used + intervals.len() + over > MAX_PARTITIONS {
+                    break;
+                }
             }
             // Each window ends one granularity before the next begins,
             // and the next begins at `begin + step`, whatever the granularity is made of.
@@ -119,28 +142,35 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             } else {
                 None
             };
-            let upper = match next {
-                Some(next) => next
-                    .checked_sub_months(chrono::Months::new(cursor.granularity_months))
-                    .and_then(|at| at.checked_sub_signed(cursor.granularity))
-                    .ok_or(ExecutionError::Configuration)?
-                    .min(end),
-                None => end,
-            };
-            intervals.push(Map::from_iter([
-                (
-                    "start_time".into(),
-                    execution::cursor::write_cursor_datetime(cursor, begin).into(),
-                ),
-                (
-                    "end_time".into(),
-                    execution::cursor::write_cursor_datetime(cursor, upper).into(),
-                ),
-            ]));
+            if !full {
+                let upper = match next {
+                    Some(next) => next
+                        .checked_sub_months(chrono::Months::new(cursor.granularity_months))
+                        .and_then(|at| at.checked_sub_signed(cursor.granularity))
+                        .ok_or(ExecutionError::Configuration)?
+                        .min(end),
+                    None => end,
+                };
+                intervals.push(Map::from_iter([
+                    (
+                        "start_time".into(),
+                        execution::cursor::write_cursor_datetime(cursor, begin).into(),
+                    ),
+                    (
+                        "end_time".into(),
+                        execution::cursor::write_cursor_datetime(cursor, upper).into(),
+                    ),
+                ]));
+            }
             match next {
                 Some(next) => begin = next,
                 None => break,
             }
+        }
+        if over > 0 {
+            return Err(self
+                .usage
+                .note_fan_out_refusal(used + intervals.len() + over));
         }
         // A client-side filter or a data feed over windows that change nothing in the request
         // would fetch the same data once per window.

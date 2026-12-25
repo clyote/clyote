@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use clyote_core::commit::{ExternalTableRef, RunFailure};
+use clyote_core::commit::{ExternalTableRef, RunFailure, WriteMode};
 use clyote_core::destinations::{
     self, ControlLocation, ControlledDestination, DynSecrets, LoadedDestination, PublishFailure,
     PublishedStream, RunInvocation, RunResult, StoreAccess,
@@ -79,12 +79,20 @@ pub(super) fn tab_target_ok(target: &ExternalTableRef) -> bool {
     !target.dataset.is_empty() && !target.table.is_empty()
 }
 
+fn target_of(config: &SheetsDestinationConfig, stream_key: &str) -> ExternalTableRef {
+    ExternalTableRef {
+        project: String::new(),
+        dataset: config.spreadsheet_id.clone(),
+        table: tab_name_for_stream(&config.sheet_prefix, stream_key),
+    }
+}
+
 /// A run whose cursor and receipts are kept in the declared control location. The tabs are written
 /// first and the pointer second, so a pointer write that fails leaves the rows in the tab and the
 /// cursor where it was: the retry appends them again.
 pub(super) fn run_controlled(
     invocation: RunInvocation<'_>,
-    cfg: SheetsDestinationConfig,
+    config: SheetsDestinationConfig,
     location: &ControlLocation,
 ) -> RunResult {
     let loaded = invocation.loaded;
@@ -93,7 +101,7 @@ pub(super) fn run_controlled(
         .open(&mut *invocation.secrets, StoreAccess::Create)
         .map_err(RunFailure::Execution)?;
     let mut pins = Vec::new();
-    let access_token = match &cfg.access_token_secret {
+    let access_token = match &config.access_token_secret {
         None => None,
         Some(reference) => {
             let resolved = clyote_core::execution::resolve_destination_secret(
@@ -114,7 +122,7 @@ pub(super) fn run_controlled(
             Some(resolved.value)
         }
     };
-    let headers = sheet_headers(cfg.schema.as_ref());
+    let headers = sheet_headers(config.schema.as_ref());
     let selected = loaded.plan.selected_stream_descriptors();
     let sink = ControlledSink {
         contexts: BTreeMap::new(),
@@ -122,7 +130,7 @@ pub(super) fn run_controlled(
             .iter()
             .map(|s| (s.source_index, s.stream_key.clone()))
             .collect(),
-        data_columns: cfg
+        data_columns: config
             .schema
             .as_ref()
             .and_then(|s| s.get("properties"))
@@ -132,12 +140,17 @@ pub(super) fn run_controlled(
         rows_by_stream: BTreeMap::new(),
         held: BufferedRows::for_run(limits, loaded.plan.resources().memory_bytes),
     };
-    let identity = LoadedSheets(cfg.clone()).output_identity();
+    let identity = LoadedSheets(config.clone()).output_identity();
     let destination = ControlledDestination {
         record_prefix: SHEETS_COMMIT_PREFIX,
         identity,
-        schema: cfg.schema.as_ref(),
+        schema: config.schema.as_ref(),
         pins,
+        append_targets: selected
+            .iter()
+            .filter(|_| config.mode == WriteMode::Append)
+            .map(|s| (s.stream_key.clone(), target_of(&config, &s.stream_key)))
+            .collect(),
     };
     destinations::run_under_control(
         &mut store,
@@ -162,27 +175,29 @@ pub(super) fn run_controlled(
             let tabs: Vec<TabWrite<'_>> = selected
                 .iter()
                 .map(|s| TabWrite {
-                    tab_name: tab_name_for_stream(&cfg.sheet_prefix, &s.stream_key),
+                    tab_name: tab_name_for_stream(&config.sheet_prefix, &s.stream_key),
                     rows: rows.get(&s.source_index).map_or(&[], Vec::as_slice),
                 })
                 .collect();
-            publish_tabs(http, &cfg, &token, &headers, &tabs, limits.response_bytes).map_err(
-                |error| match error {
-                    SheetsWriteError::EmptyOverwrite => PublishFailure::EmptyOverwrite,
-                    other => PublishFailure::Rejected(other.safe_code()),
-                },
-            )?;
+            publish_tabs(
+                http,
+                &config,
+                &token,
+                &headers,
+                &tabs,
+                limits.response_bytes,
+            )
+            .map_err(|error| match error {
+                SheetsWriteError::EmptyOverwrite => PublishFailure::EmptyOverwrite,
+                other => PublishFailure::Rejected(other.safe_code()),
+            })?;
             Ok(selected
                 .iter()
                 .zip(&tabs)
                 .map(|(stream, tab)| PublishedStream {
                     stream_key: stream.stream_key.clone(),
-                    target: ExternalTableRef {
-                        project: String::new(),
-                        dataset: cfg.spreadsheet_id.clone(),
-                        table: tab.tab_name.clone(),
-                    },
-                    mode: cfg.mode,
+                    target: target_of(&config, &stream.stream_key),
+                    mode: config.mode,
                     source_mode: stream.source_mode,
                     records: tab.rows.len() as u64,
                 })

@@ -130,19 +130,6 @@ impl Default for ExecutionOutcome {
     }
 }
 
-/// Outcome of sampling a single stream without requiring a destination.
-pub struct SourceSampleOutcome {
-    pub outcome: ExecutionOutcome,
-    pub truncated: bool,
-    pub elapsed: Duration,
-}
-
-#[derive(Clone, Copy)]
-struct SampleRunOptions {
-    max_records: usize,
-    compute_cursor: bool,
-}
-
 pub(super) struct WorkerPorts {
     http: Box<dyn HttpPort + Send>,
     clock: Box<dyn Clock + Send>,
@@ -322,10 +309,6 @@ impl ExecutionPlan {
                         parent_consumers: self.parent_consumers(&[index]),
                         incremental_parents: BTreeMap::new(),
                         continuations: Default::default(),
-                        sample_max_records: None,
-                        sample_records_taken: 0,
-                        sample_truncated: false,
-                        sample_compute_cursor: false,
                         repair_dedup: None,
                         repair_source_count: None,
                     };
@@ -495,35 +478,6 @@ impl ExecutionPlan {
         Ok(outcome)
     }
 
-    /// Check exact source streams rather than the manifest's `check` list, to resolve and verify
-    /// dynamic parent partitions.
-    #[allow(clippy::too_many_arguments)]
-    pub fn check_streams(
-        &self,
-        streams: &[usize],
-        http: &mut dyn HttpPort,
-        secrets: &mut dyn SecretPort,
-        clock: &mut dyn Clock,
-        sink: &mut dyn RecordSink,
-        limits: &Limits,
-        pins: &BTreeMap<String, String>,
-    ) -> Result<ExecutionOutcome> {
-        self.execute_with_cursor_state_on_streams(
-            http,
-            secrets,
-            clock,
-            sink,
-            limits,
-            Mode::Check,
-            pins,
-            BTreeMap::new(),
-            false,
-            None,
-            None,
-            Some(streams),
-        )
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn execute_with_cursor_state(
         &self,
@@ -539,7 +493,7 @@ impl ExecutionPlan {
         lease_supervisor: Option<&mut dyn LeaseSupervisor>,
         cancellation: Option<&dyn CancellationPort>,
     ) -> Result<ExecutionOutcome> {
-        self.execute_with_cursor_state_on_streams(
+        self.execute_with_cursor_state_inner(
             http,
             secrets,
             clock,
@@ -552,58 +506,8 @@ impl ExecutionPlan {
             lease_supervisor,
             cancellation,
             None,
+            None,
         )
-    }
-
-    /// Sample a single stream, capping delivered records at
-    /// `max_records` without failing when an API page returns more records and stopping
-    /// pagination as soon as the limit is satisfied.
-    #[allow(clippy::too_many_arguments)]
-    pub fn execute_source_sample(
-        &self,
-        stream_index: usize,
-        max_records: usize,
-        http: &mut dyn HttpPort,
-        secrets: &mut dyn SecretPort,
-        clock: &mut dyn Clock,
-        sink: &mut dyn RecordSink,
-        limits: &Limits,
-        pins: &BTreeMap<String, String>,
-    ) -> Result<SourceSampleOutcome> {
-        if max_records == 0 || max_records > 1_000_000 {
-            return Err(ExecutionError::Budget);
-        }
-        let mut effective_limits = limits.clone();
-        effective_limits.records = Limits::default().records.max(max_records).min(1_000_000);
-        let compute_cursor = self
-            .streams
-            .get(stream_index)
-            .is_some_and(|stream| stream.cursor.is_some());
-        let started = clock.elapsed();
-        let (outcome, truncated) = self.execute_with_cursor_state_inner(
-            http,
-            secrets,
-            clock,
-            sink,
-            &effective_limits,
-            Mode::Read,
-            pins,
-            BTreeMap::new(),
-            true,
-            None,
-            None,
-            Some(&[stream_index]),
-            Some(SampleRunOptions {
-                max_records,
-                compute_cursor,
-            }),
-            None,
-        )?;
-        Ok(SourceSampleOutcome {
-            outcome,
-            truncated,
-            elapsed: clock.elapsed().saturating_sub(started),
-        })
     }
 
     /// Count rows per UTC day from the source for `repair plan --count source`, without taking a
@@ -660,7 +564,6 @@ impl ExecutionPlan {
             None,
             Some(cancellation),
             Some(&[stream_index]),
-            None,
             Some(&mut count_state),
         )?;
         Ok(super::RepairSourceCount {
@@ -668,41 +571,6 @@ impl ExecutionPlan {
             partial: count_state.partial,
             counted_through: count_state.counted_through,
         })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn execute_with_cursor_state_on_streams(
-        &self,
-        http: &mut dyn HttpPort,
-        secrets: &mut dyn SecretPort,
-        clock: &mut dyn Clock,
-        sink: &mut dyn RecordSink,
-        limits: &Limits,
-        mode: Mode,
-        pins: &BTreeMap<String, String>,
-        cursor_states: BTreeMap<usize, Value>,
-        allow_incremental: bool,
-        lease_supervisor: Option<&mut dyn LeaseSupervisor>,
-        cancellation: Option<&dyn CancellationPort>,
-        requested_streams: Option<&[usize]>,
-    ) -> Result<ExecutionOutcome> {
-        self.execute_with_cursor_state_inner(
-            http,
-            secrets,
-            clock,
-            sink,
-            limits,
-            mode,
-            pins,
-            cursor_states,
-            allow_incremental,
-            lease_supervisor,
-            cancellation,
-            requested_streams,
-            None,
-            None,
-        )
-        .map(|(outcome, _)| outcome)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -720,9 +588,8 @@ impl ExecutionPlan {
         mut lease_supervisor: Option<&'lease mut dyn LeaseSupervisor>,
         cancellation: Option<&dyn CancellationPort>,
         requested_streams: Option<&[usize]>,
-        sample: Option<SampleRunOptions>,
         mut repair_source_count: Option<&mut repair_dedup::RepairSourceCountState<'lease>>,
-    ) -> Result<(ExecutionOutcome, bool)> {
+    ) -> Result<ExecutionOutcome> {
         self.schema_validation.begin();
         with_step(SourceType::API.as_str(), "limits", |_| {
             if self.requires_dynamic_resolution {
@@ -804,7 +671,7 @@ impl ExecutionPlan {
                 && requested_streams.is_none()
                 && !self.check_availability
             {
-                return Ok((ExecutionOutcome::default(), false));
+                return Ok(ExecutionOutcome::default());
             }
             self.check_transport_support(http, indices)?;
             // Streams that cannot run as independent workers (a parent read first, a dynamic schema
@@ -859,23 +726,21 @@ impl ExecutionPlan {
             };
             // Streams that read their partitions at once (`partitions.concurrency`) borrow the same
             // handles: a pool of the most any of them asks for.
-            let partition_pool_indices = if worker_ports.is_empty()
-                && sample.is_none()
-                && matches!(mode, Mode::Extract | Mode::Read)
-            {
-                indices
-                    .iter()
-                    .copied()
-                    .filter(|&index| {
-                        self.partition_pool(
-                            index,
-                            self.execution_stream(index, &cursor_states, now),
-                        ) > 1
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            };
+            let partition_pool_indices =
+                if worker_ports.is_empty() && matches!(mode, Mode::Extract | Mode::Read) {
+                    indices
+                        .iter()
+                        .copied()
+                        .filter(|&index| {
+                            self.partition_pool(
+                                index,
+                                self.execution_stream(index, &cursor_states, now),
+                            ) > 1
+                        })
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
             let handles = partition_pool_indices
                 .iter()
                 .map(|&index| {
@@ -1049,7 +914,6 @@ impl ExecutionPlan {
                 async_cleanup_retry_delay,
                 (continuation, carried_objects),
                 cursor_boundary,
-                sample_truncated,
             ) = if worker_ports.is_empty() {
                 let repair_dedup = self.repair_dedup_state(sink.repair_commits_in_destination());
                 let mut runner = Runner {
@@ -1087,10 +951,6 @@ impl ExecutionPlan {
                     parent_consumers: self.parent_consumers(indices),
                     incremental_parents: BTreeMap::new(),
                     continuations: Default::default(),
-                    sample_max_records: sample.map(|s| s.max_records),
-                    sample_records_taken: 0,
-                    sample_truncated: false,
-                    sample_compute_cursor: sample.is_some_and(|s| s.compute_cursor),
                     repair_dedup,
                     repair_source_count: repair_source_count.as_mut().map(|state| {
                         repair_dedup::RepairSourceCountState {
@@ -1143,7 +1003,6 @@ impl ExecutionPlan {
                     retry_delay,
                     continued,
                     boundary,
-                    runner.sample_truncated,
                 )
             } else {
                 let output = self.run_parallel_streams(
@@ -1181,7 +1040,6 @@ impl ExecutionPlan {
                     output.retry_delay,
                     Default::default(),
                     output.boundary,
-                    false,
                 )
             };
             set_step("cursor_candidates");
@@ -1249,25 +1107,22 @@ impl ExecutionPlan {
                     sink.response_ignored(*index, class, true, *count);
                 }
             }
-            Ok((
-                ExecutionOutcome {
-                    report,
-                    secret_pins: pinned,
-                    next_cursor_state,
-                    next_cursor_states,
-                    cursor_state_kinds,
-                    cursor_boundary,
-                    resolved_partition_keys,
-                    discovered_schemas,
-                    discovered_streams: Vec::new(),
-                    async_cleanup_requests,
-                    async_cleanup_budget_state,
-                    async_cleanup_retry_delay,
-                    continuation,
-                    carried_objects,
-                },
-                sample_truncated,
-            ))
+            Ok(ExecutionOutcome {
+                report,
+                secret_pins: pinned,
+                next_cursor_state,
+                next_cursor_states,
+                cursor_state_kinds,
+                cursor_boundary,
+                resolved_partition_keys,
+                discovered_schemas,
+                discovered_streams: Vec::new(),
+                async_cleanup_requests,
+                async_cleanup_budget_state,
+                async_cleanup_retry_delay,
+                continuation,
+                carried_objects,
+            })
         })
     }
 }

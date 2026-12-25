@@ -298,7 +298,7 @@ fn cancellation_after_preparing_objects_keeps_the_previous_checkpoint() {
 }
 
 #[test]
-fn r10_checkpoint_reports_not_applied_only_after_fencing() {
+fn checkpoint_reports_not_applied_only_after_fencing() {
     for (failed_writes, expected) in [
         (2, CommitError::PointerWriteNotApplied),
         (4, CommitError::OutcomeUnknown),

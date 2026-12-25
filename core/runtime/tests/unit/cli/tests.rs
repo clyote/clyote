@@ -178,3 +178,22 @@ fn no_hint_of_the_registry_names_a_removed_flag_or_command() {
         }
     }
 }
+
+fn settings(block: &str) -> clyote_core::settings::Settings {
+    let text = format!("api_version: clyote/v1\nkind: settings\n{block}");
+    clyote_core::settings::Settings::parse(text.as_bytes(), Path::new("/work/settings.yaml"))
+        .unwrap()
+}
+
+#[test]
+fn the_log_of_the_file_is_taken_and_not_by_a_command_of_the_mcp_server() {
+    let settings = settings("log:\n  level: warn\n  format: json\n");
+    assert_eq!(
+        log_of_file(&settings, false),
+        (
+            Some(log::LogLevel::Warn),
+            Some(crate::view::LogFormat::Json)
+        )
+    );
+    assert_eq!(log_of_file(&settings, true), (None, None));
+}

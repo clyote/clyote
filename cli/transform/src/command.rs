@@ -55,13 +55,8 @@ pub const DEFAULT_MAX_RECORDS: usize = 1_000_000;
 /// The bytes of one origin object, and of the committed table an output merges into, when neither
 /// `--max-total-bytes` nor the pipeline's `limits.max_total_bytes` sets them: the most the
 /// deduplicating merge reads. The extractor's default of 64 MiB bounds the response bytes of an
-/// API read, and refused the merge of a table of 100 thousand rows.
+/// API read, and is too little for the merge of a table of 100 thousand rows.
 pub const DEFAULT_MAX_TOTAL_BYTES: usize = clyote_core::dedup::MAX_DEDUP_BYTES;
-
-/// The help of `--max-records` in `clyote-transform run`, with the default above.
-pub const MAX_RECORDS_HELP: &str = "Rows of one output table, and of one origin object [pipeline `limits.max_records`, default 1000000, at most 1000000]";
-/// The help of `--max-total-bytes` in `clyote-transform run`, with the default above.
-pub const MAX_TOTAL_BYTES_HELP: &str = "Bytes of one origin object, and of the committed table an output merges into [pipeline `limits.max_total_bytes`, default 256 MiB, at most 16 GiB]";
 
 /// The pipeline's `limits` block with `clyote-transform`'s own defaults for the two limits that size a
 /// table, so a flag wins, then the pipeline, then these.
@@ -583,6 +578,7 @@ where
         // A note left by an earlier run of this process is not this run's.
         let _ = clyote_core::sources::failure::take_failure();
         let _ = take_refusal();
+        let _ = clyote_core::sources::warnings::take();
         let result = (|| {
             let owner = format!("local-{attempt_id}");
             let destination = StoreDestination {
@@ -627,6 +623,11 @@ where
         })();
         let step_failure = clyote_core::sources::failure::take_failure();
         let refusal = take_refusal();
+        // What the source warns about, such as short CSV rows read as null: standard error, so a
+        // reader of the JSON result gets it too.
+        for warning in clyote_core::sources::warnings::take() {
+            console.err(&format!("Warning: {warning}"));
+        }
         let (terminal_state, error_code) = clyote_core::commit::run_outcome_state(&result);
         crate::telemetry::run_finished(
             &loaded.pipeline_id,

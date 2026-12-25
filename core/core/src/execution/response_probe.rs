@@ -81,7 +81,7 @@ impl ProbeSet {
     }
 
     /// The probes, sorted and prefix-free.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn paths(&self) -> &[Vec<String>] {
         &self.paths
     }

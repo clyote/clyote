@@ -9,7 +9,7 @@
   warning. Builds with `--no-default-features` can omit both `otel` and `otel-otlp`.
   See [build features](build-features.md).
 - Export uses OTLP over HTTP with protobuf bodies. HTTPS uses the shared TLS stack.
-- D-01: the exporter stays vendor-neutral OTLP/HTTP with protobuf bodies. Endpoint and
+- The exporter stays vendor-neutral OTLP/HTTP with protobuf bodies. Endpoint and
   authentication configuration use standard `OTEL_EXPORTER_OTLP_*` variables. No vendor SDK or
   vendor-specific code is compiled in. Headers are credentials: inject them through the platform's
   secret mechanism, never a pipeline document or a log. Exporter failures emit fixed warnings
@@ -256,7 +256,8 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_raw_folder_refused`, `clyote_flat_parts_publication_pending`,
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
-`clyote_more_pages`, `clyote_cursor_warning`, `clyote_parallel_adjusted`, `clyote_secret_expiring`,
+`clyote_more_pages`, `clyote_cursor_warning`, `clyote_source_warning`, `clyote_parallel_adjusted`,
+`clyote_secret_expiring`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
 `clyote_destination_retry`, `clyote_destination_cleanup_failed`, `clyote_step_failed`,
@@ -305,7 +306,7 @@ like every other event. Before, each was written straight to stderr and never ex
 | `clyote_serve_stage_not_run` | `NOTICE` | `pipeline_id`, `stage` | `clyote serve` will not run an enrich stage, which does not say `serve: true`; once for each, at start |
 | `clyote_parallel_adjusted` | `WARNING` | `pipeline_id`, `reason`, `notice` | a run with `extract.parallel` or `--parallel` reads or writes something one at a time, or fewer at once than asked; `reason` is a closed token and `notice` the sentence. `clyote serve` forwards `pipeline_id` and `reason` |
 | `clyote_notify_not_delivered` | `WARNING` | `pipeline_id`, `run_id`, `operation`, `code` (`CLY-NOTIFY-NOT-DELIVERED`), `reason`, `remedy` | a `notify` target did not get its notice, or the run history could not be read for `recovery`; `operation` is the event and `reason` a closed token. The address is never written. The run is unchanged |
-| `clyote_secret_expiring` | `WARNING` | `pipeline_id`, `owner`, `secret_name`, `expires_on`, `days_left`, `notice` | `validate`, `check`, `sample` or `run` found a secret whose `expires_on` is at most 14 days away or has passed, once for each such secret of the Pipeline; `owner` is `source`, `destination` or `transform.ID` and `enrich.ID`, `notice` is the line a person reads, and `days_left` is negative after the date. No value and no reference is written. The exit code is unchanged |
+| `clyote_secret_expiring` | `WARNING` | `pipeline_id`, `owner`, `secret_name`, `expires_on`, `days_left`, `notice` | `validate`, `check`, `sample` or `run` found a secret whose `expires_on` is at most 14 days away (or `secrets.expiry_notice_days` of `settings.yaml`) or has passed, once for each such secret of the Pipeline; `owner` is `source`, `destination` or `transform.ID` and `enrich.ID`, `notice` is the line a person reads, and `days_left` is negative after the date. No value and no reference is written. The exit code is unchanged |
 | `clyote_serve_listening` | `NOTICE` | `address`, `port` | `clyote serve` bound its listener, once per process; with `--port 0` it holds the port the system chose |
 | `clyote_serve_unauthorized` | `WARNING` | `method`, `route`, `reason` (`token_rejected`), `suppressed` | a request failed the token check |
 | `clyote_store_etag_unreadable` | `ERROR` | `provider`, `operation`, `object`, `reason` | an object store client refused an ETag; the line goes to the process's event sink, the one the run index warnings use |
@@ -614,7 +615,7 @@ without committed cursor state produce no sample. Partitioned streams use the ne
 cursor; future cursor timestamps clamp to zero. Native datetime states use RFC3339; declarative
 HTTP streams use their cursor's declared input formats. Cursor values stay inside core.
 
-D-09: stream names are included with a bound per pipeline and a hard maximum. Each pipeline keeps
+Stream names are included with a bound per pipeline and a hard maximum. Each pipeline keeps
 the first 64 distinct stream names it reports; every later name of that pipeline is exported as
 `other`, and a name seen before keeps its label. A pipeline counts its own streams only, so one
 wide pipeline does not push the streams of another into `other`. The hard maximum is 512 stream
@@ -915,6 +916,16 @@ cursor is sent coarser than the records hold, so `append` writes records again).
 | --- | --- | --- |
 | `clyote_cursor_warning` | WARNING | `run_id`, `pipeline_id`, `stream`, `cursor_field`, `reason`, `records` (on `unreadable`), `warning` |
 
+What a database or `files` source warns about while a run reads it, such as rows with fewer cells
+than their header or a change that arrived without a value, is one event for each warning, with the
+sentence the result of `clyote run` holds in `warnings`. The names of tables, columns and files are
+in it, never a value of a row. A run that a person follows at a terminal says it as a `Warning:`
+line and writes no event.
+
+| Event | Severity | Fields |
+| --- | --- | --- |
+| `clyote_source_warning` | WARNING | `run_id`, `pipeline_id`, `warning` |
+
 ### Commit failure classes
 
 A run that fails in the commit protocol reports one closed outcome code as `error_code` in the
@@ -1110,7 +1121,9 @@ outcome and the log gets one warning:
   `release_lease`. Its `reason` is `transport` (the call was lost or timed out), `rejected` (the
   server answered an error), `response_invalid`, `precondition` (the claim to release was no
   longer this run's) or `other`. The claim then ends at its own deadline, which is the run's
-  deadline plus 60 s. The event is written by the destination through the process event sink, so it
+  deadline plus 60 s. A staging table that cannot be dropped after its publication writes the same
+  event with `step` `drop_staging`, and the run's result names the table in
+  `publication_warnings`. The event is written by the destination through the process event sink, so it
   passes the level filter, carries `trace_id` and `span_id`, and reaches the log export; `clyote
   serve` relays it. DuckDB swallows no error after its work, so it never writes this event.
 
@@ -1272,7 +1285,8 @@ publication, see [Object-store destination failures](#object-store-destination-f
   (BigQuery, a schema document that does not hash to the identity). A staging table left behind is
   disposable; the warning is how an operator learns that tables accumulate. ClickHouse says
   `release_lease` (the claim of a finished run could not be released, see
-  [Destination failure steps](#destination-failure-steps)), and the object-store destinations say
+  [Destination failure steps](#destination-failure-steps)) and `drop_staging` (the same section),
+  and the object-store destinations say
   `multipart_abort`, `copy_abort` and the `local` clean-ups (see
   [Object-store destination failures](#object-store-destination-failures)).
 - `clyote.destination.retries{component, step, reason}` and

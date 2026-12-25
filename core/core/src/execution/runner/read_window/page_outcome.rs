@@ -46,6 +46,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         page_state: &mut PageState,
         split: &mut SplitCursor,
         reset_attempts: &mut usize,
+        auxiliary: bool,
     ) -> Result<PageFlow> {
         match error {
             // Treat a first response as empty under the manifest policy. Once pagination
@@ -59,6 +60,19 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         .response_ignored(index, status_class(status), false, 1);
                 }
                 Err(ExecutionError::IncompletePagination)
+            }
+            // A replacing repair deletes what a partition does not give again, so of the
+            // ignored answers only the ones that say there is no data may leave it empty.
+            ExecutionError::ResponseIgnored
+                if !auxiliary
+                    && self.replaces_partitions()
+                    && !matches!(self.report.last_ignored_status, Some(404 | 410)) =>
+            {
+                if let Some(status) = self.report.last_ignored_status.take() {
+                    self.sink
+                        .response_ignored(index, status_class(status), false, 1);
+                }
+                Err(ExecutionError::RepairReplaceIgnored)
             }
             ExecutionError::ResponseIgnored => {
                 if let Some(status) = self.report.last_ignored_status.take() {
@@ -155,42 +169,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
         if (matches!(self.mode, Mode::Check) && !parent) || (schema_sample && !collected.is_empty())
         {
-            return Ok(PageFlow::Stop);
-        }
-        if !parent
-            && let Some(sample_limit) = self.sample_max_records
-            && self.sample_records_taken >= sample_limit
-        {
-            if !self.sample_truncated {
-                if stream
-                    .paging_reset
-                    .as_ref()
-                    .and_then(|reset| reset.limit)
-                    .is_some_and(|limit| *records_since_reset >= limit)
-                {
-                    self.sample_truncated = true;
-                } else if let Some(p) = &stream.pagination {
-                    let context = Context {
-                        config: &self.config,
-                        partition,
-                        interval,
-                        state,
-                        now: self.now,
-                    };
-                    let base = safe_url(&stream.url.render(&context)?)?;
-                    let response = PageResponse {
-                        body: page.json,
-                        headers: page.headers,
-                        last_record: page.last_record,
-                        records: page.records,
-                        items: page.items,
-                        base: &base,
-                    };
-                    if p.next_page(page_state, &context, response, true)? {
-                        self.sample_truncated = true;
-                    }
-                }
-            }
             return Ok(PageFlow::Stop);
         }
         // A data feed lists the newest records first: only a last record strictly

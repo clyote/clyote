@@ -1,6 +1,6 @@
 # Supply-chain checks
 
-NFR-10 asks CI to check dependency vulnerabilities and licenses, to update dependencies automatically, and to keep workflows safe. This page covers the first and third parts. No CI job checks the minimum supported Rust version yet; `rust-version` in `Cargo.toml` declares it (see [CONTRIBUTING.md](../../CONTRIBUTING.md#toolchain)).
+CI has to check dependency vulnerabilities and licenses, update dependencies automatically, and keep workflows safe. This page covers the first and third parts. No CI job checks the minimum supported Rust version yet; `rust-version` in `Cargo.toml` declares it (see [CONTRIBUTING.md](../../CONTRIBUTING.md#toolchain)).
 
 ## What runs
 
@@ -8,14 +8,20 @@ NFR-10 asks CI to check dependency vulnerabilities and licenses, to update depen
 |---|---|---|
 | `cargo deny check licenses bans sources advisories` | job `deny` in `.github/workflows/supply-chain.yml`, through `dev/scripts/gate.sh deny` | License allow-list, banned crates, wildcard version requirements, crate sources, RustSec advisories and yanked crates in `Cargo.lock` |
 | `cargo audit` | job `deny`, later step | RustSec advisories. Unmaintained, unsound and notice advisories are warnings, and warnings fail the job |
+| CodeQL, query suite `security-extended` | `.github/workflows/codeql.yml` | Static analysis of the workflows, the Python scripts and the Rust code |
 | Workflow policy | `cli/extract/tests/workflow_policy.rs`, run by `cargo test` | Every workflow in `.github/workflows/` |
 | zizmor 1.33.1 | job `zizmor` | Weaknesses of severity high and above in the workflows and in the Dependabot configuration |
 | grype 0.124.0, through [`dev/scripts/scan-image.sh`](../../dev/scripts/scan-image.sh) | job `grype`, and `.github/workflows/compose.yml` | Vulnerabilities of the image of severity high and above that have a fix |
+| `cargo fuzz`, the targets of [`dev/fuzz`](../../dev/fuzz/README.md) | job `fuzz`, on the weekly run and on demand only | Five minutes for each parser; a crash fails the job and its input is kept |
 | Audit record | this page, section of 2026-11-26 | The advisories found, fixed and accepted, with the follow-up that removes each acceptance |
 
 The job `deny` runs the first two tools: they read the same advisory database and the same `Cargo.lock`. The `cargo audit` steps run even when `cargo deny` fails, so one run reports both. The workflow runs on pull requests that change `Cargo.lock`, a `Cargo.toml`, `deny.toml`, `.cargo/audit.toml`, `dev/scripts/gate.sh`, `dev/scripts/scan-image.sh`, `deploy/Dockerfile`, `.github/dependabot.yml` or a workflow. It also runs on push to `main`, every Monday at 04:23 UTC and on demand. The weekly run finds advisories that appear without a code change.
 
-The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow installs `cargo-deny` 0.20.2 and `cargo-audit` 0.23.0 with `cargo install --locked`. Change a tool version in the workflow and in this page together. zizmor and grype run from their images, pinned by version and digest, in the workflow and in `scan-image.sh`.
+The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow installs `cargo-deny` 0.20.2, `cargo-audit` 0.23.0 and `cargo-fuzz` 0.13.2 with `cargo install --locked`, and fuzzes with the toolchain `nightly-2026-12-10`. Change a tool version in the workflow and in this page together. zizmor and grype run from their images, pinned by version and digest, in the workflow and in `scan-image.sh`.
+
+## CodeQL
+
+`codeql.yml` reads three languages, each without a build (`build-mode: none`): `actions` reads the workflows, `python` the Python files, and `rust` the Rust files of every package. Files of tests are left out (`paths-ignore`): the keys and addresses in them are test data. For Rust, CodeQL still runs the build scripts and macros of the dependencies, to read what they generate. It runs on every pull request, on push to `main`, every Monday at 04:41 UTC and on demand, and its results are in the code scanning alerts of the repository. The default setup of code scanning must be off in the settings of the repository: it does not take Rust, and while it is on GitHub refuses the results of this workflow.
 
 ## The image
 
@@ -27,12 +33,13 @@ grype reads the OS packages from the package database of the image. It does not 
 
 The test holds every workflow to these rules:
 
-- Top-level `permissions` is a mapping. A `write` grant is refused unless `WRITE_ALLOWED` names the file, job and permission. Only `id-token`, `packages` and `contents` may ever be `write`. `write-all` is refused.
+- Top-level `permissions` is a mapping. A `write` grant is refused unless `WRITE_ALLOWED` names the file, job and permission. Only `id-token`, `packages`, `contents`, `attestations` and `security-events` may ever be `write`. `write-all` is refused.
 - No workflow triggers on `pull_request_target`.
 - Every `uses:` is a local reusable workflow (`./.github/workflows/...`) or an action pinned to a 40-character commit SHA. Keep the version in a trailing comment, such as `# v4`.
 - Every job that runs steps has `timeout-minutes`. A job that calls a reusable workflow has neither a runner nor a timeout; the called file is checked on its own.
 - `runs-on` is `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-15`. `-latest` aliases are refused.
-- No `run:` script interpolates `github.event` or `github.head_ref`, and none pipes `curl` or `wget` into `sh`, `bash` or `sudo`.
+- No `run:` script interpolates `github.event`, `github.head_ref`, `github.ref_name` or an input (`inputs.`), and none pipes `curl` or `wget` into `sh`, `bash` or `sudo`. A script takes such a value from `env`.
+- The image of every service container is named by digest, after its tag: `name:tag@sha256:<digest>`. Dependabot does not move these.
 - Every `actions/checkout` step says `persist-credentials: false`, so the token does not stay in the git configuration for later steps. A job that runs `git fetch` afterwards needs no token: the repository is public.
 
 Existing violations are listed in `KNOWN_GAPS` in the test, with a reason. The test fails on any violation not in that list and on any listed gap that no longer occurs, so a fixed gap must be removed from the list. Do not add a gap to hide a new violation. Fix the workflow, or get an owner decision recorded in the change.

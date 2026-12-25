@@ -1,4 +1,4 @@
-//! Offline peak-heap proof for every sync mode (AD-6).
+//! Offline peak-heap proof for every sync mode.
 //!
 //! This binary installs a counting global allocator that wraps
 //! `std::alloc::System` and tracks live and peak heap bytes. A global allocator
@@ -62,7 +62,7 @@ use sha2::{Digest, Sha256};
 const N: usize = 10_000;
 /// Growth factor between the small and the large run.
 const SCALE: usize = 4;
-/// Records per synthetic HTTP page (one decoded page is the unit AD-6 bounds).
+/// Records per synthetic HTTP page (one decoded page is the unit of memory that is bounded).
 const PAGE_SIZE: usize = 1_000;
 
 /// A streaming mode's peak may grow by at most this factor while its input
@@ -1772,8 +1772,8 @@ fn counting_allocator_tracks_live_and_peak_bytes() {
 // ---------------------------------------------------------------------------
 
 const MIB: usize = 1024 * 1024;
-/// Response sizes of the audited cases. 4 MiB is half the 8 MiB default response cap, yet
-/// the audit measured 337 MiB of heap for it: transport bytes do not bound decoded heap.
+/// Two response sizes. 4 MiB is half the 8 MiB default response cap, yet decoded as a whole it
+/// was measured at 337 MiB of heap: transport bytes do not bound decoded heap.
 const PAGE_BYTES_SMALL: usize = MIB;
 const PAGE_BYTES_LARGE: usize = 4 * MIB;
 /// A wide parent record, kept by the expander in each of its children.
@@ -1881,7 +1881,7 @@ impl PageCase {
 
     /// Whether the executor reads the page incrementally in this configuration: the transport
     /// streams and nothing reads the response. Ordinary JSON with a static `PathExtractor`
-    /// streams too, with the audit's manifests unchanged.
+    /// streams too.
     fn streams(self) -> bool {
         !self.reads_response()
     }

@@ -180,12 +180,6 @@ impl Running {
         self.signal(nix::sys::signal::Signal::SIGSTOP);
     }
 
-    /// Resume a suspended process (SIGCONT).
-    #[allow(dead_code)]
-    pub fn resume(&self) {
-        self.signal(nix::sys::signal::Signal::SIGCONT);
-    }
-
     /// Kill the process (SIGKILL) and reap it.
     pub fn kill(&mut self) {
         self.child.kill().expect("kill the run");
@@ -579,10 +573,10 @@ impl Scenario {
     }
 
     /// Prepare the common starting point of the failure scenarios: phase A committed with key
-    /// `lote-1` (25 rows, cursor 2026-01-26), then the source moves to phase B.
+    /// `batch-1` (25 rows, cursor 2026-01-26), then the source moves to phase B.
     pub fn commit_phase_a_then_b(&self) {
         self.source.set_phase(Phase::A);
-        self.run_key("lote-1").assert_succeeded("the phase A run");
+        self.run_key("batch-1").assert_succeeded("the phase A run");
         let recon = self.recon(Phase::A);
         recon.assert_no_loss("phase A");
         assert_eq!(

@@ -6,10 +6,10 @@
 //! commit, on local, GCS, S3 and Azure Blob destinations; a wrong or missing signature, a replayed
 //! timestamp and an oversized body refused; the verification handshake; a full queue answered with
 //! the retryable status and nothing lost on resend; a destination commit failure that is not
-//! acknowledged; and the same listener run by `clyote serve`.
+//! acknowledged; the same listener run by `clyote serve`; and a ClickHouse destination, which
+//! publishes on its own path, against a stand-in server.
 
 #[cfg(feature = "gcs")]
-#[allow(dead_code)]
 #[path = "audit_regression/fake_gcs.rs"]
 mod fake_gcs;
 #[cfg(any(feature = "s3", feature = "azure"))]
@@ -17,7 +17,6 @@ mod fake_gcs;
 mod object_doubles;
 // What the conformance test at the end of this file reads back from the local destination.
 #[cfg(feature = "localfs")]
-#[allow(dead_code)]
 #[path = "support/output_contract_check.rs"]
 mod output_contract_check;
 
@@ -711,6 +710,161 @@ fn azure_blob_webhook_requests_are_acknowledged_after_each_batch_commits() {
         .filter(|key| key.ends_with(".parquet"))
         .count();
     assert!(parts >= 3, "one part per batch at least: {:?}", fake.keys());
+}
+
+/// A ClickHouse server reduced to what the publication of a run asks for.
+#[cfg(feature = "clickhouse")]
+mod clickhouse_stand_in {
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    use serde_json::{Value, json};
+
+    #[derive(Default)]
+    pub struct Tables {
+        /// Rows in the staging table.
+        staged: usize,
+        /// Rows the visibility statements moved to the target.
+        pub visible: usize,
+        /// The payload of each `published` marker, oldest first.
+        published: Vec<String>,
+        /// The server fails the statement that makes staged rows visible.
+        pub refuses_publication: bool,
+    }
+
+    impl Tables {
+        fn answer(&mut self, url: &str, body: &str) -> (u16, String) {
+            // An insert names its table in the URL and carries its rows in the body.
+            if url.contains("query=INSERT") {
+                if url.contains("clyote_stg_") {
+                    self.staged += body.lines().count();
+                } else if url.contains("clyote_control") {
+                    let row: Value = serde_json::from_str(body.trim()).unwrap();
+                    if row["status"] == "published" {
+                        self.published
+                            .push(row["payload"].as_str().unwrap().to_owned());
+                    }
+                }
+                return (200, String::new());
+            }
+            // Every other request carries its statement in the body.
+            let staging = body.contains("`db`.`clyote_stg_");
+            if staging && (body.starts_with("DROP TABLE") || body.starts_with("CREATE TABLE")) {
+                self.staged = 0;
+            } else if staging && body.contains(") SELECT `") {
+                if self.refuses_publication {
+                    return (500, "Code: 999. DB::Exception: stand-in failure".to_owned());
+                }
+                self.visible += std::mem::take(&mut self.staged);
+            } else if body.starts_with("SELECT count() FROM `db`.`clyote_stg_") {
+                return (200, format!("{}\n", self.staged));
+            } else if body.contains("JSONHas(payload, 'cursor')") {
+                let marker = self.published.last();
+                return (
+                    200,
+                    marker.map_or_else(String::new, |payload| {
+                        format!("{}\n", json!({ "payload": payload }))
+                    }),
+                );
+            } else if body.contains("uniqExact(run_id)") {
+                return (200, format!("{}\n", self.published.len()));
+            } else if body.starts_with("SELECT count()") {
+                // No rival claim of the lease, and no earlier record of this run.
+                return (200, "0\n".to_owned());
+            }
+            (200, String::new())
+        }
+    }
+
+    /// Serve `tables` on a loopback port until the test process ends.
+    pub fn start(tables: Arc<Mutex<Tables>>) -> u16 {
+        let server = tiny_http::Server::http("127.0.0.1:0").expect("bind the stand-in");
+        let port = server
+            .server_addr()
+            .to_ip()
+            .expect("a loopback address")
+            .port();
+        thread::spawn(move || {
+            for mut request in server.incoming_requests() {
+                let mut body = String::new();
+                request.as_reader().read_to_string(&mut body).unwrap();
+                let (status, text) = tables.lock().unwrap().answer(request.url(), &body);
+                let response = tiny_http::Response::from_string(text).with_status_code(status);
+                // The child may be gone already.
+                let _ = request.respond(response);
+            }
+        });
+        port
+    }
+}
+
+#[cfg(feature = "clickhouse")]
+fn clickhouse_bundle(port: u16) -> Bundle {
+    let bundle = Bundle::new(
+        &format!(
+            "  manifest: clickhouse\n  config:\n    url: http://127.0.0.1:{port}\n    database: db\n    allow_insecure_http_loopback: true\n  secrets:\n    user_secret: env:{SECRET_ENV}\n    password_secret: env:{SECRET_ENV}"
+        ),
+        "  write_mode: append\n  schema: {type: object, properties: {sensor: {type: string}, value: {type: number}}}",
+        PathBuf::new(),
+        &[SHORT_SESSION],
+        Vec::new(),
+    );
+    // The stand-in speaks plain HTTP, which the run sends only to a host the source lists.
+    let pipeline = bundle.root.join("pipelines/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    let network = format!("\n  network:\n    insecure_http_hosts: [\"127.0.0.1:{port}\"]");
+    let listed = text.replace("\ndestination:\n", &format!("{network}\ndestination:\n"));
+    assert_ne!(listed, text);
+    std::fs::write(&pipeline, listed).unwrap();
+    bundle
+}
+
+#[cfg(feature = "clickhouse")]
+#[test]
+fn a_clickhouse_webhook_request_is_acknowledged_after_its_rows_are_published() {
+    use std::sync::{Arc, Mutex};
+
+    let tables = Arc::new(Mutex::new(clickhouse_stand_in::Tables::default()));
+    let bundle = clickhouse_bundle(clickhouse_stand_in::start(tables.clone()));
+    let (run, port) = bundle.start_listening("webhook-clickhouse-1");
+    for sequence in 1..=3 {
+        let answer = post_reading(port, sequence);
+        assert_eq!(answer.status, 200, "{answer:?}");
+        assert_eq!(
+            tables.lock().unwrap().visible as u64,
+            sequence,
+            "the answer came before the publication"
+        );
+    }
+    let output = run.finish();
+    let result = result(&output);
+    assert_eq!(result["status"], "succeeded", "{}", rendered(&output));
+    assert!(
+        result["runs"].as_u64().unwrap_or(1) >= 3,
+        "requests spread over time publish in several batches: {result}"
+    );
+}
+
+#[cfg(feature = "clickhouse")]
+#[test]
+fn a_clickhouse_publication_that_fails_is_answered_with_the_retry_status() {
+    use std::sync::{Arc, Mutex};
+
+    let tables = Arc::new(Mutex::new(clickhouse_stand_in::Tables::default()));
+    tables.lock().unwrap().refuses_publication = true;
+    let bundle = clickhouse_bundle(clickhouse_stand_in::start(tables.clone()));
+    let (run, port) = bundle.start_listening("webhook-clickhouse-fails");
+    let answer = post_reading(port, 1);
+    assert_eq!(answer.status, 503, "{answer:?}");
+    assert_eq!(tables.lock().unwrap().visible, 0);
+    let output = run.finish();
+    assert!(!output.status.success(), "{}", rendered(&output));
+    assert_eq!(
+        result(&output)["code"],
+        "clickhouse_http_error",
+        "{}",
+        rendered(&output)
+    );
 }
 
 #[cfg(feature = "localfs")]

@@ -1,7 +1,6 @@
-//! Raw-file landing on a 256 MiB instance (slice 4 of the raw-files design): a 200 MiB file, larger
-//! than the whole 72 MiB run budget, streams from a provider through the download engine and the
-//! Cloud Storage file sink into a resumable upload, and the peak heap of the run stays a small
-//! fraction of the file.
+//! Raw-file landing on a 256 MiB instance: a 200 MiB file, larger than the whole 72 MiB run
+//! budget, streams from a provider through the download engine and the Cloud Storage file sink
+//! into a resumable upload, and the peak heap of the run stays a small fraction of the file.
 //!
 //! Everything is the production path except the two ends: the provider is a synthetic HTTP fake
 //! that generates the body as it is read, and Cloud Storage is the fake JSON API of the

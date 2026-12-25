@@ -477,19 +477,25 @@ fn label_streams(body: &mut Map<String, Value>) {
     let Some(output) = body.get_mut("output") else {
         return;
     };
-    for list in ["outputs", "bigquery_outputs", "duckdb_outputs"] {
-        for item in output
-            .get_mut(list)
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
+    for (_, list) in output
+        .as_object_mut()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| *key == "outputs" || lists_tables(key))
+    {
+        for item in list.as_array_mut().into_iter().flatten() {
             if let Some(label) = item["stream"].as_str().map(stream_label) {
                 item["stream"] = Value::from(label);
             }
         }
     }
     label_keys(output);
+}
+
+/// Whether `key` of a run's output lists the tables a destination wrote, under the key of its
+/// type: `duckdb_outputs`, `postgres_outputs` and the like.
+fn lists_tables(key: &str) -> bool {
+    key.ends_with("_outputs") && key != "checkpoint_outputs"
 }
 
 fn label_keys(value: &mut Value) {
@@ -621,7 +627,7 @@ fn rows(name: &str, body: &Map<String, Value>) -> Option<u64> {
             Some(
                 output
                     .iter()
-                    .filter(|(key, _)| key.ends_with("_outputs") && *key != "checkpoint_outputs")
+                    .filter(|(key, _)| lists_tables(key))
                     .map(|(_, tables)| records(tables))
                     .sum(),
             )
@@ -1679,9 +1685,14 @@ mod tests {
     fn a_run_names_its_streams_and_says_what_to_call() {
         let body = json!({"exit_code": 0, "output": {
             "outputs": [{"stream": "[null,\"orders\"]", "records": 3}],
+            "postgres_outputs": [{"stream": "[null,\"customers\"]", "records": 2}],
         }});
         let result = summarized("run", json!({}), body, false);
         assert_eq!(result["output"]["outputs"][0]["stream"], "orders");
+        assert_eq!(
+            result["output"]["postgres_outputs"][0]["stream"],
+            "customers"
+        );
         let next = result["next"].as_str().unwrap();
         assert!(
             next.contains("status") && next.contains("export"),

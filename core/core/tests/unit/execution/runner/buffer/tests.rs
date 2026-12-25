@@ -177,6 +177,26 @@ fn ordered_chunks_make_progress_when_later_workers_fill_their_queues() {
 }
 
 #[test]
+fn a_queued_record_with_the_private_number_key_comes_out_as_it_went_in() {
+    let record = json!({"a": {"$serde_json::private::Number": "1"}});
+    let mut received = Vec::new();
+    ordered_with_capacity(
+        vec![0],
+        1024,
+        None,
+        |index, _, sink| sink.page(index, std::slice::from_ref(&record)),
+        |event| {
+            if let Event::Page(_, records) = event {
+                received.extend(records);
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(received, vec![record.clone()]);
+}
+
+#[test]
 fn consumer_stop_unblocks_full_queues_and_joins_all_workers() {
     for failure in [
         ExecutionError::Deadline,

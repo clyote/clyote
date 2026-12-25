@@ -31,8 +31,8 @@ mod sql;
 mod types;
 
 pub use config::{
-    CLI_FEATURE, COMMIT_PREFIX, DestinationConfig, LoadedPostgresDestination,
-    PostgresDestinationContract, TYPE_NAME, destination_config, register_destination,
+    COMMIT_PREFIX, DestinationConfig, LoadedPostgresDestination, PostgresDestinationContract,
+    destination_config, register_destination,
 };
 pub use config_store::PgConfigStore;
 pub use control::{OpenError, PgControlStore};

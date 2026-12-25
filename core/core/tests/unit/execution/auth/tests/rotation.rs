@@ -1,4 +1,4 @@
-//! OAuth `token_rotation` (AD-7 option a): a rotated refresh token becomes a new Secret
+//! OAuth `token_rotation`: a rotated refresh token becomes a new Secret
 //! Manager version of the secret it came from, and nowhere else.
 use super::*;
 use crate::execution::{

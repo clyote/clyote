@@ -1,10 +1,10 @@
 //! The level of the structured events on stderr, and the one emitter that filters them.
 //!
 //! Every structured event is one JSON line with a GCP `severity`. `emit` prints it only when its
-//! severity passes the process's level. `--log-level` wins over `CLYOTE_LOG_LEVEL`, and the default
-//! is `info`.
+//! severity passes the process's level. `--log-level` wins over `CLYOTE_LOG_LEVEL`, which wins over
+//! `log.level` of `settings.yaml`, and the default is `info`.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// A level passes the events at or above it. Least to most verbose.
 #[repr(u8)]
@@ -74,6 +74,9 @@ pub const INVALID_LEVEL_CODE: &str = "CLY-LOG-LEVEL-INVALID";
 /// The process's level, as `LogLevel as u8`. `info` until `set_level` names another.
 static LEVEL: AtomicU8 = AtomicU8::new(LogLevel::Info as u8);
 
+/// Whether a flag or a variable gave the level, so that the file's is not taken.
+static NAMED: AtomicBool = AtomicBool::new(false);
+
 /// The level the flag or the variable names; `info` when neither does. `Err` when the value
 /// that is given is not a level.
 #[allow(clippy::result_unit_err)]
@@ -87,6 +90,18 @@ pub fn resolve_level(flag: Option<&str>, env: Option<&str>) -> Result<LogLevel, 
 /// Sets the process's level. Called once, before any event is emitted.
 pub fn set_level(level: LogLevel) {
     LEVEL.store(level as u8, Ordering::Relaxed);
+}
+
+/// Keep the level a flag or a variable gave.
+pub(crate) fn keep_level() {
+    NAMED.store(true, Ordering::Relaxed);
+}
+
+/// Takes the level of `settings.yaml`, when no flag and no variable gave one.
+pub(crate) fn default_level(level: LogLevel) {
+    if !NAMED.load(Ordering::Relaxed) {
+        set_level(level);
+    }
 }
 
 pub fn level() -> LogLevel {
@@ -248,7 +263,9 @@ fn summarize_event(
             push_u64(fields, "skipped", "skipped", &mut parts);
             push_str(fields, "skip_reason", "reason", &mut parts);
         }
-        "clyote_run_budget_refused" | "clyote_run_dedup_refused" | "clyote_raw_folder_refused" => {
+        "clyote_run_budget_refused"
+        | clyote_core::product::event::RUN_DEDUP_REFUSED
+        | "clyote_raw_folder_refused" => {
             push_str(fields, "code", "code", &mut parts);
             push_u64(fields, "records", "records", &mut parts);
             if let Some(secs) = fields

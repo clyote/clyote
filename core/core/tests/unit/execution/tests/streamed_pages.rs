@@ -1169,7 +1169,7 @@ mod parallel;
 mod partition_memory;
 
 #[test]
-fn r6_6_ignored_later_streamed_page_fails_the_read() {
+fn ignored_later_streamed_page_fails_the_read() {
     let plan = plan_with(json!({"type": "JsonlDecode"}), json!([]), |source| {
         let retriever = &mut source["streams"][0]["reader"];
         retriever["paging_rule"] = paginator("PageNumberPaging");

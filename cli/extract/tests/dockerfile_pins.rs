@@ -1,4 +1,4 @@
-//! Keeps the external base images of the production `deploy/Dockerfile` pinned by digest (NFR-10),
+//! Keeps the external base images of the production `deploy/Dockerfile` pinned by digest,
 //! and keeps the cgroup gate script on its references, so the gate measures the libraries the
 //! product ships. A `FROM` that names an external image must carry `@sha256:` and 64 lowercase hex
 //! digits after its readable tag. An `ARG` or `ENV` value that names an image must carry a digest

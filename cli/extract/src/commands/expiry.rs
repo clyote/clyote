@@ -24,10 +24,15 @@ fn notices(path: &Path) -> Vec<Value> {
     }
     let document = clyote_core::read_document_value(path, "pipeline").unwrap_or_default();
     let today = expiry::today();
+    let ahead = clyote_core::settings::of_pipeline(path)
+        .ok()
+        .flatten()
+        .and_then(|settings| settings.expiry_notice_days())
+        .map_or(expiry::NOTICE_DAYS, i64::from);
     secrets
         .iter()
         .filter_map(|secret| {
-            let mut notice = secret.notice(today)?;
+            let mut notice = secret.notice(today, ahead)?;
             // `validate` says this of several Pipelines, so each line names its own.
             if let Some(id) = document["id"].as_str() {
                 notice = format!("{notice} (pipeline {id})");

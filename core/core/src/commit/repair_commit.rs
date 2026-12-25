@@ -1,8 +1,8 @@
 //! The commits of a repair: the claim that creates or continues its entry, the commit of one window
 //! (rows and progress in one pointer swap), and the abandon of an open repair.
 //!
-//! The live cursor is never written here (R1). A window's rows and the entry's progress are one
-//! pointer swap (R2), so a crash leaves both or neither. The run's own terminal commit adds no row
+//! The live cursor is never written here. A window's rows and the entry's progress are one
+//! pointer swap, so a crash leaves both or neither. The run's own terminal commit adds no row
 //! and no cursor to a repair: [`CommitPointer::prepare_incremental_with_view`] refuses both while
 //! a repair run holds the lease.
 use super::checkpoint::swap_active_run;
@@ -418,7 +418,7 @@ pub fn commit_repair_window(
             if !apply_progress(&mut next, progress, now)? {
                 return Ok(None);
             }
-            // R1: the live cursor is exactly what it was.
+            // The live cursor is exactly what it was.
             if next.cursor_states != pointer.cursor_states {
                 return Err(CommitError::InvalidPointer);
             }
@@ -429,7 +429,7 @@ pub fn commit_repair_window(
 
 /// Advance the pointer for one window of a repair that a table destination committed in its own
 /// transaction: the entry's progress moves, the stream's external view and its metadata unit
-/// advance by the rows the window wrote, and the live cursor stays exactly as it was (R1). The run
+/// advance by the rows the window wrote, and the live cursor stays exactly as it was. The run
 /// keeps its lease, owner and fence, and no history entry is written: the repair run's final
 /// publication does that. `Ok(false)` when there is nothing to record (no window, no count, no
 /// movement), and the pointer is then unchanged.
@@ -486,7 +486,7 @@ pub fn advance_external_repair_window(
         );
         next.streams.remove(stream);
     }
-    // R1: the live cursor is exactly what it was.
+    // The live cursor is exactly what it was.
     if next.cursor_states != cursors {
         return Err(CommitError::InvalidPointer);
     }

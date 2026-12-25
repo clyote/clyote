@@ -44,10 +44,6 @@ impl ClearedRecords {
         self.0.push(record.into_value());
     }
 
-    pub(in super::super) fn pop(&mut self) {
-        self.0.pop();
-    }
-
     pub(in super::super) fn into_values(self) -> Vec<Value> {
         self.0
     }

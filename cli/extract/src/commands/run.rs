@@ -174,7 +174,8 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     if let Some(snapshot) = &_snapshot {
         args.shown_pipeline = args.pipeline.replace(snapshot.pipeline.clone());
     }
-    // The collector of `settings.yaml`, known only now that the Pipeline is.
+    // The log and the collector of `settings.yaml`, known only now that the Pipeline is.
+    clyote_runtime::cli::take_settings_log(args.pipeline.as_deref());
     let settings_logs = Telemetry::take_settings(args.pipeline.as_deref());
     let telemetry = if settings_logs.is_some() {
         Telemetry::from_environment()
@@ -664,14 +665,31 @@ pub(super) fn extract(
         );
         // Cursor values that cannot be read, or that lose or repeat records.
         let cursor_notes = clyote_core::cursor_notes::take();
-        super::telemetry::emit_cursor_warnings(&run_id, &loaded.pipeline_id, &cursor_notes);
+        // What a database or `files` source warned about while the run read it. A person at a
+        // terminal reads these as `Warning:` lines at the end of the run. Anything else, the log
+        // of `serve` among it, has them as events.
+        let source_warnings = clyote_core::sources::warnings::take();
+        let logged: &[String] = if view::for_steps() {
+            &[]
+        } else {
+            &source_warnings
+        };
+        super::telemetry::emit_read_warnings(&run_id, &loaded.pipeline_id, &cursor_notes, logged);
         // Said at the end of the run: the streams with more pages, what the cursor values showed,
-        // and what a database source warned about.
+        // and what a database source warned about. What the manifest warns is said with it.
+        let in_manifest: &[String] = match &result {
+            Ok((manifest, _)) => &manifest.publication_warnings,
+            Err(_) => &[],
+        };
         let page_warnings: Vec<String> = more_pages
             .iter()
             .map(|stream| stream.message(&detect_subject))
             .chain(cursor_notes.iter().map(|note| note.message()))
-            .chain(clyote_core::sources::warnings::take())
+            .chain(
+                source_warnings
+                    .into_iter()
+                    .filter(|warning| !in_manifest.contains(warning)),
+            )
             .collect();
         let undeclared_warnings = drift_undeclared
             .into_iter()
@@ -1262,7 +1280,6 @@ fn print_schema_drift_refusals(console: &mut dyn Console, json: bool) {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 fn run_result_value(
     manifest: &clyote_core::commit::RunManifest,
     reused: bool,

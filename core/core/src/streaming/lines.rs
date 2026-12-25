@@ -3,7 +3,8 @@
 //! The server keeps one response open (chunked transfer, which the HTTP client undoes) and
 //! writes one JSON value per line. A line ends with LF, and a CR before it is dropped; an empty
 //! line is a keep-alive and is ignored. A line over the maximum event size fails the stream, and
-//! a line that is not JSON does too: a stream that cannot be read is not guessed at. A line the
+//! a line that is not JSON does too: a stream that cannot be read is not guessed at. The last
+//! line of a body the server ended needs no LF when it is a whole JSON object. A line the
 //! connection cut off before its LF is discarded, and the server sends it again from the
 //! committed position.
 //!
@@ -48,6 +49,19 @@ impl LineSplitter {
             }
         }
         Ok(())
+    }
+
+    /// Takes the last line of a body the server ended, which needs no LF. Only a whole JSON
+    /// object is taken: a part of one has no closing brace, while a part of a number or of a
+    /// text could still read as JSON.
+    pub(crate) fn finish(&mut self) {
+        let mut line = std::mem::take(&mut self.line);
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        if crate::parse_strict_json(&line).is_ok_and(|value| value.is_object()) {
+            self.ready.push_back(line);
+        }
     }
 
     pub(crate) fn discard_partial(&mut self) {
@@ -149,9 +163,14 @@ impl RecordFeed for LineFeed {
                     }
                 }
                 Pulled::Closed(reason) => {
-                    // Whole lines already read come first; a partial line is dropped.
+                    // Whole lines already read come first. What is left is a line only when the
+                    // server ended the body.
                     self.connection = None;
-                    self.lines.discard_partial();
+                    if reason == Closed::Ended {
+                        self.lines.finish();
+                    } else {
+                        self.lines.discard_partial();
+                    }
                     if reason == Closed::Ended && self.on_close == OnClose::Finish {
                         self.ended = true;
                     }

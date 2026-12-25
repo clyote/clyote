@@ -169,6 +169,42 @@ and no null in a column the first object declares required. Otherwise the run st
 column. Nothing is committed and the cursor does not advance. Runs do not compare their columns with
 each other's: each run's relation has the columns of the objects it read.
 
+### Without `columns`
+
+A column of a Parquet or ORC file is read by its type:
+
+| The file's column | Its value |
+| --- | --- |
+| `Int64` or `Float64` | A number. |
+| another integer, a 16 or 32-bit float, a decimal | A number or the text the file shows: see the next table. |
+| a timestamp | With microseconds, RFC 3339. Otherwise the text the file shows, such as `2026-01-02T03:04:05.006`. |
+| a list, a struct or a map | JSON as text. A map is an object when its keys are text and all differ, otherwise a list of `{"key": …, "value": …}`. A timestamp inside is RFC 3339. |
+| anything else | Text, a boolean, a date such as `2026-01-02`, or base64 for binary. |
+
+The destination decides which of the other numbers are numbers:
+
+| Where the column goes | Its value |
+| --- | --- |
+| nowhere (`read`, `sample` with no destination, discovery) | A number. |
+| a bucket or a directory, declared `integer` or `number`, `null` allowed, with annotations only, such as `title`, `description` or `default` | A number, where the column can hold it. |
+| a bucket or a directory, declared any other way, or not declared | The text. |
+| any other destination, such as a database or a warehouse | The text. |
+
+"Any other way" is a `string`, a union of types, or any keyword that checks the value, such as `minimum`, `enum`,
+`anyOf`, `$ref` or `format`; so an exact decimal, also from the destination's `decimal` setting, keeps the text. So
+does the column of `date_partitioning`, and every column of a schema whose root holds a keyword besides `type`,
+`properties`, `required`, `additionalProperties`, `$schema`, `$id`, `$defs`, `definitions`, `title` and
+`description`. A column a `protect` rule names is always text.
+
+An `integer` column holds a whole number of 64 bits, also one written `42.00`. A `number` column does not take a whole
+number that a `Float64` would round, such as an id of 18 digits. What a column cannot hold stays text, which the column
+writes as null and counts, or stops on where it is required. `NaN` and infinity are null, and counted. To get the
+numbers, declare `columns` where the file's type allows it, or declare the output column `integer`, or `string` for a
+long id.
+
+A list, a struct or a map keeps the text the file shows, not JSON, in a `primary_key` column, in a column a `protect`
+rule names, and in a column declared with a keyword that checks the value.
+
 ### Declared columns
 
 A stream may declare its columns instead:
@@ -207,8 +243,9 @@ Anything else is a mismatch, for example an `Int16` or an unsigned integer where
 declared. A column that is missing, or of another type, stops the run with `CLY-FILES-SCHEMA-MISMATCH`, whose
 line names the object, its generation, the column, the declared type and the type found, for example
 `column amount is Utf8 where the declared type is number`. Nothing is committed and the cursor does not
-advance. An integer read as a `number` must be exact: a value beyond 2^53 in magnitude, which a `Float64` would
-round, is refused the same way, naming the column. A null in a column declared `nullable: false` is refused the same way. Every object is checked
+advance. In Parquet and ORC an integer read as a `number` must be exact: a value beyond 2^53 in magnitude, which a
+`Float64` would round, is refused the same way, naming the column. In CSV, JSON, Avro and Excel a declared `number`
+keeps 15 to 17 digits, also of an integer. A null in a column declared `nullable: false` is refused the same way. Every object is checked
 against the declaration, not against the first one.
 
 Declaring `columns` is checked offline: a name that is empty or unusable is refused with
@@ -240,12 +277,40 @@ blank cell is null. A later object whose cells do not fit the type stops the run
 a ZIP code or an account number, in [`columns`](#declared-columns): `type: string` keeps the text, and
 `type: integer` or `type: number` reads `00123` as 123.
 
+A row with more cells than the header, also when the extra cells are empty, a quote that is never closed or
+a column name that appears twice stops the run, with the line, and nothing is committed. A repeated name
+that `columns` leaves out is no problem. A row with fewer cells has null in the missing ones, and the run
+says once for each stream how many there were. Empty lines are skipped.
+
+### Avro columns
+
+An Avro object says the type of each column. A `decimal`, a time and a duration are read as text that holds
+the value exactly, also inside records, arrays, maps and unions:
+
+| Avro type | Text | Example |
+| --- | --- | --- |
+| `decimal` (bytes or fixed) | every digit, with the scale of the schema | `123.45`, `-0.05`, `100.00` |
+| `big-decimal` | the number as written; a very large or very small one with an exponent | `123.45` |
+| `time-millis`, `time-micros` | the time of day | `01:00:00`, `01:00:00.250` |
+| `duration` | ISO 8601, months, days and milliseconds kept apart | `P1M2DT3.004S`, zero is `PT0S` |
+
+A decimal of more than 38 digits, a time outside the day or a type that is not read stops the run with
+`CLY-FILES-OBJECT-UNREADABLE`, which names the column; a column that `columns` leaves out is not read, so it
+stops nothing. To calculate with a decimal, declare it `type: number`; it then keeps 15 to 17 digits.
+
 ### Worksheet columns
 
 An `xlsx` worksheet takes its columns from its first row that holds a value. A later row that holds
 a value to the right of the last header cell has no column to go to, so the object is refused with
 `CLY-FILES-SCHEMA-MISMATCH` and the run commits nothing. Cells there that are empty or hold only
-white space are ignored. Add the missing header cell, or remove the stray values.
+white space are ignored. Add the missing header cell, or remove the stray values. A column name that appears
+twice in the header row is refused the same way, unless `columns` leaves it out.
+
+Dates are counted from 1900, or from 1904 where the workbook says so. A cell formatted as a time only is read
+as that time on the first day the workbook counts from (`1899-12-31` or `1904-01-01`). The reading aid of a
+Japanese text is not part of the text. A cell that names a shared string the workbook does not have, or a
+workbook of several sheets that does not say which file holds the one read, stops the run with
+`CLY-FILES-OBJECT-UNREADABLE`.
 
 ## Budget
 
@@ -257,7 +322,9 @@ a time besides the rows the transform buffers:
 - its decoded batches are at most the run's memory share, and at most 512 MiB.
 
 An object over one of them stops the run with `CLY-FILES-OBJECT-TOO-LARGE`, naming the object. For
-CSV, JSON, Avro and Excel the memory is counted before the rows are built. When it is what stops the
+CSV, JSON, Avro and Excel the memory is counted before the rows are built; for Avro the count does not include a
+compressed block while it is unpacked. For Parquet, the text and binary columns at the top level are counted before
+they are copied out, and text inside lists and structs as it is read. An ORC object is counted every 256 rows. When memory is what stops the
 run, declare in `columns` only the columns you need, or raise `--memory-limit-bytes`. An
 object that is not Parquet stops it with `CLY-FILES-OBJECT-UNREADABLE`. The transform then holds the
 batches of every stream against its own memory budget (`CLY-TRANSFORM-LIMIT-EXCEEDED`).
@@ -310,7 +377,8 @@ every listed name in memory.
   rewrite. A change of permissions or a rename also counts as one, so such a file is read again
   (at-least-once). A file that changes while a run reads it is skipped by that run and read by the
   next. A file reached through several names (a symbolic link to a file or directory inside the
-  prefix) is listed once, under its resolved path.
+  prefix) is listed once, under its resolved path. A link that leads outside the prefix or has no
+  target, and a file whose name is not UTF-8, is not read, and the run says how many there were.
 - **Deleted object.** Not detected. Rows an earlier run read from it stay in every output table. Delete
   or correct them in the output by writing the keys again from new objects.
 - **Half-written object.** An object store makes an object visible only once its upload completes, so a

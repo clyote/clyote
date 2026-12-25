@@ -4,7 +4,7 @@
 //! environment has no clock and no random macro at all.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Timelike};
-use minijinja::value::{Rest, Value, ValueKind, ValueOrKwargs};
+use minijinja::value::{Kwargs, Rest, StringInput, Value, ValueKind, ValueOrKwargs};
 use minijinja::{Environment, Error, ErrorKind, State, UndefinedBehavior};
 use sha2::Digest;
 
@@ -27,6 +27,9 @@ const FUEL: u64 = 200_000;
 const RECURSION: usize = 32;
 /// The most items a list built by an operator or a method may hold.
 const MAX_ITEMS: usize = 100_000;
+/// The most bytes the `replace` and `join` filters may build. It is far above [`MAX_TEXT_BYTES`]:
+/// a lone `{{ expression }}` hands their value on without that limit, a whole body included.
+const MAX_FILTER_BYTES: usize = 64 * 1024 * 1024;
 
 pub(super) fn environment(profile: Profile) -> Environment<'static> {
     let mut env = Environment::new();
@@ -78,6 +81,8 @@ pub(super) fn environment(profile: Profile) -> Environment<'static> {
     env.add_filter("string", string_filter);
     env.add_filter("regex_search", regex_search);
     env.add_filter("regex_replace", regex_replace);
+    env.add_filter("replace", replace_filter);
+    env.add_filter("join", join_filter);
     env.add_filter("hmac", hmac);
     env.add_filter("int", int_filter);
     env.add_filter("float", float_filter);
@@ -363,8 +368,9 @@ fn day_delta(state: &State, args: Rest<ValueOrKwargs>) -> Out {
         Some(format) => text(&format)?.to_owned(),
         None => "%Y-%m-%dT%H:%M:%S.%f%z".to_owned(),
     };
-    let moved = now(state)?
-        .checked_add_signed(chrono::Duration::days(days))
+    let now = now(state)?;
+    let moved = chrono::TimeDelta::try_days(days)
+        .and_then(|delta| now.checked_add_signed(delta))
         .ok_or_else(|| fail("date out of range"))?;
     strftime(&moved, &format).map(Value::from)
 }
@@ -691,15 +697,129 @@ fn regex_search(value: Value, pattern: Value) -> Out {
     ))
 }
 
-fn regex_replace(value: Value, pattern: Value, replacement: Value) -> Out {
-    let regex = compile(text(&pattern)?)?;
-    let replacement = python_replacement(text(&replacement)?)?;
-    let replaced = regex
-        .replace_all(text(&value)?, replacement.as_str())
-        .into_owned();
-    if replaced.len() > MAX_TEXT_BYTES {
+// The engine's `replace` and `join` build their text without a limit, and fuel does not count what
+// one filter builds. So each is measured first and then left to the engine, with the same arguments.
+
+fn replace_filter(
+    state: &mut State,
+    value: StringInput<'_>,
+    from: StringInput<'_>,
+    to: StringInput<'_>,
+) -> Out {
+    let (source, old) = (value.as_str(), from.as_str());
+    let count = source.matches(old).count();
+    let length = count
+        .checked_mul(to.as_str().len())
+        .and_then(|added| added.checked_add(source.len() - count * old.len()));
+    if length.is_none_or(|length| length > MAX_FILTER_BYTES) {
         return Err(fail("text too long"));
     }
+    minijinja::filters::replace(state, value, from, to)
+}
+
+fn join_filter(
+    state: &mut State,
+    value: &Value,
+    joiner: Option<StringInput<'_>>,
+    attribute: Option<&str>,
+    kwargs: Kwargs,
+) -> Out {
+    // The engine asks for `d` and `attribute` only when they are not given by position, and
+    // refuses a keyword it did not ask for. So the measure asks for no other.
+    let separator = match &joiner {
+        Some(joiner) => joiner.as_str().len(),
+        None => kwargs
+            .get::<Option<StringInput<'_>>>("d")?
+            .map_or(0, |joiner| joiner.as_str().len()),
+    };
+    let path = match attribute {
+        Some(path) => Some(path),
+        None => kwargs.get::<Option<&str>>("attribute")?,
+    };
+    // A value that cannot be walked is left to the engine to refuse.
+    if let Ok(items) = value.try_iter() {
+        let mut measured = Measure(0);
+        for (index, item) in items.enumerate() {
+            let item = match path {
+                Some(path) => attribute_of(item, path),
+                None => item,
+            };
+            let between = if index > 0 { separator } else { 0 };
+            measured
+                .add(between)
+                .and_then(|()| match item.as_str() {
+                    Some(text) => measured.add(text.len()),
+                    None => std::fmt::Write::write_fmt(&mut measured, format_args!("{item}")),
+                })
+                .map_err(|_| fail("text too long"))?;
+        }
+    }
+    minijinja::filters::join(state, value, joiner, attribute, kwargs)
+}
+
+/// What the engine's `join` reads of `item` for `attribute`: each part of the dotted path is an
+/// index or a name, and there is no value where one is missing.
+fn attribute_of(item: Value, attribute: &str) -> Value {
+    attribute
+        .split('.')
+        .try_fold(item, |found, part| match part.parse::<usize>() {
+            Ok(index) => found.get_item_by_index(index),
+            Err(_) => found.get_attr(part),
+        })
+        .unwrap_or(Value::UNDEFINED)
+}
+
+/// Counts the bytes of a text without building it, and stops past [`MAX_FILTER_BYTES`].
+struct Measure(usize);
+
+impl Measure {
+    fn add(&mut self, bytes: usize) -> std::fmt::Result {
+        self.0 = self.0.saturating_add(bytes);
+        if self.0 > MAX_FILTER_BYTES {
+            return Err(std::fmt::Error);
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Write for Measure {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        self.add(text.len())
+    }
+}
+
+fn regex_replace(value: Value, pattern: Value, replacement: Value) -> Out {
+    let regex = compile(text(&pattern)?)?;
+    let pieces = python_replacement(text(&replacement)?)?;
+    let source = text(&value)?;
+    let mut replaced = String::new();
+    // Measured piece by piece: one replacement alone can name a long group thousands of times.
+    let mut push = |part: &str| {
+        if replaced.len() + part.len() > MAX_TEXT_BYTES {
+            return Err(fail("text too long"));
+        }
+        replaced.push_str(part);
+        Ok(())
+    };
+    let mut after = 0;
+    for captures in regex.captures_iter(source) {
+        let Some(found) = captures.get(0) else {
+            continue;
+        };
+        push(&source[after..found.start()])?;
+        for piece in &pieces {
+            push(match piece {
+                Piece::Text(text) => text.as_str(),
+                Piece::Group(group) => match group.parse::<usize>() {
+                    Ok(number) => captures.get(number),
+                    Err(_) => captures.name(group),
+                }
+                .map_or("", |found| found.as_str()),
+            })?;
+        }
+        after = found.end();
+    }
+    push(&source[after..])?;
     Ok(Value::from(replaced))
 }
 
@@ -708,17 +828,22 @@ fn compile(pattern: &str) -> Result<regex::Regex, Error> {
         .map_err(|crate::pycompat::PyError(message)| fail(message))
 }
 
-/// A Python `re.sub` replacement template as the `regex` crate's: group references `\1` (up to two
-/// digits) and `\g<name>` become `${1}` and `${name}`, the escapes Python processes (`\n`, `\t`,
-/// `\\` and the other single-character ones) become their characters, a literal `$` is escaped,
-/// and any other escape is kept as written. As in Python, an unknown escape of an ASCII letter is
-/// an error.
-fn python_replacement(template: &str) -> Result<String, Error> {
-    let mut out = String::with_capacity(template.len());
+/// One part of a replacement: text as it is, or a group of the match, by number or name.
+enum Piece {
+    Text(String),
+    Group(String),
+}
+
+/// A Python `re.sub` replacement template as its pieces: `\1` (up to two digits) and `\g<name>`
+/// name groups, the escapes Python processes (`\n`, `\t`, `\\` and the other single-character
+/// ones) become their characters, and any other escape is kept as written. As in Python, an
+/// unknown escape of an ASCII letter is an error.
+fn python_replacement(template: &str) -> Result<Vec<Piece>, Error> {
+    let mut pieces = Vec::new();
+    let mut out = String::new();
     let mut chars = template.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '$' => out.push_str("$$"),
             '\\' => match chars.next() {
                 Some(digit @ '1'..='9') => {
                     let mut group = digit.to_string();
@@ -726,7 +851,8 @@ fn python_replacement(template: &str) -> Result<String, Error> {
                         group.push(next);
                         chars.next();
                     }
-                    out.push_str(&format!("${{{group}}}"));
+                    pieces.push(Piece::Text(std::mem::take(&mut out)));
+                    pieces.push(Piece::Group(group));
                 }
                 Some('g') => {
                     if chars.next() != Some('<') {
@@ -738,7 +864,8 @@ fn python_replacement(template: &str) -> Result<String, Error> {
                     {
                         return Err(fail("replacement group is not supported"));
                     }
-                    out.push_str(&format!("${{{name}}}"));
+                    pieces.push(Piece::Text(std::mem::take(&mut out)));
+                    pieces.push(Piece::Group(name));
                 }
                 Some('n') => out.push('\n'),
                 Some('t') => out.push('\t'),
@@ -753,18 +880,15 @@ fn python_replacement(template: &str) -> Result<String, Error> {
                 }
                 Some(other) => {
                     out.push('\\');
-                    if other == '$' {
-                        out.push_str("$$");
-                    } else {
-                        out.push(other);
-                    }
+                    out.push(other);
                 }
                 None => return Err(fail("replacement ends in an escape")),
             },
             other => out.push(other),
         }
     }
-    Ok(out)
+    pieces.push(Piece::Text(out));
+    Ok(pieces)
 }
 
 /// `hmac(value, key, hash_type='sha256')`, the only type allowed.
@@ -961,27 +1085,39 @@ fn text_method(source: &str, method: &str, args: &[Value]) -> Out {
         "replace" => {
             let old = first_text()?;
             let new = text(args.get(1).ok_or_else(|| fail("missing text"))?)?;
-            let replaced = match args.get(2).and_then(Value::as_i64) {
-                Some(limit) if limit >= 0 => source.replacen(old, new, limit as usize),
-                _ => source.replace(old, new),
-            };
-            if replaced.len() > MAX_TEXT_BYTES {
+            let limit = args
+                .get(2)
+                .and_then(Value::as_i64)
+                .filter(|limit| *limit >= 0)
+                .map_or(usize::MAX, |limit| limit as usize);
+            // The length is known before the text is built, so a long one is never built.
+            let count = source.matches(old).take(limit).count();
+            let length = count
+                .checked_mul(new.len())
+                .and_then(|added| added.checked_add(source.len() - count * old.len()));
+            if length.is_none_or(|length| length > MAX_TEXT_BYTES) {
                 return Err(fail("text too long"));
             }
-            Value::from(replaced)
+            Value::from(source.replacen(old, new, limit))
         }
         "split" => split_text(source, args)?,
         "join" => {
-            let parts = items(args.first().ok_or_else(|| fail("missing list"))?)
-                .ok_or_else(|| fail("expected a list"))?
-                .iter()
-                .map(|part| text(part).map(str::to_owned))
-                .collect::<Result<Vec<_>, _>>()?;
-            let joined = parts.join(source);
-            if joined.len() > MAX_TEXT_BYTES {
+            let list = items(args.first().ok_or_else(|| fail("missing list"))?)
+                .ok_or_else(|| fail("expected a list"))?;
+            let parts = list.iter().map(text).collect::<Result<Vec<_>, _>>()?;
+            let length = parts
+                .len()
+                .saturating_sub(1)
+                .checked_mul(source.len())
+                .and_then(|between| {
+                    parts
+                        .iter()
+                        .try_fold(between, |sum, part| sum.checked_add(part.len()))
+                });
+            if length.is_none_or(|length| length > MAX_TEXT_BYTES) {
                 return Err(fail("text too long"));
             }
-            Value::from(joined)
+            Value::from(parts.join(source))
         }
         "find" => Value::from(
             source

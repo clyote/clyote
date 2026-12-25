@@ -559,7 +559,7 @@ pub(super) fn get_last_step(text: &str, operand: Expr) -> Expr {
 pub(super) fn page_read(
     root: PageRoot,
     segments: &[Segment],
-    ctx: &Context<'_>,
+    context: &Context<'_>,
     page: &Page<'_>,
 ) -> Option<Value> {
     static NULL: Value = Value::Null;
@@ -570,18 +570,19 @@ pub(super) fn page_read(
         PageRoot::Parameters => (Some(page.parameters), segments),
         PageRoot::Record | PageRoot::RawSchema => (Some(page.record), segments),
         PageRoot::Config => match segments.first()? {
-            Segment::Key(key) => (ctx.config.get(key), &segments[1..]),
-            Segment::KeyOr(key, default) => {
-                (Some(ctx.config.get(key).unwrap_or(default)), &segments[1..])
-            }
+            Segment::Key(key) => (context.config.get(key), &segments[1..]),
+            Segment::KeyOr(key, default) => (
+                Some(context.config.get(key).unwrap_or(default)),
+                &segments[1..],
+            ),
             _ => return None,
         },
         PageRoot::Partition | PageRoot::Slice => match segments.first()? {
-            Segment::Key(key) => (ctx.partition.get(key), &segments[1..]),
+            Segment::Key(key) => (context.partition.get(key), &segments[1..]),
             _ => return None,
         },
         PageRoot::Interval => match segments.first()? {
-            Segment::Key(key) => (ctx.interval.get(key), &segments[1..]),
+            Segment::Key(key) => (context.interval.get(key), &segments[1..]),
             _ => return None,
         },
     };

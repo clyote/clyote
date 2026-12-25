@@ -609,7 +609,7 @@ const CLI_FORBIDDEN_ORCHESTRATION: &[&str] = &[
 /// exception can be recorded (with its splitting unit) instead of raising the limit.
 const SIZE_ALLOWLIST: &[(&str, usize, &str)] = &[];
 
-/// Provider words the core never names outside test code (AD-14 rule 6). A word matches
+/// Provider words the core never names outside test code. A word matches
 /// whole tokens: any non-alphanumeric character splits tokens, so `cloud_run` is the phrase
 /// `cloud run`. Lines are matched in lowercase.
 const CORE_PROVIDER_WORDS: &[&str] = &[
@@ -636,12 +636,6 @@ const CORE_PROVIDER_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
         "postgres",
         1,
         "core split: move provider-specific contracts",
-    ),
-    (
-        "core/core/src/serve_auth.rs",
-        "pub sub",
-        1,
-        "JWT subject claim matches the provider phrase scanner",
     ),
     (
         "core/core/src/commit.rs",
@@ -799,18 +793,6 @@ const OWNED_RULES: &[(&str, &str)] = &[
 
 /// Second definitions of owned rule names that remain: (pattern, file, exact count, unit).
 const OWNED_RULE_LEFTOVERS: &[(&str, &str, usize, &str)] = &[
-    (
-        "enum WriteMode",
-        "adapters/redshift/src/planner.rs",
-        1,
-        "not a copy: the planner's own four statement shapes; the destination config uses commit::WriteMode",
-    ),
-    (
-        "enum WriteMode",
-        "adapters/snowflake/src/planner.rs",
-        1,
-        "not a copy: the planner's own four statement shapes; the destination config uses commit::WriteMode",
-    ),
     (
         "fn pointer_path",
         "core/core/src/commit/object_revision/namespace.rs",
@@ -4113,12 +4095,12 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "stored",
-        452,
+        446,
         "a stored name: a column, table, marker, metadata key, hashed identity or schema extension that users' data already holds, and that keeps its own definition beside its code",
     ),
     (
         "prose",
-        239,
+        236,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4994,7 +4976,6 @@ const CLYOTE_TRANSFORM_CHAIN_CRATES: &[&str] = &[
 const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::CommitGranularity",
     "clyote_core::Diagnostic",
-    "clyote_core::LoadPorts",
     "clyote_core::LoadScope",
     "clyote_core::StageInput",
     "clyote_core::ValidatedConfiguration",
@@ -5024,7 +5005,6 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     // A local store and a configuration name are read from the folder on this machine.
     "clyote_core::home",
     "clyote_core::load_pipeline",
-    "clyote_core::load_pipeline_stream",
     "clyote_core::load_pipeline_with_family",
     "clyote_core::load_stage",
     "clyote_core::maintenance",
@@ -5032,6 +5012,7 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::object_failure",
     "clyote_core::output_contract",
     "clyote_core::parse_strict_json",
+    "clyote_core::parse_written_json",
     "clyote_core::product",
     "clyote_core::raw_names",
     "clyote_core::read_document_value",

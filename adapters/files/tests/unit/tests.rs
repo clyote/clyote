@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
-use arrow::array::{Array, DictionaryArray, Int32Array, Int64Array, LargeStringArray, StringArray};
+use arrow::array::{
+    Array, ArrayRef, BinaryArray, DictionaryArray, Int32Array, Int64Array, LargeStringArray,
+    StringArray, StructArray, TimestampSecondArray,
+};
 use arrow::datatypes::{DataType, Field, Int32Type, Schema};
 use chrono::{DateTime, Utc};
 use clyote_core::commit::{CommitError, StagedListing};
@@ -11,6 +14,7 @@ use clyote_core::execution::{
     SelectedStreamDescriptor,
 };
 use parquet::arrow::ArrowWriter;
+use parquet::file::properties::{EnabledStatistics, WriterProperties};
 
 use super::cursor::{MAX_SHARDS, ObjectId, shard, shard_count};
 use super::*;
@@ -457,6 +461,89 @@ fn writers_that_spell_a_column_differently_give_one_stream_schema() {
     .unwrap();
     let (_, batches) = decode::decode(parquet(&large), Some(&schema), budget()).unwrap();
     assert_eq!(batches[0].column(1).data_type(), &DataType::Utf8);
+}
+
+/// Columns beside the text ones, whose types the reader must keep as the file says them.
+fn other_columns(rows: usize) -> Vec<(&'static str, ArrayRef)> {
+    let at = TimestampSecondArray::from_iter_values((0..rows).map(|row| row as i64));
+    let labels: ArrayRef = Arc::new(StringArray::from_iter_values(
+        (0..rows).map(|row| format!("label {row}")),
+    ));
+    let nested = StructArray::from(vec![(
+        Arc::new(Field::new("label", DataType::Utf8, false)),
+        labels,
+    )]);
+    vec![("at", Arc::new(at)), ("nested", Arc::new(nested))]
+}
+
+#[test]
+fn a_dictionary_value_shown_by_many_rows_is_counted_before_it_is_copied() {
+    // 2,048 rows of one value of 1 MiB: 2 GiB once copied out, from a file of about 1 MiB.
+    let rows = 2_048;
+    let keys = Int32Array::from(vec![0; rows]);
+    let values = Arc::new(StringArray::from(vec!["x".repeat(1 << 20)]));
+    let note: ArrayRef = Arc::new(DictionaryArray::<Int32Type>::try_new(keys, values).unwrap());
+    let batch =
+        RecordBatch::try_from_iter(std::iter::once(("note", note)).chain(other_columns(rows)))
+            .unwrap();
+    let properties = WriterProperties::builder()
+        .set_dictionary_page_size_limit(4 << 20)
+        .set_statistics_enabled(EnabledStatistics::None)
+        .build();
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut bytes, batch.schema(), Some(properties)).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let budget = DecodeBudget {
+        max_bytes: 4 << 20,
+        max_records: 10_000,
+        memory_bytes: 64 << 20,
+    };
+    assert_eq!(
+        decode::decode(bytes, None, budget).err(),
+        Some(DecodeError::Budget)
+    );
+}
+
+#[test]
+fn text_and_binary_columns_are_read_whole_and_no_other_column_changes() {
+    let long = "a text too long to be held inside its view";
+    let text: ArrayRef = Arc::new(LargeStringArray::from(vec![Some(long), None, Some("b")]));
+    let raw: ArrayRef = Arc::new(BinaryArray::from(vec![
+        Some(long.as_bytes()),
+        None,
+        Some(b"b".as_slice()),
+    ]));
+    let kind: ArrayRef = Arc::new(
+        vec![Some(long), None, Some(long)]
+            .into_iter()
+            .collect::<DictionaryArray<Int32Type>>(),
+    );
+    let others = other_columns(3);
+    let columns = [("text", text), ("raw", raw), ("kind", kind)]
+        .into_iter()
+        .chain(others.clone());
+    let batch = RecordBatch::try_from_iter_with_nullable(
+        columns.map(|(name, column)| (name, column, true)),
+    )
+    .unwrap();
+
+    let (_, batches) = decode::decode(parquet(&batch), None, budget()).unwrap();
+
+    let read = |name: &str| batches[0].column_by_name(name).unwrap().clone();
+    let plain: ArrayRef = Arc::new(StringArray::from(vec![Some(long), None, Some("b")]));
+    assert_eq!(&read("text"), &plain);
+    let bytes: ArrayRef = Arc::new(BinaryArray::from(vec![
+        Some(long.as_bytes()),
+        None,
+        Some(b"b".as_slice()),
+    ]));
+    assert_eq!(&read("raw"), &bytes);
+    let repeated: ArrayRef = Arc::new(StringArray::from(vec![Some(long), None, Some(long)]));
+    assert_eq!(&read("kind"), &repeated);
+    for (name, column) in others {
+        assert_eq!(&read(name), &column, "{name}");
+    }
 }
 
 #[test]

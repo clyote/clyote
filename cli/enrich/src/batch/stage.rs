@@ -10,9 +10,9 @@
 //!    output is read; each line is matched to its call by key and its answer goes to the result
 //!    cache under the key an online call would use. A failed or expired job is recorded, and its
 //!    calls are submitted once more; a second failure fails the window.
-//! 3. The calls the cache cannot answer and that no open job holds are submitted as one job, when
-//!    the submit interval has passed, a job slot is free and `min_items` calls wait or the oldest
-//!    has waited `max_wait_seconds`.
+//! 3. The calls the cache cannot answer and that no open job holds, each once however many rows
+//!    make it, are submitted as one job, when the submit interval has passed, a job slot is free
+//!    and `min_items` calls wait or the oldest has waited `max_wait_seconds`.
 //! 4. A window with nothing left to ask is ready: the executor builds its rows from the cache.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,14 +27,20 @@ use clyote_enrich::{
 use serde_json::Value;
 
 use super::port::{BatchPort, JobHandle, JobSpec, JobState};
-use super::records::{BatchState, BatchStore, CallRef, JobPhase, JobRecord, OperationSpend};
+use super::records::{
+    BatchState, BatchStore, CallRef, JobPhase, JobRecord, MAX_KEYS_BYTES, MAX_SCHEMA_BYTES,
+    OperationSpend,
+};
 use crate::enrich::{refuse, stopped};
-use crate::notice::{self, Stop, Warning};
+use crate::notice::{self, Concern, Stop, Warning};
 
 /// How many times the calls of a window are submitted before the window fails.
 pub const MAX_ATTEMPTS: u32 = 2;
 /// The most calls one job carries.
 pub const MAX_CALLS_PER_JOB: usize = 50_000;
+/// The most bytes of requests one job carries. An output file holds each request again beside its
+/// answer, so this keeps what is read back within bounds. A larger request goes in a job of its own.
+pub const MAX_JOB_INPUT_BYTES: usize = 64 << 20;
 
 /// The most calls one job takes: [`MAX_CALLS_PER_JOB`], and `budget.max_calls_per_run` when the block
 /// sets it. The calls past that wait for the next submission, so a job never passes the run cap.
@@ -47,8 +53,18 @@ fn job_limit(executor: &Executor) -> usize {
                 .min(MAX_CALLS_PER_JOB)
         })
 }
-/// The most one output file may take, in bytes.
-const MAX_OUTPUT_FILE_BYTES: usize = 256 << 20;
+/// An output file of up to this many bytes is read on any instance.
+const MIN_OUTPUT_LIMIT_BYTES: usize = 256 << 20;
+
+/// The most one output file may take, in bytes. It is held whole while its lines are read, one at a
+/// time, so it may take half of the instance's memory.
+fn output_limit() -> usize {
+    let memory =
+        clyote_runtime::resources::instance_limits().map_or(0, |limits| limits.memory_bytes);
+    usize::try_from(memory / 2)
+        .unwrap_or(usize::MAX)
+        .max(MIN_OUTPUT_LIMIT_BYTES)
+}
 /// The longest part of the pipeline id in a job's name.
 const NAME_PIPELINE_CHARS: usize = 40;
 /// The characters of the job id in a job's name.
@@ -90,6 +106,11 @@ pub struct BatchStage {
     global: Option<Arc<dyn clyote_enrich::GlobalTokens>>,
     /// The token limit that refused a submission, for the caller to report as a limit stop.
     limit: Mutex<Option<clyote_enrich::LimitReached>>,
+    /// The sentence about an output file that is too large to read, for the caller to print.
+    unread: Mutex<Option<String>>,
+    max_input_bytes: usize,
+    max_output_bytes: usize,
+    max_schema_bytes: usize,
 }
 
 /// The store that holds the batch records failed, so the run stopped: it never pays for a result it
@@ -131,7 +152,26 @@ impl BatchStage {
             cache,
             global: None,
             limit: Mutex::new(None),
+            unread: Mutex::new(None),
+            max_input_bytes: MAX_JOB_INPUT_BYTES,
+            max_output_bytes: output_limit(),
+            max_schema_bytes: MAX_SCHEMA_BYTES,
         }
+    }
+
+    /// Sets the most bytes of requests one job carries, and the most one output file may take.
+    #[must_use]
+    pub fn with_byte_limits(mut self, input: usize, output: usize) -> Self {
+        self.max_input_bytes = input;
+        self.max_output_bytes = output;
+        self
+    }
+
+    /// Sets the most bytes the response schemas take in one job's record.
+    #[must_use]
+    pub fn with_schema_limit(mut self, bytes: usize) -> Self {
+        self.max_schema_bytes = bytes;
+        self
     }
 
     /// The limit that refused the last submission, once: the run ends as a limit stop, not as a
@@ -140,6 +180,14 @@ impl BatchStage {
         self.limit
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
+    /// What to tell a person after a step that stopped at an output file too large to read, once.
+    pub fn take_unread(&self) -> Option<String> {
+        self.unread
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .take()
     }
 
@@ -238,9 +286,15 @@ impl BatchStage {
             .map(|(job, _)| job.id.as_str())
             .collect();
         let held = self.store.held(&held_ids).map_err(store_failed)?;
+        // Rows that ask the same make one call: the lines, the limits, the hold and the spend count
+        // calls, and every such row reads the one answer from the cache.
+        let mut asked = BTreeSet::new();
         let unheld: Vec<PendingCall> = live
             .into_iter()
-            .filter(|call| !held.contains(&call.call_key()))
+            .filter(|call| {
+                let key = call.call_key();
+                !held.contains(&key) && asked.insert(key)
+            })
             .collect();
 
         let mut waiting = Waiting {
@@ -276,9 +330,9 @@ impl BatchStage {
                     .take(job_limit(executor))
                     .collect();
                 let submitted = self.submit(table, executor, &selected, &jobs, now)?;
-                if let Some(id) = submitted {
+                if let Some((id, taken)) = submitted {
                     waiting.open_jobs += 1;
-                    waiting.queued_calls -= selected.len();
+                    waiting.queued_calls -= taken;
                     waiting.submitted = Some(id);
                     state.last_submit_at = Some(stamp(now));
                     state.waiting_since = (waiting.queued_calls > 0).then(|| stamp(now));
@@ -457,6 +511,13 @@ impl BatchStage {
         if files.is_empty() {
             return Ok(false);
         }
+        // Every size is looked at before any file is read, so nothing is half collected.
+        for file in &files {
+            let bytes = blobs.size(file).map_err(store_failed)?.unwrap_or(0);
+            if bytes > self.max_output_bytes as u64 {
+                return Err(self.output_too_large(file, bytes));
+            }
+        }
         let calls: BTreeMap<String, CallRef> = self
             .store
             .keys(&entry.0.id)
@@ -469,11 +530,12 @@ impl BatchStage {
         for file in files {
             progress.checkpoint()?;
             let bytes = blobs
-                .read(&file, MAX_OUTPUT_FILE_BYTES)
+                .read(&file, self.max_output_bytes)
                 .map_err(store_failed)?
                 .ok_or_else(|| store_failed(format!("the output file {file} is gone")))?;
-            for line in String::from_utf8_lossy(&bytes).lines() {
-                let Ok(line) = serde_json::from_str::<Value>(line) else {
+            // One line at a time: a copy of the whole file would take its size again.
+            for line in bytes.split(|byte| *byte == b'\n') {
+                let Ok(line) = serde_json::from_str::<Value>(&String::from_utf8_lossy(line)) else {
                     continue;
                 };
                 let port = self.port();
@@ -570,7 +632,27 @@ impl BatchStage {
         Ok(true)
     }
 
-    /// Submits `calls` as one job. `Some(id)` when a job was recorded.
+    /// The stop at an output file that is too large to read here. The job stays open, so a run with
+    /// more memory collects it.
+    fn output_too_large(&self, file: &str, bytes: u64) -> ExecutionError {
+        let limit = self.max_output_bytes as u64;
+        let message = format!(
+            "The batch output file {} has {bytes} bytes and this instance reads at most {limit}, so nothing was committed. The job and its answers are kept: run again on an instance with at least {} bytes of memory, and they are collected without paying again.",
+            self.store.blobs().uri(file),
+            bytes.saturating_mul(2),
+        );
+        *self.unread.lock().unwrap_or_else(PoisonError::into_inner) = Some(message);
+        notice::stopped_about(
+            Stop::CACHE_FAILED,
+            Some("ENR-RESULT-CACHE-FAILED"),
+            Some("batch_output"),
+            &Concern::default().counts(bytes, limit),
+        );
+        ExecutionError::Configuration
+    }
+
+    /// Submits the first of `calls` that fit in one job. `Some` when a job was recorded: its id, and
+    /// how many of `calls` it took.
     fn submit(
         &self,
         table: &str,
@@ -578,7 +660,7 @@ impl BatchStage {
         calls: &[PendingCall],
         jobs: &[(JobRecord, u64)],
         now: DateTime<Utc>,
-    ) -> Result<Option<String>, ExecutionError> {
+    ) -> Result<Option<(String, usize)>, ExecutionError> {
         let paid = if executor.has_token_limit() {
             self.store
                 .spent_in(executor.period(), now.date_naive())
@@ -593,7 +675,78 @@ impl BatchStage {
             .fold(paid, |tokens, (job, _)| {
                 tokens.saturating_add(job.estimated_tokens)
             });
-        if let Err(stop) = executor.check_budget(calls, prior_tokens) {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let mut lines = String::new();
+        let mut refs = Vec::with_capacity(calls.len());
+        let mut schemas: BTreeMap<String, Value> = BTreeMap::new();
+        let mut schema_bytes = 0;
+        let (mut usd, mut tokens) = (0.0, 0u64);
+        // Requests the provider's format cannot carry.
+        let mut unsendable = Vec::new();
+        let mut key_bytes = 0;
+        let mut taken = 0;
+        for call in calls {
+            let key = call.call_key();
+            let line = match self.port().input_line(&call.request, &key) {
+                Ok(line) => line,
+                Err(error) => {
+                    unsendable.push((key, error.code()));
+                    taken += 1;
+                    continue;
+                }
+            };
+            let named = CallRef {
+                key,
+                operation: call.cache_key.operation.clone(),
+                result_id: call.cache_key.result_id.clone(),
+                units: call.units.iter().map(super::records::UnitRef::of).collect(),
+            };
+            // The keys of a job are read back under a limit too.
+            let named_bytes = serde_json::to_vec(&named).map_or(0, |text| text.len() + 1);
+            // The record keeps one schema under the operation's name, and one under the key of each
+            // call whose own differs from it: the answers are checked in that order.
+            let schema = &call.request.response_schema;
+            let schema_name = match schemas.get(&call.cache_key.operation) {
+                None => Some(&call.cache_key.operation),
+                Some(first) if first != schema => Some(&named.key),
+                Some(_) => None,
+            };
+            // The name in quotes, a colon, the schema and a comma.
+            let own_bytes = schema_name.map_or(0, |name| {
+                serde_json::to_vec(schema).map_or(0, |text| name.len() + text.len() + 4)
+            });
+            if !refs.is_empty()
+                && (lines.len() + line.len() + 1 > self.max_input_bytes
+                    || key_bytes + named_bytes > MAX_KEYS_BYTES
+                    || schema_bytes + own_bytes > self.max_schema_bytes)
+            {
+                break;
+            }
+            // Only the first call of a job comes here over the limit: no job can hold it.
+            if own_bytes > self.max_schema_bytes {
+                return Err(refuse(
+                    self.store.pipeline(),
+                    "ENR-BATCH-SCHEMA-TOO-LARGE",
+                    &format!(
+                        "/enrich/outputs/{table}/operations/{}",
+                        call.cache_key.operation
+                    ),
+                    "The response schema of one call is larger than the record of a batch job holds, so the run stopped and committed nothing.",
+                ));
+            }
+            if let Some(name) = schema_name {
+                schemas.insert(name.clone(), schema.clone());
+                schema_bytes += own_bytes;
+            }
+            lines.push_str(&line);
+            lines.push('\n');
+            key_bytes += named_bytes;
+            taken += 1;
+            usd += call.estimated_usd;
+            tokens = tokens.saturating_add(call.estimated_tokens());
+            refs.push(named);
+        }
+        if let Err(stop) = executor.check_budget(&calls[..taken], prior_tokens) {
             if let StopReason::TokenLimit(reached) = &stop {
                 *self
                     .limit
@@ -603,38 +756,11 @@ impl BatchStage {
             }
             return Err(stopped(&stop));
         }
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        let mut lines = String::new();
-        let mut refs = Vec::with_capacity(calls.len());
-        let mut schemas = BTreeMap::new();
-        let (mut usd, mut tokens) = (0.0, 0u64);
-        for call in calls {
-            let key = call.call_key();
-            match self.port().input_line(&call.request, &key) {
-                Ok(line) => {
-                    lines.push_str(&line);
-                    lines.push('\n');
-                }
-                Err(error) => {
-                    // A request the provider's format cannot carry fails here, once, for good.
-                    self.store
-                        .record_failure(&key, error.code())
-                        .map_err(store_failed)?;
-                    continue;
-                }
-            }
-            // Each call keeps its own schema: the calls of one analysis have different ones.
-            schemas
-                .entry(key.clone())
-                .or_insert_with(|| call.request.response_schema.clone());
-            usd += call.estimated_usd;
-            tokens = tokens.saturating_add(call.estimated_tokens());
-            refs.push(CallRef {
-                key,
-                operation: call.cache_key.operation.clone(),
-                result_id: call.cache_key.result_id.clone(),
-                units: call.units.iter().map(super::records::UnitRef::of).collect(),
-            });
+        // Such a call fails here, once, for good.
+        for (key, code) in unsendable {
+            self.store
+                .record_failure(&key, code)
+                .map_err(store_failed)?;
         }
         if refs.is_empty() {
             return Ok(None);
@@ -688,7 +814,7 @@ impl BatchStage {
         };
         let mut entry = (record, generation);
         self.attach(&mut entry)?;
-        Ok(Some(id))
+        Ok(Some((id, taken)))
     }
 
     /// Holds `tokens` of the installation's total for the job `id`, before it is sent. `None` when
@@ -726,7 +852,7 @@ impl BatchStage {
 
     /// Settles the hold of `record` at `used` tokens. A job without a hold (submitted before holds,
     /// or without an installation total) adds the usage it recorded this time (`recorded`, zero
-    /// when an earlier collection recorded it) to the ledger, as before.
+    /// when an earlier collection recorded it) to the ledger.
     fn settle_reservation(
         &self,
         record: &JobRecord,

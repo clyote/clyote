@@ -97,7 +97,8 @@ extract:
 Or say it when you create the pipeline, with `--source-secret-expires api_token=2027-03-15`
 (`--destination-secret-expires` for the destination).
 
-From 14 days before the date, `validate`, `check`, `sample` and `run` warn, once for each such secret:
+From 14 days before the date, or the `secrets.expiry_notice_days` of
+[`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml), `validate`, `check`, `sample` and `run` warn, once for each such secret:
 
 ```text
 Warning: api_token expires in 9 days (pipeline orders)

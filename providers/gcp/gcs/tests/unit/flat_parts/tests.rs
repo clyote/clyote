@@ -691,7 +691,7 @@ fn prune_beside(store: &Store) -> Result<u64, CommitError> {
     prune_flat_parts(&mut control, &mut data, target(&streams), &streams[0], T)
 }
 
-/// Finding R7-3 (found by reading): a prune that runs while an append is being published deleted the
+/// A prune that runs while an append is being published deleted the
 /// part the append had copied and not yet recorded as verified. The numbers of the new positions are
 /// recorded before the first copy, so the prune finds them in the record and keeps them.
 #[test]
@@ -887,7 +887,7 @@ fn a_replacement_that_reserves_between_the_prune_listing_and_its_record_read_del
     assert_eq!(names(&store), ["conn/items/part-00000000.parquet"]);
 }
 
-/// Review finding 1 without a race: a prune after a replacement that reserved its range and
+/// Without a race: a prune after a replacement that reserved its range and
 /// stopped deletes nothing; once the publication is finished, the same prune finds nothing left,
 /// and a stream with no record at all is left alone.
 #[test]
@@ -919,7 +919,7 @@ fn prune_never_acts_on_an_absent_or_incomplete_record() {
     assert_eq!(names(&store), ["conn/items/part-00000001.parquet"]);
 }
 
-/// Review finding 4: an interrupted append is verified without any listing of the stream, so a
+/// An interrupted append is verified without any listing of the stream, so a
 /// stream too large to list is not kept pending by cleanup. The publication runs over a store that
 /// refuses every listing.
 #[test]

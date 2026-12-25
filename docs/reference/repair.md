@@ -216,7 +216,9 @@ How `--count metadata` reads the view:
 
 - A day comes from the one `partition_date=YYYY-MM-DD` segment in the path of each committed object. For a stream whose
   date partitioning reads its day from another field than the cursor, the days are partition days, and the plan says so
-  with `count.partition_is_cursor: false` and the warning `partition_day_is_not_cursor_day`.
+  with `count.partition_is_cursor: false` and the warning `partition_day_is_not_cursor_day`. With
+  `fallback_invalid: true`, a row whose value cannot be read as a date is counted on the day it was extracted;
+  `--count data` counts it on the day of its cursor.
 - A stream that is not date-partitioned has no day in its paths. `days` still lists the days of the range, each with
   `null` objects, rows and flag, `totals` holds the whole stream's committed objects and rows, `median_rows`, `gaps` and
   the three fields about the first day and the start date are `null` or empty, and the warning `not_date_partitioned`
@@ -315,7 +317,13 @@ manifest declares it, in the same folder of the destination.
 - The folder is the `dt=` day the row is written to, for a date-partitioned stream, or the whole stream
   otherwise. A key that exists only in another day is not found, and the row is written. This happens when the
   partition column is not the cursor field and its value changed, or when the row has no partition value and
-  falls back to the day of the repair's own extraction.
+  falls back to the day of the repair's own extraction. With `fallback_invalid: true`, a row whose value cannot be
+  read as a date (null, a date-time without a zone, epoch seconds) lies in the folder of the day it was extracted.
+  `skip_existing` and `when_changed` look only in the folder of the day they write to, so they do not find a row an
+  earlier day left, and write it again.
+  The same happens to a stream partitioned by `_clyote_scope_interval_start` or `_clyote_scope_interval_end`: its
+  folder is the day of the window, and the windows of a repair do not start where those of the live run did. Use
+  `--dedup replace` there: it reads every folder.
 - Content, for `when_changed`, is a SHA-256 over the stream's own columns. Clyote's columns (`_clyote_…`) are
   left out, because they differ between any two extractions. A changed row is written as a second version of its
   key. A reader that wants one row per key ranks the versions, for example by the cursor field, and by
@@ -393,7 +401,32 @@ What a failure leaves behind:
 - A row of the period the destination holds without a cursor value is kept: it cannot be told to belong to the
   period.
 - A stream whose `dt=` folders come from another field than the cursor prunes no folder: every object of the view
-  is read.
+  is read. So does a stream whose `add_fields` writes the cursor's field, with or without `fallback_invalid`: the
+  partitioning reads the row before the transformations, so a row can lie in another day than its cursor's.
+- With `fallback_invalid: true`, a row whose value the date partitioning cannot read lies in the folder of the day
+  it was extracted. So every object is read when the partitioning cannot read one of the forms of the cursor
+  (`incremental.format` and each of `read_formats`), such as a date-time without a zone, epoch seconds or
+  milliseconds, or a date alone under `source_type: date-time`. A row with no value, or with one that is no date,
+  is kept wherever it lies, as above.
+- Two kinds of row can still lie in a folder a repair does not read, with `fallback_invalid: true`, and are then
+  kept beside the row written in their place: one whose date is spelled more loosely than the cursor's format writes
+  it (`2026-2-3T7:05:00Z`, or a space before the offset), and one loaded while the source sent another format than
+  the manifest reads now.
+- A repair that reads every object of the view takes longer the larger the view, inside the run's deadline, and an
+  object above 256 MiB stops it.
+- A `replace` of a date partitioned stream whose `add_fields` writes the cursor's field is refused with
+  `CLY-REPAIR-REPLACE-ADDED-CURSOR`, before anything is read or removed, unless the stream sets
+  `transform_before_filtering: true`. Without that setting a record of the source is judged by the cursor it was
+  sent with, and a row of the destination by the one `add_fields` wrote. Repair such a stream with `skip_existing`
+  or `when_changed`, which need a primary key.
+- Turning `transform_before_filtering` on for a date partitioned stream changes the identity of its output: the
+  next run is then refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, and a repair with
+  `CLY-REPAIR-IDENTITY-MISMATCH`. Set it in a Pipeline with a new id and a destination of its own, which loads the
+  stream again. `clyote reset state` releases the identity too, but the next run then reads the stream from its
+  start and appends those rows beside the ones there.
+- A stream without date partitioning, a table included, is not refused. `plan` warns `add_fields_writes_cursor`
+  and `run` says the same once: `replace` can keep a row twice or remove one. `transform_before_filtering: true`
+  prevents it, and does not change the identity of such a stream.
 - The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.
@@ -442,15 +475,24 @@ whose partitions share one cursor are repaired through the partitions the live r
 - **The window is the unit.** A repair reads one window at a time. For each window it reads every partition the
   live run would read, one after the other in the order of their keys (the digest the live cursor state already
   uses for each partition, so two runs agree on the order whatever order the parents return their records in),
-  stages the rows of all of them, and commits them as one window, with the repair's progress, in one swap. A
-  parent that the child reads incrementally (`incremental_dependency`) is read over the range, so the partitions
-  are those of the range.
+  stages the rows of all of them, and commits them as one window, with the repair's progress, in one swap.
+- **Parents.** A repair lists every parent stream again, up to the present, whatever its cursor's `end` says: a
+  parent changed after the range still holds rows of it. A start date that reads the clock is read as at `--from`,
+  so that the list still holds the parents of rows loaded then. A parent that the child reads incrementally
+  (`incremental_dependency`) is listed from its own start date with `--dedup replace`, and from `--from` with the
+  other values. A source that adds children without changing their parent therefore needs `--dedup replace`: the
+  other values do not list a parent last changed before `--from`. With `partitions.resolve.scope: stream` this reads the children of parents that a fixed `end`
+  leaves out of a live run. This is so for every `--dedup` value, so a repair of an old period can list more
+  parents, or more windows of a parent, than a live run does and need a higher `limits.max_partitions`. The refusal
+  gives the number.
 - **One cursor for each partition.** A partition is read only as far as its own live cursor, one granularity on:
   the live run reads everything after that, and a repair that read it too would write those rows twice. The
   rows dated at the cursor itself are read again, so that a window that replaces its period replaces them with the
-  rest. The live cursor of the stream, for `--to` and for `CLY-REPAIR-TO-AHEAD-OF-CURSOR`, is the greatest of the
-  partitions' cursors. A partition the live run has not read yet (it has no cursor) is left to the live run, and the
-  plan counts it as skipped.
+  rest. A stream whose granularity is zero (`PT0S`) is read one unit of the cursor's format past the cursor: a
+  second for `%Y-%m-%dT%H:%M:%SZ`, a millisecond for `%Y-%m-%dT%H:%M:%S.%_msZ`, a day for `%Y-%m-%d`. The live
+  cursor of the stream, for `--to` and for `CLY-REPAIR-TO-AHEAD-OF-CURSOR`, is the greatest of the partitions'
+  cursors. A partition the live run has not read yet (it has no cursor) is left to the live run, and the plan
+  counts it as skipped.
 - **One cursor for all of them** (`partitions.resolve.scope: stream`, `global_substream_cursor`). The one cursor
   bounds every partition, and each partition is read through every window of the range.
 - **Resume.** The entry holds one position, `done_through`, as for any stream: the end of the last committed window.
@@ -459,7 +501,25 @@ whose partitions share one cursor are repaired through the partitions the live r
   record) is read in every later window, and its rows of the earlier windows are the live run's.
 - **`replace`.** A window replaces its period once, after the rows of every partition of it are staged and
   committed, on object stores and tables alike. The period is the same for every partition, so the rows a stream's
-  partitions hold in it are replaced together and none is deleted that is not read again.
+  partitions hold in it are replaced together. A parent or partition that is no longer listed loses its rows of the
+  period, as any row the source no longer gives. A listed partition with no saved position is not read: the next
+  run reads it, and rows of the period that a run loaded for it are deleted. The repair warns of both, with the
+  numbers, before the first window.
+- **Ignored answers.** With `replace`, a partition or parent that answers with an error the manifest ignores, other
+  than a 404 or a 410, stops the window with `CLY-REPAIR-REPLACE-IGNORED`, and nothing of it is committed or
+  deleted. A 404 or a 410 says there is no data, and the window goes on. A stream with
+  `partitions.resolve.scope: stream` can meet this, and so can a child of a parent stream that has partitions
+  itself; with a saved position for each partition, one that never answered has none and is not read. Run the repair
+  again when the source answers. If it never does, leave the partition or parent out of the stream's list, knowing
+  that `replace` then deletes its rows of the period, or use `--dedup skip_existing` or `when_changed`.
+- **Full saved position.** The saved position of a stream with a cursor for each partition holds up to 64 KiB, and
+  drops partitions beyond that (`clyote_partition_states_evicted` in the log). `replace` on such a stream is refused
+  with `CLY-REPAIR-PARTITION-STATE-FULL`, because it would delete the rows of a partition it does not know to read.
+  A position that was full and has shrunk since is not recognised, as with `partition_retry`: if the log ever
+  showed `clyote_partition_states_evicted` for the stream, do not use `replace`.
+  `skip_existing` and `when_changed` delete nothing and run; they need a primary key and, on an object store,
+  Parquet output. A stream without these cannot be repaired while its saved position is full. If a replacing repair
+  of the stream is open, abandon it first (`clyote repair --abandon`).
 - **Live cursors.** A repair never writes one: every partition's cursor, and the one of a stream with a shared
   cursor, is what the live run left.
 - **Limits.** The limits of a window (`--max-requests`, `--max-pages`, `--max-records`) count the window's
@@ -839,6 +899,7 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `checkpoint_outputs` | array | The objects this run committed, as `clyote run --json` lists them. |
 | `run_record` | string or null | The URI of the run record. |
 | `publication_warnings` | array | As for `clyote run --json`. |
+| `warnings` | array | What the runs warned about, such as partitions a `replace` does not read again. Absent when there is nothing to say. |
 | `run_arguments` | object or null | The same arguments again, when windows remain; `null` when the repair is complete. |
 | `runs` | integer | With `--max-runs`, the runs this invocation made. |
 
@@ -900,6 +961,9 @@ The command asks a person before every repair that writes or is ended, so `repai
 | `CLY-REPAIR-DEDUP-MEMORY` | The keys of a folder do not fit in the memory budget. The message names the folder. | Raise `--memory-limit-bytes`, or repair that folder's range with `--dedup replace`. |
 | `CLY-REPAIR-DEDUP-READ` | The committed rows of a folder could not be read for deduplication, so nothing of the window was committed. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-REPLACE-MEMORY` | `--dedup replace` on an object store: the objects that hold rows of a window's period do not fit the memory budget to be rewritten without them. Nothing was committed or deleted. | Raise `--memory-limit-bytes`, or use a shorter `--step`. |
+| `CLY-REPAIR-PARTITION-STATE-FULL` | `--dedup replace` on a stream with a cursor for each partition whose saved position is full, so it may have dropped partitions. | Use `--dedup skip_existing` or `when_changed`, with a primary key. Abandon an open replacing repair first. |
+| `CLY-REPAIR-REPLACE-ADDED-CURSOR` | `--dedup replace` on a date partitioned stream whose `add_fields` writes the cursor, without `transform_before_filtering: true`. | Use `--dedup skip_existing` or `when_changed`, with a primary key. The setting allows `replace`, but changes the output identity: set it in a Pipeline with a new id and destination. |
+| `CLY-REPAIR-REPLACE-IGNORED` | `--dedup replace`: a partition or parent answered with an ignored error that is not a 404 or a 410. Nothing of the window was committed or deleted. | Run the repair again when the source answers, or use `--dedup skip_existing` or `when_changed`. If a partition or parent never answers, leave it out of the stream's list: `replace` then deletes its rows of the period. |
 | `CLY-REPAIR-REPLACE-READ` | `--dedup replace` on an object store: the objects that hold rows of a window's period could not be read. Nothing was committed or deleted. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-CURSOR-MISSING` | A row of the window has no cursor value. | Fix the manifest's cursor field; nothing of the window was committed. |
 | `CLY-REPAIR-NOT-FOUND` | `abandon` names no repair of the pipeline. | Check the ID with `clyote list repairs`. |

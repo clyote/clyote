@@ -1,8 +1,8 @@
-//! What the HTTPS adapter hands the core for the faults a status table cannot show (matrix rows
-//! H11, H14, H45 and H49): a redirect that is not followed, a destination the egress policy
-//! refuses, a name that does not resolve, and a body that ends early. The core's own tests
-//! (`core/core/tests/unit/execution/retry/status_table_tests.rs`) script the errors this adapter returns and prove what
-//! each one does to a run.
+//! What the HTTPS adapter hands the core for the faults a status table cannot show: a redirect
+//! that is not followed, a destination the egress policy refuses, a name that does not resolve,
+//! and a body that ends early. The core's own tests
+//! (`core/core/tests/unit/execution/retry/status_table_tests.rs`) script the errors this adapter
+//! returns and prove what each one does to a run.
 use super::*;
 
 pub(super) fn get(url: String) -> HttpRequest {
@@ -17,7 +17,7 @@ pub(super) fn get(url: String) -> HttpRequest {
 }
 
 #[test]
-fn h49_a_body_shorter_than_its_declared_length_is_a_transport_failure() {
+fn a_body_shorter_than_its_declared_length_is_a_transport_failure() {
     let _serial = serial();
     let response: &[u8] =
         b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n0123456789";
@@ -39,7 +39,7 @@ fn h49_a_body_shorter_than_its_declared_length_is_a_transport_failure() {
 }
 
 #[test]
-fn h11_303_307_and_308_arrive_as_answers_and_the_location_is_not_followed() {
+fn redirects_303_307_and_308_arrive_as_answers_and_the_location_is_not_followed() {
     let _serial = serial();
     for (line, status) in [
         ("303 See Other", 303),
@@ -64,7 +64,7 @@ fn h11_303_307_and_308_arrive_as_answers_and_the_location_is_not_followed() {
 }
 
 #[test]
-fn h14_the_egress_policy_refuses_loopback_private_and_metadata_destinations_before_connecting() {
+fn the_egress_policy_refuses_loopback_private_and_metadata_destinations_before_connecting() {
     // A redirect target is never requested, and a request named for one of these never leaves.
     let mut client = HttpsClient::new().unwrap();
     for url in [
@@ -86,7 +86,7 @@ fn h14_the_egress_policy_refuses_loopback_private_and_metadata_destinations_befo
 }
 
 #[test]
-fn h45_a_name_that_does_not_resolve_is_a_transport_failure_not_an_egress_refusal() {
+fn a_name_that_does_not_resolve_is_a_transport_failure_not_an_egress_refusal() {
     // `.invalid` is reserved by RFC 6761 and never resolves.
     let mut client = HttpsClient::new().unwrap();
     assert_eq!(
@@ -150,7 +150,7 @@ fn a_name_that_does_not_resolve_leaves_the_closed_cause_dns_beside_the_failure()
 }
 
 #[test]
-fn h65_a_response_that_breaks_the_http_protocol_is_a_transport_failure() {
+fn a_response_that_breaks_the_http_protocol_is_a_transport_failure() {
     let _serial = serial();
     // A header line with no colon, a status line that is not HTTP, an invalid status code, and a
     // header name with a space: each is a parse error in the client, which reports no answer.

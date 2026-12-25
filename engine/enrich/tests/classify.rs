@@ -270,15 +270,6 @@ fn the_columns_are_exactly_the_operation_columns() {
     }
 }
 
-#[test]
-fn null_columns_hold_no_label_and_no_version() {
-    let block = block();
-    let op = operation(&block, "visit_reason");
-    let columns = clyote_enrich::null_classification_columns(&op);
-    assert_eq!(columns.len(), operation_columns(&op).len());
-    assert!(columns.values().all(Value::is_null));
-}
-
 /// A model that answers with a canned output and records the request.
 struct Canned {
     output: Value,
@@ -390,9 +381,6 @@ fn smart_mode_without_an_approved_file_waits_for_a_taxonomy() {
     let plan = Classifier::plan(&smart_operation(), None, None).unwrap();
     assert!(matches!(plan, ClassifierPlan::WaitingForTaxonomy));
     assert_eq!(plan.run_status(), Some("waiting_for_taxonomy"));
-    let columns = clyote_enrich::null_classification_columns(&smart_operation());
-    assert!(columns["growth_topic"].is_null());
-    assert!(columns["growth_topic_taxonomy_version"].is_null());
 }
 
 #[test]

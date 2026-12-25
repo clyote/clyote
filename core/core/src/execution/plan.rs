@@ -280,7 +280,7 @@ pub struct ExecutionPlan {
     /// Set by `set_request_concurrency`: `parallel` asked for this many requests at once, which
     /// stands in place of each stream's `partitions.concurrency`. `None` without it.
     pub(super) parallel_reads: Option<usize>,
-    /// The secret keys an OAuth `token_rotation` rotates (AD-7): the run needs the
+    /// The secret keys an OAuth `token_rotation` rotates: the run needs the
     /// secret write port and reads its streams in order.
     pub(super) rotating_keys: BTreeSet<String>,
     /// Group index for each source stream; members of one group are serialized.

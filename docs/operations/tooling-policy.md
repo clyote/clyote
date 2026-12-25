@@ -1,6 +1,6 @@
 # Clyote validation language and release readiness
 
-This migration moves Clyote-owned Python verification and script safety tests to Rust. It does not relax PRD NFR-6, the PRD addendum's language decision, or architecture AD-1/AD-9. Product logic, evidence assertions and regression tests belong in Rust. Shell remains orchestration of Cargo, containers and external CLIs; JSON/evidence/ownership decisions formerly embedded in shell Python now live in [`dev/tools/clyote-ci`](../../dev/tools/clyote-ci/README.md).
+This migration moves Clyote-owned Python verification and script safety tests to Rust. Product logic, evidence assertions and regression tests belong in Rust. Shell remains orchestration of Cargo, containers and external CLIs; JSON/evidence/ownership decisions formerly embedded in shell Python now live in [`dev/tools/clyote-ci`](../../dev/tools/clyote-ci/README.md).
 
 ## Ownership inventory
 
@@ -15,7 +15,7 @@ This migration moves Clyote-owned Python verification and script safety tests to
 | Cloud smoke JSON, evidence, scoped table discovery and HTTPS source | `clyote-ci json-get`, `smoke-*`; local token generation uses existing OpenSSL CLI |
 | `tests/provider-conformance/conformance.py` and `test_conformance.py` | `clyote-ci provider-conformance`; Rust provider conformance unit and CLI tests |
 
-The two workflows run Rust verifier/safety tests. No Clyote-owned Python code or invocation remains under `dev/scripts/`, `dev/tools/` or `.github/workflows/`. The old sources and one-time Python differential drivers live only in ignored local `target/` directories as migration evidence; they are not a build or test dependency. Historical reports retain their original commands and counts.
+The two workflows run Rust verifier/safety tests. The Python files in the table above are gone, but other Clyote-owned Python remains: scripts under `dev/scripts/` for publishing, packaging, documentation checks and cloud proofs, and calls to Python in some workflows and shell scripts. The old sources and one-time Python differential drivers live only in ignored local `target/` directories as migration evidence; they are not a build or test dependency. Historical reports retain their original commands and counts.
 
 Installed `.agents/`, skills and third-party agent utilities belong to the development environment, not Clyote product/CI. Their Python implementations are outside this migration and have not been rewritten. Postman/Google CLIs, Docker, OpenSSL, native DuckDB and their implementation languages remain third-party tools. Existing non-CI Ruby manifest-generation utilities are unchanged; this note does not claim every repository file or external executable is Rust.
 
@@ -61,3 +61,22 @@ Native execution remains hard-disabled; local fixture plans and test results are
 not provider certification. Hosted/private-access and native-provider qualification
 remain separate release prerequisites. The post-publication follow-up report
 records actual validation and any remaining gaps without altering historical logs.
+
+
+## Scripts run by hand
+
+No workflow starts these scripts: an operator runs one by hand. Those that reach a cloud need a disposable project, bucket or account, and the header of each script says how it is run.
+
+| Script under `dev/scripts/` | What it is for |
+|---|---|
+| `cloud-proofs/check-collisions.sh` | Lists the data prefix before a proof run writes to it, so that no pipeline name is taken. Read only. |
+| `cloud-proofs/item1-raw.sh` | A PokeAPI extract lands in Cloud Storage, and every object the commit pointer names is checked. |
+| `cloud-proofs/item2-cas.sh` | Two runs of one pipeline at once: one commits and the other is refused. |
+| `cloud-proofs/item3-view.sh` | A `clyote-view` pipeline reads the committed view of another one from Cloud Storage. |
+| `cloud-proofs/item4-pubsub.sh` | Pub/Sub push bodies sent to a local `clyote serve`. |
+| `cloud-proofs/item5-rss.sh` | Memory of a derived read over a large segmented view. |
+| `cloud-proofs/selftest.sh` | Checks the proof scripts themselves, offline. |
+| `cloud-proofs/cadence-client.py` | Sends `POST /run` to a deployed service at a fixed interval and records each answer. |
+| `cloud-proofs/monitoring-points.py` | Prints the Cloud Monitoring points of one metric of a proof run. |
+| `live-proofs/prove-aws-s3.sh` | Checks the S3 operations that Clyote relies on, in a new bucket. |
+| `live-proofs/prove-azure-adls.sh` | Checks the Azure storage operations that Clyote relies on, in a new file system. |

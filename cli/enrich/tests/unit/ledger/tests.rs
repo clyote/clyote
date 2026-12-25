@@ -671,7 +671,7 @@ fn the_token_limit_of_settings_yaml_stands_where_no_variable_is_set() {
         Some("day".to_owned())
     );
     assert_eq!(layered("CLYOTE_TOKEN_LEDGER", unset, Some(&settings)), None);
-    // A variable that is set wins, also one that is not a number: it is refused as before.
+    // A variable that is set wins, also one that is not a number: it is refused.
     let set = |_: &str| Some("7".to_owned());
     assert_eq!(
         layered("CLYOTE_TOKEN_LIMIT", set, Some(&settings)),
@@ -770,4 +770,25 @@ fn a_release_reads_the_settings_a_run_reads() {
     // Else `config/` of the configuration folder, where the Pipelines kept there are.
     assert_eq!(of(None, &folder), Path::new("/clyote-home/.clyote/config"));
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// `--secret-ref` need not list the password of a ledger the environment names. A ledger that
+/// `settings.yaml` names stays on the list.
+#[test]
+fn only_a_ledger_the_environment_names_reads_its_password_beside_the_list() {
+    let reference = "projects/p/secrets/ledger/versions/latest";
+    let named = [
+        (ENV_LEDGER, "postgres://db.example.test/state"),
+        (ENV_SECRET, reference),
+    ];
+    assert_eq!(
+        of_the_operator(Some(reference), env(&named)),
+        Some(reference)
+    );
+    // The ledger is from `settings.yaml`: only the password is in the environment.
+    let from_settings = [(ENV_SECRET, reference)];
+    assert_eq!(of_the_operator(Some(reference), env(&from_settings)), None);
+    let another = "projects/p/secrets/other/versions/latest";
+    assert_eq!(of_the_operator(Some(another), env(&named)), None);
+    assert_eq!(of_the_operator(None, env(&named)), None);
 }

@@ -1,4 +1,4 @@
-//! ClickHouse type mapping, identifier quoting, and schema evolution.
+//! ClickHouse type mapping and identifier quoting.
 
 use serde_json::Value;
 
@@ -108,42 +108,4 @@ pub fn map_json_schema_type(schema: &Value, use_json_type: bool) -> Result<Click
     } else {
         base
     })
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EvolutionDiff {
-    pub add_columns: Vec<ClickHouseColumn>,
-}
-
-/// Plan additive schema evolution (`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`).
-/// Refuses incompatible type changes on existing columns.
-pub fn plan_schema_evolution(
-    existing: &[ClickHouseColumn],
-    desired: &[ClickHouseColumn],
-) -> Result<EvolutionDiff, String> {
-    let mut add_columns = Vec::new();
-    for col in desired {
-        if let Some(prev) = existing.iter().find(|c| c.name == col.name) {
-            if prev.ty != col.ty {
-                return Err(format!("incompatible_column_type:{}", col.name));
-            }
-        } else {
-            add_columns.push(col.clone());
-        }
-    }
-    Ok(EvolutionDiff { add_columns })
-}
-
-pub fn alter_add_columns_sql(database: &str, table: &str, diff: &EvolutionDiff) -> Vec<String> {
-    let qualified = format!("{}.{}", quote_identifier(database), quote_identifier(table));
-    diff.add_columns
-        .iter()
-        .map(|col| {
-            format!(
-                "ALTER TABLE {qualified} ADD COLUMN IF NOT EXISTS {} {}",
-                quote_identifier(&col.name),
-                col.ty.to_sql()
-            )
-        })
-        .collect()
 }

@@ -198,16 +198,22 @@ fn a_recovered_download_target_is_checked_again_before_any_request() {
         json!("https://downloads.example.invalid/{{ download_target }}");
     pipeline["async_download_origins"] = json!(["https://files.example.invalid"]);
     let allowed = compile(&source, &pipeline).unwrap();
-    // The first run stores the target, then the download fails (a non-retryable status).
+    // The first run fails at the download (a non-retryable status).
     let mut control = control("recovered");
     let mut first = replies("https://files.example.invalid/job-1.json");
     first[2] = (400, br#"{}"#.to_vec());
     let (outcome, http, _) = run(&allowed, first, &mut control);
     assert!(outcome.is_err());
     assert_eq!(http.requests.len(), 3);
-    let stored = SourceJobRecord::decode(&control.records.values().next().unwrap().1).unwrap();
-    assert_eq!(stored.status, SourceJobStatus::Completed);
-    assert!(stored.download_target.is_some());
+    let entry = control.records.values_mut().next().unwrap();
+    let mut stored = SourceJobRecord::decode(&entry.1).unwrap();
+    assert_eq!(stored.status, SourceJobStatus::Running);
+    assert!(stored.download_target.is_none());
+    // A record of an earlier release holds the address.
+    stored
+        .mark_completed("https://files.example.invalid/job-1.json".to_owned())
+        .unwrap();
+    entry.1 = stored.encode().unwrap();
     // The next run no longer trusts that origin: the stored target is refused before the request.
     pipeline["async_download_origins"] = json!([]);
     source["streams"][0]["reader"]["download_request"]["url"] =

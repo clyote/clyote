@@ -110,6 +110,18 @@ pub(crate) fn fixed_span(s: &str, allow_zero: bool) -> Result<chrono::Duration, 
     Ok(chrono::Duration::microseconds(micros))
 }
 
+/// Whether the year a date or a timestamp starts with is written out, with four digits or more after
+/// an optional sign. `%Y` also reads `25-12-24`, as a day of the year 25, which no source means.
+pub fn has_full_year(text: &str) -> bool {
+    let text = text.trim_start();
+    text.strip_prefix(['+', '-'])
+        .unwrap_or(text)
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count()
+        >= 4
+}
+
 /// The formats an offset-free timestamp is read with, in the order they are tried: a `T` or a
 /// space between the date and the time. `%.f` also reads a missing fraction.
 pub const NAIVE_TIMESTAMP_FORMATS: [&str; 2] = ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"];
@@ -117,6 +129,9 @@ pub const NAIVE_TIMESTAMP_FORMATS: [&str; 2] = ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%
 /// An offset-free timestamp, read by the first of [`NAIVE_TIMESTAMP_FORMATS`] that accepts it.
 /// The caller says what zone it means.
 pub fn parse_naive_timestamp(text: &str) -> Option<NaiveDateTime> {
+    if !has_full_year(text) {
+        return None;
+    }
     NAIVE_TIMESTAMP_FORMATS
         .iter()
         .find_map(|format| NaiveDateTime::parse_from_str(text, format).ok())
@@ -131,6 +146,7 @@ pub fn parse_datetime(text: &str) -> Option<DateTime<Utc>> {
         .or_else(|| {
             NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
                 .ok()
+                .filter(|_| has_full_year(text))
                 .map(|value| value.and_utc())
         })
 }
@@ -160,9 +176,11 @@ pub fn parse_zoned_timestamp(text: &str) -> Option<DateTime<FixedOffset>> {
 // functions below. The mapper asks them which values a column cannot hold, and the file encoders
 // convert with them, so the two cannot disagree.
 
-/// The value of a `date` column: `%Y-%m-%d`.
+/// The value of a `date` column: `%Y-%m-%d`, the year written out.
 pub fn parse_date(text: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()
+    NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        .ok()
+        .filter(|_| has_full_year(text))
 }
 
 /// The value of a `time` column: a time of day, or one with an offset, read as UTC.

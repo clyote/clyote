@@ -14,20 +14,27 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use arrow::array::{
-    Array, ArrayRef, BinaryBuilder, BooleanArray, BooleanBuilder, Date32Array, Date32Builder,
-    Float64Array, Float64Builder, Int64Array, Int64Builder, RecordBatch, StringArray,
-    StringBuilder, TimestampMicrosecondArray, TimestampMicrosecondBuilder,
+    Array, ArrayRef, AsArray, BinaryBuilder, BooleanArray, BooleanBuilder, Date32Array,
+    Date32Builder, Float64Array, Float64Builder, Int64Array, Int64Builder, RecordBatch,
+    StringArray, StringBuilder, TimestampMicrosecondBuilder,
 };
-use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use arrow::datatypes::{
+    DataType, Field, Float16Type, Float32Type, Schema, SchemaRef, TimeUnit,
+    TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
+    TimestampSecondType,
+};
+use chrono::{DateTime, NaiveDate, Utc};
 use clyote_core::execution::{NullReason, Replaced, RowNulls};
+use clyote_core::mapping::value_forms::{NumberColumn, NumberColumns};
 use serde_json::{Map, Value};
 
 use crate::columns::{ColumnType, Declared};
-use crate::decode::{DecodeBudget, DecodeError, EXACT_INTEGER_LIMIT};
+use crate::decode::{DecodeBudget, DecodeError, EXACT_INTEGER_LIMIT, plain_type};
 
 /// What one column takes besides its values: its name, its field and its array.
 const COLUMN_BYTES: usize = 256;
+
+const REPEATED_NAME: &str = "An object names two columns alike, so the run stopped before it committed. Rename one, or declare columns without it.";
 
 /// One value of a row, as a reader gives it.
 pub(crate) enum Cell {
@@ -50,14 +57,14 @@ pub(crate) fn take_replaced() -> Vec<(usize, RowNulls)> {
 }
 
 /// Add to `replaced` the values of `batch` that its rows as JSON, `records`, hold as null: a
-/// number or date JSON cannot hold.
+/// number or date JSON cannot hold. `found` holds those inside a nested value.
 pub(crate) fn note_unheld(
     batch: &RecordBatch,
     records: &[Value],
+    mut found: Vec<(usize, Replaced)>,
     replaced: &mut Vec<(usize, RowNulls)>,
 ) {
     let schema = batch.schema();
-    let mut found = Vec::new();
     for (column, field) in schema.fields().iter().enumerate() {
         let array = batch.column(column);
         for (row, record) in records.iter().enumerate() {
@@ -121,8 +128,15 @@ impl<'a> Columns<'a> {
             return Err(DecodeError::Budget);
         }
         let position = self.names.len();
-        self.wanted.push(self.declares(&name));
-        // The last of two columns with one name is the one read.
+        let wanted = self.declares(&name);
+        // Two columns of one name: only one of them could be read.
+        if wanted && self.index.contains_key(&name) {
+            return Err(DecodeError::Row {
+                message: REPEATED_NAME,
+                detail: format!("the header has column {name} twice"),
+            });
+        }
+        self.wanted.push(wanted);
         self.index.insert(name.clone(), position);
         self.names.push(name);
         Ok(position)
@@ -649,7 +663,7 @@ fn value_as_i64(value: &Value) -> Option<i64> {
                 return None;
             }
             let f = n.as_f64()?;
-            (f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64)
+            (f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f < i64::MAX as f64)
                 .then_some(f as i64)
         }),
         Value::String(s) => s.trim().parse::<i64>().ok(),
@@ -684,7 +698,7 @@ fn value_as_bool(value: &Value) -> Option<bool> {
 
 fn value_as_date32(value: &Value) -> Option<i32> {
     let text = value.as_str()?.trim();
-    let date = NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?;
+    let date = clyote_core::time::parse_date(text)?;
     let epoch = NaiveDate::from_ymd_opt(1970, 1, 1)?;
     i32::try_from(date.signed_duration_since(epoch).num_days()).ok()
 }
@@ -697,14 +711,10 @@ fn value_as_timestamp_micros(value: &Value) -> Option<i64> {
     if let Ok(dt) = DateTime::parse_from_rfc3339(text) {
         return Some(dt.with_timezone(&Utc).timestamp_micros());
     }
-    if let Ok(naive) = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S")
-        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S"))
-        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f"))
-        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f"))
-    {
+    if let Some(naive) = clyote_core::time::parse_naive_timestamp(text) {
         return Some(naive.and_utc().timestamp_micros());
     }
-    if let Ok(date) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
+    if let Some(date) = clyote_core::time::parse_date(text) {
         return Some(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp_micros());
     }
     None
@@ -798,17 +808,76 @@ fn scalar_cell(raw: &str) -> Option<Value> {
     None
 }
 
+/// The forms the values of one stream take as JSON. By default a number that JSON has no own
+/// form for is its text, and a nested value is JSON.
+#[derive(Debug, Default)]
+pub(crate) struct JsonForms {
+    /// The columns that take a number.
+    pub(crate) numbers: NumberColumns,
+    /// The columns a rule of `protect` names: their numbers are text whatever `numbers` says.
+    pub(crate) protected: BTreeSet<String>,
+    /// The columns whose nested values are the text Arrow shows.
+    pub(crate) shown: BTreeSet<String>,
+}
+
+/// How a number of one column is written.
+#[derive(Clone, Copy)]
+enum Numeric {
+    Text,
+    Any,
+    For(NumberColumn),
+}
+
+impl JsonForms {
+    fn numeric(&self, name: &str) -> Numeric {
+        if self.protected.contains(name) {
+            return Numeric::Text;
+        }
+        match &self.numbers {
+            NumberColumns::All => Numeric::Any,
+            NumberColumns::Only(columns) => columns
+                .get(name)
+                .map_or(Numeric::Text, |column| Numeric::For(*column)),
+        }
+    }
+}
+
 /// Converts an Arrow [`RecordBatch`] into JSON object rows for standard Clyote sinks that do not
 /// consume Arrow batches directly via `typed_page`.
 pub fn batch_to_json_records(batch: &RecordBatch) -> Result<Vec<Value>, DecodeError> {
+    json_records(batch, &JsonForms::default(), &mut Vec::new())
+}
+
+/// [`batch_to_json_records`] in the forms of one stream. `lost` takes each nested value written
+/// with a null for a value it held.
+pub(crate) fn json_records(
+    batch: &RecordBatch,
+    forms: &JsonForms,
+    lost: &mut Vec<(usize, Replaced)>,
+) -> Result<Vec<Value>, DecodeError> {
     let schema = batch.schema();
     let num_rows = batch.num_rows();
+    let columns: Vec<(Numeric, bool)> = schema
+        .fields()
+        .iter()
+        .map(|field| {
+            (
+                forms.numeric(field.name()),
+                forms.shown.contains(field.name()),
+            )
+        })
+        .collect();
     let mut rows = Vec::with_capacity(num_rows);
     for row_idx in 0..num_rows {
         let mut obj = Map::with_capacity(schema.fields().len());
         for (col_idx, field) in schema.fields().iter().enumerate() {
             let col = batch.column(col_idx);
-            let value = array_cell_to_json(col.as_ref(), row_idx);
+            let (numeric, shown) = columns[col_idx];
+            let mut unheld = false;
+            let value = array_cell_to_json(col.as_ref(), row_idx, numeric, shown, &mut unheld);
+            if unheld {
+                lost.push((row_idx, Replaced::new(field.name(), NullReason::OutOfRange)));
+            }
             obj.insert(field.name().clone(), value);
         }
         rows.push(Value::Object(obj));
@@ -816,7 +885,13 @@ pub fn batch_to_json_records(batch: &RecordBatch) -> Result<Vec<Value>, DecodeEr
     Ok(rows)
 }
 
-fn array_cell_to_json(array: &dyn Array, row: usize) -> Value {
+fn array_cell_to_json(
+    array: &dyn Array,
+    row: usize,
+    numeric: Numeric,
+    shown: bool,
+    lost: &mut bool,
+) -> Value {
     if array.is_null(row) {
         return Value::Null;
     }
@@ -834,6 +909,20 @@ fn array_cell_to_json(array: &dyn Array, row: usize) -> Value {
             .downcast_ref::<Float64Array>()
             .and_then(|a| serde_json::Number::from_f64(a.value(row)))
             .map_or(Value::Null, Value::Number),
+        DataType::Int8
+        | DataType::Int16
+        | DataType::Int32
+        | DataType::UInt8
+        | DataType::UInt16
+        | DataType::UInt32
+        | DataType::UInt64
+        | DataType::Float16
+        | DataType::Float32
+        | DataType::Decimal128(..) => match numeric {
+            Numeric::Text => display_text(array, row).map_or(Value::Null, Value::String),
+            Numeric::Any => number_or_text(array, row, |text| text.parse().ok()),
+            Numeric::For(column) => number_or_text(array, row, |text| column.number(text)),
+        },
         DataType::Utf8 => array
             .as_any()
             .downcast_ref::<StringArray>()
@@ -848,14 +937,7 @@ fn array_cell_to_json(array: &dyn Array, row: usize) -> Value {
                 Some(Value::String(date.format("%Y-%m-%d").to_string()))
             })
             .unwrap_or(Value::Null),
-        DataType::Timestamp(TimeUnit::Microsecond, _) => array
-            .as_any()
-            .downcast_ref::<TimestampMicrosecondArray>()
-            .and_then(|a| {
-                let dt = DateTime::<Utc>::from_timestamp_micros(a.value(row))?;
-                Some(Value::String(dt.to_rfc3339()))
-            })
-            .unwrap_or(Value::Null),
+        DataType::Timestamp(unit @ TimeUnit::Microsecond, _) => timestamp(array, row, *unit),
         DataType::Binary => array
             .as_any()
             .downcast_ref::<arrow::array::BinaryArray>()
@@ -863,9 +945,158 @@ fn array_cell_to_json(array: &dyn Array, row: usize) -> Value {
                 use base64::Engine as _;
                 Value::String(base64::engine::general_purpose::STANDARD.encode(a.value(row)))
             }),
-        _ => arrow::util::display::array_value_to_string(array, row)
-            .map(Value::String)
-            .unwrap_or(Value::Null),
+        // Arrow's text of these quotes nothing, so it cannot be read back.
+        DataType::List(_)
+        | DataType::LargeList(_)
+        | DataType::FixedSizeList(..)
+        | DataType::Struct(_)
+        | DataType::Map(..)
+            if !shown =>
+        {
+            Value::String(nested_to_json(array, row, lost).to_string())
+        }
+        _ => display_text(array, row).map_or(Value::Null, Value::String),
+    }
+}
+
+fn display_text(array: &dyn Array, row: usize) -> Option<String> {
+    arrow::util::display::array_value_to_string(array, row).ok()
+}
+
+/// The number `read` finds in Arrow's text of a cell, or else that text; null for `NaN` or an
+/// infinity, which no number holds.
+fn number_or_text(
+    array: &dyn Array,
+    row: usize,
+    read: impl FnOnce(&str) -> Option<serde_json::Number>,
+) -> Value {
+    let not_finite = match array.data_type() {
+        DataType::Float16 => array
+            .as_primitive_opt::<Float16Type>()
+            .is_some_and(|values| !values.value(row).is_finite()),
+        DataType::Float32 => array
+            .as_primitive_opt::<Float32Type>()
+            .is_some_and(|values| !values.value(row).is_finite()),
+        _ => false,
+    };
+    if not_finite {
+        return Value::Null;
+    }
+    display_text(array, row).map_or(Value::Null, |text| {
+        read(&text).map_or(Value::String(text), Value::Number)
+    })
+}
+
+fn timestamp(array: &dyn Array, row: usize, unit: TimeUnit) -> Value {
+    instant(array, row, unit).map_or(Value::Null, |at| Value::String(at.to_rfc3339()))
+}
+
+/// The instant of a timestamp cell, when it is one a date can hold.
+fn instant(array: &dyn Array, row: usize, unit: TimeUnit) -> Option<DateTime<Utc>> {
+    match unit {
+        TimeUnit::Second => array
+            .as_primitive_opt::<TimestampSecondType>()
+            .and_then(|a| DateTime::from_timestamp(a.value(row), 0)),
+        TimeUnit::Millisecond => array
+            .as_primitive_opt::<TimestampMillisecondType>()
+            .and_then(|a| DateTime::from_timestamp_millis(a.value(row))),
+        TimeUnit::Microsecond => array
+            .as_primitive_opt::<TimestampMicrosecondType>()
+            .and_then(|a| DateTime::from_timestamp_micros(a.value(row))),
+        TimeUnit::Nanosecond => array
+            .as_primitive_opt::<TimestampNanosecondType>()
+            .map(|a| DateTime::from_timestamp_nanos(a.value(row))),
+    }
+}
+
+/// A value inside a list, a struct or a map, or one of these itself, as JSON. A decimal is a
+/// number here. `lost` is set when a value that is held is written as null.
+fn nested_to_json(array: &dyn Array, row: usize, lost: &mut bool) -> Value {
+    if array.data_type() == &DataType::Null || array.is_null(row) {
+        return Value::Null;
+    }
+    // Inside a nested value a type keeps the file's spelling: a dictionary, a view, a large text.
+    let plain = plain_type(array.data_type());
+    if &plain != array.data_type() {
+        return match arrow::compute::cast(array.slice(row, 1).as_ref(), &plain) {
+            Ok(one) => nested_to_json(one.as_ref(), 0, lost),
+            Err(_) => {
+                *lost = true;
+                Value::Null
+            }
+        };
+    }
+    let value = match array.data_type() {
+        DataType::List(_) => list_to_json(array.as_list::<i32>().value(row).as_ref(), lost),
+        DataType::LargeList(_) => list_to_json(array.as_list::<i64>().value(row).as_ref(), lost),
+        DataType::FixedSizeList(..) => {
+            list_to_json(array.as_fixed_size_list().value(row).as_ref(), lost)
+        }
+        DataType::Struct(_) => {
+            let columns = array.as_struct();
+            Value::Object(
+                columns
+                    .fields()
+                    .iter()
+                    .zip(columns.columns())
+                    .map(|(field, column)| {
+                        let value = nested_to_json(column.as_ref(), row, lost);
+                        (field.name().clone(), value)
+                    })
+                    .collect(),
+            )
+        }
+        DataType::Map(..) => {
+            let entries = array.as_map().value(row);
+            let pairs = (0..entries.len())
+                .map(|entry| {
+                    let key = nested_to_json(entries.column(0).as_ref(), entry, lost);
+                    let value = nested_to_json(entries.column(1).as_ref(), entry, lost);
+                    (key, value)
+                })
+                .collect();
+            map_to_json(pairs)
+        }
+        DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal256(..) => {
+            number_or_text(array, row, |text| text.parse().ok())
+        }
+        DataType::Timestamp(unit, _) => timestamp(array, row, *unit),
+        _ => array_cell_to_json(array, row, Numeric::Any, false, lost),
+    };
+    *lost |= value.is_null();
+    value
+}
+
+fn list_to_json(items: &dyn Array, lost: &mut bool) -> Value {
+    Value::Array(
+        (0..items.len())
+            .map(|item| nested_to_json(items, item, lost))
+            .collect(),
+    )
+}
+
+/// A map as an object when its keys are texts that all differ, else as a list of its entries.
+fn map_to_json(pairs: Vec<(Value, Value)>) -> Value {
+    let by_name = {
+        let mut names = BTreeSet::new();
+        pairs
+            .iter()
+            .all(|(key, _)| key.as_str().is_some_and(|key| names.insert(key)))
+    };
+    if by_name {
+        Value::Object(
+            pairs
+                .into_iter()
+                .filter_map(|(key, value)| Some((key.as_str()?.to_owned(), value)))
+                .collect(),
+        )
+    } else {
+        Value::Array(
+            pairs
+                .into_iter()
+                .map(|(key, value)| serde_json::json!({"key": key, "value": value}))
+                .collect(),
+        )
     }
 }
 

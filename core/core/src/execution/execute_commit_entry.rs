@@ -53,47 +53,9 @@ impl ExecutionPlan {
     /// nothing new releases its lease and writes no record
     /// (`crate::commit::commit_selected_streams_or_release_idle`); its receipt's `idle` then
     /// carries the run's in-memory manifest. A run that published a checkpoint always commits.
-    #[allow(clippy::too_many_arguments)]
-    pub fn execute_and_commit_selected_streams_allowing_idle<S: CompletingRecordSink>(
-        &self,
-        store: &mut impl crate::commit::CommitControlPort,
-        pipeline_id: &str,
-        run_id: String,
-        attempt_id: String,
-        owner: &str,
-        lease_policy: crate::commit::LeasePolicy,
-        cancellation: &impl CancellationPort,
-        http: &mut impl HttpPort,
-        secrets: &mut impl SecretPort,
-        clock: &mut impl Clock,
-        sink: S,
-        limits: &Limits,
-        pins: &BTreeMap<String, String>,
-        destination_pins: &[super::DestinationSecretPin],
-    ) -> std::result::Result<CommittedExecution, CommittedExecutionError> {
-        self.execute_and_commit(
-            store,
-            pipeline_id,
-            run_id,
-            attempt_id,
-            owner,
-            lease_policy,
-            cancellation,
-            http,
-            secrets,
-            clock,
-            sink,
-            limits,
-            pins,
-            destination_pins,
-            true,
-            None,
-        )
-    }
-
-    /// [`Self::execute_and_commit_selected_streams_allowing_idle`], claiming from the pointer the
-    /// run's lookup already read (`observed`) instead of reading it again; see
-    /// `crate::commit::claim_run_from_observed_with_history`.
+    ///
+    /// It claims from the pointer the run's lookup already read (`observed`) instead of reading it
+    /// again; see `crate::commit::claim_run_from_observed_with_history`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn execute_and_commit_allowing_idle_from_observed<S: CompletingRecordSink>(
         &self,

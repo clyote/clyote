@@ -1,5 +1,5 @@
 //! Release workflow structure guard. `.github/workflows/release.yml` must keep the
-//! shape NFR-9 and NFR-10 rely on: version tags only, a verified tag, the Gate workflow's success
+//! shape a release relies on: version tags only, a verified tag, the Gate workflow's success
 //! for the tagged commit and the hosted memory gate before any image is built, native amd64 and arm64 builds with an SBOM and provenance, one signed
 //! multi-architecture image, no floating tag, and a GitHub release. The workflow has run on GitHub as a dry
 //! run and as a tag push (the release candidates, v0.1.0 and v0.1.1); this test holds only its text. The `verify` step's shell text is run here on temp files.
@@ -332,7 +332,7 @@ fn the_run_scripts_carry_the_release_steps() {
     let workflow = workflow();
     let text = all_run_text(&workflow);
     for needle in [
-        "--sbom=true",
+        "--sbom=generator=",
         "--provenance=mode=max",
         "--target runtime",
         "cosign sign --yes",
@@ -368,6 +368,55 @@ fn the_run_scripts_carry_the_release_steps() {
     for path in RELEASE_SCRIPTS {
         assert!(workspace_root().join(path).is_file(), "{path}");
     }
+}
+
+/// The commands of a script that would pull an image of the build by tag: a builder with no
+/// `image=`, or an SBOM with no `generator=`, that ends in a digest.
+fn builds_with_an_image_by_tag(script: &str) -> Vec<String> {
+    fn by_digest(line: &str, option: &str) -> bool {
+        line.split_whitespace()
+            .filter_map(|word| word.split_once(option))
+            .any(|(_, image)| {
+                image.split_once("@sha256:").is_some_and(|(_, digest)| {
+                    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            })
+    }
+    script
+        .replace("\\\n", " ")
+        .lines()
+        .filter(|line| {
+            (line.contains("docker buildx create") && !by_digest(line, "image="))
+                || ((line.contains("--sbom") || line.contains("type=sbom"))
+                    && !by_digest(line, "generator="))
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn the_builder_and_the_sbom_generator_are_named_by_digest() {
+    let text = all_run_text(&workflow());
+    assert!(text.contains("docker buildx create") && text.contains("--sbom="));
+    let by_tag = builds_with_an_image_by_tag(&text);
+    assert!(by_tag.is_empty(), "an image taken by tag: {by_tag:?}");
+
+    let digest = "0".repeat(64);
+    for refused in [
+        "docker buildx create --driver docker-container --use".to_string(),
+        "docker buildx create --driver-opt image=moby/buildkit:v1 --use".to_string(),
+        "docker buildx create --driver-opt image=moby/buildkit@sha256:abc --use".to_string(),
+        "docker buildx build --sbom=true .".to_string(),
+        "docker buildx build --sbom=generator=example/scanner:1 .".to_string(),
+        "docker buildx build --attest type=sbom .".to_string(),
+    ] {
+        assert_eq!(builds_with_an_image_by_tag(&refused).len(), 1, "{refused}");
+    }
+    let accepted = format!(
+        "docker buildx create \\\n  --driver-opt image=moby/buildkit:v1@sha256:{digest}\n\
+         docker buildx build --sbom=generator=example/scanner@sha256:{digest} ."
+    );
+    assert!(builds_with_an_image_by_tag(&accepted).is_empty());
 }
 
 #[test]
