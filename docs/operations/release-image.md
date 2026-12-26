@@ -10,7 +10,7 @@ The release images and tarballs are the default features of the package and `duc
 
 The release image is published at `ghcr.io/clyote/clyote`. [`deploy/resolve-image.sh`](../../deploy/resolve-image.sh) resolves a release tag to its digest, verifies the signature and can copy the image to a registry of your own; see [the deployment contract](deployment-contract.md#resolve-a-release-image).
 
-The images hold no manifest. A published one is downloaded into the project by `clyote create manifest <name>` or `clyote create pipeline --source <name>`, and a Pipeline finds it there by id. Supply the project's manifests through the [deployment configuration](clyote-config-outside-image.md).
+The images hold no manifest. A published one is brought into the project by `clyote create pipeline --source <name>`, and a Pipeline finds it there by id. Supply the project's manifests through the [deployment configuration](clyote-config-outside-image.md).
 
 The runtime is a distroless Debian 13 base, pinned by digest: glibc, the certificate authorities and time zones, with `libgcc_s` and `tini` from the Debian image of the same release, pinned too. It has no shell and no package manager; to trust an authority of your own, see [a private certificate authority](egress.md#a-private-certificate-authority). It runs as `clyote` (UID and GID 65532), in the directory `/home/clyote`, which is its `HOME`.
 

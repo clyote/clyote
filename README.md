@@ -125,7 +125,7 @@ These APIs are ready to use, by their name after `--source`:
 | [`stripe`](https://github.com/clyote/clyote-sources/tree/main/stripe) | Customers, charges, invoices, subscriptions and refunds | Experimental |
 | [`zendesk`](https://github.com/clyote/clyote-sources/tree/main/zendesk) | Tickets, users, organizations, ticket metrics and satisfaction ratings | Experimental |
 
-Experimental means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. Their manifests are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `--source <name>` or `clyote create manifest <name>` downloads the one you name into your project, checked by size and SHA-256. `clyote list manifests` prints every published API. For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+Experimental means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. Their manifests are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project, checked by size and SHA-256. `clyote list manifests` prints every published API. For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
 ## One file, from the API to the table
 

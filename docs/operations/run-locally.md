@@ -179,9 +179,9 @@ From the repository root:
 # 1. Build the cloud-free binary (features: http, duckdb, localfs).
 cargo build --release --locked -p clyote --no-default-features --features local
 
-# 2. Download the published GitHub manifest into a project and write the Pipeline document.
-./target/release/clyote create manifest github --dir target/quickstart
-mkdir -p target/quickstart/pipelines/github-issues-duckdb
+# 2. Make the project, which brings the published GitHub manifest, and write the Pipeline document.
+./target/release/clyote create pipeline github-issues-duckdb --source github --stream issues --yes \
+  --source-value owner=rust-lang --source-value 'repositories=["log"]' --dir target/quickstart
 
 cat > target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml <<'EOF'
 api_version: clyote/v1

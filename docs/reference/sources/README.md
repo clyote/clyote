@@ -7,7 +7,7 @@ Incremental reads need a cursor: a stream declares a `cursor_field` ([database c
 | Type | Reads | Sync modes | Change capture | Status | Feature |
 |---|---|---|---|---|---|
 | [`api`](api.md) | An HTTP API described by a manifest | `full_refresh`, `incremental` (cursor) | none | Tested | `http` |
-| [`gtfs-realtime`](gtfs-realtime.md) | GTFS Realtime feeds (vehicle positions, trip updates, alerts); an `api` manifest, published: `clyote create manifest gtfs-realtime` | `full_refresh`, `incremental` (header time) | none | Experimental | `protobuf` |
+| [`gtfs-realtime`](gtfs-realtime.md) | GTFS Realtime feeds (vehicle positions, trip updates, alerts); an `api` manifest, published: `clyote create pipeline <name> --source gtfs-realtime` | `full_refresh`, `incremental` (header time) | none | Experimental | `protobuf` |
 | [`postgres`](postgres.md) | Tables | `full_refresh`, `incremental` (cursor) | logical replication: Experimental | Tested | `postgres` |
 | [`mysql`](mysql.md) | Tables | `full_refresh`, `incremental` (cursor) | binlog: Experimental | Tested | `mysql` |
 | [`mssql`](mssql.md) | Tables | `full_refresh`, `incremental` (cursor) | Change Tracking: Experimental | Experimental | `mssql` |
@@ -106,7 +106,7 @@ The database runs the condition, in every read of the stream, so the other rows 
 
 ## Ready-made APIs
 
-The manifests of APIs are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` or `clyote create manifest <id>` downloads the one you name into your project ([versions](#versions-of-the-published-manifests)). `clyote list manifests` prints every one that is published; these are the first of them. They are all of the `api` type. **Experimental** means not proven against the live service, above all the signing in with a real account; `clyote show manifest <id>` says what a manifest reads and what it asks for.
+The manifests of APIs are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project ([versions](#versions-of-the-published-manifests)). `clyote list manifests` prints every one that is published; these are the first of them. They are all of the `api` type. **Experimental** means not proven against the live service, above all the signing in with a real account; `clyote show manifest <id>` says what a manifest reads and what it asks for.
 
 | Id | Reads | Sign-in | Stability |
 |---|---|---|---|
@@ -130,10 +130,10 @@ A published manifest (`kind: manifest`) has versions, and a published version ne
 
 The public repository [clyote-sources](https://github.com/clyote/clyote-sources) serves them: `index.json` and `<id>/<version>/<file>` at its root. Its `CONTRIBUTING.md` says how to add an API. The index lists, for each id, its versions with `version`, `min_clyote` (the oldest Clyote that supports it), `date` and `files`: every file of the version as `path` and its own `sha256`. `manifest.yaml` is always one of them; a `gtfs-realtime` version also holds its `gtfs-realtime.pb` descriptor. An experimental id has `stability` and `experimental_reason`.
 
-**Downloading.** `clyote create manifest <id>[@<version>]` downloads every file of one version into `manifests/<id>/` of the project, from the `main` branch of `clyote/clyote-sources`, or from the mirror `CLYOTE_SOURCES_URL` names. Without `@<version>` it takes the newest whose `min_clyote` the running Clyote meets. It checks the size and the SHA-256 of each file against the index before it writes any, and replaces a file of the project only with `--force`; see the [CLI reference](../cli.md#clyote-create-manifest-for-a-published-api). `create pipeline --source <id>` does the same when the project has no manifest of that id.
+**Downloading.** `clyote create pipeline <name> --source <id>` brings every file of one version into `manifests/<id>/` of a project that has no manifest of that id, from the `main` branch of `clyote/clyote-sources`, or from the mirror `CLYOTE_SOURCES_URL` names. `--source <id>` takes the newest version whose `min_clyote` the running Clyote meets, and `--source <id>@<version>` takes that one. It checks the size and the SHA-256 of each file against the index before it writes any; see the [CLI reference](../cli.md#published-manifests).
 
 **What the project keeps.** Beside the files, `registry.json` holds what the index said of that id. Commit it with the manifest: from it `create pipeline`, `validate` and `show manifest` say that a source is experimental, without the network. A project made by Clyote 0.1.0 or 0.1.1 holds a manifest that release shipped and no `registry.json`; it runs as before, and what that release knew of it still applies.
 
-**Offline.** A project that has its manifest needs no network to validate or to run. Downloading one, and listing what is published, do: with no network, `list manifests` lists what the project and the program have and says so, and `create manifest <id>` stops and says what to do.
+**Offline.** A project that has its manifest needs no network to validate or to run. Bringing one in, reading one the project lacks with `show manifest` and listing what is published do: with no network, `list manifests` lists what the project and the program have and says so, and the others stop and say what to do.
 
 `list manifests` shows the published versions of an id in `available` (`versions` with `--json`). The other source types (postgres, files and so on) have their manifest inside the program and no version of their own: `list manifests` shows them (except `view`) and `create pipeline --source TYPE` writes one into the project.

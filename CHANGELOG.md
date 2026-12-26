@@ -7,14 +7,15 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
-The manifests of APIs are no longer part of the program. They are published in [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and a project downloads the ones it uses.
+The manifests of APIs are no longer part of the program. They are published in [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and a project holds the ones it uses.
 
 ### Changed
 
-- `clyote create manifest <id>` downloads the published manifest of that name, checked against the SHA-256 of the repository's index. `--from-registry` is still accepted and changes nothing. `create pipeline --source <id>` downloads it too when the project lacks it, and the guided question, `list manifests` and `show manifest` read the same index.
-- Creating or listing a published manifest needs the network; `CLYOTE_SOURCES_URL` names a mirror. Running a project needs none: its manifests are files of it.
+- `clyote create pipeline <name> --source <id>` brings the published manifest into `manifests/<id>/` when the project lacks it, checked against the SHA-256 of the repository's index, and says so. `--source <id>@<version>` picks a version. The guided question and the MCP tool `create_pipeline` do the same, and report it as `published_manifest`.
+- `clyote create manifest` writes a manifest of your own. With a name and neither `--url` nor `--from-openapi` it writes nothing and says what to do. `create manifest <id> --from-registry` of 0.1.0 and 0.1.1, and `from_registry` of the MCP tool `create_manifest`, still work.
+- `list manifests` and `show manifest <id>` read the published manifests without writing. They and `create pipeline` need the network for a manifest the project lacks; `CLYOTE_SOURCES_URL` names a mirror. Running a project needs none: its manifests are files of it.
 - A downloaded manifest is recorded in `manifests/<id>/registry.json`, which says whether it is experimental. Commit it with the manifest.
-- MCP: `create_manifest` with `name` alone downloads the published manifest and writes it, so it needs `--allow-effects` or `plan`. `list_manifests` gives the `origin` `registry` for a manifest the project does not hold, and `registry_unavailable` when the index cannot be read.
+- MCP: `list_manifests` gives the `origin` `registry` for a manifest the project does not hold, and `registry_unavailable` when the index cannot be read.
 
 ### Removed
 

@@ -3,11 +3,14 @@
 A native manifest for GTFS Realtime feeds: vehicle positions, trip updates and service
 alerts. It is an `api` source, so a Pipeline names it by id like any manifest. The manifest and its
 descriptor are not inside the program: they are published in
-[clyote-sources](https://github.com/clyote/clyote-sources/tree/main/gtfs-realtime). Download them into
-the project, or let `clyote create pipeline <name> --source gtfs-realtime` do it:
+[clyote-sources](https://github.com/clyote/clyote-sources/tree/main/gtfs-realtime). `create pipeline`
+brings them into the project:
 
 ```sh
-clyote create manifest gtfs-realtime
+clyote create pipeline transit-feeds --source gtfs-realtime \
+  --source-value vehicle_positions_url=https://feeds.example.com/vehicle-positions \
+  --source-value trip_updates_url=https://feeds.example.com/trip-updates \
+  --source-value alerts_url=https://feeds.example.com/alerts --yes
 ```
 
 ## At a glance
