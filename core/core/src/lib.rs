@@ -55,6 +55,7 @@ pub mod interval;
 mod load;
 pub mod maintenance;
 mod manifest;
+pub use manifest::check_record_templates;
 pub mod mapping;
 pub mod more_pages;
 pub mod native_manifest;

@@ -328,12 +328,13 @@ pub(super) fn check_manifest(
     }
     clyote_core::adapters::require_clyote_manifest(manifest)
         .map_err(|diagnostic| ValidationFailure(vec![diagnostic]))?;
-    clyote_core::native_manifest::lower(manifest)?;
+    let lowered = clyote_core::native_manifest::lower(manifest)?;
     let mut found = manifest
         .get("config_schema")
         .map(clyote_core::check_config_schema_closed)
         .unwrap_or_default();
     found.extend(clyote_core::check_config_keys_declared(manifest));
+    found.extend(clyote_core::check_record_templates(&lowered));
     if found.is_empty() {
         Ok(())
     } else {

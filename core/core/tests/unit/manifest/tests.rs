@@ -698,3 +698,33 @@ fn cursor_pagination_keeps_referenced_parameters_and_audits_page_expressions() {
 
 #[path = "corpus.rs"]
 mod corpus;
+
+#[test]
+fn validate_manifest_refuses_a_record_template_the_load_would_refuse() {
+    let lowered = |transformations: Value| {
+        crate::native_manifest::lower(&json!({
+            "api_version": "clyote/v1", "kind": "manifest", "id": "templates", "version": "1.0.0",
+            "base_url": "https://api.example.com",
+            "streams": [{"name": "users", "path": "users", "transformations": transformations}]
+        }))
+        .unwrap()
+    };
+    let refused = check_record_templates(&lowered(
+        json!({"add_fields": {"label": "{{ '%s-x' | format(record.id) }}"}}),
+    ));
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].code, "CLY-TEMPLATE-UNSUPPORTED");
+    assert!(refused[0].message.contains("Stream `users`"), "{refused:?}");
+    assert!(
+        refused[0].message.contains("format(record.id)"),
+        "{refused:?}"
+    );
+    // `is defined ... else none` runs, and so does `split`.
+    for runs in [
+        "{{ record.a if record.a is defined else none }}",
+        "{{ record.urn.split(':') | last }}",
+    ] {
+        let refused = check_record_templates(&lowered(json!({"add_fields": {"label": runs}})));
+        assert!(refused.is_empty(), "{runs}: {refused:?}");
+    }
+}
