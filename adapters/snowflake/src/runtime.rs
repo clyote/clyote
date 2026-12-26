@@ -19,7 +19,7 @@ use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationRuntime,
     DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RepairCountRequest,
     RepairTableCounts, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
-    StoreRequest,
+    StoreRequest, note_empty_overwrite,
 };
 use clyote_core::digest::sha256_hex;
 use clyote_core::execution::{
@@ -207,7 +207,8 @@ impl DestinationRuntime for SnowflakeRuntime {
         request: RepairCountRequest<'_>,
     ) -> Result<Option<RepairTableCounts>, &'static str> {
         let config = Config::from_loaded(request.loaded).ok_or("destination_invalid")?;
-        let columns = crate::columns::columns(&config.schema).map_err(|_| "destination_invalid")?;
+        let columns = crate::columns::columns(&config.for_stream(request.stream).schema)
+            .map_err(|_| "destination_invalid")?;
         // A repair that compares keys needs the total only: a cursor column that cannot be grouped
         // by day gives the total and no days.
         let kind = match crate::repair::cursor_kind(&columns, request.cursor_field) {
@@ -377,14 +378,21 @@ fn run_steps(invocation: RunInvocation<'_>, transport: &TransportFactory) -> Run
         &mut history,
     )?;
     signals::set_step("record_contract");
-    let identity = config.identity()?;
-    commit::record_external_output_schema(
-        &mut store,
-        &loaded.pipeline_id,
-        &identity,
-        &config.schema,
-        IO,
-    )?;
+    // The schema document of each stream is recorded before any run writes under it.
+    let mut recorded = std::collections::BTreeSet::new();
+    for stream in loaded.plan.selected_stream_descriptors() {
+        let of_stream = config.for_stream(&stream.stream_key);
+        let identity = of_stream.identity()?;
+        if recorded.insert(identity.schema.clone()) {
+            commit::record_external_output_schema(
+                &mut store,
+                &loaded.pipeline_id,
+                &identity,
+                &of_stream.schema,
+                IO,
+            )?;
+        }
+    }
     commit::record_output_contract_version(
         &mut store,
         &loaded.pipeline_id,
@@ -565,7 +573,11 @@ fn publish(
     // An empty answer never replaces a table. Nothing has been changed yet, so the refusal
     // leaves every table as it was.
     signals::set_step("empty_overwrite_check");
-    if sink.has_empty_overwrite() {
+    if let Some(stream) = sink
+        .emptied_stream(remaining().map_err(Commit)?)
+        .map_err(Commit)?
+    {
+        note_empty_overwrite(stream, "its table", false);
         sink.drop_stages();
         return Err(Execution(ExecutionError::EmptyOverwriteRejected));
     }
@@ -592,7 +604,6 @@ fn publish(
         })
         .cloned()
         .ok_or(Commit(CommitError::FencedOwner))?;
-    let identity = config.identity().map_err(Commit)?;
     let dataset = format!(
         "{}.{}",
         config.connection.database, config.connection.target_schema
@@ -603,6 +614,7 @@ fn publish(
     for (index, stream) in &sink.streams {
         let stream_key = &stream.descriptor.stream_key;
         let mode = stream.mode;
+        let identity = &stream.identity;
         let target = ExternalTableRef {
             project: SNOWFLAKE_DESTINATION_TYPE.into(),
             dataset: dataset.clone(),
@@ -616,13 +628,13 @@ fn publish(
                 if previous.target != target {
                     return Err(Commit(CommitError::AppendIdentityMismatch));
                 }
-                if previous.identity != identity {
+                if &previous.identity != identity {
                     evolution = Some(
                         commit::external_evolution_proof(
                             store,
                             &context.pipeline_id,
                             &previous.identity,
-                            &identity,
+                            identity,
                             remaining().map_err(Commit)?,
                         )
                         .map_err(Commit)?
@@ -633,7 +645,7 @@ fn publish(
             if pointer
                 .streams
                 .get(stream_key)
-                .is_some_and(|previous| previous.identity != identity)
+                .is_some_and(|previous| &previous.identity != identity)
             {
                 return Err(Commit(CommitError::AppendIdentityMismatch));
             }

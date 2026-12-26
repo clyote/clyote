@@ -1,6 +1,7 @@
 //! Snowflake destination registration, document validation, and unknown-outcome recovery.
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use clyote_core::destinations::{
     self, CheckpointBehavior, ControlHandle, ControlOpenError, ControlRequest, ControlStorage,
     DataStorage, DestinationContract, DestinationFlags, DestinationOperation,
     DestinationRegistration, LoadedDestination, ModePair, OperationCapabilities,
-    StorageRequirements, StreamSelection,
+    StorageRequirements, StreamSchemas, StreamSelection,
 };
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::{Diagnostic, ValidatedConfiguration, diagnostic};
@@ -40,6 +41,7 @@ pub(crate) const FIELDS: &[&str] = &[
     "table_prefix",
     "write_mode",
     "schema",
+    "stream_schemas",
 ];
 
 /// Whether `account` is a Snowflake account identifier: one to four labels of letters, digits,
@@ -170,6 +172,8 @@ pub(crate) struct Config {
     pub mode: CoreWriteMode,
     /// The record schema: its properties are the typed columns.
     pub schema: Value,
+    /// The schema of each stream that has columns of its own.
+    pub stream_schemas: StreamSchemas,
 }
 
 impl Config {
@@ -204,12 +208,27 @@ impl Config {
             .filter(|schema| schema.get("type").and_then(Value::as_str) == Some("object"))
             .ok_or("/schema")?;
         crate::columns::columns(schema).map_err(|_| "/schema")?;
+        let stream_schemas =
+            StreamSchemas::parse(object, |schema| crate::columns::columns(schema).is_ok())
+                .map_err(|_| "/stream_schemas")?;
         Ok(Self {
             connection,
             prefix: prefix.to_owned(),
             mode,
             schema: schema.clone(),
+            stream_schemas,
         })
+    }
+
+    /// The settings as they stand for one stream: its own schema when it has one.
+    pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        match self.stream_schemas.of(stream) {
+            Some(schema) => Cow::Owned(Self {
+                schema: schema.clone(),
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
     }
 
     /// Whether a repair can write into this destination: it replaces or adds rows of a table that a
@@ -384,7 +403,8 @@ impl DestinationContract for SnowflakeContract {
                     "oauth_token_secret": {"type": "string", "secret": true, "maxLength": 512},
                     "table_prefix": {"type": "string"},
                     "write_mode": {"type": "string"},
-                    "schema": {"type": "object"}
+                    "schema": {"type": "object"},
+                    "stream_schemas": {"type": "object", "additionalProperties": {"type": "object"}}
                 }
             }
         }))
@@ -454,4 +474,29 @@ pub fn check_destination_document(
     _timeout: Duration,
 ) -> Result<(), &'static str> {
     Config::parse(destination).map(|_| ())
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[test]
+    fn each_stream_has_the_columns_of_its_own_schema() {
+        let config = Config::parse(&json!({
+            "type": "snowflake", "account": "myorg-myaccount", "database": "DB",
+            "username": "loader", "private_key_secret": "env:KEY",
+            "public_key_fingerprint": "SHA256:abc",
+            "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+            "stream_schemas":
+                {"tags": {"type": "object", "properties": {"id": {"type": "string"}}}},
+        }))
+        .unwrap_or_else(|path| panic!("{path}"));
+        let kind = |stream: &str| {
+            crate::columns::columns(&config.for_stream(stream).schema)
+                .unwrap()
+                .first()
+                .map(|column| column.kind)
+        };
+        assert_ne!(kind(r#"[null,"orders"]"#), kind(r#"[null,"tags"]"#));
+    }
 }
