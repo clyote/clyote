@@ -610,6 +610,9 @@ pub enum ExecutionError {
     /// A `RequestPath` next-page URL left the stream's base URL origin, or
     /// carried userinfo or a fragment.
     NextPageUrlRejected,
+    /// A next-page URL gave a parameter the request sends another value than the request. Holds
+    /// its name, as the manifest writes it.
+    NextPageUrlParameter(String),
     /// The path of a cursor pagination asks a list of the response for a name, so it reads no
     /// token on any page. Holds the list's path and the name, both as the manifest writes them.
     CursorPathList {
@@ -813,6 +816,7 @@ impl ExecutionError {
             Self::Lease => FailureKind::Lease,
             Self::Mapping(_) => FailureKind::Mapping,
             Self::NextPageUrlRejected
+            | Self::NextPageUrlParameter(_)
             | Self::CursorPathList { .. }
             | Self::RequestWindowSplitNoProgress(_)
             | Self::RequestWindowSplitAfterDelivery => FailureKind::Pagination,
@@ -907,7 +911,9 @@ impl ExecutionError {
             Self::CheckpointWriteNotApplied => "CLY-COMMIT-STORE-FAILURE",
             Self::CheckpointAppendIdentityMismatch => "CLY-COMMIT-APPEND-IDENTITY-MISMATCH",
             Self::RequestWindowSplitRequested => "CLY-EXECUTION-REQUEST-WINDOW-SPLIT-REQUESTED",
-            Self::NextPageUrlRejected => "CLY-EXECUTION-NEXT-PAGE-URL-REJECTED",
+            Self::NextPageUrlRejected | Self::NextPageUrlParameter(_) => {
+                "CLY-EXECUTION-NEXT-PAGE-URL-REJECTED"
+            }
             Self::CursorPathList { .. } => "CLY-EXECUTION-CURSOR-PATH-LIST",
             Self::OAuthTokenEndpoint => "CLY-EXECUTION-OAUTH-TOKEN-ENDPOINT",
             Self::OAuthTokenMalformed => "CLY-EXECUTION-OAUTH-TOKEN-MALFORMED",
@@ -1008,6 +1014,11 @@ impl std::fmt::Display for ExecutionError {
             Self::PaginationResetNoProgress => write!(
                 f,
                 "{}: starting over at the first page would read the same records again, so the read stops. `pagination.reset` works only when `after_records` is more than one window holds: raise it, or remove `reset` from the stream.",
+                self.code()
+            ),
+            Self::NextPageUrlParameter(name) => write!(
+                f,
+                "{}: the next-page URL gives `{name}` another value than the request sends, so it would read something else. Send `{name}` as the API writes it back (a date in the same format), or stop sending it.",
                 self.code()
             ),
             Self::EgressRefused(host) => write!(

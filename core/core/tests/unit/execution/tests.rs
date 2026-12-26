@@ -11866,10 +11866,10 @@ fn next_url_query_keys_drop_equal_clyote_values_and_reject_conflicts() {
         s["streams"][0]["reader"]["request"]["request_parameters"] = json!({"status":"active"});
         compile(&s, &c).unwrap()
     };
-    for next in [
-        "/items?country=SECRET-b&status=active&p=2",
-        "/items?country=a&status=SECRET-deleted&p=2",
-        "/items?country=a&country=SECRET-b&p=2",
+    for (next, name) in [
+        ("/items?country=SECRET-b&status=active&p=2", "country"),
+        ("/items?country=a&status=SECRET-deleted&p=2", "status"),
+        ("/items?country=a&country=SECRET-b&p=2", "country"),
     ] {
         let plan = partitioned();
         let mut http = Http::new(vec![
@@ -11878,7 +11878,17 @@ fn next_url_query_keys_drop_equal_clyote_values_and_reject_conflicts() {
         ]);
         let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
         let error = result.err().unwrap();
-        assert_eq!(error, ExecutionError::NextPageUrlRejected, "{next}");
+        assert_eq!(
+            error,
+            ExecutionError::NextPageUrlParameter(name.to_owned()),
+            "{next}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "CLY-EXECUTION-NEXT-PAGE-URL-REJECTED: the next-page URL gives `{name}` another value than the request sends, so it would read something else. Send `{name}` as the API writes it back (a date in the same format), or stop sending it."
+            )
+        );
         assert!(!format!("{error:?}{error}").contains("SECRET"));
         assert_eq!(http.requests.len(), 1, "{next}");
         assert_eq!(sink.pages.len(), 1);
