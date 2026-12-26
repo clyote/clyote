@@ -1,6 +1,6 @@
 {
   "name": "clyote",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Load data from HTTP APIs and databases with Clyote: its MCP server, a skill and an agent. Needs the clyote command on PATH.",
   "author": { "name": "Clyote" },
   "homepage": "https://github.com/clyote/clyote",

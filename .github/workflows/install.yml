@@ -30,7 +30,7 @@ concurrency:
 
 env:
   # The release the Linux jobs install. Until it is published, that part is skipped.
-  RELEASED_VERSION: 0.1.0
+  RELEASED_VERSION: 0.1.1
 
 jobs:
   lint:
