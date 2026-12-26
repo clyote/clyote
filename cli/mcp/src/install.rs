@@ -28,7 +28,8 @@ use serde_json::{Value, json};
 
 use crate::confine::{ARGUMENT_INVALID, Workdir, too_broad};
 use crate::{
-    AUDIT_LOG_EXPOSED, AUDIT_LOG_REQUIRED, NOT_A_REFERENCE, ServerOptions, WORKDIR_INVALID, guard,
+    AUDIT_LOG_EXPOSED, AUDIT_LOG_REQUIRED, NOT_A_REFERENCE, ServerOptions, WORKDIR_INVALID,
+    WORKSPACE_FOLDER, guard,
 };
 pub(crate) use clients::Client;
 use clients::{Comments, Config, Entry, Scope, starts_this_server};
@@ -44,8 +45,6 @@ const COMMAND_DEADLINE: Duration = Duration::from_secs(60);
 const READ_BACK_WAIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5_000 });
 /// The most of a client's standard error that is kept.
 const MAX_SAID_BYTES: usize = 8 * 1024;
-/// What an editor replaces with the folder it has open.
-const WORKSPACE_FOLDER: &str = "${workspaceFolder}";
 
 #[derive(Args)]
 pub(crate) struct Where {
