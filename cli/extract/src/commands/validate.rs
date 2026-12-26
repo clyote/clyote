@@ -680,6 +680,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             settings,
             runs,
             experimental,
+            ..
         }) => {
             let stages = stages();
             if stages.refused.is_some() {
