@@ -9,12 +9,13 @@ use std::process::{Command, ExitCode};
 
 use clap::Subcommand;
 use clyote_core::config_versions::{ConfigStore, Files, Outcome, StoreError, Version, digest};
+use clyote_core::official::{self, SourceName};
 use clyote_core::product::env;
 use clyote_runtime::config_location::{
     self, LOCATION_INVALID, Location, Refusal, refusal_of, short,
 };
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::shell_word;
+use clyote_runtime::pipeline_arg::{PIPELINES, flat_pipelines, shell_word};
 use clyote_runtime::{consent, outln, table};
 use serde_json::{Value, json};
 
@@ -314,6 +315,15 @@ fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
         location,
         mut store,
     } = open(args.to.as_deref(), PUBLISH_OPTIONS).map_err(|refusal| refusal.exit(json))?;
+    bring_sources(&args.dir).map_err(|refused| {
+        super::validate::refuse(&clyote_core::ValidationFailure(vec![refused]), json);
+        Refusal::new(
+            PUBLISH_INVALID,
+            "a published manifest of the project cannot be published: nothing was published."
+                .to_owned(),
+        )
+        .exit(json)
+    })?;
     let collected = files::collect(&args.dir)
         .map_err(|message| Refusal::new(FILE_REFUSED, message).exit(json))?;
     validate(&collected.files, json)?;
@@ -422,6 +432,32 @@ fn roll_back(args: &ConfigArgs, number: u64, json: bool) -> Result<Report, ExitC
     Ok(report)
 }
 
+/// Every published version the pipelines of the project name, brought when it is missing and
+/// checked against `product.lock`, so that what is published holds it and a run reads no other.
+fn bring_sources(folder: &Path) -> Result<(), clyote_core::Diagnostic> {
+    let pipelines = folder.join(PIPELINES);
+    let in_folders = std::fs::read_dir(&pipelines)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path().join("pipeline.yaml"));
+    for file in in_folders.chain(flat_pipelines(&pipelines).into_values()) {
+        let Ok(mut document) = clyote_core::read_document_value(&file, "pipeline") else {
+            continue;
+        };
+        if clyote_core::documents::lift_extract(&mut document).is_err() {
+            continue;
+        }
+        let named = document["source"]["manifest"]
+            .as_str()
+            .map(official::source_name);
+        if let Some(SourceName::Official(official)) = named {
+            official::ensure(folder, &official)?;
+        }
+    }
+    Ok(())
+}
+
 /// A note for each pipeline that a run would refuse to take from a published version.
 fn local_destinations(files: &Files) -> Vec<String> {
     files
@@ -494,6 +530,8 @@ fn validate(files: &Files, json: bool) -> Result<(), ExitCode> {
         .stdin(std::process::Stdio::null())
         .env_remove(env::CONFIG_LOCATION)
         .env_remove(env::CONFIG_SNAPSHOT)
+        // What is published is in these files: a missing one is not fetched for the check.
+        .env(env::SOURCES_DOWNLOAD, "off")
         // No name is taken from the person's own configuration folder.
         .env(env::CONFIG_DIR, scratch.0.join(".none"));
     if json {

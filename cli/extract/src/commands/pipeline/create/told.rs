@@ -38,7 +38,10 @@ fn chosen_lines(done: &Done) -> String {
             "Brought"
         };
         lines.push_str(&format!(
-            "{brought} the published manifest {id} {version} into manifests/{id}/\n"
+            "{brought} the published manifest {id} {version} into {}/\n",
+            done.manifest
+                .rsplit_once('/')
+                .map_or("", |(folder, _)| folder)
         ));
     }
     if let Some(mode) = &done.write_mode {
@@ -115,7 +118,7 @@ pub(super) fn summary(done: &Done) -> String {
         pipeline,
         ..
     } = done;
-    let manifest = format!("manifests/{source}/manifest.yaml");
+    let manifest = &done.manifest;
     let width = manifest.len().max(pipeline.len());
     let joins = match &done.destination {
         Some(destination) => format!("connects {source} to {destination}"),
@@ -157,17 +160,17 @@ pub(super) fn summary_steps(done: &Done) -> String {
         Some(destination) => format!("connects {source} to {destination}"),
         None => format!("reads {source}; it has no destination yet"),
     };
-    let manifest = format!("manifests/{source}/manifest.yaml");
+    let manifest = &done.manifest;
     let mut text = format!(
         "{}\n{}\n",
         // A manifest the project already had is read, not written.
         view::step_line_out(
-            if done.files.contains(&manifest) {
+            if done.files.contains(manifest) {
                 "Wrote"
             } else {
                 "Uses"
             },
-            &manifest,
+            manifest,
             "(the source)"
         ),
         view::step_line_out("Wrote", pipeline, &format!("({joins})"))

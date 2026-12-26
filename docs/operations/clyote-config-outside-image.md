@@ -1,8 +1,10 @@
 # Supplying Clyote configuration outside the image
 
-The release image contains the binaries and no manifest of an API. A Pipeline names its
-manifest by id, and `clyote create pipeline --source github` downloads the published manifest into
-`manifests/github/` of the project and pins it in `product.lock`. Publish the project with
+The release image contains the binaries and no manifest of an API. A Pipeline names a published
+source as `official:github@0.1.0`, and the project holds its manifest in
+`manifests/official/github/0.1.0/`, pinned in `product.lock`: `clyote create pipeline --source github`
+downloads it, and so does the first `validate`, `run` or `publish config` after the version in the
+line changes. A service never downloads: what it reads is published. Publish the project with
 `clyote publish config` ([Publish a version](#publish-a-version)), or upload a Pipeline and its
 manifest yourself and deploy a service with this command (all names are placeholders):
 
@@ -16,8 +18,9 @@ a bucket change takes effect when a new instance starts. A Pipeline holds its so
 destination as blocks that name a manifest by id. The service fetches the Pipeline at
 `_clyote/config/pipelines/<name>.yaml` and its source manifest at
 `_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the project whose
-`pipelines/` folder holds the Pipeline. A destination is compiled into the binary, so nothing is
-fetched for it. A
+`pipelines/` folder holds the Pipeline. For a published source, the service fetches
+`_clyote/config/manifests/official/<id>/<version>/manifest.yaml` and the `registry.json` beside it.
+A destination is compiled into the binary, so nothing is fetched for it. A
 manifest id cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
 
 ## Publish a version
@@ -149,9 +152,10 @@ the environment it names. Give write access to it only to who may run the servic
 
 ## Other places
 
-A source manifest, published or your own, is an object of the bundle: upload it under
-`_clyote/config/manifests/<id>/manifest.yaml` (or `<root>/config/manifests/<id>/manifest.yaml` locally).
-`clyote create pipeline --source <id>` writes a published manifest into the project for you.
+A source manifest, published or your own, is an object of the bundle, at the same path as in the
+project: `_clyote/config/manifests/<id>/manifest.yaml` for your own, or
+`_clyote/config/manifests/official/<id>/<version>/` (the manifest and `registry.json`) for a
+published one (or below `<root>/config/` locally). `clyote publish config` carries both.
 
 The same files can live outside a bucket, in the `config/` folder of `~/.clyote` or of
 `CLYOTE_CONFIG_DIR` ([Clyote on your machine](#clyote-on-your-machine)).

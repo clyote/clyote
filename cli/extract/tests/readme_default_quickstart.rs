@@ -166,7 +166,7 @@ fn the_quickstart_works_as_written_up_to_the_first_request() {
     assert!(stdout.contains("1 stream selected."), "{stdout}");
     let bundle = scratch.0.join("target/quickstart");
     for document in [
-        "manifests/github/manifest.yaml",
+        "manifests/official/github/0.1.0/manifest.yaml",
         "pipelines/github-issues/pipeline.yaml",
     ] {
         assert!(bundle.join(document).is_file(), "{document}");

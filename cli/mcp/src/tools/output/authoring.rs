@@ -132,7 +132,8 @@ fn source_list() -> Value {
                         "id": {"type": "string"},
                         "version": text_or_null(),
                         "kind": {"type": "string"},
-                        "origin": {"type": "string", "description": "`shipped`, `local` or `registry`."},
+                        "origin": {"type": "string", "description": "`shipped`, `local`, `registry` or `official`."},
+                        "manifest": {"type": "string", "description": "For a published version the project holds: what a Pipeline writes, `official:id@x.y.z`."},
                         "path": {"type": ["string", "null"], "description": "Relative to the project; `null` for one that is no file of it."},
                         "shadows_shipped": {"type": "boolean"},
                         "versions": {"type": "array", "items": version_entry()},
@@ -167,7 +168,7 @@ fn source_describe() -> Value {
             "id": {"type": "string"},
             "version": text_or_null(),
             "kind": {"type": "string"},
-            "origin": {"type": "string", "description": "`shipped`, `local` or `registry`."},
+            "origin": {"type": "string", "description": "`shipped`, `local`, `registry` or `official`."},
             "path": text_or_null(),
             "stability": source_stability(),
             "streams": {
@@ -226,6 +227,8 @@ fn source_pull() -> Value {
             "replaced": {"type": "boolean"},
             "previous_version": text_or_null(),
             "unchanged": {"type": "boolean", "description": "The project already held these bytes."},
+            "from": {"type": "string", "description": "The published version copied, `official:<id>@<version>`."},
+            "next": {"type": "string", "description": "What the copy is and how a Pipeline reads it."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."}
         }),
         &[
@@ -339,6 +342,14 @@ fn pipeline_create() -> Value {
                     "path": {"type": "string", "description": "Relative to the project."}
                 }),
                 &["id", "version", "path"],
+            ),
+            "source_manifest": object(
+                json!({
+                    "manifest": {"type": "string", "description": "What the Pipeline names as its source manifest."},
+                    "version": text_or_null(),
+                    "origin": {"type": "string", "description": "`official` or `project`."}
+                }),
+                &["manifest", "version", "origin"],
             ),
             "experimental_source": object(
                 json!({

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use clyote_core::official::{self, SourceName};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
     PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling, looked_in,
@@ -14,6 +15,7 @@ use super::{
     check_stages, checked_line, checked_manifest, is_manifest_kind, load, manifest_line,
     manifest_report, refuse, validate, validate_manifest, validate_serve_project,
 };
+use crate::commands::source;
 
 const CLI: &str = clyote_core::product::command::CLI;
 
@@ -257,9 +259,20 @@ fn no_pipeline(places: &Places, name: &str, names: &[String], json: bool) -> u8 
 fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
     let places = places(&name.iter().cloned().collect::<Vec<_>>(), json)?;
     let mut manifests = places.manifests();
+    // With none of its own, a project is answered with the published ones it holds.
+    if name.is_none() && manifests.is_empty() {
+        manifests = source::published_held(&places.project)
+            .into_iter()
+            .map(|held| (held.key(), places.project.join(held.manifest())))
+            .collect();
+    }
     let path = match name {
         Some(argument) if is_file_spelling(&places.project, &argument) => PathBuf::from(argument),
-        Some(id) => match manifests.remove(&id) {
+        // The manifest of the project wins over a published one of the same id.
+        Some(id) => match manifests
+            .remove(&id)
+            .or_else(|| published_file(&places.project, &id))
+        {
             Some(path) => path,
             None => return Err(no_manifest(&places, &id, json)),
         },
@@ -301,6 +314,17 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
         }
     }
     Ok(validate_manifest(&path, json))
+}
+
+/// The file of the published version `name` stands for: `official:<id>@<version>`, or a plain
+/// id, the newest the project holds.
+fn published_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let held = match official::source_name(name) {
+        SourceName::Official(named) => official::held(dir, &named).then_some(named),
+        SourceName::Project(id) | SourceName::Unversioned(id) => source::newest_held(dir, &id),
+        SourceName::Invalid => None,
+    }?;
+    Some(dir.join(held.manifest()))
 }
 
 /// The refusal of a manifest id no file under `manifests/` has.

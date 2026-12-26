@@ -30,15 +30,19 @@ pub(crate) fn of(folder: Option<&Path>, id: &str) -> Index {
 pub(crate) fn stability(record: &Index, id: &str, bytes: &[u8]) -> Option<&'static str> {
     record.stability(id).filter(|stability| {
         is_published(record, id, bytes)
-            || (*stability == "experimental" && is_later_version(record, id, bytes))
+            || (*stability == "experimental"
+                && (record.is_copy(id) || is_later_version(record, id, bytes)))
     })
 }
 
 /// The notice of an experimental source, for the manifest `bytes` under `id`; `None` when `id` is
-/// not experimental or the bytes are no published or later version of it.
+/// not experimental, or the manifest is no copy of it and the bytes are no published or later
+/// version of it.
 pub(crate) fn experimental_notice(record: &Index, id: &str, bytes: &[u8]) -> Option<String> {
     let reason = record.experimental_reason(id)?;
-    let holds = is_published(record, id, bytes) || is_later_version(record, id, bytes);
+    let holds = record.is_copy(id)
+        || is_published(record, id, bytes)
+        || is_later_version(record, id, bytes);
     holds.then(|| format!("source {id} is experimental: {reason}"))
 }
 

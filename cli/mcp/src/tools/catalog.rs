@@ -198,7 +198,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             required(
                 "source",
                 Kind::Text,
-                "Manifest id, or `id@x.y.z` for one version of a published manifest.",
+                "Manifest id, or `official:id@x.y.z` for one version of a published manifest.",
             ),
             optional("destination", Kind::Text, "Destination id."),
             DIR,
@@ -259,16 +259,16 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: return the YAML of a manifest of your own from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. A published manifest comes with `create_pipeline` and its `source`.",
+        description: "`clyote create manifest`: return the YAML of a manifest of your own from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. A published manifest comes with `create_pipeline` and its `source`; `from` copies one into the project to edit it, which is never needed to use it.",
         class: Class::Read,
         network: true,
         companion: None,
-        one_of: &["url", "from_openapi", "from_registry"],
+        one_of: &["url", "from_openapi", "from", "from_registry"],
         properties: &[
-            required(
+            optional(
                 "name",
                 Kind::Text,
-                "Manifest `id`: a lowercase letter, then lowercase letters, digits, `-` or `_`, 64 at most.",
+                "Manifest `id`: a lowercase letter, then lowercase letters, digits, `-` or `_`, 64 at most. Required without `from`, which defaults it to the published id.",
             ),
             optional(
                 "url",
@@ -326,6 +326,11 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "from_openapi",
                 Kind::Path,
                 "An OpenAPI 3 document in the working directory to derive the manifest from.",
+            ),
+            optional(
+                "from",
+                Kind::Text,
+                "`official:<id>` or `official:<id>@<x.y.z>`: copy that published manifest into manifests/<name> of `dir`, as one of your own to edit. It writes.",
             ),
             optional(
                 "from_registry",

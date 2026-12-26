@@ -912,6 +912,7 @@ fn given_to_serve(args: &[OsString]) -> commands::serve::Given {
 /// it too, since it may look a name up in a location.
 pub fn install_config_location() {
     clyote_destinations::install_config_stores();
+    commands::official::install();
 }
 
 /// The commands that write the files of a project: a config location is where published files are
@@ -947,15 +948,15 @@ fn settle_view(cli: &Cli) {
     });
 }
 
-/// Whether the command starts the process telemetry itself (a `create manifest` that downloads
-/// does), so the log export must not start a second time.
+/// Whether the command starts the process telemetry itself (a `create manifest` that copies a
+/// published one does), so the log export must not start a second time.
 fn starts_own_telemetry(command: &Command) -> bool {
     cfg!(feature = "http")
         && matches!(
             command,
             Command::Create(CreateArgs {
                 command: CreateCommand::Manifest(manifest),
-            }) if manifest.published().is_some()
+            }) if manifest.copies_published()
         )
 }
 

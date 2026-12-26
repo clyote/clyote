@@ -26,7 +26,8 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 #[derive(clap::Args, Default)]
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
-    /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
+    /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name,
+    /// and with --from to the published id.
     #[arg(id = "name", value_name = "MANIFEST")]
     pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
@@ -153,6 +154,15 @@ impl Undelivered {
 /// Refuses, before the API is read, the id of a source type of this binary: a new manifest under it
 /// would make the id mean two things, and `create pipeline` would use it in place of the type.
 pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
+    if id == clyote_core::official::FOLDER {
+        return Err(vec![refusal(
+            "CLY-MANIFEST-ID-AMBIGUOUS",
+            "/id",
+            format!(
+                "{id} is the folder of the published manifests, manifests/{id}/: choose another name."
+            ),
+        )]);
+    }
     if !crate::commands::source::ships(id) {
         return Ok(());
     }

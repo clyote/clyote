@@ -22,7 +22,7 @@ use std::sync::{Mutex, PoisonError};
 
 use clyote_core::product::event::{
     CURSOR_WARNING, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
-    RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING,
+    RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING, SOURCE_DOWNLOADED,
 };
 use clyote_core::{Diagnostic, diagnostic_explain_line, diagnostic_registry};
 use serde_json::Value;
@@ -778,6 +778,10 @@ pub fn line_of(event: &Value) -> Option<String> {
             counted(count("pages"), "page"),
             count("elapsed_seconds")
         ));
+    }
+    // A manifest the command downloaded: one line, whatever its severity.
+    if name == SOURCE_DOWNLOADED {
+        return text("notice").map(crate::table::clean);
     }
     let severity = text("severity");
     if !matches!(severity, Some("ERROR" | "WARNING")) {

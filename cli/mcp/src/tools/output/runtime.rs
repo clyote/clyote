@@ -245,6 +245,14 @@ fn validate() -> Value {
                 }),
                 &["destination_type", "stability", "notice"],
             ),
+            "source_manifest": object(
+                json!({
+                    "manifest": string(),
+                    "version": string(),
+                    "origin": string()
+                }),
+                &["manifest", "version", "origin"],
+            ),
             "experimental_source": object(
                 json!({
                     "source_id": string(),

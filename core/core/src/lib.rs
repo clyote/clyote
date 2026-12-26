@@ -60,6 +60,7 @@ pub mod more_pages;
 pub mod native_manifest;
 pub mod notify;
 pub mod object_failure;
+pub mod official;
 pub mod output_contract;
 mod overlay;
 pub mod parallel;

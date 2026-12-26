@@ -118,12 +118,18 @@ pub(super) fn create_manifest(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["create", "manifest"]);
-    let registry = arguments.value("from_registry") == Some(&Value::Bool(true));
+    let from = arguments.text("from");
+    let registry = from.is_some() || arguments.value("from_registry") == Some(&Value::Bool(true));
     // The file of a call with `write`, as the guard admitted it.
     let target = admitted.path(WRITE);
     let writes = !target.as_os_str().is_empty() && !planned(arguments);
     if registry {
-        argv.extend(words(&["--json", "--from-registry"]));
+        argv.push("--json".into());
+        if from.is_some() {
+            arguments.flag("from", "--from", &mut argv);
+        } else {
+            argv.push("--from-registry".into());
+        }
         argv.push(path_flag("--dir", admitted.path("dir")));
         arguments.flag("force", "--force", &mut argv);
         arguments.flag("plan", "--plan", &mut argv);
@@ -158,8 +164,10 @@ pub(super) fn create_manifest(
         }
     }
     // The name is a positional value: after `--`, a text that starts with a dash is never a flag.
-    argv.push("--".into());
-    argv.push(arguments.required_text("name").into());
+    if let Some(name) = arguments.text("name") {
+        argv.push("--".into());
+        argv.push(name.into());
+    }
     // It reads no source: a draft is written offline, and the published ones ask for no key.
     let captured = clyote_with(server, id, admitted, ChildEnvironment::Unkeyed, argv)?;
     if registry {

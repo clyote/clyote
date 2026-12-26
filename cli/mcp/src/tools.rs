@@ -176,7 +176,9 @@ impl Tool {
         };
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
-            "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
+            "create_manifest" if enabled("from_registry") || arguments.contains_key("from") => {
+                Class::Writes("writes_files")
+            }
             // Every stream and stage, not one: its own consent.
             "reset_state" if enabled("start_over") => deletes("start_over"),
             "create_manifest" | "detect_pagination" | "infer_schema"
@@ -1213,7 +1215,7 @@ mod tests {
     #[test]
     fn a_tool_of_one_of_several_arguments_says_the_rule_and_enforces_it() {
         const EXACTLY_A_SOURCE: &str = "Give exactly one of `pipeline` or `manifest`.";
-        const A_SOURCE: &str = "Give at least one of `url` or `from_openapi`.";
+        const A_SOURCE: &str = "Give at least one of `url` or `from_openapi` or `from`.";
         const A_TARGET: &str = "Give exactly one of `pipeline` or `manifest` or `serve_project`.";
         const A_STEP: &str = "Give exactly one of `out` or `from_plan`.";
         let rules = [
@@ -1261,6 +1263,31 @@ mod tests {
                 json!({"name": "a", "from_registry": false})
             ),
             A_SOURCE
+        );
+        // A copy of a published manifest takes its id when no name is given.
+        let manifest = TOOLS
+            .iter()
+            .find(|tool| tool.name == "create_manifest")
+            .unwrap();
+        let copy = json!({"from": "official:pokeapi@0.1.0", "force": true});
+        assert!(Arguments::checked(manifest, copy.as_object().unwrap()).is_ok());
+        assert_eq!(
+            refused("create_manifest", json!({"url": "https://api.example.com"})),
+            "Required without `from`."
+        );
+        assert_eq!(
+            refused(
+                "create_manifest",
+                json!({"from": "official:pokeapi", "write": true})
+            ),
+            "Not with `from`: it always writes."
+        );
+        assert_eq!(
+            refused(
+                "create_manifest",
+                json!({"from": "official:pokeapi", "url": "https://api.example.com"})
+            ),
+            "`from` takes neither `url` nor `from_openapi`."
         );
         for name in ["detect_pagination", "infer_schema"] {
             assert_eq!(refused(name, json!({})), EXACTLY_A_SOURCE);
@@ -1968,6 +1995,16 @@ mod tests {
             (
                 "create_manifest",
                 json!({"from_registry": true, "plan": true}),
+                "none",
+            ),
+            (
+                "create_manifest",
+                json!({"from": "official:pokeapi"}),
+                "writes_files",
+            ),
+            (
+                "create_manifest",
+                json!({"from": "official:pokeapi", "plan": true}),
                 "none",
             ),
             ("create_pipeline", json!({}), "writes_files"),

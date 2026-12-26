@@ -710,7 +710,9 @@ fn bundle(
         create_paths(server, arguments, admitted, &dir)?;
     }
     if tool.name == "create_manifest" {
-        if arguments.value("from_registry") == Some(&Value::Bool(true)) {
+        if arguments.value("from_registry") == Some(&Value::Bool(true))
+            || arguments.text("from").is_some()
+        {
             pull_paths(server, arguments, admitted, &dir)?;
         } else if arguments.value(WRITE) == Some(&Value::Bool(true)) {
             write_paths(server, arguments, admitted, &dir)?;
@@ -802,7 +804,8 @@ fn completed_manifest(server: &Server, admitted: &mut Admitted) -> Result<(), Re
     Ok(())
 }
 
-/// The files `create_manifest` writes for a published manifest.
+/// The files `create_manifest` writes for a copy of a published manifest: the folder of `name`,
+/// else of the id `from` names.
 fn pull_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -810,8 +813,10 @@ fn pull_paths(
     dir: &Path,
 ) -> Result<(), Refusal> {
     let at = &pointer("name");
-    let text = arguments.text("name").unwrap_or_default();
-    let id = text.split_once('@').map_or(text, |(id, _)| id);
+    let id = match arguments.text("name") {
+        Some(name) => name.split_once('@').map_or(name, |(id, _)| id),
+        None => clyote_core::official::id_of(arguments.text("from").unwrap_or_default()),
+    };
     if !clyote_core::valid_document_id(id) {
         return Err(Refusal::new(
             ARGUMENT_INVALID,
@@ -857,9 +862,9 @@ fn create_paths(
     let workdir = &server.workdir;
     let at = &pointer("name");
     let pipeline = arguments.text("name").unwrap_or_default();
-    let source = arguments.text("source").unwrap_or_default();
-    // `id@x.y.z` is one version of a published id: the files are those of the id.
-    let source = source.split_once('@').map_or(source, |(id, _)| id);
+    let asked = arguments.text("source").unwrap_or_default();
+    // `official:id@x.y.z` is one version of a published id: the files are those of the id.
+    let source = clyote_core::official::id_of(asked);
     for (name, value) in [("name", pipeline), ("source", source)] {
         if !clyote_core::valid_document_id(value) {
             return Err(Refusal::new(
@@ -870,10 +875,11 @@ fn create_paths(
         }
     }
     let pipeline_file = format!("pipelines/{pipeline}/pipeline.yaml");
+    // A published version is written below its own folder, whichever version it turns out to be.
     for relative in [
         pipeline_file.as_str(),
         &format!("manifests/{source}/manifest.yaml"),
-        &format!("manifests/{source}/registry.json"),
+        &format!("manifests/official/{source}"),
         "product.lock",
         ".gitattributes",
         ".gitignore",

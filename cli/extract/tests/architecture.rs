@@ -4977,6 +4977,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "more_pages",
     "notify",
     "object_failure",
+    "official",
     "output_contract",
     "overlay",
     "parallel",

@@ -4,7 +4,7 @@
 //! nothing here touches the network or the disk.
 #![cfg_attr(not(feature = "http"), allow(dead_code))]
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A release number, `x.y.z`. A pre-release suffix of the running binary (`0.1.0-rc.1`) is dropped
 /// before the comparison: a release candidate supports what its release supports.
@@ -171,6 +171,8 @@ pub(crate) struct Index {
     sources: BTreeMap<String, Vec<Entry>>,
     /// The ids declared `stability: experimental`, each with what is not proven of it.
     experimental: BTreeMap<String, String>,
+    /// The ids of a record whose manifest is a copy a person made, to edit it.
+    copies: BTreeSet<String>,
 }
 
 /// What is not proven of an experimental id that gives no `experimental_reason` of its own.
@@ -270,6 +272,7 @@ impl Index {
             .ok_or(IndexFault("it has no sources object"))?;
         let mut parsed = BTreeMap::new();
         let mut experimental = BTreeMap::new();
+        let mut copies = BTreeSet::new();
         for (id, source) in sources {
             if !is_id(id) {
                 return Err(IndexFault("an id is not a manifest id"));
@@ -309,10 +312,14 @@ impl Index {
                 let reason = text(source, "experimental_reason").unwrap_or(NOT_PROVEN);
                 experimental.insert(id.clone(), reason.to_owned());
             }
+            if text(source, "copied_from").is_some() {
+                copies.insert(id.clone());
+            }
         }
         Ok(Self {
             sources: parsed,
             experimental,
+            copies,
         })
     }
 
@@ -335,6 +342,11 @@ impl Index {
                 "stable"
             }
         })
+    }
+
+    /// Whether the record is of a manifest of `id` a person copied from a published one.
+    pub(crate) fn is_copy(&self, id: &str) -> bool {
+        self.copies.contains(id)
     }
 
     /// Whether `version` is later than every version of `id` listed here.

@@ -67,7 +67,7 @@ fn ask<T>(
     ask_with_attempts(prompter, question, &eof, check).map_err(refused)
 }
 
-fn confirm(prompter: &mut dyn Prompter, question: &str) -> bool {
+pub(super) fn confirm(prompter: &mut dyn Prompter, question: &str) -> bool {
     prompter
         .ask(&format!("{question} [y/N]"))
         .is_some_and(|answer| matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
@@ -199,8 +199,8 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
         "Source: one of these ids, an OpenAPI document (file or URL), or the URL of one list of an API:",
         "--source, --from-openapi or --url",
         |answer| {
-            // `id@x.y.z` is one version of a published id.
-            let id = answer.split_once('@').map_or(answer, |(id, _)| id);
+            // `official:id@x.y.z` is one version of a published id.
+            let id = clyote_core::official::id_of(answer);
             if known.iter().any(|known| known == id) {
                 Ok(Origin::Manifest(answer.to_owned()))
             } else if openapi::is_address(answer) {

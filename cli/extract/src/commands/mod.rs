@@ -27,6 +27,7 @@ pub(crate) mod manifest;
 mod needed;
 mod notify;
 pub(crate) mod nulls;
+pub(crate) mod official;
 pub(crate) mod open;
 mod parallel;
 pub(crate) mod pipeline;

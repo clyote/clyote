@@ -1,7 +1,7 @@
 # Clyote Reference
 
 - [Glossary](glossary.md): one term for each concept; a review rule.
-- **Documents**: a Pipeline document (`kind: pipeline`) holds its `source` and `destination` blocks inline, and `source.manifest` names a manifest of the project (`manifests/<id>/manifest.yaml`). See [JSON Schemas](../../schemas/README.md), and [protect](../operations/personal-data.md#protect-a-field-before-it-is-written) for hashing or dropping a field.
+- **Documents**: a Pipeline document (`kind: pipeline`) holds its `source` and `destination` blocks inline, and `source.manifest` names a manifest of the project (`manifests/<id>/manifest.yaml`) or one version of a [published one](cli.md#published-manifests) (`official:<id>@<x.y.z>`). See [JSON Schemas](../../schemas/README.md), and [protect](../operations/personal-data.md#protect-a-field-before-it-is-written) for hashing or dropping a field.
 - [Manifest reference](clyote-manifest.md): `kind: manifest` (`api_version: clyote/v1`), a first manifest from flags with `clyote create manifest` ([guide](../operations/create-a-manifest.md)), and a draft from an OpenAPI 3 document with `clyote create manifest NAME --from-openapi FILE`.
 - [Native manifest coverage](native-manifest-coverage.md): what a `kind: manifest` document can express today, in part, only through a raw component, or not yet.
 - [How a record becomes columns](record-as.md): `record_as` of a destination (`json`, `fields` or `flat`), what `flat` opens, what is refused and a change on a table with data.

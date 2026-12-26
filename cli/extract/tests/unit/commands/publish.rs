@@ -150,3 +150,38 @@ fn a_project_of_manifests_with_wrong_settings_is_not_published() {
     let failure = wrong_settings(&wrong.0).unwrap();
     assert_eq!(failure.0[0].path, "/unknown");
 }
+
+/// A published file changed by hand stops the publication: what a run reads is the published one.
+#[test]
+fn a_changed_file_of_a_published_version_is_not_published() {
+    let folder = std::env::temp_dir().join(format!("clyote-publish-{}", uuid::Uuid::new_v4()));
+    let write = |relative: &str, text: &str| {
+        let path = folder.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let manifest = "id: items\n";
+    write(
+        "pipelines/p/pipeline.yaml",
+        "kind: pipeline\nsource:\n  manifest: official:items@0.1.0\n",
+    );
+    write("manifests/official/items/0.1.0/manifest.yaml", manifest);
+    write(
+        "manifests/official/items/0.1.0/registry.json",
+        &serde_json::json!({"schema_version": 1, "sources": {"items": {"versions": [{
+            "version": "0.1.0",
+            "files": [{
+                "path": "items/0.1.0/manifest.yaml",
+                "sha256": clyote_core::digest::sha256_hex(manifest.as_bytes()),
+            }],
+        }]}}})
+        .to_string(),
+    );
+    assert!(bring_sources(&folder).is_ok());
+    write("manifests/official/items/0.1.0/manifest.yaml", "id: mine\n");
+    assert_eq!(
+        bring_sources(&folder).unwrap_err().code,
+        "CLY-SOURCE-OFFICIAL-EDITED"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}

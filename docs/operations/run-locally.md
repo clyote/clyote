@@ -38,7 +38,7 @@ id: github-issues
 
 extract:
   source:
-    manifest: github
+    manifest: official:github@0.1.0
     config:
       owner: rust-lang
       repositories:
@@ -54,7 +54,7 @@ extract:
     write_mode: append_deduped
 ```
 
-The command also copied the manifest to `manifests/github/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` belong to the Pipeline's `output` block, as for every destination.
+The command also downloaded the published manifest of GitHub to `manifests/official/github/0.1.0/` and pinned it in `product.lock`; the number after `@` is its version, and changing it is how you take another one. The write mode and an optional `prefix` belong to the Pipeline's `output` block, as for every destination.
 
 The destination has no `path`, so the store and the tables are in the two folders above. The command also
 added `/control/` and `/data/` to `.gitignore`. They are created at the first run, for their owner alone.
@@ -190,7 +190,7 @@ id: github-issues-duckdb
 
 extract:
   source:
-    manifest: github
+    manifest: official:github@0.1.0
     config:
       owner: rust-lang
       repositories:
@@ -219,7 +219,7 @@ EOF
 
 Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/quickstart/pipelines/github-issues-duckdb/github.duckdb "SELECT count(*) FROM clyote_issues"`.
 
-The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the project (the folder above `pipelines/`). A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](https://github.com/clyote/clyote-sources/tree/main/github) is published in `clyote/clyote-sources` and written from GitHub's public documentation.
+`source.manifest: official:github@0.1.0` is one version of the published manifest, at `manifests/official/github/0.1.0/manifest.yaml` inside the project (the folder above `pipelines/`); a plain id, as `my-api`, is `manifests/my-api/manifest.yaml`. A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](https://github.com/clyote/clyote-sources/tree/main/github) is published in `clyote/clyote-sources` and written from GitHub's public documentation.
 
 ## Guarantees
 

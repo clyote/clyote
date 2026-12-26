@@ -13,15 +13,19 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 - DuckDB, PostgreSQL, MySQL, SQL Server, Redshift, Snowflake and ClickHouse write each stream's table with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A source whose streams differ no longer needs one Pipeline per stream. A Pipeline with `output.schema` works as before, and a table that exists keeps its columns.
 - An empty stream is refused only when there are rows to protect. A table, view or tab that does not exist or has no row is written empty. A refusal names the stream and ends with `empty_overwrite_rejected` at every destination (DuckDB gave `execution_failed`, Databricks `empty_overwrite`).
-- `clyote create pipeline <name> --source <id>` brings the published manifest into `manifests/<id>/` when the project lacks it, checked against the SHA-256 of the repository's index, and says so. `--source <id>@<version>` picks a version. The guided question and the MCP tool `create_pipeline` do the same, and report it as `published_manifest`.
-- `clyote create manifest` writes a manifest of your own. With a name and neither `--url` nor `--from-openapi` it writes nothing and says what to do. `create manifest <id> --from-registry` of 0.1.0 and 0.1.1, and `from_registry` of the MCP tool `create_manifest`, still work.
-- `list manifests` and `show manifest <id>` read the published manifests without writing. They and `create pipeline` need the network for a manifest the project lacks; `CLYOTE_SOURCES_URL` names a mirror. Running a project needs none: its manifests are files of it.
-- A downloaded manifest is recorded in `manifests/<id>/registry.json`, which says whether it is experimental. Commit it with the manifest.
-- MCP: `list_manifests` gives the `origin` `registry` for a manifest the project does not hold, and `registry_unavailable` when the index cannot be read.
+- A Pipeline names a published source as `manifest: official:<id>@<x.y.z>`, and the files of that version are in the project, at `manifests/official/<id>/<x.y.z>/`, pinned by SHA-256 in `product.lock`. `clyote create pipeline <name> --source <id>` takes the newest supported version and writes the line in full; `--source official:<id>@<version>` picks one. The guided question and the MCP tool `create_pipeline` do the same, and report `published_manifest` and `source_manifest`.
+- Changing the version is changing the line: the next `validate`, `sample`, `check`, `run` or `publish config` downloads it, says so in one line, and keeps the cursors. `clyote serve`, a run whose config is remote, and `CLYOTE_SOURCES_DOWNLOAD=off` never download.
+- A published manifest is not edited: a changed file is refused by its SHA-256. To change one, `clyote create manifest [name] --from official:<id>[@<version>]` (MCP: `from` of `create_manifest`) copies it into a manifest of your own, which gets no new versions. No source needs a copy.
+- `validate manifest <id>` and `show manifest <id>` read the published version the project holds when it has no manifest of its own under the id.
+- `clyote publish config` carries the manifest files, so a service needs no access to GitHub. A Clyote older than this release refuses a Pipeline that names `official:`.
+- `clyote create manifest` writes a manifest of your own. With a name and neither `--url`, `--from-openapi` nor `--from` it writes nothing and says what to do. `create manifest <id> --from-registry` of 0.1.0 and 0.1.1, and `from_registry` of the MCP tool `create_manifest`, still work. `official` is no longer a name for a new manifest.
+- `list manifests` and `show manifest <id>` read the published manifests without writing. They, and a command that needs a version the project lacks, need the network; `CLYOTE_SOURCES_URL` names a mirror.
+- A downloaded manifest is recorded in `registry.json` beside it, which says whether it is experimental. Commit the folder.
+- MCP: `list_manifests` gives the `origin` `registry` for a manifest the project does not hold and `official` for a published version it holds, and `registry_unavailable` when the index cannot be read. A server that only reads downloads nothing into a project.
 
 ### Removed
 
-- The API manifests compiled into the binaries and the copy of them in the images (`/usr/share/clyote/manifests`). A project made by 0.1.0 or 0.1.1 holds its manifests and keeps running.
+- The API manifests compiled into the binaries and the copy of them in the images (`/usr/share/clyote/manifests`). A project made by 0.1.0 or 0.1.1 holds its manifests and keeps running as before.
 
 ## [0.1.1] - 2026-12-26
 

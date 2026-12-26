@@ -6,6 +6,7 @@ use clap::Subcommand;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 
 use super::{manifest, pipeline, source, source_index};
+use clyote_core::official::{self, SourceName};
 
 #[derive(clap::Args)]
 #[command(disable_help_subcommand = true, arg_required_else_help = true)]
@@ -18,7 +19,7 @@ pub(crate) struct CreateArgs {
 pub(crate) enum CreateCommand {
     /// Connect a source to a destination; at a terminal, asks for what is missing.
     Pipeline(Box<pipeline::create::CreateArgs>),
-    /// Write a source manifest of your own, from flags or an OpenAPI document.
+    /// Write a source manifest of your own, from flags, an OpenAPI document or a published one.
     ///
     /// From a URL or a document, the API is then read for where the records are, how it pages and
     /// what a record holds. --offline contacts no API.
@@ -50,6 +51,18 @@ pub(crate) struct ManifestArgs {
         ]
     )]
     from_registry: bool,
+    /// Copy a published manifest, `official:ID` or `official:ID@VERSION`, into one of your own,
+    /// to edit it. MANIFEST names the copy, else it keeps the id. Never needed to use a source.
+    #[arg(
+        long,
+        value_name = "official:ID[@VERSION]",
+        conflicts_with_all = [
+            "from_registry", "from_openapi", "base_url", "stream", "records_path", "param",
+            "header", "primary_key", "auth", "auth_header", "auth_param", "documentation", "out",
+            "source_value", "source_secret", "offline",
+        ]
+    )]
+    from: Option<String>,
     /// The project: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".", conflicts_with = "out")]
     dir: PathBuf,
@@ -76,6 +89,11 @@ pub(crate) struct ManifestArgs {
 }
 
 impl ManifestArgs {
+    /// Whether this command copies a published manifest, with telemetry of its own.
+    pub(crate) fn copies_published(&self) -> bool {
+        self.from.is_some() || self.published().is_some()
+    }
+
     /// The published manifest this command downloads, as MANIFEST or MANIFEST@VERSION: with
     /// `--from-registry` alone.
     pub(crate) fn published(&self) -> Option<&str> {
@@ -85,6 +103,7 @@ impl ManifestArgs {
     /// The name given with nothing to write a manifest from: no document, no flag of one.
     fn name_alone(&self) -> Option<&str> {
         let written_here = self.from_openapi.is_some()
+            || self.from.is_some()
             || !self.source_value.is_empty()
             || !self.source_secret.is_empty()
             || self.flags.drafts();
@@ -102,7 +121,10 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
 
 fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     if let Some(argument) = args.published() {
-        return source::pull_command(argument, &args.dir, args.flags.force, args.plan, json);
+        return source::pull_command(argument, None, &args.dir, args.flags.force, args.plan, json);
+    }
+    if let Some(reference) = args.from.as_deref() {
+        return copy_published(reference, &args, json);
     }
     let nothing = args
         .name_alone()
@@ -111,6 +133,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         mut flags,
         from_openapi,
         from_registry: _,
+        from: _,
         dir,
         plan,
         offline,
@@ -195,6 +218,45 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(message) => refuse(&message),
     }
+}
+
+/// `create manifest [MANIFEST] --from official:ID[@VERSION]`: what `--from-registry ID` does, and
+/// under another name when one is given.
+fn copy_published(reference: &str, args: &ManifestArgs, json: bool) -> ExitCode {
+    let refuse = |message: &str| {
+        if json {
+            refused(&manifest::refusal_as_json(message))
+        } else {
+            refused(message)
+        }
+    };
+    let line =
+        |code: &str, message: &str| clyote_core::diagnostic_text_line(code, "source", message, "");
+    let asked = match official::source_name(reference) {
+        SourceName::Official(one) => format!("{}@{}", one.id, one.version),
+        SourceName::Unversioned(id) => id,
+        SourceName::Project(_) | SourceName::Invalid => {
+            return refuse(&line(
+                "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+                "Write --from official:<id> or official:<id>@<version>, the version as x.y.z.",
+            ));
+        }
+    };
+    let id = official::id_of(reference);
+    let name = args.flags.id.as_deref().filter(|name| *name != id);
+    if let Some(name) = name {
+        if !clyote_core::valid_document_id(name) {
+            return refuse(&line(
+                "CLY-DOCUMENT-ID-INVALID",
+                "A manifest name is lower-case letters, digits, - and _.",
+            ));
+        }
+        if let Err(problems) = manifest::create::check_id(name) {
+            let lines: Vec<String> = problems.iter().map(pipeline::Problem::text).collect();
+            return refuse(&lines.join("\n"));
+        }
+    }
+    source::pull_command(&asked, name, &args.dir, args.flags.force, args.plan, json)
 }
 
 /// The refusal of a name with nothing to write a manifest from, with the way to a published

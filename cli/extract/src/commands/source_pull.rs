@@ -15,6 +15,8 @@ use super::source_index::{
     record,
 };
 use clyote_core::digest::sha256_hex;
+use clyote_core::official::Official;
+use clyote_core::product::command::CLI;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -152,9 +154,16 @@ pub(crate) struct Request {
     pub(crate) version: Option<Version>,
     /// Everything is read and checked, and nothing reaches the bundle.
     pub(crate) plan: bool,
+    /// The manifest the copy is written as, when it is not the id of the source.
+    pub(crate) name: Option<String>,
 }
 
 impl Request {
+    /// The name of the manifest this request writes into a project.
+    pub(crate) fn written_as(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
+
     pub(crate) fn parse(text: &str) -> Result<Self, Refusal> {
         let invalid = || {
             Refusal::new(
@@ -173,6 +182,7 @@ impl Request {
             id: id.to_owned(),
             version,
             plan: false,
+            name: None,
         })
     }
 }
@@ -335,7 +345,7 @@ fn unsupported(id: &str, entry: &Entry) -> Refusal {
 }
 
 /// Refuses a path with a link or a non-directory in it, so a pull cannot write outside the bundle.
-fn check_target(bundle: &Path, id: &str) -> Result<(), Refusal> {
+pub(super) fn check_target(bundle: &Path, parts: &[&str]) -> Result<(), Refusal> {
     let unusable = || {
         Refusal::new(
             "CLY-SOURCE-PULL-WRITE-FAILED",
@@ -343,7 +353,7 @@ fn check_target(bundle: &Path, id: &str) -> Result<(), Refusal> {
         )
     };
     let mut path = bundle.to_path_buf();
-    for part in ["manifests", id] {
+    for part in parts {
         path.push(part);
         match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
@@ -428,10 +438,22 @@ pub(crate) fn pull(
     running: Version,
     fetch: &Fetch<'_>,
 ) -> Result<Pulled, Refusal> {
-    check_target(bundle, &request.id)?;
+    check_target(bundle, &["manifests", request.written_as()])?;
     let published = version(request, base, running, fetch)?;
+    place(published, request, bundle, replace)
+}
+
+/// Writes `published` into `manifests/` of `bundle`, as a manifest of the person's own.
+pub(super) fn place(
+    published: Published,
+    request: &Request,
+    bundle: &Path,
+    replace: bool,
+) -> Result<Pulled, Refusal> {
+    check_target(bundle, &["manifests", request.written_as()])?;
+    let published = as_copy(published, request.written_as())?;
     let files = &published.files;
-    let folder = format!("manifests/{}", request.id);
+    let folder = format!("manifests/{}", published.id);
     let mut pulled = Pulled {
         id: published.id.clone(),
         version: published.version.clone(),
@@ -482,7 +504,7 @@ pub(crate) fn pull(
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-REPLACE-REQUIRED",
                 format!(
-                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept.",
+                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept. Or keep it and choose another name: `{CLI} create manifest my-{} --from {}`.",
                     pulled.manifest_path(),
                     pulled
                         .previous_version
@@ -490,8 +512,14 @@ pub(crate) fn pull(
                         .map_or("a manifest with no version".to_owned(), |version| {
                             format!("version {version}")
                         }),
+                    published.id,
+                    pulled.version,
                     request.id,
-                    pulled.version
+                    Official {
+                        id: request.id.clone(),
+                        version: pulled.version.clone(),
+                    }
+                    .key()
                 ),
             ));
         }
@@ -512,10 +540,70 @@ pub(crate) fn pull(
     Ok(pulled)
 }
 
+/// The version as a manifest of the project named `name`: its `id` line says `name`, and the
+/// record says what it was copied from and under which licence, so that a copy of an
+/// experimental source keeps the word after a change.
+fn as_copy(mut published: Published, name: &str) -> Result<Published, Refusal> {
+    let origin = Official {
+        id: published.id.clone(),
+        version: published.version.clone(),
+    }
+    .key();
+    let unusable = || {
+        Refusal::new(
+            "CLY-SOURCE-PULL-MANIFEST-INVALID",
+            format!("{origin} has no `id:` line or no record to copy. Nothing was written."),
+        )
+    };
+    let renamed = name != published.id;
+    if renamed {
+        let manifest = published.files.first_mut().ok_or_else(unusable)?;
+        manifest.bytes = with_id(&manifest.bytes, name).ok_or_else(unusable)?;
+        manifest.sha256 = sha256_hex(&manifest.bytes);
+    }
+    let mut record: Value = serde_json::from_slice(&published.record).map_err(|_| unusable())?;
+    let mut entry = record["sources"][published.id.as_str()].take();
+    if !entry.is_object() {
+        return Err(unusable());
+    }
+    entry["copied_from"] = json!(origin);
+    entry["license"] = json!("Apache-2.0");
+    // Under another name the copy is no published id, and has no published versions.
+    if renamed {
+        entry["versions"] = json!([]);
+    }
+    let record = json!({"schema_version": 1, "sources": {name: entry}});
+    published.record = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&record).expect("a record serializes")
+    )
+    .into_bytes();
+    name.clone_into(&mut published.id);
+    Ok(published)
+}
+
+/// The manifest with its top-level `id` line naming `name`.
+fn with_id(manifest: &[u8], name: &str) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(manifest).ok()?;
+    let mut found = false;
+    let lines: String = text
+        .split_inclusive('\n')
+        .map(|line| {
+            if found || !line.starts_with("id:") {
+                return line.to_owned();
+            }
+            found = true;
+            let end = &line[line.trim_end_matches(['\r', '\n']).len()..];
+            format!("id: {name}{end}")
+        })
+        .collect();
+    found.then(|| lines.into_bytes())
+}
+
 /// Writes every file to a temporary file in `folder`, and only when all are written renames each
 /// into place, in the order given (the manifest is last). An interrupted pull leaves no truncated
 /// file; a failure removes the temporary files that remain.
-fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
+pub(super) fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
     let failed = || {
         Refusal::new(
             "CLY-SOURCE-PULL-WRITE-FAILED",

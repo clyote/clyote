@@ -204,7 +204,7 @@ fn the_quickstart_runs_as_written_up_to_the_first_request() {
     assert!(stdout.contains("1 stream selected."), "{stdout}");
     assert!(stdout.contains("Source type: api"), "{stdout}");
     for document in [
-        "manifests/github/manifest.yaml",
+        "manifests/official/github/0.1.0/manifest.yaml",
         "pipelines/github-issues-duckdb/pipeline.yaml",
     ] {
         assert!(scratch.0.join("target/quickstart").join(document).is_file());

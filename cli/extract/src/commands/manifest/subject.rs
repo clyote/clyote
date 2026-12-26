@@ -154,6 +154,10 @@ fn words_for(here: &Path, pipeline: &Path) -> String {
 fn position_words(here: &Path, pipeline: &Path) -> Option<String> {
     let document = read_document_value(pipeline, "pipeline").ok()?;
     let name = document["source"]["manifest"].as_str()?;
+    // A published manifest is read by its Pipeline: it is not one to name by position.
+    if name.starts_with(clyote_core::official::PREFIX) {
+        return None;
+    }
     let manifest =
         clyote_core::resolve_pipeline_blocks(pipeline, &document)?.source_manifest_path?;
     let bundle = manifest.ancestors().nth(3)?;

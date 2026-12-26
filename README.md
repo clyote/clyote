@@ -107,25 +107,7 @@ clyote query github-issues "SELECT number, title FROM issues
 
 Each row also keeps its whole record as JSON. The rows are plain Parquet files in `data/github-issues/issues/`, which [any tool reads](docs/reference/destinations/local.md#where-the-files-are); the state and the run history are in `control/github-issues/`, and `clyote export --out DIR` writes the rows anywhere else. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
-These APIs are ready to use, by their name after `--source`:
-
-| Source | Reads | Stability |
-|---|---|---|
-| [`github`](https://github.com/clyote/clyote-sources/tree/main/github) | Repositories, and the issues, pull requests, commits and releases of those you name | Experimental |
-| [`google-ads`](https://github.com/clyote/clyote-sources/tree/main/google-ads) | The account, campaigns, ad groups and ads of one Google Ads account, and daily numbers, with a service account | Experimental |
-| [`google-analytics`](https://github.com/clyote/clyote-sources/tree/main/google-analytics) | Six daily reports of one Google Analytics 4 property, with a service account | Experimental |
-| [`hubspot`](https://github.com/clyote/clyote-sources/tree/main/hubspot) | Contacts, companies, deals and owners | Experimental |
-| [`jira`](https://github.com/clyote/clyote-sources/tree/main/jira) | Issues, projects, users, fields and statuses of a Jira Cloud site | Experimental |
-| [`meta-ads`](https://github.com/clyote/clyote-sources/tree/main/meta-ads) | Campaigns, ad sets, ads, creatives and daily insights by ad of one Meta ad account | Experimental |
-| [`notion`](https://github.com/clyote/clyote-sources/tree/main/notion) | Data source rows, pages, data sources and users of a Notion workspace | Experimental |
-| [`pokeapi`](https://github.com/clyote/clyote-sources/tree/main/pokeapi) | The public list of Pokémon, with no account | Stable |
-| [`salesforce`](https://github.com/clyote/clyote-sources/tree/main/salesforce) | Accounts, contacts, leads, opportunities, cases and users | Experimental |
-| [`shopify`](https://github.com/clyote/clyote-sources/tree/main/shopify) | Orders, customers, products, variants, inventory items and locations of your store | Experimental |
-| [`slack`](https://github.com/clyote/clyote-sources/tree/main/slack) | Channels, users and channel messages of a workspace | Experimental |
-| [`stripe`](https://github.com/clyote/clyote-sources/tree/main/stripe) | Customers, charges, invoices, subscriptions and refunds | Experimental |
-| [`zendesk`](https://github.com/clyote/clyote-sources/tree/main/zendesk) | Tickets, users, organizations, ticket metrics and satisfaction ratings | Experimental |
-
-Experimental means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. Their manifests are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project, checked by size and SHA-256. `clyote list manifests` prints every published API. For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+Clyote reads eight kinds of sources: HTTP APIs, PostgreSQL, MySQL, SQL Server, BigQuery, DuckDB, files and Google Sheets. For many APIs there is a manifest ready to use by its name after `--source`, such as `github`, `stripe` or `salesforce`: [ready sources](https://clyote.com/docs/reference/ready-sources/) says what each one reads, and `clyote list manifests` prints them. These manifests are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project, checked by size and SHA-256. Most are experimental, which means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
 ## One file, from the API to the table
 
@@ -138,7 +120,7 @@ id: github-issues
 
 extract:
   source:
-    manifest: github
+    manifest: official:github@0.1.0
     config:
       owner: rust-lang
       repositories:
