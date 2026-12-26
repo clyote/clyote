@@ -274,7 +274,7 @@ The destination creates tables and adds columns and never drops anything. It ret
   connection: it asks the source for nothing more, and the next run goes on from the pointer. When
   another holder wrote the pointer, the run ends as one that lost its lease. When the pointer cannot
   be read, it ends with `commit_outcome_unknown`. A run reads as many datetime
-  windows as its `limits.partitions` hold, and its record says that windows remain.
+  windows as its `limits.max_partitions` hold, and its record says that windows remain.
   `commit_granularity: run` publishes once, at the end.
 
 ## Refusals

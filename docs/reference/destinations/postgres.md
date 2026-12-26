@@ -304,7 +304,7 @@ to temporary files.
 ## Limits
 
 * The commit unit is the run, or the window ([window commits](#window-commits)). A run reads as
-  many datetime windows as its `limits.partitions` hold and reports that windows remain; a
+  many datetime windows as its `limits.max_partitions` hold and reports that windows remain; a
   backfill of more windows than `max_partitions` is read over chained runs.
 * The destination keeps no staging between processes. A run that fails before its commit is
   recorded as failed and the next run extracts again.

@@ -42,6 +42,7 @@ const WRITABLE: &[&str] = &[
 /// release; the CodeQL workflow to hand GitHub its results.
 const WRITE_ALLOWED: &[(&str, &str, &str)] = &[
     ("codeql.yml", "analyze", "security-events"),
+    ("scorecard.yml", "score", "id-token"),
     ("release.yml", "assemble", "id-token"),
     ("release.yml", "assemble", "attestations"),
     ("release.yml", "publish", "packages"),

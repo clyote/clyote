@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# The automatic review of pull requests. It is a second reader: the required checks and the
+# maintainer decide.
+tone_instructions: Be brief. Report defects and broken contracts, with the input that shows them. No praise, no style remarks that a linter makes.
+reviews:
+  profile: chill
+  high_level_summary: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  suggested_reviewers: false
+  suggested_labels: false
+  related_prs: false
+  in_progress_fortune: false
+  path_filters:
+    - '!**/packaged/**'
+    - '!**/*.golden.json'
+    - '!**/tests/fixtures/**'
+    - '!**/tests/golden/**'
+  path_instructions:
+    - path: '**/*.rs'
+      instructions: |
+        A run commits data and state together, at least once. Look first for a path that commits a cursor before its rows, loses rows after a crash, or prints a secret or a record.
+        A failure the user can meet has a registered code (core/core/registry) with a hint.
+    - path: 'sources/**/manifest.yaml'
+      instructions: |
+        A manifest is block YAML that follows docs/reference/clyote-manifest.md. Check primary keys, cursors and pagination against the public documentation of the API.
+    - path: 'docs/**'
+      instructions: |
+        Every command, option, key and column has to exist in the code. Plain English, no claim that a test does not support.
+    - path: '.github/workflows/**'
+      instructions: |
+        The rules are in docs/operations/supply-chain.md, section Workflow policy.
+chat:
+  art: false
