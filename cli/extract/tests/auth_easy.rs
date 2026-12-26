@@ -879,3 +879,49 @@ fn a_hint_to_write_in_the_env_file_says_how_it_is_read_when_the_state_is_elsewhe
     assert!(text.contains("`--dotenv`"), "{text}");
     assert_eq!(api.requests(), 0, "{text}");
 }
+
+/// A secret that `.env` holds, and that the run does not read because its state is elsewhere, is
+/// said to be there, with the command that reads it: at `create`, and at `run`.
+#[cfg(feature = "gcs")]
+#[test]
+fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    project.dot_env(&format!("{VARIABLE}={KEY}\n"));
+    let created = succeeded(&project.run(
+        &[
+            "create",
+            "pipeline",
+            "shared",
+            "--source",
+            "orders-api",
+            "--destination",
+            "gcs",
+            "--destination-value",
+            "bucket=made-up-bucket",
+            "--destination-value",
+            "format=jsonl",
+            "--yes",
+        ],
+        &[],
+    ));
+    assert!(
+        created.contains("clyote run shared --dotenv") && !created.contains(KEY),
+        "{created}"
+    );
+    edit_pipeline(&project, |document| {
+        document["extract"]["destination"] = json!({
+            "manifest": "gcs",
+            "config": {"bucket": "made-up-bucket", "format": "jsonl"},
+        });
+    });
+    let before = api.requests();
+    let text = failed(&project.run(&["run", "orders"], &[]));
+    let said = format!(
+        "{VARIABLE} is in `.env`, which is not read for this destination. Run: clyote run orders --dotenv"
+    );
+    assert!(text.contains(&said), "{text}");
+    assert!(!text.contains("Set it, then run"), "{text}");
+    no_key_in(&text);
+    assert_eq!(api.requests(), before, "{text}");
+}

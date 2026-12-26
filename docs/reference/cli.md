@@ -683,7 +683,9 @@ directory for a Pipeline kept there, such as `~/.clyote/.env`.
 - Only the names the Pipeline references are taken. Nothing enters the environment, and a variable that is
   set wins, even when it is empty. A value of only spaces or line breaks counts as missing.
 - The file is read while the run's state is on this machine: a `local`, `duckdb` or `devnull` destination,
-  none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it.
+  none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it: a command
+  that misses a variable the file holds says so and prints that `run`, and `create pipeline` prints its next
+  commands with `--dotenv`.
 - `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it, and set to
   `always` does what `--dotenv` does, also for `clyote enrich` and `clyote ops`, which have no such
   option. `0`, `false`, `no` and `never` also mean `off`, in any letter case. Any other word is warned

@@ -239,7 +239,7 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     }
 }
 
-const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores.\n";
+const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores. With a destination that keeps the state of its runs elsewhere (a database or a bucket), `.env` is read only when asked: `clyote run <id> --dotenv`.\n";
 
 /// The refusal of a source type this build lacks; `message` names its Cargo feature.
 fn type_not_compiled(message: String) -> Vec<Problem> {

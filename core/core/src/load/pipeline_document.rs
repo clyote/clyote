@@ -632,7 +632,7 @@ fn read_pipeline_blocks(
     // Where this Pipeline's secrets may come from besides the environment. Only a Pipeline read
     // from a file says so: a document built in memory is read with the folder of the one the
     // person named.
-    crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref());
+    crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref(), path);
     crate::settings::keep(crate::settings::of_pipeline(path)?);
     let destination_type = destination.map(|(_, connector)| {
         resolved

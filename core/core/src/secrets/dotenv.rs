@@ -21,6 +21,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, Once, PoisonError};
 use serde_json::Value;
 
 use crate::home::Folders;
+use crate::product::binary::CLI;
 use crate::product::env;
 
 /// The file, in the project folder.
@@ -43,6 +44,8 @@ struct State {
     shared: bool,
     asked: bool,
     forbidden: bool,
+    /// What `run` is told to run the Pipeline: its name, or the path of its file.
+    named: Option<String>,
     read: Option<(PathBuf, BTreeMap<String, String>)>,
 }
 
@@ -75,12 +78,33 @@ fn folder_of_bundle(root: &Path) -> PathBuf {
 
 /// A Pipeline of the bundle at `root` was read from a file. A Pipeline that the program builds in
 /// memory, such as the one of a stage's output table, never calls this: it has no folder of its own.
-pub(crate) fn pipeline_of(root: Option<&Path>) {
+pub(crate) fn pipeline_of(root: Option<&Path>, file: &Path) {
     let folder = root.map(folder_of_bundle);
     let mut state = state();
+    state.named.get_or_insert_with(|| called(file));
     if !state.pinned {
         state.folder = folder;
     }
+}
+
+/// What a command is given to mean the Pipeline of `file`: its name when it is
+/// `pipelines/<name>/pipeline.yaml`, and the path otherwise.
+fn called(file: &Path) -> String {
+    let folder = file
+        .parent()
+        .filter(|_| file.file_name().is_some_and(|name| name == "pipeline.yaml"));
+    folder
+        .filter(|folder| {
+            folder
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == "pipelines")
+        })
+        .and_then(Path::file_name)
+        .map_or_else(
+            || file.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        )
 }
 
 /// A manifest was read, with or without a Pipeline: with none yet, its bundle is the project.
@@ -237,6 +261,9 @@ pub fn hint(reference: &str) -> String {
 /// [`hint`] for the variables of several references, said once when it is the same for all.
 #[must_use]
 pub fn hint_for(references: &[&str]) -> String {
+    if let Some(said) = unread_in_file(references) {
+        return said;
+    }
     let several = references.len() > 1;
     let mut said: Vec<(&str, String)> = Vec::new();
     for reference in references {
@@ -254,6 +281,67 @@ pub fn hint_for(references: &[&str]) -> String {
             .collect::<Vec<_>>()
             .join(" "),
     }
+}
+
+/// What to say when every variable of `references` is in a `.env` that is left unread because the
+/// run's state is not on this machine: the command that reads it. `None` otherwise.
+#[must_use]
+pub fn unread_in_file(references: &[&str]) -> Option<String> {
+    if listed().is_some() {
+        return None;
+    }
+    let mut names: Vec<&str> = references
+        .iter()
+        .map(|reference| reference.strip_prefix("env:").unwrap_or(reference))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    // A variable that is set wins over the file, even when it is empty.
+    if names.is_empty() || names.iter().any(|name| std::env::var_os(name).is_some()) {
+        return None;
+    }
+    let state = state();
+    let (asked, forbidden) = told(&state);
+    if forbidden || asked || !state.shared {
+        return None;
+    }
+    let (folder, named) = (state.folder.clone()?, state.named.clone());
+    drop(state);
+    holds_each(&folder, &names).then(|| said_unread(&names, named.as_deref()))
+}
+
+/// Whether `folder/.env` has a value for each of `names`. No value leaves this function.
+fn holds_each(folder: &Path, names: &[&str]) -> bool {
+    let Some(Ok(text)) = text_of(&folder.join(FILE)) else {
+        return false;
+    };
+    let (values, _) = parse(&text);
+    names.iter().all(|name| {
+        values
+            .get(*name)
+            .is_some_and(|value| !value.trim().is_empty())
+    })
+}
+
+/// Whether `folder/.env` holds a value for one of `names` that a run of a Pipeline writing to
+/// `connector` does not read unless asked.
+#[must_use]
+pub fn holds_unread(folder: &Path, names: &[&str], connector: &str) -> bool {
+    withheld_for(connector) && names.iter().any(|name| holds_each(folder, &[*name]))
+}
+
+fn said_unread(names: &[&str], pipeline: Option<&str>) -> String {
+    let (last, before) = names.split_last().expect("a name");
+    let subject = if before.is_empty() {
+        format!("{last} is")
+    } else {
+        format!("{} and {last} are", before.join(", "))
+    };
+    let next = pipeline.map_or_else(
+        || "Run the command again with --dotenv".to_owned(),
+        |pipeline| format!("Run: {CLI} run {pipeline} --dotenv"),
+    );
+    format!("{subject} in `.env`, which is not read for this destination. {next}")
 }
 
 fn hint_of(name: &str, several: bool) -> String {

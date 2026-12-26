@@ -107,6 +107,29 @@ fn control_place() -> String {
     )
 }
 
+/// ` --dotenv` when the project's `.env` holds a secret of the new Pipeline that its commands
+/// leave unread: the next commands then work as they are printed.
+fn dotenv_flag(done: &Done) -> &'static str {
+    let Ok(text) = std::fs::read_to_string(done.dir.join(&done.pipeline)) else {
+        return "";
+    };
+    let names: Vec<&str> = text
+        .split("env:")
+        .skip(1)
+        .filter_map(|rest| {
+            rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .next()
+        })
+        .filter(|name| !name.is_empty())
+        .collect();
+    let connector = done.destination.as_deref().unwrap_or_default();
+    if clyote_core::secrets::dotenv::holds_unread(&done.dir, &names, connector) {
+        " --dotenv"
+    } else {
+        ""
+    }
+}
+
 /// Which file is which, and the commands that come next.
 pub(super) fn summary(done: &Done) -> String {
     let Done {
@@ -129,11 +152,12 @@ pub(super) fn summary(done: &Done) -> String {
     let chosen = chosen_lines(done);
     let setting = config_location::setting();
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
+    let flag = dotenv_flag(done);
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {target}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {target}{flag}\n"
     );
     if done.destination.is_some() {
-        text.push_str(&format!("  {CLI} run {target}\n"));
+        text.push_str(&format!("  {CLI} run {target}{flag}\n"));
     }
     if done.needs_control_place {
         text.push_str(&format!("{}\n", control_place()));
@@ -182,11 +206,12 @@ pub(super) fn summary_steps(done: &Done) -> String {
     };
     let setting = config_location::setting();
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
+    let flag = dotenv_flag(done);
     text.push_str(&format!(
-        "\n  Next{place}, after a look at the values and secret references:\n    {CLI} sample {target}\n"
+        "\n  Next{place}, after a look at the values and secret references:\n    {CLI} sample {target}{flag}\n"
     ));
     if done.destination.is_some() {
-        text.push_str(&format!("    {CLI} run {target}\n"));
+        text.push_str(&format!("    {CLI} run {target}{flag}\n"));
     }
     if done.needs_control_place {
         text.push_str(&format!("    {}\n", control_place()));
