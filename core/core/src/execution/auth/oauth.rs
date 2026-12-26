@@ -992,6 +992,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             diagnostic.action = SourceHttpAction::Fail;
             diagnostic.category = SourceHttpFailureCategory::ConfigError;
         }
+        if !(200..300).contains(&response.status) {
+            diagnostic.source_message = self.usage.secrets().answer(&response, &request);
+        }
         let contextualize = |error: ExecutionError| error.with_http_diagnostic(diagnostic.clone());
         if !(200..300).contains(&response.status) {
             stop?;

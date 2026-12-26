@@ -377,8 +377,10 @@ Beside `http_error`, the output of the command that ran can carry `source_messag
 that ended it. On a `401` or `403` whose rule has none, it is what the source answered: the
 message of its JSON answer, or the start of its text, at most 200 characters on one line with the
 secrets of the run masked. An HTML page is left out, and so is every answer in a run whose
-Pipeline has `protect`. A `403` to a source that reads a key also says which stream the key may
-not read. It is not part of `http_error`, run records, `status` or lifecycle events.
+Pipeline has `protect`. A refused token request or session login is told the same way: with the
+`error_message` of the stream's `fail` rule for its status, when that message is text alone, else
+with what the endpoint answered. A `403` to a source that reads a key also says which stream the
+key may not read. It is not part of `http_error`, run records, `status` or lifecycle events.
 The stable run `error_code` remains
 `execution_failed`. Failures without an HTTP cause omit the
 object. Authentication endpoint failures retain their authenticator error codes

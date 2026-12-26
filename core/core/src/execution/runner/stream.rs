@@ -156,6 +156,32 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
     }
 
+    /// A refused token or login request is told with what the manifest says of its status, as a
+    /// refused data request is; else it keeps what the source itself answered.
+    fn of_refused_login(
+        &self,
+        rules: &[super::super::retry::Rule],
+        error: ExecutionError,
+    ) -> ExecutionError {
+        let ExecutionError::WithHttpContext {
+            cause,
+            mut diagnostic,
+        } = error
+        else {
+            return error;
+        };
+        if matches!(
+            *cause,
+            ExecutionError::OAuthTokenEndpoint | ExecutionError::SessionLoginEndpoint
+        ) && let Some(text) = diagnostic
+            .status
+            .and_then(|status| super::super::retry::written_for_status(rules, status))
+        {
+            diagnostic.source_message = self.usage.secrets().written(&text);
+        }
+        ExecutionError::WithHttpContext { cause, diagnostic }
+    }
+
     /// As [`send_stream_request`](Self::send_stream_request), but when `stream_body` and the
     /// port reads lazily, the accepted response comes back with its body unread. Every
     /// decision before the body (retry, refresh, ignore, reset, split) is made from the status
@@ -179,7 +205,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 execution::requester_transport::ensure_supported(self.http, &request.transport)?;
                 let usage = Arc::clone(&self.usage);
                 let (reservation, authorization, pooled, timeout) = loop {
-                    self.authorize(stream.auth.as_ref(), &mut request)?;
+                    self.authorize(stream.auth.as_ref(), &mut request)
+                        .map_err(|error| self.of_refused_login(&stream.rules, error))?;
                     let reservation = execution::concurrency::wait_for_shared_response_capacity(
                         &usage,
                         self.limits.response_bytes,

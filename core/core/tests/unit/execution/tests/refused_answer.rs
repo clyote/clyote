@@ -43,3 +43,62 @@ fn a_long_answer_is_cut_at_200_characters() {
     let shown = said(json!({"message": "x".repeat(500)}));
     assert_eq!(shown, "x".repeat(200));
 }
+
+/// The message of the error when the token endpoint refuses the sign-in, with `rules` on the
+/// stream.
+fn said_of_a_refused_token(rules: Option<Value>) -> String {
+    let (mut source, mut pipeline) = documents();
+    pipeline["secrets"] = json!({
+        "client_id":"projects/test/secrets/id/versions/latest",
+        "client_secret":"projects/test/secrets/key/versions/latest"
+    });
+    let request = &mut source["streams"][0]["reader"]["request"];
+    request["request_auth"] = json!({
+        "type":"OAuth2Auth",
+        "grant_type":"client_credentials",
+        "client_id":"{{ config['client_id'] }}",
+        "client_secret":"{{ config['client_secret'] }}",
+        "token_refresh_endpoint":"https://auth.example.invalid/token"
+    });
+    if let Some(rules) = rules {
+        request["error_rules"] = json!({"type":"ErrorRules","response_rules":rules});
+    }
+    let plan = compile(&source, &pipeline).unwrap();
+    let mut http = Http::new(vec![(
+        401,
+        json!({"error":"invalid_client","error_description":"Unknown client SECRET-canary"}),
+    )]);
+    let (result, _) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    let error = result.err().expect("the sign-in was refused");
+    assert_eq!(error.code(), "CLY-EXECUTION-OAUTH-TOKEN-ENDPOINT");
+    let diagnostic = error.source_http_diagnostic().expect("an HTTP refusal");
+    diagnostic
+        .source_message
+        .as_ref()
+        .expect("what was said")
+        .as_str()
+        .to_owned()
+}
+
+#[test]
+fn a_refused_token_request_shows_the_error_message_the_manifest_has_for_its_status() {
+    let shown = said_of_a_refused_token(Some(json!([{
+        "type":"ResponseRule",
+        "http_codes":[401, 403],
+        "action":"FAIL",
+        "error_message":"The sign-in was refused. Check the client id and its secret."
+    }])));
+    assert_eq!(
+        shown,
+        "The sign-in was refused. Check the client id and its secret."
+    );
+}
+
+#[test]
+fn a_refused_token_request_without_a_manifest_message_shows_what_the_endpoint_said() {
+    let shown = said_of_a_refused_token(None);
+    assert!(
+        shown.starts_with("Unknown client ") && !shown.contains("SECRET-canary"),
+        "{shown}"
+    );
+}

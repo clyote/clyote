@@ -106,6 +106,22 @@ fn mapped_response(status: u16) -> (SourceHttpAction, SourceHttpFailureCategory)
     }
 }
 
+/// The `error_message` of the first `fail` rule that names `status`, when it is text alone: a
+/// refused sign-in has no response of the stream to read a message from.
+pub(super) fn written_for_status(rules: &[Rule], status: u16) -> Option<String> {
+    let rule = rules
+        .iter()
+        .find(|rule| !rule.transport && rule.action == "FAIL" && rule.codes.contains(&status))?;
+    if rule.message_quotes_response() {
+        return None;
+    }
+    rule.message_for(&HttpResponse {
+        status,
+        headers: Default::default(),
+        body: Vec::new(),
+    })
+}
+
 /// The first rule that matches a response decides it, in the order the handlers declare their
 /// rules. A response no rule matches follows the default mapping, with the backoff of the
 /// default rule that ends the list.
