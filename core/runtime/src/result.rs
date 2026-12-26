@@ -1038,7 +1038,7 @@ fn print_run_result_to(
         if let Some(memory) = manifest
             .memory_estimate
             .as_ref()
-            .filter(|memory| reader.details && memory.limit_bytes > 0)
+            .filter(|memory| reader.verbose && memory.limit_bytes > 0)
         {
             console.out(&format!(
                 "Peak memory estimate: {} bytes of {} (an estimate; process peak RSS is measured separately)",
@@ -1059,7 +1059,7 @@ fn print_run_result_to(
         if !manifest.source_schema_observations.is_empty() {
             let observations =
                 clyote_core::commit::labelled_by_stream(&manifest.source_schema_observations);
-            if reader.details {
+            if reader.verbose {
                 console.out(&format!(
                     "Source schema observations: {}",
                     serde_json::to_string(&observations).expect("safe counters serialize")

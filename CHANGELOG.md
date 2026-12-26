@@ -41,6 +41,8 @@ The manifests of APIs are no longer part of the program. They are published in [
 - At a terminal, a failure that says `What to do` no longer ends with the line about `clyote explain`, which only said it again.
 - A refusal of the command line or of a missing secret no longer says `In the pipeline file.`, and the advice for a missing pipeline name no longer names `clyote run`.
 - At a terminal, a failed request says `The source answered HTTP 404 (1 attempt).`; the line of fields (`status=404 category=...`) is shown with `--verbose`.
+- Without `--verbose`, `run` and `check` no longer print `Peak memory estimate` and `Source schema observations` on standard output of a pipe or a scheduler; the JSON events on standard error are unchanged. A script that reads those lines adds `--verbose`.
+- At a terminal `serve` writes log lines, not JSON; `--log-format json` keeps JSON.
 - A pipeline name that is not found says which folders were searched and to run the command in the project's folder: a cron line started elsewhere. The guide of a local run shows the cron line.
 - `validate manifest` refuses an `add_fields` or record filter template the run would refuse (the `format` filter, a method or test Clyote does not have), and names the stream. `{{ x if record.a is defined else none }}` in `add_fields` now runs.
 - `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS` says why the read stopped and what to change, and the manifest reference says what `pagination.reset.after_records` can do: it starts over at the first page, so it works only above the records of one window.

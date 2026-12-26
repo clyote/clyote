@@ -170,6 +170,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         view::Reader {
             people: true,
             details: false,
+            verbose: false,
         },
         false,
     );
@@ -185,6 +186,7 @@ fn sample_and_check_share_the_loaded_engine_and_format_safe_success_reports() {
         view::Reader {
             people: false,
             details: true,
+            verbose: true,
         },
         false,
     );
@@ -221,6 +223,7 @@ fn a_command_that_records_says_what_the_folder_holds() {
     let reader = view::Reader {
         people: false,
         details: false,
+        verbose: false,
     };
     let checked = format_check_report(&ExecutionReport::default(), false, reader, true);
     assert!(checked.starts_with("Source check passed:"), "{checked}");

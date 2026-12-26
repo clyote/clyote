@@ -641,7 +641,8 @@ mark, a short label, the value, and details.
 `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run` report steps.
 A run also prints the progress of each stream. A warning is one line. An error starts with
 `✗ error:`, then says the cause with its file and key, what to do, and the code. Some
-commands, such as `export`, `serve` and `explain`, print lines of their own. A failed run adds, dim, the step it stopped in and its outcome code. A stage that calls a
+commands, such as `export`, `serve` and `explain`, print lines of their own. `serve` writes its events
+as log lines. A failed run adds, dim, the step it stopped in and its outcome code. A stage that calls a
 model says every few seconds how many rows are done and, when `rate.requests_per_minute` or
 `rate.tokens_per_minute` holds it, which.
 
@@ -668,7 +669,8 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
   `--json`, writes the short lines for people without colour.
 - `log.format` and `log.level` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml)
   give the defaults to `run`, its stages included, and to `serve`.
-- `--verbose` adds the hashes and memory estimates, which a program always gets.
+- `--verbose` adds the hashes and memory estimates, which a program always gets, except the memory
+  estimate of a run and the `Source schema observations` line: those need `--verbose` there too.
 - Colour only repeats a word or a mark: violet for a finished step and `[INFO]`, red for an error,
   dim for details and `[DEBUG]`, bold for `Warning`. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
   Without a UTF-8 locale the mark `✓` is written `ok` and `✗` is left out.

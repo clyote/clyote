@@ -563,7 +563,7 @@ fn format_check_report(
     if !recorded && !view::steps_on_stdout() {
         summary.push_str(" No data persisted.");
     }
-    if reader.details && !report.source_schema_observations.is_empty() {
+    if reader.verbose && !report.source_schema_observations.is_empty() {
         summary.push_str("\nSource schema observations by source index: ");
         summary.push_str(
             &serde_json::to_string(&report.source_schema_observations)

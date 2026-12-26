@@ -503,6 +503,7 @@ fn a_person_reads_a_short_result_and_a_program_reads_every_line() {
     let person = read_by(crate::view::Reader {
         people: true,
         details: false,
+        verbose: false,
     });
     assert!(person.starts_with("Run dcd70cc5: succeeded\n"), "{person}");
     assert!(
@@ -525,17 +526,26 @@ fn a_person_reads_a_short_result_and_a_program_reads_every_line() {
     let program = read_by(crate::view::Reader {
         people: false,
         details: true,
+        verbose: false,
     });
     for line in [
         "Run dcd70cc5-86e4-5669-8693-0aa25023ab48: succeeded",
         "Idempotency key: same-key",
         "Run record: gs://data/runs/pipeline-a/run.json",
         "Committed output: gs://data/part-00000.jsonl",
-        "Source schema observations: {\"items\":{\"examined\":200,\"matching\":197,\"mismatching\":3}}",
     ] {
         assert!(program.contains(line), "{line}: {program}");
     }
     assert!(!program.contains("Warning:"), "{program}");
+    // A pipe and a cron mail get the counters only when asked.
+    let observed = "Source schema observations: {\"items\":{\"examined\":200,\"matching\":197,\"mismatching\":3}}";
+    assert!(!program.contains("Source schema observations"), "{program}");
+    let asked = read_by(crate::view::Reader {
+        people: false,
+        details: true,
+        verbose: true,
+    });
+    assert!(asked.contains(observed), "{asked}");
 }
 
 /// A pipe gets the rows of each stream, and no `file://` path that names no file.
@@ -560,6 +570,7 @@ fn a_piped_run_says_the_rows_of_each_stream_and_only_paths_that_exist() {
         crate::view::Reader {
             people: false,
             details: true,
+            verbose: false,
         },
         &mut console,
         &manifest,

@@ -249,6 +249,8 @@ pub struct Reader {
     pub people: bool,
     /// Technical details are wanted: see [`details`].
     pub details: bool,
+    /// `--verbose` was given: what only a person who asks reads, on a terminal or not.
+    pub verbose: bool,
 }
 
 /// The reader of this process.
@@ -257,6 +259,7 @@ pub fn reader() -> Reader {
     Reader {
         people: for_people(),
         details: details(),
+        verbose: VERBOSE.load(Ordering::Relaxed),
     }
 }
 

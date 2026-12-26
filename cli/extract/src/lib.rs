@@ -927,7 +927,8 @@ fn writes_project_files(command: &Command) -> Option<&'static str> {
 }
 
 /// Who reads this process: every command but `serve`, whose events are its output, and the words
-/// another surface answers, has steps for a person at a terminal.
+/// another surface answers, has steps for a person at a terminal. The events of `serve` are log
+/// lines there.
 fn settle_view(cli: &Cli) {
     let has_view = !matches!(
         cli.command,
@@ -941,7 +942,8 @@ fn settle_view(cli: &Cli) {
         format: cli.log_format,
         has_view,
         json: cli.json || view::program_asked(),
-        level_named: cli.log_level.is_some()
+        level_named: matches!(cli.command, Command::Serve { .. })
+            || cli.log_level.is_some()
             || std::env::var_os(clyote_core::product::env::LOG_LEVEL).is_some(),
         verbose: cli.verbose,
     });
