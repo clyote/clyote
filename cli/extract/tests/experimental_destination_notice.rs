@@ -21,7 +21,7 @@ fn project(name: &str, destination_and_output: &str) -> (PathBuf, PathBuf) {
     fs::create_dir_all(dir.join("pipelines")).unwrap();
     fs::write(
         dir.join("manifests/pokeapi/manifest.yaml"),
-        include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml"),
+        include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
     )
     .unwrap();
     let head = POKEAPI_PIPELINE

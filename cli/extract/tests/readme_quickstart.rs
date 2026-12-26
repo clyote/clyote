@@ -3,7 +3,7 @@
 //!
 //! The quickstart is the first `sh` block under `## Quickstart into a DuckDB file`. The test copies it to a script
 //! and runs it with `sh -e` in a scratch directory laid out like the repository root:
-//! `sources/github/0.1.0/manifest.yaml` is the repository's file and `./target/release/clyote` is the
+//! `core/core/tests/fixtures/github/manifests/github/manifest.yaml` is the repository's file and `./target/release/clyote` is the
 //! binary this test was built with. `cargo` and `brew` are stubs on `PATH`, so the build line is
 //! not executed; the test checks its arguments against the features of the `clyote` package
 //! instead.
@@ -64,8 +64,9 @@ impl Scratch {
             std::env::temp_dir().join(format!("clyote-readme-quickstart-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(root.join("sources/github/0.1.0")).unwrap();
         fs::copy(
-            repository_root().join("sources/github/0.1.0/manifest.yaml"),
-            root.join("sources/github/0.1.0/manifest.yaml"),
+            repository_root()
+                .join("core/core/tests/fixtures/github/manifests/github/manifest.yaml"),
+            root.join("core/core/tests/fixtures/github/manifests/github/manifest.yaml"),
         )
         .unwrap();
         fs::create_dir_all(root.join("target/release")).unwrap();

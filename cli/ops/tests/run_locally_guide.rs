@@ -68,7 +68,7 @@ fn the_export_commands_of_the_guide_run_against_the_pipeline_it_shows() {
     fs::create_dir_all(bundle.join("manifests/github")).unwrap();
     fs::create_dir_all(bundle.join("pipelines/github-issues")).unwrap();
     fs::copy(
-        repository_root().join("sources/github/0.1.0/manifest.yaml"),
+        repository_root().join("core/core/tests/fixtures/github/manifests/github/manifest.yaml"),
         bundle.join("manifests/github/manifest.yaml"),
     )
     .unwrap();

@@ -87,7 +87,8 @@ fn write(root: &Path, relative: &str, text: &str) {
 
 fn shipped_pokeapi() -> String {
     std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
     )
     .unwrap()
 }
@@ -304,7 +305,8 @@ fn a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
 #[test]
 fn a_later_version_of_an_experimental_id_keeps_the_word_and_no_other_edit_does() {
     let github = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/github/0.1.0/manifest.yaml"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../core/core/tests/fixtures/github/manifests/github/manifest.yaml"),
     )
     .unwrap();
     let later = |text: &str, version: &str| {

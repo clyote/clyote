@@ -3,27 +3,19 @@
 //! (`--force`), and a server that cannot be reached. The binary reads a local HTTP fixture through
 //! `CLYOTE_SOURCES_URL`; nothing leaves the machine.
 #![cfg(feature = "http")]
+#[path = "support/registry.rs"]
+mod registry;
+
+use registry::{Registry, digest};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 const OLD: &str = "api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
 const NEW: &str = "api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.1\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
 const LATER: &str = "api_version: clyote/v1\nkind: manifest\nid: items\nversion: 0.1.2\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
 const PAIR: &str = "api_version: clyote/v1\nkind: manifest\nid: pairs\nversion: 0.1.0\nbase_url: https://api.example.invalid/\nstreams:\n  - name: items\n    path: items\n    records_path: [items]\n";
 const SIDECAR: &str = "descriptor bytes of the pair";
-
-fn digest(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
 
 /// The release number of the binary under test, without a pre-release suffix.
 fn running() -> String {
@@ -42,7 +34,7 @@ fn index() -> String {
             "date": "2026-12-18",
             "files": [{
                 "path": format!("items/{version}/manifest.yaml"),
-                "sha256": digest(text),
+                "sha256": digest(text.as_bytes()),
             }],
         })
     };
@@ -59,8 +51,8 @@ fn index() -> String {
                 "min_clyote": "0.1.0",
                 "date": "2026-12-18",
                 "files": [
-                    {"path": "pairs/0.1.0/manifest.yaml", "sha256": digest(PAIR)},
-                    {"path": "pairs/0.1.0/pairs.pb", "sha256": digest(SIDECAR)},
+                    {"path": "pairs/0.1.0/manifest.yaml", "sha256": digest(PAIR.as_bytes())},
+                    {"path": "pairs/0.1.0/pairs.pb", "sha256": digest(SIDECAR.as_bytes())},
                 ],
             }]},
         },
@@ -68,88 +60,21 @@ fn index() -> String {
     .to_string()
 }
 
-/// The answers of the mirror by path: status and body.
-type Answers = Arc<Mutex<BTreeMap<String, (u16, Vec<u8>)>>>;
-
-/// A loopback server that answers from a table of paths and counts the requests it saw.
-struct Mirror {
-    port: u16,
-    answers: Answers,
-    seen: Arc<Mutex<Vec<String>>>,
-    stop: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Mirror {
-    fn start() -> Self {
-        let server = tiny_http::Server::http("127.0.0.1:0").expect("bind a loopback port");
-        let port = server.server_addr().to_ip().expect("an address").port();
-        let answers: Answers = Arc::default();
-        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread = {
-            let (answers, seen, stop) = (answers.clone(), seen.clone(), stop.clone());
-            std::thread::spawn(move || {
-                while !stop.load(Ordering::SeqCst) {
-                    let Ok(Some(request)) = server.recv_timeout(Duration::from_millis(25)) else {
-                        continue;
-                    };
-                    let path = request.url().to_owned();
-                    seen.lock().unwrap().push(path.clone());
-                    let (status, body) = answers
-                        .lock()
-                        .unwrap()
-                        .get(&path)
-                        .cloned()
-                        .unwrap_or((404, b"not found".to_vec()));
-                    let _ = request
-                        .respond(tiny_http::Response::from_data(body).with_status_code(status));
-                }
-            })
-        };
-        let mirror = Self {
-            port,
-            answers,
-            seen,
-            stop,
-            thread: Some(thread),
-        };
-        mirror.put("/sources/index.json", 200, &index());
-        for (version, text) in [("0.1.0", OLD), ("0.1.1", NEW), ("0.1.2", LATER)] {
-            mirror.put(
-                &format!("/sources/items/{version}/manifest.yaml"),
-                200,
-                text,
-            );
-        }
-        mirror.put("/sources/pairs/0.1.0/manifest.yaml", 200, PAIR);
-        mirror.put("/sources/pairs/0.1.0/pairs.pb", 200, SIDECAR);
-        mirror
+/// The registry with the made-up ids of this file: `items`, three versions of which the last needs a
+/// later release, and `pairs`, a manifest with a sidecar.
+fn mirror() -> Registry {
+    let mirror = Registry::empty();
+    mirror.put("/sources/index.json", 200, &index());
+    for (version, text) in [("0.1.0", OLD), ("0.1.1", NEW), ("0.1.2", LATER)] {
+        mirror.put(
+            &format!("/sources/items/{version}/manifest.yaml"),
+            200,
+            text,
+        );
     }
-
-    fn put(&self, path: &str, status: u16, body: &str) {
-        self.answers
-            .lock()
-            .unwrap()
-            .insert(path.to_owned(), (status, body.as_bytes().to_vec()));
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}/sources", self.port)
-    }
-
-    fn requests(&self) -> Vec<String> {
-        self.seen.lock().unwrap().clone()
-    }
-}
-
-impl Drop for Mirror {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
+    mirror.put("/sources/pairs/0.1.0/manifest.yaml", 200, PAIR);
+    mirror.put("/sources/pairs/0.1.0/pairs.pb", 200, SIDECAR);
+    mirror
 }
 
 /// A scratch bundle, removed on drop.
@@ -207,7 +132,7 @@ fn refused_with(output: &Output, code: &str) {
 
 #[test]
 fn without_a_version_the_newest_supported_one_is_written_to_the_bundle() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     let bundle = Bundle::new();
     let output = pull(&mirror.url(), &bundle.0, &["items"]);
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
@@ -225,7 +150,7 @@ fn without_a_version_the_newest_supported_one_is_written_to_the_bundle() {
 
 #[test]
 fn a_pinned_version_is_written_and_json_reports_it() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     let bundle = Bundle::new();
     let output = pull(&mirror.url(), &bundle.0, &["items@0.1.0"]);
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
@@ -253,7 +178,7 @@ fn a_pinned_version_is_written_and_json_reports_it() {
             "schema_version": 1,
             "id": "items",
             "version": "0.1.1",
-            "files": [{"path": "manifests/items/manifest.yaml", "sha256": digest(NEW)}],
+            "files": [{"path": "manifests/items/manifest.yaml", "sha256": digest(NEW.as_bytes())}],
             "replaced": true,
             "previous_version": "0.1.0",
             "unchanged": false,
@@ -263,7 +188,7 @@ fn a_pinned_version_is_written_and_json_reports_it() {
 
 #[test]
 fn a_version_this_binary_does_not_support_is_refused_and_nothing_is_written() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     let bundle = Bundle::new();
     let output = pull(&mirror.url(), &bundle.0, &["items@0.1.2"]);
     refused_with(&output, "CLY-SOURCE-PULL-VERSION-UNSUPPORTED");
@@ -278,7 +203,7 @@ fn a_version_this_binary_does_not_support_is_refused_and_nothing_is_written() {
 
 #[test]
 fn a_file_that_does_not_match_the_index_is_never_written() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     mirror.put(
         "/sources/items/0.1.1/manifest.yaml",
         200,
@@ -294,13 +219,13 @@ fn a_file_that_does_not_match_the_index_is_never_written() {
 
 #[test]
 fn a_manifest_that_does_not_load_in_this_binary_leaves_the_bundle_as_it_was() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     // The file matches the index, and carries a stream field this release does not know.
     let unreadable = format!("{NEW}    a_field_of_a_later_release: true\n");
     mirror.put(
         "/sources/index.json",
         200,
-        &index().replace(&digest(NEW), &digest(&unreadable)),
+        &index().replace(&digest(NEW.as_bytes()), &digest(unreadable.as_bytes())),
     );
     mirror.put("/sources/items/0.1.1/manifest.yaml", 200, &unreadable);
     let bundle = Bundle::new();
@@ -329,7 +254,7 @@ fn a_manifest_that_does_not_load_in_this_binary_leaves_the_bundle_as_it_was() {
 
 #[test]
 fn an_unknown_id_and_an_unknown_version_are_refused_with_their_own_codes() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     let bundle = Bundle::new();
     refused_with(
         &pull(&mirror.url(), &bundle.0, &["nothing"]),
@@ -351,7 +276,7 @@ fn an_unknown_id_and_an_unknown_version_are_refused_with_their_own_codes() {
 
 #[test]
 fn a_manifest_in_the_bundle_is_replaced_only_with_force_and_other_files_stay() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     let bundle = Bundle::new();
     bundle.put("manifests/items/manifest.yaml", OLD);
     bundle.put("pipelines/p/pipeline.yaml", "kept pipeline\n");
@@ -392,16 +317,7 @@ fn a_manifest_in_the_bundle_is_replaced_only_with_force_and_other_files_stay() {
 #[test]
 fn a_server_that_cannot_be_reached_and_one_that_answers_an_error_have_their_own_codes() {
     let bundle = Bundle::new();
-    // A port nobody listens on: bind, note the port and close.
-    let closed = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
-    let offline = pull(
-        &format!("http://127.0.0.1:{closed}/sources"),
-        &bundle.0,
-        &["items"],
-    );
+    let offline = pull(&registry::unreachable(), &bundle.0, &["items"]);
     refused_with(&offline, "CLY-SOURCE-PULL-OFFLINE");
     assert!(
         err(&offline).contains("CLYOTE_SOURCES_URL"),
@@ -409,7 +325,7 @@ fn a_server_that_cannot_be_reached_and_one_that_answers_an_error_have_their_own_
         err(&offline)
     );
 
-    let mirror = Mirror::start();
+    let mirror = mirror();
     mirror.put("/sources/index.json", 503, "busy");
     refused_with(
         &pull(&mirror.url(), &bundle.0, &["items"]),
@@ -438,7 +354,7 @@ fn plain_http_is_refused_for_a_mirror_that_is_not_on_this_machine() {
 
 #[test]
 fn a_failed_pull_writes_one_event_that_names_no_address() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     let bundle = Bundle::new();
     let output = pull(&mirror.url(), &bundle.0, &["nothing@1.2.3"]);
     refused_with(&output, "CLY-SOURCE-PULL-ID-UNKNOWN");
@@ -458,7 +374,7 @@ fn a_failed_pull_writes_one_event_that_names_no_address() {
 
 #[test]
 fn a_version_with_a_sidecar_writes_both_files_and_a_bad_sidecar_writes_none() {
-    let mirror = Mirror::start();
+    let mirror = mirror();
     mirror.put("/sources/pairs/0.1.0/pairs.pb", 200, "not the descriptor");
     let bundle = Bundle::new();
     let refused = pull(&mirror.url(), &bundle.0, &["pairs"]);

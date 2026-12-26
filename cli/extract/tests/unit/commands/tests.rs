@@ -12,7 +12,10 @@ fn destination_failures(destination: &str, output: &str) -> Vec<clyote_core::Dia
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     fixture.write(
         "manifests/pokeapi/manifest.yaml",
-        &std::fs::read_to_string(repo.join("sources/pokeapi/0.1.0/manifest.yaml")).unwrap(),
+        &std::fs::read_to_string(
+            repo.join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
+        )
+        .unwrap(),
     );
     let pipeline = fixture.write(
         "pipelines/pipeline.yaml",

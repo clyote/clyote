@@ -458,7 +458,10 @@ mod tests {
             ),
             (
                 "_clyote/config/manifests/pokeapi/manifest.yaml".into(),
-                std::fs::read(root.join("sources/pokeapi/0.1.0/manifest.yaml")).unwrap(),
+                std::fs::read(
+                    root.join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
+                )
+                .unwrap(),
             ),
         ])
     }
@@ -573,8 +576,8 @@ mod tests {
         .unwrap();
         let from_local =
             clyote_core::load_pipeline(&local.pipeline, clyote_core::LoadScope::All, None).unwrap();
-        let image_source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml");
+        let image_source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
         assert_eq!(
             from_bucket.source_bytes,
             std::fs::read(image_source).unwrap()

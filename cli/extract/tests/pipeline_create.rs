@@ -199,7 +199,7 @@ fn creates_offline_and_a_second_run_is_refused_until_forced() {
     let before = files(&repo);
     assert_eq!(
         before[Path::new("manifests/pokeapi/manifest.yaml")],
-        include_bytes!("../../../sources/pokeapi/0.1.0/manifest.yaml")
+        include_bytes!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml")
     );
     let again = workspace.run_local(&[]);
     assert!(refused(&again).contains("CLY-PIPELINE-WRITE-REFUSED"));
@@ -610,7 +610,8 @@ streams:
 #[test]
 fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
     let notice = "manifests/pokeapi/manifest.yaml of this project is used, not the version packaged in clyote.";
-    let shipped = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
+    let shipped =
+        include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
     // A newer version than the packaged one, as `create manifest --from-registry` leaves it.
     let newer = shipped.replacen("version: 0.1.0", "version: 0.1.1", 1);
     assert_ne!(newer, shipped);
@@ -981,7 +982,8 @@ fn a_manifest_that_declares_dynamic_streams_or_is_invalid_leaves_existing_files_
     let workspace = Workspace::new();
     success(&workspace.run_local(&["--yes"]));
     let before = files(&workspace.repo());
-    let shipped = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
+    let shipped =
+        include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
     for (id, text) in [
         ("dynamic", format!("{shipped}\ndynamic_streams: []\n")),
         ("invalid", shipped.replace("method: GET", "method: INVALID")),
@@ -1042,8 +1044,9 @@ fn pipeline_create_never_contacts_the_manifest_endpoint_or_proxy() {
         .as_ref()
         .map(|listener| listener.local_addr().unwrap().to_string())
         .unwrap_or_else(|| "127.0.0.1:1".to_owned());
-    let source = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml")
-        .replace("https://pokeapi.co/api/v2/", &format!("https://{address}/"));
+    let source =
+        include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml")
+            .replace("https://pokeapi.co/api/v2/", &format!("https://{address}/"));
     workspace.manifest("offline", &source);
     let mut flags = workspace.local();
     flags[1] = "offline".into();

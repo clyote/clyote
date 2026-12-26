@@ -12,7 +12,7 @@ fn first_line(blocks: &str) -> String {
     std::fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../sources/pokeapi/0.1.0/manifest.yaml"
+            "/../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
         ),
         root.join("manifests/pokeapi/manifest.yaml"),
     )
@@ -68,7 +68,7 @@ fn manifests_only(more: &str) -> std::path::PathBuf {
     std::fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../sources/pokeapi/0.1.0/manifest.yaml"
+            "/../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
         ),
         root.join("manifests/pokeapi/manifest.yaml"),
     )

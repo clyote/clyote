@@ -864,7 +864,7 @@ fn validate_reports_the_digests_of_its_documents_without_rewriting_the_source() 
     fs::create_dir_all(dir.0.join("pipelines")).unwrap();
     fs::create_dir_all(dir.0.join("destinations/gcs")).unwrap();
     let source = dir.write(
-        "sources/pokeapi/0.1.0/manifest.yaml",
+        "core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml",
         source_yaml("").as_bytes(),
     );
     let source_bytes = fs::read(&source).unwrap();

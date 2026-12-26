@@ -38,7 +38,9 @@ impl Project {
         fs::create_dir_all(&manifest_dir).unwrap();
         fs::write(
             manifest_dir.join("manifest.yaml"),
-            include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml"),
+            include_str!(
+                "../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
+            ),
         )
         .unwrap();
         fs::create_dir(root.join("pipelines")).unwrap();

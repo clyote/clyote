@@ -17,7 +17,7 @@ fn sample_show_prints_the_rows_it_read() {
     fs::create_dir_all(&manifests).unwrap();
     fs::create_dir_all(&pipelines).unwrap();
     fs::copy(
-        repository.join("sources/pokeapi/0.1.0/manifest.yaml"),
+        repository.join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
         manifests.join("manifest.yaml"),
     )
     .unwrap();
@@ -70,7 +70,7 @@ fn sample_replays_a_source_with_a_secret_whose_variable_is_not_set() {
     fs::write(
         manifests.join("manifest.yaml"),
         edited(
-            repository.join("sources/pokeapi/0.1.0/manifest.yaml"),
+            repository.join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
             "  properties:\n",
             "  properties:\n    token: {type: string, secret: true}\n",
         )
