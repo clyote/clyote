@@ -132,10 +132,26 @@ fn an_absent_probe_leaves_no_key_and_a_falsy_probe_value_is_kept_as_it_is() {
 }
 
 #[test]
-fn a_probe_through_an_array_or_a_scalar_captures_nothing_and_still_selects() {
+fn a_probe_through_a_list_keeps_only_that_the_list_holds_items() {
+    let set = probes(&[&["meta", "next"]]);
+    for (body, kept) in [
+        (
+            &br#"{"meta":[{"next":"x"},{"next":"y"}],"items":[{"id":1}]}"#[..],
+            json!({"meta": [null]}),
+        ),
+        (&br#"{"meta":[],"items":[{"id":1}]}"#[..], Value::Null),
+    ] {
+        let walked = walk(body, &["items"], Some(&set), 10);
+        assert!(walked.result.is_ok());
+        assert_eq!(walked.records, vec![json!({"id":1})]);
+        assert_eq!(walked.captured, kept);
+    }
+}
+
+#[test]
+fn a_probe_through_a_scalar_captures_nothing_and_still_selects() {
     let set = probes(&[&["meta", "next"]]);
     for body in [
-        &br#"{"meta":[{"next":"x"}],"items":[{"id":1}]}"#[..],
         &br#"{"meta":5,"items":[{"id":1}]}"#[..],
         &br#"{"meta":1.5,"items":[{"id":1}]}"#[..],
         &br#"{"meta":"text","items":[{"id":1}]}"#[..],

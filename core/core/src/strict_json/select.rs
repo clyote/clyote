@@ -301,6 +301,21 @@ impl<'de> DeserializeSeed<'de> for ProbeSeed<'_> {
     }
 }
 
+/// Discard a list under the strict rules, and say whether it holds any item.
+fn discard_list<'de, A>(mut items: A, guard: &RetainedGuard) -> Result<bool, A::Error>
+where
+    A: SeqAccess<'de>,
+{
+    let mut any = false;
+    while items
+        .next_element_seed(StrictDiscardSeed { guard })?
+        .is_some()
+    {
+        any = true;
+    }
+    Ok(any)
+}
+
 /// A value under a probe that continues through it. An object is walked with the probes below its
 /// keys; every other value is discarded exactly as [`StrictDiscardVisitor`] discards it.
 struct ProbeVisitor<'a> {
@@ -348,11 +363,18 @@ impl<'de> Visitor<'de> for ProbeVisitor<'_> {
         StrictDiscardVisitor { guard: self.guard }.visit_string(value)
     }
 
+    /// A list where the probes expect an object: nothing below it is kept, only that it holds
+    /// items, so that a cursor path that meets it is refused as on a page held whole.
     fn visit_seq<A>(self, sequence: A) -> Result<Self::Value, A::Error>
     where
         A: SeqAccess<'de>,
     {
-        StrictDiscardVisitor { guard: self.guard }.visit_seq(sequence)
+        if discard_list(sequence, self.guard)? {
+            self.probes
+                .sink
+                .store(self.location.as_slice(), Value::Array(vec![Value::Null]));
+        }
+        Ok(())
     }
 
     fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
@@ -450,7 +472,13 @@ impl<'de> Visitor<'de> for EnvelopeVisitor<'_> {
     where
         A: SeqAccess<'de>,
     {
-        StrictDiscardVisitor { guard: self.guard }.visit_seq(sequence)
+        let probed = matches!(self.probes.node, ProbeNode::Paths { .. });
+        if discard_list(sequence, self.guard)? && probed {
+            self.probes
+                .sink
+                .store(self.location.as_slice(), Value::Array(vec![Value::Null]));
+        }
+        Ok(())
     }
 
     fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>

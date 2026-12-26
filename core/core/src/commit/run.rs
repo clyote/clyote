@@ -563,7 +563,8 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
             if let crate::execution::CommittedExecutionError::Execution(
                 inner @ (ExecutionError::CursorUnreadable { .. }
                 | ExecutionError::CursorNotPutBack { .. }
-                | ExecutionError::AddedValueNotScalar(_)),
+                | ExecutionError::AddedValueNotScalar(_)
+                | ExecutionError::CursorPathList { .. }),
             ) = &error
             {
                 eprintln!("run {run_id}: {inner}");

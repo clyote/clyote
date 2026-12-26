@@ -1426,6 +1426,11 @@ pagination:
   a bad response; build the token with an `expression` that writes the composite value as text.
   A token longer than 16 KiB stops the run with `CLY-RUN-BUDGET`, and a token seen twice in one
   read stops it with `CLY-EXECUTION-PAGE-TOKEN-REPEATED`.
+- `cursor_path` and `next_url_path` step into a list the way `records_path` does, by the position of
+  the item: `[data, boards, "0", items_page, cursor]`. A path that asks a list for a name
+  (`[data, boards, items_page, cursor]` where `boards` is a list) stops the run with
+  `CLY-EXECUTION-CURSOR-PATH-LIST`, so no read ends after its first page without a word. An empty
+  list there is the last page.
 - `start_cursor` is the cursor the first request sends, for an API that expects one from the
   start: `pagination: {type: cursor, cursor_path: [next], param: cursor, start_cursor: "*"}`. It is
   sent as written, goes where `param` goes, and needs `type: cursor`. An API that hands it back as

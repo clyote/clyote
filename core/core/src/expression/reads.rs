@@ -1,5 +1,6 @@
 //! What a template reads, asked of the template without running it: the components, slice and
 //! config keys, the context it needs, and whether it reads the clock.
+use super::syntax::list_position;
 use super::{EXTRA_FIELDS, Expr, Op, PageRoot, Part, Segment, Template};
 
 /// The secrets a URL template reads plainly, and whether it also reads a literal sibling of one.
@@ -270,10 +271,12 @@ impl Template {
         let mut paths = Vec::new();
         for node in self.nodes() {
             if let Expr::Page(PageRoot::Response, segments) = node {
-                // Only object keys: an empty path is the whole document, and an index is an array.
+                // Only object keys: an empty path is the whole document, and an index, written as
+                // a number or as a key of digits, is an array.
                 let keys: Option<Vec<String>> = segments
                     .iter()
                     .map(|segment| match segment {
+                        Segment::Key(key) if list_position(key).is_some() => None,
                         Segment::Key(key) | Segment::KeyOr(key, _) => Some(key.clone()),
                         Segment::Index(_) | Segment::FromEnd(_) => None,
                     })

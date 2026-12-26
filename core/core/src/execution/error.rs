@@ -610,6 +610,12 @@ pub enum ExecutionError {
     /// A `RequestPath` next-page URL left the stream's base URL origin, or
     /// carried userinfo or a fragment.
     NextPageUrlRejected,
+    /// The path of a cursor pagination asks a list of the response for a name, so it reads no
+    /// token on any page. Holds the list's path and the name, both as the manifest writes them.
+    CursorPathList {
+        list: String,
+        name: String,
+    },
     /// The OAuth token endpoint could not be reached or answered with a
     /// non-2xx status.
     OAuthTokenEndpoint,
@@ -807,6 +813,7 @@ impl ExecutionError {
             Self::Lease => FailureKind::Lease,
             Self::Mapping(_) => FailureKind::Mapping,
             Self::NextPageUrlRejected
+            | Self::CursorPathList { .. }
             | Self::RequestWindowSplitNoProgress(_)
             | Self::RequestWindowSplitAfterDelivery => FailureKind::Pagination,
             Self::OAuthTokenEndpoint
@@ -901,6 +908,7 @@ impl ExecutionError {
             Self::CheckpointAppendIdentityMismatch => "CLY-COMMIT-APPEND-IDENTITY-MISMATCH",
             Self::RequestWindowSplitRequested => "CLY-EXECUTION-REQUEST-WINDOW-SPLIT-REQUESTED",
             Self::NextPageUrlRejected => "CLY-EXECUTION-NEXT-PAGE-URL-REJECTED",
+            Self::CursorPathList { .. } => "CLY-EXECUTION-CURSOR-PATH-LIST",
             Self::OAuthTokenEndpoint => "CLY-EXECUTION-OAUTH-TOKEN-ENDPOINT",
             Self::OAuthTokenMalformed => "CLY-EXECUTION-OAUTH-TOKEN-MALFORMED",
             Self::OAuthTokenMissing => "CLY-EXECUTION-OAUTH-TOKEN-MISSING",
@@ -1056,6 +1064,12 @@ impl std::fmt::Display for ExecutionError {
                 "{}: the committed rows of a folder could not be read, so the window was not deduplicated and nothing of it was committed. Run the repair again.",
                 self.code()
             ),
+            Self::CursorPathList { list, name } => write!(
+                f,
+                "{}: `{list}` is a list in the response, so `{name}` reads nothing there and the pages after the first would be lost. In `cursor_path`, put the position of the item after `{}` (\"0\" is the first).",
+                self.code(),
+                list.rsplit('.').next().unwrap_or(list)
+            ),
             Self::CursorUnreadable { stream, field } => write!(
                 f,
                 "{}: the records of stream `{stream}` hold values in `{field}`, and not one is in a form the run reads. Add the form the source sends to incremental.read_formats.",
@@ -1123,6 +1137,8 @@ pub fn retry_class(
         ) => "input",
         Some("CLY-MYSQL-CDC-SETTINGS" | "CLY-MYSQL-CDC-PRIVILEGE") => "config",
         Some(code) if code.starts_with("CLY-MANIFEST-") => "input",
+        // The manifest names the path until somebody changes it.
+        Some("CLY-EXECUTION-CURSOR-PATH-LIST") => "input",
         Some("CLY-PROTECT-KEY-INVALID") => "config",
         // The data is of another contract until the program or the place is another.
         Some(crate::commit::VERSION_MISSING | crate::commit::VERSION_NEWER) => "config",

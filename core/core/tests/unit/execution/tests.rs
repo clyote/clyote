@@ -20,6 +20,8 @@ mod control_metadata;
 mod count_pagination_items;
 #[path = "tests/cursor_ceiling.rs"]
 mod cursor_ceiling;
+#[path = "tests/cursor_path_list.rs"]
+mod cursor_path_list;
 #[path = "tests/cursor_values.rs"]
 mod cursor_values;
 #[path = "tests/freshness.rs"]
