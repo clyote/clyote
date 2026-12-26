@@ -251,7 +251,6 @@ fn the_project_is_the_configuration_folder_when_only_it_has_pipelines() {
     assert_eq!(at(), here.0);
 }
 
-#[cfg(feature = "http")]
 #[test]
 fn a_look_is_two_requests_of_public_files() {
     let server = registry::published();
@@ -272,7 +271,6 @@ fn a_look_is_two_requests_of_public_files() {
 
 /// Nothing of the machine or the project goes with a request: its headers name the server, this
 /// program and its version, and what kind of answer is taken.
-#[cfg(feature = "http")]
 #[test]
 fn a_request_carries_no_identifier() {
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
@@ -318,7 +316,6 @@ fn a_request_carries_no_identifier() {
     );
 }
 
-#[cfg(feature = "http")]
 #[test]
 fn a_server_that_does_not_answer_is_not_waited_for() {
     // Accepts the connection in the queue of the system and never reads it.

@@ -63,6 +63,10 @@ pub(crate) mod state;
 pub(crate) mod state_show;
 pub(crate) mod status;
 pub(crate) mod telemetry;
+#[cfg(feature = "http")]
+pub(crate) mod update;
+#[cfg(not(feature = "http"))]
+#[path = "update_not_built.rs"]
 pub(crate) mod update;
 pub(crate) mod validate;
 pub(crate) mod values;

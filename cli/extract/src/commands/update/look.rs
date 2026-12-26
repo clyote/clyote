@@ -98,18 +98,10 @@ pub(super) struct Found {
 pub(super) type Get = dyn Fn(&str, usize, bool) -> Result<Vec<u8>, FetchFault> + Sync;
 
 /// The client of a look that gives up after `limit`.
-#[cfg(feature = "http")]
 pub(super) fn client_within(
     limit: Duration,
 ) -> impl Fn(&str, usize, bool) -> Result<Vec<u8>, FetchFault> + Send + Sync + 'static {
     move |url, most, own| source_pull::download_within(url, most, own, limit)
-}
-
-#[cfg(not(feature = "http"))]
-pub(super) fn client_within(
-    _limit: Duration,
-) -> impl Fn(&str, usize, bool) -> Result<Vec<u8>, FetchFault> + Send + Sync + 'static {
-    |_, _, _| Err(FetchFault::Unreachable)
 }
 
 /// The `x.y.z` of the tag of the newest release.

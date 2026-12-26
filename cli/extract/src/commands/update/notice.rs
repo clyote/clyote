@@ -263,10 +263,7 @@ impl UpdateNotice {
     }
 
     fn watch(args: &[OsString], child: bool) -> Option<(Watch, Option<PathBuf>)> {
-        if !cfg!(feature = "http")
-            || child
-            || args.get(1).is_some_and(|word| word == forward::CHILD)
-        {
+        if child || args.get(1).is_some_and(|word| word == forward::CHILD) {
             return None;
         }
         let image = std::env::current_exe()

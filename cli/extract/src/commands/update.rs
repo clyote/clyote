@@ -2,7 +2,6 @@
 //! published source the Pipelines of the project name with the newest version this program
 //! supports, each with what to run or write. It changes no file of the project and never replaces
 //! the program. [`notice`] is the line at the end of another command that sends a person here.
-#![cfg_attr(not(feature = "http"), allow(dead_code))]
 use super::source_index::Version;
 use clyote_core::product::{DISPLAY_NAME, command::CLI, release};
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS};
@@ -222,14 +221,6 @@ fn project_folder(here: PathBuf, config: &Path) -> PathBuf {
 
 /// `clyote update`.
 pub(crate) fn run(args: UpdateArgs, json: bool) -> ExitCode {
-    if !cfg!(feature = "http") {
-        return clyote_runtime::exit::command_not_compiled(
-            clyote_core::product::binary::CLI,
-            "update",
-            "http",
-            json,
-        );
-    }
     let asked = args.dir.is_some();
     let mut dir = match super::bundle_dir(args.dir, json) {
         Ok(dir) => dir,
