@@ -455,14 +455,21 @@ pub(crate) fn newest_published(id: &str) -> Option<String> {
         .map(|entry| entry.version.clone())
 }
 
+/// The span of one download of a published manifest, whichever command asks for it.
+#[cfg(feature = "http")]
+pub(super) fn pull_span() -> clyote_runtime::telemetry::Operation {
+    use clyote_runtime::telemetry::Operation;
+    Operation::start("clyote.source.pull", &[])
+}
+
 /// The version `asked` names (`id` or `id@x.y.z`, the newest this binary supports without one),
 /// downloaded into memory and verified, under the span `clyote.source.pull`. A failure ends the
 /// span with its code, counts a start failure and writes the `clyote_source_pull_failed` event.
 #[cfg(feature = "http")]
 pub(crate) fn published(asked: &str) -> Result<Published, Refusal> {
-    use clyote_runtime::telemetry::{Operation, record_start_failure};
+    use clyote_runtime::telemetry::record_start_failure;
     let request = source_pull::Request::parse(asked)?;
-    let operation = Operation::start(clyote_core::product::telemetry::SOURCE_PULL, &[]);
+    let operation = pull_span();
     let done = source_pull::with_registry(|base, fetch| {
         source_pull::version(&request, base, Version::running(), fetch)
     });
@@ -758,12 +765,12 @@ fn pull_traced(
     plan: bool,
     json: bool,
 ) -> Result<(), String> {
-    use clyote_runtime::telemetry::{Operation, ProcessTelemetry, record_start_failure};
+    use clyote_runtime::telemetry::{ProcessTelemetry, record_start_failure};
     let _telemetry = ProcessTelemetry::from_environment(
         clyote_core::product::binary::CLI,
         env!("CARGO_PKG_VERSION"),
     );
-    let operation = Operation::start("clyote.source.pull", &[]);
+    let operation = pull_span();
     match pull(argument, name, dir, replace, plan, json) {
         Ok(()) => {
             operation.finish("succeeded");

@@ -293,9 +293,18 @@ fn missing_and_misplaced_ids_are_refused_where_they_are_written() {
         "/destination/manifest",
     );
 
-    // `official:` and every other way to name a file are no ids.
+    // A published source is named with its version.
+    let mut unversioned = pipeline_json();
+    unversioned["source"]["manifest"] = "official:pokeapi".into();
+    refused_with(
+        &at(&unversioned),
+        "CLY-SOURCE-OFFICIAL-UNVERSIONED",
+        "pipeline",
+        "/source/manifest",
+    );
+    // A file and every other text are no ids; a destination is never `official:`.
     for (slot, id) in [
-        ("source", "official:pokeapi"),
+        ("destination", "official:gcs@0.1.0"),
         ("source", "../pokeapi"),
         ("source", "a/b"),
         ("source", "Pokeapi"),
