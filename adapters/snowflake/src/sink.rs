@@ -106,6 +106,14 @@ pub(crate) struct Stream {
     pub identity: clyote_core::mapping::OutputIdentity,
 }
 
+/// The columns of a stream's own schema, the identity its table is written under, and the
+/// columns that hold encoded values.
+pub(crate) struct Shape {
+    pub columns: Vec<Column>,
+    pub identity: clyote_core::mapping::OutputIdentity,
+    pub encoded: BTreeSet<String>,
+}
+
 impl Stream {
     pub(crate) fn new(
         descriptor: SelectedStreamDescriptor,
@@ -113,10 +121,13 @@ impl Stream {
         mode: WriteMode,
         pipeline: &str,
         attempt: &str,
-        encoded: BTreeSet<String>,
-        columns: Vec<Column>,
-        identity: clyote_core::mapping::OutputIdentity,
+        shape: Shape,
     ) -> Self {
+        let Shape {
+            columns,
+            identity,
+            encoded,
+        } = shape;
         Self {
             stage: stage_name(pipeline, &descriptor.stream_key, attempt),
             marker: marker(pipeline, &descriptor.stream_key),
@@ -215,9 +226,11 @@ impl Sink {
                         config.mode,
                         pipeline,
                         attempt,
-                        encoded,
-                        columns,
-                        identity,
+                        Shape {
+                            columns,
+                            identity,
+                            encoded,
+                        },
                     ),
                 ))
             })
