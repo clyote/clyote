@@ -194,6 +194,30 @@ impl Publisher<'_> {
         self.api.execute(sql, parameters, self.end, self.cancel)
     }
 
+    /// Whether a target table is there and has a row. Asked only for a stream that would leave
+    /// its table empty, before anything is created or written.
+    pub(crate) fn holds_rows(&mut self, name: &str) -> Result<bool, SqlError> {
+        let information =
+            planner::qualified(&[self.config.catalog.as_str(), "information_schema", "tables"])
+                .map_err(|_| SqlError::InvalidPlan)?;
+        let found = self.execute(
+            &format!(
+                "SELECT table_name FROM {information} WHERE table_schema = lower(:schema) AND table_name = lower(:name)"
+            ),
+            &[
+                Parameter::string("schema", &self.config.schema),
+                Parameter::string("name", name),
+            ],
+        )?;
+        if found.is_empty() {
+            return Ok(false);
+        }
+        let table = self.config.table(name).map_err(|_| SqlError::InvalidPlan)?;
+        Ok(!self
+            .execute(&format!("SELECT 1 FROM {table} LIMIT 1"), &[])?
+            .is_empty())
+    }
+
     /// Create the control row and every target table, add the record's new columns, and check
     /// each table. The data is not written here. `pointer` is the commit pointer the control store
     /// holds: a control row that does not belong with it is refused before a target table is

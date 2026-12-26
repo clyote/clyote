@@ -268,26 +268,6 @@ pub fn run_databricks<O: ObjectPort>(
                     .try_fold(0_u64, |sum, output| sum.checked_add(output.records))
                     .ok_or_else(|| commit(CommitError::InvalidPreparedOutput))?;
 
-                signals::set_step("empty_overwrite_check");
-                if config.reject_empty_overwrite
-                    && outputs.iter().any(|output| {
-                        matches!(
-                            output.mode,
-                            WriteMode::Overwrite | WriteMode::OverwriteDeduped
-                        ) && output.records == 0
-                    })
-                {
-                    control
-                        .finish_failed(
-                            context.clock.now(),
-                            TerminalStatus::Failed,
-                            "empty_overwrite",
-                        )
-                        .map_err(commit)?;
-                    failure = Some("empty_overwrite");
-                    return Err(CommittedExecutionError::Execution(ExecutionError::Sink));
-                }
-
                 let budget = control
                     .supervise_lease(context.clock.now(), context.publisher_budget)
                     .map_err(commit)?;
@@ -297,6 +277,39 @@ pub fn run_databricks<O: ObjectPort>(
                     end: Instant::now() + budget,
                     cancel,
                 };
+                // An overwrite with no row loses nothing where the table is not there or has
+                // none. Only a table with rows refuses it.
+                signals::set_step("empty_overwrite_check");
+                for output in outputs.iter().filter(|output| {
+                    config.reject_empty_overwrite
+                        && matches!(
+                            output.mode,
+                            WriteMode::Overwrite | WriteMode::OverwriteDeduped
+                        )
+                        && output.records == 0
+                }) {
+                    let code = match publisher.holds_rows(&output.target.table) {
+                        Ok(false) => continue,
+                        Ok(true) => "empty_overwrite_rejected",
+                        Err(error) => error.code(),
+                    };
+                    control
+                        .finish_failed(context.clock.now(), TerminalStatus::Failed, code)
+                        .map_err(commit)?;
+                    failure = Some(code);
+                    if code != "empty_overwrite_rejected" {
+                        return Err(CommittedExecutionError::Execution(ExecutionError::Sink));
+                    }
+                    clyote_core::destinations::note_empty_overwrite(
+                        &output.stream,
+                        "its table",
+                        true,
+                    );
+                    return Err(CommittedExecutionError::Execution(
+                        ExecutionError::EmptyOverwriteRejected,
+                    ));
+                }
+
                 // Nothing is written to the data before this point: a failure here ends the run.
                 signals::set_step("prepare_tables");
                 let expected = match publisher.prepare(pipeline, &outputs, &pointer) {
