@@ -150,7 +150,7 @@ pub(super) struct Cache {
     pub(super) looked_at: u64,
     /// When a person was last told of something newer.
     pub(super) said_at: u64,
-    /// The registry the index came from.
+    /// The registry the index came from, without the user and password its address may hold.
     pub(super) registry: String,
     /// The newest release, `x.y.z`.
     pub(super) release: Option<String>,
@@ -186,9 +186,10 @@ impl Cache {
 
     /// Forgets the index of another registry than `registry`.
     pub(super) fn of_registry(&mut self, registry: &str) {
+        let registry = without_userinfo(registry);
         if self.registry != registry {
             self.index = None;
-            registry.clone_into(&mut self.registry);
+            self.registry = registry;
         }
     }
 
@@ -210,6 +211,16 @@ impl Cache {
     pub(super) fn index(&self) -> Option<Index> {
         Index::parse(self.index.as_deref()?.as_bytes()).ok()
     }
+}
+
+/// `address` without the `user:password@` in front of its host, which is never written down.
+pub(super) fn without_userinfo(address: &str) -> String {
+    let Some((scheme, rest)) = address.split_once("://") else {
+        return address.to_owned();
+    };
+    let authority = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = rest[..authority].rfind('@').map_or(0, |at| at + 1);
+    format!("{scheme}://{}", &rest[host..])
 }
 
 /// The file of the cache: below `XDG_CACHE_HOME` when it is an absolute folder, else below the
