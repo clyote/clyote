@@ -101,6 +101,8 @@ pub mod telemetry {
     pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
     pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";
     pub const REMOVE_STAGE: &str = "clyote.remove.stage";
+    /// The span of one download of a published manifest.
+    pub const SOURCE_PULL: &str = "clyote.source.pull";
     /// The spans of `clyote validate` with the word that says what is checked.
     pub const VALIDATE_PIPELINE: &str = "clyote.validate.pipeline";
     pub const VALIDATE_MANIFEST: &str = "clyote.validate.manifest";

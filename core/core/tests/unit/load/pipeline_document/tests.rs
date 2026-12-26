@@ -160,20 +160,38 @@ fn a_pipeline_in_memory_without_a_destination_is_refused() {
     assert_eq!(codes, ["CLY-PIPELINE-DESTINATION-REQUIRED"]);
 }
 
-/// `official:` named a manifest shipped in the image. It is no manifest id: a Pipeline names a
-/// manifest of its bundle.
+/// `official:` names one version of a published source, never a file name or an id: without the
+/// version it is refused for that, and a destination takes neither form.
 #[test]
-fn an_official_manifest_name_is_not_an_id() {
-    for retired in ["official:pokeapi", "official:", "local.yaml"] {
+fn an_official_name_needs_its_version_and_no_other_text_is_an_id() {
+    let found = |block: &str, written: &str| -> Vec<(&'static str, String)> {
         let mut pipeline = pipeline_document();
-        pipeline["source"]["manifest"] = json!(retired);
-        let errors = crate::documents::check_pipeline_blocks(&pipeline).unwrap_err();
-        let found: Vec<(&str, &str)> = errors
-            .iter()
-            .map(|error| (error.code, error.path.as_str()))
-            .collect();
-        assert_eq!(found, [("CLY-DOCUMENT-ID-INVALID", "/source/manifest")]);
+        pipeline[block]["manifest"] = json!(written);
+        match crate::documents::check_pipeline_blocks(&pipeline) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors
+                .iter()
+                .map(|error| (error.code, error.path.clone()))
+                .collect(),
+        }
+    };
+    let at = |code, block: &str| vec![(code, format!("/{block}/manifest"))];
+    assert!(found("source", "official:pokeapi@0.1.0").is_empty());
+    assert_eq!(
+        found("source", "official:pokeapi"),
+        at("CLY-SOURCE-OFFICIAL-UNVERSIONED", "source")
+    );
+    for written in ["official:", "official:pokeapi@1", "local.yaml"] {
+        assert_eq!(
+            found("source", written),
+            at("CLY-DOCUMENT-ID-INVALID", "source"),
+            "{written}"
+        );
     }
+    assert_eq!(
+        found("destination", "official:local@0.1.0"),
+        at("CLY-DOCUMENT-ID-INVALID", "destination")
+    );
 }
 
 #[test]

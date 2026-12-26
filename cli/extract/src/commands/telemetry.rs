@@ -606,7 +606,7 @@ impl Telemetry {
             let mut span = active.tracer.build_with_context(
                 active
                     .tracer
-                    .span_builder("clyote.source.pull")
+                    .span_builder(clyote_core::product::telemetry::SOURCE_PULL)
                     .with_start_time(started),
                 &opentelemetry::Context::current(),
             );

@@ -27,7 +27,11 @@ impl Bundle {
         let path = std::env::temp_dir().join(format!("clyote-add-unit-{}", uuid::Uuid::new_v4()));
         let fixture =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pipeline-create-pokeapi");
-        for relative in ["manifests/pokeapi/manifest.yaml", "product.lock"] {
+        for relative in [
+            "manifests/official/pokeapi/0.1.0/manifest.yaml",
+            "manifests/official/pokeapi/0.1.0/registry.json",
+            "product.lock",
+        ] {
             copy(&fixture, &path, relative);
         }
         copy(&fixture, &path, "pipelines/pokemon/pipeline.yaml");
@@ -97,9 +101,20 @@ fn a_planned_stage_works_on_a_folder_that_cannot_be_written() {
 #[test]
 fn a_stage_reads_only_the_streams_the_pipeline_selects() {
     let bundle = Bundle::new();
-    // A second stream of the source that the Pipeline does not select, with no primary key.
+    // A second stream of the source that the Pipeline does not select, with no primary key. A
+    // published file is not edited, so the Pipeline reads a manifest of the project.
+    let published = bundle
+        .0
+        .join("manifests/official/pokeapi/0.1.0/manifest.yaml");
     let manifest = bundle.0.join("manifests/pokeapi/manifest.yaml");
-    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    let mut text = std::fs::read_to_string(published).unwrap();
+    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    let pipeline = std::fs::read_to_string(bundle.pipeline()).unwrap();
+    std::fs::write(
+        bundle.pipeline(),
+        pipeline.replace("manifest: official:pokeapi@0.1.0", "manifest: pokeapi"),
+    )
+    .unwrap();
     text.push_str(
         "  - name: berry\n    path: berry\n    method: GET\n    records_path:\n      - results\n    schema:\n      type: object\n",
     );

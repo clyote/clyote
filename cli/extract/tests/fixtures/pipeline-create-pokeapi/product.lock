@@ -1,7 +1,7 @@
 {
   "api_version": "clyote/v1",
   "manifests": {
-    "manifests/pokeapi/manifest.yaml": "f6e6f268bdfe384c5eef3dc9a8277ae787b05b2ae45f5778b71745bf6cebf66c"
+    "official:pokeapi@0.1.0": "f6e6f268bdfe384c5eef3dc9a8277ae787b05b2ae45f5778b71745bf6cebf66c"
   },
   "clyote_version": "0.0.1",
   "schemas_sha256": "d8f4f5668eb5f7f8a9ce8079293cc44656e44eef14400f5fb481e6dfac3d719f"

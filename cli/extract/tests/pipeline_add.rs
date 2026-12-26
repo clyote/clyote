@@ -370,10 +370,19 @@ fn a_stage_of_each_kind_reads_the_table_of_a_transform_stage() {
     assert_eq!(bundle.files(), before);
 }
 
-/// A Pipeline with its keys at the top takes a stage of each kind too.
+/// A Pipeline with its keys at the top takes a stage of each kind too, as a project of 0.1.x
+/// wrote it: the manifest is the project's, under its plain id.
 #[test]
 fn a_stage_is_added_to_a_pipeline_with_its_keys_at_the_top() {
     let bundle = Bundle::new();
+    std::fs::create_dir_all(bundle.0.join("manifests/pokeapi")).unwrap();
+    std::fs::copy(
+        bundle
+            .0
+            .join("manifests/official/pokeapi/0.1.0/manifest.yaml"),
+        bundle.0.join("manifests/pokeapi/manifest.yaml"),
+    )
+    .unwrap();
     let old = "api_version: clyote/v1\nkind: pipeline\nid: pokemon\nsource:\n  manifest: pokeapi\ndestination:\n  manifest: gcs\n  config:\n    bucket: example-bucket\n    format: parquet\nstreams:\n  - name: pokemon\n    sync_mode: full_refresh\noutput:\n  write_mode: overwrite\n";
     std::fs::write(bundle.pipeline(), old).unwrap();
     succeeded(&bundle.add(&["--kind", "transform"]));
