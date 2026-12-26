@@ -165,15 +165,35 @@ fn pointer(store: &GcsObjectStore<FakeStorage>) -> CommitPointer {
     serde_json::from_slice(&store.client().control[POINTER].bytes).unwrap()
 }
 
+/// The target of the empty stream, as `tables.get` answers it, with `rows` rows.
+fn target_with_rows(
+    config: &crate::bigquery_planner::DestinationConfig,
+    rows: &str,
+) -> BigQueryHttpResponse {
+    let mut table = owned_by_scoped(
+        config.table_definition(&["id".into()]).unwrap(),
+        "legacy",
+        "conn",
+    );
+    table["numRows"] = json!(rows);
+    ok(table.to_string().into_bytes())
+}
+
 #[test]
-fn bigquery_overwrite_refuses_one_empty_stream_by_default_before_any_effect() {
+fn bigquery_overwrite_refuses_to_empty_a_table_with_rows_before_any_effect() {
     for mode in ["overwrite", "overwrite_deduped"] {
         let config = config(mode, None);
         let (mut store, generation, fence) = claim(&[FIRST, SECOND]);
         let before_control = store.client().control.clone();
         let before_writes = store.client().requests.clone();
         let before_cas = store.client().cas_calls;
-        let mut client = BigQueryRestClient::new(FakeBigQueryHttp::default(), FakeBigQueryAuth);
+        let mut client = BigQueryRestClient::new(
+            FakeBigQueryHttp {
+                responses: VecDeque::from([target_with_rows(&config, "3")]),
+                ..Default::default()
+            },
+            FakeBigQueryAuth,
+        );
         let result = publish(
             &mut client,
             &mut store,
@@ -191,9 +211,15 @@ fn bigquery_overwrite_refuses_one_empty_stream_by_default_before_any_effect() {
             BigQueryApiError::EmptyOverwriteRejected.diagnostic_code(),
             Some("empty_overwrite_rejected")
         );
-        assert!(
-            client.http.requests.is_empty(),
-            "{mode}: no provider request"
+        assert_eq!(
+            client
+                .http
+                .requests
+                .iter()
+                .map(|(method, _, _, _)| *method)
+                .collect::<Vec<_>>(),
+            [BigQueryHttpMethod::Get],
+            "{mode}: the table is only read"
         );
         assert!(
             client.http.metadata_preflight_requests.is_empty(),
@@ -215,6 +241,37 @@ fn bigquery_overwrite_refuses_one_empty_stream_by_default_before_any_effect() {
             "{mode}: no pointer CAS"
         );
         assert!(pointer(&store).active_run.is_some());
+    }
+}
+
+#[test]
+fn bigquery_overwrite_takes_an_empty_stream_for_a_table_with_no_row() {
+    for mode in ["overwrite", "overwrite_deduped"] {
+        let config = config(mode, None);
+        let (mut store, generation, fence) = claim(&[FIRST]);
+        let mut responses = VecDeque::from([target_with_rows(&config, "0")]);
+        responses.extend(setup_responses(&config, &[0]));
+        responses.extend([submitted(), done(), status(204)]);
+        let mut client = BigQueryRestClient::new(
+            FakeBigQueryHttp {
+                responses,
+                ..Default::default()
+            },
+            FakeBigQueryAuth,
+        );
+        publish(
+            &mut client,
+            &mut store,
+            &config,
+            generation,
+            fence,
+            vec![input(&config, FIRST, &[])],
+        )
+        .unwrap();
+        assert!(client.http.responses.is_empty(), "{mode}");
+        let manifest = read_run_manifest(&mut store, "conn", RUN, Duration::from_secs(2)).unwrap();
+        assert_eq!(manifest.counts.records, 0);
+        assert_eq!(manifest.external_outputs.len(), 1);
     }
 }
 

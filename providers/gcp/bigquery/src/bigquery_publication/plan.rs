@@ -24,6 +24,15 @@ pub(super) struct PublicationPlan {
     pub(super) proposed_cursor_states: std::collections::BTreeMap<String, CursorCheckpoint>,
     pub(super) query: String,
     pub(super) job_id: String,
+    /// The streams of a fresh, guarded overwrite that returned no row. Their tables are asked
+    /// for rows before anything is written.
+    pub(super) emptied: Vec<EmptiedStream>,
+}
+
+/// One stream that would leave its table empty.
+pub(super) struct EmptiedStream {
+    pub(super) stream: String,
+    pub(super) target: crate::bigquery_control::BigQueryTableRef,
 }
 
 impl PublicationPlan {
@@ -37,7 +46,8 @@ impl PublicationPlan {
 
 /// Map and validate every stream, derive its query plan, write mode and counts, and build the
 /// publication query. All of it finishes before the first provider request, so a refused
-/// plan reaches no table.
+/// plan reaches no table. Whether an empty stream empties a table that has rows is asked of
+/// BigQuery afterwards, before anything is written.
 pub(super) fn plan_publication(
     config: &crate::bigquery_planner::DestinationConfig,
     ids: &StageIds,
@@ -57,6 +67,7 @@ pub(super) fn plan_publication(
     let mut proposed_cursor_states = std::collections::BTreeMap::new();
     let mut total_records = 0usize;
     let mut total_bytes = 0usize;
+    let mut emptied = Vec::new();
     let (identity_schema, identity_format) = config
         .output_identity()
         .map_err(|_| BigQueryApiError::InvalidRequest)?;
@@ -148,7 +159,14 @@ pub(super) fn plan_publication(
             && matches!(mode, WriteMode::Overwrite | WriteMode::OverwriteDeduped)
             && count == 0
         {
-            return Err(BigQueryApiError::EmptyOverwriteRejected);
+            emptied.push(EmptiedStream {
+                stream: stream.stream_key.clone(),
+                target: BigQueryTableRef {
+                    project: stage.plan.target.project.clone(),
+                    dataset: stage.plan.target.dataset.clone(),
+                    table: stage.plan.target.table.clone(),
+                },
+            });
         }
         proposed_streams.insert(
             stream.stream_key.clone(),
@@ -205,5 +223,6 @@ pub(super) fn plan_publication(
         proposed_cursor_states,
         query,
         job_id,
+        emptied,
     })
 }

@@ -718,6 +718,7 @@ impl<H, A> BigQueryRestClient<H, A> {
             }
             let pointer = active_run_pointer(store, identity, window.remaining()?)?;
             ensure_committed_targets_match(&pointer, &plan.proposed_streams)?;
+            self.refuse_emptying_a_table_with_rows(&plan.emptied, &window)?;
             let expiration = staging_expiration_time(active_run_created_at(&pointer)?)?;
             let additive = additive_target_flags(
                 store,
@@ -776,6 +777,34 @@ impl<H, A> BigQueryRestClient<H, A> {
             ) {
                 cleanup(self);
                 return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuse an overwrite that would empty a table that has rows. A table that does not exist,
+    /// or has no row, loses nothing and takes the empty result.
+    fn refuse_emptying_a_table_with_rows(
+        &mut self,
+        emptied: &[plan::EmptiedStream],
+        window: &StageWindow,
+    ) -> Result<(), BigQueryApiError>
+    where
+        H: BigQueryHttpPort,
+        A: GoogleTokenPort,
+    {
+        for plan::EmptiedStream { stream, target } in emptied {
+            let found = self.get_table(
+                &target.project,
+                &target.dataset,
+                &target.table,
+                window.remaining()?,
+            )?;
+            // A table that answers without a row count is taken to have rows.
+            if found.is_some_and(|table| table.get("numRows").and_then(Value::as_str) != Some("0"))
+            {
+                clyote_core::destinations::note_empty_overwrite(stream, "its table", true);
+                return Err(BigQueryApiError::EmptyOverwriteRejected);
             }
         }
         Ok(())

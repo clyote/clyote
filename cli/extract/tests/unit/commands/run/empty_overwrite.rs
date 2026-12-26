@@ -271,9 +271,11 @@ fn bigquery_empty_overwrite_failure_is_durable_and_has_no_provider_effects() {
             }).to_string());
             let loaded = load_files(&source_path, &pipeline_path, &destination_path).unwrap();
             let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+            // The tables are there and have rows, so an empty stream may not empty them.
             let mut bigquery = clyote_bigquery::BigQueryRestClient::new(
                 BigQueryReplies {
                     requests: Arc::clone(&requests),
+                    existing_table_label: Some("any".into()),
                     ..BigQueryReplies::default()
                 },
                 BigQueryTestAuth,
@@ -311,7 +313,14 @@ fn bigquery_empty_overwrite_failure_is_durable_and_has_no_provider_effects() {
                     Some("empty_overwrite_rejected")
                 );
                 assert!(manifest.external_outputs.is_empty());
-                assert!(requests.lock().unwrap().is_empty());
+                assert!(
+                    requests
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .all(|(method, _, _)| *method == clyote_bigquery::BigQueryHttpMethod::Get),
+                    "the tables are only read"
+                );
                 assert_eq!(
                     http.calls, 2,
                     "terminal retry must not read the source again"
