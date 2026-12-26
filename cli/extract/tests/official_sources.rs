@@ -275,6 +275,28 @@ fn changing_the_version_line_brings_that_version_and_says_so_once() {
     assert!(!err(&again).contains("Downloaded"), "{}", err(&again));
 }
 
+/// The write would be refused, so the API is not read: its address here answers nothing.
+#[test]
+fn detect_and_infer_refuse_a_published_manifest_before_they_read() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    let manifest = "manifests/official/items/0.1.0/manifest.yaml";
+    for command in [["detect", "pagination"], ["infer", "schema"]] {
+        let output = clyote(
+            &registry::unreachable(),
+            &project,
+            &[command[0], command[1], manifest, "--force"],
+        );
+        refused(&output, "CLY-SOURCE-OFFICIAL-EDITED");
+        assert!(
+            err(&output).contains("create manifest my-items"),
+            "{}",
+            err(&output)
+        );
+    }
+}
+
 #[test]
 fn a_busy_registry_leaves_the_version_the_project_holds() {
     let mirror = mirror(BASE);

@@ -115,6 +115,9 @@ pub(crate) fn run_keeping(
         }
         kept += 1;
     }
+    if !wanted.is_empty() && !args.plan && args.out.is_none() {
+        super::refuse_published(&source)?;
+    }
     if wanted.is_empty() && kept > 0 {
         if !args.quiet {
             eprintln!("Nothing to do: every stream already declares its schema.");

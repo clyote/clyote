@@ -108,6 +108,9 @@ pub(crate) fn run_keeping(
     if wanted.is_empty() && !targets.is_empty() && !args.quiet {
         eprintln!("Nothing to do: every stream already declares its pagination.");
     }
+    if !wanted.is_empty() && !args.plan && args.out.is_none() {
+        super::refuse_published(&source)?;
+    }
     // Every secret with no value is named at once, before the first request.
     if !wanted.is_empty()
         && let Some(failure) = crate::commands::needed::to_probe(&selected)

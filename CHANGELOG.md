@@ -38,6 +38,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 ### Fixed
 
 - A `duckdb` destination makes the missing folder of its file.
+- `detect pagination` and `infer schema` over a published manifest refuse before they read the API, not after.
 - `create pipeline --source <id>` takes the version the project holds also when the registry answers 429 or 503.
 - The instructions of the MCP server and the agent skill say to use a published source before writing a manifest.
 - `list manifests` shows a published version the project holds once, not a second time as `registry`.
