@@ -143,13 +143,15 @@ impl Drop for Workspace {
     }
 }
 
-/// The status and code a run ended with.
+/// Whether a run succeeded, the code it ended with, and the rows of each stream of its report.
+type Ended = (bool, Option<String>, Vec<(String, u64)>);
+
 fn run(
     loaded: &clyote_core::ValidatedConfiguration,
     control: &mut crate::DuckDbControlStore,
     run_id: &str,
     empty: &'static [&'static str],
-) -> (bool, Option<String>) {
+) -> Ended {
     let limits = Limits {
         requests: 100,
         pages: 100,
@@ -175,11 +177,20 @@ fn run(
         crate::duckdb_run_lease_policy(60).unwrap(),
     );
     match outcome {
-        Ok((manifest, _)) => (
-            manifest.status == TerminalStatus::Succeeded,
-            manifest.safe_error_code,
-        ),
-        Err(failure) => (false, Some(failure.safe_code().to_owned())),
+        Ok((manifest, _)) => {
+            let mut streams: Vec<(String, u64)> = manifest
+                .external_outputs
+                .iter()
+                .map(|output| (output.stream.clone(), output.records))
+                .collect();
+            streams.sort();
+            (
+                manifest.status == TerminalStatus::Succeeded,
+                manifest.safe_error_code,
+                streams,
+            )
+        }
+        Err(failure) => (false, Some(failure.safe_code().to_owned()), Vec::new()),
     }
 }
 
@@ -217,7 +228,7 @@ fn each_stream_gets_its_own_columns() {
     let database = workspace.database();
     let loaded = workspace.load(&database);
     let mut control = crate::DuckDbControlStore::open(&database).unwrap();
-    assert_eq!(run(&loaded, &mut control, "run-1", &[]), (true, None));
+    assert!(run(&loaded, &mut control, "run-1", &[]).0);
     let of = |pairs: &[(&str, &str)]| {
         pairs
             .iter()
@@ -240,11 +251,20 @@ fn an_empty_stream_of_a_first_run_writes_an_empty_table() {
     let database = workspace.database();
     let loaded = workspace.load(&database);
     let mut control = crate::DuckDbControlStore::open(&database).unwrap();
-    assert_eq!(run(&loaded, &mut control, "run-1", &["tags"]), (true, None));
+    let (succeeded, _, streams) = run(&loaded, &mut control, "run-1", &["tags"]);
+    assert!(succeeded);
+    // The report lists the empty stream too.
+    assert_eq!(
+        streams,
+        [
+            (r#"[null,"orders"]"#.to_owned(), 1),
+            (r#"[null,"tags"]"#.to_owned(), 0)
+        ]
+    );
     assert_eq!(rows(&control, "clyote_orders"), 1);
     assert_eq!(rows(&control, "clyote_tags"), 0);
     // A table with no row has nothing to protect, so the next empty answer passes too.
-    assert_eq!(run(&loaded, &mut control, "run-2", &["tags"]), (true, None));
+    assert!(run(&loaded, &mut control, "run-2", &["tags"]).0);
 }
 
 #[test]
@@ -253,11 +273,12 @@ fn an_empty_stream_is_refused_for_a_table_with_rows_and_named() {
     let database = workspace.database();
     let loaded = workspace.load(&database);
     let mut control = crate::DuckDbControlStore::open(&database).unwrap();
-    assert_eq!(run(&loaded, &mut control, "run-1", &[]), (true, None));
+    assert!(run(&loaded, &mut control, "run-1", &[]).0);
     let _ = clyote_core::sources::failure::take_refused_source();
+    let (succeeded, code, _) = run(&loaded, &mut control, "run-2", &["tags"]);
     assert_eq!(
-        run(&loaded, &mut control, "run-2", &["tags"]),
-        (false, Some("empty_overwrite_rejected".to_owned()))
+        (succeeded, code.as_deref()),
+        (false, Some("empty_overwrite_rejected"))
     );
     assert_eq!(
         clyote_core::sources::failure::take_refused_source().as_deref(),
