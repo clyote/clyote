@@ -1856,7 +1856,7 @@ mod tests {
             (
                 "create_manifest",
                 json!({
-                    "name": "a", "url": "https://a.test", "stream": "s", "write": true,
+                    "name": "a", "url": "https://a.test", "stream": ["s"], "write": true,
                     "force": false, "from_registry": false, "plan": false,
                 }),
             ),
