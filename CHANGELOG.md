@@ -9,13 +9,26 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 The manifests of APIs are no longer part of the program. They are published in [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and a project holds the ones it uses.
 
+### Added
+
+- `clyote query` and `clyote export` read a `duckdb` destination: the file is opened read only, with the limits and the output of a `local` one. A table is named by its stream (`pokemon`) or as in the database (`clyote_pokemon`), and the MCP tools `query` and `export` do the same.
+- After a load into DuckDB, `run` prints the full path of the file and the `clyote query` command that shows the rows. `create pipeline` prints the path too (`database` with `--json`).
+
 ### Changed
 
+- `clyote check` opens a `duckdb` file or a database destination, read only, and exits 2 when it cannot be reached; before, it said `not_checked` and exited 0. `check --only source` leaves the destination out, as before.
+- `create stage` and the guided questions say at once that a transform stage needs a `local` or `gcs` destination.
 - `clyote create pipeline <name> --source <id>` brings the published manifest into `manifests/<id>/` when the project lacks it, checked against the SHA-256 of the repository's index, and says so. `--source <id>@<version>` picks a version. The guided question and the MCP tool `create_pipeline` do the same, and report it as `published_manifest`.
 - `clyote create manifest` writes a manifest of your own. With a name and neither `--url` nor `--from-openapi` it writes nothing and says what to do. `create manifest <id> --from-registry` of 0.1.0 and 0.1.1, and `from_registry` of the MCP tool `create_manifest`, still work.
 - `list manifests` and `show manifest <id>` read the published manifests without writing. They and `create pipeline` need the network for a manifest the project lacks; `CLYOTE_SOURCES_URL` names a mirror. Running a project needs none: its manifests are files of it.
 - A downloaded manifest is recorded in `manifests/<id>/registry.json`, which says whether it is experimental. Commit it with the manifest.
 - MCP: `list_manifests` gives the `origin` `registry` for a manifest the project does not hold, and `registry_unavailable` when the index cannot be read.
+
+### Fixed
+
+- A `duckdb` destination makes the missing folder of its file.
+- When a destination cannot be opened or written, the error names the path or `host:port` and the reason of the system: a missing folder, a file open in another program, no permission, nothing answers, a host name not found, a refused password. The password is never shown.
+- `clyote explain` knows every code the program prints.
 
 ### Removed
 

@@ -26,13 +26,28 @@ Writes tables into one DuckDB database file. The release archives and images hav
 `destination.config.path` names the file. A relative path is read from the folder of the Pipeline file, as the
 directory of a [`local` destination](../../operations/run-locally.md) is, so a command writes the same database from
 whatever folder it runs. An absolute path is used as written, and so is one that starts with `~`, which DuckDB reads
-from the home directory. The folder the file is in must exist.
+from the home directory. A run makes the folder the file is in when it is missing.
 
 When no file is at the path beside the Pipeline and
 one is at the same path of the current folder, every command that loads the Pipeline stops with
 `CLY-DUCKDB-PATH-ELSEWHERE` before it sends a request or writes, and names both places. Move the database file (and its
 `.wal` file, if there is one) to the Pipeline's folder, or write its absolute path. The committed state is inside the
 file, so it moves with it.
+
+## Reading the rows
+
+After a load, `clyote run` prints the full path of the file and the command that shows the rows:
+
+```sh
+clyote query pokemon "select * from pokemon limit 10"
+clyote export pokemon --jsonl --max-records 5
+```
+
+[`query`](../cli.md#clyote-query) and [`export`](../cli.md#clyote-export) open the file read only and read what the
+Pipeline committed, under the limits they have for a `local` destination. A table is named by its stream (`pokemon`) or
+by its name in the database (`clyote_pokemon`). DuckDB opens a file for one writer at a time: while another program
+holds it, the command says so. A `transform` stage of a Pipeline that extracts does not write to `duckdb`; use a `local`
+or `gcs` destination for that.
 
 ## Size of a deduplicated table
 

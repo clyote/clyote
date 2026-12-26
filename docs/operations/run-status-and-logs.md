@@ -729,7 +729,7 @@ Under that line a run prints each field with its count, the reason and a command
 | `unreadable` | is an error in the source, such as `#DIV/0!` in a spreadsheet |
 | `not_sent` | was left out of the change by the database, as PostgreSQL does with a large value that did not change |
 
-`find_rows` is there for a `local` or `gcs` destination, where `clyote query` reads. For another destination look the ids up in the table; where the run does not know the ids, it gives the count alone. A run that resumed after a failure names no row of what an earlier attempt wrote.
+`find_rows` is there for a `local`, `gcs` or `duckdb` destination, where `clyote query` reads. For another destination look the ids up in the table; where the run does not know the ids, it gives the count alone. A run that resumed after a failure names no row of what an earlier attempt wrote.
 
 A database or file source declares no schema that its records are examined against. Its streams
 report the values written as null, with `examined`, `matching` and `mismatching` at 0.

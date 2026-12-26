@@ -56,7 +56,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote validate pipeline [pipeline]` | One pipeline, with its source, destination and stages; `pipeline.stage` checks one stage. | nothing |
 | `clyote validate manifest [manifest]` | One manifest alone. | nothing |
 | `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
-| `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. The source side reads a stream the pipeline selects, the manifest's check stream when it is selected and the first selected one otherwise, and names it. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). The `local`, `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations have an access check. For any other type `check` says that the destination was not checked (`destination.status` is `not_checked` with `--json`), succeeds when the rest passed, and the first run proves the access. | nothing |
+| `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. The source side reads a stream the pipeline selects, the manifest's check stream when it is selected and the first selected one otherwise, and names it. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). The `local`, `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations have an access check. For a `duckdb` file or a database destination, `check` opens it, read only and with a short limit of time, and writes nothing. When it cannot be reached, the message names the path or `host:port` and the reason, and `check` exits 2; `--only source` leaves the destination out. A `clickhouse` or `databricks` address is not tried this way. For any other type `check` says that the destination was not checked (`destination.status` is `not_checked` with `--json`), succeeds when the rest passed, and the first run proves the access. | nothing |
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` (in its `schedule_time_zone`) or `interval_seconds` of each pipeline the file lists and starts the runs itself ([schedules and time zones](../operations/cloud-run-scheduling.md#schedules-and-time-zones)). `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. `--bind`, `--port` and `--max-active-runs` may come from `serve` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml). | the destination |
@@ -611,6 +611,8 @@ another Pipeline of the project, with `=AS` to name the relation, and reads ever
 without it. Its default table is `<stream>_clean`; `--transform-table TABLE=RELATION` gives another name. An enrich stage reads one stream, or one `STAGE:TABLE`.
 A transform stage gets `output.write_mode: overwrite`, and the command says that its tables are
 replaced in each run, when [that is accepted](../operations/transform.md#replacing-the-tables-of-a-stage).
+A stage of a Pipeline that extracts needs a `local` or `gcs` destination: for another one the command
+says so before it reads any option of the stage.
 
 ## clyote sample --all
 
@@ -930,7 +932,7 @@ name as `code`. See [observability](../operations/observability.md#companion-com
 
 Read-only export of the committed parts or decoded records that a pipeline's commit pointer
 references. It takes no lease, lists no staging prefixes, and writes nothing to the destination store.
-Supported destination types are `local` and `gcs` (when compiled with their features). When the reader
+Supported destination types are `local`, `gcs` and `duckdb` (when compiled with their features). A `duckdb` file is opened read only, and `--out` writes the rows of each stream to one file, `<DIR>/<stream>/part-00000000.parquet`; a stream is also named by its table. When the reader
 of `--jsonl` or of the table closes the pipe, as `| head` does, the export stops and exits 0.
 
 ```sh
@@ -961,7 +963,8 @@ output directory outside the local store.
 ### clyote query
 
 Experimental. One `SELECT` over the tables a Pipeline has committed: each selected stream by its name, and each table a
-`transform` or `enrich` stage writes by its table name. It reads every row, so a count or a sum is over the whole table.
+`transform` or `enrich` stage writes by its table name. For a `duckdb` destination the name of the table in the database
+works too (`clyote_pokemon` beside `pokemon`); when two tables fit one name, the exact name wins. It reads every row, so a count or a sum is over the whole table.
 It writes nothing, takes no lease, moves no cursor, calls no model and sends nothing to the source.
 
 ```sh
@@ -983,7 +986,8 @@ JSON, a control column that two joined tables both have is left out.
 
 A Pipeline with a database source (PostgreSQL, MySQL, SQL Server, BigQuery) is queried as one with an `api` source is.
 
-Only the tables the SQL names are read, each from the destination it was committed to, which must be `local` or `gcs`.
+Only the tables the SQL names are read, each from the destination it was committed to, which must be `local`, `gcs` or `duckdb`. A `duckdb`
+file is opened read only; the SQL runs in the same engine as for `local`, never in DuckDB.
 A table name is lower-case letters, digits and `_`; a stream with another name is read by a transform stage under one
 with `as`. The deadline and the memory are those of the Pipeline and of a transform stage. A query that passes a limit
 is refused and gives no rows.
