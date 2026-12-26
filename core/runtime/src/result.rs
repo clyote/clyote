@@ -866,8 +866,12 @@ fn failed_run_text(manifest: &RunManifest) -> String {
     let mut action = None;
     let cause = if outcome == "empty_overwrite_rejected" {
         action = Some(empty_overwrite_action(manifest));
-        "A selected stream gave no row, so the overwrite was refused and the destination was left as it was."
-            .to_owned()
+        // The destination's own line names the stream; without one the cause is said in general.
+        own.map_or_else(
+            || "A selected stream gave no row, so the overwrite was refused and the destination was left as it was."
+                .to_owned(),
+            |line| line[code.len()..].trim_start_matches(':').trim().to_owned(),
+        )
     } else if let Some(line) = own {
         line[code.len()..].trim_start_matches(':').trim().to_owned()
     } else if let Some(diagnostic) = http {
@@ -915,7 +919,9 @@ fn empty_overwrite_action(manifest: &RunManifest) -> String {
         manifest.pipeline_id
     );
     match manifest.configuration.destination_type.as_str() {
-        "sheets" | "redshift" | "snowflake" => format!("{sample}, then run again."),
+        "sheets" | "redshift" | "snowflake" | "clickhouse" => {
+            format!("{sample}, then run again.")
+        }
         _ => format!(
             "{sample}. To let an empty result replace the data, set `reject_empty_overwrite: false` in `destination.config`."
         ),

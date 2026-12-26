@@ -25,6 +25,10 @@ pub use external_control::{
 };
 mod objects;
 pub use objects::destination_document;
+mod stream_schemas;
+pub use stream_schemas::{
+    STREAM_SCHEMAS_FIELD, StreamSchemas, empty_overwrite_line, note_empty_overwrite,
+};
 mod service_root;
 pub mod signals;
 pub use service_root::{

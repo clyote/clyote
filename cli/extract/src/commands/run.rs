@@ -367,6 +367,15 @@ impl Tail {
     }
 }
 
+/// Whether the line a component kept explains the failure the run reports: it starts with the
+/// code of the failed step, or it says which stream an empty overwrite was refused for, a failure
+/// whose outcome code is not a diagnostic code.
+fn explains(line: &str, code: &str, error_code: Option<&str>) -> bool {
+    line.starts_with(code)
+        || (error_code == Some("empty_overwrite_rejected")
+            && line.starts_with("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED"))
+}
+
 /// The extraction of one `clyote run`. `key` receives the run's idempotency key, and `tail` what
 /// the caller prints after everything else and the span of the run.
 pub(super) fn extract(
@@ -721,7 +730,7 @@ pub(super) fn extract(
         {
             let said: Vec<String> = refused_host_line(&failure.code, refused_host.as_deref())
                 .into_iter()
-                .chain(refused_source.filter(|line| line.starts_with(&failure.code)))
+                .chain(refused_source.filter(|line| explains(line, &failure.code, error_code)))
                 .chain(
                     source_message
                         .as_ref()

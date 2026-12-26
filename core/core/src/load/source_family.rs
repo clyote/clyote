@@ -318,6 +318,7 @@ pub(super) fn load_registered_source(
         stage: derived,
         // A family writes every stream with one schema.
         per_stream: false,
+        split_if_needed: false,
         streams,
     };
     let (record_as, recast) =

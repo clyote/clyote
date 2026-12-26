@@ -128,3 +128,16 @@ fn only_columns_whose_types_share_no_value_contradict() {
         ]
     );
 }
+
+#[test]
+fn a_table_destination_of_one_stream_has_one_schema() {
+    // What the stream declares itself is the one schema: a repair reads it without a name.
+    let mut table =
+        json!({"type": "a_table", "schema": integer(), "stream_schemas": {"items": text()}});
+    assert!(fold_one_stream(&mut table, &["items"]));
+    assert_eq!(table, json!({"type": "a_table", "schema": text()}));
+    // Several streams keep a schema each.
+    let mut several = json!({"type": "a_table", "stream_schemas": {"items": text()}});
+    assert!(!fold_one_stream(&mut several, &["items", "orders"]));
+    assert_eq!(several["stream_schemas"]["items"], text());
+}

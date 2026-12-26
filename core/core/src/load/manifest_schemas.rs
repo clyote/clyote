@@ -21,12 +21,16 @@ struct Selected<'a> {
 /// A pipeline with a `clyote-transform` or an `enrich` block is left as written: its schemas are those
 /// of its output tables. While HTTP-resolved dynamic streams are still stand-ins (`resolved` is
 /// false) a selected stream the source does not name yet is written as an open object.
+///
+/// With `one_first`, streams that declare unlike schemas are left to the caller, which writes one
+/// schema for all of them where one can hold them (`record_as: json` into a table).
 pub(super) fn apply_manifest_schemas(
     source: &Value,
     pipeline: &Value,
     destination: &mut Value,
     resolved: bool,
     protected: &crate::protect::Declared,
+    one_first: bool,
 ) -> Result<bool, ValidationFailure> {
     if pipeline.get("transform").is_some() || pipeline.get("enrich").is_some() {
         return Ok(false);
@@ -62,17 +66,55 @@ pub(super) fn apply_manifest_schemas(
     let schemas: Vec<Option<Value>> = selected.iter().map(|s| s.declared.clone()).collect();
     let names: Vec<&str> = selected.iter().map(|s| s.name).collect();
     refuse_incompatible(&selected, destination)?;
-    let per_stream = per_stream(destination);
-    Ok(crate::documents::default_output_schemas(
-        destination,
-        &names,
-        &schemas,
-        per_stream,
-    ))
+    let per_stream = per_stream(destination) && !one_first;
+    let filled =
+        crate::documents::default_output_schemas(destination, &names, &schemas, per_stream);
+    Ok(fold_one_stream(destination, &names) || filled)
 }
 
-/// Whether `destination` takes one schema for each stream.
+/// A table destination with one selected stream has one schema, that stream's own when it has one:
+/// what reads the schema without a stream name, a repair among them, reads the one written with.
+fn fold_one_stream(destination: &mut Value, names: &[&str]) -> bool {
+    let [name] = names else {
+        return false;
+    };
+    if writes_objects(destination) {
+        return false;
+    }
+    let Some(object) = destination.as_object_mut() else {
+        return false;
+    };
+    let Some(schemas) = object
+        .get_mut("stream_schemas")
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    let Some(own) = schemas.remove(*name) else {
+        return false;
+    };
+    if schemas.is_empty() {
+        object.remove("stream_schemas");
+    }
+    object.insert("schema".to_owned(), own);
+    true
+}
+
+/// Whether `destination` writes files into an object store or a folder, not tables.
+pub(super) fn writes_objects(destination: &Value) -> bool {
+    destination
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(destinations::uses_object_storage)
+}
+
+/// Whether each stream of `destination` is written with a schema of its own when it declares one.
+/// A table destination that was given one `schema` and no stream one keeps writing every stream
+/// with it: its tables have those columns.
 pub(super) fn per_stream(destination: &Value) -> bool {
+    let one_schema_given = !writes_objects(destination)
+        && destination.get("schema").is_some()
+        && destination.get("stream_schemas").is_none();
     destination
         .get("type")
         .and_then(Value::as_str)
@@ -84,6 +126,7 @@ pub(super) fn per_stream(destination: &Value) -> bool {
                 .contains(&"stream_schemas")
         })
         && destination.get("decimal").is_none()
+        && !one_schema_given
 }
 
 /// `failure` with the refusal of a column moved to where its author wrote it, when the schema the

@@ -803,12 +803,17 @@ fn load_resolved_documents(
         .into_iter()
         .flat_map(|schemas| schemas.keys().cloned())
         .collect();
+    // `record_as: json` gives the streams of a table one schema of keys where one can hold them.
+    let keys_in_one = per_stream
+        && !manifest_schemas::writes_objects(&destination)
+        && record_as_word.as_ref().and_then(Value::as_str) == Some("json");
     let derived = manifest_schemas::apply_manifest_schemas(
         &source,
         &pipeline,
         &mut destination,
         resolved,
         &protected,
+        keys_in_one,
     )?;
     // After the schemas of the manifest are in: `record_as` chooses the columns of what is written.
     let streams = if record_as_word.is_some() {
@@ -821,7 +826,8 @@ fn load_resolved_documents(
     let selection = record_as::Selection {
         source_type: sources::SourceType::API.as_str(),
         stage: pipeline.get("transform").is_some() || pipeline.get("enrich").is_some(),
-        per_stream,
+        per_stream: per_stream && !keys_in_one,
+        split_if_needed: keys_in_one,
         streams,
     };
     let (record_as, recast) = record_as::apply(&mut destination, record_as_word, &selection)?;

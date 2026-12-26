@@ -92,6 +92,9 @@ pub(super) struct Selection<'a> {
     pub(super) stage: bool,
     /// The destination takes one schema for each stream of this source.
     pub(super) per_stream: bool,
+    /// The destination takes one for each stream, which `json` uses only for keys that one
+    /// schema cannot hold.
+    pub(super) split_if_needed: bool,
     pub(super) streams: Vec<Stream>,
 }
 
@@ -296,7 +299,11 @@ fn keys_only_schemas(
         .iter()
         .map(|stream| stream.name.as_str())
         .collect();
-    let per_stream = selection.per_stream && names.len() == selection.streams.len();
+    let unique = names.len() == selection.streams.len();
+    let split = selection.split_if_needed
+        && unique
+        && shared_output_schema(&kept.iter().map(Some).collect::<Vec<_>>()).is_err();
+    let per_stream = split || (selection.per_stream && unique);
     let apiece = per_stream
         && (object.contains_key("stream_schemas") || kept.iter().any(|schema| schema != first));
     if apiece {
