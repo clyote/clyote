@@ -1433,6 +1433,18 @@ pagination:
   stop_condition: "{{ response.page >= response.page_count }}"
 ```
 
+A short page ends the read also when the condition is false. For an API whose pages may be short before the
+last one (a filter applied after the page is cut), and whose answer counts its pages, read them with a cursor
+instead:
+
+```yaml
+pagination:
+  type: cursor
+  expression: "{{ response.page + 1 }}"
+  param: page
+  stop_condition: "{{ response.page >= response.total_pages }}"
+```
+
 ### Pagination defaults and limits
 
 - `start_page` of a `page_number` pagination is `0` when it is left out. An API whose first page is
