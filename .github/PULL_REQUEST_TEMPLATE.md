@@ -9,6 +9,7 @@
 
 - [ ] Every commit carries a `Signed-off-by:` line (`git commit -s`), certifying the [Developer Certificate of Origin](https://developercertificate.org/).
 - [ ] `dev/scripts/gate.sh fmt clippy test` passes, or the hosted Gate does and I say here what I did not run locally.
+- [ ] New behaviour has tests, and a fix has a test that fails without it.
 - [ ] User-visible changes are noted under `## [Unreleased]` in `CHANGELOG.md`.
 - [ ] No real credentials, tokens, customer data, project numbers or personal paths are included (see `CONTRIBUTING.md#placeholders`).
 

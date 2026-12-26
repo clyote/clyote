@@ -215,6 +215,7 @@ Put the file of a new unit test under the crate's `tests/unit/`, at the path of 
 Before you open one:
 
 - Run the [checks](#checks-before-a-pull-request) that your change touches.
+- Add tests with the change: new behaviour comes with tests that cover it, and a fix comes with a test that fails without it. They run in the hosted Gate.
 - Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for each user-visible change.
 - Keep a change to one purpose. A mechanical change (a rename, a reformat) goes in its own pull request.
 - Never commit credentials, tokens or customer data, including in test fixtures.
