@@ -155,7 +155,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-CLI-PIPELINE-REQUIRED` | Name the pipeline. | Give its name or its file after the command, as in clyote run NAME. |
+| `CLY-CLI-PIPELINE-REQUIRED` | Name the pipeline. | Give its name or its file after the command. |
 
 ## clickhouse
 

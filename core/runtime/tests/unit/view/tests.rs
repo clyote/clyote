@@ -412,3 +412,28 @@ fn the_format_of_a_file_counts_only_where_the_command_line_says_nothing() {
     };
     assert!(with_format(flag, LogFormat::Json, false).is_none());
 }
+
+// No file is involved in what the command line or a secret lacks.
+#[test]
+fn a_refusal_of_the_command_or_of_a_secret_names_no_file() {
+    let said = |code: &'static str| {
+        super::diagnostics_text(&[clyote_core::Diagnostic {
+            code,
+            document: "pipeline",
+            path: String::new(),
+            message: "Name the pipeline.",
+            http_error: None,
+        }])
+    };
+    for code in [
+        "CLY-CLI-PIPELINE-REQUIRED",
+        "CLY-SECRET-BACKEND-UNAVAILABLE",
+    ] {
+        assert!(
+            !said(code).contains("In the pipeline file."),
+            "{}",
+            said(code)
+        );
+    }
+    assert!(said("CLY-FILE-READ").contains("In the pipeline file."));
+}

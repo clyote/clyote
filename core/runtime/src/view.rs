@@ -850,7 +850,9 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
     for diagnostic in diagnostics {
         text.push_str(&format!("{label} {}\n", diagnostic.message));
         if diagnostic.path.is_empty() {
-            if diagnostic.document != "query" || !INLINE_QUERY.get() {
+            if names_a_file(diagnostic.code)
+                && (diagnostic.document != "query" || !INLINE_QUERY.get())
+            {
                 text.push_str(&format!("  In the {} file.\n", diagnostic.document));
             }
         } else {
@@ -883,6 +885,14 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
     }
     push_explain_line(&mut text, &to_explain);
     text
+}
+
+/// Whether a diagnostic with no place in a document is still about one: what the command line or
+/// a secret lacks is in no file.
+fn names_a_file(code: &str) -> bool {
+    !(code.starts_with("CLY-CLI-")
+        || code.starts_with("CLY-SECRET-")
+        || code == "CLY-EXECUTION-SECRET")
 }
 
 /// A failure known by its code alone, in the same order.
