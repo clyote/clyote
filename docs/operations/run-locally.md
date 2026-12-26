@@ -221,6 +221,17 @@ Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`.
 
 The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the project (the folder above `pipelines/`). A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](https://github.com/clyote/clyote-sources/tree/main/github) is published in `clyote/clyote-sources` and written from GitHub's public documentation.
 
+## Schedule it with cron
+
+A pipeline name is looked up in the folder the command starts in, and cron starts in your home folder: go to the project first, or give the path of the file. `command -v clyote` prints the path of the program, which cron may not find by its name.
+
+```
+# Every day at 06:00
+0 6 * * * cd /home/me/loads && /usr/local/bin/clyote run sales >> clyote.log 2>&1
+```
+
+Cron passes almost no environment, so a secret set only in your shell is not there. Put it in the project's `.env`, and add `--dotenv` when the command says the file is not read for the destination.
+
 ## Guarantees
 
 The store gives the commit protocol what it needs from Cloud Storage, and the same

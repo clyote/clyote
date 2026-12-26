@@ -304,17 +304,36 @@ pub fn looked_in() -> String {
     match config_location::location() {
         Some(Ok(location)) if config_location::is_set() => format!("in {location}"),
         _ if config_location::is_set() => "in the config location".to_owned(),
-        _ => format!("in {PIPELINES}/ or in the configuration directory"),
+        _ => {
+            // Cron and other schedulers start in another folder than the project's: say which.
+            let pipelines = std::env::current_dir().map_or_else(
+                |_| format!("{PIPELINES}/"),
+                |folder| folder.join(PIPELINES).display().to_string(),
+            );
+            format!(
+                "in {pipelines} or in the configuration directory ({})",
+                config_root().display()
+            )
+        }
     }
+}
+
+/// What to do about a name no pipeline has, when there is none at all.
+#[must_use]
+pub fn run_elsewhere() -> String {
+    format!(
+        "Run the command in the project's folder, or give the path of its file. \
+         `{} create pipeline` makes a new one.",
+        clyote_core::product::command::CLI
+    )
 }
 
 fn refuse_unknown(name: &str, names: &[String], json: bool) {
     let message = if names.is_empty() {
         format!(
-            "no pipeline named `{name}`: there is none {}. Create one with \
-             `{} create pipeline`, or pass the path of its file.",
+            "no pipeline named `{name}`: there is none {}. {}",
             looked_in(),
-            clyote_core::product::command::CLI
+            run_elsewhere()
         )
     } else {
         format!(

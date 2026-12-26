@@ -35,6 +35,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `CLY-EXECUTION-NEXT-PAGE-URL-REJECTED` names the parameter the next-page URL changed, and `explain` lists that cause.
 - A record filter that reads a `config` key the Pipeline does not set is refused with the key and `config.get('key')`, not as an unsupported template.
 - `validate manifest` refuses `split_window` with a granularity of no fixed length (`PT0S`, `P1M`), which failed at the first split.
+- A pipeline name that is not found says which folders were searched and to run the command in the project's folder: a cron line started elsewhere. The guide of a local run shows the cron line.
 - `validate manifest` refuses an `add_fields` or record filter template the run would refuse (the `format` filter, a method or test Clyote does not have), and names the stream. `{{ x if record.a is defined else none }}` in `add_fields` now runs.
 - `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS` says why the read stopped and what to change, and the manifest reference says what `pagination.reset.after_records` can do: it starts over at the first page, so it works only above the records of one window.
 - A secret that is in `.env` and not read, because the destination keeps the state elsewhere, says so with the command that reads it (`Run: clyote run NAME --dotenv`), and `create pipeline` prints its next commands with `--dotenv`. What is read does not change.

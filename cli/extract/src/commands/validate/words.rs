@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
     PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling, looked_in,
-    required_message, select, split, take_former,
+    required_message, run_elsewhere, select, split, take_former,
 };
 
 use super::{
@@ -234,9 +234,9 @@ fn no_pipeline(places: &Places, name: &str, names: &[String], json: bool) -> u8 
     let pipelines: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut message = if names.is_empty() {
         format!(
-            "no pipeline named `{name}`: there is none {}. Create one with \
-             `{CLI} create pipeline`, or pass the path of its file.",
-            looked_in()
+            "no pipeline named `{name}`: there is none {}. {}",
+            looked_in(),
+            run_elsewhere()
         )
     } else {
         format!(
