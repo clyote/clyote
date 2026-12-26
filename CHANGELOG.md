@@ -29,6 +29,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - A transform whose SQL and `schema` differ names the columns when `run` refuses it.
 - `clyote sample` of a stream read in date windows goes on past the empty ones to its first records (at most 24 of them for each stream), says which dates it read, and reports `windows_remaining` when others are left. `--json` names those dates in `dates_read`.
 - A source that answers 401 or 403 is quoted: the first 200 characters of its message, on one line, with secrets masked. A 403 to a key names the stream it may not read.
+- A record filter that reads a `config` key the Pipeline does not set is refused with the key and `config.get('key')`, not as an unsupported template.
 - `validate manifest` refuses `split_window` with a granularity of no fixed length (`PT0S`, `P1M`), which failed at the first split.
 - `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS` says why the read stopped and what to change, and the manifest reference says what `pagination.reset.after_records` can do: it starts over at the first page, so it works only above the records of one window.
 - A secret that is in `.env` and not read, because the destination keeps the state elsewhere, says so with the command that reads it (`Run: clyote run NAME --dotenv`), and `create pipeline` prints its next commands with `--dotenv`. What is read does not change.

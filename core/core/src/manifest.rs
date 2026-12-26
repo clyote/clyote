@@ -84,6 +84,31 @@ mod root_type;
 pub(crate) use registry::{SPEC_FIELDS, component_fields, inert_metadata, inert_stray_field};
 pub(crate) use root_type::infer_root_type;
 
+/// The refusal of a record filter that reads a `config` key nobody set, which says how to write
+/// a key that may be left out.
+fn unset_filter_key(
+    template: &crate::expression::Template,
+    context: &Audit<'_>,
+    path: &str,
+) -> Diagnostic {
+    let key = template
+        .required_config_keys()
+        .into_iter()
+        .find(|key| !context.config.contains_key(key) && !context.secrets.contains(key))
+        .unwrap_or_default();
+    diagnostic(
+        "CLY-MANIFEST-COMPONENT-UNSUPPORTED",
+        "source",
+        path,
+        crate::dynamic_message(
+            format!(
+                "The record filter reads `config.{key}`, which the Pipeline does not set: write `config.get('{key}')`, which is empty when the key is left out, or set the key."
+            ),
+            "The record filter reads a config key that the Pipeline does not set: write config.get('key'), or set the key.",
+        ),
+    )
+}
+
 fn audit_value(
     value: &Value,
     path: &str,
@@ -318,6 +343,9 @@ fn audit_value(
                     // integer else 3`), and the compiler resolves it against the real config.
                     let normalizing = path.starts_with("/spec/config_normalization_rules/")
                         || kind == Some("ConcurrencyLevel");
+                    if kind == Some("RecordFilter") && missing(&template) {
+                        return Err(unset_filter_key(&template, context, path));
+                    }
                     if !normalizing
                         && (missing(&template)
                             || template

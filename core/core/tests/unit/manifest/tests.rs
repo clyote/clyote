@@ -18,6 +18,27 @@ fn a_request_path_may_read_a_config_key_nobody_set() {
 }
 
 #[test]
+fn a_record_filter_that_reads_an_unset_config_key_says_how_to_write_an_optional_one() {
+    let source = |condition: &str| {
+        json!({"type":"ManifestSource","streams":[{"type":"ManifestStream","name":"items",
+            "reader":{"request":{"type":"Request","url_base":"https://example.invalid/","path":"/items"},
+                "record_select":{"extractor":{"field_path":[]},
+                    "record_filter":{"condition": condition}}}}]})
+    };
+    let config = Map::new();
+    let secrets = std::collections::BTreeSet::new();
+    let audited =
+        |condition: &str| audit(&resolve(&source(condition)).unwrap(), "", &config, &secrets);
+    let refused = audited("{{ record.shop == config.shop }}").unwrap_err();
+    assert_eq!(refused.code, "CLY-MANIFEST-COMPONENT-UNSUPPORTED");
+    assert_eq!(
+        refused.message,
+        "The record filter reads `config.shop`, which the Pipeline does not set: write `config.get('shop')`, which is empty when the key is left out, or set the key."
+    );
+    assert!(audited("{{ record.shop == config.get('shop') }}").is_ok());
+}
+
+#[test]
 fn references_override_shallowly_and_prefer_literal_remaining_keys() {
     let v = json!({"a/b":{"x":1,"nested":{"a":1}},"a":{"b":0},"chain":"#/a/b","copy":{"$ref":"#/chain","nested":{"b":2}}});
     let r = resolve(&v).unwrap();
