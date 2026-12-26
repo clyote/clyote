@@ -2095,6 +2095,14 @@ fn conforms_to_output_contract() {
 }
 
 #[test]
+fn an_empty_first_run_writes_an_empty_table() {
+    let world = World::new("empty-first");
+    let loaded = world.load(false);
+    succeeded(world.run(&loaded, "run-1", Vec::new()));
+    assert!(world.items().is_empty());
+}
+
+#[test]
 fn an_empty_full_refresh_is_refused_and_the_table_keeps_its_rows() {
     let world = World::new("empty");
     let loaded = world.load(false);

@@ -62,11 +62,13 @@ pub(crate) struct Stream {
     pub digest: u128,
     /// The declared columns whose values the mapping encoded as JSON text.
     encoded: BTreeSet<String>,
+    /// The columns of the stream's own schema, and the identity its table is written under.
+    columns: Vec<Column>,
+    pub identity: clyote_core::mapping::OutputIdentity,
 }
 
 pub(crate) struct Sink {
     pub db: Shared,
-    pub columns: Vec<Column>,
     contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     pub streams: BTreeMap<usize, Stream>,
     pub windows_remaining: bool,
@@ -85,7 +87,6 @@ pub(crate) struct Sink {
 /// What a repair run's sink needs to commit a window.
 struct RepairCommit {
     pipeline_id: String,
-    identity: clyote_core::mapping::OutputIdentity,
     database: String,
     schema: String,
 }
@@ -107,19 +108,23 @@ impl Sink {
         plan: &ExecutionPlan,
         tables: Vec<(String, String)>,
         pipeline_id: &str,
-        repair: Option<clyote_core::mapping::OutputIdentity>,
+        repair: bool,
     ) -> Result<Self> {
-        let columns = crate::columns::project_columns(&config.record_schema)
-            .map_err(|_| CommitError::InvalidPreparedOutput)?;
-        let declared = columns
-            .len()
-            .saturating_sub(1 + clyote_core::output_contract::CONTROL_COLUMNS.len());
-        let streams: BTreeMap<usize, Stream> = plan
+        let streams = plan
             .selected_stream_descriptors()
             .into_iter()
             .zip(tables)
             .map(|(descriptor, (target, stage))| {
                 let index = descriptor.source_index;
+                let of_stream = config.for_stream(&descriptor.stream_key);
+                let columns = crate::columns::project_columns(&of_stream.record_schema)
+                    .map_err(|_| CommitError::InvalidPreparedOutput)?;
+                let identity = of_stream
+                    .output_identity()
+                    .ok_or(CommitError::InvalidPreparedOutput)?;
+                let declared = columns
+                    .len()
+                    .saturating_sub(1 + clyote_core::output_contract::CONTROL_COLUMNS.len());
                 let encoded = columns[..declared]
                     .iter()
                     .filter(|column| {
@@ -130,7 +135,7 @@ impl Sink {
                     .collect();
                 let mode = config.mode;
                 let marker = marker(pipeline_id, &descriptor.stream_key);
-                (
+                Ok((
                     index,
                     Stream {
                         descriptor,
@@ -141,10 +146,12 @@ impl Sink {
                         rows: 0,
                         digest: 0,
                         encoded,
+                        columns,
+                        identity,
                     },
-                )
+                ))
             })
-            .collect();
+            .collect::<Result<BTreeMap<usize, Stream>>>()?;
         // One publication batch holds every stream: a run of more streams than it can hold is
         // refused before anything is read, because it could not be published in one transaction.
         if crate::store::publication_size(streams.values().map(|s| s.mode == WriteMode::Overwrite))
@@ -161,31 +168,32 @@ impl Sink {
             let mut session = db.lock().map_err(|_| STORAGE)?;
             for stream in streams.values() {
                 let found = session.inspect(&stream.target, IO)?;
-                if !found.is_absent() && !fits(&found, &columns, &stream.marker) {
+                if !found.is_absent() && !fits(&found, &stream.columns, &stream.marker) {
                     return Err(layout_mismatch());
                 }
             }
             for stream in streams.values() {
                 let stage = session.qualified(&stream.stage);
                 session.run(&format!("DROP TABLE IF EXISTS {stage}"), IO)?;
-                if repair.is_some() {
-                    session.run(&crate::repair::create_stage_sql(&stage, &columns), IO)?;
+                if repair {
+                    session.run(
+                        &crate::repair::create_stage_sql(&stage, &stream.columns),
+                        IO,
+                    )?;
                 } else {
-                    session.run(&create_stage_sql(&stage, &columns), IO)?;
+                    session.run(&create_stage_sql(&stage, &stream.columns), IO)?;
                 }
             }
         }
         Ok(Self {
             db,
-            columns,
             contexts: BTreeMap::new(),
             streams,
             windows_remaining: false,
             partition_states_evicted: 0,
             source_schema_observations: BTreeMap::new(),
-            repair: repair.map(|identity| RepairCommit {
+            repair: repair.then(|| RepairCommit {
                 pipeline_id: pipeline_id.to_owned(),
-                identity,
                 database: config.database.clone(),
                 schema: config.target_schema.clone(),
             }),
@@ -209,9 +217,8 @@ impl Sink {
         use clyote_core::commit::{CommitControlPort, RepairDedup};
         let expected_generation = expected_generation.ok_or("checkpoint_unsupported")?;
         let repair = self.repair.as_ref().ok_or("checkpoint_unsupported")?;
-        let (pipeline_id, identity, database, schema) = (
+        let (pipeline_id, database, schema) = (
             repair.pipeline_id.clone(),
-            repair.identity.clone(),
             repair.database.clone(),
             repair.schema.clone(),
         );
@@ -220,13 +227,15 @@ impl Sink {
             return Err("checkpoint_unsupported");
         }
         let staged = state.rows;
+        let columns = state.columns.clone();
+        let identity = state.identity.clone();
         let stream_key = state.descriptor.stream_key.clone();
         let source_mode = state.descriptor.source_mode;
         let cursor = state.descriptor.cursor_field.clone();
         let keys = if window.dedup == RepairDedup::Replace {
             Vec::new()
         } else {
-            crate::repair::key_columns(&self.columns, &state.descriptor.primary_key_paths)
+            crate::repair::key_columns(&columns, &state.descriptor.primary_key_paths)
                 .ok_or("primary_key_schema_mismatch")?
         };
         let (table_name, stage_name) = (state.target.clone(), state.stage.clone());
@@ -261,13 +270,8 @@ impl Sink {
         } else if window.dedup == RepairDedup::Replace {
             staged
         } else {
-            let sql = crate::repair::count_inserted_sql(
-                &target,
-                &stage,
-                &self.columns,
-                &keys,
-                window.dedup,
-            );
+            let sql =
+                crate::repair::count_inserted_sql(&target, &stage, &columns, &keys, window.dedup);
             let rows = self
                 .db
                 .lock()
@@ -332,12 +336,12 @@ impl Sink {
             RepairDedup::Replace | RepairDedup::Merge => Some(
                 cursor
                     .as_deref()
-                    .and_then(|cursor| crate::repair::cursor_kind(&self.columns, cursor))
+                    .and_then(|cursor| crate::repair::cursor_kind(&columns, cursor))
                     .ok_or("repair_cursor_column_unsupported")?,
             ),
             _ => None,
         };
-        let columns = &self.columns;
+        let columns = &columns;
         let (begin, end, dedup) = (window.begin, window.end, window.dedup);
         let invalid = |_: &'static str| CommitError::InvalidPreparedOutput;
         let statements = publication_with(&control.table, &swap, &[], |fence| {
@@ -434,13 +438,31 @@ impl Sink {
             .collect()
     }
 
-    /// Whether an overwrite read no record for one of its streams. Replacing a table with
-    /// nothing is always refused: an empty answer is far more often a failed read than an emptied
-    /// source.
-    pub fn has_empty_overwrite(&self) -> bool {
-        self.streams
-            .values()
-            .any(|stream| stream.mode == WriteMode::Overwrite && stream.rows == 0)
+    /// The first stream an overwrite read no record for while its table holds rows. Replacing
+    /// rows with nothing is always refused: an empty answer is far more often a failed read than
+    /// an emptied source. A table that is missing or has no row is not one.
+    pub fn emptied_stream(&self, timeout: Duration) -> Result<Option<&str>> {
+        let mut session = self.db.lock().map_err(|_| STORAGE)?;
+        for stream in self.streams.values() {
+            if stream.mode != WriteMode::Overwrite
+                || stream.rows != 0
+                || session.inspect(&stream.target, timeout)?.is_absent()
+            {
+                continue;
+            }
+            let target = session.qualified(&stream.target);
+            let rows = session.query(&format!("SELECT COUNT(*) FROM {target}"), &[], timeout)?;
+            let held = rows
+                .first()
+                .and_then(|row| row.first())
+                .and_then(|cell| cell.as_deref())
+                .and_then(|text| text.parse::<u64>().ok())
+                .ok_or(STORAGE)?;
+            if held > 0 {
+                return Ok(Some(&stream.descriptor.stream_key));
+            }
+        }
+        Ok(None)
     }
 
     /// Make every stream table exist with the columns this run writes, or refuse. A table that is
@@ -458,7 +480,7 @@ impl Sink {
                 // as a whole and the comment of the other writer is not replaced.
                 let created = session.batch(
                     &[
-                        create_stage_sql(&target, &self.columns),
+                        create_stage_sql(&target, &stream.columns),
                         format!("COMMENT ON TABLE {target} IS '{}'", stream.marker),
                     ],
                     timeout,
@@ -474,7 +496,7 @@ impl Sink {
             if found.is_absent() {
                 return Err(STORAGE);
             }
-            if !fits(&found, &self.columns, &stream.marker) {
+            if !fits(&found, &stream.columns, &stream.marker) {
                 return Err(layout_mismatch());
             }
         }
@@ -513,14 +535,13 @@ impl Sink {
     /// The move of every stream, for the publication batch.
     pub fn moves(&self) -> Result<Vec<Move>> {
         let session = self.db.lock().map_err(|_| STORAGE)?;
-        let columns = column_list(&self.columns);
         Ok(self
             .streams
             .values()
             .map(|stream| Move {
                 target: session.qualified(&stream.target),
                 stage: session.qualified(&stream.stage),
-                columns: columns.clone(),
+                columns: column_list(&stream.columns),
                 overwrite: stream.mode == WriteMode::Overwrite,
             })
             .collect())
@@ -644,7 +665,7 @@ impl RecordSink for Sink {
                 decoded = decode_encoded(record, &stream.encoded)?;
                 &decoded
             };
-            rows.push(encode_row(&self.columns, record, &control).map_err(|_| {
+            rows.push(encode_row(&stream.columns, record, &control).map_err(|_| {
                 note_code(
                     COMPONENT,
                     "value_refused",
@@ -656,9 +677,9 @@ impl RecordSink for Sink {
         let mut session = self.db.lock().map_err(|_| ExecutionError::Sink)?;
         let stage = session.qualified(&stream.stage);
         let statements = if self.repair.is_some() {
-            crate::repair::staging_inserts(&stage, &self.columns, &rows, stream.rows)
+            crate::repair::staging_inserts(&stage, &stream.columns, &rows, stream.rows)
         } else {
-            staging_inserts(&stage, &self.columns, &rows)
+            staging_inserts(&stage, &stream.columns, &rows)
         };
         // The service takes no statement of more than 100 KB. A row that alone is larger cannot
         // be staged, and is refused before anything is sent; a text with a backslash or a control

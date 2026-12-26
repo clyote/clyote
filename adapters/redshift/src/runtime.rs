@@ -18,13 +18,13 @@ use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationRuntime,
     DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RepairCountRequest,
     RepairTableCounts, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
-    StoreRequest,
+    StoreRequest, note_empty_overwrite,
 };
 use clyote_core::digest::sha256_hex;
 use clyote_core::execution::{
     CancellationPort, CommittedExecutionError, DestinationRunContext, ExecutionError,
 };
-use clyote_core::mapping::{OutputIdentity, RecordContext};
+use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{ControlValues, RowInput, canonical_json};
 use clyote_core::sources::failure::note_code;
 use clyote_s3_client::DefaultCredentialsChain;
@@ -237,8 +237,9 @@ impl DestinationRuntime for RedshiftRuntime {
     ) -> Result<Option<RepairTableCounts>, &'static str> {
         let config =
             RedshiftDestinationConfig::from_loaded(request.loaded).ok_or("destination_invalid")?;
-        let columns = crate::columns::project_columns(&config.record_schema)
-            .map_err(|_| "destination_invalid")?;
+        let columns =
+            crate::columns::project_columns(&config.for_stream(request.stream).record_schema)
+                .map_err(|_| "destination_invalid")?;
         // A repair that compares keys needs the total only: a cursor column that cannot be grouped
         // by day gives the total and no days.
         let kind = match crate::repair::cursor_kind(&columns, request.cursor_field) {
@@ -349,11 +350,6 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
     } = invocation;
     let config = RedshiftDestinationConfig::from_loaded(loaded)
         .ok_or(RunFailure::Execution("destination_invalid"))?;
-    let identity = loaded
-        .external_destination
-        .as_ref()
-        .map(|destination| destination.output_identity())
-        .ok_or(RunFailure::Execution("destination_invalid"))?;
     // Every stream has a table of its own, decided before anything is sent or read.
     let stream_keys: Vec<String> = loaded
         .plan
@@ -399,13 +395,23 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
         expired,
         &mut history,
     )?;
-    commit::record_external_output_schema(
-        &mut store,
-        &loaded.pipeline_id,
-        &identity,
-        &config.record_schema,
-        IO,
-    )?;
+    // The schema document of each stream is recorded before any run writes under it.
+    let mut recorded = std::collections::BTreeSet::new();
+    for stream in loaded.plan.selected_stream_descriptors() {
+        let of_stream = config.for_stream(&stream.stream_key);
+        let identity = of_stream
+            .output_identity()
+            .ok_or(RunFailure::Execution("destination_invalid"))?;
+        if recorded.insert(identity.schema.clone()) {
+            commit::record_external_output_schema(
+                &mut store,
+                &loaded.pipeline_id,
+                &identity,
+                &of_stream.record_schema,
+                IO,
+            )?;
+        }
+    }
     commit::record_output_contract_version(
         &mut store,
         &loaded.pipeline_id,
@@ -419,7 +425,7 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
         &loaded.plan,
         tables,
         &loaded.pipeline_id,
-        loaded.plan.repair().map(|_| identity.clone()),
+        loaded.plan.repair().is_some(),
     )?
     .with_window_checkpoints(loaded.commit_granularity == clyote_core::CommitGranularity::Window);
     let stages = sink.stage_names();
@@ -449,7 +455,6 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
                 let result = publish(
                     &mut publisher,
                     config,
-                    &identity,
                     context,
                     cancellation,
                     timeout,
@@ -566,7 +571,6 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
 fn publish(
     store: &mut Control,
     config: &RedshiftDestinationConfig,
-    identity: &OutputIdentity,
     context: DestinationRunContext<'_, Sink>,
     cancellation: &dyn CancellationPort,
     timeout: Duration,
@@ -583,7 +587,11 @@ fn publish(
     let sink = context.destination_input;
     // An empty answer never replaces a table. Nothing has been changed yet, so the refusal
     // leaves every table as it was.
-    if sink.has_empty_overwrite() {
+    if let Some(stream) = sink
+        .emptied_stream(remaining().map_err(Commit)?)
+        .map_err(Commit)?
+    {
+        note_empty_overwrite(stream, "its table", false);
         return Err(Execution(ExecutionError::EmptyOverwriteRejected));
     }
     let path = commit::pointer_path(&context.pipeline_id);
@@ -613,6 +621,7 @@ fn publish(
     for (index, stream) in &sink.streams {
         let stream_key = &stream.descriptor.stream_key;
         let mode = stream.mode;
+        let identity = &stream.identity;
         let target = ExternalTableRef {
             project: config.database.clone(),
             dataset: config.target_schema.clone(),

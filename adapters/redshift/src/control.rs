@@ -1,6 +1,7 @@
 //! Amazon Redshift destination registration, document validation, and unknown-outcome recovery.
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use clyote_core::commit::{SourceSyncMode, WriteMode as CoreWriteMode};
@@ -8,7 +9,7 @@ use clyote_core::destinations::{
     self, CheckpointBehavior, ControlHandle, ControlOpenError, ControlRequest, ControlStorage,
     DataStorage, DestinationContract, DestinationFlags, DestinationOperation,
     DestinationRegistration, LoadedDestination, ModePair, OperationCapabilities,
-    StorageRequirements, StreamSelection,
+    StorageRequirements, StreamSchemas, StreamSelection,
 };
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::{Diagnostic, ValidatedConfiguration, diagnostic};
@@ -48,6 +49,8 @@ pub struct RedshiftDestinationConfig {
     pub mode: CoreWriteMode,
     /// The record schema the pipeline declares (`schema`), projected to the typed columns.
     pub record_schema: Value,
+    /// The schema of each stream that has columns of its own.
+    pub stream_schemas: StreamSchemas,
     pub cluster_identifier: Option<String>,
     pub workgroup_name: Option<String>,
     pub db_user: Option<String>,
@@ -81,6 +84,7 @@ impl RedshiftDestinationConfig {
             target_schema: str_field("target_schema")
                 .unwrap_or_else(|| DEFAULT_TARGET_SCHEMA.to_owned()),
             record_schema: record_schema(destination),
+            stream_schemas: stream_schemas(destination)?,
             cluster_identifier: str_field("cluster_identifier"),
             workgroup_name: str_field("workgroup_name"),
             db_user: str_field("db_user"),
@@ -88,6 +92,26 @@ impl RedshiftDestinationConfig {
             s3_bucket: str_field("s3_bucket").unwrap_or_default(),
             s3_prefix: str_field("s3_prefix"),
             iam_role_arn: str_field("iam_role_arn").unwrap_or_default(),
+        })
+    }
+
+    /// The settings as they stand for one stream: its own schema when it has one.
+    pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        match self.stream_schemas.of(stream) {
+            Some(schema) => Cow::Owned(Self {
+                record_schema: schema.clone(),
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
+    }
+
+    /// The identity a table of the record schema is written under. `None` for a schema that
+    /// cannot be represented canonically.
+    pub(crate) fn output_identity(&self) -> Option<OutputIdentity> {
+        Some(OutputIdentity {
+            schema: clyote_core::mapping::schema_document_identity(&self.record_schema)?,
+            format: format_identity(),
         })
     }
 
@@ -276,6 +300,7 @@ impl DestinationContract for RedshiftContract {
             "region",
             "database",
             "schema",
+            "stream_schemas",
             "target_schema",
             "write_mode",
             "cluster_identifier",
@@ -317,11 +342,9 @@ impl DestinationContract for RedshiftContract {
 
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = RedshiftDestinationConfig::parse(destination).map_err(invalid_config)?;
-        let identity = OutputIdentity {
-            schema: clyote_core::mapping::schema_document_identity(&config.record_schema)
-                .ok_or_else(|| invalid_config("/schema"))?,
-            format: format_identity(),
-        };
+        let identity = config
+            .output_identity()
+            .ok_or_else(|| invalid_config("/schema"))?;
         Ok(Arc::new(RedshiftLoadedDestination { identity, config }))
     }
 }
@@ -333,6 +356,16 @@ fn record_schema(destination: &Value) -> Value {
         .get("schema")
         .cloned()
         .unwrap_or_else(|| serde_json::json!({"type": "object"}))
+}
+
+/// The `stream_schemas` of the document, each one a schema a table can be made of.
+fn stream_schemas(destination: &Value) -> Result<StreamSchemas, String> {
+    let Some(object) = destination.as_object() else {
+        return Ok(StreamSchemas::default());
+    };
+    StreamSchemas::parse(object, |schema| {
+        crate::columns::project_columns(schema).is_ok()
+    })
 }
 
 fn valid_target_schema(name: &str) -> bool {
@@ -383,6 +416,7 @@ pub fn check_destination_document(destination: &Value) -> Result<(), String> {
         return Err("/target_schema".to_owned());
     }
     crate::columns::project_columns(&record_schema(destination))?;
+    stream_schemas(destination)?;
 
     let has_cluster = obj
         .get("cluster_identifier")
@@ -419,4 +453,38 @@ pub fn register() -> Result<(), String> {
         Arc::new(crate::runtime::RedshiftRuntime::default()),
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn each_stream_has_the_columns_of_its_own_schema() {
+        let document = |streams: Value| {
+            let mut document = json!({
+                "type": "redshift", "region": "us-east-1", "database": "dev",
+                "workgroup_name": "wg", "s3_bucket": "bucket",
+                "iam_role_arn": "arn:aws:iam::123456789012:role/r",
+                "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+            });
+            document["stream_schemas"] = streams;
+            RedshiftDestinationConfig::parse(&document).unwrap()
+        };
+        let config = document(json!(
+            {"tags": {"type": "object", "properties": {"id": {"type": "string"}}}}
+        ));
+        let kind = |stream: &str| {
+            crate::columns::project_columns(&config.for_stream(stream).record_schema)
+                .unwrap()
+                .first()
+                .map(|column| column.kind)
+        };
+        assert_ne!(kind(r#"[null,"orders"]"#), kind(r#"[null,"tags"]"#));
+        assert_ne!(
+            config.for_stream("tags").output_identity(),
+            config.output_identity()
+        );
+    }
 }
