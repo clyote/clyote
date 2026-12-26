@@ -266,7 +266,7 @@ The destination creates tables and adds columns and never drops anything. It ret
   cursor, or with `incremental.oldest_first`, commits while it reads, each time in one InnoDB transaction with its cursor and the
   pointer: by default for a Pipeline with one selected stream and no quality checks, when
   [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
-  `commit_granularity: window`. A table change is committed by MySQL before that transaction, as
+  `commit_granularity: window`, which needs `incremental.step`. A table change is committed by MySQL before that transaction, as
   before the final one. A run that reaches a limit after a commit empties the staging and succeeds,
   with windows remaining. A run that stops part way keeps its earlier windows. When the answer
   to such a commit is lost, the destination reads the pointer back and compares the bytes it wrote.

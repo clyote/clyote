@@ -163,7 +163,7 @@ expired. A holder whose lease was taken over fails with `lease_lost` and writes 
 
 A run's rows are staged with `COPY ... FROM STDIN` into session-local temporary tables, one source
 page at a time. Publication is then one transaction, at the end of the run or, with
-[window commits](#window-commits), at the end of each window:
+[window commits](#window-commits), at each commit on the way:
 
 1. lock the pointer row and check the lease;
 2. create or widen the stream tables;
@@ -195,7 +195,7 @@ An incremental `append` or `append_deduped` stream with a stepped datetime curso
 `incremental.oldest_first`, commits while it
 reads: by default for a Pipeline with one selected stream and no quality checks, when
 [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
-`commit_granularity: window`. Each of these commits is one transaction with the steps
+`commit_granularity: window`, which needs `incremental.step`. Each of these commits is one transaction with the steps
 above, except that the run stays active and leaves no run record: its staged rows move into the
 table, the staging is emptied, and the cursor and the pointer advance with them. A reader sees the
 rows of a commit as soon as it lands. When the answer to such a commit is lost, the destination

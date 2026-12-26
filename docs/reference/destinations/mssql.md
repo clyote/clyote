@@ -135,7 +135,7 @@ An incremental `append` or `append_deduped` stream with a stepped datetime curso
 reads, each time in one transaction with its rows, the cursor and the pointer: by default for a
 Pipeline with one selected stream and no quality checks, when
 [a commit is due](../delivery-guarantees.md#when-a-run-commits), and after every window with
-`commit_granularity: window`. A run that stops part way keeps its earlier commits, and one that
+`commit_granularity: window`, which needs `incremental.step`. A run that stops part way keeps its earlier commits, and one that
 reaches a limit after a commit empties the staging and succeeds, with windows remaining. When the answer to such a commit is lost, the destination reads
 the pointer back and compares the bytes it wrote. When they are there, the commit landed and the
 run stops at it, because the staging went with the connection: it asks the source for nothing more,

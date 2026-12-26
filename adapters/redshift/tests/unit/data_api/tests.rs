@@ -69,10 +69,7 @@ fn the_stand_in_client_reaches_no_other_host() {
 
 #[test]
 fn a_failed_request_says_no_url_header_or_value() {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = free.local_addr().unwrap();
-    drop(free);
-    let failure = send(&mut client(), &format!("http://{address}/?key={SECRET}")).unwrap_err();
+    let failure = send(&mut client(), &format!("http://127.0.0.1:1/?key={SECRET}")).unwrap_err();
     assert_eq!(failure, "the connection failed");
 
     let refused = DataApiError::Rejected {

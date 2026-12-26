@@ -35,9 +35,12 @@ To read views over Parquet or CSV files, set `external_files: true`. The databas
 account of the run can read, so set it only for a file you trust:
 
 ```yaml
-config:
-  path: warehouse.duckdb
-  external_files: true
+extract:
+  source:
+    manifest: warehouse
+    config:
+      path: warehouse.duckdb
+      external_files: true
 ```
 
 ## Values
