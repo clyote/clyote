@@ -401,3 +401,298 @@ fn a_version_with_a_sidecar_writes_both_files_and_a_bad_sidecar_writes_none() {
         SIDECAR
     );
 }
+
+/// The binary with `args`, run in `project`, reading the registry at `url`.
+fn clyote(url: &str, project: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(args)
+        .current_dir(project)
+        .env("CLYOTE_SOURCES_URL", url)
+        .env_remove("CLYOTE_CONFIG_DIR")
+        .output()
+        .expect("clyote binary runs")
+}
+
+fn read(project: &Path, relative: &str) -> String {
+    std::fs::read_to_string(project.join(relative))
+        .unwrap_or_else(|error| panic!("{relative}: {error}"))
+}
+
+fn json_of(output: &Output) -> Value {
+    assert_eq!(output.status.code(), Some(0), "{}", err(output));
+    serde_json::from_slice(&output.stdout).expect("a JSON report")
+}
+
+const GITHUB_PIPELINE: [&str; 9] = [
+    "create",
+    "pipeline",
+    "issues",
+    "--source",
+    "github",
+    "--source-value",
+    "owner=example",
+    "--source-value",
+    r#"repositories=["example"]"#,
+];
+
+fn github_notice() -> String {
+    format!("source github is experimental: {}", registry::GITHUB_REASON)
+}
+
+#[test]
+fn a_name_alone_downloads_the_published_manifest_and_keeps_what_the_index_says_of_it() {
+    let published = registry::published();
+    let bundle = Bundle::new();
+    let output = clyote(
+        &published.url(),
+        &bundle.0,
+        &["create", "manifest", "github"],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", err(&output));
+    assert_eq!(
+        out(&output).trim(),
+        "pulled github 0.1.0 into manifests/github/manifest.yaml"
+    );
+    assert_eq!(
+        read(&bundle.0, "manifests/github/manifest.yaml"),
+        registry::GITHUB
+    );
+    let record: Value =
+        serde_json::from_str(&read(&bundle.0, "manifests/github/registry.json")).unwrap();
+    assert_eq!(
+        record["sources"]["github"]["experimental_reason"],
+        registry::GITHUB_REASON
+    );
+    assert!(record["sources"]["pokeapi"].is_null(), "{record}");
+    assert_eq!(
+        published.requests(),
+        ["/sources/index.json", "/sources/github/0.1.0/manifest.yaml"]
+    );
+}
+
+#[test]
+fn a_name_with_nothing_to_write_it_from_and_no_published_manifest_says_how_to_draft_one() {
+    let published = registry::published();
+    let bundle = Bundle::new();
+    let output = clyote(
+        &published.url(),
+        &bundle.0,
+        &["create", "manifest", "nothing"],
+    );
+    refused_with(&output, "CLY-SOURCE-PULL-ID-UNKNOWN");
+    assert!(err(&output).contains("--url"), "{}", err(&output));
+    assert!(err(&output).contains("--from-openapi"), "{}", err(&output));
+    assert!(!bundle.0.join("manifests").exists());
+}
+
+#[test]
+fn a_flag_that_drafts_a_manifest_reads_no_registry() {
+    let published = registry::published();
+    let bundle = Bundle::new();
+    for args in [
+        &["create", "manifest", "pokeapi", "--offline"][..],
+        &["create", "manifest", "pokeapi", "--stream", "items=items"][..],
+        &["create", "manifest", "postgres"][..],
+    ] {
+        let output = clyote(&published.url(), &bundle.0, args);
+        assert_ne!(output.status.code(), Some(0), "{args:?}");
+        assert!(
+            !err(&output).contains("CLY-SOURCE-PULL"),
+            "{args:?}: {}",
+            err(&output)
+        );
+    }
+    assert!(
+        published.requests().is_empty(),
+        "{:?}",
+        published.requests()
+    );
+}
+
+#[test]
+fn list_manifests_lists_what_is_published_and_says_when_it_cannot_be_read() {
+    let published = registry::published();
+    let bundle = Bundle::new();
+    bundle.put("manifests/mine/manifest.yaml", OLD);
+    let report = json_of(&clyote(
+        &published.url(),
+        &bundle.0,
+        &["--json", "list", "manifests"],
+    ));
+    let source = |report: &Value, id: &str| {
+        report["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|source| source["id"] == id)
+            .cloned()
+    };
+    let github = source(&report, "github").expect("github is listed");
+    assert_eq!(github["origin"], "registry");
+    assert_eq!(github["version"], "0.1.0");
+    assert_eq!(github["kind"], "manifest");
+    assert_eq!(github["path"], Value::Null);
+    assert_eq!(github["stability"], "experimental");
+    assert_eq!(github["versions"][0]["version"], "0.1.0");
+    assert_eq!(source(&report, "mine").unwrap()["origin"], "local");
+    assert!(report.get("registry_unavailable").is_none(), "{report}");
+
+    let offline = clyote(
+        &registry::unreachable(),
+        &bundle.0,
+        &["--json", "list", "manifests"],
+    );
+    let report = json_of(&offline);
+    assert!(source(&report, "github").is_none(), "{report}");
+    assert!(source(&report, "mine").is_some(), "{report}");
+    assert_eq!(
+        report["registry_unavailable"]["code"],
+        "CLY-SOURCE-PULL-OFFLINE"
+    );
+
+    let offline = clyote(&registry::unreachable(), &bundle.0, &["list", "manifests"]);
+    assert_eq!(offline.status.code(), Some(0), "{}", err(&offline));
+    assert!(out(&offline).contains("mine"), "{}", out(&offline));
+    assert!(
+        err(&offline).contains("CLY-SOURCE-PULL-OFFLINE"),
+        "{}",
+        err(&offline)
+    );
+}
+
+#[test]
+fn show_manifest_reads_a_published_manifest_and_writes_nothing() {
+    let published = registry::published();
+    let bundle = Bundle::new();
+    let report = json_of(&clyote(
+        &published.url(),
+        &bundle.0,
+        &["--json", "show", "manifest", "github"],
+    ));
+    assert_eq!(report["origin"], "registry");
+    assert_eq!(report["path"], Value::Null);
+    assert_eq!(report["stability"], "experimental");
+    assert!(!bundle.0.join("manifests").exists());
+
+    let unknown = clyote(
+        &published.url(),
+        &bundle.0,
+        &["show", "manifest", "nothing"],
+    );
+    refused_with(&unknown, "CLY-MANIFEST-NOT-FOUND");
+    let offline = clyote(
+        &registry::unreachable(),
+        &bundle.0,
+        &["show", "manifest", "github"],
+    );
+    refused_with(&offline, "CLY-SOURCE-PULL-OFFLINE");
+}
+
+#[test]
+fn create_pipeline_downloads_its_source_and_a_plan_writes_nothing() {
+    let published = registry::published();
+    let bundle = Bundle::new();
+    let mut planned = GITHUB_PIPELINE.to_vec();
+    planned.push("--plan");
+    let output = clyote(&published.url(), &bundle.0, &planned);
+    assert_eq!(output.status.code(), Some(0), "{}", err(&output));
+    assert!(!bundle.0.join("manifests").exists());
+
+    let mut confirmed = GITHUB_PIPELINE.to_vec();
+    confirmed.push("--yes");
+    let output = clyote(&published.url(), &bundle.0, &confirmed);
+    assert_eq!(output.status.code(), Some(0), "{}", err(&output));
+    assert!(out(&output).contains(&github_notice()), "{}", out(&output));
+    assert_eq!(
+        read(&bundle.0, "manifests/github/manifest.yaml"),
+        registry::GITHUB
+    );
+    assert!(bundle.0.join("manifests/github/registry.json").is_file());
+
+    // The project holds the manifest now: nothing more is downloaded or needed.
+    let checked = clyote(
+        &registry::unreachable(),
+        &bundle.0,
+        &["validate", "--pipeline", "pipelines/issues/pipeline.yaml"],
+    );
+    assert_eq!(checked.status.code(), Some(0), "{}", err(&checked));
+    assert!(
+        out(&checked).contains(&github_notice()),
+        "{}",
+        out(&checked)
+    );
+}
+
+#[test]
+fn create_pipeline_refuses_an_unknown_source_and_says_when_it_cannot_download_one() {
+    let published = registry::published();
+    let bundle = Bundle::new();
+    let unknown = clyote(
+        &published.url(),
+        &bundle.0,
+        &["create", "pipeline", "p", "--source", "nothing", "--yes"],
+    );
+    refused_with(&unknown, "CLY-MANIFEST-NOT-FOUND");
+    let mut confirmed = GITHUB_PIPELINE.to_vec();
+    confirmed.push("--yes");
+    let offline = clyote(&registry::unreachable(), &bundle.0, &confirmed);
+    refused_with(&offline, "CLY-SOURCE-PULL-OFFLINE");
+    assert!(
+        err(&offline).contains("CLYOTE_SOURCES_URL"),
+        "{}",
+        err(&offline)
+    );
+    assert!(!bundle.0.join("manifests").exists());
+    assert!(!bundle.0.join("pipelines").exists());
+}
+
+/// A project made by 0.1.0 or 0.1.1 holds the manifest that release shipped, and no record.
+#[test]
+fn a_project_of_an_earlier_release_keeps_running_offline_and_keeps_its_notice() {
+    let bundle = Bundle::new();
+    bundle.put("manifests/github/manifest.yaml", registry::GITHUB);
+    let offline = registry::unreachable();
+    let mut confirmed = GITHUB_PIPELINE.to_vec();
+    confirmed.push("--yes");
+    let created = clyote(&offline, &bundle.0, &confirmed);
+    assert_eq!(created.status.code(), Some(0), "{}", err(&created));
+    assert!(
+        out(&created).contains(&github_notice()),
+        "{}",
+        out(&created)
+    );
+    let checked = clyote(
+        &offline,
+        &bundle.0,
+        &[
+            "--json",
+            "validate",
+            "--pipeline",
+            "pipelines/issues/pipeline.yaml",
+        ],
+    );
+    assert_eq!(
+        json_of(&checked)["experimental_source"]["notice"],
+        github_notice()
+    );
+    assert!(!bundle.0.join("manifests/github/registry.json").exists());
+}
+
+#[test]
+fn remove_manifest_takes_the_record_and_the_sidecars_with_it() {
+    let mirror = mirror();
+    let bundle = Bundle::new();
+    let pulled = clyote(&mirror.url(), &bundle.0, &["create", "manifest", "pairs"]);
+    assert_eq!(pulled.status.code(), Some(0), "{}", err(&pulled));
+    let removed = clyote(
+        &registry::unreachable(),
+        &bundle.0,
+        &["remove", "manifest", "pairs", "--yes"],
+    );
+    assert_eq!(removed.status.code(), Some(0), "{}", err(&removed));
+    assert!(
+        !bundle.0.join("manifests/pairs").exists(),
+        "{}",
+        out(&removed)
+    );
+}
