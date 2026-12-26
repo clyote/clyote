@@ -6,6 +6,7 @@ use clyote_core::commit::{
 };
 use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DynSecrets,
+    note_empty_overwrite,
 };
 use clyote_core::execution::{
     CancellationPort, Clock, CommittedExecutionError, DestinationRunContext, DestinationSecretPin,
@@ -113,16 +114,23 @@ pub fn run(
         expired,
         &mut history,
     )?;
-    let identity = settings
-        .output_identity()
-        .map_err(|_| CommitError::InvalidPreparedOutput)?;
-    commit::record_external_output_schema(
-        &mut store,
-        &loaded.pipeline_id,
-        &identity,
-        &settings.schema,
-        TIMEOUT,
-    )?;
+    // The schema document of each stream is recorded before any run writes under it.
+    let mut recorded = std::collections::BTreeSet::new();
+    for stream in loaded.plan.selected_stream_descriptors() {
+        let of_stream = settings.for_stream(&stream.stream_key);
+        let identity = of_stream
+            .output_identity()
+            .map_err(|_| CommitError::InvalidPreparedOutput)?;
+        if recorded.insert(identity.schema.clone()) {
+            commit::record_external_output_schema(
+                &mut store,
+                &loaded.pipeline_id,
+                &identity,
+                &of_stream.schema,
+                TIMEOUT,
+            )?;
+        }
+    }
     commit::record_output_contract_version(
         &mut store,
         &loaded.pipeline_id,
@@ -158,6 +166,10 @@ pub fn run(
             commit::read_pointer_snapshot(&mut store, &loaded.pipeline_id, TIMEOUT)?
         {
             for stream in &streams {
+                let identity = settings
+                    .for_stream(&stream.stream_key)
+                    .output_identity()
+                    .map_err(|_| CommitError::InvalidPreparedOutput)?;
                 if let Some(view) = pointer.external_streams.get(&stream.stream_key)
                     && view.identity != identity
                     && let Some(proof) = commit::external_evolution_proof(
@@ -192,16 +204,14 @@ pub fn run(
             &loaded.resolver_secret_pins,
             None,
             &[pin],
-            |control, context, cancellation| {
+            |control, mut context, cancellation| {
                 if settings.reject_empty_overwrite.unwrap_or(true)
-                    && context.destination_input.tables.values().any(|stage| {
-                        stage.count == 0
-                            && matches!(
-                                stage.mode,
-                                WriteMode::Overwrite | WriteMode::OverwriteDeduped
-                            )
-                    })
+                    && let Some(stream) = context
+                        .destination_input
+                        .emptied_stream(&settings.target_schema)
+                        .map_err(CommittedExecutionError::Commit)?
                 {
+                    note_empty_overwrite(&stream, "its table", true);
                     return Err(CommittedExecutionError::Execution(
                         ExecutionError::EmptyOverwriteRejected,
                     ));
@@ -437,9 +447,6 @@ fn publish(
         Ok(())
     };
     check()?;
-    let identity = settings
-        .output_identity()
-        .map_err(|_| CommitError::InvalidPreparedOutput)?;
     let mut outputs = Vec::new();
     for stream in &context.selected_streams {
         check()?;
@@ -451,6 +458,10 @@ fn publish(
             dataset: settings.target_schema.clone(),
             table: stage.target.clone(),
         };
+        let identity = settings
+            .for_stream(&stream.stream_key)
+            .output_identity()
+            .map_err(|_| CommitError::InvalidPreparedOutput)?;
         let mut evolution = None;
         if matches!(stage.mode, WriteMode::Append | WriteMode::AppendDeduped)
             && let Some(previous) = pointer.external_streams.get(&stream.stream_key)

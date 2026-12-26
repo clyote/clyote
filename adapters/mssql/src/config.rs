@@ -2,13 +2,13 @@
 use clyote_core::commit::{SourceSyncMode, WriteMode};
 use clyote_core::destinations::{
     DestinationContract, DestinationRegistration, LoadedDestination, RegistrationError,
-    StreamSelection,
+    StreamSchemas, StreamSelection,
 };
 use clyote_core::digest::sha256_hex;
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::{Diagnostic, destinations};
 use serde_json::Value;
-use std::{any::Any, sync::Arc};
+use std::{any::Any, borrow::Cow, sync::Arc};
 
 use crate::receipt::MssqlTerminalRecords;
 use crate::{DESTINATION_TYPE, OUTPUT_FORMAT, SUPPORTED_FIELDS, quote, sql};
@@ -29,6 +29,8 @@ pub struct DestinationConfig {
     /// Fail a full-refresh overwrite that would replace a table with zero rows.
     /// Defaults to true. Keep omission distinct for the durable commit identity.
     pub reject_empty_overwrite: Option<bool>,
+    /// The schema of each stream that has columns of its own.
+    pub stream_schemas: StreamSchemas,
 }
 
 impl DestinationConfig {
@@ -114,6 +116,9 @@ impl DestinationConfig {
             .ok_or_else(|| "/schema".to_owned())?;
         jsonschema::validator_for(&schema).map_err(|_| "/schema".to_owned())?;
         sql::columns(&schema).map_err(|_| "/schema".to_owned())?;
+        let stream_schemas = StreamSchemas::parse(object, |schema| {
+            jsonschema::validator_for(schema).is_ok() && sql::columns(schema).is_ok()
+        })?;
         let reject_empty_overwrite = match object.get("reject_empty_overwrite") {
             None => None,
             Some(Value::Bool(value)) => Some(*value),
@@ -131,7 +136,19 @@ impl DestinationConfig {
             write_mode: write_mode.to_owned(),
             schema,
             reject_empty_overwrite,
+            stream_schemas,
         })
+    }
+
+    /// The settings as they stand for one stream: its own schema when it has one.
+    pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        match self.stream_schemas.of(stream) {
+            Some(schema) => Cow::Owned(Self {
+                schema: schema.clone(),
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
     }
 
     pub(crate) fn output_identity(&self) -> Result<OutputIdentity, String> {
@@ -251,6 +268,7 @@ impl DestinationConfig {
         if self.reject_empty_overwrite == Some(true) {
             config["reject_empty_overwrite"] = Value::Bool(true);
         }
+        self.stream_schemas.add_to(&mut config);
         let canonical = serde_json_canonicalizer::to_string(&config)
             .map_err(|_| "destination_identity_invalid".to_owned())?;
         Ok(sha256_hex(canonical))
@@ -369,6 +387,7 @@ impl DestinationContract for MssqlDestinationContract {
                     "table_prefix":{"type":"string", "pattern":"^[A-Za-z0-9_]{1,128}$", "default":"clyote"},
                     "write_mode":{"type":"string", "default":"overwrite"},
                     "schema":{"type":"object"},
+                    "stream_schemas":{"type":"object", "additionalProperties":{"type":"object"}},
                     "reject_empty_overwrite":{"type":"boolean", "default":true}
                 }
             }
@@ -419,12 +438,16 @@ impl DestinationContract for MssqlDestinationContract {
                     return mode_error;
                 }
                 if config.deduplicates() {
+                    let of_stream = stream
+                        .name
+                        .as_deref()
+                        .map_or(Cow::Borrowed(&config), |name| config.for_stream(name));
                     let mut errors = Vec::new();
                     match &stream.primary_key {
                         Ok(Some(paths)) if !paths.is_empty() => {
-                            let declared = crate::sql::columns(&config.schema).unwrap_or_default();
+                            let declared = crate::sql::columns(&of_stream.schema).unwrap_or_default();
                             if paths.iter().any(|path| {
-                                !clyote_core::mapping::primary_key_paths_exist(&config.schema, std::slice::from_ref(path))
+                                !clyote_core::mapping::primary_key_paths_exist(&of_stream.schema, std::slice::from_ref(path))
                                     || !crate::sql::is_key_path(&declared, path)
                             }) {
                                 errors.push(diagnostic(
@@ -443,7 +466,7 @@ impl DestinationContract for MssqlDestinationContract {
                         )),
                     }
                     if let Some(cursor) = &stream.cursor {
-                        let declared = clyote_core::dedup::declared_cursor(&config.schema, &cursor.field);
+                        let declared = clyote_core::dedup::declared_cursor(&of_stream.schema, &cursor.field);
                         if let Some(error) = cursor.typing_diagnostic(declared) {
                             errors.push(error);
                         }
@@ -562,5 +585,28 @@ mod tests {
         document["reject_empty_overwrite"] = Value::Bool(true);
         let explicit_true = DestinationConfig::parse(&document).unwrap();
         assert_ne!(default.commit_identity(), explicit_true.commit_identity());
+    }
+
+    #[test]
+    fn each_stream_has_the_columns_of_its_own_schema() {
+        let config = DestinationConfig::parse(&serde_json::json!({
+            "type": "mssql",
+            "host": "db.example.test",
+            "database": "warehouse",
+            "username": "loader",
+            "password_secret": "db-password",
+            "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+            "stream_schemas":
+                {"tags": {"type": "object", "properties": {"id": {"type": "string"}}}}
+        }))
+        .unwrap();
+        let kind = |stream: &str| {
+            sql::columns(&config.for_stream(stream).schema)
+                .unwrap()
+                .first()
+                .map(|column| column.kind)
+        };
+        assert_eq!(kind(r#"[null,"orders"]"#), Some(sql::SqlType::Integer));
+        assert_eq!(kind(r#"[null,"tags"]"#), Some(sql::SqlType::Text));
     }
 }

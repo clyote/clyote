@@ -102,10 +102,11 @@ impl Staging {
         streams: &[SelectedStreamDescriptor],
         buffer_limit: usize,
     ) -> Result<Self, CommitError> {
-        let columns = columns(&settings.schema)?;
         let mut session = Session::new(connector.clone())?;
         let mut tables = BTreeMap::new();
         for stream in streams {
+            let of_stream = settings.for_stream(&stream.stream_key);
+            let columns = columns(&of_stream.schema)?;
             let mode = settings
                 .mode_for_source(stream.source_mode)
                 .map_err(|_| CommitError::InvalidPreparedOutput)?;
@@ -161,7 +162,7 @@ impl Staging {
                         .as_ref()
                         .filter(|field| {
                             dedup
-                                && settings.schema["required"]
+                                && of_stream.schema["required"]
                                     .as_array()
                                     .is_some_and(|required| {
                                         required.iter().any(|name| name.as_str() == Some(field))
@@ -170,12 +171,12 @@ impl Staging {
                         .map(|field| {
                             (
                                 field.clone(),
-                                clyote_core::dedup::cursor_allows_null(&settings.schema, field),
+                                clyote_core::dedup::cursor_allows_null(&of_stream.schema, field),
                             )
                         }),
                     layout: Layout {
                         stream: stream.stream_key.clone(),
-                        columns: columns.clone(),
+                        columns,
                         primary_key: if dedup {
                             stream.primary_key_paths.clone()
                         } else {
@@ -204,6 +205,40 @@ impl Staging {
             source_schema_observations: BTreeMap::new(),
             staging_lost: false,
         })
+    }
+
+    /// The first stream that brought no row while its table holds rows: what
+    /// `reject_empty_overwrite` protects. A table that is missing or has no row is not one.
+    pub(crate) fn emptied_stream(
+        &mut self,
+        target_schema: &str,
+    ) -> Result<Option<String>, CommitError> {
+        let schema = quote(target_schema)?;
+        for stage in self.tables.values() {
+            if stage.count != 0
+                || !matches!(
+                    stage.mode,
+                    WriteMode::Overwrite | WriteMode::OverwriteDeduped
+                )
+            {
+                continue;
+            }
+            let table = format!("{schema}.{}", quote(&stage.target)?);
+            let exists = self
+                .session
+                .query("SELECT OBJECT_ID(@P1, 'U')", &[&table], TIMEOUT)?
+                .and_then(|row| row.try_get::<i32, _>(0).ok().flatten())
+                .is_some();
+            if exists
+                && self
+                    .session
+                    .query(&format!("SELECT TOP (1) 1 FROM {table}"), &[], TIMEOUT)?
+                    .is_some()
+            {
+                return Ok(Some(stage.layout.stream.clone()));
+            }
+        }
+        Ok(None)
     }
 
     /// `commit_granularity: window`: commit each window of the run in one SQL Server
@@ -254,6 +289,7 @@ impl Staging {
         let output = ExternalCommittedOutput {
             stream: stream_key.clone(),
             identity: settings
+                .for_stream(&stream_key)
                 .output_identity()
                 .map_err(|_| CommitError::InvalidPreparedOutput)?,
             target: ExternalTableRef {
@@ -467,6 +503,7 @@ impl Staging {
                 let output = clyote_core::commit::ExternalCommittedOutput {
                     stream: stream_key.clone(),
                     identity: settings
+                        .for_stream(&stream_key)
                         .output_identity()
                         .map_err(|_| CommitError::InvalidPreparedOutput)?,
                     target: clyote_core::commit::ExternalTableRef {

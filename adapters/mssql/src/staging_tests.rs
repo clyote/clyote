@@ -41,6 +41,7 @@ fn settings(mode: WriteMode) -> Option<(DestinationConfig, Connector)> {
             "cursor":{"type":"integer"}
         }}),
         reject_empty_overwrite: Some(false),
+        stream_schemas: Default::default(),
     };
     assert!(!config.plaintext || crate::config::loopback(&config.host));
     let credentials = Connector::new(&config, &decode(url.password().unwrap()));
