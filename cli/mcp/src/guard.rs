@@ -29,7 +29,7 @@ use crate::places::within;
 use crate::places::{
     destination_allowed, destination_kind, locations_allowed, unlisted_destination,
 };
-use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer, takes_published};
+use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
 pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
@@ -710,7 +710,7 @@ fn bundle(
         create_paths(server, arguments, admitted, &dir)?;
     }
     if tool.name == "create_manifest" {
-        if takes_published(|name| arguments.value(name)) {
+        if arguments.value("from_registry") == Some(&Value::Bool(true)) {
             pull_paths(server, arguments, admitted, &dir)?;
         } else if arguments.value(WRITE) == Some(&Value::Bool(true)) {
             write_paths(server, arguments, admitted, &dir)?;
@@ -858,6 +858,8 @@ fn create_paths(
     let at = &pointer("name");
     let pipeline = arguments.text("name").unwrap_or_default();
     let source = arguments.text("source").unwrap_or_default();
+    // `id@x.y.z` is one version of a published id: the files are those of the id.
+    let source = source.split_once('@').map_or(source, |(id, _)| id);
     for (name, value) in [("name", pipeline), ("source", source)] {
         if !clyote_core::valid_document_id(value) {
             return Err(Refusal::new(

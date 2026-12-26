@@ -87,13 +87,21 @@ fn the_tools_that_create_a_pipeline_and_a_stage_match_their_result_shapes() {
         }),
     );
     shapes.assert_success(CHECKED, "create_pipeline", &created);
+    // The source was not in the project: the published manifest came with the Pipeline.
+    assert_eq!(
+        created["structuredContent"]["output"]["published_manifest"]["version"],
+        "0.1.0"
+    );
     let added = session.call(
         "create_stage",
         json!({"pipeline": "pipelines/pokemon/pipeline.yaml", "kind": "transform"}),
     );
     shapes.assert_success(CHECKED, "create_stage", &added);
-    // A published manifest, named alone.
-    let downloaded = session.call("create_manifest", json!({"name": "github"}));
+    // What a call written for 0.1.x sends, though the tool lists no such argument.
+    let downloaded = session.call(
+        "create_manifest",
+        json!({"name": "github", "from_registry": true}),
+    );
     shapes.assert_success(CHECKED, "create_manifest", &downloaded);
     assert!(work.join("manifests/github/manifest.yaml").is_file());
     assert!(work.join("manifests/github/registry.json").is_file());

@@ -3,7 +3,7 @@ use std::ffi::OsString;
 
 use serde_json::{Map, Value};
 
-use super::{DRAFTING, Tool, WRITE, run_spends, takes_published};
+use super::{Tool, WRITE, run_spends, unlisted};
 use crate::confine::{ARGUMENT_INVALID, Refusal, Use};
 
 #[derive(Clone, Copy)]
@@ -198,32 +198,29 @@ impl<'a> Arguments<'a> {
         // A client that fills in every default sends `false` for a flag nobody gave: the rules below
         // read it as not given.
         let given = |name: &str| !matches!(arguments.get(name), None | Some(Value::Bool(false)));
-        let published =
-            tool.name == "create_manifest" && takes_published(|name| arguments.get(name));
-        if tool.name == "create_manifest" {
-            if given("from_registry") && (given("url") || given("from_openapi")) {
+        // The published manifest is taken as it is.
+        if tool.name == "create_manifest" && given("from_registry") {
+            // Said as `false` too: the call would write what it was asked not to.
+            if arguments.contains_key(WRITE) {
                 return Err(invalid(
-                    "url",
-                    "`from_registry` takes neither `url` nor `from_openapi`.".into(),
+                    WRITE,
+                    "Not with `from_registry`: it always writes.".into(),
                 ));
             }
-            // The published manifest is taken as it is.
-            if published {
-                // Said as `false` too: the call would write what it was asked not to.
-                if arguments.contains_key(WRITE) {
-                    return Err(invalid(
-                        WRITE,
-                        "Not for a published manifest: it is always written.".into(),
-                    ));
-                }
-                if let Some(other) = DRAFTING.iter().find(|name| given(name)) {
+            for other in [
+                "stream",
+                "records_path",
+                "primary_key",
+                "param",
+                "header",
+                "auth",
+                "auth_header",
+                "auth_param",
+                "documentation",
+            ] {
+                if given(other) {
                     return Err(invalid(other, "Not with `from_registry`.".into()));
                 }
-            } else if !given("url") && !given("from_openapi") {
-                return Err(invalid(
-                    "url",
-                    "Give `url` or `from_openapi` with these arguments, or `name` alone for the published manifest.".into(),
-                ));
             }
         }
         if tool.name == "publish_config" && given("version") && given("dir") {
@@ -255,11 +252,12 @@ impl<'a> Arguments<'a> {
         }
         // A manifest that exists is replaced only by a call that writes one.
         let writing = |name| arguments.get(name) == Some(&Value::Bool(true));
-        if tool.name == "create_manifest" && given("force") && !writing(WRITE) && !published {
-            return Err(invalid(
-                "force",
-                "Give it with `write`, or for a published manifest.".into(),
-            ));
+        if tool.name == "create_manifest"
+            && given("force")
+            && !writing(WRITE)
+            && !writing("from_registry")
+        {
+            return Err(invalid("force", "Give it with `write`.".into()));
         }
         // A stage reads rows already committed, or its input file: as the command, it takes neither
         // the pages nor the whole read of the source.
@@ -314,10 +312,24 @@ impl<'a> Arguments<'a> {
                 ));
             }
         }
-        if let Some(first) = tool.one_of.first()
-            && tool.one_of.iter().filter(|name| given(name)).count() != 1
-        {
-            return Err(invalid(first, one_of_rule(tool).unwrap_or_default()));
+        // Beside a document, `url` is not a second source: it replaces the document's servers.
+        let replaces =
+            |name: &str| tool.name == "create_manifest" && name == "url" && given("from_openapi");
+        if let Some(first) = tool.one_of.first() {
+            let sources = tool
+                .one_of
+                .iter()
+                .filter(|name| given(name) && !replaces(name))
+                .count();
+            if sources != 1 {
+                // Two sources of `create_manifest` mean that one of them is `from_registry`.
+                let message = if sources > 1 && tool.name == "create_manifest" {
+                    "`from_registry` takes neither `url` nor `from_openapi`.".to_owned()
+                } else {
+                    one_of_rule(tool).unwrap_or_default()
+                };
+                return Err(invalid(first, message));
+            }
         }
         Ok(Self(arguments))
     }
@@ -362,6 +374,17 @@ impl<'a> Arguments<'a> {
 /// a call that gives none. No input schema can say it: the Anthropic API takes no combinator at the
 /// top of a schema, and Claude Code leaves out a tool that has one.
 pub(super) fn one_of_rule(tool: &Tool) -> Option<String> {
-    let names: Vec<String> = tool.one_of.iter().map(|name| format!("`{name}`")).collect();
-    (!names.is_empty()).then(|| format!("Give exactly one of {}.", names.join(" or ")))
+    // `create_manifest` takes `url` beside `from_openapi`.
+    let count = if tool.name == "create_manifest" {
+        "at least"
+    } else {
+        "exactly"
+    };
+    let names: Vec<String> = tool
+        .one_of
+        .iter()
+        .filter(|name| !unlisted(tool.name, name))
+        .map(|name| format!("`{name}`"))
+        .collect();
+    (!names.is_empty()).then(|| format!("Give {count} one of {}.", names.join(" or ")))
 }

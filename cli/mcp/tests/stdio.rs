@@ -842,6 +842,11 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
         }
         for (name, arguments, rule) in [
             (
+                "create_manifest",
+                json!({"name": "orders-api"}),
+                "Give at least one of `url` or `from_openapi`.",
+            ),
+            (
                 "detect_pagination",
                 json!({}),
                 "Give exactly one of `pipeline` or `manifest`.",

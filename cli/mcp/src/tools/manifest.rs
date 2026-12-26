@@ -118,7 +118,7 @@ pub(super) fn create_manifest(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["create", "manifest"]);
-    let registry = takes_published(|name| arguments.value(name));
+    let registry = arguments.value("from_registry") == Some(&Value::Bool(true));
     // The file of a call with `write`, as the guard admitted it.
     let target = admitted.path(WRITE);
     let writes = !target.as_os_str().is_empty() && !planned(arguments);

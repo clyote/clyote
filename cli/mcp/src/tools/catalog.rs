@@ -195,7 +195,11 @@ pub(crate) const TOOLS: &[Tool] = &[
         one_of: &[],
         properties: &[
             required("name", Kind::Text, "Id of the new pipeline."),
-            required("source", Kind::Text, "Manifest id."),
+            required(
+                "source",
+                Kind::Text,
+                "Manifest id, or `id@x.y.z` for one version of a published manifest.",
+            ),
             optional("destination", Kind::Text, "Destination id."),
             DIR,
             optional(
@@ -255,16 +259,16 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: with `name` alone, download the published manifest of that name into the project: that writes and uses the network. With `url`, or an OpenAPI 3 file (other arguments then say what differs), return the YAML of a new one: sends nothing and takes no credential value.",
+        description: "`clyote create manifest`: return the YAML of a manifest of your own from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. A published manifest comes with `create_pipeline` and its `source`.",
         class: Class::Read,
         network: true,
         companion: None,
-        one_of: &[],
+        one_of: &["url", "from_openapi", "from_registry"],
         properties: &[
             required(
                 "name",
                 Kind::Text,
-                "Manifest `id`: a lowercase letter, then lowercase letters, digits, `-` or `_`, 64 at most. Alone: the published name, optionally `@x.y.z`.",
+                "Manifest `id`: a lowercase letter, then lowercase letters, digits, `-` or `_`, 64 at most.",
             ),
             optional(
                 "url",
@@ -326,7 +330,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "from_registry",
                 Kind::Boolean,
-                "Accepted: `name` alone downloads the published manifest, checked against the SHA-256 of the index.",
+                "Download the published manifest, checked against the SHA-256 of the published index.",
             ),
             optional(
                 "force",
@@ -336,7 +340,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 WRITE,
                 Kind::Boolean,
-                "Write manifests/<name>/manifest.yaml of `dir`. Not for a published manifest, which is always written.",
+                "Write manifests/<name>/manifest.yaml of `dir`.",
             ),
             DIR,
             WRITE_PLAN,

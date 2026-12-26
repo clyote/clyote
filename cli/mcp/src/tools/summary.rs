@@ -9,7 +9,7 @@ use clyote_runtime::config_location::Location;
 use clyote_runtime::exit::EXIT_RETRY_LATER;
 use serde_json::{Map, Value, json};
 
-use super::{Called, Reply, Server, Tool as ServerTool, WRITE, run, takes_published};
+use super::{Called, Reply, Server, Tool as ServerTool, WRITE, run};
 use crate::confine::ARGUMENT_INVALID;
 use crate::guard;
 use crate::report::output_codes;
@@ -1065,17 +1065,13 @@ fn usual_next(
         ("ok", "query") if rows_are_missing(body) => {
             "Not every row of the result is here: aggregate or narrow the SELECT, or raise `max_records` or `max_bytes`. Every row was read and counted."
         }
-        ("ok", "create_manifest")
-            if takes_published(|name| arguments.get(name)) && planned && effects_allowed =>
-        {
+        ("ok", "create_manifest") if asked("from_registry") && planned && effects_allowed => {
             "Nothing was written. Call again without `plan` to download the manifest."
         }
-        ("ok", "create_manifest") if takes_published(|name| arguments.get(name)) && planned => {
-            "Nothing was written. The person downloads it with create manifest <name>."
+        ("ok", "create_manifest") if asked("from_registry") && planned => {
+            "Nothing was written. The person adds it with create pipeline --source."
         }
-        ("ok", "create_manifest") if takes_published(|name| arguments.get(name)) => {
-            "Call create_pipeline."
-        }
+        ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
         ("ok", "create_manifest")
             if arguments.contains_key("from_openapi") && manifest_holds(body, PLACEHOLDER_HOST) =>
         {

@@ -332,6 +332,14 @@ fn pipeline_create() -> Value {
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
             "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."},
             "warnings": {"type": "array", "items": {"type": "string"}, "description": "Present when the write mode chosen for the Pipeline adds the rows of some stream again on every run: which streams, and what to change."},
+            "published_manifest": object(
+                json!({
+                    "id": {"type": "string"},
+                    "version": {"type": "string"},
+                    "path": {"type": "string", "description": "Relative to the project."}
+                }),
+                &["id", "version", "path"],
+            ),
             "experimental_source": object(
                 json!({
                     "source_id": {"type": "string"},

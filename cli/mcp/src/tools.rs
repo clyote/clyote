@@ -152,33 +152,19 @@ pub(crate) struct Tool {
     call: fn(&Server, &Arguments<'_>, &Value, &Admitted) -> Result<Reply, Stop>,
 }
 
+/// Arguments a tool still takes and no longer lists, so that a call written for 0.1.x works:
+/// a published manifest comes into a project with `create_pipeline` and its `source`.
+const UNLISTED: [(&str, &str); 1] = [("create_manifest", "from_registry")];
+
+pub(crate) fn unlisted(tool: &str, argument: &str) -> bool {
+    UNLISTED.contains(&(tool, argument))
+}
+
 /// Whether a `run` call with these arguments may spend: `with_enrich`, or the enrich step, which
 /// is the same request for the enrich stages and nothing else.
 pub(crate) fn run_spends<'a>(argument: impl Fn(&str) -> Option<&'a Value>) -> bool {
     argument("with_enrich") == Some(&Value::Bool(true))
         || argument("step").and_then(Value::as_str) == Some("enrich")
-}
-
-/// The arguments of `create_manifest` that say what to write a new manifest from.
-const DRAFTING: [&str; 11] = [
-    "url",
-    "from_openapi",
-    "stream",
-    "records_path",
-    "primary_key",
-    "param",
-    "header",
-    "auth",
-    "auth_header",
-    "auth_param",
-    "documentation",
-];
-
-/// Whether a `create_manifest` call downloads the published manifest `name` into the project, as
-/// the command does: with `from_registry`, or with a name and nothing to write one from.
-pub(crate) fn takes_published<'a>(argument: impl Fn(&str) -> Option<&'a Value>) -> bool {
-    let given = |name: &str| !matches!(argument(name), None | Some(Value::Bool(false)));
-    given("from_registry") || given("name") && !DRAFTING.iter().any(|name| given(name))
 }
 
 impl Tool {
@@ -190,9 +176,7 @@ impl Tool {
         };
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
-            "create_manifest" if takes_published(|name| arguments.get(name)) => {
-                Class::Writes("writes_files")
-            }
+            "create_manifest" if enabled("from_registry") => Class::Writes("writes_files"),
             // Every stream and stage, not one: its own consent.
             "reset_state" if enabled("start_over") => deletes("start_over"),
             "create_manifest" | "detect_pagination" | "infer_schema"
@@ -280,7 +264,7 @@ fn input_schema(tool: &Tool, effects: bool) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
     for property in tool.properties {
-        if property.name == WRITE && !effects {
+        if property.name == WRITE && !effects || unlisted(tool.name, property.name) {
             continue;
         }
         let mut schema = match property.kind {
@@ -351,7 +335,7 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
         .map(|tool| {
             let mut schema = input_schema(tool, server.allow_effects);
             // An annotation holds for the worst the tool can do: a tool that writes with `write`
-            // (`create_manifest` also with a published manifest), or that has an effect with another
+            // (`create_manifest` also with `from_registry`), or that has an effect with another
             // argument, reads only where the server offers no effect.
             let mut reads = !tool.class.has_effect()
                 && !(server.allow_effects && (tool.takes_write() || tool.has_effect_argument()));
@@ -785,7 +769,7 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_from_a_document_takes_what_differs_and_a_published_one_takes_nothing() {
+    fn a_manifest_from_a_document_takes_what_differs_and_one_from_the_registry_takes_nothing() {
         let tool = TOOLS
             .iter()
             .find(|tool| tool.name == "create_manifest")
@@ -799,21 +783,11 @@ mod tests {
             "stream": ["orders"], "records_path": ["orders=data"], "primary_key": ["orders=id"],
             "auth": "bearer"});
         assert_eq!(checked(document), Ok(()));
-        for published in [
-            json!({"name": "a"}),
-            json!({"name": "a@0.1.0", "plan": true}),
-            json!({"name": "a", "from_registry": true}),
-            json!({"name": "a", "from_registry": false, "force": true}),
-        ] {
-            assert_eq!(checked(published.clone()), Ok(()), "{published}");
-        }
         for refused in [
             json!({"name": "a", "url": "https://a.example/", "from_registry": true}),
             json!({"name": "a", "from_openapi": "o.json", "from_registry": true}),
             json!({"name": "a", "from_registry": true, "stream": ["orders"]}),
-            json!({"name": "a", "stream": ["orders"]}),
-            // A published manifest is always written.
-            json!({"name": "a", "write": false}),
+            json!({"name": "a"}),
         ] {
             assert!(checked(refused.clone()).is_err(), "{refused}");
         }
@@ -1218,11 +1192,32 @@ mod tests {
     }
 
     #[test]
+    fn a_call_of_0_1_with_from_registry_is_taken_and_no_tool_list_says_it() {
+        let tool = TOOLS
+            .iter()
+            .find(|tool| tool.name == "create_manifest")
+            .unwrap();
+        for effects in [false, true] {
+            let schema = input_schema(tool, effects);
+            assert!(
+                schema["properties"].get("from_registry").is_none(),
+                "{schema}"
+            );
+            assert!(!schema.to_string().contains("from_registry"), "{schema}");
+        }
+        assert!(!description(tool).contains("from_registry"));
+        let arguments = json!({"name": "a", "from_registry": true});
+        assert!(Arguments::checked(tool, arguments.as_object().unwrap()).is_ok());
+    }
+
+    #[test]
     fn a_tool_of_one_of_several_arguments_says_the_rule_and_enforces_it() {
         const EXACTLY_A_SOURCE: &str = "Give exactly one of `pipeline` or `manifest`.";
+        const A_SOURCE: &str = "Give at least one of `url` or `from_openapi`.";
         const A_TARGET: &str = "Give exactly one of `pipeline` or `manifest` or `serve_project`.";
         const A_STEP: &str = "Give exactly one of `out` or `from_plan`.";
         let rules = [
+            ("create_manifest", A_SOURCE),
             ("detect_pagination", EXACTLY_A_SOURCE),
             ("infer_schema", EXACTLY_A_SOURCE),
             ("validate", A_TARGET),
@@ -1252,6 +1247,7 @@ mod tests {
             assert_eq!(refusal.code, ARGUMENT_INVALID, "{name} {arguments}");
             refusal.message
         };
+        assert_eq!(refused("create_manifest", json!({"name": "a"})), A_SOURCE);
         assert_eq!(
             refused(
                 "create_manifest",
@@ -1260,8 +1256,11 @@ mod tests {
             "`from_registry` takes neither `url` nor `from_openapi`."
         );
         assert_eq!(
-            refused("create_manifest", json!({"name": "a", "auth": "bearer"})),
-            "Give `url` or `from_openapi` with these arguments, or `name` alone for the published manifest."
+            refused(
+                "create_manifest",
+                json!({"name": "a", "from_registry": false})
+            ),
+            A_SOURCE
         );
         for name in ["detect_pagination", "infer_schema"] {
             assert_eq!(refused(name, json!({})), EXACTLY_A_SOURCE);
@@ -1707,7 +1706,10 @@ mod tests {
             for call in said.split("--end--\n").filter(|call| !call.is_empty()) {
                 let words: Vec<&str> = call.lines().collect();
                 for line in refused_by_the_tree(golden, &words) {
-                    wrong.insert(format!("{}: {line}", tool.name));
+                    // Hidden from help, and still taken: see `UNLISTED`.
+                    if line != "`create manifest` has no --from-registry" {
+                        wrong.insert(format!("{}: {line}", tool.name));
+                    }
                 }
             }
         }
@@ -1966,17 +1968,6 @@ mod tests {
             (
                 "create_manifest",
                 json!({"from_registry": true, "plan": true}),
-                "none",
-            ),
-            ("create_manifest", json!({"name": "a"}), "writes_files"),
-            (
-                "create_manifest",
-                json!({"name": "a", "plan": true}),
-                "none",
-            ),
-            (
-                "create_manifest",
-                json!({"name": "a", "url": "https://a.test"}),
                 "none",
             ),
             ("create_pipeline", json!({}), "writes_files"),
