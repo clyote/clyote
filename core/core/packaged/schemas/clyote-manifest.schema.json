@@ -1689,7 +1689,7 @@
               "additionalProperties": false,
               "properties": {
                 "after_records": {
-                  "description": "Records after which the read starts over.",
+                  "description": "Records after which the read starts over at the first page. The records already read would come again, so a window with that many records and another page after it fails (CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS): set it above what one window holds, or leave reset out.",
                   "type": "integer",
                   "minimum": 1
                 }

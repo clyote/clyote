@@ -4842,6 +4842,10 @@ fn a_reset_limit_smaller_than_the_records_at_one_cursor_value_fails() {
         Some(ExecutionError::PaginationResetNoProgress)
     );
     assert_eq!(http.requests.len(), 2);
+    assert_eq!(
+        ExecutionError::PaginationResetNoProgress.to_string(),
+        "CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS: starting over at the first page would read the same records again, so the read stops. `pagination.reset` works only when `after_records` is more than one window holds: raise it, or remove `reset` from the stream."
+    );
 }
 
 #[test]

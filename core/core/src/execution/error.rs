@@ -1005,6 +1005,11 @@ impl std::fmt::Display for ExecutionError {
                 "{}: add_fields `{field}` got a list or an object, and `value_type: string` takes one value. Join a list into one text in the template (`{{{{ record.tags | join(',') }}}}`), or remove value_type to keep the value as it is.",
                 self.code()
             ),
+            Self::PaginationResetNoProgress => write!(
+                f,
+                "{}: starting over at the first page would read the same records again, so the read stops. `pagination.reset` works only when `after_records` is more than one window holds: raise it, or remove `reset` from the stream.",
+                self.code()
+            ),
             Self::EgressRefused(host) => write!(
                 f,
                 "{}: the egress rules refuse the host {host}. A private, loopback, link-local or local-name host is reached only when network.allow_hosts of the source lists it, and a cloud metadata address never.",
