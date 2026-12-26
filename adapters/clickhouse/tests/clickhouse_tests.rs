@@ -208,7 +208,6 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
             client: &client,
             control: &control,
             write_mode: mode,
-            columns: &columns,
             pipeline_id: "conn",
             run_id,
             attempt_id: attempt,
@@ -218,6 +217,7 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
         .publish(
             http,
             &[StreamRows {
+                columns: &columns,
                 stream_key: stream,
                 primary_key: &key,
                 rows,

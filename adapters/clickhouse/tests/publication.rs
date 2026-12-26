@@ -106,7 +106,6 @@ fn publish(
         client: &client,
         control: &control,
         write_mode: mode,
-        columns: &columns,
         pipeline_id: "conn",
         run_id: "run-1",
         attempt_id: attempt,
@@ -116,6 +115,7 @@ fn publish(
     .publish(
         wire,
         &[StreamRows {
+            columns: &columns,
             stream_key: "users",
             primary_key: &key,
             rows,
@@ -158,19 +158,39 @@ const LAYOUT_QUERY: &str = "SELECT name, type FROM system.columns WHERE database
 // An overwrite with no rows is refused before anything is sent.
 
 #[test]
-fn an_empty_overwrite_is_refused_before_any_statement_is_sent() {
+fn an_empty_overwrite_of_a_table_with_rows_is_refused_before_anything_changes() {
     for mode in [WriteMode::Overwrite, WriteMode::OverwriteDeduped] {
-        let mut wire = Wire::default();
+        let mut wire = Wire::default()
+            .reply("FROM system.tables", "1\n")
+            .reply("SELECT count() FROM `db`.`clyote_users`", "2\n");
         assert_eq!(
             publish(&mut wire, mode, "a1", &[]),
             Err("empty_overwrite_rejected")
         );
         assert!(
-            wire.statements.is_empty(),
+            wire.statements
+                .iter()
+                .all(|statement| statement.starts_with("SELECT count()")),
             "{mode:?}: {:?}",
             wire.statements
         );
     }
+}
+
+#[test]
+fn an_empty_overwrite_of_a_missing_table_writes_an_empty_table() {
+    let mut wire = Wire::default()
+        .reply("FROM system.tables", "0\n")
+        .reply("SELECT count() FROM `db`.`clyote_stg_", "0\n");
+    let published = publish(&mut wire, WriteMode::Overwrite, "a1", &[]).unwrap();
+    assert_eq!(published[0].records, 0);
+    assert!(
+        wire.statements
+            .iter()
+            .any(|statement| statement.starts_with("EXCHANGE TABLES")),
+        "{:?}",
+        wire.statements
+    );
 }
 
 #[test]
@@ -700,7 +720,6 @@ fn the_lease_is_renewed_and_checked_before_a_stream_becomes_visible() {
             client: &client,
             control: &control,
             write_mode: WriteMode::Overwrite,
-            columns: &columns,
             pipeline_id: "conn",
             run_id: "run-1",
             attempt_id: "a1",
@@ -710,6 +729,7 @@ fn the_lease_is_renewed_and_checked_before_a_stream_becomes_visible() {
         .publish(
             &mut wire,
             &[StreamRows {
+                columns: &columns,
                 stream_key: "users",
                 primary_key: &key,
                 rows: &rows(),

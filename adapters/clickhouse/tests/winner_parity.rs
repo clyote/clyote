@@ -78,7 +78,6 @@ fn staged_rows(rows: &[Value], key: &str, mode: WriteMode) -> Vec<Value> {
         client: &client,
         control: &control,
         write_mode: mode,
-        columns: &columns,
         pipeline_id: "conn",
         run_id: "run-1",
         attempt_id: "a1",
@@ -88,6 +87,7 @@ fn staged_rows(rows: &[Value], key: &str, mode: WriteMode) -> Vec<Value> {
     .publish(
         &mut wire,
         &[StreamRows {
+            columns: &columns,
             stream_key: "users",
             primary_key: &primary_key,
             rows,

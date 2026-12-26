@@ -1,7 +1,7 @@
 //! ClickHouse run orchestration.
 
 use crate::client::ClickHouseClient;
-use crate::config::{LoadedClickHouse, destination_config};
+use crate::config::destination_config;
 use crate::control::{
     ClickHouseControlStore, CursorRecord, Lease, PriorPublication, STATUS_SUCCEEDED,
     prior_publication,
@@ -14,8 +14,7 @@ use clyote_core::commit::{
     RunManifest, SourceSyncMode, TerminalStatus, WriteMode,
 };
 use clyote_core::destinations::{
-    DestinationRuntime, DynSecrets, LoadedDestination, Prepared, RunInvocation, RunOutputs,
-    RunResult,
+    DestinationRuntime, DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult,
 };
 use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, ExecutionError, LeaseSupervisor, Mode, RecordSink,
@@ -26,12 +25,46 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+/// The columns of one stream's table.
+struct StreamLayout {
+    /// The columns of the stream's schema, then the contract columns.
+    columns: Vec<ClickHouseColumn>,
+    /// How many of them the schema declares.
+    declared: usize,
+}
+
+impl StreamLayout {
+    fn of(schema: &Value, use_json_type: bool) -> Result<Self, &'static str> {
+        let mut columns = Vec::new();
+        if let Some(props) = schema.get("properties").and_then(Value::as_object) {
+            for (name, prop_schema) in props {
+                let ty = map_json_schema_type(prop_schema, use_json_type)
+                    .map_err(|_| "destination_invalid")?;
+                columns.push(ClickHouseColumn {
+                    name: name.clone(),
+                    ty,
+                });
+            }
+        }
+        let declared = columns.len();
+        columns.extend(contract_columns(use_json_type));
+        Ok(Self { columns, declared })
+    }
+
+    fn data_columns(&self) -> Vec<String> {
+        self.columns[..self.declared]
+            .iter()
+            .map(|column| column.name.clone())
+            .collect()
+    }
+}
+
 struct ClickHouseBufferSink {
     load: RunLoad,
     /// The generation of each stream, read from the control table before the source is read.
     generations: BTreeMap<usize, i64>,
     stream_keys: BTreeMap<usize, String>,
-    data_columns: Vec<String>,
+    data_columns: BTreeMap<usize, Vec<String>>,
     rows_by_stream: BTreeMap<usize, Vec<Value>>,
     held: BufferedRows,
 }
@@ -45,11 +78,11 @@ impl RecordSink for ClickHouseBufferSink {
             .unwrap_or_else(|| format!("[null,\"stream_{stream}\"]"));
         let generation = *self.generations.get(&stream).ok_or(ExecutionError::Sink)?;
         let context = self.load.context(&stream_key, generation);
+        let data_columns = self.data_columns.get(&stream).ok_or(ExecutionError::Sink)?;
         let bucket = self.rows_by_stream.entry(stream).or_default();
         for record in records {
             let ordinal = bucket.len();
-            let (row, _) =
-                encode_clickhouse_row(record, &self.data_columns, &context, stream, ordinal)?;
+            let (row, _) = encode_clickhouse_row(record, data_columns, &context, stream, ordinal)?;
             self.held.hold(&row);
             bucket.push(row);
         }
@@ -132,22 +165,14 @@ impl ClickHouseRuntime {
             .map(|s| (s.source_index, s.stream_key.clone()))
             .collect();
 
-        let mut columns = Vec::new();
-        let mut data_columns = Vec::new();
-        if let Some(props) = config.schema.get("properties").and_then(Value::as_object) {
-            for (name, prop_schema) in props {
-                let ty = map_json_schema_type(prop_schema, config.use_json_type)
-                    .map_err(|_| RunFailure::Execution("destination_invalid"))?;
-                columns.push(ClickHouseColumn {
-                    name: name.clone(),
-                    ty,
-                });
-                data_columns.push(name.clone());
-            }
+        // Each stream's table holds the columns of its own schema.
+        let mut layouts = BTreeMap::new();
+        for stream in &selected {
+            let of_stream = config.for_stream(&stream.stream_key);
+            let layout = StreamLayout::of(&of_stream.schema, config.use_json_type)
+                .map_err(RunFailure::Execution)?;
+            layouts.insert(stream.source_index, (layout, of_stream.output_identity()));
         }
-        // The columns of the destination's schema come first; the contract columns follow.
-        let declared = columns.len();
-        columns.extend(contract_columns(config.use_json_type));
 
         // An incremental stream appends: a replacement would drop the rows an earlier run kept.
         let incremental = selected
@@ -185,10 +210,6 @@ impl ClickHouseRuntime {
             .acquire_lease(&client, http, &lease)
             .map_err(RunFailure::Execution)?;
 
-        let identity = LoadedClickHouse {
-            config: config.clone(),
-        }
-        .output_identity();
         // The values of each stream whose year the server does not hold, by column.
         let mut unheld_dates = BTreeMap::new();
         // What the read says is left for the next run.
@@ -289,7 +310,10 @@ impl ClickHouseRuntime {
                 ),
                 generations,
                 stream_keys: stream_keys.clone(),
-                data_columns,
+                data_columns: layouts
+                    .iter()
+                    .map(|(index, (layout, _))| (*index, layout.data_columns()))
+                    .collect(),
                 rows_by_stream: BTreeMap::new(),
                 held: BufferedRows::for_run(limits, loaded.plan.resources().memory_bytes),
             };
@@ -354,10 +378,13 @@ impl ClickHouseRuntime {
                 };
                 let mut keys: Vec<&str> = primary_key.iter().map(String::as_str).collect();
                 keys.extend(stream.cursor_field.as_deref());
+                let Some((layout, _)) = layouts.get(&stream.source_index) else {
+                    continue;
+                };
                 let unheld = crate::dates::prepare_dates(
                     &client,
                     http,
-                    &columns[..declared],
+                    &layout.columns[..layout.declared],
                     &keys,
                     rows,
                     &mut clamps,
@@ -369,6 +396,9 @@ impl ClickHouseRuntime {
                 .iter()
                 .zip(&primary_keys)
                 .map(|(stream, primary_key)| StreamRows {
+                    columns: layouts
+                        .get(&stream.source_index)
+                        .map_or(&[], |(layout, _)| layout.columns.as_slice()),
                     stream_key: &stream.stream_key,
                     primary_key,
                     rows: buffer
@@ -391,7 +421,6 @@ impl ClickHouseRuntime {
                 client: &client,
                 control: &control,
                 write_mode,
-                columns: &columns,
                 pipeline_id: &loaded.pipeline_id,
                 run_id,
                 attempt_id,
@@ -456,9 +485,13 @@ impl ClickHouseRuntime {
                     config.database
                 ));
             }
+            let identity = layouts
+                .get(&stream.source_index)
+                .map(|(_, identity)| identity.clone())
+                .ok_or(RunFailure::Execution("destination_invalid"))?;
             external_outputs.push(ExternalCommittedOutput {
                 stream: output.stream_key,
-                identity: identity.clone(),
+                identity,
                 target: ExternalTableRef {
                     project: String::new(),
                     dataset: config.database.clone(),

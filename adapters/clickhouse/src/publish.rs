@@ -26,6 +26,7 @@ use crate::sink::{
 };
 use crate::types::{ClickHouseColumn, quote_identifier};
 use clyote_core::commit::WriteMode;
+use clyote_core::destinations::note_empty_overwrite;
 use clyote_core::execution::HttpPort;
 use clyote_core::output_contract::META_COLUMN;
 use serde_json::Value;
@@ -39,6 +40,8 @@ pub struct StreamRows<'a> {
     /// The cursor the rows of this stream end at: set for an incremental stream whose source
     /// proposed one. It is committed by the `published` marker of the stream, and by nothing else.
     pub cursor: Option<CursorRecord>,
+    /// The data columns of the stream's table, followed by the output contract columns.
+    pub columns: &'a [ClickHouseColumn],
 }
 
 /// One stream this run made visible, by this attempt or by an earlier attempt of the same run.
@@ -55,8 +58,6 @@ pub struct Publisher<'a> {
     pub client: &'a ClickHouseClient,
     pub control: &'a ClickHouseControlStore,
     pub write_mode: WriteMode,
-    /// The data columns followed by the output contract columns.
-    pub columns: &'a [ClickHouseColumn],
     pub pipeline_id: &'a str,
     pub run_id: &'a str,
     pub attempt_id: &'a str,
@@ -70,7 +71,8 @@ impl Publisher<'_> {
     /// Publish every stream, or change nothing when a stream fails validation.
     ///
     /// # Errors
-    /// `empty_overwrite_rejected` when an overwrite has a stream with no rows,
+    /// `empty_overwrite_rejected` when an overwrite has a stream with no rows and a table
+    /// with rows,
     /// `append_layout_mismatch` when an append target holds other columns,
     /// `append_publication_incomplete` when an earlier attempt appended only part of its rows,
     /// `append_in_flight` when the server still runs the append of an earlier attempt,
@@ -88,9 +90,16 @@ impl Publisher<'_> {
             // A deduplicating append needs a merge this destination does not implement.
             WriteMode::AppendDeduped => return Err("destination_invalid"),
         };
-        // An empty answer never replaces a table. Nothing was sent yet, so nothing changed.
-        if exchanges && streams.iter().any(|stream| stream.rows.is_empty()) {
-            return Err("empty_overwrite_rejected");
+        // An empty answer never replaces rows. Nothing was changed yet, so the refusal leaves
+        // every table as it was. A table that is missing or has no row takes the empty answer.
+        if exchanges {
+            for stream in streams.iter().filter(|stream| stream.rows.is_empty()) {
+                let target = target_table_name(&self.control.table_prefix, stream.stream_key);
+                if self.holds_rows(http, &target)? {
+                    note_empty_overwrite(stream.stream_key, "its table", false);
+                    return Err("empty_overwrite_rejected");
+                }
+            }
         }
         let markers =
             self.control
@@ -108,7 +117,7 @@ impl Publisher<'_> {
             let target = target_table_name(&self.control.table_prefix, stream.stream_key);
             let prior = prior_publication(&markers, stream.stream_key);
             if !exchanges && !matches!(prior, PriorPublication::Published(_)) {
-                self.check_layout(http, &target)?;
+                self.check_layout(http, &target, stream.columns)?;
             }
             plans.push((stream, target, prior));
         }
@@ -163,7 +172,7 @@ impl Publisher<'_> {
         let create_target = create_target_table_sql(
             database,
             target,
-            self.columns,
+            stream.columns,
             self.write_mode,
             stream.primary_key,
         );
@@ -174,8 +183,9 @@ impl Publisher<'_> {
             self.attempt_id,
             stream.stream_key,
         );
-        if stream.rows.is_empty() {
-            // Only an append reaches this point with no rows: the table exists, nothing is added.
+        let overwrites = self.write_mode != WriteMode::Append;
+        if stream.rows.is_empty() && !overwrites {
+            // An append with no rows: the table exists, nothing is added.
             self.execute(http, &create_target)?;
             // A cursor with no rows behind it moves on its own marker: no visibility statement
             // follows it, so there is nothing to reconcile and one `published` marker is enough.
@@ -203,7 +213,7 @@ impl Publisher<'_> {
             &create_staging_table_sql(
                 database,
                 &staging,
-                self.columns,
+                stream.columns,
                 self.write_mode,
                 stream.primary_key,
             ),
@@ -249,7 +259,7 @@ impl Publisher<'_> {
             stream.stream_key,
             &staging,
             target,
-            self.columns,
+            stream.columns,
             self.version,
         )?;
         self.record(http, STATUS_PUBLISHED, &marker)?;
@@ -268,6 +278,7 @@ impl Publisher<'_> {
         &self,
         http: &mut (impl HttpPort + ?Sized),
         target: &str,
+        columns: &[ClickHouseColumn],
     ) -> Result<(), &'static str> {
         let mut params = BTreeMap::new();
         params.insert("db".to_owned(), self.control.database.clone());
@@ -288,7 +299,7 @@ impl Publisher<'_> {
                 field("type").ok_or("clickhouse_response_invalid")?,
             ));
         }
-        if existing == physical_layout(self.columns, self.write_mode) {
+        if existing == physical_layout(columns, self.write_mode) {
             Ok(())
         } else {
             Err("append_layout_mismatch")
@@ -374,6 +385,35 @@ impl Publisher<'_> {
         table: &str,
     ) -> Result<(), &'static str> {
         self.execute(http, &drop_table_sql(&self.control.database, table))
+    }
+
+    /// Whether the table is there and has at least one row.
+    fn holds_rows(
+        &self,
+        http: &mut (impl HttpPort + ?Sized),
+        table: &str,
+    ) -> Result<bool, &'static str> {
+        let mut params = BTreeMap::new();
+        params.insert("db".to_owned(), self.control.database.clone());
+        params.insert("table".to_owned(), table.to_owned());
+        let exists = self.count(
+            http,
+            "SELECT count() FROM system.tables WHERE database = {db:String} AND name = {table:String} FORMAT TabSeparated",
+            &params,
+        )?;
+        if exists == 0 {
+            return Ok(false);
+        }
+        let rows = self.count(
+            http,
+            &format!(
+                "SELECT count() FROM {}.{} FORMAT TabSeparated",
+                quote_identifier(&self.control.database),
+                quote_identifier(table)
+            ),
+            &BTreeMap::new(),
+        )?;
+        Ok(rows > 0)
     }
 
     fn count(

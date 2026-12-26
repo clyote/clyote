@@ -3,13 +3,13 @@
 use clyote_core::commit::{SourceSyncMode, WriteMode};
 use clyote_core::destinations::{
     DestinationContract, DestinationRegistration, LoadedDestination, RegistrationError,
-    StreamSelection,
+    StreamSchemas, StreamSelection,
 };
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::{Diagnostic, destinations};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{any::Any, sync::Arc};
+use std::{any::Any, borrow::Cow, sync::Arc};
 use url::Url;
 
 use crate::{DESTINATION_TYPE, SUPPORTED_FIELDS};
@@ -25,6 +25,8 @@ pub struct DestinationConfig {
     pub password_secret: String,
     pub allow_insecure_loopback: bool,
     pub use_json_type: bool,
+    /// The schema of each stream that has columns of its own.
+    pub stream_schemas: StreamSchemas,
 }
 
 impl DestinationConfig {
@@ -86,6 +88,8 @@ impl DestinationConfig {
             .cloned()
             .ok_or_else(|| "/schema".to_owned())?;
         jsonschema::validator_for(&schema).map_err(|_| "/schema".to_owned())?;
+        let stream_schemas =
+            StreamSchemas::parse(object, |schema| jsonschema::validator_for(schema).is_ok())?;
 
         let user_secret = object
             .get("user_secret")
@@ -122,7 +126,27 @@ impl DestinationConfig {
             password_secret: password_secret.to_owned(),
             allow_insecure_loopback,
             use_json_type,
+            stream_schemas,
         })
+    }
+
+    /// The settings as they stand for one stream: its own schema when it has one.
+    pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        match self.stream_schemas.of(stream) {
+            Some(schema) => Cow::Owned(Self {
+                schema: schema.clone(),
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
+    }
+
+    /// What the table of a stream is written under.
+    pub(crate) fn output_identity(&self) -> OutputIdentity {
+        OutputIdentity {
+            schema: self.schema.to_string(),
+            format: crate::OUTPUT_FORMAT.to_owned(),
+        }
     }
 
     pub fn commit_identity(&self) -> String {
@@ -175,10 +199,7 @@ impl LoadedDestination for LoadedClickHouse {
     }
 
     fn output_identity(&self) -> OutputIdentity {
-        OutputIdentity {
-            schema: self.config.schema.to_string(),
-            format: crate::OUTPUT_FORMAT.to_owned(),
-        }
+        self.config.output_identity()
     }
 
     fn write_mode(&self, _source_mode: SourceSyncMode) -> Result<WriteMode, Diagnostic> {
@@ -323,4 +344,36 @@ pub fn register() -> Result<(), RegistrationError> {
     })?;
     destinations::register_runtime(DESTINATION_TYPE, Arc::new(crate::run::ClickHouseRuntime));
     Ok(())
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[test]
+    fn each_stream_has_the_schema_of_its_own() {
+        let config = DestinationConfig::parse(&serde_json::json!({
+            "type": "clickhouse",
+            "url": "https://ch.example.test",
+            "database": "db",
+            "user_secret": "env:U",
+            "password_secret": "env:P",
+            "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+            "stream_schemas":
+                {"tags": {"type": "object", "properties": {"id": {"type": "string"}}}},
+        }))
+        .unwrap();
+        assert_eq!(
+            config.for_stream(r#"[null,"orders"]"#).schema["properties"]["id"]["type"],
+            "integer"
+        );
+        assert_eq!(
+            config.for_stream(r#"[null,"tags"]"#).schema["properties"]["id"]["type"],
+            "string"
+        );
+        assert_ne!(
+            config.for_stream("tags").output_identity(),
+            config.output_identity()
+        );
+    }
 }
