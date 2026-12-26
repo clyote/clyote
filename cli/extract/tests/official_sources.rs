@@ -298,6 +298,40 @@ fn detect_and_infer_refuse_a_published_manifest_before_they_read() {
 }
 
 #[test]
+fn validate_manifest_by_name_checks_the_published_bytes() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    let manifest = "manifests/official/items/0.1.0/manifest.yaml";
+    done(clyote(
+        &registry::unreachable(),
+        &project,
+        &["validate", "manifest", OLD],
+    ));
+    let changed = format!("{}# mine\n", project.read(manifest));
+    project.put(manifest, &changed);
+    for name in [OLD, "items"] {
+        let output = clyote(
+            &registry::unreachable(),
+            &project,
+            &["validate", "manifest", name],
+        );
+        refused(&output, "CLY-SOURCE-OFFICIAL-EDITED");
+    }
+    // One the project lacks says what brings it.
+    let lacking = clyote(
+        &registry::unreachable(),
+        &project,
+        &["validate", "manifest", NEW],
+    );
+    let said = err(&lacking);
+    assert!(
+        said.contains(&format!("create pipeline <name> --source {NEW}")),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_busy_registry_leaves_the_version_the_project_holds() {
     let mirror = mirror(BASE);
     let project = Project::new();

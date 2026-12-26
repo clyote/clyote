@@ -266,8 +266,11 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
             .map(|held| (held.key(), places.project.join(held.manifest())))
             .collect();
     }
+    let file_spelled = name
+        .as_deref()
+        .is_some_and(|argument| is_file_spelling(&places.project, argument));
     let path = match name {
-        Some(argument) if is_file_spelling(&places.project, &argument) => PathBuf::from(argument),
+        Some(argument) if file_spelled => PathBuf::from(argument),
         // The manifest of the project wins over a published one of the same id.
         Some(id) => match manifests
             .remove(&id)
@@ -299,6 +302,14 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
             ));
         }
     };
+    // A published manifest named by its id or `official:` is the published one, byte for byte.
+    if !file_spelled
+        && let Some(held) = official::of_file(&path)
+        && let Err(changed) = official::verify(&places.project, &held)
+    {
+        refuse(&clyote_core::ValidationFailure(vec![changed]), json);
+        return Ok(EXIT_NOT_STARTED);
+    }
     if !json {
         let shown = path.display();
         match declared_kind(&path).as_deref() {
@@ -329,6 +340,14 @@ fn published_file(dir: &Path, name: &str) -> Option<PathBuf> {
 
 /// The refusal of a manifest id no file under `manifests/` has.
 fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
+    if let SourceName::Official(named) = official::source_name(id) {
+        let key = named.key();
+        let message = format!(
+            "the project holds no {key}: `{CLI} create pipeline <name> --source {key}` downloads \
+             it, and `{CLI} show manifest {key}` describes it without writing."
+        );
+        return usage(&message, json);
+    }
     let pipelines = places.pipelines();
     let mut message = if crate::commands::source::ships(id) {
         format!(
