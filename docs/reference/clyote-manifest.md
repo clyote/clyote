@@ -179,6 +179,11 @@ streams:
         inject_into: path
 ```
 
+Without `inject_into` the parent's value is added to every request as a query parameter named `param`, on a
+`POST` too, whether or not a template of the request already uses `stream_partition.<param>`. When the path,
+a header or the body takes the value through such a template, write `inject_into: path`: it adds nothing of
+its own.
+
 `oauth2_client_credentials`, `oauth2_refresh_token` and `oauth2_password` send the client ID and secret in the token request's form by default (`client_auth: body`). `client_auth: basic` sends them instead as an HTTP Basic `Authorization` header (RFC 6749 section 2.3.1), for token endpoints that accept the client only that way; `client_id` and `client_secret` must then each be one `config` reference. The client ID may be a plain config value; the secret stays a secret reference. `token_headers` adds non-secret headers (names and string values; `config` templates allowed) to the token request. An `Authorization` header in `token_headers` together with `client_auth: basic` is refused with `CLY-AUTH-OPTION-COLLISION`. Both keys are refused on any other `auth.type`.
 
 ### 4. Asynchronous Jobs

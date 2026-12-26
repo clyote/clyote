@@ -1787,6 +1787,7 @@
                       "minLength": 1
                     },
                     "inject_into": {
+                      "description": "Where the parent's value goes: a query parameter named param (the default, on a POST too), a header, or path, which adds nothing: a template of the path, a header or the body reads stream_partition.<param>.",
                       "enum": ["request_parameter", "header", "path"]
                     },
                     "incremental_dependency": { "type": "boolean" },
