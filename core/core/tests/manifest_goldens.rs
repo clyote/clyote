@@ -205,10 +205,7 @@ fn every_manifest_means_what_its_golden_says() {
             .expect("a version")
             .to_owned();
         let actual = describe(id, &version, &bytes);
-        if let Some(text) = mismatch(
-            &goldens().join(id).join(format!("{version}.json")),
-            &actual,
-        ) {
+        if let Some(text) = mismatch(&goldens().join(id).join(format!("{version}.json")), &actual) {
             failures.push(text);
         }
     }

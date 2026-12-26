@@ -45,6 +45,8 @@ mod interval_field;
 mod line_endings_digest;
 #[path = "maintenance_field.rs"]
 mod maintenance_field;
+#[path = "manifest_goldens.rs"]
+mod manifest_goldens;
 #[path = "manifest_schema_coverage.rs"]
 mod manifest_schema_coverage;
 #[path = "metadata_compatibility.rs"]

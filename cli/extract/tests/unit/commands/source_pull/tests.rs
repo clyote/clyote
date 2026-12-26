@@ -531,7 +531,8 @@ fn every_file_of_a_version_is_written_and_the_manifest_leads_the_report() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(leftovers.len(), 2, "no temporary file stays: {leftovers:?}");
+    // The manifest, its sidecar and `registry.json`.
+    assert_eq!(leftovers.len(), 3, "no temporary file stays: {leftovers:?}");
 }
 
 #[test]

@@ -198,6 +198,7 @@ fn sources_json(rows: &[(&str, Value)], local: &[&'static str]) -> Value {
 }
 
 #[test]
+#[cfg_attr(not(feature = "http"), ignore = "reads the registry of manifests")]
 fn source_list_text_and_json() {
     let empty = Scratch::new("empty");
     let output = clyote(&empty.0, &["list", "manifests"]);
@@ -243,6 +244,7 @@ fn source_list_text_and_json() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "http"), ignore = "reads the registry of manifests")]
 fn a_copy_of_a_published_manifest_is_local_and_keeps_its_stability() {
     let scratch = Scratch::new("copy");
     write(
@@ -261,6 +263,7 @@ fn a_copy_of_a_published_manifest_is_local_and_keeps_its_stability() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "http"), ignore = "reads the registry of manifests")]
 fn a_later_version_of_an_experimental_id_keeps_the_word_and_no_other_edit_does() {
     let github = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -304,6 +307,7 @@ fn a_later_version_of_an_experimental_id_keeps_the_word_and_no_other_edit_does()
 }
 
 #[test]
+#[cfg_attr(not(feature = "http"), ignore = "reads the registry of manifests")]
 fn source_list_reads_the_bundle_that_dir_names() {
     let bundle = bundle();
     let elsewhere = Scratch::new("elsewhere");
@@ -386,6 +390,7 @@ fn source_describe_text() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "http"), ignore = "reads the registry of manifests")]
 fn a_published_source_is_described_and_nothing_is_written() {
     let empty = Scratch::new("published");
     let output = clyote(&empty.0, &["--json", "show", "manifest", "pokeapi"]);
@@ -406,6 +411,7 @@ fn a_published_source_is_described_and_nothing_is_written() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "http"), ignore = "reads the registry of manifests")]
 fn an_unknown_source_id_is_refused_with_the_code() {
     let empty = Scratch::new("unknown");
     let output = clyote(&empty.0, &["show", "manifest", "nothing"]);
