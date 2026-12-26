@@ -857,9 +857,9 @@ fn create_paths(
     let workdir = &server.workdir;
     let at = &pointer("name");
     let pipeline = arguments.text("name").unwrap_or_default();
-    let source = arguments.text("source").unwrap_or_default();
-    // `id@x.y.z` is one version of a published id: the files are those of the id.
-    let source = source.split_once('@').map_or(source, |(id, _)| id);
+    let asked = arguments.text("source").unwrap_or_default();
+    // `official:id@x.y.z` is one version of a published id: the files are those of the id.
+    let source = clyote_core::official::id_of(asked);
     for (name, value) in [("name", pipeline), ("source", source)] {
         if !clyote_core::valid_document_id(value) {
             return Err(Refusal::new(
@@ -870,10 +870,11 @@ fn create_paths(
         }
     }
     let pipeline_file = format!("pipelines/{pipeline}/pipeline.yaml");
+    // A published version is written below its own folder, whichever version it turns out to be.
     for relative in [
         pipeline_file.as_str(),
         &format!("manifests/{source}/manifest.yaml"),
-        &format!("manifests/{source}/registry.json"),
+        &format!("manifests/official/{source}"),
         "product.lock",
         ".gitattributes",
         ".gitignore",

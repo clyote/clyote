@@ -198,7 +198,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             required(
                 "source",
                 Kind::Text,
-                "Manifest id, or `id@x.y.z` for one version of a published manifest.",
+                "Manifest id, or `official:id@x.y.z` for one version of a published manifest.",
             ),
             optional("destination", Kind::Text, "Destination id."),
             DIR,

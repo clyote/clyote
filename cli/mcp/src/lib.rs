@@ -333,6 +333,14 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
             OsString::from(cli.server.secret_ref.join("\n")),
         ));
     }
+    // A command that loads a Pipeline writes a missing published manifest into the project, which
+    // is an effect: without them it says which file is missing.
+    if !cli.server.allow_effects {
+        variables.push((
+            OsString::from(product::env::SOURCES_DOWNLOAD),
+            OsString::from("off"),
+        ));
+    }
     // A name of a project's `.env` is taken only when it is listed, as a variable is. Last, so
     // that it wins over anything passed on.
     let listed = cli.server.secret_env.clone();
