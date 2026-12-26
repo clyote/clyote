@@ -41,7 +41,7 @@ The `destination` block of the Pipeline (`manifest: databricks`) holds the pipel
 | `client_id_secret`, `client_secret` | one pair | Secret references of an OAuth client (client-credentials grant). Give both, and not `pat_secret`. |
 | `publication` | no | `atomic` (default) or `separate`. See [What is atomic](#what-is-atomic). |
 | `nested_type` | no | `string` (default): objects and arrays are JSON text. `variant`: they are `VARIANT`. |
-| `reject_empty_overwrite` | no | `true` makes a run that produced no records fail, so an overwrite never empties a table. Default `true`. Set `false` to allow an empty replacement. |
+| `reject_empty_overwrite` | no | `true` makes an overwrite of a table with rows by a stream with none fail with `empty_overwrite_rejected`, so an overwrite never empties a table. A table that does not exist or has no row is written empty. Default `true`. Set `false` to allow an empty replacement. |
 
 
 Secrets are read through the secret port. Clyote never writes their values into a document, a log or a run record. A run records the version of each secret it used, so a recovery reads the same version.

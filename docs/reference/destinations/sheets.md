@@ -103,7 +103,7 @@ The tab of a stream is `sheet_prefix`, then the stream's namespace and a dot whe
 
 ## Overwrite
 
-An overwrite with a stream that has no rows is refused with `empty_overwrite_rejected` before any request is sent, so an empty answer never replaces a populated tab. This cannot be turned off.
+An overwrite with a stream that has no rows is refused with `empty_overwrite_rejected` when its tab has a row below the header, before anything is written, so an empty answer never replaces a populated tab. A tab that is missing or holds no row is written with the header alone. This cannot be turned off.
 
 Otherwise the run reads the list of tabs and then sends one `spreadsheets.batchUpdate` request for all selected streams. For each tab the request creates the tab when it is absent, grows its grid when the new rows need more cells, and sends one `updateCells` request whose range is the whole tab. The service clears every cell of that range that the new rows do not cover, so no value of the previous result outlives the replacement. The Sheets API reference describes a `spreadsheets.batchUpdate` call with an invalid request as applying none of its requests. This project has not run an overwrite against the live service, so that behaviour is not tested here. Only cell values are replaced; cell formatting is left as it was.
 

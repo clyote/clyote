@@ -58,7 +58,7 @@ The `clyote` executable holds the `snowflake` Cargo feature by default. A build 
 `overwrite`, which replaces each stream table with the rows of the run and is accepted only for a
 full refresh. `append` adds the rows of the run and is accepted for a full refresh and for an
 incremental read; an incremental stream needs it. There is no `reject_empty_overwrite`, because
-the refusal is always on (see [What a run does](#what-a-run-does)).
+the refusal of an empty stream over a table with rows is always on (see [What a run does](#what-a-run-does)).
 
 ```yaml
 api_version: clyote/v1
@@ -91,6 +91,8 @@ schema, and `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the tables it creates. 
 drops only its own staging tables.
 
 ## Tables
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
 
 Each selected stream has one table: the prefix, the stream's namespace and the stream's name,
 joined by underscores. The namespace is part of the name, so two streams that differ only in their
@@ -159,9 +161,10 @@ The context of a row is the one the run reserved for its stream on the commit po
    array; the statement holds column names and casts only. No record content is ever part of a
    statement, so no character of a record (a quote, a backslash, a line break) can change how the
    statement is read.
-4. **Empty refusal.** An `overwrite` run that read no record for a stream fails with
-   `empty_overwrite_rejected`. Nothing has been changed at that point, and the table keeps its
-   rows. This cannot be turned off.
+4. **Empty refusal.** An `overwrite` run that read no record for a stream whose table has rows
+   fails with `empty_overwrite_rejected`. Nothing has been changed at that point, and the table
+   keeps its rows. A table that does not exist or has no row is written empty. This cannot be
+   turned off.
 5. **Table check.** The stream tables are created or checked as [Tables](#tables) describes.
    `CREATE TABLE` and `ALTER TABLE` commit at once in Snowflake, so they run before the
    transaction; none of them removes data.

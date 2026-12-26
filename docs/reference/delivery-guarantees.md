@@ -78,9 +78,10 @@ says otherwise.
 - **Crash.** A run that stops before its commit leaves the previous view and the previous state in place. What it had
   staged (objects, staging tables) is not visible and is removed later.
 - **Empty source.** A full-refresh run of `overwrite` or `overwrite_deduped` whose stream returns no row is refused
-  with `empty_overwrite_rejected` (`CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED`), and the previous data stay. Where
-  `reject_empty_overwrite` is a setting, `false` lets an empty run replace the data with nothing. The append modes add
-  no row for an empty run.
+  with `empty_overwrite_rejected` (`CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED`) when the destination holds rows of that
+  stream, and the previous data stay; the refusal names the stream. A table, view or tab that does not exist or has no
+  row is written empty. Where `reject_empty_overwrite` is a setting, `false` lets an empty run replace the data with
+  nothing. The append modes add no row for an empty run.
 - **Schema drift.** The `schema_drift` policy of the Pipeline is read against the manifest of the destination type.
   `clyote validate` refuses a value the type cannot honour with `CLY-SCHEMA-DRIFT-POLICY-UNSUPPORTED`. A change the
   policy refuses stops the run before the first write of the view, and the state does not move

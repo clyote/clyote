@@ -638,13 +638,16 @@ Choose the Cloud Run memory size per write mode from
 Object stores (GCS, local, S3 and Azure Blob), BigQuery, DuckDB, PostgreSQL,
 MySQL, SQL Server and Databricks default to `reject_empty_overwrite: true`.
 An `overwrite` or `overwrite_deduped` run fails if a selected stream has no
-output records, including when a filter removes every row. The run preserves
-the prior view or table. Set `reject_empty_overwrite: false` to allow a
-zero-row replacement. Append modes accept an empty result.
+output records, including when a filter removes every row, and the destination
+holds rows of that stream. The run preserves the prior view or table, and the
+refusal names the stream. A stream whose table or view does not exist or has no
+row is written empty. Set `reject_empty_overwrite: false` to allow a zero-row
+replacement. Append modes accept an empty result.
 
 GCS extraction can create attempt-scoped staging objects before the run finds
 an empty stream. Those objects stay outside the published view. BigQuery
-checks all fresh streams before provider writes or durable query intents. An
+checks all fresh streams before provider writes or durable query intents; for a
+stream with no record it reads the table first. An
 existing BigQuery intent resumes with its accepted record counts even if the
 retry has empty input, because a provider job may already have started. The
 default BigQuery guard buffers overwrite rows until extraction ends, within

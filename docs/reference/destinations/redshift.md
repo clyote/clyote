@@ -43,7 +43,7 @@ The `redshift` destination (`clyote-redshift`, compiled in with the Cargo featur
 | `s3_prefix` | No | Key prefix in that bucket. |
 | `iam_role_arn` | Yes | IAM role of the adapter's Parquet staging path. The runtime of this release does not use it. |
 
-The record schema of the pipeline (`output.schema`) reaches the destination as `schema`, as for every table destination. A Pipeline that sets `schema` to the name of a database schema is refused with `CLY-REDSHIFT-CONFIG`; name the database schema in `target_schema`.
+The record schema of the pipeline (`output.schema`) reaches the destination as `schema`, as for every table destination. Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns. A Pipeline that sets `schema` to the name of a database schema is refused with `CLY-REDSHIFT-CONFIG`; name the database schema in `target_schema`.
 
 ## Pipeline settings
 
@@ -79,7 +79,7 @@ The context of a row is the one the run reserved for its stream on the commit po
 
 `write_mode`, in the `output` block of the Pipeline, is `overwrite` or `append`. The default is `overwrite`, which replaces each stream table with the rows of the run and is accepted only for a full refresh. `append` adds the rows of the run and is accepted for a full refresh and for an incremental read; an incremental stream needs it. `clyote validate` refuses an incremental selection under `overwrite` with `CLY-SYNC-DESTINATION-INCOMPATIBLE`.
 
-An empty result never replaces a table. When a selected `overwrite` stream delivers no record, the run fails with `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED` before the publication batch is sent, and every table keeps what it held. This cannot be turned off.
+An empty result never replaces rows. When a selected `overwrite` stream delivers no record and its table has rows, the run fails with `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED` before the publication batch is sent, and every table keeps what it held. A table that does not exist or has no row is written empty. This cannot be turned off.
 
 ## What a run does
 

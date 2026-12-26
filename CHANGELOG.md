@@ -11,6 +11,8 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Changed
 
+- DuckDB, PostgreSQL, MySQL, SQL Server, Redshift, Snowflake and ClickHouse write each stream's table with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A source whose streams differ no longer needs one Pipeline per stream. A Pipeline with `output.schema` works as before, and a table that exists keeps its columns.
+- An empty stream is refused only when there are rows to protect. A table, view or tab that does not exist or has no row is written empty. A refusal names the stream and ends with `empty_overwrite_rejected` at every destination (DuckDB gave `execution_failed`, Databricks `empty_overwrite`).
 - `clyote create pipeline <name> --source <id>` brings the published manifest into `manifests/<id>/` when the project lacks it, checked against the SHA-256 of the repository's index, and says so. `--source <id>@<version>` picks a version. The guided question and the MCP tool `create_pipeline` do the same, and report it as `published_manifest`.
 - `clyote create manifest` writes a manifest of your own. With a name and neither `--url` nor `--from-openapi` it writes nothing and says what to do. `create manifest <id> --from-registry` of 0.1.0 and 0.1.1, and `from_registry` of the MCP tool `create_manifest`, still work.
 - `list manifests` and `show manifest <id>` read the published manifests without writing. They and `create pipeline` need the network for a manifest the project lacks; `CLYOTE_SOURCES_URL` names a mirror. Running a project needs none: its manifests are files of it.

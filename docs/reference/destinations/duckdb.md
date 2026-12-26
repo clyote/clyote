@@ -40,6 +40,12 @@ file, so it moves with it.
 
 The unique index on the key lives in the database file, and DuckDB needs memory for it as the table grows. No size of table has been measured.
 
+## Columns and empty streams
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
+
+With `write_mode` `overwrite` or `overwrite_deduped` and `reject_empty_overwrite` not `false` (the default): A stream with no record is refused with `empty_overwrite_rejected` only when its table has rows, and the refusal names the stream; a table that does not exist or has no row is written empty.
+
 ## Schema widening
 
 With `schema_drift: {widening: apply}` the destination changes a column to the wider type inside the run's transaction (`ALTER TABLE ... ALTER COLUMN ... SET DATA TYPE ... USING CAST(...)`), after it drops the unique key index of a deduplicating table, which the same run builds again. It applies the pairs listed in [Schema drift](../schema-drift.md#mysql-and-duckdb): an integer to a double, a wider decimal or text, a decimal to a wider decimal, a date to a local timestamp or to text. Any other pair the drift check approves, such as a decimal to text, fails the run with `schema_type_conflict` and leaves the table as it was. The DuckDB widening tests have not been run (unverified).

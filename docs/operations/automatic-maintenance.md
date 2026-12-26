@@ -150,7 +150,7 @@ BigQuery external table queries over that folder to fail with `matched no files`
 `empty_part: true` on a GCS destination with `layout: flat_parts` and `format: parquet` makes `clyote run`, `clyote serve` maintenance, and
 `clyote ops flat-parts` publish one schema-only zero-row Parquet file when a stream's committed
 view is empty (`part-<sequence>.parquet`, or `dt=1970-01-01/part-<sequence>.parquet` for
-date-partitioned streams). `reject_empty_overwrite: true` still refuses empty overwrites before
+date-partitioned streams). `reject_empty_overwrite: true` still refuses an empty overwrite of a view with rows before
 commit; when rows arrive on a later `overwrite` or `append` run, the zero-row part is replaced or
 retired after the new objects land, and `clyote ops flat-parts --prune` / `--compact` preserve the
 active zero-row part.
