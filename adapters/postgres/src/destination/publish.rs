@@ -31,6 +31,7 @@ use clyote_core::commit::{
     VersionedObject, WriteMode, compare_and_swap_external_publication, manifest_inputs_complete,
     valid_segment,
 };
+use clyote_core::destinations::note_empty_overwrite;
 use clyote_core::execution::{CancellationPort, Clock};
 use postgres::Transaction;
 use std::collections::BTreeMap;
@@ -245,10 +246,6 @@ impl StagedRun {
         let destination_identity = config
             .commit_identity()
             .map_err(|_| "destination_invalid")?;
-        let output_identity = config
-            .output_identity()
-            .map_err(|_| "destination_identity_invalid")?;
-
         // 2. A retry of a commit whose answer was lost finds its own record. It is looked for
         // before the lease is demanded, because that commit released the lease.
         if let Some(receipt) = self.existing_receipt(
@@ -283,18 +280,27 @@ impl StagedRun {
         let mut published = Vec::with_capacity(self.streams.len());
         let mut outputs = Vec::with_capacity(self.streams.len());
         for stream in &self.streams {
+            // The stream's own schema: its columns, its cursor and its identity.
+            let of_stream = config.for_stream(&stream.key);
+            let output_identity = of_stream
+                .output_identity()
+                .map_err(|_| "destination_identity_invalid")?;
             let write_mode = config
                 .mode_for_source(stream.source_mode)
                 .map_err(|_| "write_mode_unsupported")?;
             // An empty answer must not replace a table when the destination was told to refuse
             // that. Nothing has been written yet, so the refusal leaves everything as it was.
+            // It protects rows that exist: a table that is missing or has no row takes the
+            // empty answer.
             if config.reject_empty_overwrite
                 && stream.staged == 0
                 && matches!(
                     write_mode,
                     WriteMode::Overwrite | WriteMode::OverwriteDeduped
                 )
+                && holds_rows(transaction, config, &stream.table)?
             {
+                note_empty_overwrite(&stream.key, "its table", true);
                 return Err("empty_overwrite_rejected");
             }
             ensure_table(
@@ -302,14 +308,14 @@ impl StagedRun {
                 &config.target_schema,
                 &stream.table,
                 pipeline_id,
-                &self.columns,
+                &stream.columns,
                 &stream.key_columns,
                 proofs
                     .get(&stream.key)
                     .map_or(&[][..], |proof| proof.changes()),
             )?;
             // 4. The rows.
-            move_rows(transaction, config, &self.columns, stream, write_mode)?;
+            move_rows(transaction, &of_stream, &stream.columns, stream, write_mode)?;
             // What the receipt says the stream holds: what the run brought, or for a
             // deduplicating mode the rows of the table.
             let records = if matches!(
@@ -324,7 +330,7 @@ impl StagedRun {
             let table = stream.table.clone();
             outputs.push(ExternalCommittedOutput {
                 stream: stream.key.clone(),
-                identity: output_identity.clone(),
+                identity: output_identity,
                 target: ExternalTableRef {
                     project: config.database.clone(),
                     dataset: config.target_schema.clone(),
@@ -552,6 +558,30 @@ pub(super) fn move_rows(
 }
 
 /// The rows the stream's table holds.
+/// Whether the table is there and has at least one row: what `reject_empty_overwrite` protects.
+fn holds_rows(
+    transaction: &mut Transaction<'_>,
+    config: &DestinationConfig,
+    table: &str,
+) -> Result<bool, Failure> {
+    let target = qualified(&config.target_schema, table);
+    let failed = |error: postgres::Error| super::refusal::saw(&error, "database_read_failed");
+    let exists: bool = transaction
+        .query_one("SELECT to_regclass($1::text) IS NOT NULL", &[&target])
+        .map_err(failed)?
+        .get(0);
+    if !exists {
+        return Ok(false);
+    }
+    Ok(transaction
+        .query_one(
+            format!("SELECT EXISTS (SELECT 1 FROM {target})").as_str(),
+            &[],
+        )
+        .map_err(failed)?
+        .get(0))
+}
+
 fn count_rows(
     transaction: &mut Transaction<'_>,
     config: &DestinationConfig,
