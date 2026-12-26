@@ -7,6 +7,7 @@ use std::path::Path;
 use chrono::DateTime;
 use clyote_core::destinations::{CommittedTables, DestinationStore};
 use clyote_core::output_contract::PAYLOAD_COLUMN;
+use clyote_core::product::header;
 use duckdb::types::{TimeUnit, ValueRef};
 use duckdb::{Connection, params};
 use serde_json::{Map, Value, json};
@@ -67,7 +68,8 @@ impl Read {
             Self::Double => json!({"type": ["number", "null"]}),
             Self::Decimal(precision, scale) => {
                 json!({"type": ["number", "null"], "format": "decimal",
-                "x-clyote-precision": precision, "x-clyote-scale": scale})
+                (header::DECIMAL_PRECISION): precision,
+                (header::DECIMAL_SCALE): scale})
             }
             Self::Date => json!({"type": ["string", "null"], "format": "date"}),
             Self::Instant => json!({"type": ["string", "null"], "format": "date-time"}),

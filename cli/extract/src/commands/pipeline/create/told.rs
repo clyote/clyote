@@ -5,7 +5,28 @@ use clyote_core::product::binary::CLI;
 use clyote_core::product::env;
 use clyote_runtime::config_location::{self, Location};
 use clyote_runtime::view;
+use serde_json::{Map, Value};
 use std::path::Path;
+
+/// The database file that will hold the rows of the Pipeline at `pipeline`, in full, for a
+/// destination that is one: a relative path is read from the Pipeline's folder, and one from the
+/// home directory stays as it is written.
+pub(super) fn database_file(
+    destination: Option<&str>,
+    config: &Map<String, Value>,
+    pipeline: &Path,
+) -> Option<String> {
+    clyote_core::destinations::runtime(destination?).filter(|runtime| runtime.reads_tables())?;
+    let path = config.get("path")?.as_str()?;
+    if path.starts_with('~') {
+        return Some(path.to_owned());
+    }
+    let folder = pipeline.parent().unwrap_or(Path::new("."));
+    Some(
+        std::path::absolute(folder.join(path))
+            .map_or_else(|_| path.to_owned(), |path| path.display().to_string()),
+    )
+}
 
 /// The files `--plan` would write, and the Pipeline among them.
 pub(super) fn plan_summary(done: &Done, document: &str) -> String {

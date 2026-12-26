@@ -627,6 +627,12 @@ const CORE_PROVIDER_WORDS: &[&str] = &[
 /// Recorded core provider lines: (file, word, exact line count, unit that removes them).
 const CORE_PROVIDER_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
     (
+        "core/core/src/destinations/reach.rs",
+        "postgres",
+        1,
+        "follow-up: each database runtime gives its own host and port",
+    ),
+    (
         "core/core/src/lib.rs",
         "postgres",
         1,

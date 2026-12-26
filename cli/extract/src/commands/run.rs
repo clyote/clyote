@@ -343,10 +343,9 @@ pub(super) fn exports(kind: &str) -> bool {
         clyote_local::LOCAL_DESTINATION_TYPE,
         #[cfg(feature = "gcs")]
         clyote_gcs::GCS_DESTINATION_TYPE,
-        #[cfg(feature = "duckdb")]
-        "duckdb",
     ]
     .contains(&kind)
+        || clyote_core::destinations::runtime(kind).is_some_and(|runtime| runtime.reads_tables())
 }
 
 impl Tail {

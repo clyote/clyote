@@ -80,7 +80,7 @@ fn the_committed_rows_are_read_as_a_local_destination_holds_them() {
     let path = folder.path("shop.duckdb");
     written(
         &path,
-        "CREATE TABLE clyote_orders (id BIGINT, at TIMESTAMPTZ, price DECIMAL(10,2), \
+        "CREATE TABLE clyote_orders (id BIGINT, \"at\" TIMESTAMPTZ, price DECIMAL(10,2), \
          day DATE, name VARCHAR, _clyote_record_json VARCHAR); \
          INSERT INTO clyote_orders VALUES \
          (1, '2026-01-02 03:04:05+00', 12.50, '2026-01-02', 'a', '{\"id\":1}'), \

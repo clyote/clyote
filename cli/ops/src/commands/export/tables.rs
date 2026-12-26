@@ -1,0 +1,354 @@
+//! The export of a destination that keeps its rows in database tables, such as a DuckDB file.
+
+use super::*;
+use clyote_core::destinations::CommittedTables;
+
+/// A committed stream of a destination that keeps its rows in tables.
+struct TableStream {
+    key: String,
+    label: String,
+    table: String,
+    /// The columns of the table, as a JSON Schema.
+    columns: serde_json::Value,
+}
+
+/// The export of a destination that keeps its rows in database tables: the same records, limits
+/// and messages as for committed parts. `--out` writes one Parquet file for each stream.
+pub(super) fn export_from_tables(
+    loaded: &clyote_core::ValidatedConfiguration,
+    (pipeline_id, pipelines): (&str, &[String]),
+    args: &ExportArgs,
+    json: bool,
+) -> Result<ExitCode, Exit> {
+    let runtime = clyote_core::destinations::runtime(&loaded.destination_type)
+        .ok_or_else(|| unsupported_destination(args, json, &loaded.destination_type))?;
+    let path = runtime
+        .control_database_path(loaded)
+        .map(|path| path.display().to_string());
+    let never = || match &args.stage {
+        Some(stage) => stage_not_run(args, json, pipeline_id, stage),
+        None => {
+            let message = clyote_runtime::pipeline_arg::never_ran(
+                &loaded.pipeline_id,
+                path.as_deref(),
+                Some(&args.pipeline),
+            );
+            emit_error(args, json, EXIT_FAILURE, PIPELINE_NOT_FOUND, Some(&message))
+        }
+    };
+    let failed = |message: String| {
+        emit_error(
+            args,
+            json,
+            EXIT_NOT_STARTED,
+            "storage_failed",
+            Some(&message),
+        )
+    };
+    let mut tables = runtime
+        .open_tables(loaded)
+        .map_err(failed)?
+        .ok_or_else(never)?;
+
+    let mut committed: Vec<(String, String)> = Vec::new();
+    for pipeline in pipelines {
+        let store = tables.control();
+        let Some(pointer_object) =
+            store
+                .read(&pointer_path(pipeline), READ_TIMEOUT)
+                .map_err(|error| {
+                    emit_error(
+                        args,
+                        json,
+                        EXIT_NOT_STARTED,
+                        operator_commit_error(&error),
+                        None,
+                    )
+                })?
+        else {
+            continue;
+        };
+        super::super::check_contract(store, pipeline)
+            .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
+        let pointer = parse_pointer_object(&pointer_object).map_err(|error| {
+            emit_error(
+                args,
+                json,
+                EXIT_FAILURE,
+                operator_commit_error(&error),
+                None,
+            )
+        })?;
+        committed.extend(
+            pointer
+                .external_streams
+                .into_iter()
+                .map(|(key, view)| (key, view.target.table)),
+        );
+    }
+    if committed.is_empty() {
+        return Err(never());
+    }
+    committed.sort_by_cached_key(|(key, _)| (stream_label(key), key.clone()));
+    if let Some(requested) = args.stream.as_deref().filter(|_| args.stage.is_none()) {
+        let keys: Vec<&str> = committed.iter().map(|(key, _)| key.as_str()).collect();
+        let aliases: Vec<(&str, &str)> = committed
+            .iter()
+            .map(|(key, table)| (table.as_str(), key.as_str()))
+            .collect();
+        let wanted = requested_stream(args, json, requested, &keys, &aliases)?;
+        committed.retain(|(key, _)| *key == wanted);
+    }
+
+    let mut selected = Vec::with_capacity(committed.len());
+    for (key, table) in committed {
+        let columns = tables.schema(&table).map_err(failed)?.ok_or_else(|| {
+            failed(format!(
+                "The table {table} is not in {} any more. Run the pipeline again to write it.",
+                path.as_deref().unwrap_or("the database")
+            ))
+        })?;
+        selected.push(TableStream {
+            label: stream_label(&key),
+            key,
+            table,
+            columns,
+        });
+    }
+
+    match args.out.as_deref() {
+        Some(out) => tables_to_directory(tables.as_mut(), &selected, out, args, json),
+        None => tables_to_jsonl(tables.as_mut(), &selected, args, json),
+    }
+}
+
+/// Every record of `stream`, page by page, to `each` until it returns `false`.
+fn table_records(
+    tables: &mut dyn CommittedTables,
+    stream: &TableStream,
+    args: &ExportArgs,
+    json: bool,
+    mut each: impl FnMut(&[serde_json::Value]) -> Result<bool, Exit>,
+) -> Result<(), Exit> {
+    let failed = |message: String| {
+        emit_error(
+            args,
+            json,
+            EXIT_FAILURE,
+            "export_decode_failed",
+            Some(&message),
+        )
+    };
+    let unreadable = || {
+        failed(format!(
+            "A row of the table {} does not fit its columns.",
+            stream.table
+        ))
+    };
+    let mut from = None;
+    loop {
+        let (rows, next) = tables.page(&stream.table, from).map_err(failed)?;
+        if !rows.is_empty() {
+            let batch = clyote_formats::physical_records_batch(&stream.columns, &rows)
+                .map_err(|_| unreadable())?;
+            let records = clyote_formats::batch_records(&batch).map_err(|_| unreadable())?;
+            if !each(&records)? {
+                return Ok(());
+            }
+        }
+        match next {
+            Some(next) => from = Some(next),
+            None => return Ok(()),
+        }
+    }
+}
+
+fn tables_to_jsonl(
+    tables: &mut dyn CommittedTables,
+    selected: &[TableStream],
+    args: &ExportArgs,
+    json: bool,
+) -> Result<ExitCode, Exit> {
+    let mut stdout = BufWriter::new(io::stdout().lock());
+    let mut emitted: usize = 0;
+    let max_records = args
+        .max_records
+        .map_or(DEFAULT_MAX_RECORDS, NonZeroUsize::get);
+    let per_stream = args.max_records.map_or(
+        if selected.len() > 1 {
+            TABLE_STREAM_RECORDS
+        } else {
+            DEFAULT_MAX_RECORDS
+        },
+        NonZeroUsize::get,
+    );
+    let mut streams = Vec::with_capacity(selected.len());
+    for stream in selected {
+        let total = tables.rows(&stream.table).map_err(|message| {
+            emit_error(
+                args,
+                json,
+                EXIT_FAILURE,
+                "export_decode_failed",
+                Some(&message),
+            )
+        })?;
+        streams.push(StreamRows {
+            label: stream.label.clone(),
+            records: Vec::new(),
+            printed: 0,
+            total,
+        });
+    }
+
+    let mut reader_gone = false;
+    for (stream, shown) in selected.iter().zip(&mut streams) {
+        let limit = if args.table {
+            emitted.saturating_add(per_stream)
+        } else {
+            max_records
+        };
+        if emitted >= limit {
+            break;
+        }
+        table_records(tables, stream, args, json, |records| {
+            for record in records {
+                if emitted >= limit {
+                    break;
+                }
+                if args.table {
+                    shown.records.push(record.clone());
+                } else if let Err(error) = serde_json::to_writer(&mut stdout, record)
+                    .map_err(io::Error::from)
+                    .and_then(|()| writeln!(&mut stdout))
+                {
+                    if clyote_runtime::result::reader_closed(&error) {
+                        reader_gone = true;
+                        return Ok(false);
+                    }
+                    return Err(emit_error(
+                        args,
+                        json,
+                        EXIT_FAILURE,
+                        "export_output_failed",
+                        Some("Could not write JSON Lines to standard output."),
+                    ));
+                }
+                emitted += 1;
+                shown.printed += 1;
+            }
+            Ok(emitted < limit)
+        })?;
+        // A reader that closed the pipe asked for no more rows: the export ends.
+        if reader_gone {
+            return Ok(ExitCode::from(EXIT_SUCCESS));
+        }
+    }
+    finish_rows(stdout, &streams, args, json)
+}
+
+fn tables_to_directory(
+    tables: &mut dyn CommittedTables,
+    selected: &[TableStream],
+    out: &Path,
+    args: &ExportArgs,
+    json: bool,
+) -> Result<ExitCode, Exit> {
+    check_output_root(out, args, json)?;
+    let mut plan = Vec::with_capacity(selected.len());
+    for stream in selected {
+        let directory = stream_directory(out, &stream.key, &stream.label, None, args, json)?;
+        let target = directory.join("part-00000000.parquet");
+        if fs::symlink_metadata(&target).is_ok() {
+            return Err(output_exists(args, json, &target));
+        }
+        plan.push((stream, directory, target));
+    }
+
+    let mut created: Vec<PathBuf> = Vec::new();
+    let mut reports = Vec::with_capacity(plan.len());
+    let (mut total_bytes, mut total_records) = (0_u64, 0_u64);
+    for (stream, directory, target) in &plan {
+        let written = write_table(tables, stream, directory, target, &mut created, args, json);
+        let (bytes, records) = match written {
+            Ok(written) => written,
+            Err(exit) => {
+                for path in &created {
+                    let _ = fs::remove_file(path);
+                }
+                return Err(exit);
+            }
+        };
+        total_bytes = total_bytes.saturating_add(bytes);
+        total_records = total_records.saturating_add(records);
+        reports.push(serde_json::json!({
+            "stream": stream.label,
+            "stream_key": stream.key,
+            "directory": directory.display().to_string(),
+            "format": "parquet",
+            "parts": 1,
+            "bytes": bytes,
+            "records": records,
+            "files": [target.display().to_string()],
+        }));
+    }
+    let totals = (plan.len() as u64, total_bytes, total_records);
+    say_exported(out, &reports, totals, json);
+    Ok(ExitCode::from(EXIT_SUCCESS))
+}
+
+/// Writes the rows of `stream` as the Parquet file `target`; returns its bytes and rows.
+fn write_table(
+    tables: &mut dyn CommittedTables,
+    stream: &TableStream,
+    directory: &Path,
+    target: &Path,
+    created: &mut Vec<PathBuf>,
+    args: &ExportArgs,
+    json: bool,
+) -> Result<(u64, u64), Exit> {
+    let failed = |message: String| {
+        emit_error(
+            args,
+            json,
+            EXIT_FAILURE,
+            "export_output_failed",
+            Some(&message),
+        )
+    };
+    let unwritten = || failed(format!("Could not write file {}.", target.display()));
+    fs::create_dir_all(directory).map_err(|error| {
+        failed(format!(
+            "Could not create directory {}: {error}.",
+            directory.display()
+        ))
+    })?;
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                output_exists(args, json, target)
+            } else {
+                failed(format!(
+                    "Could not create file {}: {error}.",
+                    target.display()
+                ))
+            }
+        })?;
+    created.push(target.to_owned());
+    let mut writer = clyote_formats::TableParquet::new(BufWriter::new(file), &stream.columns)
+        .map_err(|_| unwritten())?;
+    let mut records = 0_u64;
+    table_records(tables, stream, args, json, |page| {
+        records += page.len() as u64;
+        let batch = clyote_formats::physical_records_batch(&stream.columns, page)
+            .map_err(|_| unwritten())?;
+        writer.write(&batch).map_err(|_| unwritten())?;
+        Ok(true)
+    })?;
+    writer.finish().map_err(|_| unwritten())?;
+    let bytes = fs::metadata(target).map_err(|_| unwritten())?.len();
+    Ok((bytes, records))
+}

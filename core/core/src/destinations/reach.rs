@@ -65,7 +65,11 @@ pub fn folder_reason(folder: &Path) -> Option<String> {
             }
         }
     }
-    let probe = at.join(format!(".clyote-probe-{}", std::process::id()));
+    let probe = at.join(format!(
+        ".{}-probe-{}",
+        crate::product::NAME,
+        std::process::id()
+    ));
     match std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -162,7 +166,8 @@ fn refused_words(name: &str, host: &str, port: u16, document: &Value) -> String 
         |database| format!("the database `{database}`"),
     );
     format!(
-        "{name} at {host}:{port} answers and did not let Clyote in: check {user}, {password} and {database}."
+        "{name} at {host}:{port} answers and did not let {program} in: check {user}, {password} and {database}.",
+        program = crate::product::DISPLAY_NAME
     )
 }
 

@@ -377,7 +377,7 @@ fn opens(
 
 /// The code of a destination that cannot be reached: the one a run gives.
 fn unreached_code(destination_type: &str) -> &'static str {
-    if matches!(destination_type, "duckdb" | "local") {
+    if reads_tables(destination_type) || destination_type == "local" {
         "storage_failed"
     } else {
         "destination_connection_failed"
