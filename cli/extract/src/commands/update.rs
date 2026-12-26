@@ -18,7 +18,7 @@ pub(crate) mod notice;
 mod project;
 
 use installed::Installed;
-use look::{Addresses, Cache, Found, Problem};
+use look::{Addresses, Cache, Found, LookError};
 use project::{Project, Source};
 
 /// The longest a look a person asked for waits for one answer.
@@ -37,13 +37,13 @@ struct Report {
     /// The running version.
     version: &'static str,
     running: Version,
-    newest: Result<Version, Problem>,
+    newest: Result<Version, LookError>,
     installed: Installed,
     /// The project as named to the person.
     dir: String,
     project: Project,
     /// Why the published sources could not be read.
-    unread: Option<Problem>,
+    unread: Option<LookError>,
 }
 
 impl Report {
@@ -51,7 +51,7 @@ impl Report {
         let running = Version::running();
         let (index, unread) = match found.index {
             Ok((index, _)) => (Some(index), None),
-            Err(problem) => (None, Some(problem)),
+            Err(error) => (None, Some(error)),
         };
         Self {
             version: env!("CARGO_PKG_VERSION"),
@@ -70,7 +70,7 @@ impl Report {
     }
 
     /// Why the published sources could not be read, when the answer needed them.
-    fn missed_sources(&self) -> Option<Problem> {
+    fn missed_sources(&self) -> Option<LookError> {
         self.unread.filter(|_| !self.project.sources.is_empty())
     }
 
@@ -84,11 +84,11 @@ impl Report {
 
     fn to_json(&self) -> Value {
         let mut unavailable = Vec::new();
-        if let Err(problem) = self.newest {
-            unavailable.push(json!({"what": "release", "message": problem.why()}));
+        if let Err(error) = self.newest {
+            unavailable.push(json!({"what": "release", "message": error.why()}));
         }
-        if let Some(problem) = self.unread {
-            unavailable.push(json!({"what": "sources", "message": problem.why()}));
+        if let Some(error) = self.unread {
+            unavailable.push(json!({"what": "sources", "message": error.why()}));
         }
         let command = self
             .newer()
@@ -116,10 +116,10 @@ impl Report {
         let version = self.version;
         let newest = match self.newest {
             Ok(newest) => newest,
-            Err(problem) => {
+            Err(error) => {
                 return vec![format!(
                     "The newest release could not be read: {}. This is {DISPLAY_NAME} {version}.",
-                    problem.why()
+                    error.why()
                 )];
             }
         };
@@ -187,10 +187,10 @@ impl Report {
         let mut lines = self.program_lines();
         lines.push(String::new());
         let dir = &self.dir;
-        if let Some(problem) = self.missed_sources() {
+        if let Some(error) = self.missed_sources() {
             lines.push(format!(
                 "The published sources could not be read: {}.",
-                problem.why()
+                error.why()
             ));
         }
         if self.project.sources.is_empty() {
@@ -239,7 +239,7 @@ pub(crate) fn run(args: UpdateArgs, json: bool) -> ExitCode {
         dir = project_folder(dir, &clyote_core::home::config_root().join("config"));
     }
     let addresses = Addresses::of_process();
-    let found = look::look(&addresses, &look::get_within(LIMIT));
+    let found = look::look(&addresses, &look::client_within(LIMIT));
     // Kept for the line of other commands, which need not repeat what was just read.
     if let Some(file) = look::cache_of_process() {
         let mut kept = Cache::read(&file);

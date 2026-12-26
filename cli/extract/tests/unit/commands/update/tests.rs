@@ -73,7 +73,7 @@ fn index_text() -> String {
     .to_string()
 }
 
-fn found(release: Result<&str, Problem>) -> Found {
+fn found(release: Result<&str, LookError>) -> Found {
     let text = index_text();
     Found {
         release: release.map(|text| Version::parse(text).unwrap()),
@@ -204,8 +204,8 @@ fn an_unknown_way_of_installing_names_the_table() {
 fn what_cannot_be_read_is_said_and_fails_the_command() {
     let folder = project();
     let unread = Found {
-        release: Err(Problem::Status(403)),
-        index: Err(Problem::Unreachable),
+        release: Err(LookError::Status(403)),
+        index: Err(LookError::Unreachable),
     };
     let report = Report::new(&folder.0, unread, Installed::Homebrew);
     assert_eq!(report.exit(), 1);
@@ -229,7 +229,7 @@ fn what_cannot_be_read_is_said_and_fails_the_command() {
     let empty = Folder::new();
     let unread = Found {
         release: Ok(Version::running()),
-        index: Err(Problem::Unreachable),
+        index: Err(LookError::Unreachable),
     };
     let report = Report::new(&empty.0, unread, Installed::Homebrew);
     assert_eq!(report.exit(), 0);
@@ -262,7 +262,7 @@ fn a_look_is_two_requests_of_public_files() {
         own_release: true,
         own_registry: true,
     };
-    let found = look::look(&addresses, &look::get_within(Duration::from_secs(20)));
+    let found = look::look(&addresses, &look::client_within(Duration::from_secs(20)));
     assert_eq!(found.release, Ok(Version::parse("999.0.0").unwrap()));
     assert!(found.index.is_ok());
     let mut requests = server.requests();
@@ -301,7 +301,7 @@ fn a_request_carries_no_identifier() {
             .unwrap();
         (method, headers)
     });
-    let get = look::get_within(Duration::from_secs(20));
+    let get = look::client_within(Duration::from_secs(20));
     assert_eq!(get(&url, 1024, true), Ok(b"{}".to_vec()));
     let (method, headers) = seen.join().unwrap();
     assert_eq!(method, "GET");
@@ -325,7 +325,7 @@ fn a_server_that_does_not_answer_is_not_waited_for() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/releases/latest", listener.local_addr().unwrap());
     let started = std::time::Instant::now();
-    let get = look::get_within(Duration::from_millis(200));
+    let get = look::client_within(Duration::from_millis(200));
     assert_eq!(
         get(&url, 1024, true),
         Err(crate::commands::source_pull::FetchFault::Unreachable)

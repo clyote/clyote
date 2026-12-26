@@ -4,7 +4,7 @@
 //! is sent, no name and no identifier: the request names only this program and its version.
 use crate::commands::source_index::{Index, Version};
 use crate::commands::source_pull::{self, FetchFault};
-use clyote_core::product::{CONFIG_DIRECTORY_NAME, env, release};
+use clyote_core::product::{CONFIG_DIRECTORY_NAME, release};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ffi::OsString;
@@ -47,7 +47,7 @@ impl Addresses {
 /// The address a test names for the newest release. A shipped build asks the public one only.
 #[cfg(debug_assertions)]
 fn test_release_url() -> Option<String> {
-    std::env::var(env::TEST_RELEASE_URL)
+    std::env::var(clyote_core::product::env::TEST_RELEASE_URL)
         .ok()
         .filter(|url| !url.is_empty())
 }
@@ -59,14 +59,14 @@ fn test_release_url() -> Option<String> {
 
 /// Why one of the two could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Problem {
+pub(super) enum LookError {
     Unreachable,
     Status(u16),
     TooLarge,
     NotUnderstood,
 }
 
-impl Problem {
+impl LookError {
     pub(super) fn why(self) -> String {
         match self {
             Self::Unreachable => "the server could not be reached".to_owned(),
@@ -77,7 +77,7 @@ impl Problem {
     }
 }
 
-impl From<FetchFault> for Problem {
+impl From<FetchFault> for LookError {
     fn from(fault: FetchFault) -> Self {
         match fault {
             FetchFault::Unreachable => Self::Unreachable,
@@ -89,9 +89,9 @@ impl From<FetchFault> for Problem {
 
 /// What one look found.
 pub(super) struct Found {
-    pub(super) release: Result<Version, Problem>,
+    pub(super) release: Result<Version, LookError>,
     /// The index, and the text of it.
-    pub(super) index: Result<(Index, String), Problem>,
+    pub(super) index: Result<(Index, String), LookError>,
 }
 
 /// Reads one address: the address, the most bytes, and whether a variable named it.
@@ -99,42 +99,42 @@ pub(super) type Get = dyn Fn(&str, usize, bool) -> Result<Vec<u8>, FetchFault> +
 
 /// The client of a look that gives up after `limit`.
 #[cfg(feature = "http")]
-pub(super) fn get_within(
+pub(super) fn client_within(
     limit: Duration,
 ) -> impl Fn(&str, usize, bool) -> Result<Vec<u8>, FetchFault> + Send + Sync + 'static {
     move |url, most, own| source_pull::download_within(url, most, own, limit)
 }
 
 #[cfg(not(feature = "http"))]
-pub(super) fn get_within(
+pub(super) fn client_within(
     _limit: Duration,
 ) -> impl Fn(&str, usize, bool) -> Result<Vec<u8>, FetchFault> + Send + Sync + 'static {
     |_, _, _| Err(FetchFault::Unreachable)
 }
 
 /// The `x.y.z` of the tag of the newest release.
-fn release_of(bytes: &[u8]) -> Result<Version, Problem> {
+fn release_of(bytes: &[u8]) -> Result<Version, LookError> {
     serde_json::from_slice::<Value>(bytes)
         .ok()
         .as_ref()
         .and_then(|answer| answer.get("tag_name"))
         .and_then(Value::as_str)
         .and_then(|tag| Version::parse(tag.strip_prefix('v').unwrap_or(tag)))
-        .ok_or(Problem::NotUnderstood)
+        .ok_or(LookError::NotUnderstood)
 }
 
 /// The newest release, asked for.
-fn newest_release(addresses: &Addresses, get: &Get) -> Result<Version, Problem> {
+fn newest_release(addresses: &Addresses, get: &Get) -> Result<Version, LookError> {
     let bytes = get(&addresses.release, MAX_RELEASE_BYTES, addresses.own_release)?;
     release_of(&bytes)
 }
 
 /// The index of the published sources, asked for, with its text.
-fn published_index(addresses: &Addresses, get: &Get) -> Result<(Index, String), Problem> {
+fn published_index(addresses: &Addresses, get: &Get) -> Result<(Index, String), LookError> {
     let url = format!("{}/index.json", addresses.registry);
     let bytes = get(&url, MAX_INDEX_BYTES, addresses.own_registry)?;
-    let index = Index::parse(&bytes).map_err(|_| Problem::NotUnderstood)?;
-    let text = String::from_utf8(bytes).map_err(|_| Problem::NotUnderstood)?;
+    let index = Index::parse(&bytes).map_err(|_| LookError::NotUnderstood)?;
+    let text = String::from_utf8(bytes).map_err(|_| LookError::NotUnderstood)?;
     Ok((index, text))
 }
 
@@ -144,7 +144,7 @@ pub(super) fn look(addresses: &Addresses, get: &Get) -> Found {
         let release = scope.spawn(|| newest_release(addresses, get));
         let index = published_index(addresses, get);
         Found {
-            release: release.join().unwrap_or(Err(Problem::NotUnderstood)),
+            release: release.join().unwrap_or(Err(LookError::NotUnderstood)),
             index,
         }
     })

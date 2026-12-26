@@ -293,7 +293,7 @@ impl UpdateNotice {
             look::cache_of_process()?,
             Addresses::of_process(),
             now(),
-            look::get_within(LIMIT),
+            look::client_within(LIMIT),
         )?;
         Some((watch, project))
     }
