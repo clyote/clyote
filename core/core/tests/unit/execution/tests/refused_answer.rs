@@ -40,8 +40,8 @@ fn a_refusal_shows_the_message_of_the_answer_on_one_line_with_secrets_masked() {
 
 #[test]
 fn a_long_answer_is_cut_at_200_characters() {
-    let shown = said(json!({"message": "x".repeat(500)}));
-    assert_eq!(shown, "x".repeat(200));
+    let shown = said(json!({"message": "ab ".repeat(200)}));
+    assert_eq!(shown, "ab ".repeat(200)[..200]);
 }
 
 /// The message of the error when the token endpoint refuses the sign-in, with `rules` on the
@@ -103,12 +103,18 @@ fn a_refused_token_request_without_a_manifest_message_shows_what_the_endpoint_sa
     );
 }
 
-// Nothing says that a text or a JSON without a message field is a message: it is not quoted.
+// Nothing says that a text or a JSON without a message field is a message, and one unbroken run
+// of characters can be a secret: neither is quoted.
 #[test]
 fn an_answer_that_names_no_message_is_not_quoted() {
     let (source, pipeline) = documents();
     let plan = compile(&source, &pipeline).unwrap();
-    for body in [json!("body-canary"), json!({"trace":"body-canary"})] {
+    for body in [
+        json!("body canary"),
+        json!({"trace":"body canary"}),
+        json!({"error":"BODY-CANARY"}),
+        json!({"message":"BODY-CANARY"}),
+    ] {
         let mut http = Http::new(vec![(403, body)]);
         let (result, _) = run(&plan, &mut http, Mode::Extract, &Limits::default());
         let error = result.err().expect("the request was refused");

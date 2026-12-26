@@ -28,7 +28,8 @@ fn echoed(request: &HttpRequest) -> Vec<String> {
 }
 
 /// The message a JSON error body carries, under the names APIs give it. A body of another shape
-/// is never quoted: nothing says it is a message, and it can hold anything.
+/// is never quoted: nothing says it is a message, and it can hold anything. Nor is one unbroken
+/// run of characters: it is a code or a value, and a value can be a secret.
 fn said_by(body: &[u8]) -> Option<String> {
     const NAMES: [&str; 6] = [
         "/error/message",
@@ -41,8 +42,8 @@ fn said_by(body: &[u8]) -> Option<String> {
     let value = serde_json::from_slice::<Value>(body).ok()?;
     NAMES
         .iter()
-        .find_map(|name| value.pointer(name)?.as_str())
-        .filter(|said| !said.trim().is_empty())
+        .filter_map(|name| value.pointer(name)?.as_str())
+        .find(|said| said.trim().contains(char::is_whitespace))
         .map(str::to_owned)
 }
 
