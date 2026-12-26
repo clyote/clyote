@@ -397,7 +397,11 @@ fn check_output(
                 clyote_transform::plan(schemas, &sql).map_err(|e| vec![sql_finding(e)])?;
             let schema = planned.remove(&spec.table).expect("the output was planned");
             let mut findings = column_findings(spec, &schema);
-            findings.extend(mismatch_finding(spec, kind, &schema));
+            // A key or order column that is missing or of another type is the cause: the
+            // comparison with the schema would say it again.
+            if findings.is_empty() {
+                findings.extend(mismatch_finding(spec, kind, &schema));
+            }
             if !findings.is_empty() {
                 return Err(findings);
             }
