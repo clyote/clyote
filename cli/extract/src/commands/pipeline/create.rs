@@ -10,6 +10,7 @@ use super::install;
 use super::interactive::{Prompter, Terminal};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
+mod by_id;
 mod database;
 mod fill;
 mod guided;
@@ -28,7 +29,7 @@ use told::{plan_summary, summary, summary_steps};
 use crate::commands::{
     assets,
     source::{self, SourceManifest},
-    source_index::{self, RECORD_FILE},
+    source_index::RECORD_FILE,
     source_record,
     values::{Role, ValueDescription, values_of},
 };
@@ -247,65 +248,6 @@ fn type_not_compiled(message: String) -> Vec<Problem> {
         "source",
         "/extract/source",
         message,
-    )]
-}
-
-/// The refusal of an id that names no manifest.
-fn no_such_manifest() -> Vec<Problem> {
-    vec![Problem::new(
-        "CLY-MANIFEST-NOT-FOUND",
-        "source",
-        "/extract/source",
-        "No manifest has this id: run `clyote list manifests` to see the ids.",
-    )]
-}
-
-/// Refuses `--source id@x.y.z` that names no version that could be had: not `x.y.z`, or a source
-/// type, which has no versions.
-fn check_version(id: &str, version: &str) -> Result<(), Vec<Problem>> {
-    let message = if source::source_type(id).is_some() {
-        format!("{id} is a source type, which has no versions: write --source {id}.")
-    } else if source_index::Version::parse(version).is_none() {
-        "Write --source <id> or --source <id>@<version>, the version as x.y.z.".to_owned()
-    } else {
-        return Ok(());
-    };
-    Err(vec![Problem::new(
-        "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-        "source",
-        "/extract/source",
-        message,
-    )])
-}
-
-/// Refuses a version other than the one the manifest of the project holds: other pipelines may
-/// read that file, so it is not replaced here.
-fn held_version(held: &SourceManifest, wanted: &str) -> Result<(), Vec<Problem>> {
-    let version = held.version();
-    if version.as_deref() == Some(wanted) {
-        return Ok(());
-    }
-    let id = &held.id;
-    let version = version.map_or_else(
-        || "a manifest with no version".to_owned(),
-        |version| format!("version {version}"),
-    );
-    Err(refused(format!(
-        "manifests/{id}/manifest.yaml of this project is {version}, not {wanted}: --source {id} reads it. To take another version, run `clyote remove manifest {id}` first, when no Pipeline reads it."
-    )))
-}
-
-/// Why the published manifest of the source could not be had. An id the registry does not list
-/// names no manifest.
-fn not_published(refusal: source_index::Refusal) -> Vec<Problem> {
-    if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" {
-        return no_such_manifest();
-    }
-    vec![Problem::new(
-        refusal.code,
-        "source",
-        "/extract/source",
-        refusal.message,
     )]
 }
 
@@ -640,31 +582,9 @@ fn create(
     let mut downloaded = None;
     let (source_id, manifests) = match &origin {
         guided::Origin::Manifest(asked_source) => {
-            let (source_id, wanted) = asked_source
-                .split_once('@')
-                .map_or((asked_source.as_str(), None), |(id, version)| {
-                    (id, Some(version))
-                });
-            if let Some(version) = wanted {
-                check_version(source_id, version)?;
-            }
-            let mut manifests = source::collect(&args.dir).map_err(refused)?;
-            match manifests.iter().find(|manifest| manifest.id == source_id) {
-                Some(held) => {
-                    if let Some(version) = wanted {
-                        held_version(held, version)?;
-                    }
-                }
-                None if source_index::is_id(source_id)
-                    && source::source_type(source_id).is_none() =>
-                {
-                    let published = source::published(asked_source).map_err(not_published)?;
-                    manifests.push(SourceManifest::downloaded(&published));
-                    downloaded = Some(published);
-                }
-                None => {}
-            }
-            (source_id.to_owned(), manifests)
+            let named = by_id::manifests_of(&args.dir, asked_source)?;
+            downloaded = named.downloaded;
+            (named.id, named.manifests)
         }
         drafted => {
             let drafted = guided::draft(&mut args, &id, drafted, prompter, asking)?;
@@ -682,7 +602,7 @@ fn create(
         .iter()
         .find(|manifest| manifest.id == source_id)
         .ok_or_else(|| {
-            source::not_built(&source_id).map_or_else(no_such_manifest, type_not_compiled)
+            source::not_built(&source_id).map_or_else(by_id::no_such_manifest, type_not_compiled)
         })?;
     if manifest.shadows_shipped {
         return Err(vec![Problem::new(
