@@ -262,10 +262,11 @@ const TOKEN_ENVIRONMENT: [&str; 7] = [
 fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     let mut variables = Vec::new();
     let mut secrets = Vec::new();
-    for name in BASE_ENVIRONMENT
-        .into_iter()
-        .chain([clyote_core::product::env::CONFIG_DIR])
-    {
+    for name in BASE_ENVIRONMENT.into_iter().chain([
+        clyote_core::product::env::CONFIG_DIR,
+        // A mirror of the published manifests is where the server's commands read them too.
+        clyote_core::product::env::SOURCES_URL,
+    ]) {
         if let Some(value) = std::env::var_os(name) {
             variables.push((OsString::from(name), value));
         }

@@ -132,8 +132,8 @@ fn source_list() -> Value {
                         "id": {"type": "string"},
                         "version": text_or_null(),
                         "kind": {"type": "string"},
-                        "origin": {"type": "string", "description": "`shipped` or `local`."},
-                        "path": {"type": ["string", "null"], "description": "Relative to the project; `null` for a shipped manifest."},
+                        "origin": {"type": "string", "description": "`shipped`, `local` or `registry`."},
+                        "path": {"type": ["string", "null"], "description": "Relative to the project; `null` for one that is no file of it."},
                         "shadows_shipped": {"type": "boolean"},
                         "versions": {"type": "array", "items": version_entry()},
                         "stability": source_stability()
@@ -149,7 +149,11 @@ fn source_list() -> Value {
                         "stability",
                     ],
                 )
-            }
+            },
+            "registry_unavailable": object(
+                json!({"code": {"type": "string"}, "message": {"type": "string"}}),
+                &["code", "message"],
+            )
         }),
         &["schema_version", "sources"],
     )
@@ -163,7 +167,7 @@ fn source_describe() -> Value {
             "id": {"type": "string"},
             "version": text_or_null(),
             "kind": {"type": "string"},
-            "origin": {"type": "string", "description": "`shipped` or `local`."},
+            "origin": {"type": "string", "description": "`shipped`, `local` or `registry`."},
             "path": text_or_null(),
             "stability": source_stability(),
             "streams": {
@@ -221,7 +225,7 @@ fn source_pull() -> Value {
             },
             "replaced": {"type": "boolean"},
             "previous_version": text_or_null(),
-            "unchanged": {"type": "boolean", "description": "The project already held these bytes: nothing was written."},
+            "unchanged": {"type": "boolean", "description": "The project already held these bytes."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."}
         }),
         &[
@@ -328,7 +332,6 @@ fn pipeline_create() -> Value {
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
             "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."},
             "warnings": {"type": "array", "items": {"type": "string"}, "description": "Present when the write mode chosen for the Pipeline adds the rows of some stream again on every run: which streams, and what to change."},
-            "project_manifest_notice": {"type": "string", "description": "Present when the project's manifest is used in place of the packaged one of its id."},
             "experimental_source": object(
                 json!({
                     "source_id": {"type": "string"},
@@ -393,7 +396,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     (
                         "manifest",
                         manifest_text(
-                            "The new manifest, as YAML text. A file is written only with `write`. With `from_registry`, `output` says what was written instead.",
+                            "The new manifest, as YAML text. A file is written only with `write`. For a published manifest, `output` says what was written instead.",
                         ),
                     ),
                     (

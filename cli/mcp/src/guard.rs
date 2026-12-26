@@ -29,7 +29,7 @@ use crate::places::within;
 use crate::places::{
     destination_allowed, destination_kind, locations_allowed, unlisted_destination,
 };
-use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
+use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer, takes_published};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
 pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
@@ -710,7 +710,7 @@ fn bundle(
         create_paths(server, arguments, admitted, &dir)?;
     }
     if tool.name == "create_manifest" {
-        if arguments.value("from_registry") == Some(&Value::Bool(true)) {
+        if takes_published(|name| arguments.value(name)) {
             pull_paths(server, arguments, admitted, &dir)?;
         } else if arguments.value(WRITE) == Some(&Value::Bool(true)) {
             write_paths(server, arguments, admitted, &dir)?;
@@ -802,7 +802,7 @@ fn completed_manifest(server: &Server, admitted: &mut Admitted) -> Result<(), Re
     Ok(())
 }
 
-/// The file `create_manifest` writes with `from_registry`.
+/// The files `create_manifest` writes for a published manifest.
 fn pull_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -820,6 +820,8 @@ fn pull_paths(
         ));
     }
     manifest_output(server, dir, id, admitted)?;
+    let record = format!("manifests/{id}/registry.json");
+    pin_output(&server.workdir, dir, Path::new(&record), at, admitted)?;
     Ok(())
 }
 
@@ -869,6 +871,7 @@ fn create_paths(
     for relative in [
         pipeline_file.as_str(),
         &format!("manifests/{source}/manifest.yaml"),
+        &format!("manifests/{source}/registry.json"),
         "product.lock",
         ".gitattributes",
         ".gitignore",

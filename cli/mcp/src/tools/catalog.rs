@@ -188,9 +188,9 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_pipeline",
         title: "Create a pipeline",
-        description: "`clyote create pipeline`: write the pipeline that connects a manifest to a destination. Secrets are references.",
+        description: "`clyote create pipeline`: write the pipeline that connects a manifest to a destination; a published manifest the project lacks is downloaded. Secrets are references.",
         class: Class::Writes("writes_files"),
-        network: false,
+        network: true,
         companion: None,
         one_of: &[],
         properties: &[
@@ -255,16 +255,16 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_manifest",
         title: "Create a manifest",
-        description: "`clyote create manifest`: return the YAML of a manifest from a URL, or from an OpenAPI 3 file (other arguments then say what differs). Sends nothing and takes no credential value. With `from_registry`, download the published manifest `name` into the project: that writes and uses the network.",
+        description: "`clyote create manifest`: with `name` alone, download the published manifest of that name into the project: that writes and uses the network. With `url`, or an OpenAPI 3 file (other arguments then say what differs), return the YAML of a new one: sends nothing and takes no credential value.",
         class: Class::Read,
         network: true,
         companion: None,
-        one_of: &["url", "from_openapi", "from_registry"],
+        one_of: &[],
         properties: &[
             required(
                 "name",
                 Kind::Text,
-                "Manifest `id`: a lowercase letter, then lowercase letters, digits, `-` or `_`, 64 at most. With `from_registry`: the published name, optionally `@x.y.z`.",
+                "Manifest `id`: a lowercase letter, then lowercase letters, digits, `-` or `_`, 64 at most. Alone: the published name, optionally `@x.y.z`.",
             ),
             optional(
                 "url",
@@ -326,7 +326,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "from_registry",
                 Kind::Boolean,
-                "Download the published manifest, checked against the SHA-256 of the published index.",
+                "Accepted: `name` alone downloads the published manifest, checked against the SHA-256 of the index.",
             ),
             optional(
                 "force",
@@ -336,7 +336,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 WRITE,
                 Kind::Boolean,
-                "Write manifests/<name>/manifest.yaml of `dir`. Not with `from_registry`, which always writes.",
+                "Write manifests/<name>/manifest.yaml of `dir`. Not for a published manifest, which is always written.",
             ),
             DIR,
             WRITE_PLAN,
@@ -479,9 +479,9 @@ pub(crate) const TOOLS: &[Tool] = &[
     },
     command_tool!(
         "list_manifests",
-        "`clyote list manifests`: the manifests Clyote ships and those of the project.",
+        "`clyote list manifests`: the source types, the published manifests and those of the project.",
         Class::Read,
-        false,
+        true,
         None,
         ["list", "manifests"],
         [DIR],
@@ -558,9 +558,9 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "show_manifest",
         title: "Show a manifest",
-        description: "`clyote show manifest`: the streams of one manifest and the values `create pipeline` needs. Sends no request.",
+        description: "`clyote show manifest`: the streams of one manifest and the values `create pipeline` needs. Calls no source; downloads a published manifest the project lacks.",
         class: Class::Read,
-        network: false,
+        network: true,
         companion: None,
         one_of: &[],
         properties: &[
