@@ -2,6 +2,7 @@
 # A path is a file, a folder ending in `/`, or a prefix and a suffix around one `*`.
 # An entry that matches no offending file fails the test, so this list cannot rot. Keep it short.
 cli/extract/tests/sample_shows_rows.rs | reads a `recordings` folder of the test data: stored HTTP exchanges of an API, not audio
+deploy/provenance/04-test-fixtures.json | lists the files of a `recordings` folder of the test data: stored HTTP exchanges of an API, not audio
 docs/decisions/ | dated decision records (ADRs): history under the name of their day
 docs/architecture/bigquery-readable-raw-layout-2026-11-20.md | dated architecture record: history under the name of its day
 docs/architecture/checkpoint-partitioned-streams-2026-11-23.md | dated architecture record: history under the name of its day
