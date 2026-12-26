@@ -20,6 +20,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 ### Fixed
 
 - A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`.
+- OAuth `scopes` are sent as one field, `scope`, with the values separated by spaces, as RFC 6749 says; before, one `scopes=` was sent for each, which a strict server ignores or refuses. A `scope` in `refresh_request_body` is sent instead of the list.
 
 ### Removed
 

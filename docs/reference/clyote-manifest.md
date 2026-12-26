@@ -507,6 +507,8 @@ streams:
     method: GET
 ```
 
+`scopes` of an OAuth grant is sent in the token request as one field, `scope`, its values joined by spaces (RFC 6749, 3.3). A `scope` written in `refresh_request_body` takes its place.
+
 ### A signed JWT for an access token (`oauth2_jwt_bearer`)
 
 Some APIs, such as those that take a service account, give an access token in exchange for a JWT that the client signs with its private key (the JWT-bearer grant, RFC 7523). Here the key is the `private_key` field of a JSON file held whole in one secret:

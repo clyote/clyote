@@ -118,7 +118,7 @@ fn auxiliary_and_outer_oauth_share_only_matching_provider_declarations() {
         if difference == "scope" {
             assert!(
                 String::from_utf8_lossy(http.requests[4].3.as_ref().unwrap())
-                    .contains("scopes=other-scope")
+                    .contains("scope=other-scope")
             );
         }
     }
