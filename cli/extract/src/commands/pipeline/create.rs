@@ -158,7 +158,6 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
-    /// Said when the project's manifest is used in place of the packaged one of its id.
     /// Said when the source is an experimental one.
     experimental: Option<String>,
     /// What the command's own choices will do that a person may not want.
