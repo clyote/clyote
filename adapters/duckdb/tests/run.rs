@@ -3029,7 +3029,7 @@ fn two_streams_of_one_name_are_written_with_their_own_columns() {
     std::fs::write(
         &source,
         format!(
-            "api_version: clyote/v1\nkind: manifest\nid: fixture-source\nversion: 0.1.0\nbase_url: https://fake.example/api/\nconfig_schema:\n  type: object\n  additionalProperties: false\n  properties: {{}}\ncheck:\n  stream_names: [orders]\nstreams:\n{}{}",
+            "api_version: clyote/v1\nkind: manifest\nid: fixture-source\nversion: 0.1.0\nbase_url: https://fake.example/api/\nconfig_schema:\n  type: object\n  additionalProperties: false\n  properties: {{}}\ncheck:\n  stream_names: [ping]\nstreams:\n  - name: ping\n    path: ping\n    records_path: [results]\n    schema: {{type: object, properties: {{id: {{type: integer}}}}}}\n{}{}",
             stream("sales"),
             stream("billing")
         ),

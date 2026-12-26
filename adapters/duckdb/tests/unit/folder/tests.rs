@@ -58,11 +58,11 @@ fn a_relative_path_is_read_from_the_pipelines_folder() {
 /// or `status`, has to find it there, so the path is written out once for all of them.
 #[test]
 fn a_path_from_the_home_directory_is_written_out() {
-    assert_eq!(in_home(Some("/home/a"), "~/x.duckdb"), "/home/a/x.duckdb");
-    assert_eq!(in_home(Some("/home/a"), "~"), "/home/a");
+    assert_eq!(in_home(Some("/srv/a"), "~/x.duckdb"), "/srv/a/x.duckdb");
+    assert_eq!(in_home(Some("/srv/a"), "~"), "/srv/a");
     // As DuckDB reads it: the text after the `~` follows the home directory.
-    assert_eq!(in_home(Some("/home/a"), "~x.duckdb"), "/home/ax.duckdb");
-    assert_eq!(in_home(Some("/home/a"), "data/~x"), "data/~x");
+    assert_eq!(in_home(Some("/srv/a"), "~x.duckdb"), "/srv/ax.duckdb");
+    assert_eq!(in_home(Some("/srv/a"), "data/~x"), "data/~x");
     assert_eq!(in_home(None, "~/x.duckdb"), "~/x.duckdb");
     assert_eq!(in_home(Some(""), "~/x.duckdb"), "~/x.duckdb");
 
