@@ -1236,3 +1236,64 @@ mod otlp;
 #[cfg(feature = "otel-otlp")]
 #[path = "stages/trace.rs"]
 mod trace;
+
+/// The bundle's Pipeline with its transform stage only, its `species` output without `schema`
+/// when `schema` is false.
+fn transform_only(bundle: &Bundle, schema: bool) {
+    let file = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&file).expect("the Pipeline");
+    let (kept, _) = text.split_once("enrich:\n").expect("the enrich block");
+    let mut kept = kept.to_owned();
+    if !schema {
+        let (before, _) = kept.split_once("        schema:\n").expect("a schema");
+        kept = before.to_owned();
+    }
+    std::fs::write(&file, kept).expect("write");
+}
+
+#[test]
+fn an_output_without_a_schema_has_the_columns_of_its_sql() {
+    let bundle = Bundle::new(
+        "derived",
+        "SELECT id, upper(name) AS loud FROM items",
+        "string",
+        "",
+    );
+    transform_only(&bundle, false);
+    let (code, stdout, stderr) = bundle.clyote(&["validate"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+
+    let (code, result, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let (code, stdout, stderr) = bundle.typed(&[
+        "query",
+        "pipelines/items/pipeline.yaml",
+        "SELECT id, loud FROM species ORDER BY id",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(
+        answer["records"],
+        json!([{"id": 1, "loud": "BULBASAUR"}, {"id": 2, "loud": "IVYSAUR"}])
+    );
+}
+
+#[test]
+fn validate_names_the_columns_that_the_sql_and_the_schema_do_not_share() {
+    let bundle = Bundle::new(
+        "differ",
+        "SELECT id, upper(name) AS loud FROM items",
+        "string",
+        "",
+    );
+    transform_only(&bundle, true);
+    let (code, stdout, stderr) = bundle.clyote(&["validate"]);
+    let said = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{said}");
+    assert!(
+        said.contains("CLY-TRANSFORM-SCHEMA-MISMATCH")
+            && said.contains("output `species`: `loud` is not in the schema; `name` is missing"),
+        "{said}"
+    );
+    assert!(bundle.source.seen().is_empty(), "{said}");
+}

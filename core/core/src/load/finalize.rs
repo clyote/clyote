@@ -262,6 +262,7 @@ pub(super) fn finalize_validated_configuration(
         file_sha256: None,
         stage_home: None,
         table_home: None,
+        stage_inputs: Vec::new(),
         write_parallelism: 1,
     })
 }

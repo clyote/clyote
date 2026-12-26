@@ -768,10 +768,16 @@ What `clyote run` accepts:
 - **Outputs.** One to 16 output tables. Every output names a non-empty `primary_key` of distinct columns, each
   a property of the output's `schema` when that schema declares properties. A missing or
   empty key refuses the stage with `CLY-TRANSFORM-PRIMARY-KEY-REQUIRED`. A key column that is not distinct, or not
-  in the declared schema, refuses it with `CLY-TRANSFORM-PRIMARY-KEY-INVALID`. Every output declares its table in
-  `schema` (`CLY-STAGE-OUTPUT-INVALID` when it is missing): the SQL result must match it. The
-  `sql` file must be readable and at most 1 MiB (`CLY-TRANSFORM-SQL-UNREADABLE`). The input stream is never
+  in the declared schema, refuses it with `CLY-TRANSFORM-PRIMARY-KEY-INVALID`. An output may declare its table in
+  `schema`: the SQL result must then have those columns and types, which `clyote validate` compares and names.
+  The `sql` file must be readable and at most 1 MiB (`CLY-TRANSFORM-SQL-UNREADABLE`). The input stream is never
   written, so a stage needs no schema for it.
+- **Without `schema`.** The table has the columns the SQL gives, planned over the columns of the inputs: change the
+  SQL and the table follows. This needs columns that are known before a run, as those of a stream of the Pipeline
+  or of a `files` source that declares `columns` are (`CLY-TRANSFORM-TARGET-MISSING` otherwise). A column is
+  `BOOLEAN`, `BIGINT`, `DOUBLE`, `VARCHAR`, `DECIMAL`, `DATE`, `TIME` or a UTC timestamp; any other type is
+  refused with the `CAST` to write. The primary key and `order_by` columns hold a value in every row. An
+  Iceberg table needs a `schema`, which gives each column its field ID.
 - **Run.** `clyote run` applies the stage. A pipeline without a `transform` stage is refused with
   `CLY-TRANSFORM-STAGE-REQUIRED`, which names `clyote run`.
 

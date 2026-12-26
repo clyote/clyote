@@ -588,6 +588,9 @@ impl CommitGranularity {
 /// Retains original bytes and identities separately from the executable plan.
 pub struct ValidatedConfiguration {
     pub report: ValidationReport,
+    /// Of a transform stage with an output that names no `schema`: what each input holds, as far
+    /// as the Pipeline says offline. Empty for every other load.
+    pub stage_inputs: Vec<StageInput>,
     pub plan: execution::ExecutionPlan,
     pub pipeline_id: String,
     pub source_bytes: Vec<u8>,

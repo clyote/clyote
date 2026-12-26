@@ -310,6 +310,7 @@ fn load_source_only(
         file_sha256: None,
         stage_home: None,
         table_home: None,
+        stage_inputs: Vec::new(),
         write_parallelism: 1,
     })
 }
@@ -881,6 +882,12 @@ pub fn load_stage(
     pipeline["destination"] = json!({"manifest": destination_type, "config": config});
     let origin = canonical(&companion.origin)?;
     let pipeline = canonical(&pipeline)?;
+    // An output without a schema takes its columns from the SQL, which is planned over these.
+    let written = if tool == crate::transform::Tool::Transform && lacks_schema(entry.value) {
+        stage_inputs(path, tool, &id)
+    } else {
+        Vec::new()
+    };
     load_pipeline_with_family(
         &pipeline,
         path,
@@ -889,6 +896,7 @@ pub fn load_stage(
         "view",
     )
     .map(|mut loaded| {
+        loaded.stage_inputs = written;
         // A replacement is made of the whole of every input, so the run reads them from their
         // start and not from where the last one stopped.
         if let Some(replacement) = replacement {
@@ -907,6 +915,16 @@ pub fn load_stage(
             None => written::authored(failure, under_extract),
         }
     })
+}
+
+/// Whether an output of the stage names no `schema`.
+fn lacks_schema(stage: &Value) -> bool {
+    stage
+        .get("outputs")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(serde_json::Map::values)
+        .any(|output| output.get("schema").is_none())
 }
 
 /// Where the tables of the stage `id` of `tool` are published: beside the folders of the

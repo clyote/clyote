@@ -347,9 +347,9 @@ fn flatten(tool: Tool, id: &str, stage: &Value, errors: &mut Vec<Diagnostic>) ->
     })
 }
 
-/// The stage's `outputs` without each table's `schema`, which is collected by table. A transform
-/// stage names every schema; an enrich stage may leave one out, and the schema Clyote Enrich
-/// writes is then used.
+/// The stage's `outputs` without each table's `schema`, which is collected by table. An output may
+/// leave it out: a transform stage then takes the columns of its SQL, and an enrich stage the
+/// schema Clyote Enrich writes.
 fn without_schemas(
     tool: Tool,
     id: &str,
@@ -368,15 +368,15 @@ fn without_schemas(
                 Some(schema) if schema.is_object() => {
                     schemas.insert(table.clone(), schema);
                 }
-                None if tool == Tool::Enrich => {}
-                _ => errors.push(problem(
+                None => {}
+                Some(_) => errors.push(problem(
                     "CLY-STAGE-OUTPUT-INVALID",
                     at(
                         tool,
                         id,
                         &format!("/outputs/{}/schema", pointer_segment(table)),
                     ),
-                    "Every output names the JSON schema of its table in schema.",
+                    "schema of an output is the JSON schema of its table: an object.",
                 )),
             }
         }

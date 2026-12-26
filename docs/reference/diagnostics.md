@@ -1555,7 +1555,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-TRANSFORM-PRIMARY-KEY-REQUIRED` | An output names no primary key, or an empty one, so a retry cannot deduplicate it. | Name the output's primary key in primary_key: a non-empty list of its columns. |
 | `CLY-TRANSFORM-REPLACE-INCOMPLETE` | A stage with write_mode overwrite found an input with no committed rows to read, so it stopped before replacing any table. | Run the extraction, so that every input stream is committed, then run the stage again. |
 | `CLY-TRANSFORM-RESERVED-COLUMN` | A transform output or destination table uses a reserved _clyote_ control column name, which the writer adds itself. | Rename the column; only the known _clyote_file_* and _clyote_enrich_* columns may pass through. |
-| `CLY-TRANSFORM-SCHEMA-MISMATCH` | A transform output does not match its destination table: a column is missing, extra, of another type, or null where the table requires a value. | Make the SQL output match the destination table schema, or change the schema. |
+| `CLY-TRANSFORM-SCHEMA-MISMATCH` | A transform output does not match its destination table: a column is missing, extra, of another type, or null where the table requires a value. | Make the SQL and the schema name the same columns and types, or remove schema: the columns then come from the SQL. |
 | `CLY-TRANSFORM-SQL-INVALID` | The output SQL does not parse, plan or run as one SELECT over the input streams. | Fix the SQL file of the output named in the path. |
 | `CLY-TRANSFORM-SQL-PATH-INVALID` | An output sql path is not a relative path to a .sql file without .. segments, backslashes or control characters. | Point sql at a relative .sql file inside the pipeline's directory. |
 | `CLY-TRANSFORM-SQL-PLAN` | The SQL of an output parses but does not plan over the input columns: an unknown column or function, or a type error. | Fix the SQL file of the output named in the path; the detail line has the engine's message. |
@@ -1563,7 +1563,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-TRANSFORM-SQL-UNREADABLE` | The SQL file of an output is missing, is not a regular text file, or is larger than 1 MiB. | Put the SQL file at the path the output names, relative to the Pipeline document. |
 | `CLY-TRANSFORM-STAGE-REQUIRED` | A transform stage was asked of a pipeline without a transform stage, so it has nothing to run. | Run the pipeline with clyote run, or add a transform stage. |
 | `CLY-TRANSFORM-STAGE-TIMEOUT` | A transform query ran longer than the time the run's lease leaves it, so the stage stopped before any output committed. | Read fewer origin rows per run, or simplify the SQL, so every query ends well inside the lease. |
-| `CLY-TRANSFORM-TARGET-MISSING` | An output table has no destination table schema to check its rows against. | Declare the destination table schema for every output table. |
+| `CLY-TRANSFORM-TARGET-MISSING` | An output table has no destination table schema to check its rows against. | Give the output a schema, or declare the columns of its input, so that the columns can come from the SQL. |
 | `CLY-TRANSFORM-WORKER-UNAVAILABLE` | The run clock or cancellation signal has no worker view, so output runs could not share its deadline or its cancellation. | Report the runtime to its owner. The transform is refused before any commit, so nothing was written. |
 
 ## type
