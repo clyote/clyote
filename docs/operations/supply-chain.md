@@ -19,7 +19,7 @@ CI has to check dependency vulnerabilities and licenses, update dependencies aut
 
 The job `deny` runs the first two tools: they read the same advisory database and the same `Cargo.lock`. The `cargo audit` steps run even when `cargo deny` fails, so one run reports both. The workflow runs on pull requests that change `Cargo.lock`, a `Cargo.toml`, `deny.toml`, `.cargo/audit.toml`, `dev/scripts/gate.sh`, `dev/scripts/scan-image.sh`, `deploy/Dockerfile`, `.github/dependabot.yml` or a workflow. It also runs on push to `main`, every Monday at 04:23 UTC and on demand. The weekly run finds advisories that appear without a code change.
 
-The configuration files are `deny.toml` and `.cargo/audit.toml`. The workflow installs `cargo-deny` 0.20.2, `cargo-audit` 0.23.0 and `cargo-fuzz` 0.13.2 with `cargo install --locked`, and fuzzes with the toolchain `nightly-2026-12-10`. Change a tool version in the workflow and in this page together. zizmor and grype run from their images, pinned by version and digest, in the workflow and in `scan-image.sh`.
+The configuration files are `deny.toml` and `.cargo/audit.toml`; `osv-scanner.toml` holds the same exceptions for the Scorecard. The workflow installs `cargo-deny` 0.20.2, `cargo-audit` 0.23.0 and `cargo-fuzz` 0.13.2 with `cargo install --locked`, and fuzzes with the toolchain `nightly-2026-12-10`. Change a tool version in the workflow and in this page together. zizmor and grype run from their images, pinned by version and digest, in the workflow and in `scan-image.sh`.
 
 ## CodeQL
 
@@ -75,7 +75,16 @@ Every exception needs four things: the advisory ID or license, the crate, a reas
   ignore = ["RUSTSEC-YYYY-NNNN"]
   ```
 
-  Keep both files in step. An advisory ignored in one file and not the other fails one of the two checks. Remove an entry from both files when the crate leaves `Cargo.lock`: `cargo deny` warns `advisory-not-detected` for an entry that matches nothing.
+- Advisory, in `osv-scanner.toml`, which the OpenSSF Scorecard reads. After `effectiveUntil` the advisory counts again:
+
+  ```toml
+  [[IgnoredVulns]]
+  id = "RUSTSEC-YYYY-NNNN"
+  effectiveUntil = 2026-12-12
+  reason = "crate foo, found on 2026-11-12, owner: github-login"
+  ```
+
+  Keep the three files in step. An advisory ignored in only one of `deny.toml` and `.cargo/audit.toml` fails one of the two checks. Remove an entry from all of them when the crate leaves `Cargo.lock`: `cargo deny` warns `advisory-not-detected` for an entry that matches nothing.
 
 - License, in `deny.toml`: add the SPDX identifier to `allow` with a comment that names the crate and the reason.
 - Ban or source: change `[bans]` or `[sources]` in `deny.toml`. Name the reason in the entry.

@@ -1,0 +1,23 @@
+# Exceptions for OSV-Scanner and the OpenSSF Scorecard. The same advisories as in deny.toml and
+# .cargo/audit.toml: keep the three in step. See docs/operations/supply-chain.md before changing an entry.
+# Reviewed 2026-12-22. Each says that a crate is unmaintained; none reports a vulnerability.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+effectiveUntil = 2027-01-21
+reason = "paste is unmaintained and has no fixed release; reached through datafusion-functions-json, at build time only"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0542"
+effectiveUntil = 2027-01-21
+reason = "humantime is unmaintained and has no fixed release; reached through object_store"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-01-21
+reason = "chrono is unmaintained and has no fixed release; Arrow and DataFusion depend on it"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+effectiveUntil = 2027-01-21
+reason = "chrono-tz is unmaintained and has no fixed release; Arrow depends on it"
