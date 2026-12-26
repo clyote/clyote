@@ -292,9 +292,14 @@ fn overwrite_replaces_every_tab_in_one_batch_update_that_clears_the_retired_rang
     );
 }
 
-#[test]
-fn overwrite_with_an_empty_stream_sends_nothing() {
-    let mut http = RecordingHttp::answering(vec![one_tab(10, 10), json!({})]);
+/// `users` with a row and `orders` with none, published over a spreadsheet with `tabs`.
+fn publish_one_empty_stream(
+    tabs_answer: Value,
+    more: Vec<Value>,
+) -> (Result<(), SheetsWriteError>, RecordingHttp) {
+    let mut answers = vec![tabs_answer];
+    answers.extend(more);
+    let mut http = RecordingHttp::answering(answers);
     let users = vec![vec![json!(1), json!("{\"id\":1}")]];
     let tabs = [
         TabWrite {
@@ -306,22 +311,57 @@ fn overwrite_with_an_empty_stream_sends_nothing() {
             rows: &[],
         },
     ];
-    assert_eq!(
-        publish_tabs(
-            &mut http,
-            &config(WriteMode::Overwrite),
-            "ya29.tok",
-            &headers(),
-            &tabs,
-            65_536,
-        ),
-        Err(SheetsWriteError::EmptyOverwrite)
+    let result = publish_tabs(
+        &mut http,
+        &config(WriteMode::Overwrite),
+        "ya29.tok",
+        &headers(),
+        &tabs,
+        65_536,
     );
-    assert!(http.calls.is_empty());
+    (result, http)
+}
+
+fn users_and_orders_tabs() -> Value {
+    json!({ "sheets": [
+        { "properties": { "sheetId": 7, "title": "users",
+            "gridProperties": { "rowCount": 10, "columnCount": 2 } } },
+        { "properties": { "sheetId": 8, "title": "orders",
+            "gridProperties": { "rowCount": 10, "columnCount": 2 } } },
+    ]})
+}
+
+#[test]
+fn an_empty_stream_does_not_empty_a_tab_with_rows() {
+    let (result, http) = publish_one_empty_stream(
+        users_and_orders_tabs(),
+        vec![json!({ "values": [["9", "{}"]] })],
+    );
+    assert_eq!(result, Err(SheetsWriteError::EmptyOverwrite));
     assert_eq!(
         SheetsWriteError::EmptyOverwrite.safe_code(),
         "empty_overwrite_rejected"
     );
+    assert!(
+        http.calls
+            .iter()
+            .all(|(method, _, _)| *method == HttpMethod::Get),
+        "nothing was written"
+    );
+}
+
+#[test]
+fn an_empty_stream_writes_the_header_of_a_tab_with_no_row_or_no_tab() {
+    for (tabs_answer, more) in [
+        (users_and_orders_tabs(), vec![json!({}), json!({})]),
+        (one_tab(10, 10), vec![json!({})]),
+    ] {
+        let (result, http) = publish_one_empty_stream(tabs_answer, more);
+        assert_eq!(result, Ok(()));
+        let (method, _, body) = http.calls.last().expect("the update");
+        assert_eq!(*method, HttpMethod::Post);
+        assert!(body.to_string().contains("\"rows\":[{\"values\""), "{body}");
+    }
 }
 
 #[test]

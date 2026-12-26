@@ -673,8 +673,9 @@ fn read_values(
 
 /// Publish the rows of every selected stream to its tab through `http`.
 ///
-/// Every refusal that needs no service answer happens before the first request: an overwrite
-/// with a stream that has no rows, and two streams that resolve to one tab.
+/// Two streams that resolve to one tab are refused before the first request. An overwrite with a
+/// stream that has no rows is refused, before any write, only when its tab has a row below the
+/// header; a tab that is missing or has none takes the header alone.
 ///
 /// Overwrite sends one `spreadsheets.batchUpdate` for all tabs. The service applies all of its
 /// requests or none, so the previous content of every tab stays until the replacement of all of
@@ -704,14 +705,38 @@ pub fn publish_tabs(
         }
     }
     let overwrite = config.mode == WriteMode::Overwrite;
-    if overwrite && tabs.iter().any(|tab| tab.rows.is_empty()) {
-        return Err(SheetsWriteError::EmptyOverwrite);
-    }
-    let pending: Vec<&TabWrite<'_>> = tabs.iter().filter(|tab| !tab.rows.is_empty()).collect();
+    // An overwrite also writes the tabs of empty streams (the header alone); an append has
+    // nothing to add to them.
+    let pending: Vec<&TabWrite<'_>> = tabs
+        .iter()
+        .filter(|tab| overwrite || !tab.rows.is_empty())
+        .collect();
     if pending.is_empty() {
         return Ok(());
     }
     let existing = read_tabs(http, config, bearer_token, max_response_bytes)?;
+    for tab in pending
+        .iter()
+        .filter(|tab| tab.rows.is_empty() && existing.contains_key(&tab.tab_name.to_lowercase()))
+    {
+        let second_row = read_values(
+            http,
+            "row_read",
+            config,
+            bearer_token,
+            &tab.tab_name,
+            Some("2:2"),
+            max_response_bytes,
+        )?;
+        if !second_row.is_empty() {
+            let stream = tab
+                .tab_name
+                .strip_prefix(&config.sheet_prefix)
+                .unwrap_or(&tab.tab_name);
+            clyote_core::destinations::note_empty_overwrite(stream, "its tab", false);
+            return Err(SheetsWriteError::EmptyOverwrite);
+        }
+    }
     let mut used: std::collections::BTreeSet<i64> =
         existing.values().map(|tab| tab.sheet_id).collect();
     let mut new_sheet_id = || allocate_sheet_id(&mut used);
