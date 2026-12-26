@@ -313,3 +313,30 @@ fn the_look_is_kept_in_the_cache_folder_of_the_person() {
     assert_eq!(file(Some("cache"), home.to_str()), Some(home.join(below)));
     assert_eq!(file(None, None), None);
 }
+
+/// A mirror may be named with a password in its address: it is not written to the cache.
+#[test]
+fn the_password_of_a_mirror_is_not_kept() {
+    let folder = Folder::new();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let mirror = || Addresses {
+        registry: "https://ana:hunter2@mirror.example.invalid/sources".to_owned(),
+        ..addresses()
+    };
+    let running = Version::parse("1.0.0").unwrap();
+    for now in [NOW, NOW + 1] {
+        let watch = begin(folder.cache(), mirror(), now, answers("999.0.0", &requests)).unwrap();
+        watch.finish(now, WAIT, "1.0.0", running, |_| 0);
+    }
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        2,
+        "once a day all the same"
+    );
+    let kept = std::fs::read_to_string(folder.cache()).unwrap();
+    assert!(!kept.contains("hunter2"), "{kept}");
+    assert_eq!(
+        Cache::read(&folder.cache()).registry,
+        "https://mirror.example.invalid/sources"
+    );
+}

@@ -173,8 +173,9 @@ where
 {
     let started = Instant::now();
     let mut kept = Cache::read(&cache);
-    let due =
-        kept.registry != addresses.registry || kept.looked_at > now || now - kept.looked_at >= DAY;
+    let due = kept.registry != look::without_userinfo(&addresses.registry)
+        || kept.looked_at > now
+        || now - kept.looked_at >= DAY;
     let mut looking = None;
     if due {
         kept.looked_at = now;
