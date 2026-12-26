@@ -1069,6 +1069,33 @@ impl HttpPort for FakeHttp {
     }
 }
 
+/// Answers the first request of each path with the record of that path.
+struct PathHttp(BTreeMap<&'static str, Value>);
+
+impl HttpPort for PathHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        _: usize,
+        _: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let path = self
+            .0
+            .keys()
+            .copied()
+            .find(|path| request.url.contains(path));
+        let records: Vec<Value> = path
+            .and_then(|path| self.0.remove(path))
+            .into_iter()
+            .collect();
+        Ok(HttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: serde_json::to_vec(&json!({ "results": records })).unwrap(),
+        })
+    }
+}
+
 /// One record per day: the record of `2024-01-0N` has id N. It answers the window a request
 /// names by its `start`, as a source that applies both bounds.
 struct DailyHttp {
@@ -1363,6 +1390,15 @@ impl World {
             urls: self.urls.clone(),
             requests: AtomicUsize::new(0),
         };
+        self.run_with(loaded, run_id, &mut http)
+    }
+
+    fn run_with(
+        &self,
+        loaded: &clyote_core::ValidatedConfiguration,
+        run_id: &str,
+        http: &mut dyn HttpPort,
+    ) -> RunResult {
         self.runtime().run(
             RunInvocation {
                 loaded,
@@ -1374,13 +1410,81 @@ impl World {
                 instance: None,
                 control_bucket: "",
                 control_database: None,
-                http: &mut http,
+                http,
                 secrets: &mut NoSecrets,
                 clock: &mut SystemClock::default(),
                 cancellation: &NotCancelled,
             },
             None,
         )
+    }
+
+    /// `items` and `tags`, whose schemas are unlike, into a destination document that ends with
+    /// `schema_line`. An open `schema` there makes the tables as a Pipeline of 0.1.x with no
+    /// `output.schema` made them: the payload and the control columns.
+    fn load_two(
+        &self,
+        incremental: bool,
+        write_mode: &str,
+        schema_line: &str,
+    ) -> clyote_core::ValidatedConfiguration {
+        let cursor = if incremental {
+            "    incremental:\n      cursor_field: updated_at\n      format: \"%Y-%m-%d\"\n      granularity: P1D\n      step: P1D\n      start: \"2024-01-01\"\n      end: \"2024-01-04\"\n      start_param: start\n      end_param: end\n"
+        } else {
+            ""
+        };
+        let stream = |name: &str, own: &str| {
+            format!(
+                "  - name: \"{name}\"\n    path: {name}\n    primary_key: [id]\n    records_path: [results]\n{cursor}    schema:\n      type: object\n      properties: {{id: {{type: integer}}, {own}: {{type: string}}, updated_at: {{type: string, format: date}}}}\n"
+            )
+        };
+        let source = self.dir.join("source.yaml");
+        let pipeline = self.dir.join("pipeline.yaml");
+        let destination = self.dir.join("destination.yaml");
+        std::fs::write(
+            &source,
+            format!(
+                "api_version: clyote/v1\nkind: manifest\nid: fixture-source\nversion: 0.1.0\nbase_url: https://fake.example/api/\nconfig_schema:\n  type: object\n  additionalProperties: false\n  properties: {{}}\ncheck:\n  stream_names: [\"items\"]\nstreams:\n{}{}",
+                stream("items", "name"),
+                stream("tags", "label")
+            ),
+        )
+        .unwrap();
+        let sync_mode = if incremental {
+            "incremental"
+        } else {
+            "full_refresh"
+        };
+        std::fs::write(
+            &pipeline,
+            format!(
+                "id: items-pipeline\nstreams:\n  - name: items\n    sync_mode: {sync_mode}\n  - name: tags\n    sync_mode: {sync_mode}\nconfig: {{}}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            &destination,
+            format!(
+                "type: redshift\nregion: us-east-1\ndatabase: dev\ntarget_schema: analytics\nworkgroup_name: workgroup\ns3_bucket: bucket\niam_role_arn: arn:aws:iam::123456789012:role/Read\nwrite_mode: {write_mode}\n{schema_line}"
+            ),
+        )
+        .unwrap();
+        fixture_pipeline::load(&source, &pipeline, &destination)
+            .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"))
+    }
+
+    /// A run in which each of the two streams has one record of `day`.
+    fn run_two(
+        &self,
+        loaded: &clyote_core::ValidatedConfiguration,
+        run_id: &str,
+        day: &str,
+    ) -> RunResult {
+        let mut http = PathHttp(BTreeMap::from([
+            ("/items", record(1, "one", day)),
+            ("/tags", json!({"id": 1, "label": "a", "updated_at": day})),
+        ]));
+        self.run_with(loaded, run_id, &mut http)
     }
 
     /// A run that holds at most `partitions` windows, against a source that answers each daily
@@ -2092,6 +2196,44 @@ fn conforms_to_output_contract() {
         not_after_micros: after,
     };
     conformance::verify(&facts, &rows).unwrap_or_else(|violation| panic!("{violation}"));
+}
+
+/// The tables a Pipeline of 0.1.x made for unlike streams with no `output.schema` hold the
+/// payload and the control columns. They go on being written as they are.
+#[test]
+fn tables_of_the_payload_alone_go_on_taking_unlike_streams() {
+    for (incremental, write_mode, rows) in [
+        (false, "append", 3),
+        (true, "append", 3),
+        (false, "overwrite", 1),
+    ] {
+        let case = format!("{write_mode}, incremental {incremental}");
+        let world = World::new("bare");
+        let former = world.load_two(incremental, write_mode, "schema: {\"type\":\"object\"}\n");
+        succeeded(world.run_two(&former, "run-1", "2024-01-02"));
+        let made = ["items", "tags"].map(|table| world.table(table).columns);
+        assert!(!made[0].contains(&"name".to_owned()), "{case}: {made:?}");
+
+        let loaded = world.load_two(incremental, write_mode, "");
+        succeeded(world.run_two(&loaded, "run-2", "2024-01-03"));
+        succeeded(world.run_two(&loaded, "run-3", "2024-01-03"));
+        for (table, columns) in ["items", "tags"].into_iter().zip(&made) {
+            assert_eq!(&world.table(table).columns, columns, "{case}: {table}");
+            assert_eq!(world.table(table).rows.len(), rows, "{case}: {table}");
+        }
+    }
+}
+
+#[test]
+fn new_tables_of_unlike_streams_have_their_own_columns_and_go_on_taking_appends() {
+    let world = World::new("unlike");
+    let loaded = world.load_two(false, "append", "");
+    succeeded(world.run_two(&loaded, "run-1", "2024-01-02"));
+    succeeded(world.run_two(&loaded, "run-2", "2024-01-03"));
+    for (table, column) in [("items", "name"), ("tags", "label")] {
+        assert!(world.table(table).columns.contains(&column.to_owned()));
+        assert_eq!(world.table(table).rows.len(), 2, "{table}");
+    }
 }
 
 #[test]
