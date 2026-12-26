@@ -94,7 +94,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A manifest id `list manifests` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`"
+          "help": "A manifest id `list manifests` shows. A published one the project lacks is downloaded; the manifest is written in `manifests/` and pinned in `product.lock`"
         },
         {
           "long": "--from-openapi",
@@ -342,7 +342,7 @@
         "create",
         "manifest"
       ],
-      "about": "Write a source manifest from flags, an OpenAPI document or the published ones",
+      "about": "Download a published source manifest, or write one from flags or an OpenAPI document",
       "takes_documents": [
         "source_manifest:writes"
       ],
@@ -470,13 +470,6 @@
           "help": "An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the other flags say what differs"
         },
         {
-          "long": "--from-registry",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Download the published manifest MANIFEST, or MANIFEST@VERSION, into the project"
-        },
-        {
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
@@ -518,68 +511,8 @@
       ],
       "conflicts": [
         [
-          "--auth",
-          "--from-registry"
-        ],
-        [
-          "--auth-header",
-          "--from-registry"
-        ],
-        [
-          "--auth-param",
-          "--from-registry"
-        ],
-        [
           "--dir",
           "--out"
-        ],
-        [
-          "--documentation",
-          "--from-registry"
-        ],
-        [
-          "--from-openapi",
-          "--from-registry"
-        ],
-        [
-          "--from-registry",
-          "--header"
-        ],
-        [
-          "--from-registry",
-          "--offline"
-        ],
-        [
-          "--from-registry",
-          "--out"
-        ],
-        [
-          "--from-registry",
-          "--param"
-        ],
-        [
-          "--from-registry",
-          "--primary-key"
-        ],
-        [
-          "--from-registry",
-          "--records-path"
-        ],
-        [
-          "--from-registry",
-          "--source-secret"
-        ],
-        [
-          "--from-registry",
-          "--source-value"
-        ],
-        [
-          "--from-registry",
-          "--stream"
-        ],
-        [
-          "--from-registry",
-          "--url"
         ],
         [
           "--offline",
@@ -976,7 +909,7 @@
         "list",
         "manifests"
       ],
-      "about": "List the manifests this binary ships and the ones under the project's manifests folder",
+      "about": "List the source types, the published manifests and the ones under the project's manifests folder",
       "takes_documents": [
         "source_manifest:reads"
       ],

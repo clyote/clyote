@@ -150,8 +150,8 @@ impl Undelivered {
     }
 }
 
-/// Refuses, before the API is read, the id of a manifest this binary ships: a new manifest under it
-/// would make the id mean two things, and `create pipeline` would use it in place of the shipped one.
+/// Refuses, before the API is read, the id of a source type of this binary: a new manifest under it
+/// would make the id mean two things, and `create pipeline` would use it in place of the type.
 pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
     if !crate::commands::source::ships(id) {
         return Ok(());
@@ -160,7 +160,7 @@ pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
         "CLY-MANIFEST-ID-AMBIGUOUS",
         "/id",
         format!(
-            "{id} is a manifest this binary ships: choose another name, or read it with `{CLI} create pipeline PIPELINE --source {id}`."
+            "{id} is a source type of this program: choose another name, or read it with `{CLI} create pipeline PIPELINE --source {id}`."
         ),
     )])
 }

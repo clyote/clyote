@@ -147,7 +147,7 @@ pub(super) fn origin(
             "source",
             "/extract/source",
             format!(
-                "{id} is a manifest this binary ships: read it with --source {id}, or choose another name."
+                "{id} is a source type of this program: read it with --source {id}, or choose another name."
             ),
         )]);
     }
