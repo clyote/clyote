@@ -607,6 +607,13 @@ fn read_pipeline_blocks(
     // The blocks are read through the one resolver the MCP server confines paths with, so the load
     // and the confinement follow the same bundle and catalog rules.
     let resolved = resolve_pipeline_blocks(path, &pipeline);
+    // A published version the project does not hold is brought, and one that it holds is checked.
+    if let crate::official::SourceName::Official(official) =
+        crate::official::source_name(&ids.source)
+        && let Some(bundle) = bundle_root(path)
+    {
+        crate::official::ensure(&bundle, &official).map_err(|d| ValidationFailure(vec![d]))?;
+    }
     let manifest = existing_source_manifest(
         resolved
             .as_ref()
@@ -1195,7 +1202,7 @@ fn check_block_values(
             _ => None,
         };
         found.extend(super::values::check_values(
-            id,
+            crate::official::id_of(id),
             schema,
             role,
             normalized.as_ref().unwrap_or(&config),
@@ -1264,9 +1271,14 @@ pub fn resolve_pipeline_blocks(
     })
 }
 
-/// `<bundle>/manifests/<id>/manifest.yaml` for a source manifest id, without checking existence.
+/// `<bundle>/manifests/<id>/manifest.yaml` for a source manifest id, and
+/// `<bundle>/manifests/official/<id>/<version>/manifest.yaml` for a published version, without
+/// checking existence.
 pub(super) fn resolve_source_manifest_path(pipeline: &Path, id: &str) -> Option<PathBuf> {
     let bundle = bundle_root(pipeline)?;
+    if let crate::official::SourceName::Official(official) = crate::official::source_name(id) {
+        return Some(bundle.join(official.manifest()));
+    }
     Some(bundle.join("manifests").join(id).join("manifest.yaml"))
 }
 

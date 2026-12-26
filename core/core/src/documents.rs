@@ -497,10 +497,16 @@ fn check_block(
             ));
         }
     }
-    let manifest = block
-        .get("manifest")
-        .and_then(Value::as_str)
-        .filter(|id| valid_adapter_id(id));
+    let written = block.get("manifest").and_then(Value::as_str);
+    // A source may name a published version; a destination is compiled into the program.
+    let manifest = match written.map(crate::official::source_name) {
+        Some(crate::official::SourceName::Official(_)) if name == "source" => written,
+        Some(crate::official::SourceName::Unversioned(id)) if name == "source" => {
+            errors.push(crate::official::unversioned(&id));
+            return None;
+        }
+        _ => written.filter(|id| valid_adapter_id(id)),
+    };
     if manifest.is_none() {
         errors.push(diagnostic(
             "CLY-DOCUMENT-ID-INVALID",

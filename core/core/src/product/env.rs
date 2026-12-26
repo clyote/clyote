@@ -70,6 +70,9 @@ pub const DOTENV_NAMES: &str = "CLYOTE_DOTENV_NAMES";
 pub const SECRET_REFS: &str = "CLYOTE_SECRET_REFS";
 /// The address of the published manifests, when not the public repository: a mirror.
 pub const SOURCES_URL: &str = "CLYOTE_SOURCES_URL";
+/// `off` stops a command from downloading a published manifest the project does not hold. A
+/// service and `clyote mcp` without `--allow-effects` set it for the children they start.
+pub const SOURCES_DOWNLOAD: &str = "CLYOTE_SOURCES_DOWNLOAD";
 /// The hosts of your own that may get the login of a cloud provider that this machine has, as
 /// `host` or `host:port`, separated by commas. Read from the environment alone, so that whoever writes a
 /// document cannot widen it.
@@ -194,6 +197,7 @@ pub const ALL: &[&str] = &[
     DOTENV_NAMES,
     SECRET_REFS,
     SOURCES_URL,
+    SOURCES_DOWNLOAD,
     IDENTITY_HOSTS,
     PIPELINE_CONFIG_SHA256,
     MANIFEST_SHA256,
