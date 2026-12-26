@@ -994,6 +994,11 @@ the cursor state (older partitions are dropped and read again). `scope: stream` 
 `incremental`. Changing `scope` changes what the stored cursor means, which is refused as a change of
 `start_offset` is.
 
+A child with `resolve.incremental_dependency: true` lists its parent from the cursor the child last
+committed only with `scope: partition`. With `scope: stream` no parent cursor is kept: every run
+lists the parent from its own start date, which costs the parent's requests again, and then reads
+each child from the one cursor value.
+
 ```yaml
 partitions:
   resolve:
