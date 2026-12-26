@@ -1,6 +1,6 @@
 # Minimal deployment example
 
-This example builds the Clyote image and validates a pipeline for GitHub issues offline. It needs no cloud access and no credentials.
+This example builds the Clyote image, creates a pipeline for GitHub issues and validates it. It needs no cloud access and no credentials. Creating the pipeline downloads the published GitHub manifest, so that step needs the network; the validation is offline.
 
 Build the image from the repository root, which stays the build context:
 
@@ -8,7 +8,7 @@ Build the image from the repository root, which stays the build context:
 docker build --file deploy/Dockerfile --tag clyote:local .
 ```
 
-Generate a pipelines repository with one pipeline, which reads the issues of the public repository rust-lang/log, in a scratch directory, then validate it inside the image. `clyote create pipeline` writes the Pipeline document and the manifest from `sources/github/0.1.0/manifest.yaml`.
+Generate a pipelines repository with one pipeline, which reads the issues of the public repository rust-lang/log, in a scratch directory, then validate it inside the image. `clyote create pipeline` writes the Pipeline document, and downloads the [GitHub manifest](https://github.com/clyote/clyote-sources/tree/main/github) into `manifests/github/` beside it.
 
 The image runs as UID and GID 65532 (`deploy/Dockerfile`), and `mktemp -d` makes a directory that only its owner can write, so the container needs your user to write into the scratch directory: run it with `--user "$(id -u):$(id -g)"`. Without it, the first command is expected to fail with a permission error on `/work`.
 

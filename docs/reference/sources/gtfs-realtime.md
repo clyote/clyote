@@ -1,12 +1,13 @@
 # gtfs-realtime source
 
 A native manifest for GTFS Realtime feeds: vehicle positions, trip updates and service
-alerts. It is an `api` source, so a Pipeline names it by id like any manifest; the files are in
-`sources/gtfs-realtime/`. The binary does not hold this manifest. Download it into the project before
-a Pipeline names it:
+alerts. It is an `api` source, so a Pipeline names it by id like any manifest. The manifest and its
+descriptor are not inside the program: they are published in
+[clyote-sources](https://github.com/clyote/clyote-sources/tree/main/gtfs-realtime). Download them into
+the project, or let `clyote create pipeline <name> --source gtfs-realtime` do it:
 
 ```sh
-clyote create manifest gtfs-realtime --from-registry
+clyote create manifest gtfs-realtime
 ```
 
 ## At a glance
@@ -19,7 +20,7 @@ clyote create manifest gtfs-realtime --from-registry
 | Change capture | No. |
 | What a stream is | One feed URL of the publisher: `vehicle_positions`, `trip_updates` or `alerts`. A record is one entity of the feed. |
 | Required settings | `vehicle_positions_url`, `trip_updates_url`, `alerts_url`. `auth_mode: api_key` and a secret reference `api_key` when the publisher asks for a key. |
-| Against a real server | Not run. The tests read synthetic snapshots through the checked-in descriptor. |
+| Against a real server | Not run. The tests of Clyote cover the `protobuf` decoder with made-up messages, not this manifest. |
 
 ## How the feed is read
 
@@ -98,14 +99,11 @@ needs no CronJob (a CronJob cannot fire more than once a minute) and a loop scri
   was asked: the tests answer `304` from a script. [Conditional
   requests](../../architecture/conditional-get-note.md) is the design.
 
-## Building the descriptor
+## The descriptor
 
-`sources/gtfs-realtime/build-descriptor.sh <version folder>` runs `protoc --include_imports` on
-`gtfs-realtime.proto` and writes `gtfs-realtime.pb` into that folder (`sources/gtfs-realtime/0.1.0`
-today; the manifest and the descriptor of a version live together and never change once published). Where `protoc` does not exist, `build-descriptor.py` in the same folder is
-the fallback: it reads the `.proto` with its own parser, writes a descriptor equal in content, and
-checks it (a round trip of a small feed and a second reading of the field numbers and types). The
-`.proto` is the public definition of
-`google/transit`, Apache-2.0, copied unchanged; its origin, digest and licence are in the
-[source README](../../../sources/gtfs-realtime/README.md) and in the
-[third-party notices](../../compatibility/THIRD_PARTY_NOTICES.md).
+`gtfs-realtime.pb` is the compiled form of `gtfs-realtime.proto`, the public definition of
+`google/transit`, Apache-2.0, which the
+[third-party notice of clyote-sources](https://github.com/clyote/clyote-sources#third-party-material)
+records. It is published beside the manifest, in the same version. To build one from a newer
+definition for a manifest of your own, run
+`protoc --include_imports --descriptor_set_out=gtfs-realtime.pb gtfs-realtime.proto`.

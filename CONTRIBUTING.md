@@ -129,14 +129,6 @@ tag is accepted only when those six checks succeeded for the tagged commit, see
 The release sweep (every package with all features, the database and emulator suites, the memory gate)
 is the workflow `.github/workflows/full-sweep.yml`, started by hand from the Actions tab. See
 [Release sweep](docs/operations/release-sweep.md).
-A published version of a source manifest never changes: the test `the_published_entries_of_the_base_index_are_unchanged`
-(`core/core/tests/shipped_sources.rs`) compares `sources/index.json` with the one of `origin/main`. A hosted
-checkout has no `origin/main`, so the jobs that run the workspace tests run `dev/scripts/fetch-sources-index-base.sh`
-first, and with `CI` set the test fails when it cannot read the base instead of passing. Locally it passes with a
-note when there is no `origin/main`; name another base with `CLYOTE_SOURCES_INDEX_BASE`, which always fails when
-that base cannot be read. A base that can be read and has no `sources/index.json` (a branch from before the index
-existed) is not an unreadable base: nothing was published there, so the fetch script and the test pass with a note,
-in CI too.
 `.github/workflows/ci-platforms.yml` builds the shipped binaries and runs the library tests on
 Linux x86_64, Linux arm64 and macOS arm64, the platforms Clyote is distributed for.
 
@@ -173,25 +165,30 @@ When building on a laptop or constrained host:
   `core/core/src/product/env.rs`, and used by path. `product_names_are_defined_once` in
   `architecture.rs` counts the literals that still spell one, and its ceilings only go down. See
   [Where the names are defined](docs/architecture/repository-layout.md#where-the-names-are-defined).
-- An API is a manifest under `sources/<name>/manifest.yaml`, with `api_version: clyote/v1` and
-  `kind: manifest`. Add an API as YAML, not as Rust. `core/core/tests/shipped_sources.rs` fails when
-  a directory of `sources/` holds anything else.
-- Exception: `sources/postgres/manifest.yaml` is the `kind: postgres` document of the built-in
-  `postgres` source type. See [PostgreSQL source](docs/reference/sources/postgres.md).
+- An API is a manifest, with `api_version: clyote/v1` and `kind: manifest`. Add an API as YAML, not as
+  Rust, in [clyote-sources](https://github.com/clyote/clyote-sources), which publishes it: this
+  repository holds no manifest of a real API outside `tests/` and the documentation, and
+  `cli/extract/tests/repository_hygiene.rs` fails when one appears. A test that needs a manifest of an
+  API reads the shared test data (`core/core/tests/fixtures/<id>/manifests/<id>/manifest.yaml`), and
+  takes a made-up API at `example.com` where that says as much. No test reads the public registry:
+  `cli/extract/tests/support/registry.rs` serves one on the machine.
+- `sources/` holds one document for each source type the program reads by itself, such as
+  `sources/postgres/manifest.yaml`, the `kind: postgres` document of the built-in `postgres` source
+  type (see [PostgreSQL source](docs/reference/sources/postgres.md)).
+  `core/core/tests/shipped_sources.rs` fails when a directory of `sources/` holds anything else.
 - The manifest format is a contract: a change to a schema or to the loader never turns a manifest
-  that loaded into one that is refused. Four test files guard it. `core/core/tests/shipped_sources.rs`
-  lowers every published version of every official source, not only the newest.
-  `core/core/tests/shipped_source_goldens.rs` pins what the loader makes of each published version
-  (cursor meaning, primary key, schema and definition digests) in `core/core/tests/golden/shipped-sources/`.
-  `core/core/tests/unit/manifest/corpus.rs` loads every manifest the repository keeps (sources,
-  examples, fixtures, documentation blocks). `core/core/tests/schema_snapshot.rs` compares every
+  that loaded into one that is refused. Three test files guard it.
+  `core/core/tests/manifest_goldens.rs` pins what the loader makes of the manifests of the shared test
+  data (cursor meaning, primary key, schema and definition digests) in
+  `core/core/tests/golden/lowered-manifests/`.
+  `core/core/tests/unit/manifest/corpus.rs` loads every manifest the repository keeps (examples,
+  fixtures, documentation blocks). `core/core/tests/schema_snapshot.rs` compares every
   schema of `schemas/` with the snapshot of the last release in
   `core/core/tests/golden/schema-snapshot/`, and each snapshot with the one before it, and fails on a
   breaking difference (a removed property or enum value, a new required property, a narrowed type or
   bound, a changed default) unless the owner accepted it in the test's `ALLOWED_BREAKING` list. A new
   optional property, a new enum value or a new alternative at the end of a `oneOf` is additive and passes.
-  The same test checks that the `min_clyote` of each entry of `sources/index.json` is not older than the
-  manifest needs. After a release, snapshot its schemas with the `git show` commands of
+  After a release, snapshot its schemas with the `git show` commands of
   [Snapshot the schemas of the release](docs/operations/release.md#snapshot-the-schemas-of-the-release);
   no build is needed.
 
@@ -222,11 +219,11 @@ Before you open one:
 
 The pull request template carries the compatibility checklist. These contracts are why it exists:
 
-- **The manifest contract.** A manifest that loaded keeps loading, in every published version of every official source. A change to a schema or to the loader that refuses a document that was accepted is a breaking change.
+- **The manifest contract.** A manifest that loaded keeps loading, in every published version of every published source. A change to a schema or to the loader that refuses a document that was accepted is a breaking change.
 - **The output contract.** The columns, control names, stored state and commit layout that a release writes stay readable by the next one. A change ships a supported migration, or stays compatible: nothing already extracted may be lost.
 - **The diagnostics registry.** Every failure path has a diagnostic code with a hint of at most 160 characters. A new code is a row in a TSV of `core/core/registry/` (or `engine/enrich/registry/`) and in [docs/reference/diagnostics.md](docs/reference/diagnostics.md), which a test generates and counts.
 - **Generated and golden files.** `dev/scripts/regenerate.sh` rewrites them in one go: the pages made from code, the golden files and the help trees. The script names the two that stay by hand. It compiles the workspace. Read its diff before you commit it: a golden file is what the product promises.
-- **Files compiled into a crate.** A published crate holds only its own directory, so the destination manifests, the schemas, the shipped source manifests, three documentation pages and the Enrich diagnostics registry are copied to the `packaged/` directory of the crate that compiles them in. Edit the original, then run `dev/scripts/sync-packaged-files.py`; a test fails on a copy that differs.
+- **Files compiled into a crate.** A published crate holds only its own directory, so the destination manifests, the schemas, the source type manifests, three documentation pages and the Enrich diagnostics registry are copied to the `packaged/` directory of the crate that compiles them in. Edit the original, then run `dev/scripts/sync-packaged-files.py`; a test fails on a copy that differs.
 - **The documentation.** A change to a command, a flag, a document field, a code or a name updates the page that states it, in the same pull request.
 
 ## Placeholders

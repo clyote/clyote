@@ -410,7 +410,7 @@ In a `--max-runs` chain later runs reuse the configuration, so their `clyote.loa
 | `clyote.publish` | `clyote.run` | post-commit publication when selected | none |
 | `clyote.streaming.batch` | `clyote.run` | collect one streaming batch | none |
 | `clyote.<command path>` (the [command table](#clyote-commands) lists each name) | none | one `clyote` command that has no span of its own | `outcome` (`succeeded`, `failed`, `cancelled`), and `code` when it failed |
-| `clyote.source.pull` | none | one `clyote create manifest --from-registry` command | `outcome` (`succeeded`, `failed`) |
+| `clyote.source.pull` | none | one download of a published manifest | `outcome` (`succeeded`, `failed`) |
 | `clyote.repair.window` | `clyote.repair.run` | read a repair window and commit its progress when due | none |
 | `clyote.repair.partition` | `clyote.repair.run` | read one partition of one window of a repair of a stream with partitions (Status is Error when the read fails) | none |
 | `clyote.repair.merge` | `clyote.repair.run` | merge one window of an `append_deduped` repair into the committed view on an object store (Status is Error when the read or the merge fails) | none |
@@ -530,7 +530,7 @@ Meter `clyote`.
 | `clyote.schema.field_changes` | counter | `{field}` | `pipeline_id`, `change_type` (`nulled`, `coerced`), `reason_type` (`type_mismatch`): the values the mapper wrote as null because their column cannot hold them (`nulled`), and the values `schema_normalization: default` converted to the column's type (`coerced`). |
 | `clyote.cdc.records` | counter | `{record}` | `pipeline_id`, `operation` (`read`, `insert`, `update`, `delete`, `truncate`) |
 | `clyote.cdc.lag` | histogram | `s` | `pipeline_id`, `operation` (`insert`, `update`, `delete`, `truncate` when a position timestamp is available) |
-| `clyote.start_failures` | counter | `{failure}` | `class` (`validation`, `configuration`, `arguments`, `secrets`, `webhook`, `resources`, `environment`, `other`); a refused `create manifest --from-registry` counts here too, as `arguments`, `environment` (network, answer, hash or a manifest this binary cannot load), `resources` (write) or `other` |
+| `clyote.start_failures` | counter | `{failure}` | `class` (`validation`, `configuration`, `arguments`, `secrets`, `webhook`, `resources`, `environment`, `other`); a refused download of a published manifest by `create manifest` counts here too, as `arguments`, `environment` (network, answer, hash or a manifest this binary cannot load), `resources` (write) or `other` |
 | `clyote.partition_states.evicted` | counter | `{state}` | `pipeline_id`, `reason` (`unresolved`, `oldest`) |
 | `clyote.cursor.beyond_ceiling.records` | counter | `{record}` | `pipeline_id`, `action` (`clamp`, `drop`, `fail`) |
 | `clyote.run.soft_stop` | counter | `{stream}` | `pipeline_id` (one per stream that stopped opening request windows at the run's soft stop; see [Soft stop](#soft-stop)) |
@@ -1432,7 +1432,7 @@ jq -R -c 'fromjson? | select(.event == "clyote_destination_cleanup_failed") | {c
 
 ### `clyote` commands
 
-One wrapper at the dispatch of `clyote` (`cli/extract/src/lib.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as `clyote create manifest --from-registry`; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
+One wrapper at the dispatch of `clyote` (`cli/extract/src/lib.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as the download of a published manifest; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
 
 - the span `clyote.<command path>`, with the path as Clap resolves it, `.` between the words and `_` for `-` (`clyote sample` is `clyote.sample`); its Status is Error when the command fails, and `outcome` (and `code` for a failure) are attributes;
 - one `clyote.commands` count with `operation`, `outcome` and, for a failure, `code` (see the metrics table below);
@@ -1454,11 +1454,11 @@ The commands that reach a network or a destination run inside the span, so the s
 | `clyote.publish.config` | `clyote publish config` |
 | `clyote.serve.token_digest` | `clyote serve token-digest` |
 
-Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), `clyote create manifest --from-registry` (its own span, count and `clyote_source_pull_failed` event, below), and `help`, `completions` and `explain`, which only print. `clyote export`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. `sample`, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
+Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), the download of a published manifest by `clyote create manifest` (its own span, count and `clyote_source_pull_failed` event, below), and `help`, `completions` and `explain`, which only print. `clyote export`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. `sample`, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
 
 ### Source pull events
 
-`clyote create manifest --from-registry` writes one `clyote_source_pull_failed` event (severity `ERROR`) when it fails, to the log and to the log export when one is set. Its fields are `code` (one of the `CLY-SOURCE-PULL-*` codes of the [diagnostics](../reference/diagnostics.md#source)), `source_id` and `source_version` (what was asked for; `null` when the argument did not parse). It carries no address, path or text of the server. A pull that works writes no event.
+`clyote create manifest`, downloading a published manifest, writes one `clyote_source_pull_failed` event (severity `ERROR`) when it fails, to the log and to the log export when one is set. Its fields are `code` (one of the `CLY-SOURCE-PULL-*` codes of the [diagnostics](../reference/diagnostics.md#source)), `source_id` and `source_version` (what was asked for; `null` when the argument did not parse). It carries no address, path or text of the server. A pull that works writes no event.
 
 The command starts the OpenTelemetry providers like `run`, `check`, `sample` and `serve` (the same `ProcessTelemetry`), so a pull is also one span `clyote.source.pull` with its `outcome`, one `clyote.commands` count and, when it fails, one `clyote.start_failures` count by class. The `code` label of the `clyote.commands` count and the event carry the same code, so a dashboard can join the two.
 

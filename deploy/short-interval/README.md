@@ -1,6 +1,6 @@
 # Pulling every 20 seconds
 
-Examples for a Pipeline that pulls a source every 20 seconds, using the [gtfs-realtime source](../../sources/gtfs-realtime/README.md). A GTFS Realtime feed is a snapshot the publisher replaces every few seconds, so Clyote pulls it at short intervals. They are examples. A hosted job runs `kubernetes-deployment.yaml` with `serve.yaml` on a kind cluster, with a test image and a test Pipeline. No job runs the other files.
+Examples for a Pipeline that pulls a source every 20 seconds, using the [gtfs-realtime source](../../docs/reference/sources/gtfs-realtime.md). A GTFS Realtime feed is a snapshot the publisher replaces every few seconds, so Clyote pulls it at short intervals. They are examples. A hosted job runs `kubernetes-deployment.yaml` with `serve.yaml` on a kind cluster, with a test image and a test Pipeline. No job runs the other files.
 
 The cadence is `interval_seconds: 20` next to `schedule: "* * * * *"` in the Pipeline document ([`pipelines/transit-feeds/pipeline.yaml`](pipelines/transit-feeds/pipeline.yaml)). The value must divide the period of the schedule (20 divides 60) and starts at most 60 runs per period. See [cadences under one minute](../../docs/operations/cloud-run-scheduling.md#cadences-under-one-minute-with-interval_seconds).
 
@@ -27,7 +27,7 @@ The files assume the bundle layout `pipelines/` beside `manifests/`:
   manifests/gtfs-realtime/gtfs-realtime.pb
 ```
 
-`clyote create manifest gtfs-realtime --from-registry --dir /etc/clyote` writes `manifests/gtfs-realtime/manifest.yaml` and `gtfs-realtime.pb` together, each checked against the index; or copy both from `sources/gtfs-realtime/<version>/`. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
+`clyote create manifest gtfs-realtime --dir /etc/clyote` downloads `manifests/gtfs-realtime/manifest.yaml` and `gtfs-realtime.pb` together from [clyote-sources](https://github.com/clyote/clyote-sources/tree/main/gtfs-realtime), each checked against the index. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
 
 `clyote validate project serve.yaml` checks the serve project offline; `clyote validate pipeline pipelines/transit-feeds/pipeline.yaml` checks the Pipeline.
 

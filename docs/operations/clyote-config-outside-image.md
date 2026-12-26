@@ -1,7 +1,7 @@
 # Supplying Clyote configuration outside the image
 
-The release image contains the binaries and the official manifests. A Pipeline names its
-manifest by id, and `clyote create pipeline --source github` copies the shipped manifest into
+The release image contains the binaries and no manifest of an API. A Pipeline names its
+manifest by id, and `clyote create pipeline --source github` downloads the published manifest into
 `manifests/github/` of the project and pins it in `product.lock`. Publish the project with
 `clyote publish config` ([Publish a version](#publish-a-version)), or upload a Pipeline and its
 manifest yourself and deploy a service with this command (all names are placeholders):
@@ -149,9 +149,9 @@ the environment it names. Give write access to it only to who may run the servic
 
 ## Other places
 
-A source manifest, shipped or new, is an object of the bundle: upload it under
+A source manifest, published or your own, is an object of the bundle: upload it under
 `_clyote/config/manifests/<id>/manifest.yaml` (or `<root>/config/manifests/<id>/manifest.yaml` locally).
-`clyote create pipeline --source <id>` copies a shipped manifest into the project for you.
+`clyote create pipeline --source <id>` writes a published manifest into the project for you.
 
 The same files can live outside a bucket, in the `config/` folder of `~/.clyote` or of
 `CLYOTE_CONFIG_DIR` ([Clyote on your machine](#clyote-on-your-machine)).

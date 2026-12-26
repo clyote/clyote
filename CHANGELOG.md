@@ -7,6 +7,19 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+The manifests of APIs are no longer part of the program. They are published in [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and a project downloads the ones it uses.
+
+### Changed
+
+- `clyote create manifest <id>` downloads the published manifest of that name, checked against the SHA-256 of the repository's index. `--from-registry` is still accepted and changes nothing. `create pipeline --source <id>` downloads it too when the project lacks it, and the guided question, `list manifests` and `show manifest` read the same index.
+- Creating or listing a published manifest needs the network; `CLYOTE_SOURCES_URL` names a mirror. Running a project needs none: its manifests are files of it.
+- A downloaded manifest is recorded in `manifests/<id>/registry.json`, which says whether it is experimental. Commit it with the manifest.
+- MCP: `create_manifest` with `name` alone downloads the published manifest and writes it, so it needs `--allow-effects` or `plan`. `list_manifests` gives the `origin` `registry` for a manifest the project does not hold, and `registry_unavailable` when the index cannot be read.
+
+### Removed
+
+- The API manifests compiled into the binaries and the copy of them in the images (`/usr/share/clyote/manifests`). A project made by 0.1.0 or 0.1.1 holds its manifests and keeps running.
+
 ## [0.1.1] - 2026-12-26
 
 Three fixes for the MCP server and its installer. Nothing else changes.

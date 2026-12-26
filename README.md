@@ -73,7 +73,7 @@ Load the issues and pull requests of a GitHub repository. Public ones need no ac
 ```sh
 mkdir -p target/quickstart && cd target/quickstart
 
-# 1. Create a pipeline from the bundled GitHub manifest.
+# 1. Create a pipeline. The published GitHub manifest is downloaded into the project.
 clyote create pipeline github-issues --source github \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' \
   --stream issues:incremental --write-mode append_deduped \
@@ -111,21 +111,21 @@ These APIs are ready to use, by their name after `--source`:
 
 | Source | Reads | Stability |
 |---|---|---|
-| [`github`](sources/github/README.md) | Repositories, and the issues, pull requests, commits and releases of those you name | Experimental |
-| [`google-ads`](sources/google-ads/README.md) | The account, campaigns, ad groups and ads of one Google Ads account, and daily numbers, with a service account | Experimental |
-| [`google-analytics`](sources/google-analytics/README.md) | Six daily reports of one Google Analytics 4 property, with a service account | Experimental |
-| [`hubspot`](sources/hubspot/README.md) | Contacts, companies, deals and owners | Experimental |
-| [`jira`](sources/jira/README.md) | Issues, projects, users, fields and statuses of a Jira Cloud site | Experimental |
-| [`meta-ads`](sources/meta-ads/README.md) | Campaigns, ad sets, ads, creatives and daily insights by ad of one Meta ad account | Experimental |
-| [`notion`](sources/notion/README.md) | Data source rows, pages, data sources and users of a Notion workspace | Experimental |
-| [`pokeapi`](sources/pokeapi/README.md) | The public list of Pokémon, with no account | Stable |
-| [`salesforce`](sources/salesforce/README.md) | Accounts, contacts, leads, opportunities, cases and users | Experimental |
-| [`shopify`](sources/shopify/README.md) | Orders, customers, products, variants, inventory items and locations of your store | Experimental |
-| [`slack`](sources/slack/README.md) | Channels, users and channel messages of a workspace | Experimental |
-| [`stripe`](sources/stripe/README.md) | Customers, charges, invoices, subscriptions and refunds | Experimental |
-| [`zendesk`](sources/zendesk/README.md) | Tickets, users, organizations, ticket metrics and satisfaction ratings | Experimental |
+| [`github`](https://github.com/clyote/clyote-sources/tree/main/github) | Repositories, and the issues, pull requests, commits and releases of those you name | Experimental |
+| [`google-ads`](https://github.com/clyote/clyote-sources/tree/main/google-ads) | The account, campaigns, ad groups and ads of one Google Ads account, and daily numbers, with a service account | Experimental |
+| [`google-analytics`](https://github.com/clyote/clyote-sources/tree/main/google-analytics) | Six daily reports of one Google Analytics 4 property, with a service account | Experimental |
+| [`hubspot`](https://github.com/clyote/clyote-sources/tree/main/hubspot) | Contacts, companies, deals and owners | Experimental |
+| [`jira`](https://github.com/clyote/clyote-sources/tree/main/jira) | Issues, projects, users, fields and statuses of a Jira Cloud site | Experimental |
+| [`meta-ads`](https://github.com/clyote/clyote-sources/tree/main/meta-ads) | Campaigns, ad sets, ads, creatives and daily insights by ad of one Meta ad account | Experimental |
+| [`notion`](https://github.com/clyote/clyote-sources/tree/main/notion) | Data source rows, pages, data sources and users of a Notion workspace | Experimental |
+| [`pokeapi`](https://github.com/clyote/clyote-sources/tree/main/pokeapi) | The public list of Pokémon, with no account | Stable |
+| [`salesforce`](https://github.com/clyote/clyote-sources/tree/main/salesforce) | Accounts, contacts, leads, opportunities, cases and users | Experimental |
+| [`shopify`](https://github.com/clyote/clyote-sources/tree/main/shopify) | Orders, customers, products, variants, inventory items and locations of your store | Experimental |
+| [`slack`](https://github.com/clyote/clyote-sources/tree/main/slack) | Channels, users and channel messages of a workspace | Experimental |
+| [`stripe`](https://github.com/clyote/clyote-sources/tree/main/stripe) | Customers, charges, invoices, subscriptions and refunds | Experimental |
+| [`zendesk`](https://github.com/clyote/clyote-sources/tree/main/zendesk) | Tickets, users, organizations, ticket metrics and satisfaction ratings | Experimental |
 
-Experimental means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. More manifests are in [clyote-sources](https://github.com/clyote/clyote-sources). For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+Experimental means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. Their manifests are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `--source <name>` or `clyote create manifest <name>` downloads the one you name into your project, checked by size and SHA-256. `clyote list manifests` prints every published API. For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 
 ## One file, from the API to the table
 

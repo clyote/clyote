@@ -63,7 +63,7 @@ These tests exist and stay ignored. Each needs something a hosted runner cannot 
 | `open_a_clickhouse_overwrite_deduped_run_keeps_the_row_with_the_highest_cursor` (`adapters/clickhouse/tests/winner_parity.rs`) | It asserts the winner rule of the shared parity fixture on ClickHouse, which ranks the rows of a run by their position and not by their cursor; it fails today (an `open_*` test: the change that fixes it removes `#[ignore]`). |
 | `a_block_upload_refuses_to_replace_an_existing_blob` (`emulator_blob.rs`) | Expected to fail on floci-az, which ignores `If-None-Match` on Put Block List; the Azure script skips it by name. |
 | The memory and measurement tests (`dev/benchmarks/memory`, `adapters/duckdb/tests/memory.rs`, `local_postgres_json_memory_workload`, `cli/transform/tests/memory.rs`, `history_scaling`, the `strict_json` throughput comparison, the DuckDB repartition qualification of `core/formats`) | They measure or qualify a binary named by path instead of asserting; `memory-gate.yml` runs the cgroup workloads and `dev/scripts/measure-*.sh` the rest. |
-| The generators (`diagnostic_registry`, `source_conformance`, the feed writer of `streaming_grpc_run`, the pending list of `repository_hygiene`, the Iceberg fixture writer) | They write a file when run by hand to regenerate it. |
+| The generators (`diagnostic_registry`, the feed writer of `streaming_grpc_run`, the pending list of `repository_hygiene`, the Iceberg fixture writer) | They write a file when run by hand to regenerate it. |
 | The child-process test of `core/core/tests/unit/secrets/env` | Its parent test starts it with the reserved variables set. |
 
 ## Local runs

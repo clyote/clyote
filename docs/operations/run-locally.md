@@ -16,7 +16,8 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The project is the folder that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
 
 ```sh
-# 1. A project for this guide, and one Pipeline that reads the GitHub manifest shipped inside the binary.
+# 1. A project for this guide, and one Pipeline that reads the published GitHub manifest,
+#    downloaded into the project.
 mkdir -p target/local-guide && cd target/local-guide
 clyote create pipeline github-issues --source github \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' \
@@ -178,9 +179,9 @@ From the repository root:
 # 1. Build the cloud-free binary (features: http, duckdb, localfs).
 cargo build --release --locked -p clyote --no-default-features --features local
 
-# 2. Copy the GitHub manifest into a project and write the Pipeline document.
-mkdir -p target/quickstart/manifests/github target/quickstart/pipelines/github-issues-duckdb
-cp sources/github/0.1.0/manifest.yaml target/quickstart/manifests/github/manifest.yaml
+# 2. Download the published GitHub manifest into a project and write the Pipeline document.
+./target/release/clyote create manifest github --dir target/quickstart
+mkdir -p target/quickstart/pipelines/github-issues-duckdb
 
 cat > target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml <<'EOF'
 api_version: clyote/v1
@@ -218,7 +219,7 @@ EOF
 
 Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/quickstart/pipelines/github-issues-duckdb/github.duckdb "SELECT count(*) FROM clyote_issues"`.
 
-The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the project (the folder above `pipelines/`). A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](../../sources/github/0.1.0/manifest.yaml) is written from GitHub's public documentation.
+The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the project (the folder above `pipelines/`). A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](https://github.com/clyote/clyote-sources/tree/main/github) is published in `clyote/clyote-sources` and written from GitHub's public documentation.
 
 ## Guarantees
 
