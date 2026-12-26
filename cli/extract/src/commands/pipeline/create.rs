@@ -151,6 +151,8 @@ struct Done {
     equivalent: Option<String>,
     /// How the destination takes the records, when there is a destination.
     write_mode: Option<String>,
+    /// The full path of the database file that will hold the rows, for a destination that is one.
+    database: Option<String>,
     /// The values taken from what the destination suggests, without a question.
     suggested: Vec<String>,
     /// The source reads only what changed: each change is a row.
@@ -184,6 +186,9 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                     "files": done.files,
                     "equivalent_command": done.equivalent,
                 });
+                if let Some(database) = &done.database {
+                    report["database"] = json!(database);
+                }
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
                 }
@@ -1238,7 +1243,16 @@ fn create(
                 .is_some()
         })
         && !destination_block.config.contains_key("control");
+    let database = destination_side
+        .as_ref()
+        .filter(|side| {
+            clyote_core::destinations::runtime(&side.id)
+                .is_some_and(|runtime| runtime.reads_tables())
+        })
+        .and_then(|_| destination_block.config.get("path")?.as_str())
+        .map(|path| full_path(&args.dir.join(&pipeline_relative), path));
     Ok(Done {
+        database,
         needs_control_place,
         name: id,
         source: source_id,
@@ -1258,6 +1272,17 @@ fn create(
         planned,
         to_fill,
     })
+}
+
+/// `path` of the Pipeline at `pipeline` in full: a relative one is read from the Pipeline's folder,
+/// and one from the home directory stays as it is written.
+fn full_path(pipeline: &Path, path: &str) -> String {
+    if path.starts_with('~') {
+        return path.to_owned();
+    }
+    let folder = pipeline.parent().unwrap_or(Path::new("."));
+    std::path::absolute(folder.join(path))
+        .map_or_else(|_| path.to_owned(), |path| path.display().to_string())
 }
 
 /// The `config` and `secrets` of a source block.

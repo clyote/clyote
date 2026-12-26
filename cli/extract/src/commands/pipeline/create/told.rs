@@ -41,6 +41,9 @@ fn chosen_lines(done: &Done) -> String {
             "{brought} the published manifest {id} {version} into manifests/{id}/\n"
         ));
     }
+    if let Some(database) = &done.database {
+        lines.push_str(&format!("DuckDB file: {database}\n"));
+    }
     if let Some(mode) = &done.write_mode {
         let effect = match mode.as_str() {
             "overwrite" => ": each run replaces the rows",
