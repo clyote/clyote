@@ -436,6 +436,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "create_stage",
     "list_pipelines",
     "list_manifests",
+    "update",
     "list_destinations",
     "list_streams",
     "list_runs",
@@ -3071,11 +3072,15 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             "100",
             "--pass-env",
             "CLYOTE_ENRICH_MCP_PIPELINE_SHA256",
+            // `update` asks the server of this machine for the newest release.
+            "--pass-env",
+            "CLYOTE_TEST_RELEASE_URL",
         ],
         &[
             ("CLYOTE_TRANSFORM_BIN", transform.to_str().unwrap()),
             ("CLYOTE_ENRICH_BIN", enrich.to_str().unwrap()),
             ("CLYOTE_ENRICH_MCP_PIPELINE_SHA256", &approved),
+            ("CLYOTE_TEST_RELEASE_URL", &registry::release_url()),
         ],
     );
 
@@ -3267,6 +3272,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml"}),
         ),
         ("list_manifests", json!({"dir": "."})),
+        ("update", json!({"dir": "."})),
         ("list_destinations", json!({})),
         ("show_destination", json!({"name": "local"})),
         ("list_pipelines", json!({"dir": "."})),

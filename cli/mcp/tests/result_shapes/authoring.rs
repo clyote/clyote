@@ -14,6 +14,7 @@ use super::Shapes;
 /// The tools whose result is taken from the real command below.
 pub(super) const CHECKED: &[&str] = &[
     "list_manifests",
+    "update",
     "show_manifest",
     "list_destinations",
     "show_destination",
@@ -34,10 +35,17 @@ fn the_read_tools_of_the_bundle_and_the_catalogs_match_their_result_shapes() {
     );
     write(&work, "orders-openapi.json", ORDERS_OPENAPI);
     write(&work, "manifests/probe/manifest.yaml", PROBE_MANIFEST);
-    let mut session = Session::start(&dir, &[], &[]);
+    // `update` asks the server of this machine for the newest release.
+    let release = super::super::registry::release_url();
+    let mut session = Session::start(
+        &dir,
+        &["--pass-env", "CLYOTE_TEST_RELEASE_URL"],
+        &[("CLYOTE_TEST_RELEASE_URL", &release)],
+    );
     let shapes = Shapes::of(&mut session);
     let calls = [
         ("list_manifests", json!({"dir": "."})),
+        ("update", json!({"dir": "."})),
         ("show_manifest", json!({"name": "pokeapi"})),
         // A manifest given by its file is printed as it is.
         (

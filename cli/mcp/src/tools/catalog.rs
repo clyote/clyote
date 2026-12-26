@@ -497,6 +497,17 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         ["--json"]
     ),
+    command_tool!(
+        "update",
+        "Only looks, and changes nothing: the newest release, and the published sources the Pipelines name, with the line to write.",
+        Class::Read,
+        true,
+        None,
+        ["update"],
+        [DIR],
+        [],
+        ["--json"]
+    ),
     Tool {
         name: "list_config_versions",
         title: "",

@@ -15,6 +15,7 @@ pub(super) const NAMES: &[&str] = &[
     "list_config_versions",
     "publish_config",
     "list_manifests",
+    "update",
     "list_destinations",
     "list_pipelines",
     "show_manifest",
@@ -157,6 +158,72 @@ fn source_list() -> Value {
             )
         }),
         &["schema_version", "sources"],
+    )
+}
+
+/// `update --json` (`update.rs`, `Report::to_json`).
+fn newer_versions() -> Value {
+    let program = object(
+        json!({
+            "version": {"type": "string"},
+            "newest": text_or_null(),
+            "newer": {"type": "boolean"},
+            "installed_with": {"type": "string", "description": "`install.sh`, `homebrew`, `cargo`, `image` or `unknown`."},
+            "command": text_or_null(),
+            "guide": {"type": "string"}
+        }),
+        &[
+            "version",
+            "newest",
+            "newer",
+            "installed_with",
+            "command",
+            "guide",
+        ],
+    );
+    let sources = json!({
+        "type": "array",
+        "items": object(
+            json!({
+                "pipeline": {"type": "string"},
+                "path": {"type": "string"},
+                "manifest": {"type": "string"},
+                "id": {"type": "string"},
+                "version": {"type": "string"},
+                "origin": {"type": "string", "description": "`official` or `project`."},
+                "newest": text_or_null(),
+                "newer": {"type": "boolean"},
+                "write": text_or_null(),
+                "needs_program": {"type": ["object", "null"]}
+            }),
+            &["pipeline", "path", "manifest", "id", "version", "origin", "newest", "newer", "write", "needs_program"],
+        )
+    });
+    object(
+        json!({
+            "schema_version": counter(),
+            "changed": {"type": "boolean"},
+            "program": program,
+            "project": {"type": "string"},
+            "sources": sources,
+            "unreadable": text_list(),
+            "unavailable": {
+                "type": "array",
+                "items": object(
+                    json!({"what": {"type": "string"}, "message": {"type": "string"}}),
+                    &["what", "message"],
+                )
+            }
+        }),
+        &[
+            "schema_version",
+            "changed",
+            "program",
+            "project",
+            "sources",
+            "unreadable",
+            "unavailable",
+        ],
     )
 }
 
@@ -467,6 +534,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
         }
         "show_manifest" => document(any_of([source_describe(), json!({"type": "object"})])),
         "list_manifests" => document(source_list()),
+        "update" => document(newer_versions()),
         "list_destinations" => document(destination_list()),
         "show_destination" => document(any_of([destination_describe(), json!({"type": "object"})])),
         "list_pipelines" => document(pipeline_list()),

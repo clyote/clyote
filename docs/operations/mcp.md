@@ -119,6 +119,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote create stage` | `create_stage` |
 | `clyote list pipelines` | `list_pipelines` |
 | `clyote list manifests` | `list_manifests` |
+| `clyote update` | `update` |
 | `clyote list destinations` | `list_destinations` |
 | `clyote list streams` | `list_streams` |
 | `clyote list runs` | `list_runs` |
@@ -297,6 +298,7 @@ What `output` (or the key named in the table) holds when the command succeeded, 
 | `create_stage` | `pipeline`, `stage`, `files` and `warning`. With `plan`: also `plan` and `content`, the lines that would be added, and nothing is written. | real result and a recorded one |
 | `list_pipelines` | `pipelines`: each with `id`, `source`, `destination`, `streams`, `path`, `problem`. | real result and a recorded one |
 | `list_manifests` | `sources`: each with `id`, `version`, `kind`, `origin` (`shipped`, `local`, `official` or `registry`), `path`, `shadows_shipped`, `versions`, `stability`, and `manifest` (`official:<id>@<version>`) for a published version the project holds. `registry_unavailable` (`code`, `message`) says why the published manifests are not listed. | real result and a recorded one |
+| `update` | What `clyote update --json` prints: `program` (`version`, `newest`, `newer`, `installed_with`, `command`, `guide`), `project`, `sources` (each with `pipeline`, `path`, `manifest`, `id`, `version`, `origin`, `newest`, `newer`, `write`, `needs_program`), `unreadable`, `unavailable` and `changed`, always false. | real result and a recorded one |
 | `list_destinations` | `destinations`: each with `id`, `destination_type`, `available`, `stability`. | real result and a recorded one |
 | `list_streams` | `streams`: each stream with `name`, `namespace`, `json_schema`, `supported_sync_modes`, `source_mode`, `primary_key`, `cursor_field`. | real result and a recorded one |
 | `list_runs` | `pointer_generation`, `active_run`, `runs` (each `run_id`, `state`, `started_at`, `finished_at`, `rows`, `error_code`, `exit_code`), `more`. | recorded result |
@@ -468,7 +470,7 @@ The guard narrows what a client can do. It does not close these five paths.
 | Cause a `--secret-env` value to be sent to a host that its `source` or `destination` block names. The client writes those blocks, and masking covers responses, not outbound requests. | Restrict egress of the server's process to the hosts you expect. Pass only credentials scoped to the API under test, never production credentials. |
 | Name a secret of a store that the login of the server may read. It goes to the host of the `source` or `destination` block, and it is not masked. | Name the secrets a document may read with `--secret-ref`, and give the server a login that may read only those. |
 | Change a document, a link or a local store in the window between the server's path check and the command's open. The server narrows this window (see [The guard](#the-guard)) and cannot close it. | Run the server under a dedicated user with a dedicated working directory that no other process writes, and give that user access to nothing else. |
-| Reach the network with read-only tools. `list_streams`, `sample`, `check`, `status`, `show_state`, `detect_pagination` and `infer_schema` send requests without `--allow-effects`. `list_manifests`, `show_manifest` and `create_pipeline` with `plan` read the repository of published manifests. | Restrict egress, and on a cloud machine block the metadata server for the dedicated user. |
+| Reach the network with read-only tools. `list_streams`, `sample`, `check`, `status`, `show_state`, `detect_pagination` and `infer_schema` send requests without `--allow-effects`. `list_manifests`, `show_manifest` and `create_pipeline` with `plan` read the repository of published manifests; `update` reads it and the newest release on `api.github.com`. | Restrict egress, and on a cloud machine block the metadata server for the dedicated user. |
 | With `--allow-effects`, write to any destination that its confined documents allow, with the credentials of the environment. A companion also reads and writes the buckets its documents name. | Leave `--allow-effects` off unless the session needs it. When it is on, list the Pipelines and places with `--allow-pipeline` and `--allow-destination-location`, and read the audit log. |
 
 A client that also has file tools reads and writes the working directory itself, outside this server. Review the documents before a run that matters.
