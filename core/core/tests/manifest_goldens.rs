@@ -114,7 +114,7 @@ fn project(id: &str, manifest: &Value) -> PathBuf {
             json!({"name": stream["name"], "sync_mode": mode})
         })
         .collect();
-    let mut source = json!({"manifest": id, "config": sample_config(id)});
+    let source = json!({"manifest": id, "config": sample_config(id)});
     let pipeline = dir.join("pipelines/pipeline.json");
     std::fs::write(
         &pipeline,
