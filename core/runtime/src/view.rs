@@ -929,9 +929,11 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
 /// Whether a diagnostic with no place in a document is still about one: what the command line or
 /// a secret lacks is in no file.
 fn names_a_file(code: &str) -> bool {
-    !(code.starts_with("CLY-CLI-")
-        || code.starts_with("CLY-SECRET-")
-        || code == "CLY-EXECUTION-SECRET")
+    let family = code
+        .strip_prefix(clyote_core::product::diagnostic::PREFIX)
+        .and_then(|rest| rest.split_once('-'))
+        .map(|(family, _)| family);
+    !(matches!(family, Some("CLI" | "SECRET")) || code == "CLY-EXECUTION-SECRET")
 }
 
 /// A failure known by its code alone, in the same order.

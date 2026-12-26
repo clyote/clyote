@@ -49,7 +49,7 @@ fn a_long_answer_is_cut_at_200_characters() {
 fn said_of_a_refused_token(rules: Option<Value>) -> String {
     let (mut source, mut pipeline) = documents();
     pipeline["secrets"] = json!({
-        "client_id":"projects/test/secrets/id/versions/latest",
+        "client_id":"projects/test/secrets/key/versions/latest",
         "client_secret":"projects/test/secrets/key/versions/latest"
     });
     let request = &mut source["streams"][0]["reader"]["request"];

@@ -181,9 +181,10 @@ impl<'de, F: FnMut(Value) -> Result<(), ExecutionError>> Visitor<'de> for Select
         // `value_at_path` reads a key as an index into an array, and nothing else. Probes do not
         // reach into arrays, so the selected element is walked without any; a list that a probe
         // meets keeps only that it holds items.
-        let probed = self
-            .at
-            .filter(|at| matches!(at.node, ProbeNode::Branch(_) | ProbeNode::Paths { .. }));
+        let probed = self.at.filter(|at| match at.node {
+            ProbeNode::Branch(below) | ProbeNode::Paths { named: below, .. } => !below.is_empty(),
+            _ => false,
+        });
         let wanted = head.parse::<usize>().ok();
         let mut index = 0usize;
         loop {

@@ -12207,7 +12207,12 @@ fn oauth_failures_commit_nothing_and_persist_no_token() {
                 .unwrap();
         assert_eq!(outcome.status, crate::commit::TerminalStatus::Failed);
         assert_eq!(outcome.safe_error_code.as_deref(), Some("execution_failed"));
-        assert_eq!(outcome.http_error.as_ref(), Some(&diagnostic));
+        // The record keeps the fields of the refusal and not what the endpoint said.
+        let recorded = crate::execution::SourceHttpDiagnostic {
+            source_message: None,
+            ..diagnostic.clone()
+        };
+        assert_eq!(outcome.http_error.as_ref(), Some(&recorded));
         let manifest = crate::commit::read_run_manifest(
             &mut store,
             "test",
@@ -12215,7 +12220,7 @@ fn oauth_failures_commit_nothing_and_persist_no_token() {
             Duration::from_secs(1),
         )
         .unwrap();
-        assert_eq!(manifest.http_error.as_ref(), Some(&diagnostic));
+        assert_eq!(manifest.http_error.as_ref(), Some(&recorded));
         assert_eq!(
             manifest.safe_error_code.as_deref(),
             Some("execution_failed")
@@ -12234,7 +12239,7 @@ fn oauth_failures_commit_nothing_and_persist_no_token() {
         let crate::commit::RunInspection::Terminal(status) = inspection else {
             panic!("failed authentication must have terminal status");
         };
-        assert_eq!(status.http_error.as_ref(), Some(&diagnostic));
+        assert_eq!(status.http_error.as_ref(), Some(&recorded));
         assert_eq!(status.safe_error_code.as_deref(), Some("execution_failed"));
 
         assert!(canary_free(&store));
