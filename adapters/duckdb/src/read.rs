@@ -174,14 +174,26 @@ pub(crate) fn make_folder(path: &Path) {
     }
 }
 
-/// What the pages of one table are cut from, by row id.
+/// What the pages of one table are cut from.
 struct Paged {
-    /// The table that is read, quoted: the table itself, or a copy of it.
+    /// The table that is read, quoted.
     source: String,
-    /// The column of `source` that holds each column of the table.
-    names: Vec<String>,
-    /// The first and the last row id.
+    /// Whether a column of the table is named `rowid`, the name of the row id: the pages are then
+    /// cut by the position of each row, in the order the engine keeps them in.
+    by_position: bool,
+    /// The first and the last row id, or position.
     bounds: Option<(i64, i64)>,
+}
+
+impl Paged {
+    /// The end of a `SELECT` that keeps the rows from `from` to before `next`.
+    fn window(&self, from: i64, next: i64) -> String {
+        if self.by_position {
+            format!("LIMIT {} OFFSET {from}", next.saturating_sub(from).max(0))
+        } else {
+            format!("WHERE rowid >= {from} AND rowid < {next}")
+        }
+    }
 }
 
 /// The committed tables of one database file.
@@ -242,47 +254,27 @@ impl Tables {
         format!("{}.{}", self.schema, quote_identifier(table))
     }
 
-    /// Where the pages of `table` come from. Pages are cut by the row id the engine gives each
-    /// row, which a column of that name takes the place of: such a table is read from a
-    /// temporary copy whose columns have other names.
+    /// Where the pages of `table` come from.
     fn source_of(&self, table: &str, columns: &[(String, Read)]) -> Result<Paged, String> {
         let failed = |_: duckdb::Error| format!("the rows of {table} could not be read");
-        let connection = self.connection()?;
-        let shadowed = columns
+        let by_position = columns
             .iter()
             .any(|(name, _)| name.eq_ignore_ascii_case("rowid"));
-        let (source, names) = if shadowed {
-            let copy = format!("temp.main.clyote_read_{}", self.paged.len());
-            let names: Vec<String> = (0..columns.len())
-                .map(|index| format!("c{index}"))
-                .collect();
-            let renamed: Vec<String> = columns
-                .iter()
-                .zip(&names)
-                .map(|((name, _), other)| format!("{} AS {other}", quote_identifier(name)))
-                .collect();
-            connection
-                .execute_batch(&format!(
-                    "CREATE OR REPLACE TABLE {copy} AS SELECT {} FROM {}",
-                    renamed.join(", "),
-                    self.qualified(table)
-                ))
-                .map_err(failed)?;
-            (copy, names)
+        let source = self.qualified(table);
+        let ends = if by_position {
+            "CASE WHEN count(*) > 0 THEN 0 END, CASE WHEN count(*) > 0 THEN count(*) - 1 END"
         } else {
-            let names = columns.iter().map(|(name, _)| name.clone()).collect();
-            (self.qualified(table), names)
+            "min(rowid), max(rowid)"
         };
-        let bounds: (Option<i64>, Option<i64>) = connection
-            .query_row(
-                &format!("SELECT min(rowid), max(rowid) FROM {source}"),
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+        let bounds: (Option<i64>, Option<i64>) = self
+            .connection()?
+            .query_row(&format!("SELECT {ends} FROM {source}"), [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .map_err(failed)?;
         Ok(Paged {
             source,
-            names,
+            by_position,
             bounds: bounds.0.zip(bounds.1),
         })
     }
@@ -298,24 +290,29 @@ impl Tables {
     ) -> duckdb::Result<i64> {
         let bytes: Vec<String> = columns
             .iter()
-            .zip(&paged.names)
-            .map(|((_, read), name)| read.bytes(name))
+            .map(|(name, read)| read.bytes(name))
             .collect();
         let connection = self
             .connection
             .lock()
             .map_err(|_| duckdb::Error::InvalidQuery)?;
+        let id = if paged.by_position { "0" } else { "rowid" };
         let mut statement = connection.prepare(&format!(
-            "SELECT rowid, CAST({} AS BIGINT) FROM {} WHERE rowid >= ? AND rowid < ?",
+            "SELECT CAST({id} AS BIGINT), CAST({} AS BIGINT) FROM {} {}",
             bytes.join(" + "),
-            paged.source
+            paged.source,
+            paged.window(from, next)
         ))?;
         let mut rows = statement
-            .query_map(params![from, next], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
-            })?
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?
             .collect::<duckdb::Result<Vec<_>>>()?;
-        rows.sort_unstable();
+        if paged.by_position {
+            for (position, (row, _)) in (from..).zip(rows.iter_mut()) {
+                *row = position;
+            }
+        } else {
+            rows.sort_unstable();
+        }
         let mut total = 0_usize;
         for (position, (row, size)) in rows.into_iter().enumerate() {
             total = total.saturating_add(usize::try_from(size).unwrap_or(usize::MAX));
@@ -403,20 +400,20 @@ impl CommittedTables for Tables {
             .map_err(failed)?;
         let selected: Vec<String> = columns
             .iter()
-            .zip(&paged.names)
-            .map(|((_, read), name)| read.selected(name))
+            .map(|(name, read)| read.selected(name))
             .collect();
         let mut records = Vec::new();
         {
             let connection = self.connection()?;
             let mut statement = connection
                 .prepare(&format!(
-                    "SELECT {} FROM {} WHERE rowid >= ? AND rowid < ?",
+                    "SELECT {} FROM {} {}",
                     selected.join(", "),
-                    paged.source
+                    paged.source,
+                    paged.window(from, next)
                 ))
                 .map_err(failed)?;
-            let mut rows = statement.query(params![from, next]).map_err(failed)?;
+            let mut rows = statement.query([]).map_err(failed)?;
             while let Some(row) = rows.next().map_err(failed)? {
                 let mut record = Map::new();
                 for (index, (name, read)) in columns.iter().enumerate() {

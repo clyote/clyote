@@ -3010,3 +3010,64 @@ fn two_streams_of_one_table_name_are_refused_before_the_first_row() {
         .unwrap();
     assert_eq!(tables, 0);
 }
+
+/// Two namespaces may each hold a stream of one name: each table has the columns the Pipeline
+/// gives that stream, not the other's.
+#[test]
+fn two_streams_of_one_name_are_written_with_their_own_columns() {
+    clyote_duckdb::register().unwrap();
+    let workspace = Workspace::new("namespaces");
+    let database = workspace.dir.join("out.duckdb");
+    let source = workspace.dir.join("source.yaml");
+    let pipeline = workspace.dir.join("pipeline.yaml");
+    let destination = workspace.dir.join("destination.yaml");
+    let stream = |namespace: &str| {
+        format!(
+            "  - name: orders\n    namespace: {namespace}\n    path: {namespace}\n    records_path: [results]\n    schema:\n      type: object\n      properties:\n        id: {{type: integer}}\n        name: {{type: string}}\n"
+        )
+    };
+    std::fs::write(
+        &source,
+        format!(
+            "api_version: clyote/v1\nkind: manifest\nid: fixture-source\nversion: 0.1.0\nbase_url: https://fake.example/api/\nconfig_schema:\n  type: object\n  additionalProperties: false\n  properties: {{}}\ncheck:\n  stream_names: [orders]\nstreams:\n{}{}",
+            stream("sales"),
+            stream("billing")
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &pipeline,
+        "id: orders-pipeline\nstreams:\n  - name: orders\n    namespace: sales\n    sync_mode: full_refresh\n    schema: {type: object, properties: {id: {type: integer}, name: {type: string}}}\n  - name: orders\n    namespace: billing\n    sync_mode: full_refresh\n    schema: {type: object, properties: {id: {type: integer}}}\nconfig: {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &destination,
+        format!(
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: overwrite\n",
+            database.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
+        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let (manifest, _) = run(&loaded, &mut control, &requests, "attempt-1").unwrap();
+    assert_eq!(manifest.status, TerminalStatus::Succeeded, "{manifest:?}");
+    let named = |table: &str| -> i64 {
+        control
+            .connection()
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM duckdb_columns() WHERE table_name = ? AND column_name = 'name'",
+                [table],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        (named("clyote_sales_orders"), named("clyote_billing_orders")),
+        (1, 0)
+    );
+}

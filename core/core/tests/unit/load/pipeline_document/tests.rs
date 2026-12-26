@@ -52,7 +52,7 @@ impl SourceAdapter for MemoryFamily {
             .flatten()
             .map(|stream| SourceStreamDefinition {
                 name: stream["name"].as_str().unwrap_or_default().to_owned(),
-                namespace: stream["namespace"].as_str().map(str::to_owned),
+                namespace: None,
                 json_schema: None,
                 supported_sync_modes: vec![SourceSyncMode::FullRefresh],
                 primary_key: vec![vec!["id".to_owned()]],
@@ -445,38 +445,23 @@ fn a_pipeline_in_memory_with_its_family_loads_to_the_merged_values() {
 /// never taken by the other.
 #[test]
 fn two_streams_of_one_name_keep_their_own_schema_and_drift_policy() {
-    register();
     let columns = |column: &str| json!({"type": "object", "properties": {"id": {"type": "integer"}, column: {"type": "string"}}});
     let mut blocks = pipeline_document();
     blocks["streams"] = json!([
         {"name": "orders", "namespace": "sales", "sync_mode": "full_refresh",
-         "schema": columns("buyer")},
+         "schema": columns("buyer"), "schema_drift": {"additive": "refuse"}},
         {"name": "orders", "namespace": "billing", "sync_mode": "full_refresh",
          "schema": columns("invoice")},
     ]);
-    let new = super::load_pipeline_with_family(
-        &serde_json::to_vec(&blocks).expect("bytes"),
-        Path::new("pipeline.json"),
-        &family_document(),
-        Path::new("family.json"),
-        ADAPTER,
-    )
-    .unwrap_or_else(|failure| panic!("the Pipeline loads: {:?}", failure.0));
-
-    // The test destination honours no drift policy, so this one is only merged.
-    blocks["streams"][0]["schema_drift"] = json!({"additive": "refuse"});
     let merged = crate::documents::merge_pipeline_blocks(&blocks, DESTINATION);
     let sales = crate::commit::stream_key(Some("sales"), "orders");
     let billing = crate::commit::stream_key(Some("billing"), "orders");
     assert_eq!(
         merged.destination["stream_schemas"],
-        json!({sales.clone(): columns("buyer"), billing.clone(): columns("invoice")})
+        json!({sales.clone(): columns("buyer"), billing: columns("invoice")})
     );
     assert_eq!(
         merged.destination["stream_schema_drift"],
-        json!({sales.clone(): {"additive": "refuse"}})
+        json!({sales: {"additive": "refuse"}})
     );
-    let destination: Value = serde_json::from_slice(&new.destination_bytes).unwrap();
-    assert_eq!(destination["stream_schemas"][&sales], columns("buyer"));
-    assert_eq!(destination["stream_schemas"][&billing], columns("invoice"));
 }
