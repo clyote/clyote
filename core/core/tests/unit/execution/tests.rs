@@ -3881,6 +3881,37 @@ fn an_added_null_is_null_whatever_the_value_type() {
     );
 }
 
+// A response converted for every record costs the square of its records. The integer no
+// template can hold is the witness: the run fails if the response is converted at all for a
+// value that reads only its record, whatever the speed of the machine.
+#[test]
+fn an_added_value_that_reads_its_record_does_not_convert_the_response() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_source");
+    source["streams"][0]["reader"]["request"]["error_rules"] = json!({
+        "type":"ErrorRules",
+        "response_rules":[{"type":"ResponseRule","predicate":"{{ false }}","action":"RETRY"}]
+    });
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":[
+        {"type":"FieldSpec","path":["seen"],"value":"{% if record.id %}yes{% else %}no{% endif %}"}
+    ]}]);
+    let plan = compile(&source, &pipeline).unwrap();
+    let answer = json!({"items":[{"id":1},{"id":2}],"request_cost":u64::MAX});
+    let mut http = Http::new(vec![(200, answer)]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    result.unwrap();
+    assert_eq!(
+        sink.pages,
+        vec![(
+            0,
+            vec![json!({"id":1,"seen":"yes"}), json!({"id":2,"seen":"yes"})]
+        )]
+    );
+}
+
 #[test]
 fn a_list_added_as_a_string_names_the_field_and_what_to_write() {
     let (mut source, pipeline) = documents();
