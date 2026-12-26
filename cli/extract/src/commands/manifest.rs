@@ -81,6 +81,18 @@ pub(super) fn write_or_print_manifest(
         clyote_runtime::out!("{yaml_text}");
         return Ok(());
     };
+    // A published manifest stays as published: a change goes into one of your own.
+    let absolute = std::path::absolute(target_path).unwrap_or_else(|_| target_path.to_owned());
+    if let Some(published) = clyote_core::official::of_file(&absolute) {
+        return Err(format!(
+            "{}: {} is a published manifest and is not changed: run `{} create manifest my-{} --from {}`, then use that one.",
+            clyote_core::official::EDITED,
+            target_path.display(),
+            clyote_core::product::command::CLI,
+            published.id,
+            published.key()
+        ));
+    }
     let temp_path = stage_manifest(target_path, yaml_text)?;
     if std::fs::rename(&temp_path, target_path).is_err() {
         let _ = std::fs::remove_file(&temp_path);

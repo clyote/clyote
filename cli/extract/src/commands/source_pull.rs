@@ -335,7 +335,7 @@ fn unsupported(id: &str, entry: &Entry) -> Refusal {
 }
 
 /// Refuses a path with a link or a non-directory in it, so a pull cannot write outside the bundle.
-fn check_target(bundle: &Path, id: &str) -> Result<(), Refusal> {
+pub(super) fn check_target(bundle: &Path, parts: &[&str]) -> Result<(), Refusal> {
     let unusable = || {
         Refusal::new(
             "CLY-SOURCE-PULL-WRITE-FAILED",
@@ -343,7 +343,7 @@ fn check_target(bundle: &Path, id: &str) -> Result<(), Refusal> {
         )
     };
     let mut path = bundle.to_path_buf();
-    for part in ["manifests", id] {
+    for part in parts {
         path.push(part);
         match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
@@ -428,7 +428,7 @@ pub(crate) fn pull(
     running: Version,
     fetch: &Fetch<'_>,
 ) -> Result<Pulled, Refusal> {
-    check_target(bundle, &request.id)?;
+    check_target(bundle, &["manifests", &request.id])?;
     let published = version(request, base, running, fetch)?;
     let files = &published.files;
     let folder = format!("manifests/{}", request.id);
@@ -515,7 +515,7 @@ pub(crate) fn pull(
 /// Writes every file to a temporary file in `folder`, and only when all are written renames each
 /// into place, in the order given (the manifest is last). An interrupted pull leaves no truncated
 /// file; a failure removes the temporary files that remain.
-fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
+pub(super) fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
     let failed = || {
         Refusal::new(
             "CLY-SOURCE-PULL-WRITE-FAILED",

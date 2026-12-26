@@ -15,6 +15,7 @@ mod database;
 mod fill;
 mod guided;
 mod one_schema;
+mod product_lock;
 mod reading;
 mod repeats;
 mod told;
@@ -33,11 +34,7 @@ use crate::commands::{
     source_record,
     values::{Role, ValueDescription, values_of},
 };
-use clyote_core::{
-    ValueRole,
-    digest::{BodyDigest, sha256_hex},
-    valid_document_id,
-};
+use clyote_core::{ValueRole, official::Official, valid_document_id};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::flat_pipelines;
 use clyote_runtime::view;
@@ -57,7 +54,7 @@ pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
     #[arg(value_name = "PIPELINE")]
     name: Option<String>,
-    /// A manifest id `list manifests` shows, or `id@x.y.z` for one published version. A published one the project lacks is downloaded; the manifest is written in `manifests/` and pinned in `product.lock`.
+    /// A manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`.
     #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
     source: Option<String>,
     /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
@@ -161,6 +158,10 @@ struct Done {
     notes: Vec<String>,
     /// The published manifest this command brought into the project: its id and version.
     published_manifest: Option<(String, String)>,
+    /// The manifest of the source, relative to the project.
+    manifest: String,
+    /// What the Pipeline names as its source manifest, when it names a file of the project.
+    source_manifest: Option<by_id::Reported>,
     /// Said when the source is an experimental one.
     experimental: Option<String>,
     /// What the command's own choices will do that a person may not want.
@@ -191,8 +192,11 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                     report["published_manifest"] = json!({
                         "id": id,
                         "version": version,
-                        "path": format!("manifests/{id}/manifest.yaml"),
+                        "path": done.manifest,
                     });
+                }
+                if let Some(source_manifest) = &done.source_manifest {
+                    report["source_manifest"] = json!(source_manifest);
                 }
                 if let Some(notice) = &done.experimental {
                     report["experimental_source"] = json!({
@@ -580,10 +584,14 @@ fn create(
     let mut to_fill = Vec::new();
     // The version of the registry this command downloaded, to be written with the pipeline.
     let mut downloaded = None;
+    let (mut official, mut source_warning) = (None, None);
     let (source_id, manifests) = match &origin {
         guided::Origin::Manifest(asked_source) => {
-            let named = by_id::manifests_of(&args.dir, asked_source)?;
-            downloaded = named.downloaded;
+            let at_terminal: Option<&mut dyn Prompter> =
+                if asking { Some(&mut *prompter) } else { None };
+            let named = by_id::manifests_of(&args.dir, asked_source, at_terminal)?;
+            (downloaded, official, source_warning) =
+                (named.downloaded, named.official, named.warning);
             (named.id, named.manifests)
         }
         drafted => {
@@ -593,11 +601,12 @@ fn create(
             (id.clone(), vec![drafted.manifest])
         }
     };
-    // As asked, with its version, for the command that says the same again.
-    args.source = Some(match &origin {
-        guided::Origin::Manifest(asked_source) => asked_source.clone(),
-        _ => source_id.clone(),
-    });
+    // With its version, for the command that says the same again.
+    args.source = Some(
+        official
+            .as_ref()
+            .map_or_else(|| source_id.clone(), Official::key),
+    );
     let manifest: &SourceManifest = manifests
         .iter()
         .find(|manifest| manifest.id == source_id)
@@ -886,7 +895,10 @@ fn create(
     // The manifest, the Pipeline and the files a first Pipeline brings are checked while they are
     // held at their paths: nothing is written before `publish`, and `--plan` writes nothing.
     install::check_path(&args.dir, Path::new("")).map_err(refused)?;
-    let manifest_relative = PathBuf::from(format!("manifests/{}/manifest.yaml", source_side.id));
+    let manifest_relative = PathBuf::from(official.as_ref().map_or_else(
+        || format!("manifests/{}/manifest.yaml", source_side.id),
+        Official::manifest,
+    ));
     let manifest_path = args.dir.join(&manifest_relative);
     let beside = downloaded
         .iter()
@@ -1054,7 +1066,7 @@ fn create(
         value
     };
     let mut extract = json!({
-        "source": block_of(&source_side.id, &source_block),
+        "source": block_of(args.source.as_deref().unwrap_or(&source_side.id), &source_block),
         "streams": streams,
     });
     if let Some(side) = &destination_side {
@@ -1099,49 +1111,16 @@ fn create(
         PathBuf::from(&pipeline_relative),
         render_pipeline(&id, &extract).into_bytes(),
     );
-    let mut digest = BodyDigest::new();
     for (name, bytes) in assets::SCHEMAS {
-        digest.update(name.as_bytes());
-        digest.update(b"\0");
-        digest.update(bytes);
         files.insert(PathBuf::from(format!("schemas/{name}")), bytes.to_vec());
     }
-    let mut lock = json!({"api_version": clyote_core::product::document::API_VERSION, "clyote_version": env!("CARGO_PKG_VERSION"), "schemas_sha256": digest.finalize_hex(), "manifests": {}});
-    let lock_path = args.dir.join("product.lock");
-    let mut upgraded = false;
-    install::check_path(&args.dir, Path::new("product.lock")).map_err(refused)?;
-    if lock_path.exists() {
-        let bytes =
-            std::fs::read(&lock_path).map_err(|_| refused("product.lock could not be read"))?;
-        let existing: Value =
-            serde_json::from_slice(&bytes).map_err(|_| refused("product.lock is invalid"))?;
-        upgraded = install::from_an_earlier_release(&existing, &lock);
-        if !args.force
-            && !upgraded
-            && ["api_version", install::RELEASE, "schemas_sha256"]
-                .iter()
-                .any(|key| existing[key] != lock[key])
-        {
-            return Err(refused(
-                "product.lock differs from this binary; use --force to replace generated files",
-            ));
-        }
-        lock["manifests"] = existing
-            .get("manifests")
-            .filter(|value| value.is_object())
-            .cloned()
-            .ok_or_else(|| refused("product.lock has no manifests map"))?;
-    }
-    lock["manifests"][manifest_relative.to_string_lossy().as_ref()] =
-        json!(sha256_hex(&manifest.bytes));
-    files.insert(
-        PathBuf::from("product.lock"),
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&lock).expect("a lock serializes")
-        )
-        .into_bytes(),
+    let lock_key = official.as_ref().map_or_else(
+        || manifest_relative.to_string_lossy().into_owned(),
+        Official::key,
     );
+    let (lock, upgraded) =
+        product_lock::with_manifest(&args.dir, args.force, &lock_key, &manifest.bytes)?;
+    files.insert(PathBuf::from("product.lock"), lock);
     // A project somebody already has keeps its own README.md and .gitattributes, and its
     // .gitignore only gains lines.
     let mut wanted = vec![
@@ -1218,6 +1197,7 @@ fn create(
         .collect();
     let experimental =
         source_record::experimental_notice(&manifest.record, &manifest.id, &manifest.bytes);
+    let source_manifest = by_id::reported(&source_side.id, manifest, official.as_ref());
     // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
     let warnings = destination_side
         .as_ref()
@@ -1227,6 +1207,7 @@ fn create(
             repeats::warning(&side.id, &chosen, file)
         })
         .into_iter()
+        .chain(source_warning)
         .collect();
     let needs_control_place = destination_side
         .as_ref()
@@ -1253,6 +1234,8 @@ fn create(
         by_column: !args.cursor.is_empty(),
         notes,
         published_manifest: downloaded.map(|published| (published.id, published.version)),
+        manifest: manifest_relative.to_string_lossy().into_owned(),
+        source_manifest,
         experimental,
         warnings,
         planned,

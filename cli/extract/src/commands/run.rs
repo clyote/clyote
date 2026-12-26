@@ -378,6 +378,19 @@ pub(super) fn extract(
 ) -> u8 {
     let mut timeline = Timeline::start();
     let telemetry = host.telemetry;
+    let opened = super::open::open_pipeline(&super::open::Open {
+        pipeline: args.pipeline.as_deref(),
+        control_database: None,
+        resources: &args.resources,
+        stream: None,
+        repair: false,
+        pipeline_pin: host.pipeline_pin.as_deref(),
+        runs_sharing: host.runs_sharing,
+    });
+    // A manifest this run had to download is in its telemetry, whether the load then worked.
+    for pull in super::official::take_pulls() {
+        telemetry.record_source_pull(pull.started, pull.failed);
+    }
     let super::open::Opened {
         mut loaded,
         runtime,
@@ -388,15 +401,7 @@ pub(super) fn extract(
         limits,
         control_database,
         control_bucket,
-    } = match super::open::open_pipeline(&super::open::Open {
-        pipeline: args.pipeline.as_deref(),
-        control_database: None,
-        resources: &args.resources,
-        stream: None,
-        repair: false,
-        pipeline_pin: host.pipeline_pin.as_deref(),
-        runs_sharing: host.runs_sharing,
-    }) {
+    } = match opened {
         Ok(opened) => opened,
         Err(super::open::OpenFailure::Start { code, details }) => {
             return start_failed(console, telemetry, args.json, None, None, &code, details);

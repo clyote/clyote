@@ -65,13 +65,23 @@ fn the_export_commands_of_the_guide_run_against_the_pipeline_it_shows() {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = fs::remove_dir_all(&bundle);
-    fs::create_dir_all(bundle.join("manifests/github")).unwrap();
     fs::create_dir_all(bundle.join("pipelines/github-issues")).unwrap();
-    fs::copy(
+    // The guide names `official:github@0.1.0`: the manifest and the record a download keeps.
+    let published = bundle.join("manifests/official/github/0.1.0");
+    fs::create_dir_all(&published).unwrap();
+    let manifest = fs::read(
         repository_root().join("core/core/tests/fixtures/github/manifests/github/manifest.yaml"),
-        bundle.join("manifests/github/manifest.yaml"),
     )
     .unwrap();
+    fs::write(published.join("manifest.yaml"), &manifest).unwrap();
+    let record = serde_json::json!({"schema_version": 1, "sources": {"github": {"versions": [{
+        "version": "0.1.0",
+        "files": [{
+            "path": "github/0.1.0/manifest.yaml",
+            "sha256": clyote_core::digest::sha256_hex(&manifest),
+        }],
+    }]}}});
+    fs::write(published.join("registry.json"), record.to_string()).unwrap();
     fs::write(
         bundle.join("pipelines/github-issues/pipeline.yaml"),
         pipeline,

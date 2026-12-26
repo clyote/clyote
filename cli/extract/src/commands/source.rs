@@ -6,6 +6,7 @@ use super::source_index::{Index, Published, Refusal, Version, is_id};
 use super::source_pull;
 use super::source_record;
 use super::values::{Role, text_of, values_of};
+use clyote_core::official::{self, Official, SourceName};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::outln;
 use clyote_runtime::table;
@@ -48,12 +49,30 @@ impl SourceManifest {
         }
     }
 
+    /// A published version the project holds, at `path`.
+    pub(crate) fn held(id: &str, bytes: Vec<u8>, path: String, record: Index) -> Self {
+        Self {
+            id: id.to_owned(),
+            bytes,
+            path: Some(path),
+            shadows_shipped: false,
+            record,
+        }
+    }
+
     fn is_listed_only(&self) -> bool {
         self.path.is_none() && self.bytes.is_empty()
     }
 
+    /// The published version this is, when the project holds it under `manifests/official/`.
+    fn official(&self) -> Option<Official> {
+        clyote_core::official::of_file(Path::new(self.path.as_deref()?))
+    }
+
     pub(crate) fn origin(&self) -> &'static str {
-        if self.path.is_some() {
+        if self.official().is_some() {
+            "official"
+        } else if self.path.is_some() {
             "local"
         } else if self.record.knows(&self.id) {
             "registry"
@@ -312,6 +331,73 @@ pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
     Ok(found)
 }
 
+/// The published versions the project holds under `manifests/official/`, by id and version.
+fn taken(dir: &Path) -> Vec<SourceManifest> {
+    let folder = dir.join("manifests").join(official::FOLDER);
+    let names = |folder: &Path| -> Vec<String> {
+        std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect()
+    };
+    let mut held: Vec<Official> = names(&folder)
+        .into_iter()
+        .flat_map(|id| {
+            names(&folder.join(&id))
+                .into_iter()
+                .map(move |version| Official {
+                    id: id.clone(),
+                    version,
+                })
+        })
+        .filter(|official| official::held(dir, official))
+        .collect();
+    held.sort();
+    held.into_iter()
+        .filter_map(|official| version_of(dir, &official))
+        .collect()
+}
+
+/// A published version the project holds.
+fn version_of(dir: &Path, official: &Official) -> Option<SourceManifest> {
+    let bytes = std::fs::read(dir.join(official.manifest())).ok()?;
+    let record = source_record::of(Some(&dir.join(official.folder())), &official.id);
+    Some(SourceManifest::held(
+        &official.id,
+        bytes,
+        official.manifest(),
+        record,
+    ))
+}
+
+/// The manifest `official:<id>[@<version>]` names: the version the project holds, else the one
+/// downloaded and not written.
+fn published_named(dir: &Path, reference: &str) -> Result<SourceManifest, String> {
+    let asked = match official::source_name(reference) {
+        SourceName::Official(official) if official::held(dir, &official) => {
+            if let Some(manifest) = version_of(dir, &official) {
+                return Ok(manifest);
+            }
+            format!("{}@{}", official.id, official.version)
+        }
+        SourceName::Official(official) => format!("{}@{}", official.id, official.version),
+        SourceName::Unversioned(id) => id,
+        SourceName::Project(_) | SourceName::Invalid => {
+            return Err(clyote_core::diagnostic_text_line(
+                "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+                "source",
+                "Write official:<id> or official:<id>@<version>, the version as x.y.z.",
+                "",
+            ));
+        }
+    };
+    published(&asked)
+        .map(|published| SourceManifest::downloaded(&published))
+        .map_err(|refusal| refusal.line())
+}
+
 /// Adds to `manifests` the ids of `index` they do not hold, and gives a local manifest of a
 /// published id what the index says of it when nothing else is known.
 pub(crate) fn add_published(manifests: &mut Vec<SourceManifest>, index: &Index) {
@@ -344,17 +430,35 @@ pub(crate) fn published_index() -> Result<Index, Refusal> {
     Err(no_download())
 }
 
-/// The newest version of `id` this binary supports, downloaded into memory and verified. A failure
-/// writes the `clyote_source_pull_failed` event.
+/// The newest version of `id` this binary supports, as the index says; `None` when it cannot be
+/// read or does not list one.
+pub(crate) fn newest_published(id: &str) -> Option<String> {
+    let index = published_index().ok()?;
+    index
+        .newest_supported(id, Version::running())
+        .map(|entry| entry.version.clone())
+}
+
+/// The version `asked` names (`id` or `id@x.y.z`, the newest this binary supports without one),
+/// downloaded into memory and verified, under the span `clyote.source.pull`. A failure ends the
+/// span with its code, counts a start failure and writes the `clyote_source_pull_failed` event.
 #[cfg(feature = "http")]
-pub(crate) fn published(id: &str) -> Result<Published, Refusal> {
-    let request = source_pull::Request::parse(id)?;
-    source_pull::with_registry(|base, fetch| {
+pub(crate) fn published(asked: &str) -> Result<Published, Refusal> {
+    use clyote_runtime::telemetry::{Operation, record_start_failure};
+    let request = source_pull::Request::parse(asked)?;
+    let operation = Operation::start("clyote.source.pull", &[]);
+    let done = source_pull::with_registry(|base, fetch| {
         source_pull::version(&request, base, Version::running(), fetch)
-    })
-    .inspect_err(|refusal| {
-        clyote_runtime::log::emit(&source_pull::failure_event(Some(&request), refusal));
-    })
+    });
+    match &done {
+        Ok(_) => operation.finish("succeeded"),
+        Err(refusal) => {
+            clyote_runtime::log::emit(&source_pull::failure_event(Some(&request), refusal));
+            operation.finish_with("failed", &[("code", refusal.code)]);
+            record_start_failure(refusal.class());
+        }
+    }
+    done
 }
 
 #[cfg(not(feature = "http"))]
@@ -427,6 +531,8 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
         Err(refusal) => (Index::default(), Some(refusal)),
     };
     add_published(&mut sources, &index);
+    sources.extend(taken(dir));
+    sources.sort_by(|left, right| left.id.cmp(&right.id));
     let running = Version::running();
     // The versions of an id: the registry's, else those its record names.
     let versions_of = |source: &SourceManifest| {
@@ -451,7 +557,7 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                         })
                     })
                     .collect();
-                json!({
+                let mut row = json!({
                     "id": source.id,
                     "version": source.version(),
                     "kind": source.kind(),
@@ -460,7 +566,11 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                     "shadows_shipped": source.shadows_shipped,
                     "versions": versions,
                     "stability": source.stability(),
-                })
+                });
+                if let Some(official) = source.official() {
+                    row["manifest"] = json!(official.key());
+                }
+                row
             })
             .collect();
         let mut listed = json!({"schema_version": 1, "sources": sources});
@@ -691,6 +801,9 @@ pub(super) fn print_questions(questions: &[&str]) {
 /// The manifest `show manifest` describes: the project's, a source type's, or else the published
 /// one, downloaded and not written.
 fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
+    if id.starts_with(official::PREFIX) {
+        return published_named(dir, id);
+    }
     if let Some(manifest) = collect(dir)?.into_iter().find(|manifest| manifest.id == id) {
         return Ok(manifest);
     }

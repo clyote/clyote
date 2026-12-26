@@ -912,6 +912,7 @@ fn given_to_serve(args: &[OsString]) -> commands::serve::Given {
 /// it too, since it may look a name up in a location.
 pub fn install_config_location() {
     clyote_destinations::install_config_stores();
+    commands::official::install();
 }
 
 /// The commands that write the files of a project: a config location is where published files are

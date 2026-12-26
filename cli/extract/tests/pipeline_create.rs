@@ -202,7 +202,7 @@ fn creates_a_pipeline_and_a_second_run_is_refused_until_forced() {
     let repo = workspace.repo();
     let before = files(&repo);
     assert_eq!(
-        before[Path::new("manifests/pokeapi/manifest.yaml")],
+        before[Path::new("manifests/official/pokeapi/0.1.0/manifest.yaml")],
         include_bytes!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml")
     );
     let again = workspace.run_local(&[]);
@@ -1106,8 +1106,10 @@ fn manifest_and_schema_pins_match_the_exact_copied_bytes() {
     let lock: Value =
         serde_json::from_slice(&std::fs::read(repo.join("product.lock")).unwrap()).unwrap();
     assert_eq!(
-        lock["manifests"]["manifests/pokeapi/manifest.yaml"],
-        sha256_hex(std::fs::read(repo.join("manifests/pokeapi/manifest.yaml")).unwrap())
+        lock["manifests"]["official:pokeapi@0.1.0"],
+        sha256_hex(
+            std::fs::read(repo.join("manifests/official/pokeapi/0.1.0/manifest.yaml")).unwrap()
+        )
     );
     let sources = schema_sources(&schema_root());
     for (name, bytes) in &sources {

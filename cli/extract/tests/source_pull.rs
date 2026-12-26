@@ -542,67 +542,32 @@ fn a_flag_that_drafts_a_manifest_reads_no_registry() {
     );
 }
 
-/// `create pipeline` says in one line that it brought a manifest, and `@x.y.z` picks the version.
+/// `--plan` says what it would bring, and writes nothing.
 #[test]
-fn create_pipeline_says_what_it_brought_and_takes_a_version() {
+fn create_pipeline_with_plan_says_what_it_would_bring() {
     let mirror = mirror();
     let bundle = Bundle::new();
-    let create = |name: &str, source: &str, more: &[&str]| {
-        let mut args = vec!["create", "pipeline", name, "--source", source, "--yes"];
-        args.extend_from_slice(more);
-        clyote(&mirror.url(), &bundle.0, &args)
-    };
-
-    let planned = create("first", "items@0.1.0", &["--plan"]);
+    let planned = clyote(
+        &mirror.url(),
+        &bundle.0,
+        &[
+            "create",
+            "pipeline",
+            "p",
+            "--source",
+            "items@0.1.0",
+            "--plan",
+        ],
+    );
     assert_eq!(planned.status.code(), Some(0), "{}", err(&planned));
     assert!(
-        out(&planned).contains("Would bring the published manifest items 0.1.0"),
+        out(&planned).contains(
+            "Would bring the published manifest items 0.1.0 into manifests/official/items/0.1.0/"
+        ),
         "{}",
         out(&planned)
     );
     assert!(!bundle.0.join("manifests").exists());
-
-    let created = create("first", "items@0.1.0", &[]);
-    assert_eq!(created.status.code(), Some(0), "{}", err(&created));
-    assert!(
-        out(&created).contains("Brought the published manifest items 0.1.0 into manifests/items/"),
-        "{}",
-        out(&created)
-    );
-    assert_eq!(read(&bundle.0, "manifests/items/manifest.yaml"), OLD);
-
-    // The project holds it now: the same version, or none, reads it and brings nothing.
-    for (name, source) in [("second", "items"), ("third", "items@0.1.0")] {
-        let again = create(name, source, &[]);
-        assert_eq!(again.status.code(), Some(0), "{source}: {}", err(&again));
-        assert!(
-            !out(&again).contains("published manifest"),
-            "{}",
-            out(&again)
-        );
-    }
-
-    // Another version does not replace the one other pipelines read.
-    let other = create("fourth", "items@0.1.1", &[]);
-    refused_with(&other, "CLY-PIPELINE-WRITE-REFUSED");
-    assert!(err(&other).contains("0.1.0"), "{}", err(&other));
-    assert!(!bundle.0.join("pipelines/fourth").exists());
-    assert_eq!(read(&bundle.0, "manifests/items/manifest.yaml"), OLD);
-}
-
-#[test]
-fn create_pipeline_reports_the_version_it_brought_in_json() {
-    let mirror = mirror();
-    let bundle = Bundle::new();
-    let report = json_of(&clyote(
-        &mirror.url(),
-        &bundle.0,
-        &["--json", "create", "pipeline", "p", "--source", "items"],
-    ));
-    assert_eq!(
-        report["published_manifest"],
-        json!({"id": "items", "version": "0.1.1", "path": "manifests/items/manifest.yaml"})
-    );
 }
 
 #[test]
@@ -721,10 +686,15 @@ fn create_pipeline_downloads_its_source_and_a_plan_writes_nothing() {
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
     assert!(out(&output).contains(&github_notice()), "{}", out(&output));
     assert_eq!(
-        read(&bundle.0, "manifests/github/manifest.yaml"),
+        read(&bundle.0, "manifests/official/github/0.1.0/manifest.yaml"),
         registry::GITHUB
     );
-    assert!(bundle.0.join("manifests/github/registry.json").is_file());
+    assert!(
+        bundle
+            .0
+            .join("manifests/official/github/0.1.0/registry.json")
+            .is_file()
+    );
 
     // The project holds the manifest now: nothing more is downloaded or needed.
     let checked = clyote(

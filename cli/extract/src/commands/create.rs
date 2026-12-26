@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use clap::Subcommand;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 
-use super::{manifest, pipeline, source, source_index};
+use super::{manifest, official, pipeline, source, source_index};
 
 #[derive(clap::Args)]
 #[command(disable_help_subcommand = true, arg_required_else_help = true)]
@@ -50,6 +50,18 @@ pub(crate) struct ManifestArgs {
         ]
     )]
     from_registry: bool,
+    /// Copy a published source, `official:ID@VERSION`, into a manifest of your own named
+    /// MANIFEST, to change what it reads. Without `@VERSION`, the newest one.
+    #[arg(
+        long,
+        value_name = "official:ID@VERSION",
+        conflicts_with_all = [
+            "from_registry", "from_openapi", "base_url", "stream", "records_path", "param",
+            "header", "primary_key", "auth", "auth_header", "auth_param", "documentation", "out",
+            "source_value", "source_secret", "offline",
+        ]
+    )]
+    from: Option<String>,
     /// The project: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".", conflicts_with = "out")]
     dir: PathBuf,
@@ -85,6 +97,7 @@ impl ManifestArgs {
     /// The name given with nothing to write a manifest from: no document, no flag of one.
     fn name_alone(&self) -> Option<&str> {
         let written_here = self.from_openapi.is_some()
+            || self.from.is_some()
             || !self.source_value.is_empty()
             || !self.source_secret.is_empty()
             || self.flags.drafts();
@@ -111,6 +124,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         mut flags,
         from_openapi,
         from_registry: _,
+        from,
         dir,
         plan,
         offline,
@@ -150,6 +164,15 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     }
     if let Some(message) = nothing {
         return refuse(&message);
+    }
+    if let Some(reference) = from {
+        let Some(name) = flags.id.as_deref() else {
+            return needs_name(" for the copy");
+        };
+        return match official::copy(name, &reference, &dir, flags.force, plan, json) {
+            Ok(()) => ExitCode::from(EXIT_SUCCESS),
+            Err(message) => refuse(&message),
+        };
     }
     // The look at the API reads the `.env` of the project written to.
     clyote_core::secrets::dotenv::pin(&dir);

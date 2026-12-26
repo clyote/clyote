@@ -94,7 +94,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A manifest id `list manifests` shows, or `id@x.y.z` for one published version. A published one the project lacks is downloaded; the manifest is written in `manifests/` and pinned in `product.lock`"
+          "help": "A manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`"
         },
         {
           "long": "--from-openapi",
@@ -470,6 +470,14 @@
           "help": "An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the other flags say what differs"
         },
         {
+          "long": "--from",
+          "value_name": "official:ID@VERSION",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Copy a published source, `official:ID@VERSION`, into a manifest of your own named MANIFEST, to change what it reads. Without `@VERSION`, the newest one"
+        },
+        {
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
@@ -511,8 +519,68 @@
       ],
       "conflicts": [
         [
+          "--auth",
+          "--from"
+        ],
+        [
+          "--auth-header",
+          "--from"
+        ],
+        [
+          "--auth-param",
+          "--from"
+        ],
+        [
           "--dir",
           "--out"
+        ],
+        [
+          "--documentation",
+          "--from"
+        ],
+        [
+          "--from",
+          "--from-openapi"
+        ],
+        [
+          "--from",
+          "--header"
+        ],
+        [
+          "--from",
+          "--offline"
+        ],
+        [
+          "--from",
+          "--out"
+        ],
+        [
+          "--from",
+          "--param"
+        ],
+        [
+          "--from",
+          "--primary-key"
+        ],
+        [
+          "--from",
+          "--records-path"
+        ],
+        [
+          "--from",
+          "--source-secret"
+        ],
+        [
+          "--from",
+          "--source-value"
+        ],
+        [
+          "--from",
+          "--stream"
+        ],
+        [
+          "--from",
+          "--url"
         ],
         [
           "--offline",

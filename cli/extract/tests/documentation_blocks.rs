@@ -144,7 +144,7 @@ fn stand_in_manifest(pipeline: &Value) -> Value {
     let mut manifest = json!({
         "api_version": "clyote/v1",
         "kind": "manifest",
-        "id": source["manifest"],
+        "id": clyote_core::official::id_of(source["manifest"].as_str().unwrap()),
         "version": "0.1.0",
         "config_schema": {"type": "object", "additionalProperties": false, "properties": properties},
         "base_url": format!("{}://{host}/", if insecure { "http" } else { "https" }),
@@ -156,6 +156,29 @@ fn stand_in_manifest(pipeline: &Value) -> Value {
         manifest["api_budget"] = json!({"max_requests": 60, "window_seconds": 60});
     }
     manifest
+}
+
+/// Writes `manifest` where a Pipeline that names `source` reads it: a published version with the
+/// record the download keeps beside it.
+fn write_stand_in(bundle: &std::path::Path, source: &str, manifest: &[u8]) {
+    use clyote_core::official::{SourceName, source_name};
+    let SourceName::Official(official) = source_name(source) else {
+        let folder = bundle.join("manifests").join(source);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("manifest.yaml"), manifest).unwrap();
+        return;
+    };
+    let folder = bundle.join(official.folder());
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("manifest.yaml"), manifest).unwrap();
+    let record = json!({"schema_version": 1, "sources": {official.id.as_str(): {"versions": [{
+        "version": official.version,
+        "files": [{
+            "path": format!("{}/{}/manifest.yaml", official.id, official.version),
+            "sha256": clyote_core::digest::sha256_hex(manifest),
+        }],
+    }]}}});
+    fs::write(folder.join("registry.json"), record.to_string()).unwrap();
 }
 
 #[derive(Default)]
@@ -178,20 +201,13 @@ fn check(page: &str, line: usize, pipeline: &Value, outcome: &mut Outcome) {
     let id = pipeline["id"].as_str().unwrap();
     let folder = bundle.join("pipelines").join(id);
     fs::create_dir_all(&folder).unwrap();
-    fs::create_dir_all(bundle.join("manifests").join(source_manifest)).unwrap();
     fs::write(
         folder.join("pipeline.yaml"),
         serde_json::to_vec(pipeline).unwrap(),
     )
     .unwrap();
-    fs::write(
-        bundle
-            .join("manifests")
-            .join(source_manifest)
-            .join("manifest.yaml"),
-        serde_json::to_vec(&stand_in_manifest(pipeline)).unwrap(),
-    )
-    .unwrap();
+    let manifest = serde_json::to_vec(&stand_in_manifest(pipeline)).unwrap();
+    write_stand_in(&bundle, source_manifest, &manifest);
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .current_dir(&bundle)
         .args(["validate", "--pipeline"])

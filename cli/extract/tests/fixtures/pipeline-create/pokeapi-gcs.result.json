@@ -2,7 +2,12 @@
   "pipeline": "pipelines/pokemon/pipeline.yaml",
   "published_manifest": {
     "id": "pokeapi",
-    "path": "manifests/pokeapi/manifest.yaml",
+    "path": "manifests/official/pokeapi/0.1.0/manifest.yaml",
+    "version": "0.1.0"
+  },
+  "source_manifest": {
+    "manifest": "official:pokeapi@0.1.0",
+    "origin": "official",
     "version": "0.1.0"
   },
   "equivalent_command": null,
@@ -10,8 +15,8 @@
     ".gitattributes",
     ".gitignore",
     "README.md",
-    "manifests/pokeapi/manifest.yaml",
-    "manifests/pokeapi/registry.json",
+    "manifests/official/pokeapi/0.1.0/manifest.yaml",
+    "manifests/official/pokeapi/0.1.0/registry.json",
     "pipelines/pokemon/pipeline.yaml",
     "product.lock"
   ],

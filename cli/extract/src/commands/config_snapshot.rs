@@ -1,4 +1,5 @@
 //! Bounded, private snapshots of bucket-hosted pipeline documents: `gs://`, `s3://` and `az://`.
+use clyote_core::official::{self, SourceName};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -347,7 +348,11 @@ fn blocks_documents(
             .get(block)
             .and_then(|value| value.get("manifest"))
             .and_then(Value::as_str)
-            .filter(|id| clyote_core::valid_document_id(id))
+            .filter(|id| {
+                clyote_core::valid_document_id(id)
+                    || block == "source"
+                        && matches!(official::source_name(id), SourceName::Official(_))
+            })
             .ok_or(match block {
                 "source" => "pipeline source must name a manifest by id",
                 _ => "pipeline destination must name a manifest by id",
@@ -360,15 +365,32 @@ fn blocks_documents(
     // Refused before anything else is fetched.
     destination_is_served(&connector, &pipeline["destination"])?;
     let source_id = block_id("source")?;
-    let object = bundle_of(pipeline_path)?
-        .join("manifests")
-        .join(source_id)
-        .join("manifest.yaml");
+    let bundle = bundle_of(pipeline_path)?;
+    let published = match official::source_name(source_id) {
+        SourceName::Official(published) => Some(published),
+        _ => None,
+    };
+    let object = published.as_ref().map_or_else(
+        || {
+            bundle
+                .join("manifests")
+                .join(source_id)
+                .join("manifest.yaml")
+        },
+        |published| bundle.join(published.manifest()),
+    );
     let bytes = fetch(&object)?;
     if !digest_matches(&bytes, manifest_pin) {
         return Err("CLYOTE_MANIFEST_SHA256 does not match the manifest bytes".into());
     }
-    Ok(vec![(object, bytes)])
+    let mut documents = vec![(object.clone(), bytes)];
+    // A published version is checked against the record beside it, so it comes with the manifest.
+    if published.is_some() {
+        let record = object.with_file_name(official::RECORD_FILE);
+        let bytes = fetch(&record)?;
+        documents.push((record, bytes));
+    }
+    Ok(documents)
 }
 
 /// Writes the fetched objects under a private directory, read-only, and returns it.

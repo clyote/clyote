@@ -153,6 +153,15 @@ impl Undelivered {
 /// Refuses, before the API is read, the id of a source type of this binary: a new manifest under it
 /// would make the id mean two things, and `create pipeline` would use it in place of the type.
 pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
+    if id == clyote_core::official::FOLDER {
+        return Err(vec![refusal(
+            "CLY-MANIFEST-ID-AMBIGUOUS",
+            "/id",
+            format!(
+                "{id} is the folder of the published manifests, manifests/{id}/: choose another name."
+            ),
+        )]);
+    }
     if !crate::commands::source::ships(id) {
         return Ok(());
     }

@@ -226,7 +226,7 @@ fn the_destination_block_commands_work_as_written_and_write_the_document_shown()
     assert!(
         scratch
             .bundle()
-            .join("manifests/github/manifest.yaml")
+            .join("manifests/official/github/0.1.0/manifest.yaml")
             .is_file()
     );
     assert!(

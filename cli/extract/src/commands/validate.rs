@@ -33,6 +33,9 @@ struct ReportWithNotices<'a> {
     /// Present only when the source is a published or later version of an experimental manifest.
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental_source: Option<serde_json::Value>,
+    /// Present only when the source is a published version, `official:<id>@<version>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_manifest: Option<serde_json::Value>,
     /// Present only when `extract.parallel` asks for more than the run reads or writes at once.
     #[serde(skip_serializing_if = "Option::is_none")]
     parallel_notice: Option<String>,
@@ -135,13 +138,26 @@ fn experimental_source(
     document: &serde_json::Value,
     loaded: &clyote_core::ValidatedConfiguration,
 ) -> Option<(String, String)> {
-    let id = document["source"]["manifest"].as_str()?;
+    let id = clyote_core::official::id_of(document["source"]["manifest"].as_str()?);
     let manifest = path
         .and_then(|path| clyote_core::resolve_pipeline_blocks(path, document))
         .and_then(|blocks| blocks.source_manifest_path);
     let record = source_record::of(manifest.as_deref().and_then(Path::parent), id);
     let notice = source_record::experimental_notice(&record, id, &loaded.source_bytes)?;
     Some((id.to_owned(), notice))
+}
+
+/// The `source_manifest` block of the JSON report, for a published version.
+fn official_source(document: &serde_json::Value) -> Option<serde_json::Value> {
+    let text = document["source"]["manifest"].as_str()?;
+    match clyote_core::official::source_name(text) {
+        clyote_core::official::SourceName::Official(official) => Some(serde_json::json!({
+            "manifest": text,
+            "version": official.version,
+            "origin": "official",
+        })),
+        _ => None,
+    }
 }
 
 /// The `experimental_source` block of the JSON report, when the source is experimental.
@@ -618,6 +634,7 @@ impl Checked {
             schedule: self.runs.as_ref().map(ScheduleRuns::json),
             experimental_destination: experimental_report(&loaded.destination_type),
             experimental_source: experimental_source_report(self.experimental.as_ref()),
+            source_manifest: official_source(&self.document),
             parallel_notice: self.held.clone(),
             kept_rows_notice: self.kept.clone(),
             record_as: record_as_report(loaded),
@@ -632,7 +649,7 @@ impl Checked {
 
     /// The document `--json` prints for this Pipeline.
     fn json(&self) -> String {
-        if self.is_plain() && self.runs.is_none() {
+        if self.is_plain() && self.runs.is_none() && official_source(&self.document).is_none() {
             serde_json::to_string_pretty(&self.loaded.report)
         } else {
             serde_json::to_string_pretty(&self.with_notices())

@@ -88,6 +88,8 @@ mod native_manifest_e2e;
 mod clyote_view_dedup;
 #[path = "notify_local.rs"]
 mod notify_local;
+#[path = "official_sources.rs"]
+mod official_sources;
 #[path = "otlp.rs"]
 mod otlp_tests;
 #[path = "packaging.rs"]
