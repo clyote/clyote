@@ -336,15 +336,15 @@ fn a_server_that_does_not_answer_is_not_waited_for() {
 
 #[test]
 fn how_the_program_was_installed_is_told_from_its_path() {
-    let home = Path::new("/home/ana");
+    let home = Path::new("/srv/ana");
     let check = |exe: &str, there: &[&str]| {
         installed::installed(Path::new(exe), Some(home), None, |path| {
             there.iter().any(|one| path == Path::new(one))
         })
     };
     let script = check(
-        "/home/ana/.local/bin/clyote",
-        &["/home/ana/.local/bin/.clyote-install"],
+        "/srv/ana/.local/bin/clyote",
+        &["/srv/ana/.local/bin/.clyote-install"],
     );
     assert_eq!(script.name(), "install.sh");
     assert_eq!(
@@ -359,7 +359,7 @@ fn how_the_program_was_installed_is_told_from_its_path() {
     );
     for brew in [
         "/opt/homebrew/Cellar/clyote/0.1.1/bin/clyote",
-        "/home/linuxbrew/.linuxbrew/Cellar/clyote/0.1.1/bin/clyote",
+        "/srv/linuxbrew/.linuxbrew/Cellar/clyote/0.1.1/bin/clyote",
     ] {
         let found = check(brew, &[]);
         assert_eq!(found, Installed::Homebrew, "{brew}");
@@ -368,7 +368,7 @@ fn how_the_program_was_installed_is_told_from_its_path() {
             Some("brew upgrade clyote")
         );
     }
-    let cargo = check("/home/ana/.cargo/bin/clyote", &[]);
+    let cargo = check("/srv/ana/.cargo/bin/clyote", &[]);
     assert_eq!(
         cargo.command("999.0.0").as_deref(),
         Some("cargo install --locked clyote@999.0.0")
