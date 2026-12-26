@@ -642,10 +642,6 @@ pub(crate) fn validate_configs(
 /// name close to a known one says which.
 fn only_causes(source: &Value, pipeline: &Value, errors: &mut Vec<Diagnostic>) {
     let selections = pipeline.get("streams").and_then(Value::as_array);
-    let selection = |path: &str| {
-        let (index, field) = path.strip_prefix("/streams/")?.split_once('/')?;
-        Some((selections?.get(index.parse::<usize>().ok()?)?, index, field))
-    };
     let declared = declared_streams(source);
     let mut unknown_stream = false;
     let mut with_unknown_field = BTreeSet::new();
@@ -671,7 +667,7 @@ fn only_causes(source: &Value, pipeline: &Value, errors: &mut Vec<Diagnostic>) {
                 }
             }
             "CLY-DOCUMENT-UNKNOWN-FIELD" => {
-                if let Some((_, index, field)) = selection(&error.path) {
+                if let Some((_, index, field)) = selection_at(selections, &error.path) {
                     with_unknown_field.insert(index.to_owned());
                     if let Some(near) = nearest(field, ["name", "namespace", "sync_mode"]) {
                         error.message = crate::dynamic_message(
@@ -688,11 +684,22 @@ fn only_causes(source: &Value, pipeline: &Value, errors: &mut Vec<Diagnostic>) {
         // A stream the manifest does not have brings no schema.
         "CLY-DESTINATION-SCHEMA-REQUIRED" => !unknown_stream,
         // A misspelled `sync_mode` is why there is none.
-        "CLY-SYNC-MODE-INVALID" => selection(&error.path).is_none_or(|(selection, index, _)| {
-            selection.get("sync_mode").is_some() || !with_unknown_field.contains(index)
-        }),
+        "CLY-SYNC-MODE-INVALID" => {
+            selection_at(selections, &error.path).is_none_or(|(selection, index, _)| {
+                selection.get("sync_mode").is_some() || !with_unknown_field.contains(index)
+            })
+        }
         _ => true,
     });
+}
+
+/// The selection an error's path is in, with its position and the field named below it.
+fn selection_at<'a>(
+    selections: Option<&'a Vec<Value>>,
+    path: &'a str,
+) -> Option<(&'a Value, &'a str, &'a str)> {
+    let (index, field) = path.strip_prefix("/streams/")?.split_once('/')?;
+    Some((selections?.get(index.parse::<usize>().ok()?)?, index, field))
 }
 
 /// The name of `known` that `written` most likely misspells: at most two letters added, left out
