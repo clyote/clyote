@@ -107,7 +107,7 @@ secret_unavailable	secret	clyote-ops	A secret of the destination could not be re
 secrets_unused	secret	clyote-ops	A store was opened that takes no secret, and one was asked of it.	Remove the secret from the destination block, then run again.
 source_adapter_unavailable	source	clyote-ops	This build or process has no source of the type the pipeline names.	Check the source type, and use a build that has it.
 source_execution_failed	source	clyote-ops	Reading the source failed during the run.	Run sample on the pipeline to see the cause, then run again.
-storage_failed	storage	clyote-ops	The control or object store operation failed.	Check storage availability and permissions before retrying.
+storage_failed	storage	clyote-ops	Reading or writing the storage of the run failed.	Check storage availability and permissions before retrying.
 terminal_outcome_mismatch	commit	clyote-ops	The run ended with another outcome than the one its attempt had recorded.	Check status before running again, and investigate the control state.
 transform_invalid	execution	clyote-ops	The transform stage was refused before it started.	Run validate on the pipeline and fix the diagnostics of the stage.
 unreadable_parquet	flat-parts	clyote-ops	A Parquet part could not be read.	Check the input object's integrity and access.

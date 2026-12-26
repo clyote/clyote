@@ -579,12 +579,44 @@ fn said(code: &str, block: &str) -> Said {
                 .map(str::to_owned)
         })
         .or_else(|| diagnostic_registry::hint(code).map(str::to_owned));
+    // The line of fields a program reads is shown whole with `--verbose` only.
+    if !self::details() {
+        for line in &mut details {
+            if let Some(words) = in_words(line) {
+                *line = words;
+            }
+        }
+    }
     Said {
         cause,
         place,
         details,
         action,
     }
+}
+
+/// `status=404 category=... attempts=1 ...` as a person reads it: the status the source answered,
+/// if it answered, how often it was asked, and the id it gave the request.
+fn in_words(line: &str) -> Option<String> {
+    if !line.starts_with("status=") {
+        return None;
+    }
+    let field = |name: &str| {
+        line.split(' ')
+            .find_map(|part| part.strip_prefix(name)?.strip_prefix('='))
+    };
+    let attempts = field("attempts")?;
+    let asked = if attempts == "1" {
+        "1 attempt".to_owned()
+    } else {
+        format!("{attempts} attempts")
+    };
+    let answered = field("status")?.parse::<u16>().map_or_else(
+        |_| "No answer from the source".to_owned(),
+        |status| format!("The source answered HTTP {status}"),
+    );
+    let id = field("request_id").map_or_else(String::new, |id| format!(" Request id: {id}."));
+    Some(format!("{answered} ({asked}).{id}"))
 }
 
 /// Every failure of `items` as a person reads it, and the line that says how to read the codes.
@@ -862,7 +894,11 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
             ));
         }
         if let Some(http_error) = &diagnostic.http_error {
-            text.push_str(&format!("  {http_error}\n"));
+            let whole = http_error.to_string();
+            let words = (!details())
+                .then(|| whole.find("status=").and_then(|at| in_words(&whole[at..])))
+                .flatten();
+            text.push_str(&format!("  {}\n", words.unwrap_or(whole)));
         }
         if let Some(note) =
             clyote_core::execution::source_message_note(diagnostic.http_error.as_ref())

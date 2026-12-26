@@ -1461,7 +1461,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `storage_failed` | The control or object store operation failed. | Check storage availability and permissions before retrying. |
+| `storage_failed` | Reading or writing the storage of the run failed. | Check storage availability and permissions before retrying. |
 
 ## stream
 

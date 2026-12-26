@@ -437,3 +437,22 @@ fn a_refusal_of_the_command_or_of_a_secret_names_no_file() {
     }
     assert!(said("CLY-FILE-READ").contains("In the pipeline file."));
 }
+
+#[test]
+fn the_fields_of_a_request_read_as_words() {
+    assert_eq!(
+        super::in_words(
+            "status=404 category=system_error action=FAIL attempts=1 retry_exhausted=false"
+        )
+        .as_deref(),
+        Some("The source answered HTTP 404 (1 attempt).")
+    );
+    assert_eq!(
+        super::in_words(
+            "status=none category=transient_error action=RETRY attempts=5 retry_exhausted=true"
+        )
+        .as_deref(),
+        Some("No answer from the source (5 attempts).")
+    );
+    assert_eq!(super::in_words("Nothing answers at api.example.com."), None);
+}
