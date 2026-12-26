@@ -2104,6 +2104,13 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
     for arguments in [
         &["--workdir", "/"][..],
         &["--allow-effects", "--audit-log", "/dev/null"][..],
+        &[
+            "--workdir",
+            "${workspaceFolder}",
+            "--allow-effects",
+            "--audit-log",
+            "/dev/null",
+        ][..],
     ] {
         let (code, _, stderr) = server(arguments, &[("CLYOTE_BIN", clyote)]);
         assert_eq!(code, Some(2), "{stderr}");
@@ -2121,10 +2128,13 @@ fn start_up_refuses_a_missing_directory_a_wrong_clyote_and_a_short_secret() {
     assert_eq!(code, Some(0), "{stderr}");
     assert!(stdout.is_empty());
 
-    // A server that only reads takes the current directory.
-    let (code, _, stderr) = server(&[], &[("CLYOTE_BIN", clyote)]);
-    assert_eq!(code, Some(0), "{stderr}");
-    assert!(stderr.contains("working directory"), "{stderr}");
+    // A server that only reads takes the current directory, also where a client does not fill in the
+    // name of the folder it has open.
+    for arguments in [&[][..], &["--workdir", "${workspaceFolder}"][..]] {
+        let (code, _, stderr) = server(arguments, &[("CLYOTE_BIN", clyote)]);
+        assert_eq!(code, Some(0), "{stderr}");
+        assert!(stderr.contains("working directory"), "{stderr}");
+    }
 }
 
 /// The `clyote-transform` or `clyote enrich` executable of the build profile of this test, built when it is not current.

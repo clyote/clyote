@@ -45,6 +45,8 @@ use redact::{MIN_SECRET_BYTES, Mask};
 use tools::{CLYOTE_UNAVAILABLE, ChildEnvironment, Server};
 
 const WORKDIR_INVALID: &str = "CLY-MCP-WORKDIR-INVALID";
+/// What an editor replaces with the folder it has open.
+const WORKSPACE_FOLDER: &str = "${workspaceFolder}";
 const SECRET_UNMASKABLE: &str = "CLY-MCP-SECRET-UNMASKABLE";
 const AUDIT_LOG_REQUIRED: &str = "CLY-MCP-AUDIT-LOG-REQUIRED";
 const AUDIT_LOG_UNWRITABLE: &str = "CLY-MCP-AUDIT-LOG-UNWRITABLE";
@@ -503,7 +505,11 @@ fn address(text: String) -> Result<Address, String> {
 
 /// The working directory: `--workdir`, or the current directory for a server that only reads.
 fn open_workdir(cli: &Cli) -> Result<Workdir, String> {
-    let (path, named) = match &cli.server.workdir {
+    // Cursor's command-line agent starts the server in the project and leaves the name as it is.
+    let given = cli.server.workdir.as_ref().filter(|path| {
+        cli.server.allow_effects || path.as_path() != std::path::Path::new(WORKSPACE_FOLDER)
+    });
+    let (path, named) = match given {
         Some(path) => (path.clone(), "--workdir"),
         None if cli.server.allow_effects => {
             return Err(refusal(

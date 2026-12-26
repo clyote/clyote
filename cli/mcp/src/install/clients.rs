@@ -268,6 +268,7 @@ const AGY: Spec = Spec {
     ..FILE_ONLY
 };
 
+// `opencode mcp add` takes other words in 1.x than in 2.x, and both read this file.
 const OPENCODE: Spec = Spec {
     id: "opencode",
     title: "OpenCode",
@@ -287,16 +288,6 @@ const OPENCODE: Spec = Spec {
         one_list: true,
         ..PLAIN
     },
-    user_cli: Some(Cli {
-        add: Add::Words(&["mcp", "add", "{name}", "--global", "--"]),
-        remove: None,
-        replaces: true,
-    }),
-    project_cli: Some(Cli {
-        add: Add::Words(&["mcp", "add", "{name}", "--"]),
-        remove: None,
-        replaces: true,
-    }),
     ..FILE_ONLY
 };
 

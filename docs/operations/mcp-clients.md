@@ -16,7 +16,7 @@ clyote mcp remove claude --project
 | Claude Code | `claude` | `claude mcp add --scope user` | `claude mcp add --scope project` (`.mcp.json`), with a skill and a subagent in `.claude/` |
 | Codex | `codex` | `codex mcp add` | edits `.codex/config.toml` |
 | Antigravity CLI | `agy` | `agy mcp add` | edits `.agents/mcp_config.json` |
-| OpenCode | `opencode` | `opencode mcp add --global` | `opencode mcp add` (`opencode.json`) |
+| OpenCode | `opencode` | edits `~/.config/opencode/opencode.json` | edits `opencode.json` |
 | VS Code | `vscode` | `code --add-mcp` | edits `.vscode/mcp.json` |
 | GitHub Copilot CLI | `copilot` | edits `~/.copilot/mcp-config.json` | edits `.github/mcp.json` |
 | Cursor | `cursor` | edits `~/.cursor/mcp.json` | edits `.cursor/mcp.json` |
@@ -63,6 +63,16 @@ On 2026-12-22, `clyote mcp install` ran with each client in a temporary home, wi
 - With the first of the two builds: an entry that differed was kept until `--force`; a variable named with `--secret-env` reached the server with Claude Code, Codex and OpenCode (with Antigravity CLI and VS Code only the written entry was checked); and without `code` on `PATH`, `install vscode` printed the entry and wrote nothing.
 - The Claude Code plugin, added from a copy of the repository, passed `claude plugin validate --strict` with no warning, installed, connected and uninstalled. It was not added from GitHub.
 
+On 2026-12-26, the clients below ran the same way with `clyote` 0.1.0, in a folder they trust:
+
+| Client and version | Written and removed, user and `--project` | Did the client reach the server? |
+|---|---|---|
+| Gemini CLI 0.74.1 | yes | yes, both: `gemini mcp list` says connected |
+| Cursor CLI 2026.12.23 | yes | yes: `cursor-agent mcp list` says ready and `list-tools` shows the tools. With `--project`, 0.1.0 did not start, because this client leaves `${workspaceFolder}` as it is; the server now reads it as the folder it is started in |
+| GitHub Copilot CLI 1.0.129 | yes | not proven: `copilot mcp list` shows the entry as enabled and starts no server |
+| OpenCode 1.19.6 | no: its `mcp add` does not take the words 0.1.0 used, so the installer now edits the file | yes, both, with the entry written into the file |
+| OpenCode 2.6.7 | yes | yes, both, with the entry written into the file |
+
 ### The tools, with a scripted client
 
 With the second of those builds and no model:
@@ -87,11 +97,12 @@ On 2026-12-21, with `clyote mcp` written into each client by hand.
 - VS Code with the server: nothing but its files and its add command was run.
 - Antigravity CLI connecting to the server, its project file and its variables.
 - An `enrich` run started by one of these clients, or with a real model provider.
-- GitHub Copilot CLI, Cursor and Gemini CLI were not installed, so nothing was run with them. Their places come from their documentation.
+- GitHub Copilot CLI starting the server.
+- The Cursor editor with the server: only its command-line agent was run.
 - How long each client waits for a tool was not measured.
 
 ### What the clients do
 
-- `claude mcp add` refuses a name that exists; `codex mcp add`, `agy mcp add`, `opencode mcp add` and `code --add-mcp` replace it.
+- `claude mcp add` refuses a name that exists; `codex mcp add`, `agy mcp add` and `code --add-mcp` replace it.
 - Claude Code and Antigravity CLI refuse a configuration file that has comments, and `code --add-mcp` writes one without them.
 - Claude Code, Codex, Antigravity CLI and OpenCode each send a `server/discover` request first; the server refuses it and the client goes on with `initialize`.
