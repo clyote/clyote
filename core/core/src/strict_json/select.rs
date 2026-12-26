@@ -179,7 +179,11 @@ impl<'de, F: FnMut(Value) -> Result<(), ExecutionError>> Visitor<'de> for Select
             return ItemsArrayVisitor { walk: self.walk }.visit_seq(sequence);
         };
         // `value_at_path` reads a key as an index into an array, and nothing else. Probes do not
-        // reach into arrays, so the selected element is walked without any.
+        // reach into arrays, so the selected element is walked without any; a list that a probe
+        // meets keeps only that it holds items.
+        let probed = self
+            .at
+            .filter(|at| matches!(at.node, ProbeNode::Branch(_) | ProbeNode::Paths { .. }));
         let wanted = head.parse::<usize>().ok();
         let mut index = 0usize;
         loop {
@@ -200,6 +204,12 @@ impl<'de, F: FnMut(Value) -> Result<(), ExecutionError>> Visitor<'de> for Select
                     .is_some()
             };
             if !more {
+                if let Some(at) = probed
+                    && index > 0
+                {
+                    at.sink
+                        .store(self.location.as_slice(), Value::Array(vec![Value::Null]));
+                }
                 return Ok(());
             }
             index += 1;
