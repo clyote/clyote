@@ -47,6 +47,7 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "table_prefix",
     "write_mode",
     "schema",
+    "stream_schemas",
     "reject_empty_overwrite",
     "memory_limit_bytes",
     "threads",
@@ -131,3 +132,7 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/unit/extensions.rs"]
 mod extension_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/streams.rs"]
+mod stream_tests;

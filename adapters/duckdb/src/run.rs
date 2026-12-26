@@ -139,24 +139,30 @@ fn run_unnoted(
     let destination_identity = config
         .commit_identity()
         .map_err(|_| RunFailure::Execution("destination_invalid"))?;
-    // The schema document is recorded before any run writes under it, so a later run
-    // that only adds optional columns can show that it continues this view.
-    let identity = config
-        .output_identity()
-        .map_err(|_| RunFailure::Execution("destination_invalid"))?;
-    record_external_output_schema(
-        control,
-        &loaded.pipeline_id,
-        &identity,
-        &config.schema,
-        Duration::from_secs(10),
-    )?;
+    // The schema document of each stream is recorded before any run writes under it, so a later
+    // run that only adds optional columns can show that it continues this view.
+    let mut recorded = std::collections::BTreeSet::new();
+    for stream in &streams {
+        let of_stream = config.for_stream(&stream.1);
+        let identity = of_stream
+            .output_identity()
+            .map_err(|_| RunFailure::Execution("destination_invalid"))?;
+        if recorded.insert(identity.schema.clone()) {
+            record_external_output_schema(
+                control,
+                &loaded.pipeline_id,
+                &identity,
+                &of_stream.schema,
+                Duration::from_secs(10),
+            )?;
+        }
+    }
     let mut sink = control
         .record_sink(streams)
         .map_err(|_| RunFailure::Adapter)?
         .with_required_primary_keys(config.deduplicates());
     if config.deduplicates() {
-        sink = sink.with_required_cursors(&config.schema);
+        sink = sink.with_required_cursors(&config);
     }
     // A repair commits each window itself, and never moves the live cursor: it keeps no staging
     // across runs and reads no checkpoint of its own.
@@ -331,6 +337,9 @@ fn run_unnoted(
                 .map_err(|error| match error.as_str() {
                     "cancelled" => CommittedExecutionError::Execution(ExecutionError::Cancelled),
                     "lease_expired" => CommittedExecutionError::Commit(CommitError::LeaseExpired),
+                    "empty_overwrite_rejected" => {
+                        CommittedExecutionError::Execution(ExecutionError::EmptyOverwriteRejected)
+                    }
                     _ => CommittedExecutionError::Execution(ExecutionError::Sink),
                 })?;
             // The proofs are not persisted with the record; the publication carries them.
@@ -469,6 +478,9 @@ fn run_unnoted(
                 CommittedExecutionError::Execution(ExecutionError::Cancelled) => {
                     Some((TerminalStatus::Cancelled, "cancelled"))
                 }
+                CommittedExecutionError::Execution(ExecutionError::EmptyOverwriteRejected) => {
+                    Some((TerminalStatus::Failed, "empty_overwrite_rejected"))
+                }
                 CommittedExecutionError::Execution(_) => {
                     Some((TerminalStatus::Failed, "execution_failed"))
                 }
@@ -547,6 +559,17 @@ fn appends(
     Ok(matches!(mode, WriteMode::Append | WriteMode::AppendDeduped))
 }
 
+/// The identity the table of one stream is written under.
+fn stream_identity(
+    config: &crate::DestinationConfig,
+    stream_key: &str,
+) -> Result<clyote_core::mapping::OutputIdentity, CommitError> {
+    config
+        .for_stream(stream_key)
+        .output_identity()
+        .map_err(|_| CommitError::InvalidPreparedOutput)
+}
+
 /// The proof, per stream, that this run's identity continues the view the pointer holds under
 /// another identity. A table outlives an overwrite, so a change of its columns (an added column,
 /// a widening the policy approved) is carried in every mode. A change the core cannot show
@@ -558,11 +581,9 @@ fn continuation_proofs(
     config: &crate::DestinationConfig,
     streams: &[clyote_core::execution::SelectedStreamDescriptor],
 ) -> Result<BTreeMap<String, EvolutionProof>, CommitError> {
-    let identity = config
-        .output_identity()
-        .map_err(|_| CommitError::InvalidPreparedOutput)?;
     let mut proofs = BTreeMap::new();
     for stream in streams {
+        let identity = stream_identity(config, &stream.stream_key)?;
         let Some(view) = pointer.external_streams.get(&stream.stream_key) else {
             continue;
         };
@@ -621,10 +642,8 @@ fn validate_append_targets(
     streams: &[clyote_core::execution::SelectedStreamDescriptor],
     proofs: &BTreeMap<String, EvolutionProof>,
 ) -> Result<(), CommitError> {
-    let identity = config
-        .output_identity()
-        .map_err(|_| CommitError::InvalidPreparedOutput)?;
     for stream in streams {
+        let identity = stream_identity(config, &stream.stream_key)?;
         if !appends(config, stream)? {
             continue;
         }

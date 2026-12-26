@@ -2,13 +2,13 @@
 use clyote_core::commit::{SourceSyncMode, WriteMode};
 use clyote_core::destinations::{
     DestinationContract, DestinationRegistration, LoadedDestination, RegistrationError,
-    StreamSelection,
+    StreamSchemas, StreamSelection,
 };
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::{Diagnostic, destinations};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{any::Any, sync::Arc};
+use std::{any::Any, borrow::Cow, sync::Arc};
 
 use crate::*;
 
@@ -33,6 +33,8 @@ pub struct DestinationConfig {
     pub table_prefix: String,
     pub write_mode: String,
     pub schema: Value,
+    /// The streams written with a schema of their own; see [`Self::for_stream`].
+    pub stream_schemas: StreamSchemas,
     /// Fail a full-refresh overwrite that would replace a table with zero rows.
     /// Defaults to true. Keep omission distinct for the durable commit identity.
     pub reject_empty_overwrite: Option<bool>,
@@ -85,6 +87,9 @@ impl DestinationConfig {
         jsonschema::validator_for(&schema).map_err(|_| "/schema".to_owned())?;
         // Every declared field becomes a typed column: a schema that cannot is refused here.
         crate::columns::declared(&schema).map_err(|_| "/schema".to_owned())?;
+        let stream_schemas = StreamSchemas::parse(object, |schema| {
+            jsonschema::validator_for(schema).is_ok() && crate::columns::declared(schema).is_ok()
+        })?;
         let reject_empty_overwrite = match object.get("reject_empty_overwrite") {
             None => None,
             Some(Value::Bool(value)) => Some(*value),
@@ -96,9 +101,22 @@ impl DestinationConfig {
             table_prefix: table_prefix.to_owned(),
             write_mode: write_mode.to_owned(),
             schema,
+            stream_schemas,
             reject_empty_overwrite,
             resources,
         })
+    }
+
+    /// These settings as the table of `stream`, a stream key or name, is written: with the
+    /// stream's own schema where it has one.
+    pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        match self.stream_schemas.of(stream) {
+            Some(schema) => Cow::Owned(Self {
+                schema: schema.clone(),
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
     }
 
     pub(crate) fn output_identity(&self) -> Result<OutputIdentity, String> {
@@ -150,6 +168,7 @@ impl DestinationConfig {
         if self.reject_empty_overwrite == Some(true) {
             config["reject_empty_overwrite"] = Value::Bool(true);
         }
+        self.stream_schemas.add_to(&mut config);
         let canonical = serde_json_canonicalizer::to_string(&config)
             .map_err(|_| "destination_identity_invalid".to_owned())?;
         Ok(hex::encode(Sha256::digest(canonical.as_bytes())))
@@ -259,6 +278,7 @@ impl DestinationContract for DuckDbDestinationContract {
                     "table_prefix":{"type":"string", "pattern":"^[A-Za-z0-9_]{1,128}$", "default":"clyote"},
                     "write_mode":{"type":"string", "default":"overwrite"},
                     "schema":{"type":"object"},
+                    "stream_schemas":{"type":"object", "additionalProperties":{"type":"object"}},
                     "reject_empty_overwrite":{"type":"boolean", "default":true},
                     "memory_limit_bytes":{"type":"integer", "minimum":16777216},
                     "threads":{"type":"integer", "minimum":1, "maximum":256},
@@ -349,6 +369,7 @@ impl DestinationContract for DuckDbDestinationContract {
                     return mode_error;
                 }
                 if config.deduplicates() {
+                    let config = config.for_stream(stream.name.as_deref().unwrap_or_default());
                     let mut errors = Vec::new();
                     match &stream.primary_key {
                         Ok(Some(paths)) if !paths.is_empty() => {
