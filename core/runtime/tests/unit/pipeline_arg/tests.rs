@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    Places, Selection, name_to_file, never_ran, required_message, select, shell_word, shown_in,
+    Places, Selection, looked_in, name_to_file, never_ran, required_message, run_elsewhere, select,
+    shell_word, shown_in,
 };
 
 struct Scratch(PathBuf);
