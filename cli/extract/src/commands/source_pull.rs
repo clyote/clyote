@@ -214,12 +214,17 @@ fn offline(what: &str, fault: &FetchFault) -> Refusal {
             "the answer is larger than this command reads".to_owned(),
         ),
     };
-    Refusal::new(
+    let mut refusal = Refusal::new(
         code,
         format!(
             "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create manifest <id> --url` or `--from-openapi`."
         ),
-    )
+    );
+    refusal.unanswered = matches!(
+        fault,
+        FetchFault::Unreachable | FetchFault::Status(429 | 503)
+    );
+    refusal
 }
 
 fn index_invalid(fault: &IndexFault) -> Refusal {

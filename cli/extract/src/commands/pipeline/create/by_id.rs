@@ -116,7 +116,7 @@ fn published(dir: &Path, mut named: Named, wanted: Option<&str>) -> Result<Named
                 version
             }
             Err(refusal) => match source::newest_held(dir, &id).map(|held| held.version) {
-                Some(version) if refusal.code == "CLY-SOURCE-PULL-OFFLINE" => {
+                Some(version) if refusal.unanswered => {
                     named.warning = Some(format!(
                         "The registry of manifests could not be reached: took {}{id}@{version}, which this project holds.",
                         official::PREFIX

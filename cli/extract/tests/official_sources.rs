@@ -276,6 +276,23 @@ fn changing_the_version_line_brings_that_version_and_says_so_once() {
 }
 
 #[test]
+fn a_busy_registry_leaves_the_version_the_project_holds() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    for status in [429, 503] {
+        let busy = Registry::empty();
+        busy.put("/index.json", status, "later");
+        let made = create(&busy.url(), &project, &format!("q{status}"), "items");
+        assert!(
+            err(&made).contains(&format!("took {OLD}, which this project holds.")),
+            "{status}: {}",
+            err(&made)
+        );
+    }
+}
+
+#[test]
 fn a_missing_file_with_no_network_says_which_and_what_brings_it() {
     let mirror = mirror(BASE);
     let project = Project::new();
