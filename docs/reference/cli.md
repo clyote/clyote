@@ -785,7 +785,8 @@ Pipeline that is valid stays valid.
 
 For a Pipeline with a `schedule`, it prints the next three runs in the schedule's time zone, as
 `Next runs: 2026-12-28 09:00 (America/Sao_Paulo), ...`, and `--json` adds a `schedule` block with
-`expression`, `time_zone` and `next_runs` in UTC. A schedule that never fires has a `Warning:` line
+`expression`, `time_zone` and `next_runs` in UTC. Under them it says that these start only while
+`clyote serve --serve-project serve.yaml` runs. A schedule that never fires has a `Warning:` line
 in place of the next runs.
 
 Text output and command arguments name a stream by its name, or by `namespace/name` when it has a

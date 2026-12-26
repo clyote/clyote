@@ -263,7 +263,13 @@ impl ScheduleRuns {
             .iter()
             .map(|at| format!("{} ({zone})", self.calendar.local_text(*at)))
             .collect();
-        (!runs.is_empty()).then(|| format!("Next runs: {}", runs.join(", ")))
+        (!runs.is_empty()).then(|| {
+            format!(
+                "Next runs: {}\nThese start only while `{} serve --serve-project serve.yaml` runs.",
+                runs.join(", "),
+                clyote_core::product::command::CLI
+            )
+        })
     }
 
     fn warning(&self) -> Option<String> {

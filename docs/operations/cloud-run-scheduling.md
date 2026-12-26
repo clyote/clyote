@@ -363,7 +363,7 @@ waiting on its provider job. SIGHUP is handled like SIGTERM.
 `clyote serve --serve-project serve.yaml` hosts several pipelines in one process, for a VM or a
 Cloud Run service with always-on CPU and `min-instances: 1`. The serve project (`kind: serve`,
 `schemas/clyote-serve.schema.json`) lists Pipeline documents (each with its own source and destination blocks) and sets
-the limits of the whole process:
+the limits of the whole process. `limits` may be left out: the process then holds one run at a time:
 
 ```yaml
 api_version: clyote/v1

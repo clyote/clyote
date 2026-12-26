@@ -132,7 +132,8 @@ fn the_next_runs_of_a_schedule_are_said_in_its_time_zone() {
     assert_eq!(
         runs.line().unwrap(),
         "Next runs: 2026-12-28 09:00 (America/Sao_Paulo), 2026-12-29 09:00 (America/Sao_Paulo), \
-         2026-12-30 09:00 (America/Sao_Paulo)"
+         2026-12-30 09:00 (America/Sao_Paulo)\n\
+         These start only while `clyote serve --serve-project serve.yaml` runs."
     );
     assert_eq!(runs.warning(), None);
     assert_eq!(
