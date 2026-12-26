@@ -130,10 +130,9 @@ fn unusable_answers_keep_their_charge_and_a_refused_key_stops() {
 
 #[test]
 fn an_address_nothing_listens_at_is_told_apart_from_a_slow_answer() {
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}/v1", free.local_addr().unwrap());
-    drop(free);
-    let error = model(&endpoint, None).generate(&request()).unwrap_err();
+    let error = model("http://127.0.0.1:1/v1", None)
+        .generate(&request())
+        .unwrap_err();
     assert_eq!(error.kind, ModelErrorKind::Unreachable);
     assert!(error.retryable());
 }

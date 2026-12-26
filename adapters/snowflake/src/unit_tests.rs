@@ -168,11 +168,8 @@ fn the_stand_in_client_reaches_no_other_host_and_no_metadata_address() {
 
 #[test]
 fn a_failed_request_says_no_url_header_or_value() {
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = free.local_addr().unwrap();
-    drop(free);
     assert_eq!(
-        send(&format!("http://{address}/?requestId={SECRET}")).unwrap_err(),
+        send(&format!("http://127.0.0.1:1/?requestId={SECRET}")).unwrap_err(),
         SqlApiError::Transport("the connection failed".to_owned())
     );
     let refused = SqlApiError::ExecutionFailed {
