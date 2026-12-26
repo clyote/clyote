@@ -1,6 +1,35 @@
 # Upgrading
 
-How to move a deployment to a newer Clyote and how to go back. 0.1.0 is the first public version: there is no earlier one to upgrade from.
+How to move a deployment to a newer Clyote and how to go back.
+
+## From 0.1.1 to 0.1.2
+
+Your Pipelines, your own manifests, the stored state and the tables keep working, with the columns they have. These are the changes you can meet without having changed anything.
+
+**Before the next run**
+
+- **A source that pages through a list may have rows missing.** If the `cursor_path` of a manifest of yours goes through a list by position (`[data, boards, "0", items_page, cursor]`), 0.1.1 read only the first page of each date window and still moved the cursor. 0.1.2 reads every page from there on, so the earlier gap stays. [`repair`](../reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.
+- **A `cursor_path` or `next_url_path` that asks a list for a name stops the run** with `CLY-EXECUTION-CURSOR-PATH-LIST`. Put the position of the item after the list, `"0"` for the first.
+- **OAuth `scopes` are now sent as one field, `scope`.** A server that ignored the old form reads the list now, and may answer `invalid_scope` when the list holds more than you were granted. Correct the list, or take `scopes` out of the manifest.
+
+**Commands that can now fail**
+
+- `clyote check` opens a DuckDB file or a database destination and exits 2 when it cannot be reached, or when a DuckDB file cannot be written. `--only source` leaves the destination out.
+- `clyote validate` and the start of `clyote serve` refuse a `transform` stage whose `schema` names other columns than its SQL gives. `run` refused it already.
+- `validate manifest` refuses an `add_fields` or record filter template that the run would refuse, and `split_window` with a granularity of no fixed length (`PT0S`, `P1M`).
+
+**What reads differently**
+
+- Without `--verbose`, `run` and `check` print no `Peak memory estimate` and no `Source schema observations`. A script that reads them adds `--verbose`.
+- At a terminal, `serve` writes log lines, not JSON. `--log-format json` keeps JSON.
+- A refused empty overwrite ends with `empty_overwrite_rejected` everywhere. DuckDB gave `execution_failed` and Databricks `empty_overwrite`.
+- A first load of a stream with no record writes an empty table and succeeds; before, it was refused.
+
+**The network**
+
+- No API manifest comes with the program any more. A project keeps the ones it has. `list manifests`, `show manifest` of a published source and `create pipeline` for a new one need the network.
+- `create manifest <name>` with nothing to write from reads the public index to say whether the name is a published source; `--offline` leaves that out.
+- At a terminal, a command may look for a newer release once a day ([below](#the-daily-line)). `CLYOTE_SOURCES_DOWNLOAD=off` does not stop it; `CLYOTE_NO_UPDATE_CHECK=1` does.
 
 ## See what is newer
 
@@ -52,6 +81,7 @@ A version that added something may have left it behind. Before you go back:
 - **Take new keys out of your documents.** A Clyote refuses a key of a Pipeline that it does not know (`CLY-DOCUMENT-UNKNOWN-FIELD`), and it refuses a manifest whose `min_clyote` is above its own version.
 - **A published source named `official:<id>@<version>` is new after 0.1.1.** An older Clyote refuses that text. To go back, copy `manifests/official/<id>/<version>/manifest.yaml` (and its `.pb` file, when it has one) to `manifests/<id>/` and write `manifest: <id>` in the Pipeline.
 - **`update_check` of `settings.yaml` is new after 0.1.1.** An older Clyote refuses a settings file with it: take the key out.
+- **A recording made by 0.1.2 whose `sample` went past empty date windows** is replayed by 0.1.2 and later only. Record it again with the older version.
 - **State of a newer form is refused, not guessed.** A Clyote that meets a commit pointer of a version it does not know stops and changes nothing ([commit pointer archive, Rollback](commit-pointer-archive.md#rollback)).
 
 ## What a version number promises
