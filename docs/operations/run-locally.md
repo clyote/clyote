@@ -227,7 +227,7 @@ A pipeline name is looked up in the folder the command starts in, and cron start
 
 ```
 # Every day at 06:00
-0 6 * * * cd /home/me/loads && /usr/local/bin/clyote run sales >> clyote.log 2>&1
+0 6 * * * cd "$HOME/loads" && /usr/local/bin/clyote run sales >> clyote.log 2>&1
 ```
 
 Cron passes almost no environment, so a secret set only in your shell is not there. Put it in the project's `.env`, and add `--dotenv` when the command says the file is not read for the destination.
