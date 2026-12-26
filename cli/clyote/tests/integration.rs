@@ -10,6 +10,17 @@ use std::process::{Command, Output, Stdio};
 #[path = "stages.rs"]
 mod stages;
 
+// The rows of a DuckDB destination, read by the commands that read a `local` one. Skips itself in a
+// build without DuckDB.
+#[cfg(all(
+    feature = "transform",
+    feature = "enrich",
+    feature = "ops",
+    feature = "localfs"
+))]
+#[path = "duckdb_rows.rs"]
+mod duckdb_rows;
+
 #[cfg(all(feature = "ops", feature = "files", feature = "localfs"))]
 #[path = "history_index_remove.rs"]
 mod history_index_remove;

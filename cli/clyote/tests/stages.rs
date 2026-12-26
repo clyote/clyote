@@ -2,7 +2,7 @@
 //! loopback address, a local directory and the fake model.
 
 #[path = "../../enrich/tests/support/fake_vertex.rs"]
-mod fake_vertex;
+pub(crate) mod fake_vertex;
 #[path = "../../enrich/tests/support/responder.rs"]
 mod responder;
 #[path = "../../extract/tests/support/serve_port.rs"]
