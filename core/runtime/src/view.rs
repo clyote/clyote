@@ -605,6 +605,9 @@ fn failure_text(items: &[(&str, String)], label: &str, look: Look) -> String {
         }
     }
     let mut text = String::new();
+    // `explain` prints what a code means and what to do about it: it adds nothing to a failure
+    // that has said both.
+    let mut to_explain = Vec::new();
     for (code, block) in &failures {
         let said = said(code, block);
         text.push_str(&format!("{label} {}\n", said.cause));
@@ -616,13 +619,14 @@ fn failure_text(items: &[(&str, String)], label: &str, look: Look) -> String {
         }
         if let Some(action) = said.action {
             text.push_str(&format!("  What to do: {action}\n"));
+        } else {
+            to_explain.push(*code);
         }
         if !code.is_empty() {
             text.push_str(&format!("  Code: {code}\n"));
         }
     }
-    let codes: Vec<&str> = failures.iter().map(|(code, _)| *code).collect();
-    push_explain_line(&mut text, &codes);
+    push_explain_line(&mut text, &to_explain);
     text
 }
 
@@ -842,6 +846,7 @@ pub fn counted(count: u64, noun: &str) -> String {
 pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
     let label = error_label();
     let mut text = String::new();
+    let mut to_explain = Vec::new();
     for diagnostic in diagnostics {
         text.push_str(&format!("{label} {}\n", diagnostic.message));
         if diagnostic.path.is_empty() {
@@ -871,14 +876,12 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
             .or_else(|| diagnostic_registry::hint(diagnostic.code));
         if let Some(action) = action {
             text.push_str(&format!("  What to do: {action}\n"));
+        } else {
+            to_explain.push(diagnostic.code);
         }
         text.push_str(&format!("  Code: {}\n", diagnostic.code));
     }
-    let codes: Vec<&str> = diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic.code)
-        .collect();
-    push_explain_line(&mut text, &codes);
+    push_explain_line(&mut text, &to_explain);
     text
 }
 
@@ -890,11 +893,14 @@ pub fn code_text(code: &str) -> String {
         return format!("{label} {code}\n");
     };
     let mut text = format!("{label} {}\n", entry.summary);
-    if let Some(action) = diagnostic_registry::hint(code) {
+    let action = diagnostic_registry::hint(code);
+    if let Some(action) = &action {
         text.push_str(&format!("  What to do: {action}\n"));
     }
     text.push_str(&format!("  Code: {code}\n"));
-    push_explain_line(&mut text, &[code]);
+    if action.is_none() {
+        push_explain_line(&mut text, &[code]);
+    }
     text
 }
 

@@ -38,6 +38,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `clyote validate` says under `Next runs` that they start only while `clyote serve --serve-project serve.yaml` runs, and a serve project may leave out `limits` (one run at a time).
 - A YAML mistake of indentation or a tab says so beside the line and column.
 - A mistyped stream or stream key is one error, with the name it likely meant; before, a second error of the same mistake came with it.
+- At a terminal, a failure that says `What to do` no longer ends with the line about `clyote explain`, which only said it again.
 - A pipeline name that is not found says which folders were searched and to run the command in the project's folder: a cron line started elsewhere. The guide of a local run shows the cron line.
 - `validate manifest` refuses an `add_fields` or record filter template the run would refuse (the `format` filter, a method or test Clyote does not have), and names the stream. `{{ x if record.a is defined else none }}` in `add_fields` now runs.
 - `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS` says why the read stopped and what to change, and the manifest reference says what `pagination.reset.after_records` can do: it starts over at the first page, so it works only above the records of one window.

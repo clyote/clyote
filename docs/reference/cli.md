@@ -239,7 +239,8 @@ with `code`, `meaning` and `action`. A code that is not registered exits 2 with 
 A text error on standard error names the command. Under each code it shows `Action:` with the same next
 step, and its last line is ``Run `clyote explain <code>` for what this code means.`` (with a placeholder
 when the error holds more than one code). A code that is not registered gets neither line. The JSON forms
-do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step.
+do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step. At a
+terminal, where a failure already says `What to do`, the line about `explain` is left out.
 
 `clyote show` prints what a file holds, offline: `show manifest <path>` a manifest that `validate`
 accepts, `show pipeline <path>` a Pipeline, `show destination <path>` a destination manifest and

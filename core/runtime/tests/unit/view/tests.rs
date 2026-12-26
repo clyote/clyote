@@ -302,7 +302,8 @@ fn a_source_status_reads_as_cause_details_what_to_do_and_code() {
         )),
         "{text}"
     );
-    assert!(text.contains("explain CLY-SOURCE-HTTP"), "{text}");
+    // `explain` would say the same a third time.
+    assert!(!text.contains("explain CLY-SOURCE-HTTP"), "{text}");
 }
 
 #[test]
