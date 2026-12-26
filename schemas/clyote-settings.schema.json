@@ -236,6 +236,10 @@
         }
       }
     },
+    "update_check": {
+      "description": "false stops the daily look for a newer version of the program and of the published sources, and the line that tells of one. CLYOTE_NO_UPDATE_CHECK does the same. clyote update, typed, still looks.",
+      "type": "boolean"
+    },
     "serve": {
       "description": "Where clyote serve listens and how many runs it holds, as its flags, which win over it.",
       "type": "object",

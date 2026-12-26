@@ -1,7 +1,8 @@
 //! The optional `settings.yaml` of a configuration folder: beside `pipelines/` and `manifests/`,
 //! the defaults its Pipelines share for `control`, `telemetry`, `notify`, the token limit of
-//! enrich, the `log` and the `resources` of a process, the notice of `secrets` that expire and
-//! where `serve` listens. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
+//! enrich, the `log` and the `resources` of a process, the notice of `secrets` that expire,
+//! `update_check`, which switches the daily look for a newer version off, and where `serve`
+//! listens. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
 //! default only.
 //!
 //! The file holds names of secrets, never a value, and a key it does not know is refused. No
@@ -30,7 +31,7 @@ pub const KIND: &str = "settings";
 /// The name diagnostics give the document.
 const DOCUMENT: &str = "settings";
 
-const TOP_FIELDS: [&str; 11] = [
+const TOP_FIELDS: [&str; 12] = [
     "api_version",
     "kind",
     CONTROL_FIELD,
@@ -42,7 +43,9 @@ const TOP_FIELDS: [&str; 11] = [
     "secrets",
     "resources",
     "serve",
+    UPDATE_CHECK_FIELD,
 ];
+const UPDATE_CHECK_FIELD: &str = "update_check";
 const SERVE_FIELDS: [&str; 3] = ["bind", "port", "max_active_runs"];
 const RESOURCES_FIELDS: [&str; 2] = ["instance_memory_bytes", "dedup_spill_dir"];
 const SECRETS_FIELDS: [&str; 1] = ["expiry_notice_days"];
@@ -107,6 +110,7 @@ pub struct Settings {
     serve_bind: Option<String>,
     serve_port: Option<u16>,
     serve_max_active_runs: Option<u32>,
+    update_check: Option<bool>,
 }
 
 /// Whether the `control` of `settings.yaml` is the default of a destination of this type: one
@@ -403,6 +407,7 @@ impl Settings {
         let expiry_notice_days = secrets_of(document, &mut errors);
         let (instance_memory_bytes, dedup_spill_dir) = resources_of(document, &mut errors);
         let (serve_bind, serve_port, serve_max_active_runs) = serve_of(document, &mut errors);
+        let update_check = update_check_of(document, &mut errors);
         if !errors.is_empty() {
             return Err(ValidationFailure(errors));
         }
@@ -424,6 +429,7 @@ impl Settings {
             serve_bind,
             serve_port,
             serve_max_active_runs,
+            update_check,
         })
     }
 
@@ -522,6 +528,13 @@ impl Settings {
     #[must_use]
     pub fn serve_max_active_runs(&self) -> Option<u32> {
         self.serve_max_active_runs
+    }
+
+    /// Whether the folder lets a command look for a newer version by itself; `None` when the file
+    /// does not say.
+    #[must_use]
+    pub fn update_check(&self) -> Option<bool> {
+        self.update_check
     }
 
     /// Give the merged values of a destination the `control` of the file, when its type takes
@@ -857,6 +870,14 @@ fn resources_of(
         folder.map(Path::to_path_buf)
     });
     (memory, spill)
+}
+
+fn update_check_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Option<bool> {
+    let value = document.get(UPDATE_CHECK_FIELD)?;
+    if !value.is_boolean() {
+        errors.push(invalid("/update_check", "update_check is true or false."));
+    }
+    value.as_bool()
 }
 
 type Listening = (Option<String>, Option<u16>, Option<u32>);
