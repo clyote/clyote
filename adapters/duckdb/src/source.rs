@@ -1329,7 +1329,7 @@ fn unreadable_column(schema: &str, table: &str, column: &str, kind: &str) -> Exe
 /// A column's value as JSON; the error names a type that is not read. `lost` is set when a value
 /// that is held is written as null, also inside a list or a struct. Nested values are JSON text,
 /// which keeps the column a string.
-fn value_ref_to_json(raw: ValueRef<'_>, lost: &mut bool) -> Result<Value, &'static str> {
+pub(crate) fn value_ref_to_json(raw: ValueRef<'_>, lost: &mut bool) -> Result<Value, &'static str> {
     let value = match raw {
         ValueRef::Null => Value::Null,
         ValueRef::Boolean(b) => Value::Bool(b),

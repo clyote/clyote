@@ -24,7 +24,9 @@ pub use external_control::{
     controlled_lease_policy, run_under_control,
 };
 mod objects;
+mod reach;
 pub use objects::destination_document;
+pub use reach::{address_reason, destination_reason, folder_reason, system_words};
 mod service_root;
 pub mod signals;
 pub use service_root::{

@@ -53,6 +53,7 @@ mod visible_date;
 use avro_schema::{avro_type, json_to_avro};
 use avro_schema::{avro_writer_schema, required_fields};
 pub use csv_format::CsvFormat;
+pub use decode::batch_records;
 pub use decode::{
     committed_records_batch, decode_avro_records, decode_committed_batches,
     decode_committed_records, decode_committed_records_batched, decode_csv_records,
@@ -70,7 +71,9 @@ pub use orc_format::OrcFormat;
 pub use orc_read::decode_orc_records;
 pub use parquet_concat::{ConcatError, concatenate_parquet, parquet_rows};
 use parquet_encoding::parquet_columns;
-pub use parquet_encoding::{declared_table_schema, encode_empty_parquet};
+pub use parquet_encoding::{
+    TableParquet, declared_table_schema, encode_empty_parquet, physical_records_batch,
+};
 use parts::PartSink;
 pub use repartition::{RepartitionMapping, RepartitionWriter};
 use scalar_encoding::{exact_number_as_f64, parse_date, parse_time, parse_timestamp};

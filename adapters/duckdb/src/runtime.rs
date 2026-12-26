@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal, StoreRequest,
+    CommittedTables, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp,
+    DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
+    StoreRequest,
 };
 use serde_json::{Value, json};
 
@@ -52,6 +53,28 @@ impl DestinationRuntime for DuckDbRuntime {
         let store = crate::DuckDbControlStore::open_shared(path, &resources)
             .map_err(|_| StoreRefusal::Failed("storage_failed"))?;
         Ok(Some(DestinationStore::control_only(store)))
+    }
+
+    fn table_name(&self, loaded: &ValidatedConfiguration, stream_key: &str) -> Option<String> {
+        crate::destination_config(loaded).map(|config| config.table_name(stream_key))
+    }
+
+    fn reads_tables(&self) -> bool {
+        true
+    }
+
+    fn open_tables(
+        &self,
+        loaded: &ValidatedConfiguration,
+    ) -> Result<Option<Box<dyn CommittedTables>>, String> {
+        let config = crate::destination_config(loaded)
+            .ok_or("The DuckDB destination block is incomplete.")?;
+        Ok(crate::read::Tables::open(&config.path, &config.resources)?
+            .map(|tables| Box::new(tables) as Box<dyn CommittedTables>))
+    }
+
+    fn unreachable_reason(&self, destination: &Value) -> Option<String> {
+        crate::read::unreachable(destination.get("path")?.as_str()?)
     }
 
     fn repair_support(&self, loaded: &ValidatedConfiguration) -> Result<(), &'static str> {

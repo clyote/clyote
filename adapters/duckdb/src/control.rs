@@ -33,6 +33,7 @@ impl DuckDbControlStore {
         path: impl AsRef<std::path::Path>,
         resources: &Resources,
     ) -> Result<Self, Error> {
+        crate::read::make_folder(path.as_ref());
         Self::from_connection(Connection::open_with_flags(
             path,
             resources.pipeline_config()?,

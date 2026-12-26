@@ -1037,7 +1037,7 @@ pub fn remap_all(tool: Tool, id: &str, errors: Vec<Diagnostic>) -> Vec<Diagnosti
 const COMPANION_DESTINATIONS: &[&str] = &["gcs", "local"];
 
 /// Whether a stage writes to a destination of the type `destination_type`.
-pub(crate) fn writes_to(destination_type: &str) -> bool {
+pub fn writes_to(destination_type: &str) -> bool {
     COMPANION_DESTINATIONS.contains(&destination_type)
 }
 

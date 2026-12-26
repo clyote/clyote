@@ -11,6 +11,7 @@ mod columns;
 mod config;
 mod control;
 mod folder;
+mod read;
 mod receipt;
 mod refusal;
 mod resources;
@@ -73,6 +74,7 @@ pub(crate) fn connection_config() -> Result<Config, Error> {
 /// The caller is responsible for validating and resolving the path before
 /// invoking this function; errors returned here must never include SQL values.
 pub fn open(path: impl AsRef<std::path::Path>) -> Result<Connection, Error> {
+    read::make_folder(path.as_ref());
     Connection::open_with_flags(path, connection_config()?)
 }
 
