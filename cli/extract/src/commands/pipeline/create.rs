@@ -55,14 +55,6 @@ use std::{
 const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwrite_deduped"];
 const RECORD_AS: [&str; 3] = ["json", "fields", "flat"];
 
-/// The two examples `--help` ends with.
-fn examples() -> String {
-    let create = format!("{} create pipeline", clyote_core::product::binary::CLI);
-    format!(
-        "Examples:\n  {create} orders\n  {create} pokemon --source pokeapi --destination local --yes"
-    )
-}
-
 #[derive(clap::Args, Clone, Debug)]
 pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
