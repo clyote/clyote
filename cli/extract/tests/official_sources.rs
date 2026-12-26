@@ -333,10 +333,11 @@ fn a_changed_file_is_refused_with_the_way_to_make_it_your_own() {
         &project,
         &["create", "manifest", "my-items", "--from", NEW],
     ));
-    assert!(
-        out(&copied).contains(&format!(
-            "In the Pipeline, change `manifest: {NEW}` to `manifest: my-items`."
-        )),
+    assert_eq!(
+        out(&copied).lines().nth(1),
+        Some(
+            "This copy is yours: it gets no new versions. A Pipeline reads it with `manifest: my-items`; Pipelines that name `official:items@…` did not change."
+        ),
         "{}",
         out(&copied)
     );
@@ -362,15 +363,22 @@ fn a_copy_of_a_version_the_project_lacks_is_downloaded_into_your_manifest_only()
         items("0.1.1", BASE).replace("id: items\n", "id: mine\n")
     );
     assert!(!project.has("manifests/official"));
-    assert!(!project.has("manifests/mine/registry.json"));
-    refused(
-        &clyote(
-            &mirror.url(),
-            &project,
-            &["create", "manifest", "mine", "--from", OLD],
-        ),
-        "CLY-MANIFEST-CREATE-FILE-EXISTS",
+    let record: Value =
+        serde_json::from_str(&project.read("manifests/mine/registry.json")).unwrap();
+    assert_eq!(record["sources"]["mine"]["copied_from"], NEW);
+    // A file that is there is not written over, and the message says both ways out.
+    let again = clyote(
+        &mirror.url(),
+        &project,
+        &["create", "manifest", "mine", "--from", OLD],
     );
+    refused(&again, "CLY-SOURCE-PULL-REPLACE-REQUIRED");
+    for words in [
+        "--force".to_owned(),
+        format!("create manifest my-items --from {OLD}"),
+    ] {
+        assert!(err(&again).contains(&words), "{words}: {}", err(&again));
+    }
     refused(
         &clyote(
             &mirror.url(),
@@ -378,6 +386,35 @@ fn a_copy_of_a_version_the_project_lacks_is_downloaded_into_your_manifest_only()
             &["create", "manifest", "other", "--from", "items"],
         ),
         "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+    );
+}
+
+/// With no name the copy keeps the id, and `--from-registry` of 0.1.x means the same.
+#[test]
+fn a_copy_with_no_name_keeps_the_id_as_from_registry_does() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    let copied = done(clyote(
+        &mirror.url(),
+        &project,
+        &["--json", "create", "manifest", "--from", "official:items"],
+    ));
+    let report: Value = serde_json::from_str(&out(&copied)).unwrap();
+    assert_eq!(report["id"], "items", "{report}");
+    assert_eq!(report["from"], NEW, "{report}");
+    assert_eq!(
+        project.read("manifests/items/manifest.yaml"),
+        items("0.1.1", BASE)
+    );
+    let again = done(clyote(
+        &mirror.url(),
+        &project,
+        &["create", "manifest", "--from-registry", "items"],
+    ));
+    assert!(
+        out(&again).contains("nothing was written"),
+        "{}",
+        out(&again)
     );
 }
 
@@ -498,6 +535,19 @@ fn list_and_show_say_a_version_the_project_holds_is_official() {
     ));
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
     assert_eq!(shown["origin"], "official");
+    // The plain id is the version the project holds, with no network and with nothing written.
+    let by_id = done(clyote(
+        &registry::unreachable(),
+        &project,
+        &["--json", "show", "manifest", "items"],
+    ));
+    let by_id: Value = serde_json::from_slice(&by_id.stdout).unwrap();
+    assert_eq!(by_id["origin"], "official");
+    done(clyote(
+        &registry::unreachable(),
+        &project,
+        &["validate", "manifest", "items"],
+    ));
 }
 
 /// A local API of items that answers the rows changed at or after `since`, and keeps each

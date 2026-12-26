@@ -4,7 +4,7 @@
 //!
 //! Nothing downloads in `clyote serve`, under a config location, or with
 //! `CLYOTE_SOURCES_DOWNLOAD=off`: the files are published with the config.
-use clyote_core::official::{self, Official, Registry, SourceName};
+use clyote_core::official::{self, Official, Registry};
 use clyote_core::product::env;
 use clyote_core::{Diagnostic, diagnostic};
 use clyote_runtime::config_location;
@@ -133,177 +133,6 @@ fn refusal(official: &Official, code: &'static str, why: &str) -> Diagnostic {
     )
 }
 
-/// `create manifest NAME --from official:ID@VERSION`: the published manifest and its files, copied
-/// into `manifests/NAME/` with the `id` changed, so that they can be edited. The version the
-/// project holds is copied as it is there; one it does not hold is downloaded, not written under
-/// `manifests/official/`.
-pub(crate) fn copy(
-    name: &str,
-    reference: &str,
-    dir: &Path,
-    replace: bool,
-    plan: bool,
-    json: bool,
-) -> Result<(), String> {
-    let refuse = |code: &str, message: String| {
-        clyote_core::diagnostic_text_line(code, "source", &message, "")
-    };
-    if !clyote_core::valid_document_id(name) {
-        return Err(refuse(
-            "CLY-DOCUMENT-ID-INVALID",
-            "A manifest name is lower-case letters, digits, - and _.".to_owned(),
-        ));
-    }
-    super::manifest::create::check_id(name).map_err(|problems| {
-        let lines: Vec<String> = problems
-            .iter()
-            .map(super::pipeline::Problem::text)
-            .collect();
-        lines.join("\n")
-    })?;
-    let argument = || {
-        refuse(
-            "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-            "Write --from official:<id>@<version>, the version as x.y.z.".to_owned(),
-        )
-    };
-    let (official, files) = match official::source_name(reference) {
-        SourceName::Official(official) if official::held(dir, &official) => {
-            let files = held_files(dir, &official);
-            (official, files)
-        }
-        SourceName::Official(official) => {
-            let files = downloaded_files(&format!("{}@{}", official.id, official.version))?.1;
-            (official, files)
-        }
-        SourceName::Unversioned(id) => {
-            let (version, files) = downloaded_files(&id)?;
-            (Official { id, version }, files)
-        }
-        SourceName::Project(_) | SourceName::Invalid => return Err(argument()),
-    };
-    let target = dir.join("manifests").join(name);
-    let manifest = target.join("manifest.yaml");
-    if !replace && manifest.symlink_metadata().is_ok() {
-        return Err(refuse(
-            "CLY-MANIFEST-CREATE-FILE-EXISTS",
-            format!(
-                "manifests/{name}/manifest.yaml exists; nothing was written. Use --force to replace it."
-            ),
-        ));
-    }
-    let mut files = files;
-    let Some((_, text)) = files.iter_mut().find(|(file, _)| file == "manifest.yaml") else {
-        return Err(refuse(
-            "CLY-MANIFEST-INVALID",
-            format!("{} has no manifest.yaml.", official.key()),
-        ));
-    };
-    *text = renamed(text, name).ok_or_else(|| {
-        refuse(
-            "CLY-MANIFEST-INVALID",
-            format!("The manifest of {} has no `id:` line.", official.key()),
-        )
-    })?;
-    let written: Vec<String> = files
-        .iter()
-        .map(|(file, _)| format!("manifests/{name}/{file}"))
-        .collect();
-    if !plan {
-        let failed = || {
-            refuse(
-                "CLY-MANIFEST-WRITE-FAILED",
-                format!("manifests/{name}/ could not be written."),
-            )
-        };
-        std::fs::create_dir_all(&target).map_err(|_| failed())?;
-        // The manifest last: with it there, its files are there.
-        files.sort_by_key(|(file, _)| file == "manifest.yaml");
-        for (file, bytes) in &files {
-            let temporary = target.join(format!(".{}-{file}.tmp", uuid::Uuid::new_v4()));
-            std::fs::write(&temporary, bytes).map_err(|_| failed())?;
-            std::fs::rename(&temporary, target.join(file)).map_err(|_| failed())?;
-        }
-    }
-    let key = official.key();
-    let next = format!("In the Pipeline, change `manifest: {key}` to `manifest: {name}`.");
-    if json {
-        let mut report = serde_json::json!({
-            "schema_version": 1,
-            "id": name,
-            "from": key,
-            "files": written,
-            "next": next,
-        });
-        if plan {
-            report["plan"] = serde_json::json!(true);
-        }
-        clyote_runtime::outln!("{report}");
-    } else if plan {
-        clyote_runtime::outln!(
-            "Would write {} from {key}; nothing was written. {next}",
-            written.join(", ")
-        );
-    } else {
-        clyote_runtime::outln!("Wrote {} from {key}. {next}", written.join(", "));
-    }
-    Ok(())
-}
-
-/// The manifest with its top-level `id` line naming `name`.
-fn renamed(manifest: &[u8], name: &str) -> Option<Vec<u8>> {
-    let text = std::str::from_utf8(manifest).ok()?;
-    let mut found = false;
-    let lines: String = text
-        .split_inclusive('\n')
-        .map(|line| {
-            if found || !line.starts_with("id:") {
-                return line.to_owned();
-            }
-            found = true;
-            let end = &line[line.trim_end_matches(['\r', '\n']).len()..];
-            format!("id: {name}{end}")
-        })
-        .collect();
-    found.then(|| lines.into_bytes())
-}
-
-/// The files of a version the project holds, as they are there.
-fn held_files(dir: &Path, official: &Official) -> Vec<(String, Vec<u8>)> {
-    let folder = dir.join(official.folder());
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            if name == official::RECORD_FILE || name.starts_with('.') {
-                return None;
-            }
-            Some((name, std::fs::read(entry.path()).ok()?))
-        })
-        .collect()
-}
-
-/// The version `asked` names and its files, downloaded into memory.
-#[cfg(feature = "http")]
-fn downloaded_files(asked: &str) -> Result<(String, Vec<(String, Vec<u8>)>), String> {
-    let published = super::source::published(asked).map_err(|refusal| refusal.line())?;
-    let files = published
-        .files
-        .into_iter()
-        .map(|file| (file.name, file.bytes))
-        .collect();
-    Ok((published.version, files))
-}
-
-#[cfg(not(feature = "http"))]
-fn downloaded_files(asked: &str) -> Result<(String, Vec<(String, Vec<u8>)>), String> {
-    super::source::published(asked)
-        .map(|published| (published.version, Vec::new()))
-        .map_err(|refusal| refusal.line())
-}
-
 #[cfg(not(feature = "http"))]
 mod download {
     use super::{Official, Path};
@@ -333,11 +162,12 @@ mod download {
     /// a start failure and writes `clyote_source_pull_failed`.
     pub(super) fn bring(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
         let started = SystemTime::now();
-        let operation = Operation::start("clyote.source.pull", &[]);
+        let operation = Operation::start(clyote_core::product::telemetry::SOURCE_PULL, &[]);
         let request = source_pull::Request {
             id: official.id.clone(),
             version: Version::parse(&official.version),
             plan: false,
+            name: None,
         };
         let done = fetch(bundle, official, &request);
         let failed = match &done {

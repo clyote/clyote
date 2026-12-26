@@ -105,5 +105,12 @@ fn the_tools_that_create_a_pipeline_and_a_stage_match_their_result_shapes() {
     shapes.assert_success(CHECKED, "create_manifest", &downloaded);
     assert!(work.join("manifests/github/manifest.yaml").is_file());
     assert!(work.join("manifests/github/registry.json").is_file());
+    // The same copy, said with `from` and under another name.
+    let copied = session.call(
+        "create_manifest",
+        json!({"name": "mine", "from": "official:github"}),
+    );
+    shapes.assert_success(CHECKED, "create_manifest", &copied);
+    assert!(work.join("manifests/mine/manifest.yaml").is_file());
     session.finish();
 }

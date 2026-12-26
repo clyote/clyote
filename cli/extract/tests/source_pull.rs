@@ -138,8 +138,8 @@ fn without_a_version_the_newest_supported_one_is_written_to_the_bundle() {
     let output = pull(&mirror.url(), &bundle.0, &["items"]);
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
     assert_eq!(
-        out(&output).trim(),
-        "pulled items 0.1.1 into manifests/items/manifest.yaml"
+        out(&output).lines().next(),
+        Some("pulled items 0.1.1 into manifests/items/manifest.yaml")
     );
     assert_eq!(std::fs::read_to_string(bundle.manifest()).unwrap(), NEW);
     assert_eq!(
@@ -183,6 +183,8 @@ fn a_pinned_version_is_written_and_json_reports_it() {
             "replaced": true,
             "previous_version": "0.1.0",
             "unchanged": false,
+            "from": "official:items@0.1.1",
+            "next": "This copy is yours: it gets no new versions. A Pipeline reads it with `manifest: items`; Pipelines that name `official:items@…` did not change.",
         })
     );
 }
@@ -292,8 +294,8 @@ fn a_manifest_in_the_bundle_is_replaced_only_with_force_and_other_files_stay() {
     let replaced = pull(&mirror.url(), &bundle.0, &["items", "--force"]);
     assert_eq!(replaced.status.code(), Some(0), "{}", err(&replaced));
     assert_eq!(
-        out(&replaced).trim(),
-        "replaced items 0.1.0 with 0.1.1 in manifests/items/manifest.yaml"
+        out(&replaced).lines().next(),
+        Some("replaced items 0.1.0 with 0.1.1 in manifests/items/manifest.yaml")
     );
     assert_eq!(std::fs::read_to_string(bundle.manifest()).unwrap(), NEW);
     assert_eq!(
@@ -390,8 +392,8 @@ fn a_version_with_a_sidecar_writes_both_files_and_a_bad_sidecar_writes_none() {
     let pulled = pull(&mirror.url(), &bundle.0, &["pairs"]);
     assert_eq!(pulled.status.code(), Some(0), "{}", err(&pulled));
     assert_eq!(
-        out(&pulled).trim(),
-        "pulled pairs 0.1.0 into manifests/pairs/manifest.yaml with pairs.pb"
+        out(&pulled).lines().next(),
+        Some("pulled pairs 0.1.0 into manifests/pairs/manifest.yaml with pairs.pb")
     );
     assert_eq!(
         std::fs::read_to_string(bundle.0.join("manifests/pairs/manifest.yaml")).unwrap(),
@@ -447,8 +449,8 @@ fn a_manifest_downloaded_by_name_keeps_what_the_index_says_of_it() {
     let output = pull(&published.url(), &bundle.0, &["github"]);
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
     assert_eq!(
-        out(&output).trim(),
-        "pulled github 0.1.0 into manifests/github/manifest.yaml"
+        out(&output).lines().next(),
+        Some("pulled github 0.1.0 into manifests/github/manifest.yaml")
     );
     assert!(
         !err(&output).contains("--from-registry"),
@@ -763,6 +765,34 @@ fn a_project_of_an_earlier_release_keeps_running_offline_and_keeps_its_notice() 
         github_notice()
     );
     assert!(!bundle.0.join("manifests/github/registry.json").exists());
+}
+
+/// A copy a person edits stays the copy of an experimental source.
+#[test]
+fn a_copy_of_an_experimental_source_keeps_the_word_after_a_change() {
+    let published = registry::published();
+    let bundle = Bundle::new();
+    let copied = clyote(
+        &published.url(),
+        &bundle.0,
+        &["create", "manifest", "gh", "--from", "official:github"],
+    );
+    assert_eq!(copied.status.code(), Some(0), "{}", err(&copied));
+    let text = read(&bundle.0, "manifests/gh/manifest.yaml");
+    assert!(text.contains("\nid: gh\n"), "{text}");
+    bundle.put("manifests/gh/manifest.yaml", &format!("{text}# changed\n"));
+    let listed = json_of(&clyote(
+        &published.url(),
+        &bundle.0,
+        &["--json", "list", "manifests"],
+    ));
+    let copy = listed["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|source| source["id"] == "gh")
+        .unwrap();
+    assert_eq!(copy["stability"], "experimental", "{copy}");
 }
 
 #[test]

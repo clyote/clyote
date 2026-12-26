@@ -77,9 +77,9 @@ impl Project {
         assert_eq!(made.code, Some(0), "{}", made.all());
     }
 
-    /// The manifest `id`, a copy of the one the first Pipeline brought.
+    /// The manifest `id` of the project, a copy of the published one the first Pipeline brought.
     fn manifest(&self, id: &str) {
-        let text = std::fs::read_to_string(self.0.join("manifests/pokeapi/manifest.yaml")).unwrap();
+        let text = std::fs::read_to_string(self.0.join(PUBLISHED)).unwrap();
         assert!(text.contains("\nid: pokeapi\n"), "{text}");
         let folder = self.0.join("manifests").join(id);
         std::fs::create_dir_all(&folder).unwrap();
@@ -103,6 +103,9 @@ impl Drop for Project {
     }
 }
 
+/// The published manifest a Pipeline created from `pokeapi` names.
+const PUBLISHED: &str = "manifests/official/pokeapi/0.1.0/manifest.yaml";
+
 #[test]
 fn one_pipeline_and_its_manifest_are_one_document() {
     let project = Project::empty();
@@ -125,11 +128,13 @@ fn one_pipeline_and_its_manifest_are_one_document() {
         alone.all()
     );
 
-    // The manifest by its word, by name or file; with no name, the only one.
+    // The manifest by its word, by id, by the name the Pipeline writes, or by file; with no name,
+    // the only one the project holds.
     for arguments in [
         &["validate", "manifest", "pokeapi"][..],
+        &["validate", "manifest", "official:pokeapi@0.1.0"],
         &["validate", "manifest"],
-        &["validate", "manifest", "manifests/pokeapi/manifest.yaml"],
+        &["validate", "manifest", PUBLISHED],
     ] {
         let checked = project.run(arguments);
         assert_eq!(checked.code, Some(0), "{}", checked.all());
@@ -148,10 +153,11 @@ fn everything_in_the_bundle_is_one_line_each() {
     project.pipeline("users");
     project.manifest("customers");
 
+    // A published manifest is checked with the Pipeline that names it: it has no line of its own.
     let all = project.run(&["validate"]);
     assert_eq!(all.code, Some(0), "{}", all.all());
     let lines: Vec<&str> = all.stdout.lines().collect();
-    assert_eq!(lines.len(), 4, "{}", all.all());
+    assert_eq!(lines.len(), 3, "{}", all.all());
     assert!(
         lines[0].starts_with("Pipeline orders is valid."),
         "{}",
@@ -164,11 +170,6 @@ fn everything_in_the_bundle_is_one_line_each() {
     );
     assert!(
         lines[2].starts_with("Manifest customers is valid ("),
-        "{}",
-        all.all()
-    );
-    assert!(
-        lines[3].starts_with("Manifest pokeapi is valid ("),
         "{}",
         all.all()
     );
@@ -193,7 +194,6 @@ fn everything_in_the_bundle_is_one_line_each() {
             ("pipeline", "orders", true),
             ("pipeline", "users", true),
             ("manifest", "customers", true),
-            ("manifest", "pokeapi", true),
         ]
     );
     assert!(listed[0]["report"]["pipeline_sha256"].is_string());
@@ -294,6 +294,7 @@ fn several_and_none_named_is_a_usage_error_for_both_words() {
     project.pipeline("orders");
     project.pipeline("users");
     project.manifest("catalog");
+    project.manifest("customers");
     for arguments in [
         &["validate", "pipeline"][..],
         &["validate", "pipeline", "--json"],
@@ -355,8 +356,8 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
     assert_eq!(unknown.code, Some(64), "{}", unknown.all());
     assert!(
         unknown.stderr.contains(
-            "no pipeline named `customers`. Pipelines found: orders. Manifests found: customers, \
-             pokeapi. There is a manifest of that name: `clyote validate manifest customers`."
+            "no pipeline named `customers`. Pipelines found: orders. Manifests found: customers. \
+             There is a manifest of that name: `clyote validate manifest customers`."
         ),
         "{}",
         unknown.all()
@@ -373,8 +374,7 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
     assert_eq!(neither.code, Some(64), "{}", neither.all());
     assert!(
         neither.stderr.contains(
-            "no manifest named `nothing`. Manifests found: customers, pokeapi. Pipelines found: \
-             orders."
+            "no manifest named `nothing`. Manifests found: customers. Pipelines found: orders."
         ),
         "{}",
         neither.all()
@@ -391,11 +391,11 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
     );
 
     // A file of another kind says its kind and the command.
-    let file = project.run(&["validate", "pipeline", "manifests/pokeapi/manifest.yaml"]);
+    let file = project.run(&["validate", "pipeline", PUBLISHED]);
     assert_eq!(file.code, Some(2), "{}", file.all());
     assert!(
         file.stderr
-            .contains("`clyote validate manifest manifests/pokeapi/manifest.yaml`"),
+            .contains(&format!("`clyote validate manifest {PUBLISHED}`")),
         "{}",
         file.all()
     );
@@ -545,7 +545,18 @@ fn what_create_pipeline_writes_is_valid_alone_and_by_its_manifest() {
             let said = project.run(&arguments);
             assert_eq!(said.code, Some(0), "{source} {arguments:?}: {}", said.all());
         }
-        let manifest = format!("manifests/{source}/manifest.yaml");
+        // A source type has a manifest of the project; a published source, the version's file.
+        let own = format!("manifests/{source}/manifest.yaml");
+        let manifest = if project.0.join(&own).is_file() {
+            own
+        } else {
+            format!("manifests/official/{source}/0.1.0/manifest.yaml")
+        };
+        assert!(
+            project.0.join(&manifest).is_file(),
+            "{source}: {}",
+            made.all()
+        );
         let report = project.run(&["validate", "manifest", &manifest, "--json"]);
         assert_eq!(report.code, Some(0), "{source}: {}", report.all());
         assert_eq!(report.json()["kind"], "manifest", "{}", report.all());

@@ -342,7 +342,7 @@
         "create",
         "manifest"
       ],
-      "about": "Write a source manifest of your own, from flags or an OpenAPI document",
+      "about": "Write a source manifest of your own, from flags, an OpenAPI document or a published one",
       "takes_documents": [
         "source_manifest:writes"
       ],
@@ -357,7 +357,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. With --from-openapi it defaults to the file's name"
+          "help": "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. With --from-openapi it defaults to the file's name, and with --from to the published id"
         },
         {
           "long": "--url",
@@ -471,11 +471,11 @@
         },
         {
           "long": "--from",
-          "value_name": "official:ID@VERSION",
+          "value_name": "official:ID[@VERSION]",
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Copy a published source, `official:ID@VERSION`, into a manifest of your own named MANIFEST, to change what it reads. Without `@VERSION`, the newest one"
+          "help": "Copy a published manifest, `official:ID` or `official:ID@VERSION`, into one of your own, to edit it. MANIFEST names the copy, else it keeps the id. Never needed to use a source"
         },
         {
           "long": "--dir",

@@ -33,7 +33,7 @@ says how, never what. Every command takes the global `--json`.
 | Command | What it does | Writes |
 |---|---|---|
 | `clyote create pipeline [pipeline]` | Connects a source to a destination ([below](#clyote-create-pipeline)). Offline for a manifest of the project and for a source type; a [published manifest](#published-manifests) the project lacks is downloaded; `--from-openapi` and `--url` write the manifest first and read the API. | `pipelines/<id>/pipeline.yaml`, `manifests/<id>/manifest.yaml` or `manifests/official/<id>/<version>/`, `product.lock` |
-| `clyote create manifest <name> --from official:<id>@<version>` | Copies a [published manifest](#published-manifests) into `manifests/<name>/` with its `id` changed, to be edited. It says which line of the Pipeline to change. | `manifests/<name>/` |
+| `clyote create manifest [name] --from official:<id>[@<version>]` | Copies a [published manifest](#published-manifests) into a manifest of your own, to be edited; it is never needed to use a source. `name` names the copy, else it keeps the id. | `manifests/<name>/` |
 | `clyote create manifest <name> --url URL --stream NAME=PATH` | Writes a source manifest of your own from flags and reads the API to complete it; `--from-openapi FILE\|URL` derives it from an OpenAPI 3 document instead. [`--offline`](#manifest-helpers) contacts no API. With `--json`, standard output is one document with `status`, `id`, `content` (the manifest as YAML, written or planned), `plan` with `--plan`, and what the report says of streams, authentication and gaps. | `manifests/<name>/manifest.yaml`, or `--out` |
 | `clyote create stage [stage] -s P --kind transform\|enrich` | Adds one stage to a Pipeline; `--plan` writes nothing. | the Pipeline, and a transform's SQL files |
 | `clyote remove pipeline <name>` | Removes the pipeline's file. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. Data and state at the destination stay. | the pipeline |
@@ -472,19 +472,17 @@ clyote create pipeline pokemon --source pokeapi@0.1.0 --yes                    #
   of the Pipeline are kept. Nothing takes a newer version by itself. Two Pipelines of a project may use
   two versions.
 - **Editing.** A published manifest is not edited: a changed file is refused by its SHA-256
-  (`CLY-SOURCE-OFFICIAL-EDITED`). To change it, make one of your own from it, and name that one in the
-  Pipeline:
-
-  ```sh
-  clyote create manifest my-github --from official:github@0.1.0
-  ```
+  (`CLY-SOURCE-OFFICIAL-EDITED`). To change one, [copy it](#copying-a-published-manifest) into a
+  manifest of your own.
 
 - **Services.** `clyote serve`, a run whose config is read from a [config location](../operations/clyote-config-outside-image.md),
   and a command with `CLYOTE_SOURCES_DOWNLOAD=off` in its environment never download: the manifest is
   published with the config (`CLY-SOURCE-OFFICIAL-MISSING` when it is not there).
 
 `clyote list manifests` lists what is published and what the project holds, and `clyote show manifest <id>`
-reads one without writing anything, for a look first. `clyote create manifest` also writes a manifest of
+reads one without writing anything, for a look first. When the project holds a version and no manifest
+of its own under the id, `show manifest <id>` and `validate manifest <id>` read that version, the newest
+when it holds several; `official:<id>@<version>` names one. `clyote create manifest` also writes a manifest of
 your own from an API ([manifest helpers](#manifest-helpers)), also under the name of a published one.
 `official` is not a name for a manifest.
 
@@ -522,6 +520,24 @@ your own from an API ([manifest helpers](#manifest-helpers)), also under the nam
 - **A plan.** `create pipeline --plan` downloads and checks the same files, says what it would write and
   writes nothing.
 
+### Copying a published manifest
+
+Using a published source needs no copy. Copy one when you want to change it:
+
+```sh
+clyote create manifest --from official:github                   # manifests/github/
+clyote create manifest my-github --from official:github@0.1.0   # manifests/my-github/, id my-github
+```
+
+The copy is yours: it gets no new versions. A Pipeline reads it with `manifest: <name>`; the Pipelines
+that name `official:<id>@<version>` do not change. Without a version it takes the version the registry
+lists as the newest this binary supports. A version the project holds is copied from the project,
+with no network. The `registry.json` written beside the copy says where it came from (`copied_from`)
+and its licence, and keeps an experimental source experimental. A file that is there is not written
+over (`CLY-SOURCE-PULL-REPLACE-REQUIRED`): choose another name, or pass `--force`. `--plan` says what
+would be written and writes nothing. `--from-registry` of 0.1.0 and 0.1.1,
+`create manifest <id> --from-registry`, is the same as `--from official:<id>`.
+
 ## Manifest helpers
 
 - `clyote create manifest NAME --url https://<host>/ --stream NAME=PATH` writes a native manifest
@@ -553,6 +569,8 @@ your own from an API ([manifest helpers](#manifest-helpers)), also under the nam
   are `CLY-MANIFEST-CREATE-ID-INVALID`, `-BASE-URL-INVALID`, `-STREAM-INVALID`, `-REQUEST-INVALID`,
   `-AUTH-INVALID` and `-DOCUMENTATION-INVALID`. To start a connector from documentation, see
   [Create a manifest from documentation](../operations/create-a-manifest.md).
+- `clyote create manifest [NAME] --from official:ID[@VERSION]` starts from a
+  [published manifest](#copying-a-published-manifest) instead, and reads no API.
 - `clyote create manifest NAME --from-openapi FILE|URL` derives a draft manifest from the GET
   operations of an OpenAPI 3 document, a file or an `https://` address. What the draft could not carry
   over goes to stderr, one `openapi gap:` line each. A relative `servers[0].url` of a document read from

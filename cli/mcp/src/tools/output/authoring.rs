@@ -227,6 +227,8 @@ fn source_pull() -> Value {
             "replaced": {"type": "boolean"},
             "previous_version": text_or_null(),
             "unchanged": {"type": "boolean", "description": "The project already held these bytes."},
+            "from": {"type": "string", "description": "The published version copied, `official:<id>@<version>`."},
+            "next": {"type": "string", "description": "What the copy is and how a Pipeline reads it."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."}
         }),
         &[

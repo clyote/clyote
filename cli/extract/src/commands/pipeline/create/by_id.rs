@@ -115,7 +115,7 @@ fn published(dir: &Path, mut named: Named, wanted: Option<&str>) -> Result<Named
                 fetched = Some(published);
                 version
             }
-            Err(refusal) => match newest_held(dir, &id) {
+            Err(refusal) => match source::newest_held(dir, &id).map(|held| held.version) {
                 Some(version) if refusal.code == "CLY-SOURCE-PULL-OFFLINE" => {
                     named.warning = Some(format!(
                         "The registry of manifests could not be reached: took {}{id}@{version}, which this project holds.",
@@ -175,25 +175,6 @@ fn check_files(dir: &Path, taken: &Official, published: &Published) -> Result<()
         }
     }
     Ok(())
-}
-
-/// The newest version of `id` the project holds whole.
-fn newest_held(dir: &Path, id: &str) -> Option<String> {
-    let folder = dir.join("manifests").join(official::FOLDER).join(id);
-    std::fs::read_dir(folder)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter_map(|version| Some((Version::parse(&version)?, version)))
-        .filter(|(_, version)| {
-            let held = Official {
-                id: id.to_owned(),
-                version: version.clone(),
-            };
-            official::held(dir, &held)
-        })
-        .max_by_key(|(number, _)| *number)
-        .map(|(_, version)| version)
 }
 
 /// Whether `id` is also a published source: known with no network, taken by the project already,

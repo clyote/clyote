@@ -1000,6 +1000,8 @@ fn usual_next(
     body: &Value,
 ) -> Option<&'static str> {
     let asked = |argument| arguments.get(argument) == Some(&Value::Bool(true));
+    // A call that copies a published manifest, by either argument.
+    let copies = || asked("from_registry") || arguments.contains_key("from");
     let planned = asked("plan") || status == "confirm_required";
     let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
     let ops_writes = name.starts_with("ops_")
@@ -1065,13 +1067,15 @@ fn usual_next(
         ("ok", "query") if rows_are_missing(body) => {
             "Not every row of the result is here: aggregate or narrow the SELECT, or raise `max_records` or `max_bytes`. Every row was read and counted."
         }
-        ("ok", "create_manifest") if asked("from_registry") && planned && effects_allowed => {
-            "Nothing was written. Call again without `plan` to download the manifest."
+        ("ok", "create_manifest") if copies() && planned && effects_allowed => {
+            "Nothing was written. Call again without `plan` to copy the manifest."
         }
-        ("ok", "create_manifest") if asked("from_registry") && planned => {
-            "Nothing was written. The person adds it with create pipeline --source."
+        ("ok", "create_manifest") if copies() && planned => {
+            "Nothing was written. To use the published source as it is, call create_pipeline with `source`: no copy is needed."
         }
-        ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
+        ("ok", "create_manifest") if copies() => {
+            "The copy gets no new versions. Call create_pipeline with `source` as the `id` of the copy, or write `manifest:` with it in the Pipeline."
+        }
         ("ok", "create_manifest")
             if arguments.contains_key("from_openapi") && manifest_holds(body, PLACEHOLDER_HOST) =>
         {
