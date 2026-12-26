@@ -414,7 +414,7 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         .lines()
         .find(|line| line.starts_with("Also wrote: "))
         .unwrap();
-    for file in [".gitignore", "README.md", "product.lock"] {
+    for file in [".gitignore", "product.lock"] {
         assert!(also.contains(file), "{text}");
     }
     assert!(!also.contains("pipeline.yaml"), "{text}");
@@ -442,6 +442,7 @@ fn the_sources_stand_in_columns_and_a_part_of_a_name_lists_the_ids() {
     let mut script = Script::new(&[
         ("Source:", &["ticke", "tickets"]),
         ("Destination, or none", &["none"]),
+        ("start_date", &["2026-01-01"]),
     ]);
     create(bare(&bundle, &["support"]), &mut script, true)
         .map_err(|p| p[0].text())

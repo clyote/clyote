@@ -1,9 +1,8 @@
 //! The load of one stream of a Pipeline, as `sample --stream` asks for it.
 use super::{
-    Identity, LoadPorts, LoadScope, load_merged, load_source_only, narrow_to_stream, read_pipeline,
-    selected_stream_label, written_of,
+    Identity, LoadPorts, LoadScope, ValidatedConfiguration, ValidationFailure, load_merged,
+    load_source_only, narrow_to_stream, read_pipeline, selected_stream_label, written_of,
 };
-use crate::{ValidatedConfiguration, ValidationFailure};
 use serde_json::Value;
 use std::path::Path;
 
