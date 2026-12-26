@@ -578,14 +578,6 @@ pub trait Harness {
     fn republishes_deduplicated_view(&self) -> bool {
         false
     }
-
-    /// Whether an empty overwrite that the destination refuses is reported under its own code
-    /// (`empty_overwrite_rejected`, `CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED`). A destination that
-    /// refuses it under the generic `execution_failed` says `false`, and the scenario asserts that
-    /// code instead: the refusal itself, a failed run and a view that did not change, is the same.
-    fn names_empty_overwrite_refusal(&self) -> bool {
-        true
-    }
 }
 
 /// A scenario of the suite.
@@ -935,18 +927,11 @@ fn empty_run(harness: &mut dyn Harness, pair: Pair) {
     let report = harness.run(&RunRequest::new("run-2"));
     if pair.replaces() {
         assert_eq!(report.exit, Some(3), "{context}: {report:?}");
-        if harness.names_empty_overwrite_refusal() {
-            assert!(
-                report.mentions("empty_overwrite_rejected")
-                    || report.mentions("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED"),
-                "{context}: an empty overwrite names its refusal: {report:?}"
-            );
-        } else {
-            assert_eq!(
-                report.json["code"], "execution_failed",
-                "{context}: the generic code this destination refuses under: {report:?}"
-            );
-        }
+        assert!(
+            report.mentions("empty_overwrite_rejected")
+                || report.mentions("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED"),
+            "{context}: an empty overwrite names its refusal: {report:?}"
+        );
         assert_view(harness, &context, pair, &[first_rows()]);
     } else {
         assert_succeeded(&report, &context);
