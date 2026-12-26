@@ -959,3 +959,82 @@ fn the_next_commands_name_the_file_where_names_are_looked_up_elsewhere() {
     let why = why.unwrap();
     assert!(why.starts_with("CLYOTE_CONFIG_LOCATION"), "{why}");
 }
+
+/// The shape of the published sources one schema cannot hold: `id` is a number in one stream and
+/// text in another, and `login` is a column of one stream only.
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
+const UNLIKE_STREAMS: &str = "\
+api_version: clyote/v1
+kind: manifest
+id: tickets
+version: 0.1.0
+config_schema:
+  type: object
+  additionalProperties: false
+  required: [api_key]
+  properties:
+    api_key: {type: string, secret: true}
+base_url: https://api.example.com/v1/
+auth:
+  type: api_key
+  header: X-Api-Key
+  token: \"{{ config.api_key }}\"
+streams:
+  - name: users
+    path: users
+    records_path: [data]
+    primary_key: [id]
+    schema:
+      type: object
+      properties: {id: {type: integer}, login: {type: string}}
+  - name: groups
+    path: groups
+    records_path: [data]
+    primary_key: [id]
+    schema:
+      type: object
+      properties: {id: {type: string}, title: {type: string}}
+";
+
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
+#[test]
+fn streams_unlike_each_other_are_created_into_duckdb_each_with_its_own_columns() {
+    let bundle = Bundle::new();
+    std::fs::write(
+        bundle.0.join("manifests/tickets/manifest.yaml"),
+        UNLIKE_STREAMS,
+    )
+    .unwrap();
+    let dir = bundle.0.to_string_lossy().into_owned();
+    let database = format!("path={}/app.duckdb", bundle.0.display());
+    let args = Wrapper::parse_from([
+        "create",
+        "support",
+        "--source",
+        "tickets",
+        "--source-secret",
+        "api_key=env:TICKETS_API_KEY",
+        "--destination",
+        "duckdb",
+        "--destination-value",
+        &database,
+        "--stream",
+        "users",
+        "--stream",
+        "groups",
+        "--dir",
+        &dir,
+    ])
+    .args;
+    // `create` loads the Pipeline it is about to write, so what it wrote is what a run reads.
+    create(args, &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let pipeline = written(&bundle);
+    assert!(pipeline.contains("name: users"), "{pipeline}");
+    assert!(pipeline.contains("name: groups"), "{pipeline}");
+    assert!(
+        !pipeline.contains("schema:") && !pipeline.contains("stream_schemas"),
+        "the manifest declares the columns: {pipeline}"
+    );
+}
