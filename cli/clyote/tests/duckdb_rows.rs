@@ -63,18 +63,22 @@ streams:
             ),
         );
         let host = endpoint.trim_start_matches("http://").to_owned();
-        for (id, destination) in [
+        // Only a destination that names tables takes a prefix for them.
+        for (id, destination, prefix) in [
             (
                 "duck",
                 "  manifest: duckdb\n  config:\n    path: warehouse/shop.duckdb\n",
+                "  table_prefix: clyote\n",
             ),
             (
                 "flat",
                 "  manifest: local\n  config:\n    path: data\n    format: parquet\n",
+                "",
             ),
             (
                 "broken",
                 "  manifest: duckdb\n  config:\n    path: notes/shop.duckdb\n",
+                "  table_prefix: clyote\n",
             ),
         ] {
             project.write(
@@ -90,8 +94,7 @@ source:
 destination:
 {destination}output:
   write_mode: overwrite
-  table_prefix: clyote
-streams:
+{prefix}streams:
   - name: items
     sync_mode: full_refresh
 "
