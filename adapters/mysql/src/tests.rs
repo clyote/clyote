@@ -472,3 +472,22 @@ fn mysql_a_widening_statement_changes_one_column_and_keeps_it_nullable() {
     let statement = sql::modify_column("clyote_items", &hostile);
     assert!(statement.contains("`a``; DROP TABLE x; --`"), "{statement}");
 }
+
+#[test]
+fn each_stream_has_the_columns_of_its_own_schema() {
+    let config = crate::config::Config::parse(&json!({
+        "type": "mysql", "host": "db.example.test", "database": "analytics", "username": "loader",
+        "password_secret": "env:PASSWORD",
+        "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+        "stream_schemas": {"tags": {"type": "object", "properties": {"id": {"type": "string"}}}},
+    }))
+    .unwrap_or_else(|path| panic!("{path}"));
+    let kind = |stream: &str| {
+        sql::columns(&config.for_stream(stream).schema)
+            .unwrap()
+            .first()
+            .map(|column| column.kind)
+    };
+    assert_eq!(kind(r#"[null,"orders"]"#), Some(Kind::Integer));
+    assert_eq!(kind(r#"[null,"tags"]"#), Some(Kind::Text));
+}

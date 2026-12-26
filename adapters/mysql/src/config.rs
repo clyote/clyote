@@ -1,10 +1,12 @@
 use crate::{DESTINATION_TYPE, sql};
 use clyote_core::commit::{SourceSyncMode, WriteMode};
-use clyote_core::destinations::{self, DestinationContract, LoadedDestination, StreamSelection};
+use clyote_core::destinations::{
+    self, DestinationContract, LoadedDestination, StreamSchemas, StreamSelection,
+};
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::{Diagnostic, ValidatedConfiguration};
 use serde_json::{Value, json};
-use std::{any::Any, net::IpAddr, sync::Arc};
+use std::{any::Any, borrow::Cow, net::IpAddr, sync::Arc};
 
 pub(crate) const FIELDS: &[&str] = &[
     "type",
@@ -18,8 +20,10 @@ pub(crate) const FIELDS: &[&str] = &[
     "write_mode",
     "schema",
     "reject_empty_overwrite",
+    "stream_schemas",
 ];
 
+#[derive(Clone)]
 pub(crate) struct Config {
     pub host: String,
     pub port: u16,
@@ -31,6 +35,8 @@ pub(crate) struct Config {
     pub mode: WriteMode,
     pub schema: Value,
     pub reject_empty: bool,
+    /// The schema of each stream that has columns of its own.
+    pub stream_schemas: StreamSchemas,
 }
 
 impl Config {
@@ -100,6 +106,10 @@ impl Config {
             .ok_or("/schema")?;
         sql::columns(schema).map_err(|_| "/schema")?;
         jsonschema::validator_for(schema).map_err(|_| "/schema")?;
+        let stream_schemas = StreamSchemas::parse(object, |schema| {
+            sql::columns(schema).is_ok() && jsonschema::validator_for(schema).is_ok()
+        })
+        .map_err(|_| "/stream_schemas")?;
         Ok(Self {
             host: host.into(),
             port,
@@ -114,7 +124,19 @@ impl Config {
                 .get("reject_empty_overwrite")
                 .map_or(Some(true), Value::as_bool)
                 .ok_or("/reject_empty_overwrite")?,
+            stream_schemas,
         })
+    }
+
+    /// The settings as they stand for one stream: its own schema when it has one.
+    pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        match self.stream_schemas.of(stream) {
+            Some(schema) => Cow::Owned(Self {
+                schema: schema.clone(),
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
     }
 
     pub fn from_loaded(loaded: &ValidatedConfiguration) -> Option<&Self> {
@@ -301,6 +323,7 @@ impl DestinationContract for Contract {
                     "table_prefix": {"type": "string", "default": "clyote"},
                     "write_mode": {"type": "string"},
                     "schema": {"type": "object"},
+                    "stream_schemas": {"type": "object", "additionalProperties": {"type": "object"}},
                     "reject_empty_overwrite": {"type": "boolean", "default": true}
                 }
             }
@@ -338,9 +361,14 @@ impl DestinationContract for Contract {
                 errors.push(error);
             }
             if destinations::is_deduplicated(config.mode) {
+                let of_stream = stream
+                    .name
+                    .as_deref()
+                    .map_or(Cow::Borrowed(&config), |name| config.for_stream(name));
                 match &stream.primary_key {
                     Ok(Some(paths)) if !paths.is_empty() => {
-                        if !clyote_core::mapping::primary_key_paths_exist(&config.schema, paths) {
+                        if !clyote_core::mapping::primary_key_paths_exist(&of_stream.schema, paths)
+                        {
                             errors.push(diagnostic(
                                 "CLY-PRIMARY-KEY-SCHEMA-MISMATCH",
                                 "/schema",
@@ -356,7 +384,7 @@ impl DestinationContract for Contract {
                 }
                 if let Some(cursor) = &stream.cursor
                     && let Some(error) = cursor.typing_diagnostic(
-                        clyote_core::dedup::declared_cursor(&config.schema, &cursor.field),
+                        clyote_core::dedup::declared_cursor(&of_stream.schema, &cursor.field),
                     )
                 {
                     errors.push(error);
