@@ -560,6 +560,13 @@ fn said(code: &str, block: &str) -> Said {
         details.insert(0, std::mem::replace(&mut cause, note));
         action = Some(clyote_core::execution::UNANSWERED_ACTION.to_owned());
     }
+    // The stream a key may not read says what to do better than the status does.
+    if let Some(at) = details
+        .iter()
+        .position(|line| line.starts_with(clyote_core::execution::MAY_NOT_READ))
+    {
+        action = Some(details.remove(at));
+    }
     let status: Option<u16> = details
         .iter()
         .find_map(|line| line.strip_prefix("status="))

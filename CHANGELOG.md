@@ -28,6 +28,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - OAuth `scopes` are sent as one field, `scope`, with the values separated by spaces, as RFC 6749 says; before, one `scopes=` was sent for each, which a strict server ignores or refuses. A `scope` in `refresh_request_body` is sent instead of the list.
 - A transform whose SQL and `schema` differ names the columns when `run` refuses it.
 - `clyote sample` of a stream read in date windows goes on past the empty ones to its first records (at most 24 of them for each stream), says which dates it read, and reports `windows_remaining` when others are left. `--json` names those dates in `dates_read`.
+- A source that answers 401 or 403 is quoted: the first 200 characters of its message, on one line, with secrets masked. A 403 to a key names the stream it may not read.
 
 ### Removed
 

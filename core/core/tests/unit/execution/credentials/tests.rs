@@ -19,6 +19,23 @@ fn the_note_names_each_secret_and_its_reference() {
 }
 
 #[test]
+fn a_403_to_a_key_says_which_stream_it_may_not_read() {
+    let references = BTreeMap::from([(
+        "api_key".to_owned(),
+        SecretRef::from_backend("env:SHOP_KEY".to_owned()),
+    )]);
+    assert_eq!(
+        note_of(403, &references, false, Some("charges")).as_deref(),
+        Some(
+            "The key is accepted but may not read `charges`: give it that right, or remove the \
+             stream.\nSecrets the source used: `api_key` (env:SHOP_KEY)."
+        )
+    );
+    let refused_key = note_of(401, &references, false, Some("charges")).unwrap();
+    assert!(!refused_key.contains("charges"), "{refused_key}");
+}
+
+#[test]
 fn a_source_with_no_key_says_how_to_add_one_without_being_certain() {
     let said = words(403, &BTreeMap::new(), true).expect("a source with no key");
     assert!(said.contains("seems to ask for one"), "{said}");

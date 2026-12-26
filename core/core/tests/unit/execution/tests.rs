@@ -60,6 +60,8 @@ mod partition_concurrency;
 mod partition_values;
 #[path = "tests/preparation.rs"]
 mod preparation;
+#[path = "tests/refused_answer.rs"]
+mod refused_answer;
 #[path = "tests/repair_run.rs"]
 mod repair_run;
 #[path = "tests/request_observer.rs"]

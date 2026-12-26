@@ -14,6 +14,18 @@ use crate::secrets::SecretRef;
 /// The status of the last request a source refused, and what to say beside it.
 static NOTE: Mutex<Option<(u16, String)>> = Mutex::new(None);
 
+/// The stream of the last request a source answered 401 or 403: the parent, when a parent was
+/// refused.
+static ASKED: Mutex<Option<String>> = Mutex::new(None);
+
+/// How the line of a 403 starts that says the key may not read a stream.
+pub const MAY_NOT_READ: &str = "The key is accepted but may not read";
+
+/// A source answered 401 or 403 to a request of `stream`.
+pub(crate) fn answered_no(stream: &str) {
+    *ASKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(stream.to_owned());
+}
+
 /// Note a 401 or 403 of a source that reads `references`; `no_auth` says its manifest sends no
 /// credential.
 pub(crate) fn refused(
@@ -27,8 +39,25 @@ pub(crate) fn refused(
     let Some(status) = status.filter(|status| matches!(status, 401 | 403)) else {
         return;
     };
-    if let Some(note) = words(status, references, no_auth) {
+    let asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if let Some(note) = note_of(status, references, no_auth, asked.as_deref()) {
         *NOTE.lock().unwrap_or_else(PoisonError::into_inner) = Some((status, note));
+    }
+}
+
+/// [`words`], after the line that names the stream of a 403 to a key.
+fn note_of(
+    status: u16,
+    references: &BTreeMap<String, SecretRef>,
+    no_auth: bool,
+    asked: Option<&str>,
+) -> Option<String> {
+    let note = words(status, references, no_auth)?;
+    match asked.filter(|_| status == 403 && !references.is_empty()) {
+        Some(stream) => Some(format!(
+            "{MAY_NOT_READ} `{stream}`: give it that right, or remove the stream.\n{note}"
+        )),
+        None => Some(note),
     }
 }
 

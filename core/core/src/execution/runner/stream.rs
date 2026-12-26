@@ -364,6 +364,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     self.usage
                         .secrets()
                         .message(resolution.rule, &response, &request);
+                let refused = matches!(response.status, 401 | 403);
+                if refused {
+                    execution::credentials::answered_no(&stream.metric_stream);
+                    if diagnostic.source_message.is_none() {
+                        diagnostic.source_message =
+                            self.usage.secrets().answer(&response, &request);
+                    }
+                }
                 last_failure = diagnostic.is_valid().then(|| diagnostic.clone());
                 let action = resolution.action.as_str();
                 // A response whose status is 2xx is parsed whatever a filter says (a
@@ -398,7 +406,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     let mut read = 0usize;
                     let mut sink = [0u8; 4096];
                     // Kept only for a rule whose message quotes the body.
-                    let mut quoted = resolution.rule.message_reads_body().then(Vec::new);
+                    let mut quoted =
+                        (refused || resolution.rule.message_reads_body()).then(Vec::new);
                     let mut body = std::io::Read::take(body, max_bytes as u64 + 1);
                     loop {
                         match std::io::Read::read(&mut body, &mut sink) {
@@ -428,10 +437,15 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             headers: response.headers.clone(),
                             body,
                         };
-                        diagnostic.source_message =
-                            self.usage
-                                .secrets()
-                                .message(resolution.rule, &whole, &request);
+                        diagnostic.source_message = self
+                            .usage
+                            .secrets()
+                            .message(resolution.rule, &whole, &request)
+                            .or_else(|| {
+                                refused
+                                    .then(|| self.usage.secrets().answer(&whole, &request))
+                                    .flatten()
+                            });
                         last_failure = diagnostic.is_valid().then(|| diagnostic.clone());
                     }
                 }

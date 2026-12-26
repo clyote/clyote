@@ -45,7 +45,7 @@ pub(crate) mod concurrency;
 mod conditional_get;
 pub use conditional_get::take_not_modified;
 pub(crate) mod credentials;
-pub use credentials::credential_note;
+pub use credentials::{MAY_NOT_READ, credential_note};
 mod continuation;
 mod cursor;
 pub(crate) use cursor::{CURSOR_FORMAT_REFUSED, refused_format_path};
