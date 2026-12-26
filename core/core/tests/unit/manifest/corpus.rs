@@ -8,9 +8,8 @@
 //! parameters, the component findings, and the two defects of a `config_schema`.
 //!
 //! What it collects:
-//! - every `*.yaml` and `*.yml` file that has a `kind: manifest` line at column 0 (the official
-//!   sources, one folder per published version, the examples of `docs/`, the fixtures of the tests,
-//!   the corpus of the fuzzers);
+//! - every `*.yaml` and `*.yml` file that has a `kind: manifest` line at column 0 (the examples of
+//!   `docs/`, the fixtures of the tests, the corpus of the fuzzers);
 //! - every ```` ```yaml ```` block of a `*.md` page that has such a line.
 //!
 //! What it does not collect: a manifest written inline in a Rust test (those are exercised by the
@@ -168,14 +167,12 @@ fn every_manifest_the_repository_keeps_still_loads() {
 }
 
 /// The collection is not empty by accident (a moved directory, a renamed marker line): it holds
-/// the official sources, the examples of `docs/`, and the fixtures of the tests.
+/// the examples of `docs/` and the fixtures of the tests.
 #[test]
-fn the_corpus_holds_the_official_sources_the_examples_and_the_fixtures() {
+fn the_corpus_holds_the_examples_and_the_fixtures() {
     let origins: Vec<String> = corpus().into_iter().map(|(origin, _)| origin).collect();
     for expected in [
-        "sources/api/0.1.0/manifest.yaml",
-        "sources/gtfs-realtime/0.1.0/manifest.yaml",
-        "sources/pokeapi/0.1.0/manifest.yaml",
+        "core/core/tests/fixtures/github/manifests/github/manifest.yaml",
         "docs/examples/streaming-source/manifest.yaml",
         "core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml",
         "docs/examples/shop-transform/manifests/shop/manifest.yaml",
@@ -186,34 +183,10 @@ fn the_corpus_holds_the_official_sources_the_examples_and_the_fixtures() {
         );
     }
     assert!(
-        origins.len() >= 20,
+        origins.len() >= 15,
         "only {} manifests in the corpus: {origins:?}",
         origins.len()
     );
-}
-
-/// Every published version of every official source is in the corpus, whatever its folder holds
-/// now: the index is the list of what users can pin, and each of them must keep loading.
-#[test]
-fn every_published_version_of_the_index_is_in_the_corpus() {
-    let root = repository();
-    let index: Value =
-        serde_json::from_slice(&std::fs::read(root.join("sources/index.json")).unwrap())
-            .expect("sources/index.json is JSON");
-    let origins: Vec<String> = corpus().into_iter().map(|(origin, _)| origin).collect();
-    let mut listed = 0;
-    for (id, source) in index["sources"].as_object().expect("a sources object") {
-        for entry in source["versions"].as_array().expect("a versions list") {
-            let version = entry["version"].as_str().expect("a version");
-            let manifest = format!("sources/{id}/{version}/manifest.yaml");
-            assert!(
-                origins.contains(&manifest),
-                "{manifest} is published in the index but is not in the corpus"
-            );
-            listed += 1;
-        }
-    }
-    assert!(listed >= 3, "the index lists {listed} versions");
 }
 
 /// A manifest the loader refuses is reported, and one it accepts is not: the check can fail.

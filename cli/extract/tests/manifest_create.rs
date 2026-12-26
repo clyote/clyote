@@ -852,15 +852,19 @@ fn a_manifest_file_from_elsewhere_gets_no_secret_of_the_bundle() {
 }
 
 #[test]
-fn the_name_of_a_shipped_manifest_is_refused_before_a_file_is_written() {
+fn the_name_of_a_source_type_is_refused_before_a_file_is_written() {
+    // Only a type this build ships takes its name: the published APIs do not.
+    if !clyote_destinations::READS_FILES {
+        return;
+    }
     let workspace = Workspace::new();
-    for (name, more) in [
-        ("pokeapi", &["--offline"][..]),
-        ("pokeapi", &["--offline", "--plan"][..]),
+    for more in [
+        &["--offline"][..],
+        &["--offline", "--plan"][..],
         // Refused before a request: this host does not resolve.
-        ("pokeapi", &["--force"][..]),
+        &["--force"][..],
     ] {
-        let mut arguments = vec!["create", "manifest", name];
+        let mut arguments = vec!["create", "manifest", "files"];
         arguments.extend(["--url", "https://api.example.invalid/v1/"]);
         arguments.extend(["--stream", "orders=orders"]);
         arguments.extend_from_slice(more);
@@ -870,4 +874,15 @@ fn the_name_of_a_shipped_manifest_is_refused_before_a_file_is_written() {
         assert!(text.contains("CLY-MANIFEST-ID-AMBIGUOUS"), "{text}");
         assert!(!workspace.path("manifests").exists(), "{text}");
     }
+}
+
+#[test]
+fn a_manifest_written_from_flags_may_take_the_name_of_a_published_one() {
+    let workspace = Workspace::new();
+    let mut arguments = vec!["create", "manifest", "pokeapi"];
+    arguments.extend(["--url", "https://api.example.invalid/v1/"]);
+    arguments.extend(["--stream", "orders=orders", "--offline"]);
+    succeeded(&clyote(&workspace, &arguments), "create manifest pokeapi");
+    assert!(workspace.path("manifests/pokeapi/manifest.yaml").is_file());
+    assert!(!workspace.path("manifests/pokeapi/registry.json").exists());
 }

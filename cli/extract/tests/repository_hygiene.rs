@@ -7,7 +7,9 @@
 //! (d) a planning label: `epic` or `sprint` followed by a number, such as the name of a folder
 //!     after the plan that produced it. A file says what it does, not which plan asked for it.
 //!
-//! The domain guard (`the_repository_names_no_api_or_business_domain`) is described at the end.
+//! The domain guard (`the_repository_names_no_api_or_business_domain`) is described at the end,
+//! and so is the guard that keeps the manifests of APIs out of the program
+//! (`no_manifest_of_an_api_is_outside_the_tests_and_the_docs`).
 //!
 //! The allowlists below give a reason per entry. A file-specific entry that no longer matches
 //! fails the test, so the lists can only shrink. `checker_reports_each_rule_on_a_bad_fixture`
@@ -374,8 +376,6 @@ note: an epic of 24 chapters, a sprint to the line, topic 7 and depict3
 // `write_the_pending_list` (ignored) regenerates the pending list from today's offenders.
 
 const HYGIENE_DIR: &str = "cli/extract/tests/hygiene/";
-/// User-supplied manifests: they name real services by design.
-const USER_MANIFESTS: &str = "sources/";
 const RULE_SENTENCE: &str = "Source code, tests, fixtures and examples carry no knowledge of a particular API, vendor or \
      business domain, and name data by what Clyote does with it (raw, derived, enriched), never by an \
      architecture's layer names; tools are named clyote transform and clyote enrich. Everything is \
@@ -568,7 +568,7 @@ fn domain_offenders(rules: &[Rule]) -> Vec<(String, Vec<(usize, String)>)> {
     let root = workspace_root();
     let mut offenders = Vec::new();
     for file in tracked_files(&root) {
-        if file == SELF_PATH || file.starts_with(HYGIENE_DIR) || file.starts_with(USER_MANIFESTS) {
+        if file == SELF_PATH || file.starts_with(HYGIENE_DIR) {
             continue;
         }
         let bytes = fs::read(root.join(&file))
@@ -875,18 +875,11 @@ const REFUSED_WORDING: &[(&str, &[&str])] = &[
 
 /// Minimal file-level exceptions: `(file, rule, reason)`. Every entry must still match a tracked
 /// file so the list can only shrink.
-const ALLOWED_WORDING_IN_FILE: &[(&str, &str, &str)] = &[
-    (
-        "sources/gtfs-realtime/gtfs-realtime.proto",
-        "real-time",
-        "the upstream GTFS Realtime proto, kept verbatim: its comments use the word for the feed",
-    ),
-    (
-        "docs/README.md",
-        "real-time",
-        "links to the existing filename operations/near-real-time.md",
-    ),
-];
+const ALLOWED_WORDING_IN_FILE: &[(&str, &str, &str)] = &[(
+    "docs/README.md",
+    "real-time",
+    "links to the existing filename operations/near-real-time.md",
+)];
 
 /// Names of third-party specifications that contain a refused word. They name a format Clyote
 /// reads; they claim nothing about Clyote's latency.
@@ -1011,4 +1004,130 @@ A retried window is not published twice; waits cost no real time.
             "rule {rule} not reported for {text:?}; found: {found:?}"
         );
     }
+}
+
+// ---- the manifests of APIs -----------------------------------------------------------------------
+//
+// The manifest of an API is published in `clyote/clyote-sources`, not held here: nothing outside
+// `tests/` and the documentation is a manifest that reads a real service. The program downloads the
+// one a person names.
+
+/// Whether `host` cannot be a real service: a name reserved for documentation or tests (RFC 2606,
+/// RFC 6761), this machine, a name with no dot, or a place a script or a template fills in.
+fn is_stand_in_host(host: &str) -> bool {
+    let Some((_, last)) = host.rsplit_once('.') else {
+        return true;
+    };
+    host.contains(['{', '}', '$', '@', '<', '>'])
+        || host == "127.0.0.1"
+        || RESERVED_DOMAINS.iter().any(|domain| {
+            host == *domain
+                || host
+                    .strip_suffix(domain)
+                    .is_some_and(|sub| sub.ends_with('.'))
+        })
+        || RESERVED_TLDS.contains(&last)
+}
+
+/// The hosts of the real services that a manifest in `text` reads: a file, or a string of a script
+/// or of source code with its line ends written as `\n`, that declares `kind: manifest` and gives a
+/// `base_url`.
+fn real_manifest_hosts(text: &str) -> Vec<String> {
+    let text = text.replace("\\n", "\n");
+    let declares = text.lines().any(|line| {
+        line.trim() == "kind: manifest"
+            || line.contains(r#""kind": "manifest""#)
+            || line.contains(r#""kind":"manifest""#)
+    });
+    if !declares {
+        return Vec::new();
+    }
+    let mut hosts = Vec::new();
+    for line in text.lines() {
+        let yaml = line.trim_start().strip_prefix("base_url:");
+        let json = line.split_once(r#""base_url":"#).map(|(_, rest)| rest);
+        let Some(value) = yaml.or(json) else {
+            continue;
+        };
+        let value = value.trim_start().trim_start_matches(['"', '\'', '\\']);
+        let Some(rest) = value
+            .strip_prefix("https://")
+            .or_else(|| value.strip_prefix("http://"))
+        else {
+            continue;
+        };
+        let host: String = rest
+            .chars()
+            .take_while(|c| !matches!(c, '/' | ':' | '?' | '"' | '\'' | '\\') && !c.is_whitespace())
+            .collect();
+        if !is_stand_in_host(&host) {
+            hosts.push(host);
+        }
+    }
+    hosts
+}
+
+#[test]
+fn no_manifest_of_an_api_is_outside_the_tests_and_the_docs() {
+    let root = workspace_root();
+    let found: Vec<String> = tracked_files(&root)
+        .into_iter()
+        .filter(|file| {
+            !file
+                .split('/')
+                .any(|part| part == "tests" || part == "docs")
+                && !file.ends_with(".md")
+        })
+        .flat_map(|file| {
+            let bytes = fs::read(root.join(&file))
+                .unwrap_or_else(|error| panic!("tracked file {file} cannot be read: {error}"));
+            real_manifest_hosts(&String::from_utf8_lossy(&bytes))
+                .into_iter()
+                .map(move |host| format!("{file}: {host}"))
+        })
+        .collect();
+    assert!(
+        found.is_empty(),
+        "the manifest of an API is published in clyote/clyote-sources; test data goes under tests/:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_manifest_guard_finds_a_real_service_and_passes_a_stand_in() {
+    let manifest = |url: &str| format!("kind: manifest\nid: items\nbase_url: {url}\n");
+    assert_eq!(
+        real_manifest_hosts(&manifest("https://api.shop.io/v1/")),
+        ["api.shop.io"]
+    );
+    assert_eq!(
+        real_manifest_hosts(r#"{"kind": "manifest", "base_url": "https://api.shop.io"}"#),
+        ["api.shop.io"]
+    );
+    // Written inside a string of source code.
+    assert_eq!(
+        real_manifest_hosts(r#""\nkind: manifest\nbase_url: \"https://api.shop.io/\"\n""#),
+        ["api.shop.io"]
+    );
+    for stand_in in [
+        "https://api.example.com/v1/",
+        "https://example.org",
+        "http://127.0.0.1:8765/",
+        "http://localhost:80/",
+        "http://{host}/",
+        "\"$PROOF_FIXTURE_BASE_URL\"",
+        "https://api.example.invalid/",
+    ] {
+        assert!(
+            real_manifest_hosts(&manifest(stand_in)).is_empty(),
+            "{stand_in}"
+        );
+    }
+    // A host that only ends like a reserved one is real.
+    assert_eq!(
+        real_manifest_hosts(&manifest("https://notexample.com/")),
+        ["notexample.com"]
+    );
+    // No manifest: an address alone says nothing.
+    assert!(real_manifest_hosts("base_url: https://api.shop.io/v1/\n").is_empty());
 }

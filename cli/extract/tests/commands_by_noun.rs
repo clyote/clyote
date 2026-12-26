@@ -1,6 +1,9 @@
 //! The commands that list and show manifests, destinations and pipelines (`list manifests`,
 //! `show manifest`, `list destinations`, `show destination`, `list pipelines`). Golden text and
-//! `--json` of each reading command.
+//! `--json` of each reading command. The published manifests come from a server of this machine.
+#[path = "support/registry.rs"]
+mod registry;
+
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -10,6 +13,7 @@ fn clyote(dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env_remove("CLYOTE_CONFIG_DIR")
+        .env(registry::VARIABLE, registry::url())
         .output()
         .expect("clyote binary runs")
 }
@@ -85,7 +89,7 @@ fn write(root: &Path, relative: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-fn shipped_pokeapi() -> String {
+fn published_pokeapi() -> String {
     std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
@@ -93,22 +97,22 @@ fn shipped_pokeapi() -> String {
     .unwrap()
 }
 
-/// A bundle with a local manifest of its own and a local manifest that shadows the shipped one.
+/// A bundle with a manifest of its own and an edited copy of a published one.
 fn bundle() -> Scratch {
     let scratch = Scratch::new("bundle");
     write(&scratch.0, "manifests/tickets/manifest.yaml", TICKETS);
     write(
         &scratch.0,
         "manifests/pokeapi/manifest.yaml",
-        &format!("{}# edited locally\n", shipped_pokeapi()),
+        &format!("{}# edited locally\n", published_pokeapi()),
     );
     scratch
 }
 
-/// The `versions` of `pokeapi` that the index of this release lists.
-fn pokeapi_versions() -> Value {
+/// The `versions` of each id the test registry publishes.
+fn published_versions() -> Value {
     json!([
-        {"version": "0.1.0", "min_clyote": "0.1.0", "date": "2026-12-25", "supported": true}
+        {"version": "0.1.0", "min_clyote": "0.1.0", "date": registry::DATE, "supported": true}
     ])
 }
 
@@ -134,74 +138,39 @@ fn built_types() -> Vec<&'static str> {
     .collect()
 }
 
-/// A shipped API manifest that no bundle of these tests changes: its id, the version this build
-/// ships, and the `(version, date)` of each version the index of this release lists. All are
-/// experimental. `pokeapi` is stable and has rows of its own.
-type Shipped = (
-    &'static str,
-    &'static str,
-    &'static [(&'static str, &'static str)],
-);
-
-/// The one version each of them publishes.
-const PUBLISHED: &[(&str, &str)] = &[("0.1.0", "2026-12-25")];
-
-const SHIPPED: &[Shipped] = &[
-    ("github", "0.1.0", PUBLISHED),
-    ("google-ads", "0.1.0", PUBLISHED),
-    ("google-analytics", "0.1.0", PUBLISHED),
-    ("hubspot", "0.1.0", PUBLISHED),
-    ("jira", "0.1.0", PUBLISHED),
-    ("meta-ads", "0.1.0", PUBLISHED),
-    ("notion", "0.1.0", PUBLISHED),
-    ("salesforce", "0.1.0", PUBLISHED),
-    ("shopify", "0.1.0", PUBLISHED),
-    ("slack", "0.1.0", PUBLISHED),
-    ("stripe", "0.1.0", PUBLISHED),
-    ("zendesk", "0.1.0", PUBLISHED),
-];
+/// The ids the test registry publishes, and what it says of each.
+const PUBLISHED: &[(&str, &str)] = &[("github", "experimental"), ("pokeapi", "stable")];
 
 /// Every id `list manifests` has in a bundle that holds the manifests `local`, in its order.
 fn listed(local: &[&'static str]) -> Vec<&'static str> {
     let mut ids = built_types();
-    ids.extend(SHIPPED.iter().map(|(id, ..)| *id));
-    ids.push("pokeapi");
+    ids.extend(PUBLISHED.iter().map(|(id, _)| *id));
     ids.extend(local);
     ids.sort_unstable();
     ids.dedup();
     ids
 }
 
-/// The text row of a [`SHIPPED`] manifest.
-fn shipped_row((id, version, published): &Shipped) -> String {
-    let available: Vec<&str> = published.iter().map(|(version, _)| *version).collect();
-    format!(
-        "{id}\t{version}\tmanifest\tshipped\t-\t{}\texperimental\n",
-        available.join(",")
-    )
+/// The text row of a published manifest the bundle does not hold.
+fn published_row((id, stability): &(&str, &str)) -> String {
+    format!("{id}\t0.1.0\tmanifest\tregistry\t-\t0.1.0\t{stability}\n")
 }
 
 /// The same for `--json`.
-fn shipped_json((id, version, published): &Shipped) -> Value {
-    let versions: Vec<Value> = published
-        .iter()
-        .map(|(version, date)| {
-            json!({"version": version, "min_clyote": "0.1.0", "date": date, "supported": true})
-        })
-        .collect();
-    json!({"id": id, "version": version, "kind": "manifest", "origin": "shipped", "path": null,
-           "shadows_shipped": false, "stability": "experimental", "versions": versions})
+fn published_json((id, stability): &(&str, &str)) -> Value {
+    json!({"id": id, "version": "0.1.0", "kind": "manifest", "origin": "registry", "path": null,
+           "shadows_shipped": false, "stability": stability, "versions": published_versions()})
 }
 
 /// The text of `list manifests`: the header, `rows` for the manifests it names, the rows of the
-/// [`SHIPPED`] ones, and a row of a shipped source type for every other id.
+/// [`PUBLISHED`] ones, and a row of a shipped source type for every other id.
 fn listing(rows: &[(&str, &str)], local: &[&'static str]) -> String {
     let mut text = "ID\tVERSION\tKIND\tORIGIN\tPATH\tAVAILABLE\tSTABILITY\n".to_owned();
     for id in listed(local) {
         let given = rows.iter().find(|(known, _)| *known == id);
-        match (given, SHIPPED.iter().find(|(known, ..)| *known == id)) {
+        match (given, PUBLISHED.iter().find(|(known, _)| *known == id)) {
             (Some((_, row)), _) => text.push_str(row),
-            (None, Some(shipped)) => text.push_str(&shipped_row(shipped)),
+            (None, Some(published)) => text.push_str(&published_row(published)),
             (None, None) => text.push_str(&format!("{id}\t-\t{id}\tshipped\t-\t-\t-\n")),
         }
     }
@@ -215,8 +184,8 @@ fn sources_json(rows: &[(&str, Value)], local: &[&'static str]) -> Value {
         .map(|id| {
             rows.iter().find(|(known, _)| *known == id).map_or_else(
                 || {
-                    if let Some(shipped) = SHIPPED.iter().find(|(known, ..)| *known == id) {
-                        return shipped_json(shipped);
+                    if let Some(published) = PUBLISHED.iter().find(|(known, _)| *known == id) {
+                        return published_json(published);
                     }
                     json!({"id": id, "version": null, "kind": id, "origin": "shipped",
                            "path": null, "shadows_shipped": false, "versions": [],
@@ -233,23 +202,12 @@ fn source_list_text_and_json() {
     let empty = Scratch::new("empty");
     let output = clyote(&empty.0, &["list", "manifests"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(
-        stdout(&output),
-        listing(
-            &[(
-                "pokeapi",
-                "pokeapi\t0.1.0\tmanifest\tshipped\t-\t0.1.0\tstable\n"
-            )],
-            &[]
-        )
-    );
+    assert_eq!(stdout(&output), listing(&[], &[]));
+    assert!(stderr(&output).is_empty(), "{}", stderr(&output));
     let output = clyote(&empty.0, &["--json", "list", "manifests"]);
-    let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
-        "origin": "shipped", "path": null, "shadows_shipped": false,
-        "versions": pokeapi_versions(), "stability": "stable"});
     assert_eq!(
         json_of(&output),
-        json!({"schema_version": 1, "sources": sources_json(&[("pokeapi", pokeapi)], &[])})
+        json!({"schema_version": 1, "sources": sources_json(&[], &[])})
     );
 
     let bundle = bundle();
@@ -260,7 +218,7 @@ fn source_list_text_and_json() {
             &[
                 (
                     "pokeapi",
-                    "pokeapi\t0.1.0\tmanifest\tlocal (shadows shipped)\tmanifests/pokeapi/manifest.yaml\t0.1.0\t-\n"
+                    "pokeapi\t0.1.0\tmanifest\tlocal\tmanifests/pokeapi/manifest.yaml\t0.1.0\t-\n"
                 ),
                 (
                     "tickets",
@@ -272,8 +230,8 @@ fn source_list_text_and_json() {
     );
     let output = clyote(&bundle.0, &["--json", "list", "manifests"]);
     let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
-        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": true,
-        "versions": pokeapi_versions(), "stability": null});
+        "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
+        "versions": published_versions(), "stability": null});
     let tickets = json!({"id": "tickets", "version": "0.1.0", "kind": "manifest",
         "origin": "local", "path": "manifests/tickets/manifest.yaml", "shadows_shipped": false,
         "versions": [], "stability": null});
@@ -285,17 +243,17 @@ fn source_list_text_and_json() {
 }
 
 #[test]
-fn a_local_copy_of_the_shipped_manifest_does_not_shadow_it() {
+fn a_copy_of_a_published_manifest_is_local_and_keeps_its_stability() {
     let scratch = Scratch::new("copy");
     write(
         &scratch.0,
         "manifests/pokeapi/manifest.yaml",
-        &shipped_pokeapi(),
+        &published_pokeapi(),
     );
     let output = clyote(&scratch.0, &["--json", "list", "manifests"]);
     let pokeapi = json!({"id": "pokeapi", "version": "0.1.0", "kind": "manifest",
         "origin": "local", "path": "manifests/pokeapi/manifest.yaml", "shadows_shipped": false,
-        "versions": pokeapi_versions(), "stability": "stable"});
+        "versions": published_versions(), "stability": "stable"});
     assert_eq!(
         json_of(&output)["sources"],
         sources_json(&[("pokeapi", pokeapi)], &[])
@@ -340,7 +298,7 @@ fn a_later_version_of_an_experimental_id_keeps_the_word_and_no_other_edit_does()
         Value::Null
     );
     assert_eq!(
-        stability("pokeapi", &later(&shipped_pokeapi(), "0.1.0")),
+        stability("pokeapi", &later(&published_pokeapi(), "0.1.0")),
         Value::Null
     );
 }
@@ -428,12 +386,12 @@ fn source_describe_text() {
 }
 
 #[test]
-fn a_shipped_source_describes_offline() {
-    let empty = Scratch::new("shipped");
+fn a_published_source_is_described_and_nothing_is_written() {
+    let empty = Scratch::new("published");
     let output = clyote(&empty.0, &["--json", "show", "manifest", "pokeapi"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let described = json_of(&output);
-    assert_eq!(described["origin"], "shipped");
+    assert_eq!(described["origin"], "registry");
     assert_eq!(described["path"], Value::Null);
     assert_eq!(described["streams"][0]["name"], "pokemon");
     assert_eq!(described["values"][0]["name"], "page_size");

@@ -1,9 +1,10 @@
-//! What a published manifest version means is pinned, so a change in how an old manifest is
-//! lowered is found by a test and not by a user.
+//! What a manifest means is pinned, so a change in how an existing manifest is lowered is found by
+//! a test and not by a user. A published version never changes, and a project keeps the one it
+//! downloaded.
 //!
-//! `core/core/tests/golden/shipped-sources/<id>/<version>.json` holds, for every version the
-//! index of `sources/` lists, what the loader makes of that version's manifest when a pipeline
-//! reads every one of its streams:
+//! `core/core/tests/golden/lowered-manifests/<id>/<version>.json` holds, for each manifest of the
+//! shared test data (`tests/fixtures/<id>/manifests/<id>/manifest.yaml`), what the loader makes of it
+//! when a pipeline reads every one of its streams:
 //! - per stream: its name, its sync modes, its primary key, its cursor field, the meaning of its
 //!   cursor (`execution::cursor_meaning`: kind, field, value format, partitions) with the digest
 //!   a stored cursor is compared by, the digest of its schema, and the digest of its whole
@@ -11,9 +12,8 @@
 //!   lowering fills in);
 //! - for the document: the digest of the manifest file and the digest of the lowered graph.
 //!
-//! A published version never changes (`shipped_sources.rs`), so a golden that stops matching means
-//! the loader now reads the same bytes differently. Two readings are possible and the failure
-//! prints the new value of each file so a reviewer can tell them apart:
+//! A golden that stops matching means the loader now reads the same bytes differently. Two readings
+//! are possible and the failure prints the new value of each file so a reviewer can tell them apart:
 //! - the cursor meaning, the primary key, the schema or the sync modes moved: a user's stored
 //!   cursor or output changes with a Clyote upgrade. That is a break of the manifest contract and
 //!   needs the owner's decision and a migration, never a new golden;
@@ -21,64 +21,32 @@
 //!   Check, field by field, that the same manifest still sends the same requests, then write the
 //!   printed value.
 //!
-//! A golden that does not exist yet fails with the text to write (this is how a new version of a
-//! source gets its file, and how the first run after these files were introduced printed them).
+//! A golden that does not exist yet fails with the text to write.
 mod common;
 
 use clyote_core::{LoadScope, load_pipeline};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
-fn sources() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources")
+/// The manifests of the shared test data a golden is kept of.
+const MANIFESTS: [&str; 2] = ["github", "pokeapi"];
+
+fn manifest_path(id: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{id}/manifests/{id}/manifest.yaml"))
 }
 
 fn goldens() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/shipped-sources")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/lowered-manifests")
 }
 
-/// The config a pipeline gives each official source, with every setting its schema requires.
-/// A source with no row here fails with the reason, so a new official source cannot be added
-/// without a golden.
+/// The config a pipeline gives each manifest, with every setting its schema requires.
 fn sample_config(id: &str) -> Value {
     match id {
-        "api" => json!({"page_size": 100}),
         "github" => json!({"owner": "rust-lang", "repositories": ["log"]}),
-        "google-ads" => json!({"customer_id": "1234567890", "start_date": "2026-01-01"}),
-        "google-analytics" => json!({"property_id": "123456789", "start_date": "2026-01-01"}),
-        "hubspot" | "stripe" => json!({}),
-        "jira" => json!({"site": "example.atlassian.net", "email": "reader@example.com"}),
-        "meta-ads" => json!({"account_id": "1234567890", "start_date": "2026-01-01"}),
-        "notion" => json!({}),
-        "salesforce" => json!({"my_domain": "example", "client_id": "example-client"}),
-        "shopify" => json!({"shop": "example-shop", "client_id": "example-client"}),
-        "slack" => json!({}),
-        "zendesk" => json!({"subdomain": "example", "client_id": "example-client"}),
         "pokeapi" => json!({"page_size": 200}),
-        "gtfs-realtime" => json!({
-            "vehicle_positions_url": "https://feeds.example.com/vehicle-positions",
-            "trip_updates_url": "https://feeds.example.com/trip-updates",
-            "alerts_url": "https://feeds.example.com/alerts"
-        }),
-        other => panic!(
-            "sources/{other} has no sample config in shipped_source_goldens.rs: add the settings its config_schema requires"
-        ),
-    }
-}
-
-/// The settings a source takes as a secret, each with a reference nothing reads: loading a
-/// Pipeline resolves no secret.
-fn sample_secrets(id: &str) -> &'static [&'static str] {
-    match id {
-        "google-ads" | "google-analytics" => &["service_account_key"],
-        "hubspot" => &["access_token"],
-        "jira" => &["api_token"],
-        "meta-ads" => &["access_token"],
-        "notion" => &["token"],
-        "salesforce" | "shopify" | "zendesk" => &["client_secret"],
-        "slack" => &["bot_token"],
-        "stripe" => &["api_key"],
-        _ => &[],
+        other => panic!("{other} has no sample config in manifest_goldens.rs"),
     }
 }
 
@@ -111,34 +79,24 @@ fn render(value: &Value) -> String {
     text
 }
 
-/// Whether the manifest reads a protobuf descriptor, which a build reads only with the
-/// `protobuf` feature.
-fn needs_protobuf(manifest: &Value) -> bool {
-    manifest.to_string().contains(r#""type":"protobuf""#)
-}
-
 fn read_manifest(bytes: &[u8]) -> Value {
     let yaml = std::str::from_utf8(bytes).expect("a manifest is UTF-8");
     serde_saphyr::from_str(yaml).expect("a manifest is YAML")
 }
 
-/// A project that holds the files of one published version and a pipeline that reads every
-/// stream of its manifest.
-fn project(id: &str, version: &str, files: &[String], manifest: &Value) -> PathBuf {
+/// A project that holds one manifest and a pipeline that reads every stream of it.
+fn project(id: &str, manifest: &Value) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("shipped-source-goldens")
-        .join(format!("{id}-{version}"));
+        .join("manifest-goldens")
+        .join(id);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("manifests").join(id)).unwrap();
     std::fs::create_dir_all(dir.join("pipelines")).unwrap();
-    for path in files {
-        let name = path.rsplit('/').next().unwrap();
-        std::fs::copy(
-            sources().join(path),
-            dir.join("manifests").join(id).join(name),
-        )
-        .unwrap_or_else(|error| panic!("{path}: {error}"));
-    }
+    std::fs::copy(
+        manifest_path(id),
+        dir.join("manifests").join(id).join("manifest.yaml"),
+    )
+    .unwrap();
     let streams = manifest["streams"]
         .as_array()
         .expect("a manifest has streams");
@@ -157,9 +115,6 @@ fn project(id: &str, version: &str, files: &[String], manifest: &Value) -> PathB
         })
         .collect();
     let mut source = json!({"manifest": id, "config": sample_config(id)});
-    for name in sample_secrets(id) {
-        source["secrets"][*name] = json!("projects/example/secrets/example/versions/1");
-    }
     let pipeline = dir.join("pipelines/pipeline.json");
     std::fs::write(
         &pipeline,
@@ -181,12 +136,12 @@ fn project(id: &str, version: &str, files: &[String], manifest: &Value) -> PathB
     pipeline
 }
 
-/// What the loader makes of one published version, as the golden file says it.
-fn describe(id: &str, version: &str, files: &[String], manifest_bytes: &[u8]) -> Value {
+/// What the loader makes of one manifest, as the golden file says it.
+fn describe(id: &str, version: &str, manifest_bytes: &[u8]) -> Value {
     let manifest = read_manifest(manifest_bytes);
     let lowered = clyote_core::native_manifest::lower(&manifest)
         .unwrap_or_else(|error| panic!("{id} {version} no longer lowers: {error}"));
-    let pipeline = project(id, version, files, &manifest);
+    let pipeline = project(id, &manifest);
     let configuration = load_pipeline(&pipeline, LoadScope::All, None)
         .unwrap_or_else(|error| panic!("{id} {version} no longer loads: {error}"));
     let plan = &configuration.plan;
@@ -220,36 +175,13 @@ fn describe(id: &str, version: &str, files: &[String], manifest_bytes: &[u8]) ->
     })
 }
 
-/// A published version of the index: `(id, version, files)`.
-fn published() -> Vec<(String, String, Vec<String>)> {
-    let index: Value =
-        serde_json::from_slice(&std::fs::read(sources().join("index.json")).unwrap()).unwrap();
-    let mut found = Vec::new();
-    for (id, source) in index["sources"].as_object().expect("a sources object") {
-        for entry in source["versions"].as_array().expect("a versions list") {
-            let files = entry["files"]
-                .as_array()
-                .expect("a files list")
-                .iter()
-                .map(|file| file["path"].as_str().expect("a path").to_owned())
-                .collect();
-            found.push((
-                id.clone(),
-                entry["version"].as_str().expect("a version").to_owned(),
-                files,
-            ));
-        }
-    }
-    found
-}
-
 /// How a golden file and the value computed now differ: `None` when they are the same.
 fn mismatch(path: &Path, actual: &Value) -> Option<String> {
     let wanted = render(actual);
     match std::fs::read_to_string(path) {
         Ok(text) if text == wanted => None,
         Ok(text) => Some(format!(
-            "{} differs from what the loader makes of the manifest now.\n--- the file:\n{text}--- now (write this only when the reading of the manifest did not change, see the header of shipped_source_goldens.rs):\n{wanted}",
+            "{} differs from what the loader makes of the manifest now.\n--- the file:\n{text}--- now (write this only when the reading of the manifest did not change, see the header of manifest_goldens.rs):\n{wanted}",
             path.display()
         )),
         Err(_) => Some(format!(
@@ -259,67 +191,28 @@ fn mismatch(path: &Path, actual: &Value) -> Option<String> {
     }
 }
 
-/// Every published version reads as its golden says.
+/// Every manifest of the list reads as its golden says.
 #[test]
-fn every_published_version_means_what_its_golden_says() {
+fn every_manifest_means_what_its_golden_says() {
     common::register_objects();
     let mut failures = Vec::new();
-    let mut checked = 0;
-    for (id, version, files) in published() {
-        let manifest_path = sources().join(format!("{id}/{version}/manifest.yaml"));
-        let bytes = std::fs::read(&manifest_path)
-            .unwrap_or_else(|error| panic!("{}: {error}", manifest_path.display()));
-        let manifest = read_manifest(&bytes);
-        if needs_protobuf(&manifest) && !cfg!(feature = "protobuf") {
-            eprintln!(
-                "{id} {version}: reads a protobuf descriptor, checked in a build with the protobuf feature"
-            );
-            continue;
-        }
-        let actual = describe(&id, &version, &files, &bytes);
+    for id in MANIFESTS {
+        let path = manifest_path(id);
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let version = read_manifest(&bytes)["version"]
+            .as_str()
+            .expect("a version")
+            .to_owned();
+        let actual = describe(id, &version, &bytes);
         if let Some(text) = mismatch(
-            &goldens().join(&id).join(format!("{version}.json")),
+            &goldens().join(id).join(format!("{version}.json")),
             &actual,
         ) {
             failures.push(text);
         }
-        checked += 1;
     }
-    assert!(checked >= 2, "only {checked} versions were checked");
-    assert!(
-        failures.is_empty(),
-        "{} of {checked} published versions do not read as their golden says:\n\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
-}
-
-/// A golden belongs to a published version: one left behind by a version that is gone means the
-/// index lost a version, which `shipped_sources.rs` also refuses.
-#[test]
-fn every_golden_belongs_to_a_published_version() {
-    let listed: Vec<String> = published()
-        .into_iter()
-        .map(|(id, version, _)| format!("{id}/{version}.json"))
-        .collect();
-    let mut found = Vec::new();
-    let Ok(directories) = std::fs::read_dir(goldens()) else {
-        // Before the first golden is written there is nothing to compare; the test above fails.
-        return;
-    };
-    for directory in directories {
-        let directory = directory.unwrap().path();
-        let id = directory.file_name().unwrap().to_str().unwrap().to_owned();
-        for file in std::fs::read_dir(&directory).unwrap() {
-            let name = file.unwrap().file_name().into_string().unwrap();
-            found.push(format!("{id}/{name}"));
-        }
-    }
-    let orphans: Vec<&String> = found.iter().filter(|name| !listed.contains(name)).collect();
-    assert!(
-        orphans.is_empty(),
-        "goldens of versions the index does not list: {orphans:?}"
-    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -339,7 +232,7 @@ fn a_golden_digest_does_not_depend_on_the_order_of_keys() {
 /// is not: the check can fail.
 #[test]
 fn a_missing_or_different_golden_is_reported_with_the_value_to_write() {
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shipped-source-goldens-self");
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("manifest-goldens-self");
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("one.json");

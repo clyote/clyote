@@ -13,9 +13,7 @@ name: Gate
 #
 # Every job that runs a service-backed test counts what it ran and fails when the count is not the
 # one written beside the command (dev/scripts/count-executed-tests.sh LABEL LOG EXPECTED): a name
-# filter that stops matching, or a test that returns early, cannot pass an empty run. A job that
-# runs the workspace tests first fetches `origin/main`, because the test that guards the published
-# index compares it with that branch (dev/scripts/fetch-sources-index-base.sh).
+# filter that stops matching, or a test that returns early, cannot pass an empty run.
 on:
   workflow_dispatch:
   pull_request:
@@ -80,8 +78,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Fetch the published index of main (the immutability test reads it)
-        run: dev/scripts/fetch-sources-index-base.sh
       - name: Free disk space
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -213,8 +209,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Fetch the published index of main (clyote-core's tests read it)
-        run: dev/scripts/fetch-sources-index-base.sh
       - name: Free disk space
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}

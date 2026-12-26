@@ -8,7 +8,6 @@
 #![allow(dead_code)]
 
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -30,10 +29,7 @@ pub(crate) const GITHUB: &str =
     include_str!("../../../../core/core/tests/fixtures/github/manifests/github/manifest.yaml");
 
 pub(crate) fn digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    clyote_core::digest::sha256_hex(bytes)
 }
 
 /// The answers of the server by path: status and body.

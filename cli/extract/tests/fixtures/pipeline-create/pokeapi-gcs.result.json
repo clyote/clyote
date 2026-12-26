@@ -6,6 +6,7 @@
     ".gitignore",
     "README.md",
     "manifests/pokeapi/manifest.yaml",
+    "manifests/pokeapi/registry.json",
     "pipelines/pokemon/pipeline.yaml",
     "product.lock"
   ],

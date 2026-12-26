@@ -183,10 +183,9 @@ fn the_release_dockerfile_copies_exactly_the_declared_binaries() {
             "COPY --from=system --chown=65532:65532 /home-directory/ /home/",
             "COPY --from=compiled /out/bin/ /usr/local/bin/",
             "COPY --from=compiled /out/docs/ /usr/share/doc/clyote/",
-            "COPY --from=compiled /out/manifests/ /usr/share/clyote/manifests/",
         ],
         "a dependency layer, then the sources; the runtime takes libgcc, tini and the accounts from \
-         the Debian image, then the binaries and official manifests"
+         the Debian image, then the binaries"
     );
     assert!(
         builds
@@ -243,17 +242,8 @@ fn the_test_dockerfile_copies_the_same_output_directory() {
     let dockerfile = read(TEST_DOCKERFILE);
     assert_eq!(
         instructions(&dockerfile, "COPY"),
-        [
-            "COPY sources/ sources/",
-            "COPY out/ /usr/local/bin/",
-            "COPY --from=manifests /out/manifests/ /usr/share/clyote/manifests/"
-        ]
+        ["COPY out/ /usr/local/bin/"]
     );
-    let runs = instructions(&dockerfile, "RUN");
-    assert!(runs.iter().any(|run| {
-        run.contains("sha256sum --check sources/image-manifest-allowlist.sha256")
-            && run.ends_with("done < sources/image-manifest-allowlist.sha256")
-    }));
     assert_eq!(
         instructions(&dockerfile, "ENTRYPOINT"),
         ["ENTRYPOINT [\"/usr/local/bin/clyote\"]"]

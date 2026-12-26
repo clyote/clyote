@@ -138,8 +138,6 @@ mod serve_token_digest;
 mod show_refuses;
 #[path = "sigterm_exit.rs"]
 mod sigterm_exit;
-#[path = "source_conformance.rs"]
-mod source_conformance;
 #[path = "source_pull.rs"]
 mod source_pull;
 #[path = "test_layout.rs"]

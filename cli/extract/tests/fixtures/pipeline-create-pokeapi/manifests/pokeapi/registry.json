@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "pokeapi": {
+      "versions": [
+        {
+          "date": "2026-12-26",
+          "files": [
+            {
+              "path": "pokeapi/0.1.0/manifest.yaml",
+              "sha256": "f6e6f268bdfe384c5eef3dc9a8277ae787b05b2ae45f5778b71745bf6cebf66c"
+            }
+          ],
+          "min_clyote": "0.1.0",
+          "version": "0.1.0"
+        }
+      ]
+    }
+  }
+}

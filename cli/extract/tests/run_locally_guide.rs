@@ -12,6 +12,8 @@
 //! CLYOTE_LIVE_GITHUB=1 cargo test --locked -p clyote-extract --test run_locally_guide -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
+#[path = "support/registry.rs"]
+mod registry;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -124,6 +126,9 @@ impl Scratch {
             .current_dir(directory)
             .env("PATH", search)
             .env("CLYOTE_TRANSFORM_BIN", transform)
+            // `create pipeline --source github` downloads the manifest: from a server of this
+            // machine, so the guide runs offline.
+            .env(registry::VARIABLE, registry::url())
             .output()
             .unwrap()
     }

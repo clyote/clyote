@@ -12,6 +12,9 @@
 mod needles;
 #[path = "../../extract/tests/audit_regression/source.rs"]
 mod source;
+// The registry of published manifests as a loopback server.
+#[path = "../../extract/tests/support/registry.rs"]
+mod registry;
 #[allow(dead_code)]
 #[path = "../../extract/tests/support/vocabulary.rs"]
 mod vocabulary;
@@ -607,6 +610,9 @@ impl Session {
             .args(default_audit_log(dir, options))
             .env_clear()
             .env("CLYOTE_BIN", clyote_binary())
+            // A command that reads the registry reads the one of this machine, never the public
+            // one. `envs` may name another.
+            .env(registry::VARIABLE, registry::url())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&stderr).unwrap());
@@ -835,11 +841,6 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
             }
         }
         for (name, arguments, rule) in [
-            (
-                "create_manifest",
-                json!({"name": "orders-api"}),
-                "Give at least one of `url` or `from_openapi` or `from_registry`.",
-            ),
             (
                 "detect_pagination",
                 json!({}),

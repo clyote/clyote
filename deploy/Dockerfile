@@ -29,16 +29,10 @@ COPY . .
 # Cargo compares modification times: every file of the context has to be newer than the empty
 # programs built above, or their artifacts would be taken for the real ones.
 RUN find . -path ./target -prune -o -type f -exec touch {} + \
-    && sha256sum --check sources/image-manifest-allowlist.sha256 \
     && deploy/build-binaries.sh /out/bin
-RUN mkdir -p /out/docs /out/manifests \
+RUN mkdir -p /out/docs \
     && cp LICENSE NOTICE /out/docs/ \
-    && python3 deploy/third-party-notices.py > /out/docs/THIRD_PARTY_NOTICES \
-    && while read -r digest path; do \
-        case "$digest" in ''|'#'*) continue ;; esac; \
-        name="$(basename "$(dirname "$(dirname "$path")")")"; \
-        cp "$path" "/out/manifests/$name.yaml" || exit 1; \
-    done < sources/image-manifest-allowlist.sha256
+    && python3 deploy/third-party-notices.py > /out/docs/THIRD_PARTY_NOTICES
 
 # The runtime is distroless: glibc and the certificate authorities, no shell and no package manager.
 # What clyote needs besides comes from the pinned Debian image of the same release: libgcc_s, which
@@ -68,7 +62,6 @@ COPY --from=system --chown=65532:65532 /home-directory/ /home/
 FROM rootfs AS base
 COPY --from=compiled /out/bin/ /usr/local/bin/
 COPY --from=compiled /out/docs/ /usr/share/doc/clyote/
-COPY --from=compiled /out/manifests/ /usr/share/clyote/manifests/
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.description="Extract, load, transform and enrich data from APIs, databases and files. One CLI, YAML files, an MCP server."
 WORKDIR /home/clyote

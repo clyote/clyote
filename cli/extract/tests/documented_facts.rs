@@ -50,27 +50,6 @@ fn no_page_names_a_secret_syntax_or_a_history_the_binary_does_not_have() {
 }
 
 #[test]
-fn a_source_the_binary_does_not_embed_is_fetched_from_the_registry() {
-    let index: serde_json::Value =
-        serde_json::from_str(&read("sources/index.json")).expect("source index");
-    let embedded = read("sources/image-manifest-allowlist.sha256");
-    let list = read("docs/reference/sources/README.md");
-    for id in index["sources"].as_object().expect("sources").keys() {
-        let page = format!("docs/reference/sources/{id}.md");
-        // `api` is the reference example of the type, and its page is the page of the type.
-        if id == "api"
-            || embedded.contains(&format!("sources/{id}/"))
-            || !root().join(&page).exists()
-        {
-            continue;
-        }
-        let fetch = format!("clyote create manifest {id} --from-registry");
-        assert!(read(&page).contains(&fetch), "{page} must say {fetch:?}");
-        assert!(list.contains(&fetch), "the source list must say {fetch:?}");
-    }
-}
-
-#[test]
 fn the_command_reference_names_every_experimental_command() {
     let reference = read("docs/reference/cli.md");
     let sentence = reference
@@ -110,7 +89,6 @@ fn the_command_reference_names_every_experimental_command() {
         .expect("the repair row");
     assert!(repair.contains("[--dedup <value>]"), "{repair}");
     assert!(repair.contains("Without `--dedup`"), "{repair}");
-    // `source_conformance.rs` replays what was recorded, in the Gate.
     assert!(!reference.contains("have not been run"));
 }
 

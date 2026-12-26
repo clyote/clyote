@@ -27,7 +27,7 @@ impl Drop for Scratch {
 }
 
 /// The directories of the repository that hold configuration documents: fixtures, examples,
-/// deployment templates and shipped sources. Dated design notes are history and are not read.
+/// deployment templates and source types. Dated design notes are history and are not read.
 const DOCUMENT_ROOTS: &[&str] = &[
     "adapters",
     "cli",

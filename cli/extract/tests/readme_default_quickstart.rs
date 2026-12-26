@@ -5,12 +5,16 @@
 //! the pipeline by its name. The binary this test was built with is on `PATH` as `clyote`. The
 //! line of `## Install` that builds from source is checked against the default features of the
 //! `clyote` package. The later steps send requests to `api.github.com`, so the test runs none of
-//! them, and the ignored test runs every step, without a token:
+//! them. Step 1 downloads the `github` manifest, here from a server of this machine
+//! (`support/registry.rs`). The ignored test runs every step, without a token, against the
+//! published registry and `api.github.com`:
 //!
 //! ```sh
 //! CLYOTE_LIVE_QUICKSTART=1 cargo test --locked -p clyote-extract --test readme_default_quickstart -- --ignored
 //! ```
 #![cfg(all(unix, feature = "http", feature = "localfs"))]
+#[path = "support/registry.rs"]
+mod registry;
 
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -59,7 +63,9 @@ impl Scratch {
         Self(root)
     }
 
-    fn run(&self, script: &str) -> Output {
+    /// Runs `script`; `sources` is the registry step 1 downloads from, the published one when
+    /// absent.
+    fn run(&self, script: &str, sources: Option<&str>) -> Output {
         let path = self.0.join("quickstart.sh");
         fs::write(&path, script).unwrap();
         let search = format!(
@@ -67,7 +73,11 @@ impl Scratch {
             self.0.join("bin").display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        Command::new("sh")
+        let mut command = Command::new("sh");
+        if let Some(sources) = sources {
+            command.env(registry::VARIABLE, sources);
+        }
+        command
             .arg("-e")
             .arg(&path)
             .current_dir(&self.0)
@@ -149,9 +159,10 @@ fn the_quickstart_works_as_written_up_to_the_first_request() {
     let script = quickstart();
     let offline = &script[..script.find(FIRST_NETWORK_STEP).unwrap()];
     // The pipeline that step 1 wrote is named by position, offline.
-    let stdout = succeeded(&scratch.run(&format!(
-        "{offline}\nclyote validate pipeline github-issues\n"
-    )));
+    let stdout = succeeded(&scratch.run(
+        &format!("{offline}\nclyote validate pipeline github-issues\n"),
+        Some(registry::url()),
+    ));
     assert!(stdout.contains("1 stream selected."), "{stdout}");
     let bundle = scratch.0.join("target/quickstart");
     for document in [
@@ -174,7 +185,7 @@ fn the_whole_quickstart_works_as_written_against_github() {
         return;
     }
     let scratch = Scratch::new();
-    let stdout = succeeded(&scratch.run(&quickstart()));
+    let stdout = succeeded(&scratch.run(&quickstart(), None));
     assert!(
         stdout.lines().any(|line| line.starts_with("Read ")),
         "{stdout}"

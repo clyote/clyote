@@ -30,7 +30,6 @@ run python3 dev/scripts/sync-packaged-files.py
 
 # The generated pages.
 gate_test --test diagnostic_registry regenerate_reference -- --ignored
-gate_test --test integration source_conformance::regenerate_reference -- --ignored
 
 # The golden files their own tests write. The output contract adds a version, never rewrites one.
 BLESS_OUTPUT_CONTRACT=1 gate_test --test output_contract_version

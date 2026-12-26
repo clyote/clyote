@@ -76,20 +76,7 @@ fn the_report_digests_the_pipeline_as_written() {
     );
 }
 
-/// The manifest of the fixture bundle is the shipped one, byte for byte.
-#[test]
-fn the_fixture_bundle_holds_the_shipped_manifest() {
-    let bundled = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
-    assert_eq!(
-        sha256_of(&bundled),
-        sha256_of(
-            &repo_root().join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml")
-        )
-    );
-}
-
-/// A temporary bundle holding the shipped manifest under `manifests/pokeapi/`, removed on drop.
+/// A temporary bundle holding the PokeAPI manifest under `manifests/pokeapi/`, removed on drop.
 struct Staged(PathBuf);
 
 impl Staged {

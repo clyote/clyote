@@ -7,10 +7,16 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// The stored first page of the PokeAPI list and the Pipeline that read it.
+fn first_page() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../core/core/tests/fixtures/pokeapi/recordings/first-page")
+}
+
 #[test]
 fn sample_show_prints_the_rows_it_read() {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let recording = crate::source_conformance::first_page("pokeapi");
+    let recording = first_page();
     let root = std::env::temp_dir().join(format!("clyote-sample-rows-{}", uuid::Uuid::new_v4()));
     let manifests = root.join("manifests/pokeapi");
     let pipelines = root.join("pipelines");
@@ -56,7 +62,7 @@ fn sample_show_prints_the_rows_it_read() {
 #[test]
 fn sample_replays_a_source_with_a_secret_whose_variable_is_not_set() {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let recording = crate::source_conformance::first_page("pokeapi");
+    let recording = first_page();
     let root = std::env::temp_dir().join(format!("clyote-sample-keyed-{}", uuid::Uuid::new_v4()));
     let manifests = root.join("manifests/pokeapi");
     let pipelines = root.join("pipelines");

@@ -1,6 +1,8 @@
 #![cfg(all(feature = "otel-otlp", feature = "http", feature = "localfs"))]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]
 mod otlp;
+#[path = "support/registry.rs"]
+mod registry;
 #[path = "audit_regression/source.rs"]
 mod source;
 
@@ -95,7 +97,9 @@ fn run_command(receiver: &otlp::Receiver, name: &str, args: &[&str]) -> std::pro
     command
         .current_dir(&directory.0)
         .args(args)
-        .env("OTEL_EXPORTER_OTLP_ENDPOINT", receiver.endpoint());
+        .env("OTEL_EXPORTER_OTLP_ENDPOINT", receiver.endpoint())
+        // `list manifests` reads the registry: the one of this machine.
+        .env(registry::VARIABLE, registry::url());
     otlp::run(&mut command, b"")
 }
 

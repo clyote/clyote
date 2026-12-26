@@ -3,8 +3,8 @@
 //! cannot make with certainty, so a recorded result stands for them in
 //! `cli/mcp/tests/fixtures/results/`: `infer_schema` and `detect_pagination` (the loopback source
 //! answers them with a refusal or a manifest depending on its pages:
-//! `the_manifest_tools_return_what_the_commands_print` accepts both). `create_manifest` with
-//! `from_registry` reads the public `clyote-sources` repository and is checked by no test here.
+//! `the_manifest_tools_return_what_the_commands_print` accepts both). A published manifest is
+//! downloaded from the registry of this machine (`support/registry.rs`).
 
 use serde_json::json;
 
@@ -92,5 +92,10 @@ fn the_tools_that_create_a_pipeline_and_a_stage_match_their_result_shapes() {
         json!({"pipeline": "pipelines/pokemon/pipeline.yaml", "kind": "transform"}),
     );
     shapes.assert_success(CHECKED, "create_stage", &added);
+    // A published manifest, named alone.
+    let downloaded = session.call("create_manifest", json!({"name": "github"}));
+    shapes.assert_success(CHECKED, "create_manifest", &downloaded);
+    assert!(work.join("manifests/github/manifest.yaml").is_file());
+    assert!(work.join("manifests/github/registry.json").is_file());
     session.finish();
 }

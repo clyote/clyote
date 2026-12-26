@@ -1,6 +1,9 @@
 //! `clyote create pipeline` writes one
-//! Pipeline from flags and from what each manifest's `config_schema` says must be filled, offline.
+//! Pipeline from flags and from what each manifest's `config_schema` says must be filled. A
+//! published manifest the project lacks is downloaded, here from a server of this machine.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+#[path = "support/registry.rs"]
+mod registry;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +36,7 @@ impl Workspace {
             .env("HTTPS_PROXY", "http://127.0.0.1:1")
             .env("ALL_PROXY", "http://127.0.0.1:1")
             .env("API_TOKEN", "planted-secret-do-not-write")
+            .env(registry::VARIABLE, registry::url())
             .env_remove("CLYOTE_CONFIG_DIR")
             .output()
             .unwrap()
@@ -192,7 +196,7 @@ const TICKET_VALUES: &[&str] = &[
 ];
 
 #[test]
-fn creates_offline_and_a_second_run_is_refused_until_forced() {
+fn creates_a_pipeline_and_a_second_run_is_refused_until_forced() {
     let workspace = Workspace::new();
     success(&workspace.run_local(&["--yes"]));
     let repo = workspace.repo();
@@ -443,10 +447,7 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
         "--yes",
     ]));
     assert!(text.contains("CLY-MANIFEST-NOT-FOUND"), "{text}");
-    assert!(
-        text.contains("`clyote create manifest nothing --from-registry`"),
-        "{text}"
-    );
+    assert!(text.contains("`clyote list manifests`"), "{text}");
     let text = refused(&workspace.create(&[
         "x",
         "--source",
@@ -608,39 +609,30 @@ streams:
 }
 
 #[test]
-fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
-    let notice = "manifests/pokeapi/manifest.yaml of this project is used, not the version packaged in clyote.";
-    let shipped =
+fn a_manifest_of_the_project_is_used_and_nothing_is_downloaded() {
+    let published =
         include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
-    // A newer version than the packaged one, as `create manifest --from-registry` leaves it.
-    let newer = shipped.replacen("version: 0.1.0", "version: 0.1.1", 1);
-    assert_ne!(newer, shipped);
+    // Another version than the newest published one.
+    let own = published.replacen("version: 0.1.0", "version: 0.1.1", 1);
+    assert_ne!(own, published);
     let workspace = Workspace::new();
-    workspace.manifest("pokeapi", &newer);
+    workspace.manifest("pokeapi", &own);
     let created = workspace.run_local(&["--yes"]);
     success(&created);
-    let said = String::from_utf8_lossy(&created.stdout);
-    assert!(said.contains(&format!("Notice: {notice}")), "{said}");
+    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
     assert_eq!(
         std::fs::read_to_string(workspace.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
-        newer
+        own
+    );
+    assert!(
+        !workspace
+            .repo()
+            .join("manifests/pokeapi/registry.json")
+            .exists()
     );
     success(&validate(
         &workspace.repo().join("pipelines/pokemon/pipeline.yaml"),
     ));
-    // With `--json` the notice is a field of the one document, not a line beside it.
-    let other = Workspace::new();
-    other.manifest("pokeapi", &format!("{shipped}# edited locally\n"));
-    let created = other.run_local(&["--yes", "--json"]);
-    success(&created);
-    let report: Value = serde_json::from_slice(&created.stdout).unwrap();
-    assert_eq!(report["project_manifest_notice"], notice);
-    // The shipped bytes under the same id are the same manifest: nothing is said of them.
-    let same = Workspace::new();
-    same.manifest("pokeapi", shipped);
-    let created = same.run_local(&["--yes"]);
-    success(&created);
-    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
 }
 
 #[cfg(feature = "files")]
@@ -1415,11 +1407,12 @@ fn an_overwrite_of_a_files_source_names_the_write_modes_it_takes() {
     );
 }
 
-/// What a shipped source is created with: the values its manifest requires, a user and a password
+/// What a source is created with: the values its manifest requires, a user and a password
 /// where it takes them, and for a source type one table where the manifest declares none.
-fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
+fn source_flags(source: &str, api: bool) -> Vec<String> {
     let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["show", "manifest", source, "--json"])
+        .env(registry::VARIABLE, registry::url())
         .output()
         .unwrap();
     success(&described);
@@ -1438,18 +1431,6 @@ fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
             flags.push(format!("{name}={}", placeholder(value)));
         }
     }
-    // The default sign-in of `shopify` reads two values that its schema cannot require.
-    if source == "shopify" {
-        flags.extend(
-            [
-                "--source-value",
-                "client_id=example-client",
-                "--source-secret",
-                "client_secret=env:EXAMPLE_SECRET",
-            ]
-            .map(str::to_owned),
-        );
-    }
     if !api && !matches!(source, "files" | "sheets") {
         flags.extend(["--stream".to_owned(), "orders".to_owned()]);
     }
@@ -1457,9 +1438,15 @@ fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
 }
 
 #[test]
-fn every_shipped_source_and_every_available_destination_create_and_validate() {
+fn every_source_and_every_available_destination_create_and_validate() {
     let binary = env!("CARGO_BIN_EXE_clyote-extract");
-    let run = |args: &[&str]| Command::new(binary).args(args).output().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(binary)
+            .args(args)
+            .env(registry::VARIABLE, registry::url())
+            .output()
+            .unwrap()
+    };
     let listed = run(&["list", "destinations", "--json"]);
     success(&listed);
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
@@ -1470,7 +1457,8 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
     // Every pair is tried before the test fails, so one run names all that are refused.
     let mut refused = Vec::new();
     for source in sources["sources"].as_array().unwrap() {
-        if source["origin"] != "shipped" {
+        // The built source types, and the published manifests of the test registry.
+        if source["origin"] != "shipped" && source["origin"] != "registry" {
             continue;
         }
         // The manifest of a source type declares no columns of its tables, and a `files` source
@@ -1478,7 +1466,7 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
         // `local`, and an API manifest into every destination.
         let api = source["kind"] == "manifest";
         let source = source["id"].as_str().unwrap();
-        let of_source = shipped_source_flags(source, api);
+        let of_source = source_flags(source, api);
         for destination in listed["destinations"].as_array().unwrap() {
             if destination["available"] != true || (!api && destination["id"] != "local") {
                 continue;

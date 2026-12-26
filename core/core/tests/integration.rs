@@ -33,8 +33,6 @@ mod egress_field;
 #[path = "golden_control_records.rs"]
 mod golden_control_records;
 #[cfg(feature = "protobuf")]
-#[path = "gtfs_realtime_source.rs"]
-mod gtfs_realtime_source;
 #[path = "hidden_parent_reads.rs"]
 mod hidden_parent_reads;
 #[path = "incremental_overlap.rs"]
@@ -108,8 +106,6 @@ mod scoped_rows;
 mod secret_rules_golden;
 #[path = "shared_parent_child_incremental.rs"]
 mod shared_parent_child_incremental;
-#[path = "shipped_source_goldens.rs"]
-mod shipped_source_goldens;
 #[path = "shipped_sources.rs"]
 mod shipped_sources;
 #[path = "slo_latency.rs"]

@@ -1,6 +1,8 @@
 //! `clyote validate` with the word that says what is checked, and without it: everything in the
 //! bundle. A project is made as a person makes it, with `create pipeline`.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+#[path = "support/registry.rs"]
+mod registry;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -44,6 +46,7 @@ impl Project {
             .args(arguments)
             .current_dir(&self.0)
             .env("CLYOTE_CONFIG_DIR", self.0.join("config-root"))
+            .env(registry::VARIABLE, registry::url())
             .output()
             .expect("clyote starts");
         Said {
@@ -53,7 +56,8 @@ impl Project {
         }
     }
 
-    /// A Pipeline `name` from the shipped manifest `pokeapi`, into a local directory.
+    /// A Pipeline `name` from the published manifest `pokeapi` of the test registry, into a local
+    /// directory.
     fn pipeline(&self, name: &str) {
         let path = format!("path={}", self.0.join("data").display());
         let made = self.run(&[
@@ -305,12 +309,24 @@ fn several_and_none_named_is_a_usage_error_for_both_words() {
             refused.all()
         );
     }
-    let shipped = project.run(&["validate", "manifest", "github"]);
-    assert_eq!(shipped.code, Some(64), "{}", shipped.all());
+    // The manifest of a source type ships with the binary: there is no file, and no pipeline to
+    // name.
+    if clyote_destinations::READS_FILES {
+        let shipped = project.run(&["validate", "manifest", "files"]);
+        assert_eq!(shipped.code, Some(64), "{}", shipped.all());
+        assert!(
+            !shipped.stderr.contains("Pipelines found"),
+            "{}",
+            shipped.all()
+        );
+    }
+    // A published manifest the project does not hold is no manifest of the project.
+    let published = project.run(&["validate", "manifest", "github"]);
+    assert_eq!(published.code, Some(64), "{}", published.all());
     assert!(
-        !shipped.stderr.contains("Pipelines found"),
+        published.stderr.contains("no manifest named `github`"),
         "{}",
-        shipped.all()
+        published.all()
     );
 }
 
@@ -440,66 +456,6 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
             r#"repositories=["example"]"#,
         ],
         "sheets" => &["--source-value", "spreadsheet=stand-in-spreadsheet-id"],
-        "google-ads" => &[
-            "--source-value",
-            "customer_id=1234567890",
-            "--source-value",
-            "start_date=2026-01-01",
-            "--source-secret",
-            "service_account_key=env:EXAMPLE_SECRET",
-        ],
-        "google-analytics" => &[
-            "--source-value",
-            "property_id=123456789",
-            "--source-value",
-            "start_date=2026-01-01",
-            "--source-secret",
-            "service_account_key=env:EXAMPLE_SECRET",
-        ],
-        "hubspot" => &["--source-secret", "access_token=env:EXAMPLE_SECRET"],
-        "jira" => &[
-            "--source-value",
-            "site=example.atlassian.net",
-            "--source-value",
-            "email=reader@example.com",
-            "--source-secret",
-            "api_token=env:EXAMPLE_SECRET",
-        ],
-        "meta-ads" => &[
-            "--source-value",
-            "account_id=1234567890",
-            "--source-value",
-            "start_date=2026-01-01",
-            "--source-secret",
-            "access_token=env:EXAMPLE_SECRET",
-        ],
-        "notion" => &["--source-secret", "token=env:EXAMPLE_SECRET"],
-        "salesforce" => &[
-            "--source-value",
-            "my_domain=example",
-            "--source-value",
-            "client_id=example-client",
-            "--source-secret",
-            "client_secret=env:EXAMPLE_SECRET",
-        ],
-        "shopify" => &[
-            "--source-value",
-            "shop=example-shop",
-            "--source-value",
-            "client_id=example-client",
-            "--source-secret",
-            "client_secret=env:EXAMPLE_SECRET",
-        ],
-        "slack" => &["--source-secret", "bot_token=env:EXAMPLE_SECRET"],
-        "stripe" => &["--source-secret", "api_key=env:EXAMPLE_SECRET"],
-        "zendesk" => &[
-            "--source-value",
-            "subdomain=example",
-            "--source-value",
-            "client_id=example-client",
-            "--source-secret",
-            "client_secret=env:EXAMPLE_SECRET",
-        ],
         "bigquery" => &[
             "--source-value",
             "project=example-project",
@@ -525,15 +481,16 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// The source types of the build, as `list manifests` gives them.
-fn shipped_sources() -> Vec<String> {
+/// The source types of the build and the manifests of the test registry, as `list manifests` gives
+/// them in a folder with no manifest.
+fn every_source() -> Vec<String> {
     let listed = Project::empty().run(&["list", "manifests", "--json"]);
     assert_eq!(listed.code, Some(0), "{}", listed.all());
     listed.json()["sources"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|source| source["origin"] == "shipped")
+        .filter(|source| source["origin"] == "shipped" || source["origin"] == "registry")
         .map(|source| source["id"].as_str().unwrap().to_owned())
         .collect()
 }
@@ -565,7 +522,7 @@ fn created_for(source: &str) -> (Project, Said) {
 
 #[test]
 fn what_create_pipeline_writes_is_valid_alone_and_by_its_manifest() {
-    let sources = shipped_sources();
+    let sources = every_source();
     assert!(
         sources.iter().any(|source| source == "pokeapi"),
         "{sources:?}"
@@ -623,7 +580,7 @@ fn show_manifest_gives_a_files_stream_its_modes_and_its_schema() {
 
 #[test]
 fn a_broken_manifest_of_a_source_type_is_refused_at_its_field() {
-    let sources = shipped_sources();
+    let sources = every_source();
     // The type, a change of its manifest and the field the refusal points at.
     for (source, from, to, field) in [
         ("files", "format: parquet", "format: tsv", "/format"),
