@@ -463,6 +463,22 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         .map_err(|refused| vec![Problem::coded(refused.code, refused.message)])?;
     let loaded = clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None)
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
+    // Said before anything else is asked for: no option changes it. A stage over a `view` or
+    // `files` source is the Pipeline itself, and writes to more destinations.
+    let in_place = matches!(loaded.source_type.as_str(), "view" | "files");
+    if !in_place
+        && !loaded.destination_type.is_empty()
+        && !clyote_core::transform::writes_to(&loaded.destination_type)
+    {
+        return Err(vec![Problem::coded(
+            "CLY-STAGE-DESTINATION-UNSUPPORTED",
+            format!(
+                "A {} stage needs a `local` or `gcs` destination, and this Pipeline writes to `{}`: make a Pipeline with `--destination local` to add one.",
+                tool.key(),
+                loaded.destination_type
+            ),
+        )]);
+    }
     let directory = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

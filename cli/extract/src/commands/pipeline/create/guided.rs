@@ -240,6 +240,9 @@ pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>,
     let default = available.iter().copied().find(|id| *id == "local");
     let shown = default.map_or_else(String::new, |id| format!(" [{id}]"));
     prompter.tell(&format!("Destinations: {}", available.join(", ")));
+    prompter.tell(
+        "To change the rows with SQL after they load (a transform stage), choose `local` or `gcs`: the other destinations have no stage yet.",
+    );
     ask(
         prompter,
         &format!("Destination, or none to add it later{shown}:"),

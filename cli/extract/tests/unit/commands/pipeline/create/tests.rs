@@ -959,3 +959,21 @@ fn the_next_commands_name_the_file_where_names_are_looked_up_elsewhere() {
     let why = why.unwrap();
     assert!(why.starts_with("CLYOTE_CONFIG_LOCATION"), "{why}");
 }
+
+#[test]
+fn the_destination_question_says_where_a_transform_stage_works() {
+    crate::register_for_validation().expect("destinations register");
+    let mut script = Script::new(&[("Destination", &["none"])]);
+    let chosen = guided::destination(&mut script)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert_eq!(chosen, None);
+    assert!(
+        script
+            .told
+            .iter()
+            .any(|line| line.contains("transform stage") && line.contains("`local`")),
+        "{:?}",
+        script.told
+    );
+}
