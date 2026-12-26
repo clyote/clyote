@@ -1196,15 +1196,39 @@ impl ExecutionPlan {
                 ExecutionError::Cancelled,
             ));
         }
-        if destination.reject_empty_overwrite
-            && prepared.iter().any(|stream| {
-                matches!(
-                    stream.mode,
-                    crate::commit::WriteMode::Overwrite
-                        | crate::commit::WriteMode::OverwriteDeduped
-                ) && !stream.objects.iter().any(|object| object.records > 0)
-            })
-        {
+        // It protects rows that exist: a stream that brought none is refused only when the
+        // committed view of it holds some.
+        let empties = |stream: &crate::commit::PreparedStream| {
+            matches!(
+                stream.mode,
+                crate::commit::WriteMode::Overwrite | crate::commit::WriteMode::OverwriteDeduped
+            ) && !stream.objects.iter().any(|object| object.records > 0)
+        };
+        let emptied = if destination.reject_empty_overwrite && prepared.iter().any(&empties) {
+            let pointer = crate::commit::read_pointer_snapshot(
+                &mut *store,
+                pipeline_id,
+                lease_policy.renewal_timeout,
+            )
+            .map_err(CommittedExecutionError::Commit)?;
+            prepared
+                .iter()
+                .filter(|stream| empties(stream))
+                .find(|stream| {
+                    pointer
+                        .as_ref()
+                        .and_then(|pointer| pointer.streams.get(&stream.stream))
+                        .is_some_and(|view| {
+                            view.objects.iter().any(|object| object.records > 0)
+                                || !view.segments.is_empty()
+                        })
+                })
+                .map(|stream| stream.stream.clone())
+        } else {
+            None
+        };
+        if let Some(stream) = emptied {
+            crate::destinations::note_empty_overwrite(&stream, "its files", true);
             let holder = crate::commit::Holder {
                 pipeline_id,
                 run_id: &run_id,
