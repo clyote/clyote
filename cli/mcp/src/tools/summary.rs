@@ -35,7 +35,7 @@ const SECRET_UNREAD: [&str; 2] = ["CLY-SECRET-BACKEND-UNAVAILABLE", "CLY-EXECUTI
 /// The next step after a run.
 const RUN_THEN: &str = "Call status to see what is committed, or export to read the rows.";
 /// The same where `export` and `query` do not read the destination.
-const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local` or `gcs` destination: the person reads the rows in the destination itself, such as the tables of the DuckDB file or database it names.";
+const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local`, `gcs` or `duckdb` destination: the person reads the rows in the destination itself, such as the tables of the database it names.";
 /// The next step after a failure that has a cause.
 const FIX_THE_CAUSE: &str = "Fix the cause, then call this tool again.";
 /// What is said of a run or a repair that may or may not have written, as the skill and the
@@ -397,8 +397,8 @@ fn summarize(
 }
 
 /// Where `next` sends the agent to a tool that does not read the destination of the Pipeline in
-/// `file`, say what the person does instead: `export` reads a `local` or `gcs` destination, and
-/// `status` a few more.
+/// `file`, say what the person does instead: `export` reads a `local`, `gcs` or `duckdb`
+/// destination, and `status` one more.
 fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply) {
     let Some(pipeline) = arguments
         .get("pipeline")
@@ -1466,7 +1466,11 @@ mod tests {
     fn a_destination_status_does_not_read_is_checked_by_the_person() {
         let dir = std::env::temp_dir().join(format!("clyote-mcp-next-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (file, destination) in [("remote.yaml", "postgres"), ("local.yaml", "local")] {
+        for (file, destination) in [
+            ("remote.yaml", "postgres"),
+            ("local.yaml", "local"),
+            ("database.yaml", "duckdb"),
+        ] {
             std::fs::write(
                 dir.join(file),
                 format!("destination: {{manifest: {destination}}}\n"),
@@ -1500,6 +1504,8 @@ mod tests {
             reply.body["next"].as_str().unwrap().to_owned()
         };
         assert_eq!(ran("local.yaml"), format!("{RUN_THEN} Labels wait."));
+        // A DuckDB file is read by `export` and `query` too.
+        assert_eq!(ran("database.yaml"), format!("{RUN_THEN} Labels wait."));
         let refused_by_both = ran("remote.yaml");
         assert!(
             refused_by_both.contains("`clyote status orders`"),

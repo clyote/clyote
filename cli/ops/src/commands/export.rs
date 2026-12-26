@@ -21,6 +21,8 @@ use clyote_core::commit::{
     find_stream_key, parse_pointer_object, pointer_path, read_schema_document, stream_label,
     valid_digest, valid_identity, view_objects,
 };
+#[cfg(any(feature = "local", feature = "gcs"))]
+use clyote_core::destinations::CommittedTables;
 use clyote_core::diagnostic_registry::with_hint;
 #[cfg(any(feature = "local", feature = "gcs"))]
 use clyote_core::execution::{DestinationConfig, DestinationFormat, ExecutionError};
@@ -239,6 +241,13 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         }
     };
 
+    if clyote_core::destinations::runtime(&loaded.destination_type)
+        .is_some_and(|runtime| runtime.reads_tables())
+    {
+        let ids = (pipeline_id.as_str(), pipelines.as_slice());
+        return export_from_tables(&loaded, ids, args, json);
+    }
+
     #[cfg(feature = "local")]
     if loaded.destination_type == clyote_local::LOCAL_DESTINATION_TYPE {
         let destination = loaded.plan.destination().ok_or_else(|| {
@@ -326,7 +335,11 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
 
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn unsupported_destination(args: &ExportArgs, json: bool, kind: &str) -> Exit {
-    let supported = supported_destination_types().join(", ");
+    let mut supported = supported_destination_types().to_vec();
+    if clyote_core::destinations::runtime("duckdb").is_some_and(|runtime| runtime.reads_tables()) {
+        supported.push("duckdb");
+    }
+    let supported = supported.join(", ");
     let message = format!(
         "Destination type '{kind}' does not support export (supported types: {supported})."
     );
@@ -449,38 +462,8 @@ fn export_from_store<S: CommitControlPort>(
 
     // With `--stage`, `--stream` has already chosen the pipelines.
     if let Some(requested) = args.stream.as_deref().filter(|_| args.stage.is_none()) {
-        let keys = committed.iter().map(|(_, key, _)| key.as_str());
-        // The raw key of a commit record is accepted as it is.
-        let found = match committed.iter().find(|(_, key, _)| key == requested) {
-            Some((_, key, _)) => Ok(Some(key.clone())),
-            None => find_stream_key(requested, keys),
-        };
-        let wanted = match found {
-            Ok(Some(key)) => key,
-            missed => {
-                let message = match missed {
-                    Err(several) => format!(
-                        "Several streams are named '{requested}'. Name one of: {}.",
-                        several.join(", ")
-                    ),
-                    Ok(_) => format!(
-                        "Unknown stream '{requested}'. Committed streams: {}.",
-                        committed
-                            .iter()
-                            .map(|(_, key, _)| stream_label(key))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                };
-                return Err(emit_error(
-                    args,
-                    json,
-                    EXIT_USAGE,
-                    "export_stream_unknown",
-                    Some(&message),
-                ));
-            }
-        };
+        let keys: Vec<&str> = committed.iter().map(|(_, key, _)| key.as_str()).collect();
+        let wanted = requested_stream(args, json, requested, &keys, &[])?;
         committed.retain(|(_, key, _)| *key == wanted);
     }
 
@@ -548,6 +531,49 @@ fn export_from_store<S: CommitControlPort>(
             json,
         )
     }
+}
+
+/// The key among `keys` that `--stream` names, by its name, `namespace/name`, raw key or, where
+/// the destination has tables, the name of its table (`aliases`: table and key).
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn requested_stream(
+    args: &ExportArgs,
+    json: bool,
+    requested: &str,
+    keys: &[&str],
+    aliases: &[(&str, &str)],
+) -> Result<String, Exit> {
+    // The raw key of a commit record is accepted as it is.
+    let found = match keys.iter().find(|key| **key == requested) {
+        Some(key) => Ok(Some((*key).to_owned())),
+        None => find_stream_key(requested, keys.iter().copied()),
+    };
+    let message = match found {
+        Ok(Some(key)) => return Ok(key),
+        Err(several) => format!(
+            "Several streams are named '{requested}'. Name one of: {}.",
+            several.join(", ")
+        ),
+        Ok(None) => {
+            if let Some((_, key)) = aliases.iter().find(|(table, _)| *table == requested) {
+                return Ok((*key).to_owned());
+            }
+            format!(
+                "Unknown stream '{requested}'. Committed streams: {}.",
+                keys.iter()
+                    .map(|key| stream_label(key))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        }
+    };
+    Err(emit_error(
+        args,
+        json,
+        EXIT_USAGE,
+        "export_stream_unknown",
+        Some(&message),
+    ))
 }
 
 /// What an export to standard output read of one stream.
@@ -703,6 +729,108 @@ fn stream_output_dir(out: &Path, stream_key: &str) -> Option<PathBuf> {
     }
 }
 
+/// Refuses an `--out` that exists and is not a directory.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn check_output_root(out: &Path, args: &ExportArgs, json: bool) -> Result<(), Exit> {
+    if let Ok(meta) = fs::symlink_metadata(out)
+        && !meta.is_dir()
+    {
+        let message = format!(
+            "Output path {} already exists and is not a directory.",
+            out.display()
+        );
+        return Err(emit_error(
+            args,
+            json,
+            EXIT_NOT_STARTED,
+            "export_output_failed",
+            Some(&message),
+        ));
+    }
+    Ok(())
+}
+
+/// The folder of a stream under `--out`.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn stream_directory(
+    out: &Path,
+    key: &str,
+    label: &str,
+    local_root: Option<&Path>,
+    args: &ExportArgs,
+    json: bool,
+) -> Result<PathBuf, Exit> {
+    let invalid = |message: String| {
+        emit_error(
+            args,
+            json,
+            EXIT_NOT_STARTED,
+            "export_output_path_invalid",
+            Some(&message),
+        )
+    };
+    let directory = stream_output_dir(out, key).ok_or_else(|| {
+        invalid(format!(
+            "Stream '{label}' cannot be mapped to a safe folder."
+        ))
+    })?;
+    check_output_directory(out, &directory, local_root)
+        .map_err(|error| invalid(error.to_string()))?;
+    Ok(directory)
+}
+
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn output_exists(args: &ExportArgs, json: bool, target: &Path) -> Exit {
+    let message = format!("Refusing to overwrite existing file {}.", target.display());
+    emit_error(
+        args,
+        json,
+        EXIT_NOT_STARTED,
+        "export_output_exists",
+        Some(&message),
+    )
+}
+
+/// The report of `--out`: the streams, then the totals (parts, bytes, records).
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn say_exported(
+    out: &Path,
+    reports: &[serde_json::Value],
+    (parts, bytes, records): (u64, u64, u64),
+    json: bool,
+) {
+    let say = clyote_runtime::result::print_line;
+    if json {
+        say(&serde_json::json!({
+            "out": out.display().to_string(),
+            "streams": reports,
+            "totals": {
+                "streams": reports.len(),
+                "parts": parts,
+                "bytes": bytes,
+                "records": records,
+            },
+        })
+        .to_string());
+        return;
+    }
+    for report in reports {
+        say(&format!(
+            "Stream {}: {} part(s), {} bytes, {} record(s) -> {}",
+            clyote_runtime::table::clean(report["stream"].as_str().unwrap_or_default()),
+            report["parts"],
+            report["bytes"],
+            report["records"],
+            report["directory"].as_str().unwrap_or_default(),
+        ));
+    }
+    say(&format!(
+        "Exported {} stream(s), {parts} part(s), {bytes} bytes, {records} record(s) to {}.",
+        reports.len(),
+        out.display(),
+    ));
+}
+
 /// Check existing ancestors even when the requested directory does not exist yet.
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn check_output_directory(
@@ -791,21 +919,7 @@ fn export_to_directory<S: CommitControlPort>(
     args: &ExportArgs,
     json: bool,
 ) -> Result<ExitCode, Exit> {
-    if let Ok(meta) = fs::symlink_metadata(out)
-        && !meta.is_dir()
-    {
-        let message = format!(
-            "Output path {} already exists and is not a directory.",
-            out.display()
-        );
-        return Err(emit_error(
-            args,
-            json,
-            EXIT_NOT_STARTED,
-            "export_output_failed",
-            Some(&message),
-        ));
-    }
+    check_output_root(out, args, json)?;
 
     let local_root = local_root
         .map(fs::canonicalize)
@@ -822,42 +936,21 @@ fn export_to_directory<S: CommitControlPort>(
 
     let mut plan = Vec::with_capacity(selected.len());
     for stream in selected {
-        let directory = stream_output_dir(out, &stream.key).ok_or_else(|| {
-            let message = format!(
-                "Stream '{}' cannot be mapped to a safe folder.",
-                stream.label
-            );
-            emit_error(
-                args,
-                json,
-                EXIT_NOT_STARTED,
-                "export_output_path_invalid",
-                Some(&message),
-            )
-        })?;
-        if let Err(error) = check_output_directory(out, &directory, local_root.as_deref()) {
-            return Err(emit_error(
-                args,
-                json,
-                EXIT_NOT_STARTED,
-                "export_output_path_invalid",
-                Some(&error.to_string()),
-            ));
-        }
+        let directory = stream_directory(
+            out,
+            &stream.key,
+            &stream.label,
+            local_root.as_deref(),
+            args,
+            json,
+        )?;
         let mut parts = Vec::with_capacity(stream.objects.len());
         for (index, object) in stream.objects.iter().enumerate() {
             let format = part_format(&object.path, destination.format);
             let ext = format_extension(format);
             let target = directory.join(format!("part-{index:08}.{ext}"));
             if fs::symlink_metadata(&target).is_ok() {
-                let message = format!("Refusing to overwrite existing file {}.", target.display());
-                return Err(emit_error(
-                    args,
-                    json,
-                    EXIT_NOT_STARTED,
-                    "export_output_exists",
-                    Some(&message),
-                ));
+                return Err(output_exists(args, json, &target));
             }
             parts.push(PlannedPart {
                 object,
@@ -920,17 +1013,7 @@ fn export_to_directory<S: CommitControlPort>(
                 Ok(file) => file,
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     cleanup(&created_files);
-                    let message = format!(
-                        "Refusing to overwrite existing file {}.",
-                        part.target.display()
-                    );
-                    return Err(emit_error(
-                        args,
-                        json,
-                        EXIT_NOT_STARTED,
-                        "export_output_exists",
-                        Some(&message),
-                    ));
+                    return Err(output_exists(args, json, &part.target));
                 }
                 Err(error) => {
                     cleanup(&created_files);
@@ -982,39 +1065,8 @@ fn export_to_directory<S: CommitControlPort>(
         }));
     }
 
-    let say = clyote_runtime::result::print_line;
-    if json {
-        say(&serde_json::json!({
-            "out": out.display().to_string(),
-            "streams": stream_reports,
-            "totals": {
-                "streams": plan.len(),
-                "parts": total_parts,
-                "bytes": total_bytes,
-                "records": total_records,
-            },
-        })
-        .to_string());
-    } else {
-        for report in &stream_reports {
-            say(&format!(
-                "Stream {}: {} part(s), {} bytes, {} record(s) -> {}",
-                clyote_runtime::table::clean(report["stream"].as_str().unwrap_or_default()),
-                report["parts"],
-                report["bytes"],
-                report["records"],
-                report["directory"].as_str().unwrap_or_default(),
-            ));
-        }
-        say(&format!(
-            "Exported {} stream(s), {} part(s), {} bytes, {} record(s) to {}.",
-            plan.len(),
-            total_parts,
-            total_bytes,
-            total_records,
-            out.display(),
-        ));
-    }
+    let totals = (total_parts, total_bytes, total_records);
+    say_exported(out, &stream_reports, totals, json);
 
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
@@ -1212,8 +1264,19 @@ fn export_to_jsonl<S: CommitControlPort>(
         }
     }
 
+    finish_rows(stdout, &streams, args, json)
+}
+
+/// Draws the table when one was asked for, ends the output and says what was left.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn finish_rows(
+    mut stdout: impl io::Write,
+    streams: &[StreamRows],
+    args: &ExportArgs,
+    json: bool,
+) -> Result<ExitCode, Exit> {
     let drawn = if args.table {
-        table_lines(&streams, table::width())
+        table_lines(streams, table::width())
             .iter()
             .try_for_each(|line| writeln!(&mut stdout, "{line}"))
     } else {
@@ -1234,9 +1297,364 @@ fn export_to_jsonl<S: CommitControlPort>(
             ));
         }
     }
-    say_what_was_left(&streams, args.table, json);
-
+    say_what_was_left(streams, args.table, json);
     Ok(ExitCode::from(EXIT_SUCCESS))
+}
+
+/// A committed stream of a destination that keeps its rows in tables.
+#[cfg(any(feature = "local", feature = "gcs"))]
+struct TableStream {
+    key: String,
+    label: String,
+    table: String,
+    /// The columns of the table, as a JSON Schema.
+    columns: serde_json::Value,
+}
+
+/// The export of a destination that keeps its rows in database tables: the same records, limits
+/// and messages as for committed parts. `--out` writes one Parquet file for each stream.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn export_from_tables(
+    loaded: &clyote_core::ValidatedConfiguration,
+    (pipeline_id, pipelines): (&str, &[String]),
+    args: &ExportArgs,
+    json: bool,
+) -> Result<ExitCode, Exit> {
+    let runtime = clyote_core::destinations::runtime(&loaded.destination_type)
+        .ok_or_else(|| unsupported_destination(args, json, &loaded.destination_type))?;
+    let path = runtime
+        .control_database_path(loaded)
+        .map(|path| path.display().to_string());
+    let never = || match &args.stage {
+        Some(stage) => stage_not_run(args, json, pipeline_id, stage),
+        None => {
+            let message = clyote_runtime::pipeline_arg::never_ran(
+                &loaded.pipeline_id,
+                path.as_deref(),
+                Some(&args.pipeline),
+            );
+            emit_error(args, json, EXIT_FAILURE, PIPELINE_NOT_FOUND, Some(&message))
+        }
+    };
+    let failed = |message: String| {
+        emit_error(
+            args,
+            json,
+            EXIT_NOT_STARTED,
+            "storage_failed",
+            Some(&message),
+        )
+    };
+    let mut tables = runtime
+        .open_tables(loaded)
+        .map_err(failed)?
+        .ok_or_else(never)?;
+
+    let mut committed: Vec<(String, String)> = Vec::new();
+    for pipeline in pipelines {
+        let store = tables.control();
+        let Some(pointer_object) =
+            store
+                .read(&pointer_path(pipeline), READ_TIMEOUT)
+                .map_err(|error| {
+                    emit_error(
+                        args,
+                        json,
+                        EXIT_NOT_STARTED,
+                        operator_commit_error(&error),
+                        None,
+                    )
+                })?
+        else {
+            continue;
+        };
+        super::check_contract(store, pipeline)
+            .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
+        let pointer = parse_pointer_object(&pointer_object).map_err(|error| {
+            emit_error(
+                args,
+                json,
+                EXIT_FAILURE,
+                operator_commit_error(&error),
+                None,
+            )
+        })?;
+        committed.extend(
+            pointer
+                .external_streams
+                .into_iter()
+                .map(|(key, view)| (key, view.target.table)),
+        );
+    }
+    if committed.is_empty() {
+        return Err(never());
+    }
+    committed.sort_by_cached_key(|(key, _)| (stream_label(key), key.clone()));
+    if let Some(requested) = args.stream.as_deref().filter(|_| args.stage.is_none()) {
+        let keys: Vec<&str> = committed.iter().map(|(key, _)| key.as_str()).collect();
+        let aliases: Vec<(&str, &str)> = committed
+            .iter()
+            .map(|(key, table)| (table.as_str(), key.as_str()))
+            .collect();
+        let wanted = requested_stream(args, json, requested, &keys, &aliases)?;
+        committed.retain(|(key, _)| *key == wanted);
+    }
+
+    let mut selected = Vec::with_capacity(committed.len());
+    for (key, table) in committed {
+        let columns = tables.schema(&table).map_err(failed)?.ok_or_else(|| {
+            failed(format!(
+                "The table {table} is not in {} any more. Run the pipeline again to write it.",
+                path.as_deref().unwrap_or("the database")
+            ))
+        })?;
+        selected.push(TableStream {
+            label: stream_label(&key),
+            key,
+            table,
+            columns,
+        });
+    }
+
+    match args.out.as_deref() {
+        Some(out) => tables_to_directory(tables.as_mut(), &selected, out, args, json),
+        None => tables_to_jsonl(tables.as_mut(), &selected, args, json),
+    }
+}
+
+/// Every record of `stream`, page by page, to `each` until it returns `false`.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn table_records(
+    tables: &mut dyn CommittedTables,
+    stream: &TableStream,
+    args: &ExportArgs,
+    json: bool,
+    mut each: impl FnMut(&[serde_json::Value]) -> Result<bool, Exit>,
+) -> Result<(), Exit> {
+    let failed = |message: String| {
+        emit_error(
+            args,
+            json,
+            EXIT_FAILURE,
+            "export_decode_failed",
+            Some(&message),
+        )
+    };
+    let unreadable = || {
+        failed(format!(
+            "A row of the table {} does not fit its columns.",
+            stream.table
+        ))
+    };
+    let mut from = None;
+    loop {
+        let (rows, next) = tables.page(&stream.table, from).map_err(failed)?;
+        if !rows.is_empty() {
+            let batch = clyote_formats::physical_records_batch(&stream.columns, &rows)
+                .map_err(|_| unreadable())?;
+            let records = clyote_formats::batch_records(&batch).map_err(|_| unreadable())?;
+            if !each(&records)? {
+                return Ok(());
+            }
+        }
+        match next {
+            Some(next) => from = Some(next),
+            None => return Ok(()),
+        }
+    }
+}
+
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn tables_to_jsonl(
+    tables: &mut dyn CommittedTables,
+    selected: &[TableStream],
+    args: &ExportArgs,
+    json: bool,
+) -> Result<ExitCode, Exit> {
+    let mut stdout = BufWriter::new(io::stdout().lock());
+    let mut emitted: usize = 0;
+    let max_records = args
+        .max_records
+        .map_or(DEFAULT_MAX_RECORDS, NonZeroUsize::get);
+    let per_stream = args.max_records.map_or(
+        if selected.len() > 1 {
+            TABLE_STREAM_RECORDS
+        } else {
+            DEFAULT_MAX_RECORDS
+        },
+        NonZeroUsize::get,
+    );
+    let mut streams = Vec::with_capacity(selected.len());
+    for stream in selected {
+        let total = tables.rows(&stream.table).map_err(|message| {
+            emit_error(
+                args,
+                json,
+                EXIT_FAILURE,
+                "export_decode_failed",
+                Some(&message),
+            )
+        })?;
+        streams.push(StreamRows {
+            label: stream.label.clone(),
+            records: Vec::new(),
+            printed: 0,
+            total,
+        });
+    }
+
+    let mut reader_gone = false;
+    for (stream, shown) in selected.iter().zip(&mut streams) {
+        let limit = if args.table {
+            emitted.saturating_add(per_stream)
+        } else {
+            max_records
+        };
+        if emitted >= limit {
+            break;
+        }
+        table_records(tables, stream, args, json, |records| {
+            for record in records {
+                if emitted >= limit {
+                    break;
+                }
+                if args.table {
+                    shown.records.push(record.clone());
+                } else if let Err(error) = serde_json::to_writer(&mut stdout, record)
+                    .map_err(io::Error::from)
+                    .and_then(|()| writeln!(&mut stdout))
+                {
+                    if clyote_runtime::result::reader_closed(&error) {
+                        reader_gone = true;
+                        return Ok(false);
+                    }
+                    return Err(emit_error(
+                        args,
+                        json,
+                        EXIT_FAILURE,
+                        "export_output_failed",
+                        Some("Could not write JSON Lines to standard output."),
+                    ));
+                }
+                emitted += 1;
+                shown.printed += 1;
+            }
+            Ok(emitted < limit)
+        })?;
+        // A reader that closed the pipe asked for no more rows: the export ends.
+        if reader_gone {
+            return Ok(ExitCode::from(EXIT_SUCCESS));
+        }
+    }
+    finish_rows(stdout, &streams, args, json)
+}
+
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn tables_to_directory(
+    tables: &mut dyn CommittedTables,
+    selected: &[TableStream],
+    out: &Path,
+    args: &ExportArgs,
+    json: bool,
+) -> Result<ExitCode, Exit> {
+    check_output_root(out, args, json)?;
+    let mut plan = Vec::with_capacity(selected.len());
+    for stream in selected {
+        let directory = stream_directory(out, &stream.key, &stream.label, None, args, json)?;
+        let target = directory.join("part-00000000.parquet");
+        if fs::symlink_metadata(&target).is_ok() {
+            return Err(output_exists(args, json, &target));
+        }
+        plan.push((stream, directory, target));
+    }
+
+    let mut created: Vec<PathBuf> = Vec::new();
+    let mut reports = Vec::with_capacity(plan.len());
+    let (mut total_bytes, mut total_records) = (0_u64, 0_u64);
+    for (stream, directory, target) in &plan {
+        let written = write_table(tables, stream, directory, target, &mut created, args, json);
+        let (bytes, records) = match written {
+            Ok(written) => written,
+            Err(exit) => {
+                for path in &created {
+                    let _ = fs::remove_file(path);
+                }
+                return Err(exit);
+            }
+        };
+        total_bytes = total_bytes.saturating_add(bytes);
+        total_records = total_records.saturating_add(records);
+        reports.push(serde_json::json!({
+            "stream": stream.label,
+            "stream_key": stream.key,
+            "directory": directory.display().to_string(),
+            "format": "parquet",
+            "parts": 1,
+            "bytes": bytes,
+            "records": records,
+            "files": [target.display().to_string()],
+        }));
+    }
+    let totals = (plan.len() as u64, total_bytes, total_records);
+    say_exported(out, &reports, totals, json);
+    Ok(ExitCode::from(EXIT_SUCCESS))
+}
+
+/// Writes the rows of `stream` as the Parquet file `target`; returns its bytes and rows.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn write_table(
+    tables: &mut dyn CommittedTables,
+    stream: &TableStream,
+    directory: &Path,
+    target: &Path,
+    created: &mut Vec<PathBuf>,
+    args: &ExportArgs,
+    json: bool,
+) -> Result<(u64, u64), Exit> {
+    let failed = |message: String| {
+        emit_error(
+            args,
+            json,
+            EXIT_FAILURE,
+            "export_output_failed",
+            Some(&message),
+        )
+    };
+    let unwritten = || failed(format!("Could not write file {}.", target.display()));
+    fs::create_dir_all(directory).map_err(|error| {
+        failed(format!(
+            "Could not create directory {}: {error}.",
+            directory.display()
+        ))
+    })?;
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                output_exists(args, json, target)
+            } else {
+                failed(format!(
+                    "Could not create file {}: {error}.",
+                    target.display()
+                ))
+            }
+        })?;
+    created.push(target.to_owned());
+    let mut writer = clyote_formats::TableParquet::new(BufWriter::new(file), &stream.columns)
+        .map_err(|_| unwritten())?;
+    let mut records = 0_u64;
+    table_records(tables, stream, args, json, |page| {
+        records += page.len() as u64;
+        let batch = clyote_formats::physical_records_batch(&stream.columns, page)
+            .map_err(|_| unwritten())?;
+        writer.write(&batch).map_err(|_| unwritten())?;
+        Ok(true)
+    })?;
+    writer.finish().map_err(|_| unwritten())?;
+    let bytes = fs::metadata(target).map_err(|_| unwritten())?.len();
+    Ok((bytes, records))
 }
 
 #[cfg(all(test, any(feature = "local", feature = "gcs")))]

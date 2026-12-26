@@ -46,7 +46,7 @@ const COMPANION_SOURCES: [&str; 3] = ["view", "files", "derived"];
 /// a host the document names, and no tool here reaches one.
 const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 /// The destination types `export` and `query` read.
-const EXPORT_DESTINATIONS: [&str; 2] = ["gcs", "local"];
+const EXPORT_DESTINATIONS: [&str; 3] = ["duckdb", "gcs", "local"];
 /// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
 /// gets no secret value and only the Google Cloud credential settings, so a store that needs more
 /// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself, and so is the

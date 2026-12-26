@@ -12,6 +12,7 @@ fn stream(name: &str) -> Table {
         place: Place::Stream {
             key: clyote_core::commit::stream_key(None, name),
         },
+        alias: None,
     }
 }
 
@@ -22,6 +23,7 @@ fn staged(tool: Tool, id: &str, name: &str) -> Table {
             tool,
             id: id.to_owned(),
         },
+        alias: None,
     }
 }
 
@@ -249,4 +251,30 @@ mod over_a_database {
     fn a_stage_and_a_query_load_over_a_bigquery_source() {
         a_database_source_loads("bigquery", "  config: {project: example, dataset: app}\n");
     }
+}
+
+#[test]
+fn a_table_is_named_as_the_stream_or_as_the_database_calls_it() {
+    let mut orders = stream("orders");
+    orders.alias = Some("clyote_orders".to_owned());
+    let mut items = stream("Line-Items");
+    items.alias = Some("clyote_line_items".to_owned());
+    let tables = [orders, items];
+    let found = chosen(
+        &tables,
+        &named(&["orders", "clyote_orders", "clyote_line_items"]),
+    )
+    .expect("each name is one table");
+    assert_eq!(found["orders"].name, "orders");
+    assert_eq!(found["clyote_orders"].name, "orders");
+    assert_eq!(found["clyote_line_items"].name, "Line-Items");
+}
+
+#[test]
+fn the_exact_name_wins_over_the_name_of_the_database() {
+    let mut orders = stream("orders");
+    orders.alias = Some("clyote_orders".to_owned());
+    let tables = [orders, staged(Tool::Transform, "clean", "clyote_orders")];
+    let found = chosen(&tables, &named(&["clyote_orders"])).expect("the stage's table");
+    assert_eq!(found["clyote_orders"].name, "clyote_orders");
 }

@@ -880,8 +880,8 @@ fn duckdb_compiled() -> bool {
 }
 
 #[test]
-fn unsupported_destination_is_refused_with_supported_types() {
-    let fixture = Fixture::new("unsupported-dest", DestinationFormat::Parquet, &["alpha"]);
+fn a_duckdb_pipeline_that_never_ran_has_nothing_to_export() {
+    let fixture = Fixture::new("duckdb-never-ran", DestinationFormat::Parquet, &["alpha"]);
     fixture.write(
         "pipelines/pipeline.yaml",
         &format!(
@@ -889,16 +889,14 @@ fn unsupported_destination_is_refused_with_supported_types() {
         ),
     );
     let output = fixture.export(&["--jsonl"]);
-    assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&output.stderr);
     if duckdb_compiled() {
-        assert!(
-            stderr.contains("CLY-DESTINATION-OPERATION-UNSUPPORTED"),
-            "{stderr}"
-        );
-        assert!(stderr.contains("local"), "{stderr}");
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("pipeline_not_found"), "{stderr}");
+        assert!(stderr.contains("sample.duckdb"), "{stderr}");
     } else {
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
         assert!(stderr.contains("CLY-TYPE-NOT-COMPILED"), "{stderr}");
         assert!(stderr.contains("feature `duckdb`"), "{stderr}");
     }
