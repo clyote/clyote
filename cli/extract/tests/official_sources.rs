@@ -332,6 +332,54 @@ fn validate_manifest_by_name_checks_the_published_bytes() {
 }
 
 #[test]
+fn a_plain_id_is_the_newest_of_the_versions_the_project_holds() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "new", NEW);
+    create(&mirror.url(), &project, "old", OLD);
+    let shown = done(clyote(
+        &registry::unreachable(),
+        &project,
+        &["--json", "show", "manifest", "items"],
+    ));
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(shown["version"], "0.1.1", "{shown}");
+}
+
+#[test]
+fn the_download_event_names_the_source_and_the_version() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    std::fs::remove_dir_all(project.0.join("manifests/official/items/0.1.0")).unwrap();
+    let output = done(clyote(
+        &mirror.url(),
+        &project,
+        &[
+            "--log-format",
+            "json",
+            "validate",
+            "--pipeline",
+            "pipelines/p/pipeline.yaml",
+        ],
+    ));
+    let said = err(&output);
+    let event = said
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["event"] == clyote_core::product::event::SOURCE_DOWNLOADED)
+        .unwrap_or_else(|| panic!("{said}"));
+    assert_eq!(event["severity"], "INFO", "{event}");
+    assert_eq!(event["source_id"], "items", "{event}");
+    assert_eq!(event["source_version"], "0.1.0", "{event}");
+    let notice = event["notice"].as_str().unwrap_or_default();
+    assert!(
+        notice.starts_with(&format!("Downloaded {OLD} into ")),
+        "{event}"
+    );
+}
+
+#[test]
 fn a_busy_registry_leaves_the_version_the_project_holds() {
     let mirror = mirror(BASE);
     let project = Project::new();

@@ -32,6 +32,11 @@ struct Api {
 
 impl Api {
     fn start(refusal: u16) -> Self {
+        Self::refusing(refusal, r#"{"error":"refused"}"#)
+    }
+
+    /// [`Api::start`] with what a refusal says.
+    fn refusing(refusal: u16, said: &'static str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let requests = Arc::new(AtomicUsize::new(0));
@@ -53,7 +58,7 @@ impl Api {
                         r#"{"data":{"items":[{"order_id":1,"status":"open","updated_at":"2026-02-01T00:00:00Z"}]}}"#,
                     )
                 } else {
-                    (refusal, r#"{"error":"refused"}"#)
+                    (refusal, said)
                 };
                 let response = format!(
                     "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -411,6 +416,22 @@ fn a_401_names_the_secrets_used_and_their_references() {
         assert!(text.contains("401"), "{arguments:?}: {text}");
         assert!(text.contains(&used), "{arguments:?}: {text}");
         no_key_in(&text);
+    }
+}
+
+#[test]
+fn a_401_and_a_403_say_what_the_source_answered() {
+    for refusal in [401, 403] {
+        let api = Api::refusing(refusal, r#"{"message":"the key was revoked yesterday"}"#);
+        let (project, _) = Project::new(&api, "bearer");
+        for arguments in [&["sample", "orders"][..], &["run", "orders", "--json"]] {
+            let text = failed(&project.run(arguments, &[(VARIABLE, WRONG_KEY)]));
+            assert!(
+                text.contains("the key was revoked yesterday"),
+                "{refusal} {arguments:?}: {text}"
+            );
+            no_key_in(&text);
+        }
     }
 }
 
