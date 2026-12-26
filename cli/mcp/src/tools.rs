@@ -1228,6 +1228,13 @@ mod tests {
             ),
             "`from_registry` takes neither `url` nor `from_openapi`."
         );
+        assert_eq!(
+            refused(
+                "create_manifest",
+                json!({"name": "a", "from_registry": false})
+            ),
+            A_SOURCE
+        );
         for name in ["detect_pagination", "infer_schema"] {
             assert_eq!(refused(name, json!({})), EXACTLY_A_SOURCE);
             assert_eq!(
@@ -1845,6 +1852,22 @@ mod tests {
             ),
             ("reset_state", json!({"pipeline": "c", "stream": "s"})),
             ("reset_state", json!({"pipeline": "c", "start_over": true})),
+            // A client that fills in every default says `false` where nothing was asked.
+            (
+                "create_manifest",
+                json!({
+                    "name": "a", "url": "https://a.test", "stream": "s", "write": true,
+                    "force": false, "from_registry": false, "plan": false,
+                }),
+            ),
+            (
+                "create_manifest",
+                json!({"name": "a", "from_registry": true, "force": false}),
+            ),
+            (
+                "sample",
+                json!({"pipeline": "c", "stage": "t", "all": false}),
+            ),
         ] {
             assert_eq!(check(name, given), Ok(()), "{name}");
         }

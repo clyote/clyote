@@ -195,8 +195,12 @@ impl<'a> Arguments<'a> {
                 }
             }
         }
+        // A client that fills in every default sends `false` for a flag nobody gave: the rules below
+        // read it as not given.
+        let given = |name: &str| !matches!(arguments.get(name), None | Some(Value::Bool(false)));
         // The published manifest is taken as it is.
-        if tool.name == "create_manifest" && arguments.contains_key("from_registry") {
+        if tool.name == "create_manifest" && given("from_registry") {
+            // Said as `false` too: the call would write what it was asked not to.
             if arguments.contains_key(WRITE) {
                 return Err(invalid(
                     WRITE,
@@ -214,15 +218,12 @@ impl<'a> Arguments<'a> {
                 "auth_param",
                 "documentation",
             ] {
-                if arguments.contains_key(other) {
+                if given(other) {
                     return Err(invalid(other, "Not with `from_registry`.".into()));
                 }
             }
         }
-        if tool.name == "publish_config"
-            && arguments.contains_key("version")
-            && arguments.contains_key("dir")
-        {
+        if tool.name == "publish_config" && given("version") && given("dir") {
             return Err(invalid("dir", "Not with `version`.".into()));
         }
         // What a command takes only beside another argument.
@@ -245,16 +246,14 @@ impl<'a> Arguments<'a> {
             _ => &[],
         };
         for (argument, other) in needs {
-            if arguments.contains_key(*argument)
-                && matches!(arguments.get(*other), None | Some(Value::Bool(false)))
-            {
+            if given(argument) && !given(other) {
                 return Err(invalid(argument, format!("Give it with `{other}`.")));
             }
         }
         // A manifest that exists is replaced only by a call that writes one.
         let writing = |name| arguments.get(name) == Some(&Value::Bool(true));
         if tool.name == "create_manifest"
-            && arguments.contains_key("force")
+            && given("force")
             && !writing(WRITE)
             && !writing("from_registry")
         {
@@ -265,23 +264,23 @@ impl<'a> Arguments<'a> {
         }
         // A stage reads rows already committed, or its input file: as the command, it takes neither
         // the pages nor the whole read of the source.
-        if tool.name == "sample" && arguments.contains_key("stage") {
+        if tool.name == "sample" && given("stage") {
             for other in ["pages", "all"] {
-                if !matches!(arguments.get(other), None | Some(Value::Bool(false))) {
+                if given(other) {
                     return Err(invalid(other, "Not with `stage`.".into()));
                 }
             }
         }
         // `run` takes one part, and what the call may read is judged from that part.
-        if tool.name == "run" && arguments.contains_key("stage") && arguments.contains_key("step") {
+        if tool.name == "run" && given("stage") && given("step") {
             return Err(invalid("step", "Not with `stage`.".into()));
         }
         // Without `confirm` the call is answered with the plan, which spends nothing.
         if tool.name == "run"
             && run_spends(|name| arguments.get(name))
             && arguments.get("plan") != Some(&Value::Bool(true))
-            && arguments.contains_key("confirm")
-            && !arguments.contains_key("max_runs")
+            && given("confirm")
+            && !given("max_runs")
         {
             return Err(invalid(
                 "max_runs",
@@ -290,7 +289,7 @@ impl<'a> Arguments<'a> {
         }
         if tool.name == "ops_clean" && arguments.get("cache") == Some(&Value::Bool(true)) {
             for name in ["files", "timeout_seconds"] {
-                if arguments.contains_key(name) {
+                if given(name) {
                     return Err(invalid(name, "Not taken with `cache`.".to_owned()));
                 }
             }
@@ -298,7 +297,7 @@ impl<'a> Arguments<'a> {
         // A start over is of the whole Pipeline, and a reset is of one stream.
         if tool.name == "reset_state" {
             let start_over = arguments.get("start_over") == Some(&Value::Bool(true));
-            if start_over == arguments.contains_key("stream") {
+            if start_over == given("stream") {
                 let message = if start_over {
                     "Not with `start_over`, which starts the whole Pipeline over."
                 } else {
@@ -317,20 +316,17 @@ impl<'a> Arguments<'a> {
             }
         }
         // Beside a document, `url` is not a second source: it replaces the document's servers.
-        let replaces = |name: &str| {
-            tool.name == "create_manifest"
-                && name == "url"
-                && arguments.contains_key("from_openapi")
-        };
+        let replaces =
+            |name: &str| tool.name == "create_manifest" && name == "url" && given("from_openapi");
         if let Some(first) = tool.one_of.first() {
-            let given = tool
+            let sources = tool
                 .one_of
                 .iter()
-                .filter(|name| arguments.contains_key(**name) && !replaces(name))
+                .filter(|name| given(name) && !replaces(name))
                 .count();
-            if given != 1 {
+            if sources != 1 {
                 // Two sources of `create_manifest` mean that one of them is `from_registry`.
-                let message = if given > 1 && tool.name == "create_manifest" {
+                let message = if sources > 1 && tool.name == "create_manifest" {
                     "`from_registry` takes neither `url` nor `from_openapi`.".to_owned()
                 } else {
                     one_of_rule(tool).unwrap_or_default()
