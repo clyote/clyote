@@ -888,6 +888,14 @@ fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
     let api = Api::start(401);
     let (project, _) = Project::new(&api, "bearer");
     project.dot_env(&format!("{VARIABLE}={KEY}\n"));
+    // `create pipeline` writes no list of plain-HTTP hosts: it reads the manifest with `https`.
+    let manifest = project.0.join("manifests/orders-api/manifest.yaml");
+    let local = std::fs::read_to_string(&manifest).unwrap();
+    let https = local.replace(
+        &format!("http://127.0.0.1:{}/v1/", api.port),
+        "https://api.example.test/v1/",
+    );
+    std::fs::write(&manifest, https).unwrap();
     let created = succeeded(&project.run(
         &[
             "create",
@@ -909,6 +917,7 @@ fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
         created.contains("clyote run shared --dotenv") && !created.contains(KEY),
         "{created}"
     );
+    std::fs::write(&manifest, local).unwrap();
     edit_pipeline(&project, |document| {
         document["extract"]["destination"] = json!({
             "manifest": "gcs",
