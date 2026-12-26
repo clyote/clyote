@@ -279,6 +279,10 @@ pub struct ExecutionPlan {
     /// The identity of each stream of a table destination that has one of its own, which the
     /// commit checks compare with what that stream's table was written under.
     pub(super) table_identities: BTreeMap<usize, crate::mapping::OutputIdentity>,
+    /// The streams a destination found written under another identity than their schema gives
+    /// (`keep_table_identities`).
+    pub(super) kept_identities:
+        std::sync::OnceLock<BTreeMap<usize, crate::mapping::OutputIdentity>>,
     pub(super) destination_write_modes: Vec<crate::commit::WriteMode>,
     /// Resolved `concurrency_level`; the executor enforces this pool.
     pub(super) concurrency_level: usize,
@@ -490,6 +494,7 @@ impl ExecutionPlan {
             record_columns: crate::mapping::RecordColumns::default(),
             stream_outputs: BTreeMap::new(),
             table_identities: BTreeMap::new(),
+            kept_identities: std::sync::OnceLock::new(),
             destination_write_modes,
             concurrency_level: 1,
             concurrency_maximum: 1,

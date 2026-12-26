@@ -43,7 +43,7 @@ The `redshift` destination (`clyote-redshift`, compiled in with the Cargo featur
 | `s3_prefix` | No | Key prefix in that bucket. |
 | `iam_role_arn` | Yes | IAM role of the adapter's Parquet staging path. The runtime of this release does not use it. |
 
-The record schema of the pipeline (`output.schema`) reaches the destination as `schema`, as for every table destination. Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns. A Pipeline that sets `schema` to the name of a database schema is refused with `CLY-REDSHIFT-CONFIG`; name the database schema in `target_schema`.
+The record schema of the pipeline (`output.schema`) reaches the destination as `schema`, as for every table destination. Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns. A Pipeline of 0.1.x with streams of unlike schemas and no `output.schema` made tables of `_clyote_record_json` and the control columns alone: those go on being written so, with `overwrite` and with `append`, and no column is added to them. A Pipeline that sets `schema` to the name of a database schema is refused with `CLY-REDSHIFT-CONFIG`; name the database schema in `target_schema`.
 
 ## Pipeline settings
 

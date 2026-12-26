@@ -335,11 +335,31 @@ impl ExecutionPlan {
         let _ = record.write(store, pipeline_id, timeout);
     }
 
+    /// A table destination found streams that an earlier version wrote under another identity
+    /// than their schema now gives: the run writes them under the identity they have, which
+    /// `kept` answers by stream key. Called before the run reads; the first answer stays.
+    pub fn keep_table_identities(&self, kept: impl Fn(&str) -> Option<OutputIdentity>) {
+        let kept: std::collections::BTreeMap<usize, OutputIdentity> = self
+            .selected
+            .iter()
+            .zip(&self.selected_stream_keys)
+            .filter_map(|(index, key)| Some((*index, kept(key)?)))
+            .collect();
+        if !kept.is_empty() {
+            let _ = self.kept_identities.set(kept);
+        }
+    }
+
     /// The output identity a stream's view is written under.
     pub fn output_identity_of(&self, stream_index: usize) -> Option<&OutputIdentity> {
-        self.stream_outputs
-            .get(&stream_index)
-            .map(|(_, identity)| identity)
+        self.kept_identities
+            .get()
+            .and_then(|kept| kept.get(&stream_index))
+            .or_else(|| {
+                self.stream_outputs
+                    .get(&stream_index)
+                    .map(|(_, identity)| identity)
+            })
             .or_else(|| self.table_identities.get(&stream_index))
             .or(self.destination_identity.as_ref())
     }
