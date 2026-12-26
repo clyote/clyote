@@ -630,10 +630,11 @@ fn the_cursor_stays_when_the_manifest_line_changes() {
             "api_version: clyote/v1
 kind: pipeline
 id: cursor-kept
-network:
-  insecure_http_hosts: [\"127.0.0.1:{}\"]
 source:
   manifest: items
+  network:
+    allow_hosts: [127.0.0.1]
+    insecure_http_hosts: [\"127.0.0.1:{}\"]
 destination:
   manifest: local
   config:

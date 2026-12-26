@@ -1292,7 +1292,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
     assert_eq!(not_openapi["isError"], true, "{not_openapi}");
     let unknown = session.call(
         "create_manifest",
-        json!({"name": "external", "from_openapi": "external.yaml", "from": "wsdl"}),
+        json!({"name": "external", "from_openapi": "external.yaml", "format": "wsdl"}),
     );
     assert_eq!(codes(&unknown), ["CLY-MCP-ARGUMENT-INVALID"]);
 

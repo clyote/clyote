@@ -151,10 +151,10 @@ mod download {
 mod download {
     use super::{Official, PULLS, Path, Pull, SystemTime, refusal};
     use crate::commands::source_index::{Published, RECORD_FILE, Refusal, Version};
-    use crate::commands::source_pull;
+    use crate::commands::{source, source_pull};
     use clyote_core::official::{self, LOCK_FILE};
     use clyote_core::{Diagnostic, digest::sha256_hex};
-    use clyote_runtime::telemetry::{Operation, record_start_failure};
+    use clyote_runtime::telemetry::record_start_failure;
     use serde_json::{Value, json};
     use std::sync::PoisonError;
 
@@ -162,7 +162,7 @@ mod download {
     /// a start failure and writes `clyote_source_pull_failed`.
     pub(super) fn bring(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
         let started = SystemTime::now();
-        let operation = Operation::start(clyote_core::product::telemetry::SOURCE_PULL, &[]);
+        let operation = source::pull_span();
         let request = source_pull::Request {
             id: official.id.clone(),
             version: Version::parse(&official.version),
