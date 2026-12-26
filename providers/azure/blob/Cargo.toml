@@ -8,11 +8,11 @@ rust-version.workspace = true
 description = "The Azure Blob Storage destination: its contract and document settings, and the client they build over the commit protocol's object store."
 
 [dependencies]
-clyote-core = { path = "../../../core/core", version = "=0.1.0" }
-clyote-http = { path = "../../../core/http", version = "=0.1.0" }
+clyote-core = { path = "../../../core/core", version = "=0.1.1" }
+clyote-http = { path = "../../../core/http", version = "=0.1.1" }
 jsonschema.workspace = true
-clyote-object-store = { path = "../../../core/object-store", version = "=0.1.0" }
-clyote-azure-blob-client = { path = "../blob-client", version = "=0.1.0" }
+clyote-object-store = { path = "../../../core/object-store", version = "=0.1.1" }
+clyote-azure-blob-client = { path = "../blob-client", version = "=0.1.1" }
 serde_json.workspace = true
 url.workspace = true
 

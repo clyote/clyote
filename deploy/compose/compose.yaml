@@ -42,7 +42,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
 
   clyote:
-    image: ${CLYOTE_IMAGE:-ghcr.io/clyote/clyote:0.1.0}
+    image: ${CLYOTE_IMAGE:-ghcr.io/clyote/clyote:0.1.1}
     restart: unless-stopped
     network_mode: "service:postgres"
     depends_on:
