@@ -1215,7 +1215,7 @@ mod tests {
     #[test]
     fn a_tool_of_one_of_several_arguments_says_the_rule_and_enforces_it() {
         const EXACTLY_A_SOURCE: &str = "Give exactly one of `pipeline` or `manifest`.";
-        const A_SOURCE: &str = "Give at least one of `url`, `from_openapi` or `from`.";
+        const A_SOURCE: &str = "Give at least one of `url` or `from_openapi` or `from`.";
         const A_TARGET: &str = "Give exactly one of `pipeline` or `manifest` or `serve_project`.";
         const A_STEP: &str = "Give exactly one of `out` or `from_plan`.";
         let rules = [

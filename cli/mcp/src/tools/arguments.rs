@@ -400,11 +400,5 @@ pub(super) fn one_of_rule(tool: &Tool) -> Option<String> {
         .filter(|name| !unlisted(tool.name, name))
         .map(|name| format!("`{name}`"))
         .collect();
-    let last = names.len().checked_sub(1)?;
-    let listed = if last == 0 {
-        names[0].clone()
-    } else {
-        format!("{} or {}", names[..last].join(", "), names[last])
-    };
-    Some(format!("Give {count} one of {listed}."))
+    (!names.is_empty()).then(|| format!("Give {count} one of {}.", names.join(" or ")))
 }

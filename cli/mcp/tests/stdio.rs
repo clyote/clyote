@@ -844,7 +844,7 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
             (
                 "create_manifest",
                 json!({"name": "orders-api"}),
-                "Give at least one of `url`, `from_openapi` or `from`.",
+                "Give at least one of `url` or `from_openapi` or `from`.",
             ),
             (
                 "detect_pagination",
