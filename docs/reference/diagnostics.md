@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1023 codes in 117 families.
+1101 codes in 120 families.
 
 ## adapter
 
@@ -97,6 +97,14 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-AUTH-SIGV4-UNSUPPORTED` | A SigV4 signer is refused where Clyote cannot sign every request it sends. | Set access_key_id, secret_access_key, region and service, optionally session_token and content_type, and no other field; service is never s3. |
 | `CLY-AUTH-TOKEN-POOL-UNSUPPORTED` | A token pool uses a field, a credential or a place outside the supported subset. | Give two to sixteen different secret config keys as credentials, set only header, prefix and default_rest_seconds, and keep the pool off jobs and files. |
 
+## authentication
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `auth_failed` | The server did not accept the credential. | Check the secret the Pipeline names and the rights of its owner. |
+| `oauth_token_missing` | The token server answered without an access token. | Check the token URL and the client credentials. |
+| `session_token_missing` | The login answer held no session token. | Check the login URL and its credentials. |
+
 ## backfill
 
 | Code | Meaning | Action |
@@ -138,6 +146,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `ENR-BUDGET-EXHAUSTED` | The next model call would pass enrich.<stage>.limits.max_calls_per_run, so the run stopped and committed nothing. | Run again: the result cache keeps the paid work, and the next run makes only the calls that are missing. |
+
+## cache
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `delete_cache` | An entry of the cache could not be deleted. | Check the permissions of the cache location and run the prune again. |
 
 ## circuit
 
@@ -185,6 +199,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-COMMAND-NOT-COMPILED` | A command exists in this release but was compiled out of this build, so it refuses with exit code 2 and names the Cargo feature. | Rebuild with the named Cargo feature enabled, or install a release binary that includes it. |
+| `control_database_required` | This destination needs a local control database and none was given. | Name the database file the command asks for. |
+| `control_database_unsupported` | This destination keeps no local control database. | Leave out the option that names one. |
 
 ## commit
 
@@ -260,6 +276,15 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-CONFIGURATION-INVALID` | The Pipeline or its configuration failed validation. | Run clyote validate against the same pipeline and fix the diagnostics. |
 | `configuration_invalid` | The selected configuration failed validation. | Run clyote validate against the same pipeline and fix the diagnostics. |
+| `cursor_type_invalid` | The cursor field is not declared with a type that can be ordered. | Declare the field in output.schema as integer, number, string date or date-time. |
+| `gcs_endpoint_invalid` | The Cloud Storage endpoint in the environment is not usable. | Unset the variable or give a loopback address. |
+| `insecure_http_non_loopback` | Plain HTTP is allowed only to this machine. | Use an https address. |
+| `missing_host` | The address of the destination has no host. | Write the address with a host name. |
+| `primary_key_invalid` | A stream that keeps one version of each record has no usable primary key. | Name the primary key of the stream. |
+| `table_name_conflict` | Two streams would be written to one table, or to a table Clyote keeps for itself. | Change the table prefix or select one of the streams. |
+| `table_name_invalid` | A stream name cannot be used as a table name of this database. | Change the table prefix or the stream name. |
+| `tls_required` | This address needs TLS. | Use an https address. |
+| `unsupported_scheme` | The address of the destination has a scheme that is not supported. | Use an https address. |
 
 ## contract
 
@@ -282,6 +307,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `lease_lost` | The operation lost its control-store lease. | Check for a concurrent operation and retry once the pipeline is idle. |
 | `lease_policy_invalid` | The configured lease policy is invalid. | Check the lease duration and renewal settings. |
 | `view_materialization_limit_exceeded` | The committed view exceeded its materialization limit. | Narrow the requested view or increase its applicable limit. |
+
+## data
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `cursor_value_invalid` | A record has a cursor value that is missing or of another type. | Check the cursor field of the source and its type in output.schema. |
+| `json_serialize_failed` | A record could not be written as JSON. | Check the record of the stream the run names. |
 
 ## databricks
 
@@ -395,14 +427,33 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-UNSUPPORTED` | The destination type is not registered in this build. | Set destination type to one of the supported types the message names. |
 | `CLY-DESTINATION-WRITE-MODE-INVALID` | Destination write_mode is invalid. | Set write_mode to a mode the destination supports; clyote show destination <id> lists them. |
 | `CLY-DESTINATION-WRITE-MODE-UNSUPPORTED` | The requested operation does not support this destination write mode. | Run the operation on a pipeline whose write_mode supports it; clyote show destination <id> lists the modes. |
+| `ambiguous_union_type` | A field of the schema has more than one type, which ClickHouse cannot hold in one column. | Give the field one type in output.schema of the Pipeline. |
+| `append_identity_mismatch` | The rows already in the table were written under another identity. | Use a new table prefix or an empty table for this Pipeline. |
+| `append_in_flight` | An earlier insert of this run is still going on in the database. | Wait for it to finish, then run again. |
+| `append_layout_mismatch` | The table does not have the columns or types this run writes. | Look at the table for hand changes, or load into an empty table. |
+| `append_publication_incomplete` | Only part of an earlier insert is in the table. | Run again; if it repeats, remove the rows of that run from the table first. |
+| `checkpoint_lease_expired` | The run held the pipeline too long before it could save its progress. | Run again; lower the batch size if it repeats. |
+| `checkpoint_unsupported` | This destination cannot save progress in the middle of this run. | Run again without the option that asks for it, or use another destination. |
 | `clickhouse_http_error` | The ClickHouse server answered a request of the run with an HTTP error status. | Check the database, the user's rights and the server's log, then run again. |
+| `clickhouse_response_invalid` | ClickHouse gave an answer that could not be read. | Check the server version and the address, then run again. |
+| `control_bucket_required` | This destination needs a bucket for its control records. | Set CLYOTE_CONTROL_BUCKET or add a control block to the destination. |
+| `database_commit_failed` | The database refused the commit and undid it. | Check the database log and the user's rights, then run again. |
+| `database_read_failed` | The database did not answer a read of the run. | Check that the database runs and the user may read, then run again. |
+| `deduplication_limit_exceeded` | There are more rows to keep one version of than a run can count. | Read fewer records in one run. |
 | `destination_adapter_unavailable` | This build or process has no destination of the type the pipeline names. | Check the destination type, and use a build that has it. |
+| `destination_connection_failed` | The destination could not be reached or did not let Clyote in. | Check the host, port, user, password and database, then run again. |
+| `destination_control_unavailable` | The control records of the destination could not be opened. | Check that the destination is reachable and the user may read and write it. |
 | `destination_invalid` | The destination block of the pipeline cannot be used to open the destination. | Fix the destination config, such as its path, and validate the pipeline. |
 | `destination_not_gcs` | The operation requires a GCS destination. | Select a pipeline with a GCS destination. |
 | `destination_secret_pin` | The destination secret of the run is not the version that an unfinished run of the same stream used. | Finish or reconcile that run before the secret is changed, then run again. |
 | `destination_write_failed` | The destination refused a write of the run. | Check the destination, its rights and its limits, then run again. |
 | `http_transport_failed` | A request of the run to the destination got no response. | Check the destination address and the network, then run again. |
 | `incremental_unsupported` | The destination does not take an incremental stream. | Use full_refresh for the stream, or a destination that keeps a cursor. |
+| `raw_folder_claim_unavailable` | The folder of the raw files could not be marked as this pipeline's. | Check that the destination is reachable and writable, then run again. |
+| `response_invalid` | The destination gave an answer that could not be read. | Check the address and the server version, then run again. |
+| `staging_incomplete` | Not every row reached the staging table, so nothing was published. | Run again. |
+| `staging_lost` | The staging tables of the run were lost with the database session. | Run again. |
+| `table_not_owned` | A table with the name of the load exists and Clyote did not make it. | Change the table prefix, or remove that table. |
 
 ## devnull
 
@@ -467,6 +518,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-ENRICH-SKIP-INVALID` | The exclusion list or an input key is missing or invalid. | Fix the list and its key columns before the enrich stage runs. |
+| `cache_failed` | The cache of model answers could not be read or written. | Check the storage of the cache and its permissions, then run again. |
+| `checkpoint_failed` | The progress of the enrich stage could not be saved. | Check the destination and its permissions, then run again. |
+| `dependency_failed` | An operation was skipped because an earlier one it reads failed. | Fix the earlier failure and run the stage again. |
+| `drift_check_failed` | The check for a change of the model or instructions failed. | Run again; the rows of the stage are not changed. |
+| `input_missing` | A row lacks a column the enrich stage reads. | Check the columns the stage names against the table it reads. |
+| `spend_failed` | The record of what the stage spent could not be read or written. | Check the destination and its permissions; no model is called without it. |
+| `taxonomy_unavailable` | The list of labels of the stage could not be read. | Check the taxonomy file or table the stage names. |
 
 ## eval
 
@@ -643,6 +701,9 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-FILES-UPLOADER-INVALID` | The file_uploader is outside the supported subset: not a GET to the download target or a record template, or has a body, extractor, other auth or unknown field. | Rewrite the file_uploader inside the supported subset described in the diagnostic path. |
 | `CLY-FILES-UPLOADER-MISSING` | A stream declares files, but its manifest stream has no file_uploader to say how to fetch the file. | Add a file_uploader to the manifest stream, or remove the files block. |
 | `CLY-FILES-WRITE-FAILED` | The destination could not write a new file at its key, or did not finish the write, so the run stops. | Read the reason in the failed run event and follow docs/operations/run-status-and-logs.md, then run again. No partial object is visible. |
+| `origin_refused` | A file address is on a host the Pipeline does not allow. | Allow the host in the manifest, or leave the file out. |
+| `sink_invalid` | The destination of the files refused what was given. | Check the path and name of the files. |
+| `sink_unavailable` | The destination of the files did not answer. | Check that it is reachable, then run again. |
 
 ## flat-parts
 
@@ -949,6 +1010,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-NOTIFY-NOT-DELIVERED` | A notify target did not get its notice, or the run history that recovery is read from could not be read. The run is unchanged. | See reason. The secret in notify.url must hold a reachable https address (a private host needs network.allow_hosts). Test with clyote check --notify. |
+| `address_refused` | The notify address could not be reached or was refused. | Check the URL of the notify target, then send the test again with check --notify. |
+| `certificate_refused` | The certificate of the notify address was not accepted. | Use an address with a valid certificate. |
+| `no_target` | The Pipeline has no notify target. | Add a notify block, or leave --notify out. |
+| `redirect_refused` | The notify address answered with a redirect, which is not followed. | Use the final address. |
+| `status_refused` | The notify address answered with an error status. | Check the address and its credentials. |
 
 ## only
 
@@ -1223,6 +1289,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-REPAIR-WRITE-MODE-UNSUPPORTED` | A repair names a stream whose write mode is not append or append_deduped, which this release does not repair. | Run the pipeline. |
 | `low_ratio_invalid` | The --low-ratio of a repair is negative or not a number, so nothing was planned. | Pass a --low-ratio of 0 or more, or leave it out. |
 | `max_runs_invalid` | The --max-runs of a repair is outside 1 to 1000, so nothing ran. | Pass a --max-runs from 1 to 1000. |
+| `repair_bound_unrepresentable` | The column of the cursor cannot hold the limits of the repair window. | Give the cursor column a date-time, integer or string type, or run a full refresh. |
+| `repair_cursor_column_unsupported` | The type of the cursor column cannot be repaired here. | Run a full refresh instead of a repair. |
 
 ## repartition
 
@@ -1294,6 +1362,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-RUN-WEBHOOK-LISTENER-FAILED` | The webhook listener could not start: --webhook-bind is not an IP address, the port is in use, or two streams declare the same path. | Pass an IP address to --webhook-bind, free the port or choose another with --webhook-port, and give each webhook stream its own path. |
 | `CLY-RUN-WEBHOOK-NOT-CONFIGURED` | The pipeline declares a webhook stream and --webhook-port was not given, so the run did not start. | Pass --webhook-port, or remove the webhook stream; clyote serve project mode does not host webhook pipelines. |
 | `CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE` | A secret named by the webhook auth block is missing from source.secrets, could not be read, or is empty, so the run did not start. | Supply the secret in source.secrets as a reference such as env:NAME, and make sure the variable is set and not empty. |
+| `record_context_missing` | Records arrived for a stream the run had not prepared. | Run again; report it if it repeats. |
+| `staging_invalid` | The temporary rows of the run do not fit what it recorded. | Run again. |
 
 ## schedule
 
@@ -1320,6 +1390,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SCHEMA-FILE-READ` | Bundled JSON schema file could not be read. | Check that the schema file exists and that this process may read it. |
 | `CLY-SCHEMA-FILE-TOO-LARGE` | Bundled JSON schema exceeds the 1 MiB limit. | Reduce the schema file to 1 MiB or less, or split it into several files. |
 | `CLY-SCHEMA-FILE-UNSUPPORTED` | Bundled JSON schema loader uses unsupported options. | Remove the unsupported option from the declaration of the schema file, and name only its relative path. |
+| `invalid_decimal_bounds` | A decimal field has a precision or scale ClickHouse cannot hold. | Use a precision from 1 to 76 and a scale no larger than it. |
+| `missing_type` | A field of the schema has no type. | Give the field a type in output.schema. |
+| `primary_key_schema_mismatch` | The primary key names a field that the schema does not declare. | Declare the key fields in output.schema. |
+| `schema_column_unfillable` | A required column of the table is no longer in the data. | Approve the removal in the drift policy, or make the column optional. |
+| `schema_invalid` | The schema of the destination cannot be turned into columns. | Correct output.schema of the Pipeline. |
+| `schema_type_conflict` | A column of the table has a type the new data does not fit. | Change the column by hand, or load into a new table. |
 
 ## secret
 
@@ -1359,6 +1435,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SERVE-WEBHOOK-ACTIVE-RUNS` | clyote serve was started with a webhook stream and --max-active-runs above 1, so it did not start: another run would bind the listener's port. | Start the service with --max-active-runs 1, which is the default. |
 | `CLY-SERVE-WEBHOOK-PORT-REQUIRED` | clyote serve was started with a webhook stream and no --webhook-port, or port 0, so it did not start: the port must stay the same across restarts. | Pass --webhook-port with a fixed port, and --webhook-bind only if the listener must not stay on loopback. |
 | `CLY-SERVE-WEBHOOK-STOPPED` | The run holding the webhook listener of clyote serve could not start, or kept failing, so the service stopped instead of restarting it for ever. | Read the diagnostic code in the service log, fix the cause (the secret, the port or the bind address, the configuration), and start the service again. |
+| `envelope_timeout` | The pushed message did not arrive in time. | Send it again. |
+| `envelope_too_large` | The pushed message is larger than the server accepts. | Send a smaller message. |
+| `run_failed` | The run started by the request failed. | Read the run record or the log of the server. |
+| `runtime_unavailable` | This build of the server cannot run the pipeline's destination. | Use a build that has the destination type. |
+| `serve_receive_failed` | The server could not receive requests. | Check the address and that the port is free. |
+| `serve_rules_invalid` | The rules of the server are not valid. | Correct the rules the message names. |
 
 ## settings
 
@@ -1446,6 +1528,17 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-STATE-RESET-START-OVER-NOT-NEEDED` | reset state was given --start-over, but the control records of the Pipeline are where its document points, so nothing was reset. | Leave --start-over out, and name the stream as PIPELINE.STREAM to reset one. |
 | `CLY-STATE-RESET-START-OVER-REQUIRED` | reset state of one stream was asked of a Pipeline whose control records are in another place than its document names, so nothing was reset. | Write the control block the refusal names again, or start the whole Pipeline over with --start-over, naming the Pipeline alone. |
 | `CLY-STATE-RESET-STREAM-UNKNOWN` | reset state was given a stream the pipeline does not select and holds no state for, or a name that streams of several namespaces share, so nothing was reset. | Use one of the streams the message lists. clyote list streams shows the ones the pipeline has. |
+| `cursor_state_invalid` | The saved cursor of a stream does not fit the Pipeline. | Look at it with show state; reset the stream if the cursor field changed. |
+| `lease_expired` | The run lost its hold of the pipeline before it could commit. | Run again. |
+| `lease_held` | Another run holds this pipeline. | Wait for it to finish, then run again. |
+| `pointer_conflict` | Another run committed while this one worked. | Run again. |
+| `pointer_invalid` | The commit record of the pipeline cannot be read. | Do not edit control records; restore them from a backup. |
+| `pointer_missing` | The commit record of the pipeline is not in the destination. | Check the destination named by the Pipeline, then run again. |
+| `pointer_write_failed` | The commit record could not be written. | Check the destination and its permissions, then run again. |
+| `run_identity_conflict` | A run with this id was started before with another configuration. | Run without the old idempotency key. |
+| `run_identity_invalid` | The identity of the run is not usable. | Run again with a new idempotency key. |
+| `run_receipt_invalid` | The record of the run cannot be written from what was loaded. | Run again; report it if it repeats. |
+| `source_schema_observation_invalid` | The record of the columns seen at the source cannot be read. | Run again; report it if it repeats. |
 
 ## status
 
