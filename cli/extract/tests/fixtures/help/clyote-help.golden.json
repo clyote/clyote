@@ -2824,6 +2824,27 @@
     },
     {
       "path": [
+        "update"
+      ],
+      "about": "Only look for newer versions; change nothing",
+      "takes_documents": [
+        "pipeline:reads",
+        "source_manifest:reads"
+      ],
+      "effect": "none",
+      "arguments": [
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "The project: the directory that holds `pipelines/` and `manifests/`. Without it, the config location, else the current folder, else the configuration folder"
+        }
+      ]
+    },
+    {
+      "path": [
         "explain"
       ],
       "about": "Explain a diagnostic code and how to resolve it",

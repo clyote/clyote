@@ -1452,6 +1452,7 @@ The commands that reach a network or a destination run inside the span, so the s
 | `clyote.repair` | `clyote repair`, with `--plan` and `--abandon` too |
 | `clyote.reset.state` | `clyote reset state` |
 | `clyote.publish.config` | `clyote publish config` |
+| `clyote.update` | `clyote update` |
 | `clyote.serve.token_digest` | `clyote serve token-digest` |
 
 Not in the wrapper, so never counted twice: `clyote run` (its own run telemetry, above), `clyote serve` (its own telemetry with a maintenance block), a download of a published manifest (its own span, count and events, below), and `help`, `completions` and `explain`, which only print. `clyote export`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. `sample`, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.

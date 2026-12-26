@@ -67,6 +67,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
 | `clyote repair pipeline.stream --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
 | `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
+| `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing |
 
 The project is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children.
@@ -537,6 +538,37 @@ and its licence, and keeps an experimental source experimental. A file that is t
 over (`CLY-SOURCE-PULL-REPLACE-REQUIRED`): choose another name, or pass `--force`. `--plan` says what
 would be written and writes nothing. `--from-registry` of 0.1.0 and 0.1.1,
 `create manifest <id> --from-registry`, is the same as `--from official:<id>`.
+
+## clyote update
+
+`clyote update` only looks. It changes no file of the project and never replaces the program: it says what is newer and what to run or write.
+
+```sh
+clyote update
+```
+
+```text
+Clyote 0.1.3 is out (this is 0.1.2).
+Update: brew upgrade clyote
+
+Published sources of the project (.):
+  crm: official:hubspot@0.3.0, the newest
+  pay: official:stripe@0.1.0, newer: 0.2.0
+    write `manifest: official:stripe@0.2.0` in pipelines/pay/pipeline.yaml
+
+`clyote update` only looks: nothing was changed.
+```
+
+- **The program.** The version you run and the newest release. The command to update is the one of the way the program was installed, told from where its file is: `install.sh`, Homebrew, `cargo` or the container image. When that cannot be told, it names the [table of the upgrading page](../operations/upgrading.md#upgrade).
+- **The published sources.** Each Pipeline that names `official:<id>@<version>`, with the newest version this program supports and the line to write. A newer version that needs a newer program says so. A project of 0.1.0 or 0.1.1 whose `manifests/<id>/` is an unchanged published manifest is listed too, with the line that follows the published source. A manifest you wrote, changed or copied is yours and is not listed.
+
+The project is `--dir`, else the [config location](#config-location), else the folder you are in, else the configuration folder.
+
+The exit code is 0, also when something newer exists. It is 1 when the newest release, or the published sources a Pipeline needs, could not be read; the rest is still printed. `--json` prints one document with `program`, `project`, `sources`, `unreadable`, `unavailable` and `changed`, which is always false. The MCP tool `update` returns the same.
+
+**What is sent.** Two `GET` requests of public files: the newest release from `https://api.github.com/repos/clyote/clyote/releases/latest`, and `index.json` of [clyote/clyote-sources](https://github.com/clyote/clyote-sources), or of the mirror `CLYOTE_SOURCES_URL` names. The only thing they say about you is what any request says, such as your network address. They carry no identifier and no name of anything in your project, and their `User-Agent` is `clyote/<version>`. No proxy is used and no redirect is followed.
+
+The same look also tells you once a day, after another command, when something newer exists ([the daily line](../operations/upgrading.md#the-daily-line), with how to turn it off).
 
 ## Manifest helpers
 

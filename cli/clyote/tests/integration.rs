@@ -22,6 +22,11 @@ mod argument_refusals;
 #[path = "unreachable_host.rs"]
 mod unreachable_host;
 
+// `clyote update` and the daily line, through the binary.
+#[cfg(feature = "http")]
+#[path = "update.rs"]
+mod update;
+
 // The database sources, read through the binary and read back with `export`.
 #[cfg(all(
     feature = "localfs",

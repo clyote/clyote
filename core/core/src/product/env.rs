@@ -78,6 +78,12 @@ pub const SOURCES_DOWNLOAD: &str = "CLYOTE_SOURCES_DOWNLOAD";
 /// document cannot widen it.
 pub const IDENTITY_HOSTS: &str = "CLYOTE_IDENTITY_HOSTS";
 
+// --- The daily look for a newer version. ---
+
+/// Any value but `0` stops the daily look for a newer version and the line that tells of one.
+/// `clyote update`, typed by a person, still looks.
+pub const NO_UPDATE_CHECK: &str = "CLYOTE_NO_UPDATE_CHECK";
+
 // --- Pins an operator sets so a run uses the documents they approved. ---
 
 /// The SHA-256 of the Pipeline document a run must use.
@@ -158,6 +164,11 @@ pub const TEST_CA_CERT: &str = "CLYOTE_TEST_CA_CERT";
 pub const TEST_EGRESS_STRICT: &str = "CLYOTE_TEST_EGRESS_STRICT";
 /// The day a debug build counts the expiry of a secret from, as `YYYY-MM-DD`, in place of today.
 pub const TEST_TODAY: &str = "CLYOTE_TEST_TODAY";
+/// The address a debug build asks for the newest release, in place of the public one.
+pub const TEST_RELEASE_URL: &str = "CLYOTE_TEST_RELEASE_URL";
+/// `1` makes a debug build take standard error for a terminal when it decides whether to tell of a
+/// newer version.
+pub const TEST_STDERR_TERMINAL: &str = "CLYOTE_TEST_STDERR_TERMINAL";
 
 /// What the crash point variable `variable` ([`TEST_ABORT_AT`] or [`TEST_HOLD_AT`]) holds in a
 /// test build: a debug build, or one with the `crash-points` feature.
@@ -199,6 +210,7 @@ pub const ALL: &[&str] = &[
     SOURCES_URL,
     SOURCES_DOWNLOAD,
     IDENTITY_HOSTS,
+    NO_UPDATE_CHECK,
     PIPELINE_CONFIG_SHA256,
     MANIFEST_SHA256,
     ENRICH_MCP_PIPELINE_SHA256,
@@ -227,6 +239,8 @@ pub const ALL: &[&str] = &[
     TEST_CA_CERT,
     TEST_EGRESS_STRICT,
     TEST_TODAY,
+    TEST_RELEASE_URL,
+    TEST_STDERR_TERMINAL,
 ];
 
 #[cfg(test)]

@@ -641,6 +641,22 @@ pub(crate) fn download(
     limit: usize,
     custom_mirror: bool,
 ) -> Result<Vec<u8>, FetchFault> {
+    download_within(
+        url,
+        limit,
+        custom_mirror,
+        std::time::Duration::from_secs(30),
+    )
+}
+
+/// [`download`] that gives up after `time`, the connection included.
+#[cfg(feature = "http")]
+pub(crate) fn download_within(
+    url: &str,
+    limit: usize,
+    custom_mirror: bool,
+    time: std::time::Duration,
+) -> Result<Vec<u8>, FetchFault> {
     use std::io::Read;
     use std::time::Duration;
     let plain = url.starts_with("http://");
@@ -649,7 +665,7 @@ pub(crate) fn download(
     }
     let mut options = clyote_http::HardenedOptions::https();
     options.https_only = !plain;
-    options.connect_timeout = Some(Duration::from_secs(10));
+    options.connect_timeout = Some(Duration::from_secs(10).min(time));
     options.never_retry = true;
     options.egress = Some(if custom_mirror {
         clyote_http::EgressPolicy::permissive()
@@ -661,7 +677,7 @@ pub(crate) fn download(
     let response = client
         .get(url)
         .header("User-Agent", clyote_core::product::USER_AGENT)
-        .timeout(Duration::from_secs(30))
+        .timeout(time)
         .send()
         .map_err(|_| FetchFault::Unreachable)?;
     let status = response.status().as_u16();

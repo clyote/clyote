@@ -46,15 +46,21 @@ pub(crate) fn experimental_notice(record: &Index, id: &str, bytes: &[u8]) -> Opt
     holds.then(|| format!("source {id} is experimental: {reason}"))
 }
 
-/// Whether `bytes` are the manifest of a published version of `id`.
-fn is_published(record: &Index, id: &str, bytes: &[u8]) -> bool {
+/// The published version of `id` that `bytes` are the manifest of.
+pub(crate) fn published_version<'a>(record: &'a Index, id: &str, bytes: &[u8]) -> Option<&'a str> {
     let digest = sha256_hex(bytes);
-    record.versions(id).iter().any(|entry| {
+    let entry = record.versions(id).iter().rev().find(|entry| {
         entry
             .files
             .iter()
             .any(|file| file.name == MANIFEST_FILE && file.sha256 == digest)
-    })
+    });
+    entry.map(|entry| entry.version.as_str())
+}
+
+/// Whether `bytes` are the manifest of a published version of `id`.
+fn is_published(record: &Index, id: &str, bytes: &[u8]) -> bool {
+    published_version(record, id, bytes).is_some()
 }
 
 /// Whether `bytes` say they are a version of `id` later than every one `record` lists. Nothing

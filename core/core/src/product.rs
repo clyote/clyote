@@ -103,6 +103,8 @@ pub mod telemetry {
     pub const REMOVE_STAGE: &str = "clyote.remove.stage";
     /// The span of one download of a published manifest.
     pub const SOURCE_PULL: &str = "clyote.source.pull";
+    /// The span of `clyote update`, the look for newer versions.
+    pub const UPDATE: &str = "clyote.update";
     /// The spans of `clyote validate` with the word that says what is checked.
     pub const VALIDATE_PIPELINE: &str = "clyote.validate.pipeline";
     pub const VALIDATE_MANIFEST: &str = "clyote.validate.manifest";
@@ -130,6 +132,22 @@ pub mod run_views {
 
     /// The start of the comment of a view; the version of the relations follows.
     pub const MARKER: &str = "clyote:run-view:v";
+}
+
+/// Where a newer release is looked for, and what each way of installing leaves on a machine.
+pub mod release {
+    /// The newest release of the program: a public document of GitHub, read with no login.
+    pub const LATEST_URL: &str = "https://api.github.com/repos/clyote/clyote/releases/latest";
+    /// What fetches `install.sh` of the newest release, before the shell that runs it.
+    pub const SCRIPT_DOWNLOAD: &str = "curl -fsSL https://clyote.com/install.sh";
+    /// The record `install.sh` writes beside the program it installs.
+    pub const SCRIPT_RECEIPT: &str = ".clyote-install";
+    /// The page that says how each way of installing takes a new version.
+    pub const UPGRADING_URL: &str =
+        "https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#upgrade";
+    /// Where the published container image holds the program, and the notices beside it.
+    pub const IMAGE_PROGRAM: &str = "/usr/local/bin/clyote";
+    pub const IMAGE_NOTICES: &str = "/usr/share/doc/clyote/THIRD_PARTY_NOTICES";
 }
 
 /// The identifiers of the documents a user writes.

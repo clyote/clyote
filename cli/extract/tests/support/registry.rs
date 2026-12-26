@@ -16,6 +16,9 @@ use std::time::Duration;
 /// The environment variable that names the registry a command reads.
 pub(crate) const VARIABLE: &str = "CLYOTE_SOURCES_URL";
 
+/// The path the newest release is answered at.
+pub(crate) const RELEASE_PATH: &str = "/releases/latest";
+
 /// The date of every version of the index [`published`] serves.
 pub(crate) const DATE: &str = "2026-12-26";
 
@@ -92,6 +95,18 @@ impl Registry {
         format!("http://127.0.0.1:{}/sources", self.port)
     }
 
+    /// The address this server answers about the newest release at, for
+    /// `CLYOTE_TEST_RELEASE_URL`.
+    pub(crate) fn release_url(&self) -> String {
+        format!("http://127.0.0.1:{}{RELEASE_PATH}", self.port)
+    }
+
+    /// Answer that `version` is the newest release.
+    pub(crate) fn release(&self, version: &str) {
+        let answer = json!({"tag_name": format!("v{version}"), "draft": false});
+        self.put(RELEASE_PATH, 200, &answer.to_string());
+    }
+
     pub(crate) fn requests(&self) -> Vec<String> {
         self.seen.lock().unwrap().clone()
     }
@@ -134,6 +149,7 @@ pub(crate) fn published() -> Registry {
     registry.put("/sources/index.json", 200, &index.to_string());
     registry.put("/sources/pokeapi/0.1.0/manifest.yaml", 200, POKEAPI);
     registry.put("/sources/github/0.1.0/manifest.yaml", 200, GITHUB);
+    registry.release(env!("CARGO_PKG_VERSION"));
     registry
 }
 
@@ -146,6 +162,12 @@ pub(crate) fn url() -> &'static str {
         (registry, url)
     })
     .1
+}
+
+/// [`Registry::release_url`] of the registry of [`url`], which says that this version is the
+/// newest.
+pub(crate) fn release_url() -> String {
+    url().replace("/sources", RELEASE_PATH)
 }
 
 /// An address on this machine where nothing listens: the registry cannot be reached.

@@ -45,6 +45,8 @@ use commands::run::RunArgs;
 use commands::serve::ServeArgs;
 use commands::show::ShowArgs;
 use commands::status::StatusArgs;
+use commands::update::UpdateArgs;
+pub use commands::update::notice::UpdateNotice;
 use commands::validate::ValidateArgs;
 
 /// The headings of `clyote --help` and the commands under each, in order.
@@ -57,7 +59,7 @@ pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
     ("Run", &["run", "serve", "status"]),
     ("Share", &["publish"]),
     ("Data", &["export", "query", "repair", "reset"]),
-    ("Tools", &["enrich", "ops", "mcp"]),
+    ("Tools", &["enrich", "ops", "mcp", "update"]),
     ("Help", &["explain", "completions", "help"]),
 ];
 
@@ -271,6 +273,12 @@ enum Command {
         )]
         args: Vec<String>,
     },
+    /// Only look for newer versions; change nothing.
+    ///
+    /// It only looks: the version of this program and the newest release, and each published source
+    /// the Pipelines of the project name, with the newest version this program supports and the line
+    /// to write. Two GET requests of public files, with nothing of the project in them.
+    Update(UpdateArgs),
     /// Explain a diagnostic code and how to resolve it.
     Explain {
         /// The code as a refusal prints it, such as `CLY-CLI-PIPELINE-REQUIRED`.
@@ -624,6 +632,14 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
+            path: &["update"],
+            takes_documents: &["pipeline:reads", "source_manifest:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
             path: &["explain"],
             takes_documents: &[],
             effect: Effect::None,
@@ -748,6 +764,10 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["enrich"], CommandTelemetry::Skipped),
     (&["ops"], CommandTelemetry::Skipped),
     (&["mcp"], CommandTelemetry::Skipped),
+    (
+        &["update"],
+        observed(clyote_core::product::telemetry::UPDATE),
+    ),
     (&["explain"], CommandTelemetry::Skipped),
     (&["completions"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
@@ -1029,6 +1049,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Run { name, args } => commands::run::run(name, args),
         Command::Publish(args) => commands::publish::run(args, cli.json),
+        Command::Update(args) => commands::update::run(args, cli.json),
         Command::Repair(args) => commands::repair::repair(*args),
         Command::Reset(args) => commands::reset::run(args, cli.json),
         Command::Status { name, mut args } => {

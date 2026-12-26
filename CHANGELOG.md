@@ -9,6 +9,11 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 The manifests of APIs are no longer part of the program. They are published in [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and a project holds the ones it uses.
 
+### Added
+
+- `clyote update` says what is newer: the newest release with the command that takes it the way the program was installed, and each published source the Pipelines of the project name with the newest version this program supports and the line to write. It only looks: it changes nothing. The MCP tool `update` returns the same.
+- At a terminal, a command may end with one line on standard error, at most once a day, when a newer release or a newer version of a source of the project exists. It never appears with `--json`, `--quiet`, `CI`, `serve`, `mcp`, without a terminal or in the container image, and never changes an exit code or standard output. The look is two `GET` requests of public files with no identifier and nothing of the project. `CLYOTE_NO_UPDATE_CHECK=1` or `update_check: false` in `settings.yaml` turns it off ([the daily line](docs/operations/upgrading.md#the-daily-line)).
+
 ### Changed
 
 - A Pipeline names a published source as `manifest: official:<id>@<x.y.z>`, and the files of that version are in the project, at `manifests/official/<id>/<x.y.z>/`, pinned by SHA-256 in `product.lock`. `clyote create pipeline <name> --source <id>` takes the newest supported version and writes the line in full; `--source official:<id>@<version>` picks one. The guided question and the MCP tool `create_pipeline` do the same, and report `published_manifest` and `source_manifest`.

@@ -63,6 +63,7 @@ pub(crate) mod state;
 pub(crate) mod state_show;
 pub(crate) mod status;
 pub(crate) mod telemetry;
+pub(crate) mod update;
 pub(crate) mod validate;
 pub(crate) mod values;
 pub(crate) mod webhook;

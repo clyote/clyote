@@ -40,7 +40,7 @@ impl Listed {
 /// Each name under `<dir>/pipelines` that may be a Pipeline, with its file below `dir`, sorted by
 /// name: a folder, or a Pipeline written as one file when no folder has its name. None when the
 /// folder is absent.
-fn candidates(dir: &std::path::Path) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn candidates(dir: &std::path::Path) -> Result<Vec<(String, String)>, String> {
     let folder = dir.join("pipelines");
     if !folder.is_dir() {
         return Ok(Vec::new());
