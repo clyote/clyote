@@ -7,7 +7,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::view;
 use std::{path::Path, process::ExitCode};
 
-use super::{load_pipeline, load_pipeline_for_source};
+use super::{load_pipeline, load_pipeline_for_source, source_record};
 
 mod sources;
 mod words;
@@ -128,22 +128,25 @@ fn experimental_report(destination_type: &str) -> Option<serde_json::Value> {
     })
 }
 
-/// The source id of `document` and the notice of it, when the source is experimental.
+/// The source id of `document`, the Pipeline at `path`, and the notice of it, when the source is
+/// experimental.
 fn experimental_source(
+    path: Option<&Path>,
     document: &serde_json::Value,
     loaded: &clyote_core::ValidatedConfiguration,
 ) -> Option<(String, String)> {
     let id = document["source"]["manifest"].as_str()?;
-    let notice = super::source::experimental_notice(id, &loaded.source_bytes)?;
+    let manifest = path
+        .and_then(|path| clyote_core::resolve_pipeline_blocks(path, document))
+        .and_then(|blocks| blocks.source_manifest_path);
+    let record = source_record::of(manifest.as_deref().and_then(Path::parent), id);
+    let notice = source_record::experimental_notice(&record, id, &loaded.source_bytes)?;
     Some((id.to_owned(), notice))
 }
 
 /// The `experimental_source` block of the JSON report, when the source is experimental.
-fn experimental_source_report(
-    document: &serde_json::Value,
-    loaded: &clyote_core::ValidatedConfiguration,
-) -> Option<serde_json::Value> {
-    experimental_source(document, loaded).map(|(source_id, notice)| {
+fn experimental_source_report(source: Option<&(String, String)>) -> Option<serde_json::Value> {
+    source.map(|(source_id, notice)| {
         serde_json::json!({
             "source_id": source_id,
             "stability": "experimental",
@@ -541,6 +544,8 @@ struct Checked {
     document: serde_json::Value,
     settings: Option<sources::Sources>,
     runs: Option<ScheduleRuns>,
+    /// The id of an experimental source, and the notice of it.
+    experimental: Option<(String, String)>,
 }
 
 fn load(
@@ -565,6 +570,7 @@ fn load(
     let notify = clyote_core::notify::described(&document);
     let runs = schedule_runs(&document, Utc::now());
     checked.map(|(loaded, held)| Checked {
+        experimental: experimental_source(path.as_deref(), &document, &loaded),
         loaded,
         held,
         kept,
@@ -587,7 +593,7 @@ impl Checked {
             && loaded.plan.insecure_http_hosts().is_empty()
             && loaded.plan.interval_shorter_than_deadline().is_none()
             && !is_experimental(&loaded.destination_type)
-            && experimental_source(&self.document, loaded).is_none()
+            && self.experimental.is_none()
             && loaded.plan.protection().is_empty()
             && loaded.plan.record_as() == "fields"
             && load_warnings(loaded).is_empty()
@@ -611,7 +617,7 @@ impl Checked {
             interval_warning: interval_report(loaded),
             schedule: self.runs.as_ref().map(ScheduleRuns::json),
             experimental_destination: experimental_report(&loaded.destination_type),
-            experimental_source: experimental_source_report(&self.document, loaded),
+            experimental_source: experimental_source_report(self.experimental.as_ref()),
             parallel_notice: self.held.clone(),
             kept_rows_notice: self.kept.clone(),
             record_as: record_as_report(loaded),
@@ -673,7 +679,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             document,
             settings,
             runs,
-            ..
+            experimental,
         }) => {
             let stages = stages();
             if stages.refused.is_some() {
@@ -698,7 +704,6 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             .concat();
             let mut warnings = load_warnings(&loaded);
             warnings.extend(runs.as_ref().and_then(ScheduleRuns::warning));
-            let source_notice = experimental_source(&document, &loaded);
             let report = loaded.report;
             clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
             clyote_runtime::outln!("Source type: {}", report.source_type);
@@ -778,7 +783,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             if is_experimental(&loaded.destination_type) {
                 clyote_runtime::outln!("Notice: {}", experimental_notice(&loaded.destination_type));
             }
-            if let Some((_, notice)) = source_notice {
+            if let Some((_, notice)) = experimental {
                 clyote_runtime::outln!("Notice: {notice}");
             }
             if let Some(held) = held {

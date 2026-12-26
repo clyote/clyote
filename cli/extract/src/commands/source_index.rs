@@ -1,7 +1,7 @@
-//! The index of the published versions of the official source manifests (`sources/index.json` of the
-//! repository). The binary embeds the index of its own release, so `clyote list manifests` names the
-//! versions without a network; `clyote create manifest --from-registry` fetches the same file and checks every download
-//! against it. Reading the index is pure: nothing here touches the network or the disk.
+//! The index of the published versions of the official source manifests: `index.json` of the
+//! repository `clyote/clyote-sources`. No manifest of an API is part of the program; a command that
+//! needs one downloads the index and checks every file against it. Reading the index is pure:
+//! nothing here touches the network or the disk.
 #![cfg_attr(not(feature = "http"), allow(dead_code))]
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -63,6 +63,88 @@ pub(crate) struct IndexedFile {
 
 /// The name of the file every version holds, the manifest itself.
 pub(crate) const MANIFEST_FILE: &str = "manifest.yaml";
+
+/// The file beside a downloaded manifest that keeps what the index said of its id
+/// (see [`record`]). No version may publish a file of this name.
+pub(crate) const RECORD_FILE: &str = "registry.json";
+
+/// One published version, downloaded and verified, held in memory: nothing is on disk.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Published {
+    pub(crate) id: String,
+    pub(crate) version: String,
+    /// Every file of the version, the manifest first.
+    pub(crate) files: Vec<PublishedFile>,
+    /// The bytes of the [`RECORD_FILE`] that goes beside them.
+    pub(crate) record: Vec<u8>,
+}
+
+/// One downloaded file of a version, its bytes matching the digest of the index.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PublishedFile {
+    pub(crate) name: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) sha256: String,
+}
+
+impl Published {
+    /// The bytes of the manifest itself.
+    pub(crate) fn manifest(&self) -> &[u8] {
+        self.files.first().map_or(&[], |file| file.bytes.as_slice())
+    }
+}
+
+/// Why a published manifest could not be had: the diagnostic code and the sentence that carries its
+/// hint.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+}
+
+impl Refusal {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    /// The closed class of the `clyote.start_failures` counter: `arguments` for a request the index
+    /// cannot serve, `environment` for the network and the mirror, `resources` for the bundle.
+    pub(crate) fn class(&self) -> &'static str {
+        match self.code {
+            "CLY-SOURCE-PULL-ARGUMENT-INVALID"
+            | "CLY-SOURCE-PULL-ID-UNKNOWN"
+            | "CLY-SOURCE-PULL-VERSION-UNKNOWN"
+            | "CLY-SOURCE-PULL-VERSION-UNSUPPORTED"
+            | "CLY-SOURCE-PULL-REPLACE-REQUIRED" => "arguments",
+            "CLY-SOURCE-PULL-WRITE-FAILED" => "resources",
+            "CLY-SOURCE-PULL-OFFLINE"
+            | "CLY-SOURCE-PULL-HTTP-STATUS"
+            | "CLY-SOURCE-PULL-RESPONSE-TOO-LARGE"
+            | "CLY-SOURCE-PULL-INDEX-INVALID"
+            | "CLY-SOURCE-PULL-MANIFEST-INVALID"
+            | "CLY-SOURCE-PULL-HASH-MISMATCH" => "environment",
+            _ => "other",
+        }
+    }
+
+    pub(crate) fn line(&self) -> String {
+        clyote_core::diagnostic_text_line(self.code, "source", &self.message, "")
+    }
+}
+
+/// The [`RECORD_FILE`] of `id`: the index document cut down to that one id, with what it says of it
+/// kept as written. `None` when `document` does not list the id.
+pub(crate) fn record(document: &[u8], id: &str) -> Option<Vec<u8>> {
+    let document: Value = serde_json::from_slice(document).ok()?;
+    let source = document.get("sources")?.get(id)?;
+    let record = serde_json::json!({"schema_version": 1, "sources": {id: source}});
+    let mut bytes = serde_json::to_vec_pretty(&record).ok()?;
+    bytes.push(b'\n');
+    Some(bytes)
+}
 
 /// A file name of a version: letters, digits, `.`, `-` and `_`, from a letter or a digit.
 fn is_file_name(text: &str) -> bool {
@@ -154,6 +236,9 @@ fn indexed_files(version: &Value, id: &str, name: &str) -> Result<Vec<IndexedFil
             .ok_or(IndexFault(
                 "a sha256 is not 64 lower-case hexadecimal digits",
             ))?;
+        if file_name == RECORD_FILE {
+            return Err(IndexFault("a version lists a file named registry.json"));
+        }
         if files.iter().any(|known| known.name == file_name) {
             return Err(IndexFault("a version lists one file twice"));
         }
@@ -231,10 +316,9 @@ impl Index {
         })
     }
 
-    /// The index this binary embeds. It is a file of the repository that a test checks, so a
-    /// failure to read it is a build fault.
-    pub(crate) fn embedded() -> Self {
-        Self::parse(super::assets::INDEX).expect("the embedded sources/index.json is valid")
+    /// Every id the index lists, in order.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
+        self.sources.keys().map(String::as_str)
     }
 
     /// Whether the index knows `id`.

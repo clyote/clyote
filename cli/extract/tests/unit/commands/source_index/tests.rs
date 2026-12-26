@@ -52,14 +52,6 @@ fn the_running_binary_has_a_version() {
 }
 
 #[test]
-fn the_embedded_index_parses_and_lists_every_shipped_manifest() {
-    let index = Index::embedded();
-    for (id, _, _) in crate::commands::assets::CATALOG {
-        assert!(index.knows(id), "{id} is shipped but not in the index");
-    }
-}
-
-#[test]
 fn an_index_sorts_versions_and_picks_the_newest_the_binary_supports() {
     let index = Index::parse(&index_of(&[
         entry("0.10.0", "9.0.0"),
@@ -205,27 +197,32 @@ fn an_id_is_stable_unless_its_index_says_experimental() {
 }
 
 #[test]
-fn the_experimental_ids_of_the_embedded_index_are_these() {
-    let index = Index::embedded();
-    let word = |id: &str| index.stability(id);
-    assert_eq!(word("github"), Some("experimental"));
-    assert_eq!(word("gtfs-realtime"), Some("experimental"));
-    for id in [
-        "google-ads",
-        "google-analytics",
-        "hubspot",
-        "jira",
-        "meta-ads",
-        "notion",
-        "salesforce",
-        "shopify",
-        "slack",
-        "stripe",
-        "zendesk",
-    ] {
-        assert_eq!(word(id), Some("experimental"), "{id}");
-        assert_eq!(index.experimental_reason(id), Some(NOT_PROVEN), "{id}");
-    }
-    assert_eq!(word("pokeapi"), Some("stable"));
-    assert_eq!(word("api"), Some("stable"));
+fn a_record_is_the_index_cut_down_to_one_id_and_keeps_what_it_says() {
+    let document = serde_json::to_vec(&json!({"schema_version": 1, "sources": {
+        "items": {"stability": "experimental", "experimental_reason": "no run is recorded.",
+                  "versions": [entry("0.1.0", "0.1.0")]},
+        "other": {"versions": []},
+    }}))
+    .unwrap();
+    let bytes = record(&document, "items").unwrap();
+    let kept = Index::parse(&bytes).unwrap();
+    assert_eq!(kept.ids().collect::<Vec<_>>(), ["items"]);
+    assert_eq!(
+        kept.experimental_reason("items"),
+        Some("no run is recorded.")
+    );
+    assert_eq!(kept.versions("items").len(), 1);
+    assert!(record(&document, "nothing").is_none());
+    assert!(record(b"<html>", "items").is_none());
+}
+
+#[test]
+fn no_version_publishes_a_file_under_the_name_of_the_record() {
+    let mut taken = entry("0.1.0", "0.1.0");
+    taken["files"].as_array_mut().unwrap().push(json!({
+        "path": "items/0.1.0/registry.json",
+        "sha256": DIGEST,
+    }));
+    let fault = Index::parse(&index_of(&[taken])).unwrap_err();
+    assert!(fault.0.contains("registry.json"), "{}", fault.0);
 }

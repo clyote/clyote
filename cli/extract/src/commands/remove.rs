@@ -19,7 +19,8 @@ use serde_json::{Value, json};
 
 use super::{
     source,
-    source_index::{Index, MANIFEST_FILE},
+    source_index::{MANIFEST_FILE, RECORD_FILE},
+    source_record,
 };
 
 #[derive(clap::Args)]
@@ -541,7 +542,7 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
         )));
     }
     if !manifest.is_file() {
-        return Err(refused(if source::shipped(id).is_some() {
+        return Err(refused(if source::ships(id) {
             format!("the manifest {id} ships with this binary: there is no file to remove.")
         } else {
             format!("no manifest named `{id}`: `{cli} list manifests` shows them.")
@@ -568,14 +569,19 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
         )));
     }
 
-    // The manifest, and the files a published version of it brings with it.
+    // The manifest, the files a published version of it brings with it, and what the registry
+    // said of it.
     let mut delete = vec![manifest.clone()];
-    for entry in Index::embedded().versions(id) {
-        for file in &entry.files {
-            let path = folder.join(&file.name);
-            if !delete.contains(&path) && path.is_file() {
-                delete.push(path);
-            }
+    let record = source_record::of(Some(&folder), id);
+    let names = record
+        .versions(id)
+        .iter()
+        .flat_map(|entry| entry.files.iter().map(|file| file.name.as_str()))
+        .chain([RECORD_FILE]);
+    for name in names {
+        let path = folder.join(name);
+        if !delete.contains(&path) && path.is_file() {
+            delete.push(path);
         }
     }
     let mut removal = Removal {
@@ -591,7 +597,7 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
             .push(format!("the pin of {pin} in {}", lock_path.display()));
         removal.rewrite.push((lock_path, text));
     }
-    if source::shipped(id).is_some() {
+    if source::ships(id) {
         removal.notes.push(format!(
             "The manifest {id} that ships with this binary stays available."
         ));

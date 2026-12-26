@@ -871,7 +871,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         clyote_core::secrets::dotenv::ask();
     }
     // The exporters start once per process: through the wrapper for a command it observes, through
-    // `create manifest --from-registry` for itself, and only as the log export otherwise (`run` and `serve` start
+    // a downloading `create manifest` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
     let telemetry = telemetry_of(&invoked_path(&args));
     let own = starts_own_telemetry(&cli.command);
@@ -947,7 +947,7 @@ fn settle_view(cli: &Cli) {
     });
 }
 
-/// Whether the command starts the process telemetry itself (`create manifest --from-registry`
+/// Whether the command starts the process telemetry itself (a `create manifest` that downloads
 /// does), so the log export must not start a second time.
 fn starts_own_telemetry(command: &Command) -> bool {
     cfg!(feature = "http")
@@ -955,7 +955,7 @@ fn starts_own_telemetry(command: &Command) -> bool {
             command,
             Command::Create(CreateArgs {
                 command: CreateCommand::Manifest(manifest),
-            }) if manifest.from_registry
+            }) if manifest.published().is_some()
         )
 }
 

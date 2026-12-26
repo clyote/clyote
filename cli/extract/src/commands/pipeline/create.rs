@@ -28,6 +28,8 @@ use told::{plan_summary, summary, summary_steps};
 use crate::commands::{
     assets,
     source::{self, SourceManifest},
+    source_index::{self, RECORD_FILE},
+    source_record,
     values::{Role, ValueDescription, values_of},
 };
 use clyote_core::{
@@ -157,7 +159,6 @@ struct Done {
     /// What is left for a person to do in the files.
     notes: Vec<String>,
     /// Said when the project's manifest is used in place of the packaged one of its id.
-    project_manifest: Option<String>,
     /// Said when the source is an experimental one.
     experimental: Option<String>,
     /// What the command's own choices will do that a person may not want.
@@ -183,9 +184,6 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                 });
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
-                }
-                if let Some(notice) = &done.project_manifest {
-                    report["project_manifest_notice"] = json!(notice);
                 }
                 if let Some(notice) = &done.experimental {
                     report["experimental_source"] = json!({
@@ -241,6 +239,30 @@ fn type_not_compiled(message: String) -> Vec<Problem> {
         "source",
         "/extract/source",
         message,
+    )]
+}
+
+/// The refusal of an id that names no manifest.
+fn no_such_manifest() -> Vec<Problem> {
+    vec![Problem::new(
+        "CLY-MANIFEST-NOT-FOUND",
+        "source",
+        "/extract/source",
+        "No manifest has this id: run `clyote list manifests` to see the ids.",
+    )]
+}
+
+/// Why the published manifest of the source could not be had. An id the registry does not list
+/// names no manifest.
+fn not_published(refusal: source_index::Refusal) -> Vec<Problem> {
+    if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" {
+        return no_such_manifest();
+    }
+    vec![Problem::new(
+        refusal.code,
+        "source",
+        "/extract/source",
+        refusal.message,
     )]
 }
 
@@ -565,25 +587,27 @@ fn create(
             file.display()
         )));
     }
-    for (_, expected, bytes) in assets::CATALOG {
-        if sha256_hex(bytes) != *expected {
-            return Err(refused(
-                "an embedded manifest does not match the reviewed allowlist",
-            ));
-        }
-    }
-
-    // The source: a manifest of the bundle, a shipped one, or one drafted now. The bundle's own
-    // manifest wins over the packaged one of its id. Under the id of a source type, a manifest of
+    // The source: a manifest of the bundle, a source type, the published manifest of the id, or one
+    // drafted now. The bundle's own manifest wins. Under the id of a source type, a manifest of
     // another kind would make the id mean two things, so it is refused until one is renamed.
     let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
     asked |= chosen_at_terminal;
     let mut to_fill = Vec::new();
+    // The version of the registry this command downloaded, to be written with the pipeline.
+    let mut downloaded = None;
     let (source_id, manifests) = match &origin {
-        guided::Origin::Manifest(source_id) => (
-            source_id.clone(),
-            source::collect(&args.dir).map_err(refused)?,
-        ),
+        guided::Origin::Manifest(source_id) => {
+            let mut manifests = source::collect(&args.dir).map_err(refused)?;
+            if manifests.iter().all(|manifest| manifest.id != *source_id)
+                && source_index::is_id(source_id)
+                && source::source_type(source_id).is_none()
+            {
+                let published = source::published(source_id).map_err(not_published)?;
+                manifests.push(SourceManifest::downloaded(&published));
+                downloaded = Some(published);
+            }
+            (source_id.clone(), manifests)
+        }
         drafted => {
             let drafted = guided::draft(&mut args, &id, drafted, prompter, asking)?;
             asked |= drafted.asked;
@@ -596,27 +620,9 @@ fn create(
         .iter()
         .find(|manifest| manifest.id == source_id)
         .ok_or_else(|| {
-            source::not_built(&source_id).map_or_else(
-                || {
-                    // Only a well-formed id is repeated in a command to copy.
-                    let named = if valid_document_id(&source_id) {
-                        source_id.as_str()
-                    } else {
-                        "ID"
-                    };
-                    vec![Problem::new(
-                        "CLY-MANIFEST-NOT-FOUND",
-                        "source",
-                        "/extract/source",
-                        format!(
-                            "No manifest has this id: run `clyote list manifests` to see the ids, or `clyote create manifest {named} --from-registry` to download it from the registry."
-                        ),
-                    )]
-                },
-                type_not_compiled,
-            )
+            source::not_built(&source_id).map_or_else(no_such_manifest, type_not_compiled)
         })?;
-    if manifest.shadows_shipped && source::source_type(&manifest.id).is_some() {
+    if manifest.shadows_shipped {
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
@@ -900,8 +906,13 @@ fn create(
     install::check_path(&args.dir, Path::new("")).map_err(refused)?;
     let manifest_relative = PathBuf::from(format!("manifests/{}/manifest.yaml", source_side.id));
     let manifest_path = args.dir.join(&manifest_relative);
-    let held_manifest =
-        clyote_core::candidate::hold([(manifest_path.clone(), manifest.bytes.clone())]);
+    let beside = downloaded
+        .iter()
+        .flat_map(|published| published.files.iter().skip(1))
+        .map(|file| (manifest_path.with_file_name(&file.name), file.bytes.clone()));
+    let held_manifest = clyote_core::candidate::hold(
+        std::iter::once((manifest_path.clone(), manifest.bytes.clone())).chain(beside),
+    );
 
     // The streams of an HTTP manifest come from the manifest, read with the defaults the schema
     // gives so its templates render; the file itself repeats only the values the flags gave. A
@@ -1090,6 +1101,18 @@ fn create(
 
     let mut files = Files::new();
     files.insert(manifest_relative.clone(), manifest.bytes.clone());
+    if let Some(published) = &downloaded {
+        for file in published.files.iter().skip(1) {
+            files.insert(
+                manifest_relative.with_file_name(&file.name),
+                file.bytes.clone(),
+            );
+        }
+        files.insert(
+            manifest_relative.with_file_name(RECORD_FILE),
+            published.record.clone(),
+        );
+    }
     files.insert(
         PathBuf::from(&pipeline_relative),
         render_pipeline(&id, &extract).into_bytes(),
@@ -1211,14 +1234,8 @@ fn create(
         .filter(|_| manifest.path.is_none())
         .into_iter()
         .collect();
-    let project_manifest = manifest.shadows_shipped.then(|| {
-        format!(
-            "manifests/{}/manifest.yaml of this project is used, not the version packaged in {}.",
-            manifest.id,
-            clyote_core::product::binary::CLI
-        )
-    });
-    let experimental = source::experimental_notice(&manifest.id, &manifest.bytes);
+    let experimental =
+        source_record::experimental_notice(&manifest.record, &manifest.id, &manifest.bytes);
     // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
     let warnings = destination_side
         .as_ref()
@@ -1253,7 +1270,6 @@ fn create(
         changes,
         by_column: !args.cursor.is_empty(),
         notes,
-        project_manifest,
         experimental,
         warnings,
         planned,

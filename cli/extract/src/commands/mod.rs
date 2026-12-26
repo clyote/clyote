@@ -56,6 +56,7 @@ mod source_failure;
 pub(crate) mod source_index;
 #[cfg(feature = "http")]
 mod source_pull;
+pub(crate) mod source_record;
 pub(crate) mod stages;
 pub(crate) mod state;
 pub(crate) mod state_show;

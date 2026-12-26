@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use clap::Subcommand;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 
-use super::{manifest, pipeline, source};
+use super::{manifest, pipeline, source, source_index};
 
 #[derive(clap::Args)]
 #[command(disable_help_subcommand = true, arg_required_else_help = true)]
@@ -18,8 +18,9 @@ pub(crate) struct CreateArgs {
 pub(crate) enum CreateCommand {
     /// Connect a source to a destination; at a terminal, asks for what is missing.
     Pipeline(Box<pipeline::create::CreateArgs>),
-    /// Write a source manifest from flags, an OpenAPI document or the published ones.
+    /// Download a published source manifest, or write one from flags or an OpenAPI document.
     ///
+    /// MANIFEST alone downloads the published manifest of that name, MANIFEST@VERSION one version.
     /// From a URL or a document, the API is then read for where the records are, how it pages and
     /// what a record holds. --offline contacts no API.
     Manifest(Box<ManifestArgs>),
@@ -39,15 +40,16 @@ pub(crate) struct ManifestArgs {
         conflicts_with = "from_registry"
     )]
     from_openapi: Option<String>,
-    /// Download the published manifest MANIFEST, or MANIFEST@VERSION, into the project.
+    /// Accepted, and changes nothing: MANIFEST alone downloads the published manifest.
     #[arg(
         long = "from-registry",
+        hide = true,
         conflicts_with_all = [
             "base_url", "stream", "records_path", "param", "header", "primary_key", "auth",
             "auth_header", "auth_param", "documentation", "out",
         ]
     )]
-    pub(crate) from_registry: bool,
+    from_registry: bool,
     /// The project: the directory that holds `manifests/` and `pipelines/`.
     #[arg(long, default_value = ".", conflicts_with = "out")]
     dir: PathBuf,
@@ -73,6 +75,23 @@ pub(crate) struct ManifestArgs {
     source_secret: Vec<String>,
 }
 
+impl ManifestArgs {
+    /// The published manifest this command downloads, as MANIFEST or MANIFEST@VERSION: with
+    /// `--from-registry`, or a name that is no source type and nothing to write a manifest from.
+    pub(crate) fn published(&self) -> Option<&str> {
+        let argument = self.flags.id.as_deref()?;
+        let id = argument.split_once('@').map_or(argument, |(id, _)| id);
+        let written_here = self.from_openapi.is_some()
+            || self.offline
+            || !self.source_value.is_empty()
+            || !self.source_secret.is_empty()
+            || self.flags.drafts();
+        let downloads = self.from_registry
+            || !written_here && source_index::is_id(id) && source::source_type(id).is_none();
+        downloads.then_some(argument)
+    }
+}
+
 pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     match args.command {
         CreateCommand::Pipeline(inner) => pipeline::create::run(*inner, json),
@@ -82,10 +101,13 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
 }
 
 fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
+    if let Some(argument) = args.published() {
+        return source::pull_command(argument, &args.dir, args.flags.force, args.plan, json);
+    }
     let ManifestArgs {
         mut flags,
         from_openapi,
-        from_registry,
+        from_registry: _,
         dir,
         plan,
         offline,
@@ -122,10 +144,6 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     };
     if flags.id.is_none() && from_openapi.is_none() {
         return needs_name("");
-    }
-    if from_registry {
-        let id = flags.id.as_deref().unwrap_or_default();
-        return source::pull_command(id, &dir, flags.force, plan, json);
     }
     // The look at the API reads the `.env` of the project written to.
     clyote_core::secrets::dotenv::pin(&dir);

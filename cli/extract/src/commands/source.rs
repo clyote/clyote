@@ -1,30 +1,62 @@
-//! The source manifests of a bundle and the ones this binary ships: `list manifests`,
-//! `show manifest` and `create manifest --from-registry`. The first two read files only and write
-//! nothing; the last writes one manifest.
-use super::source_index::{Index, MANIFEST_FILE, Version};
+//! The source manifests of a project, the source types this binary ships and the manifests the
+//! registry publishes: `list manifests`, `show manifest` and `create manifest <id>`. The first two
+//! write nothing; the last writes one manifest.
+use super::source_index::{Index, Published, Refusal, Version, is_id};
 #[cfg(feature = "http")]
 use super::source_pull;
+use super::source_record;
 use super::values::{Role, text_of, values_of};
-use clyote_core::digest::sha256_hex;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::outln;
 use clyote_runtime::table;
 use serde_json::{Value, json};
 use std::{path::Path, process::ExitCode};
 
-/// A source manifest, shipped with the binary or found in the bundle.
+/// A source manifest: a file of the project, a source type this binary ships, or one the registry
+/// publishes.
 pub(crate) struct SourceManifest {
     pub(crate) id: String,
+    /// Empty for a manifest the registry lists and nothing has downloaded.
     pub(crate) bytes: Vec<u8>,
-    /// Relative to the project; `None` for a shipped manifest.
+    /// Relative to the project; `None` for one that is not a file of it.
     pub(crate) path: Option<String>,
     pub(crate) shadows_shipped: bool,
+    /// What is known of the id (see [`source_record`]); empty for a source type.
+    pub(crate) record: Index,
 }
 
 impl SourceManifest {
+    /// A manifest the registry lists, not downloaded.
+    fn listed(id: &str, index: &Index) -> Self {
+        Self {
+            id: id.to_owned(),
+            bytes: Vec::new(),
+            path: None,
+            shadows_shipped: false,
+            record: index.clone(),
+        }
+    }
+
+    /// A version downloaded from the registry, held in memory.
+    pub(crate) fn downloaded(published: &Published) -> Self {
+        Self {
+            id: published.id.clone(),
+            bytes: published.manifest().to_vec(),
+            path: None,
+            shadows_shipped: false,
+            record: Index::parse(&published.record).unwrap_or_default(),
+        }
+    }
+
+    fn is_listed_only(&self) -> bool {
+        self.path.is_none() && self.bytes.is_empty()
+    }
+
     pub(crate) fn origin(&self) -> &'static str {
         if self.path.is_some() {
             "local"
+        } else if self.record.knows(&self.id) {
+            "registry"
         } else {
             "shipped"
         }
@@ -34,20 +66,23 @@ impl SourceManifest {
         clyote_core::parse_config_yaml(&self.bytes).ok()
     }
 
-    /// `experimental` or `stable`, of the id this manifest is a version of: a shipped manifest, or
-    /// a local file with the bytes of a published version. A later version of an experimental id
-    /// (see [`is_later_version`]) keeps that word. `None` for a source type and for any other
-    /// manifest of the project's own.
-    pub(crate) fn stability(&self, index: &Index) -> Option<&'static str> {
-        let published =
-            self.path.is_none() || is_published(index, &self.id, &sha256_hex(&self.bytes));
-        index.stability(&self.id).filter(|stability| {
-            published
-                || (*stability == "experimental" && is_later_version(index, &self.id, &self.bytes))
-        })
+    /// `experimental` or `stable` for a published version of the id, and for a later version of an
+    /// experimental one; `None` for a source type and for any other manifest of the project's own.
+    pub(crate) fn stability(&self) -> Option<&'static str> {
+        if self.is_listed_only() {
+            return self.record.stability(&self.id);
+        }
+        source_record::stability(&self.record, &self.id, &self.bytes)
     }
 
+    /// The version the manifest declares; for one not downloaded, the newest this binary supports.
     fn version(&self) -> Option<String> {
+        if self.is_listed_only() {
+            return self
+                .record
+                .newest_supported(&self.id, Version::running())
+                .map(|entry| entry.version.clone());
+        }
         self.document()?
             .get("version")
             .and_then(Value::as_str)
@@ -55,6 +90,9 @@ impl SourceManifest {
     }
 
     fn kind(&self) -> String {
+        if self.is_listed_only() {
+            return "manifest".to_owned();
+        }
         match self.document() {
             None => "unreadable".to_owned(),
             Some(document) => match document.get("kind").and_then(Value::as_str) {
@@ -71,7 +109,7 @@ fn foreign_kind(_document: &Value) -> String {
     "unsupported".to_owned()
 }
 
-/// A source type that has no published manifest of its own: the database, file and spreadsheet
+/// A source type this binary ships the manifest of: the database, file and spreadsheet
 /// readers. This table is the one place that says what each is; the commands ask it and spell no
 /// type.
 pub(crate) struct SourceTypeEntry {
@@ -191,75 +229,31 @@ pub(crate) fn not_built(id: &str) -> Option<String> {
         })
 }
 
-/// The shipped manifest with `id`, as bytes.
-pub(crate) fn shipped(id: &str) -> Option<&'static [u8]> {
-    super::assets::CATALOG
-        .iter()
-        .map(|(known, _, bytes)| (*known, *bytes))
-        .chain(built_types())
-        .find(|(known, _)| *known == id)
-        .map(|(_, bytes)| bytes)
+/// Whether this binary ships a manifest under `id`: a source type it reads.
+pub(crate) fn ships(id: &str) -> bool {
+    built_types().any(|(known, _)| known == id)
 }
 
-/// Whether the local manifest `bytes` under the id of a shipped one makes the id mean two things.
+/// Whether the local manifest `bytes` under the id of a source type makes the id mean two things.
 /// A manifest of a source type is the operator's to edit, with their own tables or files, as long
-/// as it stays of that type. Any other must be a published version.
-fn shadows(index: &Index, id: &str, bytes: &[u8]) -> bool {
-    if let Some((_, shipped)) = built_types().find(|(known, _)| *known == id) {
-        let kind = |bytes: &[u8]| {
-            clyote_core::parse_config_yaml(bytes)
-                .ok()
-                .and_then(|document| document.get("kind").cloned())
-        };
-        return kind(bytes) != kind(shipped);
-    }
-    let digest = sha256_hex(bytes);
-    shipped(id).is_some_and(|shipped| sha256_hex(shipped) != digest)
-        && !is_published(index, id, &digest)
-}
-
-/// Whether `digest` is the manifest of a published version of `id`: a project made by an earlier
-/// release holds the version that release shipped.
-fn is_published(index: &Index, id: &str, digest: &str) -> bool {
-    index.versions(id).iter().any(|entry| {
-        entry
-            .files
-            .iter()
-            .any(|file| file.name == MANIFEST_FILE && file.sha256 == digest)
-    })
-}
-
-/// Whether `bytes` say they are a version of `id` later than every one this release lists, as a
-/// pull from the registry writes it. Nothing proves where such a file came from, so this keeps a
-/// warning and nothing more: it is never a reason to call the file `stable`.
-fn is_later_version(index: &Index, id: &str, bytes: &[u8]) -> bool {
-    clyote_core::parse_config_yaml(bytes)
-        .ok()
-        .is_some_and(|document| {
-            document["id"].as_str() == Some(id)
-                && document["version"]
-                    .as_str()
-                    .and_then(Version::parse)
-                    .is_some_and(|version| index.is_newer(id, version))
-        })
-}
-
-/// The notice of an experimental source, for the manifest `bytes` under `id`; `None` when `id`
-/// is not experimental or the bytes are no published or later version of it.
-pub(crate) fn experimental_notice(id: &str, bytes: &[u8]) -> Option<String> {
-    let index = Index::embedded();
-    let reason = index.experimental_reason(id)?;
-    let holds = is_published(&index, id, &sha256_hex(bytes)) || is_later_version(&index, id, bytes);
-    holds.then(|| format!("source {id} is experimental: {reason}"))
+/// as it stays of that type.
+fn shadows(id: &str, bytes: &[u8]) -> bool {
+    let kind = |bytes: &[u8]| {
+        clyote_core::parse_config_yaml(bytes)
+            .ok()
+            .and_then(|document| document.get("kind").cloned())
+    };
+    built_types()
+        .find(|(known, _)| *known == id)
+        .is_some_and(|(_, shipped)| kind(bytes) != kind(shipped))
 }
 
 /// The ids of `manifests`, as the guided question names them: an experimental one with the word.
 pub(crate) fn named_with_stability(manifests: &[SourceManifest]) -> Vec<String> {
-    let index = Index::embedded();
     manifests
         .iter()
         .map(|manifest| {
-            if manifest.stability(&index) == Some("experimental") {
+            if manifest.stability() == Some("experimental") {
                 format!("{} (Experimental)", manifest.id)
             } else {
                 manifest.id.clone()
@@ -268,12 +262,11 @@ pub(crate) fn named_with_stability(manifests: &[SourceManifest]) -> Vec<String> 
         .collect()
 }
 
-/// Every source manifest of the bundle and every shipped one, sorted by id. A local manifest under
-/// a shipped id is listed once, as local; see [`shadows`] for when it shadows the shipped one.
+/// Every source manifest of the bundle and every source type this build reads, sorted by id. A
+/// local manifest under the id of a type is listed once, as local. No network.
 pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
     let mut found: Vec<SourceManifest> = Vec::new();
     let folder = dir.join("manifests");
-    let index = Index::embedded();
     if folder.is_dir() {
         let entries =
             std::fs::read_dir(&folder).map_err(|_| "the manifests folder could not be read")?;
@@ -288,30 +281,86 @@ pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
             let Ok(bytes) = std::fs::read(&file) else {
                 continue;
             };
-            let shadows_shipped = shadows(&index, &id, &bytes);
             found.push(SourceManifest {
                 path: Some(format!("manifests/{id}/manifest.yaml")),
+                shadows_shipped: shadows(&id, &bytes),
+                record: source_record::of(Some(&entry.path()), &id),
                 id,
                 bytes,
-                shadows_shipped,
             });
         }
     }
-    let published = super::assets::CATALOG
-        .iter()
-        .map(|(id, _, bytes)| (*id, *bytes));
-    for (id, bytes) in published.chain(built_types()) {
+    for (id, bytes) in built_types() {
         if found.iter().all(|local| local.id != id) {
             found.push(SourceManifest {
                 id: id.to_owned(),
                 bytes: bytes.to_vec(),
                 path: None,
                 shadows_shipped: false,
+                record: Index::default(),
             });
         }
     }
     found.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(found)
+}
+
+/// Adds to `manifests` the ids of `index` they do not hold, and gives a local manifest of a
+/// published id what the index says of it when nothing else is known.
+pub(crate) fn add_published(manifests: &mut Vec<SourceManifest>, index: &Index) {
+    for manifest in manifests.iter_mut() {
+        if manifest.path.is_some()
+            && !manifest.record.knows(&manifest.id)
+            && index.knows(&manifest.id)
+        {
+            manifest.record = index.clone();
+        }
+    }
+    for id in index.ids() {
+        if manifests.iter().all(|manifest| manifest.id != id) {
+            manifests.push(SourceManifest::listed(id, index));
+        }
+    }
+    manifests.sort_by(|left, right| left.id.cmp(&right.id));
+}
+
+/// The index of the registry, or why it cannot be read.
+#[cfg(feature = "http")]
+pub(crate) fn published_index() -> Result<Index, Refusal> {
+    source_pull::with_registry(|base, fetch| {
+        source_pull::index(base, fetch).map(|(index, _)| index)
+    })
+}
+
+#[cfg(not(feature = "http"))]
+pub(crate) fn published_index() -> Result<Index, Refusal> {
+    Err(no_download())
+}
+
+/// The newest version of `id` this binary supports, downloaded into memory and verified. A failure
+/// writes the `clyote_source_pull_failed` event.
+#[cfg(feature = "http")]
+pub(crate) fn published(id: &str) -> Result<Published, Refusal> {
+    let request = source_pull::Request::parse(id)?;
+    source_pull::with_registry(|base, fetch| {
+        source_pull::version(&request, base, Version::running(), fetch)
+    })
+    .inspect_err(|refusal| {
+        clyote_runtime::log::emit(&source_pull::failure_event(Some(&request), refusal));
+    })
+}
+
+#[cfg(not(feature = "http"))]
+pub(crate) fn published(_id: &str) -> Result<Published, Refusal> {
+    Err(no_download())
+}
+
+#[cfg(not(feature = "http"))]
+fn no_download() -> Refusal {
+    Refusal::new(
+        clyote_runtime::exit::COMMAND_NOT_COMPILED,
+        "Reading the registry of manifests is not compiled into this build; rebuild with `--features http`.",
+    )
 }
 
 /// `clyote list manifests`.
@@ -324,7 +373,7 @@ pub(crate) fn describe_command(id: &str, dir: &Path, json: bool) -> ExitCode {
     finish(describe(id, dir, json))
 }
 
-/// `clyote create manifest ID[@VERSION] --from-registry`.
+/// `clyote create manifest ID[@VERSION]`: the published manifest, written into the project.
 #[cfg(feature = "http")]
 pub(crate) fn pull_command(
     argument: &str,
@@ -346,7 +395,7 @@ pub(crate) fn pull_command(
 ) -> ExitCode {
     clyote_runtime::exit::command_not_compiled(
         clyote_core::product::binary::CLI,
-        "create manifest --from-registry",
+        "create manifest <id>",
         "http",
         json,
     )
@@ -362,16 +411,29 @@ fn finish(result: Result<(), String>) -> ExitCode {
     }
 }
 
+/// The project's manifests, the source types and what the registry publishes. A registry that
+/// cannot be read is said, and the rest is listed.
 fn list(dir: &Path, json: bool) -> Result<(), String> {
-    let sources = collect(dir)?;
-    let index = Index::embedded();
-    let running = super::source_index::Version::running();
+    let mut sources = collect(dir)?;
+    let (index, unavailable) = match published_index() {
+        Ok(index) => (index, None),
+        Err(refusal) => (Index::default(), Some(refusal)),
+    };
+    add_published(&mut sources, &index);
+    let running = Version::running();
+    // The versions of an id: the registry's, else those its record names.
+    let versions_of = |source: &SourceManifest| {
+        if index.knows(&source.id) {
+            index.versions(&source.id).to_vec()
+        } else {
+            source.record.versions(&source.id).to_vec()
+        }
+    };
     if json {
         let sources: Vec<Value> = sources
             .iter()
             .map(|source| {
-                let versions: Vec<Value> = index
-                    .versions(&source.id)
+                let versions: Vec<Value> = versions_of(source)
                     .iter()
                     .map(|entry| {
                         json!({
@@ -390,16 +452,26 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                     "path": source.path,
                     "shadows_shipped": source.shadows_shipped,
                     "versions": versions,
-                    "stability": source.stability(&index),
+                    "stability": source.stability(),
                 })
             })
             .collect();
+        let mut listed = json!({"schema_version": 1, "sources": sources});
+        if let Some(refusal) = unavailable {
+            listed["registry_unavailable"] =
+                json!({"code": refusal.code, "message": refusal.message});
+        }
         outln!(
             "{}",
-            serde_json::to_string_pretty(&json!({"schema_version": 1, "sources": sources}))
-                .expect("a source list serializes")
+            serde_json::to_string_pretty(&listed).expect("a source list serializes")
         );
         return Ok(());
+    }
+    if let Some(refusal) = unavailable {
+        eprintln!(
+            "note: the published manifests are not listed. {}",
+            refusal.line()
+        );
     }
     let rows = sources
         .iter()
@@ -409,10 +481,9 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
             } else {
                 source.origin()
             };
-            let available: Vec<&str> = index
-                .versions(&source.id)
-                .iter()
-                .map(|entry| entry.version.as_str())
+            let available: Vec<String> = versions_of(source)
+                .into_iter()
+                .map(|entry| entry.version)
                 .collect();
             vec![
                 source.id.to_string(),
@@ -425,7 +496,7 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
                 } else {
                     available.join(",")
                 },
-                source.stability(&index).unwrap_or("-").to_owned(),
+                source.stability().unwrap_or("-").to_owned(),
             ]
         })
         .collect();
@@ -537,7 +608,7 @@ pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// `clyote create manifest --from-registry` under the span `clyote.source.pull`, with the process telemetry the other
+/// The download of a published manifest under the span `clyote.source.pull`, with the process telemetry the other
 /// one-shot commands use (`clyote repair`): the exporters start only when an endpoint is set. A
 /// pull that fails ends the span as failed with the diagnostic code, counts one start failure of
 /// its closed class, and writes the `clyote_source_pull_failed` event inside the span.
@@ -568,39 +639,20 @@ fn pull_traced(
     }
 }
 
-/// `clyote create manifest --from-registry`: see [`source_pull`]. A failure is a [`source_pull::Refusal`], which the
-/// caller prints as one diagnostic line on standard error with exit code 2.
+/// The download itself: see [`source_pull`]. A failure is a [`Refusal`], which the caller prints
+/// as one diagnostic line on standard error with exit code 2.
 #[cfg(feature = "http")]
-fn pull(
-    argument: &str,
-    dir: &Path,
-    replace: bool,
-    plan: bool,
-    json: bool,
-) -> Result<(), source_pull::Refusal> {
-    let fail = |request: Option<&source_pull::Request>, refusal: source_pull::Refusal| {
+fn pull(argument: &str, dir: &Path, replace: bool, plan: bool, json: bool) -> Result<(), Refusal> {
+    let fail = |request: Option<&source_pull::Request>, refusal: Refusal| {
         clyote_runtime::log::emit(&source_pull::failure_event(request, &refusal));
         refusal
     };
     let mut request =
         source_pull::Request::parse(argument).map_err(|refusal| fail(None, refusal))?;
     request.plan = plan;
-    let environment = std::env::var(source_pull::SOURCES_URL).ok();
-    let base = source_pull::base_url(environment.as_deref());
-    let fetch = |url: &str, limit: usize| {
-        let custom = environment
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty());
-        source_pull::download(url, limit, custom)
-    };
-    let pulled = source_pull::pull(
-        &request,
-        dir,
-        replace,
-        &base,
-        super::source_index::Version::running(),
-        &fetch,
-    )
+    let pulled = source_pull::with_registry(|base, fetch| {
+        source_pull::pull(&request, dir, replace, base, Version::running(), fetch)
+    })
     .map_err(|refusal| fail(Some(&request), refusal))?;
     if json {
         let mut report = pulled.to_json();
@@ -629,24 +681,40 @@ pub(super) fn print_questions(questions: &[&str]) {
     }
 }
 
+/// The manifest `show manifest` describes: the project's, a source type's, or else the published
+/// one, downloaded and not written.
+fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
+    if let Some(manifest) = collect(dir)?.into_iter().find(|manifest| manifest.id == id) {
+        return Ok(manifest);
+    }
+    let not_found = || {
+        clyote_core::diagnostic_text_line(
+            "CLY-MANIFEST-NOT-FOUND",
+            "source",
+            "No manifest has this id: run `clyote list manifests` to see the ids.",
+            "",
+        )
+    };
+    if let Some(message) = not_built(id) {
+        return Err(clyote_core::diagnostic_text_line(
+            clyote_core::adapters::ADAPTER_NOT_COMPILED,
+            "source",
+            &message,
+            "",
+        ));
+    }
+    if !is_id(id) {
+        return Err(not_found());
+    }
+    match published(id) {
+        Ok(published) => Ok(SourceManifest::downloaded(&published)),
+        Err(refusal) if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" => Err(not_found()),
+        Err(refusal) => Err(refusal.line()),
+    }
+}
+
 fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
-    let manifest = collect(dir)?
-        .into_iter()
-        .find(|manifest| manifest.id == id)
-        .ok_or_else(|| match not_built(id) {
-            Some(message) => clyote_core::diagnostic_text_line(
-                clyote_core::adapters::ADAPTER_NOT_COMPILED,
-                "source",
-                &message,
-                "",
-            ),
-            None => clyote_core::diagnostic_text_line(
-                "CLY-MANIFEST-NOT-FOUND",
-                "source",
-                "No manifest has this id: run `clyote list manifests` to see the ids.",
-                "",
-            ),
-        })?;
+    let manifest = described(id, dir)?;
     let document = manifest.document().ok_or_else(|| {
         clyote_core::diagnostic_text_line(
             "CLY-MANIFEST-INVALID",
@@ -665,7 +733,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     let values = values_of(&schema, Role::Source);
     let streams = streams_of(&document);
     let questions = clyote_core::native_manifest::questions(&document);
-    let stability = manifest.stability(&Index::embedded());
+    let stability = manifest.stability();
     if json {
         let mut described = json!({
             "schema_version": 1,
@@ -695,7 +763,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
         manifest.kind(),
         match &manifest.path {
             Some(path) => format!("local {path}"),
-            None => "shipped".to_owned(),
+            None => manifest.origin().to_owned(),
         }
     );
     if let Some(word) = stability {

@@ -55,7 +55,7 @@ fn chosen_lines(done: &Done) -> String {
         lines.push_str(note);
         lines.push('\n');
     }
-    for notice in done.project_manifest.iter().chain(&done.experimental) {
+    for notice in &done.experimental {
         lines.push_str(&format!("Notice: {notice}\n"));
     }
     lines

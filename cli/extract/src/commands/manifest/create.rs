@@ -84,6 +84,27 @@ pub(crate) struct CreateArgs {
     pub(crate) report_json: bool,
 }
 
+impl CreateArgs {
+    /// Whether any flag says what to write the manifest from, or where.
+    pub(crate) fn drafts(&self) -> bool {
+        self.base_url.is_some()
+            || self.auth.is_some()
+            || self.auth_header.is_some()
+            || self.auth_param.is_some()
+            || self.out.is_some()
+            || [
+                &self.stream,
+                &self.records_path,
+                &self.param,
+                &self.header,
+                &self.primary_key,
+                &self.documentation,
+            ]
+            .iter()
+            .any(|given| !given.is_empty())
+    }
+}
+
 /// One refusal in the document the manifest would be.
 fn refusal(code: &'static str, path: impl Into<String>, message: impl Into<String>) -> Problem {
     Problem::new(code, "manifest", path, message)
@@ -132,7 +153,7 @@ impl Undelivered {
 /// Refuses, before the API is read, the id of a manifest this binary ships: a new manifest under it
 /// would make the id mean two things, and `create pipeline` would use it in place of the shipped one.
 pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
-    if crate::commands::source::shipped(id).is_none() {
+    if !crate::commands::source::ships(id) {
         return Ok(());
     }
     Err(vec![refusal(

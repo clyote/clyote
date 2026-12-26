@@ -19,6 +19,7 @@ use super::{
 use crate::commands::{
     manifest::{create as manifest_create, openapi, records::records_field},
     source::{self, SourceManifest},
+    source_index,
     values::{Role, values_of},
 };
 use clyote_core::product::command::CLI;
@@ -140,7 +141,7 @@ pub(super) fn origin(
     if matches!(origin, Origin::Manifest(_)) {
         return Ok((origin, asked));
     }
-    if source::shipped(id).is_some() {
+    if source::ships(id) {
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
@@ -182,7 +183,14 @@ fn looks_like_description(location: &str) -> bool {
 }
 
 fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, Vec<Problem>> {
-    let manifests = source::collect(&args.dir).map_err(refused)?;
+    let mut manifests = source::collect(&args.dir).map_err(refused)?;
+    match source::published_index() {
+        Ok(index) => source::add_published(&mut manifests, &index),
+        Err(refusal) => prompter.tell(&format!(
+            "The published manifests are not listed. {}",
+            refusal.message
+        )),
+    }
     let named = source::named_with_stability(&manifests);
     prompter.tell(&format!("Sources here: {}", named.join(", ")));
     let known: Vec<String> = manifests.into_iter().map(|manifest| manifest.id).collect();
@@ -832,6 +840,7 @@ pub(super) fn draft(
             bytes,
             path: Some(format!("manifests/{id}/manifest.yaml")),
             shadows_shipped: false,
+            record: source_index::Index::default(),
         },
         asked,
         to_fill,

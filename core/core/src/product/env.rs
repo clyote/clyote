@@ -68,7 +68,7 @@ pub const DOTENV_NAMES: &str = "CLYOTE_DOTENV_NAMES";
 /// The only references of a secret store a process may read, one a line; unset, any it names.
 /// `clyote mcp` sets it for the children it starts, from its `--secret-ref`.
 pub const SECRET_REFS: &str = "CLYOTE_SECRET_REFS";
-/// The address of the sources index `create manifest --from-registry` reads.
+/// The address of the published manifests, when not the public repository: a mirror.
 pub const SOURCES_URL: &str = "CLYOTE_SOURCES_URL";
 /// The hosts of your own that may get the login of a cloud provider that this machine has, as
 /// `host` or `host:port`, separated by commas. Read from the environment alone, so that whoever writes a

@@ -194,6 +194,16 @@ fn a_pinned_version_is_pulled_even_when_it_is_not_the_newest() {
 }
 
 #[test]
+fn a_pull_keeps_what_the_index_said_of_the_id_beside_the_manifest() {
+    let bundle = Bundle::new();
+    pull_from(&mirror(), "items", &bundle, false).unwrap();
+    let kept = fs::read(bundle.manifest("items").with_file_name("registry.json")).unwrap();
+    let record = Index::parse(&kept).unwrap();
+    assert_eq!(record.versions("items").len(), 3);
+    assert_eq!(record.stability("items"), Some("stable"));
+}
+
+#[test]
 fn a_version_the_binary_does_not_support_is_refused_and_nothing_is_written() {
     let bundle = Bundle::new();
     assert_eq!(
@@ -342,7 +352,11 @@ fn replacing_a_manifest_needs_replace_and_names_both_versions() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
-    assert_eq!(leftovers.len(), 1, "no temporary file stays: {leftovers:?}");
+    assert_eq!(
+        leftovers.len(),
+        2,
+        "the manifest and registry.json, and no temporary file: {leftovers:?}"
+    );
 }
 
 #[test]
@@ -370,7 +384,13 @@ fn the_same_bytes_are_left_alone_and_need_no_replace() {
         .unwrap();
     let pulled = pull_from(&mirror(), "items", &bundle, false).unwrap();
     assert!(pulled.unchanged && !pulled.replaced);
-    assert!(pulled.text().contains("nothing was written"));
+    assert!(
+        pulled.text().contains("only registry.json was written"),
+        "{}",
+        pulled.text()
+    );
+    let again = pull_from(&mirror(), "items", &bundle, false).unwrap();
+    assert!(again.unchanged && again.text().contains("nothing was written"));
     assert_eq!(
         fs::metadata(bundle.manifest("items"))
             .unwrap()

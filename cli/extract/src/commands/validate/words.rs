@@ -306,7 +306,7 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
 /// The refusal of a manifest id no file under `manifests/` has.
 fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
     let pipelines = places.pipelines();
-    let mut message = if crate::commands::source::shipped(id).is_some() {
+    let mut message = if crate::commands::source::ships(id) {
         format!(
             "the manifest {id} ships with this binary: there is no file to check. \
              `{CLI} show manifest {id}` describes it."
@@ -324,7 +324,7 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
         }
     };
     // A shipped manifest is described by `show`: the pipelines here say nothing of it.
-    if crate::commands::source::shipped(id).is_none() {
+    if !crate::commands::source::ships(id) {
         let listed: Vec<&str> = pipelines.keys().map(String::as_str).collect();
         message.push_str(&found("Pipelines", &listed));
     }
