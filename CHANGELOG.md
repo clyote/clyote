@@ -11,6 +11,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Added
 
+- A datetime cursor takes RFC 2822 times, `%a, %d %b %Y %H:%M:%S %z`.
 - `schema` of a transform output is optional: left out, the table has the columns its SQL gives.
 
 ### Changed

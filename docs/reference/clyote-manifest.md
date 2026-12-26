@@ -125,7 +125,7 @@ A datetime cursor ends its window at the instant the run started, however long t
 
 `format` is how the cursor is written in a request, and `read_formats` how it is read from a record. When `format` is coarser than the records (a day, for records with a time), the next run asks for the last day again and gets the rows it already has. With `append` they are written again. Use `write_mode: append_deduped`, or `is_client_side_incremental: true`, which leaves out what is not newer than the saved cursor. `validate` and `run` warn about it.
 
-A date format a cursor does not take, such as `%.3f` or `%b`, is refused where it is written: the path names `format`, the entry of `read_formats` or the `format` of `start` or `end`, and the message lists the formats that exist. For a fraction of a second write `.%f`, or `.%_ms` to send three digits.
+A date format a cursor does not take, such as `%.3f` or `%b`, is refused where it is written: the path names `format`, the entry of `read_formats` or the `format` of `start` or `end`, and the message lists the formats that exist. For a fraction of a second write `.%f`, or `.%_ms` to send three digits. For a time as e-mail writes it (RFC 2822, `Fri, 13 Aug 2010 01:16:24 +0000`) write `%a, %d %b %Y %H:%M:%S %z`, in `format` or in `read_formats`.
 
 A record whose cursor is missing, null or in a form that `read_formats` does not name is delivered and does not move the cursor, and the run says how many there were. When a page holds two or more values in such a form and none that can be read, or the whole read of the stream finds none, the run stops with `CLY-EXECUTION-CURSOR-UNREADABLE`.
 
