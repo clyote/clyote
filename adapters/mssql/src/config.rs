@@ -522,6 +522,10 @@ impl LoadedDestination for LoadedMssql {
         self.identity.clone()
     }
 
+    fn stream_output_identity(&self, stream: &str) -> Option<OutputIdentity> {
+        self.config.for_stream(stream).output_identity().ok()
+    }
+
     fn write_mode(&self, source_mode: SourceSyncMode) -> Result<WriteMode, Diagnostic> {
         self.config.mode_for_source(source_mode)
     }

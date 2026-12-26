@@ -340,6 +340,7 @@ impl ExecutionPlan {
         self.stream_outputs
             .get(&stream_index)
             .map(|(_, identity)| identity)
+            .or_else(|| self.table_identities.get(&stream_index))
             .or(self.destination_identity.as_ref())
     }
 

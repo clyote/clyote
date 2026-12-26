@@ -202,6 +202,10 @@ impl LoadedDestination for LoadedClickHouse {
         self.config.output_identity()
     }
 
+    fn stream_output_identity(&self, stream: &str) -> Option<OutputIdentity> {
+        Some(self.config.for_stream(stream).output_identity())
+    }
+
     fn write_mode(&self, _source_mode: SourceSyncMode) -> Result<WriteMode, Diagnostic> {
         WriteMode::parse(&self.config.write_mode).ok_or_else(|| Diagnostic {
             code: "CLY-CLICKHOUSE-DESTINATION-INVALID",

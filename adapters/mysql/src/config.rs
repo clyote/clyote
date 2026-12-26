@@ -410,6 +410,9 @@ impl LoadedDestination for Loaded {
     fn output_identity(&self) -> OutputIdentity {
         self.identity.clone()
     }
+    fn stream_output_identity(&self, stream: &str) -> Option<OutputIdentity> {
+        self.config.for_stream(stream).identity().ok()
+    }
     fn write_mode(&self, mode: SourceSyncMode) -> Result<WriteMode, Diagnostic> {
         self.config.mode_for(mode)
     }

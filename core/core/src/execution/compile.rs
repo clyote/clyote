@@ -1143,6 +1143,7 @@ pub(super) fn compile_with_declarations(
         schema_drift: crate::schema_drift::DriftPolicies::default(),
         record_columns: crate::mapping::RecordColumns::default(),
         stream_outputs: BTreeMap::new(),
+        table_identities: BTreeMap::new(),
         destination_write_modes,
         concurrency_level,
         concurrency_maximum,

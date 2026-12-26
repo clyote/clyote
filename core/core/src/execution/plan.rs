@@ -276,6 +276,9 @@ pub struct ExecutionPlan {
     /// The streams `record_as` writes otherwise than with `fields`.
     pub(super) record_columns: crate::mapping::RecordColumns,
     pub(super) stream_outputs: BTreeMap<usize, (Mapper, crate::mapping::OutputIdentity)>,
+    /// The identity of each stream of a table destination that has one of its own, which the
+    /// commit checks compare with what that stream's table was written under.
+    pub(super) table_identities: BTreeMap<usize, crate::mapping::OutputIdentity>,
     pub(super) destination_write_modes: Vec<crate::commit::WriteMode>,
     /// Resolved `concurrency_level`; the executor enforces this pool.
     pub(super) concurrency_level: usize,
@@ -486,6 +489,7 @@ impl ExecutionPlan {
             schema_drift: crate::schema_drift::DriftPolicies::default(),
             record_columns: crate::mapping::RecordColumns::default(),
             stream_outputs: BTreeMap::new(),
+            table_identities: BTreeMap::new(),
             destination_write_modes,
             concurrency_level: 1,
             concurrency_maximum: 1,
@@ -833,6 +837,19 @@ impl ExecutionPlan {
         self.destination_identity = Some(identity);
         self.destination_write_modes = write_modes;
         Ok(())
+    }
+
+    /// Give each selected stream the identity `of` says its table is written under.
+    pub(crate) fn set_table_identities(
+        &mut self,
+        of: impl Fn(&str) -> Option<crate::mapping::OutputIdentity>,
+    ) {
+        self.table_identities = self
+            .selected
+            .iter()
+            .zip(&self.selected_stream_keys)
+            .filter_map(|(index, key)| Some((*index, of(key)?)))
+            .collect();
     }
 
     pub(crate) fn set_manifest_inputs(&mut self, inputs: crate::commit::ManifestInputs) {

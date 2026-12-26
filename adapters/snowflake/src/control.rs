@@ -316,6 +316,10 @@ impl LoadedDestination for SnowflakeLoadedDestination {
         self.identity.clone()
     }
 
+    fn stream_output_identity(&self, stream: &str) -> Option<OutputIdentity> {
+        self.config.for_stream(stream).identity().ok()
+    }
+
     fn write_mode(&self, source_mode: SourceSyncMode) -> Result<CoreWriteMode, Diagnostic> {
         mode_for(self.config.mode, source_mode)
     }

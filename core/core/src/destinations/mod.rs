@@ -106,6 +106,11 @@ pub struct StreamSelection {
 pub trait LoadedDestination: Any + Send + Sync {
     /// Canonical output schema and format identity of every selected stream.
     fn output_identity(&self) -> OutputIdentity;
+    /// The identity the table of one stream is written under, where the destination gives
+    /// streams schemas of their own. `None` is [`Self::output_identity`].
+    fn stream_output_identity(&self, _stream_key: &str) -> Option<OutputIdentity> {
+        None
+    }
     /// Destination write mode for a selected stream's source sync mode.
     ///
     /// # Errors
