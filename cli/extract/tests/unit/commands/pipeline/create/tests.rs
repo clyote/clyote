@@ -1105,6 +1105,7 @@ fn the_destination_question_says_where_a_transform_stage_works() {
 
 /// A service whose events have an `id` and are read by their time, which a run reads again, and
 /// whose zones are read whole. `format` is the format of the cursor.
+#[cfg(feature = "localfs")]
 fn keyed_events(bundle: &Bundle, format: &str) {
     let start = if format.ends_with('Z') {
         "2026-01-01T00:00:00Z"
@@ -1117,9 +1118,11 @@ fn keyed_events(bundle: &Bundle, format: &str) {
     std::fs::write(bundle.0.join("manifests/tickets/manifest.yaml"), manifest).unwrap();
 }
 
+#[cfg(feature = "localfs")]
 const ZULU: &str = "%Y-%m-%dT%H:%M:%SZ";
 
 /// The Pipeline `create` wrote into `destination` for `streams`, and what it said.
+#[cfg(feature = "localfs")]
 fn keyed_into(destination: &str, format: &str, extra: &[&str]) -> (String, String) {
     let bundle = Bundle::new();
     keyed_events(&bundle, format);
@@ -1319,7 +1322,7 @@ fn a_question_takes_words_and_offers_a_near_name() {
     assert!(text.contains("api_key: env:TICKETS_KEY"), "{text}");
 }
 
-#[cfg(feature = "duckdb")]
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
 #[test]
 fn a_person_is_offered_a_database_file_named_after_the_pipeline() {
     let bundle = Bundle::new();

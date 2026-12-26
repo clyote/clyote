@@ -338,13 +338,16 @@ fn golden_help_json() {
         assert_eq!(word["effect"], "none", "{path:?}");
         assert_eq!(word["arguments"][0]["value_name"], value_name, "{path:?}");
     }
-    assert!(
-        find(&["validate"])["arguments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|argument| argument["positional"].is_null())
-    );
+    // Of its own, `validate` takes one name: a pipeline's.
+    let validate = find(&["validate"]);
+    let positions: Vec<&str> = validate["arguments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|argument| !argument["positional"].is_null())
+        .filter_map(|argument| argument["value_name"].as_str())
+        .collect();
+    assert_eq!(positions, ["PIPELINE"]);
 }
 
 #[test]
