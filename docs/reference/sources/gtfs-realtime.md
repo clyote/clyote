@@ -55,7 +55,7 @@ feed sends it. Nested messages stay nested in the record; the destination stores
 ```yaml
 extract:
   source:
-    manifest: gtfs-realtime
+    manifest: official:gtfs-realtime@0.1.0
     config:
       vehicle_positions_url: https://feeds.example.com/vehicle-positions
       trip_updates_url: https://feeds.example.com/trip-updates

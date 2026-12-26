@@ -24,6 +24,7 @@ Install the version you ran before, the same way: `CLYOTE_VERSION` for `install.
 A version that added something may have left it behind. Before you go back:
 
 - **Take new keys out of your documents.** A Clyote refuses a key of a Pipeline that it does not know (`CLY-DOCUMENT-UNKNOWN-FIELD`), and it refuses a manifest whose `min_clyote` is above its own version.
+- **A published source named `official:<id>@<version>` is new after 0.1.1.** An older Clyote refuses that text. To go back, copy `manifests/official/<id>/<version>/manifest.yaml` (and its `.pb` file, when it has one) to `manifests/<id>/` and write `manifest: <id>` in the Pipeline.
 - **State of a newer form is refused, not guessed.** A Clyote that meets a commit pointer of a version it does not know stops and changes nothing ([commit pointer archive, Rollback](commit-pointer-archive.md#rollback)).
 
 ## What a version number promises
