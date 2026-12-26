@@ -44,6 +44,7 @@ mod repair_partitions;
 mod report;
 mod reset;
 mod safe_point;
+mod sample_windows;
 mod shared_lease;
 mod soft_stop;
 mod state;
@@ -58,7 +59,9 @@ pub(super) use async_cleanup::{AsyncCleanupRequest, run_async_cleanups};
 pub(in crate::execution) use commit_due::CommitPace;
 use helpers::{deep_merge_json, replace_json_path, value_at_path};
 pub use report::{CursorBeyondCeiling, CursorValues, PartitionEvictions};
-pub use report::{ExecutionReport, PARTITION_STATE_EVICTION_WARNING, RepairRunReport, RepairStop};
+pub use report::{
+    DatesRead, ExecutionReport, PARTITION_STATE_EVICTION_WARNING, RepairRunReport, RepairStop,
+};
 use shared_lease::SharedLease;
 
 /// Pins are returned separately from the CLI report for the future recovery layer.

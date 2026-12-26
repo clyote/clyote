@@ -423,6 +423,7 @@ fn execution_report() -> Value {
                 ("ignored_responses", counter()),
                 ("incomplete_sampling", json!({"type": "boolean"})),
                 ("streams_read", json!({"type": "array", "items": string()})),
+                ("dates_read", by_source_index(json!({"type": "object"}))),
                 ("windows_remaining", json!({"type": "boolean"})),
                 ("repair", json!({"type": "object"})),
                 ("checked_streams", counter()),

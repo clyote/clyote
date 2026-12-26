@@ -85,6 +85,13 @@ impl PartitionEvictions {
     }
 }
 
+/// The first and last day of the date windows a sample read.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct DatesRead {
+    pub from: String,
+    pub to: String,
+}
+
 /// What one run of a repair did: the windows it committed and the rows it counted, which are the
 /// run's own share of the entry's totals.
 #[derive(Clone, Default, Debug, PartialEq, Eq, serde::Serialize)]
@@ -174,6 +181,9 @@ pub struct ExecutionReport {
     /// the command adds the streams of any other source that handed it a page.
     #[serde(skip)]
     pub sampled_streams: BTreeSet<usize>,
+    /// The dates a sample read of each stream it reads in date windows, by source index.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dates_read: BTreeMap<usize, DatesRead>,
     /// A checkpointed stream read the windows its run could hold and left the rest for the
     /// next run, which continues from this run's cursor.
     pub windows_remaining: bool,
@@ -257,6 +267,25 @@ pub(in crate::execution) fn status_class(status: u16) -> &'static str {
 }
 
 impl ExecutionReport {
+    /// Widen the dates read of `stream` to hold `from` and `to`.
+    pub(in crate::execution) fn note_dates_read(
+        &mut self,
+        stream: usize,
+        from: String,
+        to: String,
+    ) {
+        let dates = self.dates_read.entry(stream).or_insert_with(|| DatesRead {
+            from: from.clone(),
+            to: to.clone(),
+        });
+        if from < dates.from {
+            dates.from = from;
+        }
+        if to > dates.to {
+            dates.to = to;
+        }
+    }
+
     /// Add what one worker's report holds to the run's report: the one merge of a worker that
     /// read a whole stream, a window or a partition. The worker is taken apart field by field, so
     /// a new field does not compile until someone decides how it is merged.
@@ -286,8 +315,9 @@ impl ExecutionReport {
             more_pages_by_stream,
             incomplete_sampling,
             sampled_streams,
-            // Set from the soft stops below: a worker takes no checkpoints.
-            windows_remaining: _,
+            dates_read,
+            // A worker takes no checkpoints: only its sample sets this.
+            windows_remaining,
             soft_stops,
             streams_left,
             // A repair reads its windows in turn, on the run itself.
@@ -351,6 +381,10 @@ impl ExecutionReport {
         }
         self.incomplete_sampling |= incomplete_sampling;
         self.sampled_streams.extend(sampled_streams);
+        for (stream, dates) in dates_read {
+            self.note_dates_read(stream, dates.from, dates.to);
+        }
+        self.windows_remaining |= windows_remaining;
         self.streams_left.extend(streams_left);
         for (stream, windows_left) in soft_stops {
             self.soft_stops.insert(stream, windows_left);

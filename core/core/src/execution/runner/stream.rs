@@ -1264,6 +1264,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 }
             } else {
                 let records_before = self.report.records;
+                let sample = self
+                    .before_sample_window(index)
+                    .filter(|_| !parent && !auxiliary);
                 match self.read_window(
                     &window,
                     &mut interval,
@@ -1272,6 +1275,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     collected,
                 )? {
                     WindowRead::Stop => {
+                        if let Some(before) = sample {
+                            let left = more_windows || !intervals.is_empty();
+                            self.sample_stopped(stream, index, &interval, before, left);
+                        }
                         return Ok(true);
                     }
                     WindowRead::Read { split: true, .. }
@@ -1283,6 +1290,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     WindowRead::Read { split, .. } => {
                         if !split {
                             completed_end = interval.get("end_time").cloned();
+                            if let Some(before) = sample {
+                                self.sample_window_read(stream, index, &interval, before);
+                            }
                         }
                     }
                 }

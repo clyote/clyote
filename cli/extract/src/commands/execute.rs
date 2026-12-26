@@ -705,6 +705,7 @@ fn sample_summary(outcome: &Exercised) -> Vec<String> {
         summary.push(' ');
         summary.push_str(&schema);
     }
+    let dates = dates_lines(report, &outcome.streams);
     let closing = if outcome.recorded {
         "The destination was not written or checked."
     } else {
@@ -712,8 +713,35 @@ fn sample_summary(outcome: &Exercised) -> Vec<String> {
     };
     let mut lines = super::protected::stream_lines(&outcome.protected);
     lines.push(summary);
+    lines.extend(dates);
     lines.push(closing.to_owned());
     lines
+}
+
+/// Where a sample left date windows unread, the dates it did read: one line when every stream
+/// read the same ones.
+fn dates_lines(report: &ExecutionReport, streams: &BTreeMap<usize, String>) -> Vec<String> {
+    if !report.windows_remaining {
+        return Vec::new();
+    }
+    let sentence = |from: &str, to: &str| {
+        format!("Only {from} to {to} was read; later dates were not. `--pages N` reads more.")
+    };
+    let mut ranges = report.dates_read.values();
+    let Some(first) = ranges.next() else {
+        return Vec::new();
+    };
+    if ranges.all(|range| range == first) {
+        return vec![sentence(&first.from, &first.to)];
+    }
+    report
+        .dates_read
+        .iter()
+        .filter_map(|(index, range)| {
+            let name = table::clean(&stream_label(streams.get(index)?));
+            Some(format!("`{name}`: {}", sentence(&range.from, &range.to)))
+        })
+        .collect()
 }
 
 fn counted(count: usize, noun: &str) -> String {

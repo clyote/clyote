@@ -253,6 +253,9 @@ pub(crate) fn resolve_concurrency_level(
     Ok(default)
 }
 
+/// The most empty date windows a sample reads of a stream on top of its pages.
+const EMPTY_SAMPLE_WINDOWS: usize = 24;
+
 /// Run-wide counters safe to share between execution workers. The local
 /// `ExecutionReport` remains worker-owned and is merged by the coordinator.
 #[derive(Default)]
@@ -275,6 +278,9 @@ pub(super) struct RunUsage {
     async_polls: AtomicUsize,
     /// The pages a sample has reserved of each stream, by source index.
     sample_pages: Mutex<BTreeMap<usize, usize>>,
+    /// Of each stream a sample reads in date windows: whether one had records, and how many
+    /// empty ones gave their pages back.
+    sample_windows: Mutex<BTreeMap<usize, (bool, usize)>>,
     /// Estimated heap bytes of the parent-stream rows held now, across every worker.
     parent_bytes: AtomicUsize,
     parent_refusals: AtomicUsize,
@@ -500,6 +506,41 @@ impl RunUsage {
             }
             _ => false,
         }
+    }
+
+    pub(super) fn sample_pages_used(&self, stream: usize) -> usize {
+        self.sample_pages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&stream)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// A sample read a date window of `stream` to its end. While no window had records, an empty
+    /// one gives its pages back, so that the next one is read: at most
+    /// [`EMPTY_SAMPLE_WINDOWS`] times, and only with `room` under the run's limits.
+    pub(super) fn settle_sample_window(
+        &self,
+        stream: usize,
+        before: usize,
+        found: bool,
+        room: bool,
+    ) {
+        let mut windows = self
+            .sample_windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (had_records, empty) = windows.entry(stream).or_default();
+        *had_records |= found;
+        if *had_records || !room || *empty >= EMPTY_SAMPLE_WINDOWS {
+            return;
+        }
+        *empty += 1;
+        self.sample_pages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(stream, before);
     }
 
     #[cfg(test)]

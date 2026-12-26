@@ -27,6 +27,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`.
 - OAuth `scopes` are sent as one field, `scope`, with the values separated by spaces, as RFC 6749 says; before, one `scopes=` was sent for each, which a strict server ignores or refuses. A `scope` in `refresh_request_body` is sent instead of the list.
 - A transform whose SQL and `schema` differ names the columns when `run` refuses it.
+- `clyote sample` of a stream read in date windows goes on past the empty ones to its first records (at most 24 of them for each stream), says which dates it read, and reports `windows_remaining` when others are left. `--json` names those dates in `dates_read`.
 
 ### Removed
 

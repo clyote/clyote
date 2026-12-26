@@ -220,7 +220,7 @@ pub use schema_observation::{
 
 use runner::CommitPace;
 pub use runner::{
-    CursorBeyondCeiling, CursorValues, ExecutionOutcome, ExecutionReport,
+    CursorBeyondCeiling, CursorValues, DatesRead, ExecutionOutcome, ExecutionReport,
     PARTITION_STATE_EVICTION_WARNING, PartitionEvictions, RepairRunReport, RepairStop,
 };
 pub use source_job::{

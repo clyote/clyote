@@ -74,6 +74,8 @@ mod retry_on_accepted;
 mod run_deadline;
 #[path = "tests/safe_points.rs"]
 mod safe_points;
+#[path = "tests/sample_windows.rs"]
+mod sample_windows;
 #[path = "tests/schema_observations.rs"]
 mod schema_observations;
 #[path = "tests/soft_stop.rs"]
