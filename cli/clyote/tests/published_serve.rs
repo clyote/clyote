@@ -1,9 +1,7 @@
 //! A service downloads no published source, whichever of its commands loads the Pipeline: it
 //! refuses a version the project lacks, and the registry is not asked.
 
-#[path = "../../extract/tests/support/registry.rs"]
-mod registry;
-
+use crate::update::registry;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 

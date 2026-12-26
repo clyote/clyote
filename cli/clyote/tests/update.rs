@@ -3,7 +3,7 @@
 //! `CLYOTE_TEST_STDERR_TERMINAL` stands for the terminal of a person.
 
 #[path = "../../extract/tests/support/registry.rs"]
-mod registry;
+pub(crate) mod registry;
 
 use std::path::PathBuf;
 use std::process::{Command, Output};

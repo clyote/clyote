@@ -1762,11 +1762,9 @@
         "--record": "writes_files"
       },
       "reaches": [
-        "registry"
-      ],
-      "reaches": [
         "source",
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1875,10 +1873,8 @@
         "--record": "writes_files"
       },
       "reaches": [
+        "source",
         "registry"
-      ],
-      "reaches": [
-        "source"
       ],
       "arguments": [
         {
@@ -2329,10 +2325,8 @@
         "--out": "writes_files"
       },
       "reaches": [
+        "destination",
         "registry"
-      ],
-      "reaches": [
-        "destination"
       ],
       "arguments": [
         {

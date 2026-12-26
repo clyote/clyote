@@ -624,7 +624,7 @@ pub(super) fn install_version(folder: &Path, files: &[(&str, &[u8])]) -> Result<
         return install(folder, files);
     };
     fs::create_dir_all(parent).map_err(|_| write_failed())?;
-    let beside = parent.join(format!(".clyote-pull-{}", uuid::Uuid::new_v4()));
+    let beside = parent.join(format!(".pull-{}", uuid::Uuid::new_v4()));
     let placed = install(&beside, files).and_then(|()| {
         if fs::rename(&beside, folder).is_ok() {
             sync_folder(parent);
