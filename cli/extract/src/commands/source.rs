@@ -76,7 +76,7 @@ impl SourceManifest {
     }
 
     /// The version the manifest declares; for one not downloaded, the newest this binary supports.
-    fn version(&self) -> Option<String> {
+    pub(crate) fn version(&self) -> Option<String> {
         if self.is_listed_only() {
             return self
                 .record
@@ -232,6 +232,13 @@ pub(crate) fn not_built(id: &str) -> Option<String> {
 /// Whether this binary ships a manifest under `id`: a source type it reads.
 pub(crate) fn ships(id: &str) -> bool {
     built_types().any(|(known, _)| known == id)
+}
+
+/// Whether `id` is a published manifest: one an earlier release shipped, known with no network, or
+/// one the registry lists. A registry that cannot be read, or `offline`, adds nothing.
+pub(crate) fn is_published(id: &str, offline: bool) -> bool {
+    source_record::earlier().knows(id)
+        || (!offline && published_index().is_ok_and(|index| index.knows(id)))
 }
 
 /// Whether the local manifest `bytes` under the id of a source type makes the id mean two things.

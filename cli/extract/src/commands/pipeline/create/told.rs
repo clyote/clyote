@@ -31,6 +31,16 @@ pub(super) fn plan_summary(done: &Done, document: &str) -> String {
 /// written, and which values were the destination's suggestion.
 fn chosen_lines(done: &Done) -> String {
     let mut lines = String::new();
+    if let Some((id, version)) = &done.published_manifest {
+        let brought = if done.planned.is_some() {
+            "Would bring"
+        } else {
+            "Brought"
+        };
+        lines.push_str(&format!(
+            "{brought} the published manifest {id} {version} into manifests/{id}/\n"
+        ));
+    }
     if let Some(mode) = &done.write_mode {
         let effect = match mode.as_str() {
             "overwrite" => ": each run replaces the rows",

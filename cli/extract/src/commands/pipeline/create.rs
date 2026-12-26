@@ -56,7 +56,7 @@ pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
     #[arg(value_name = "PIPELINE")]
     name: Option<String>,
-    /// A manifest id `list manifests` shows. A published one the project lacks is downloaded; the manifest is written in `manifests/` and pinned in `product.lock`.
+    /// A manifest id `list manifests` shows, or `id@x.y.z` for one published version. A published one the project lacks is downloaded; the manifest is written in `manifests/` and pinned in `product.lock`.
     #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
     source: Option<String>,
     /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
@@ -158,6 +158,8 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
+    /// The published manifest this command brought into the project: its id and version.
+    published_manifest: Option<(String, String)>,
     /// Said when the source is an experimental one.
     experimental: Option<String>,
     /// What the command's own choices will do that a person may not want.
@@ -183,6 +185,13 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                 });
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
+                }
+                if let Some((id, version)) = &done.published_manifest {
+                    report["published_manifest"] = json!({
+                        "id": id,
+                        "version": version,
+                        "path": format!("manifests/{id}/manifest.yaml"),
+                    });
                 }
                 if let Some(notice) = &done.experimental {
                     report["experimental_source"] = json!({
@@ -249,6 +258,41 @@ fn no_such_manifest() -> Vec<Problem> {
         "/extract/source",
         "No manifest has this id: run `clyote list manifests` to see the ids.",
     )]
+}
+
+/// Refuses `--source id@x.y.z` that names no version that could be had: not `x.y.z`, or a source
+/// type, which has no versions.
+fn check_version(id: &str, version: &str) -> Result<(), Vec<Problem>> {
+    let message = if source::source_type(id).is_some() {
+        format!("{id} is a source type, which has no versions: write --source {id}.")
+    } else if source_index::Version::parse(version).is_none() {
+        "Write --source <id> or --source <id>@<version>, the version as x.y.z.".to_owned()
+    } else {
+        return Ok(());
+    };
+    Err(vec![Problem::new(
+        "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+        "source",
+        "/extract/source",
+        message,
+    )])
+}
+
+/// Refuses a version other than the one the manifest of the project holds: other pipelines may
+/// read that file, so it is not replaced here.
+fn held_version(held: &SourceManifest, wanted: &str) -> Result<(), Vec<Problem>> {
+    let version = held.version();
+    if version.as_deref() == Some(wanted) {
+        return Ok(());
+    }
+    let id = &held.id;
+    let version = version.map_or_else(
+        || "a manifest with no version".to_owned(),
+        |version| format!("version {version}"),
+    );
+    Err(refused(format!(
+        "manifests/{id}/manifest.yaml of this project is {version}, not {wanted}: --source {id} reads it. To take another version, run `clyote remove manifest {id}` first, when no Pipeline reads it."
+    )))
 }
 
 /// Why the published manifest of the source could not be had. An id the registry does not list
@@ -595,17 +639,32 @@ fn create(
     // The version of the registry this command downloaded, to be written with the pipeline.
     let mut downloaded = None;
     let (source_id, manifests) = match &origin {
-        guided::Origin::Manifest(source_id) => {
-            let mut manifests = source::collect(&args.dir).map_err(refused)?;
-            if manifests.iter().all(|manifest| manifest.id != *source_id)
-                && source_index::is_id(source_id)
-                && source::source_type(source_id).is_none()
-            {
-                let published = source::published(source_id).map_err(not_published)?;
-                manifests.push(SourceManifest::downloaded(&published));
-                downloaded = Some(published);
+        guided::Origin::Manifest(asked_source) => {
+            let (source_id, wanted) = asked_source
+                .split_once('@')
+                .map_or((asked_source.as_str(), None), |(id, version)| {
+                    (id, Some(version))
+                });
+            if let Some(version) = wanted {
+                check_version(source_id, version)?;
             }
-            (source_id.clone(), manifests)
+            let mut manifests = source::collect(&args.dir).map_err(refused)?;
+            match manifests.iter().find(|manifest| manifest.id == source_id) {
+                Some(held) => {
+                    if let Some(version) = wanted {
+                        held_version(held, version)?;
+                    }
+                }
+                None if source_index::is_id(source_id)
+                    && source::source_type(source_id).is_none() =>
+                {
+                    let published = source::published(asked_source).map_err(not_published)?;
+                    manifests.push(SourceManifest::downloaded(&published));
+                    downloaded = Some(published);
+                }
+                None => {}
+            }
+            (source_id.to_owned(), manifests)
         }
         drafted => {
             let drafted = guided::draft(&mut args, &id, drafted, prompter, asking)?;
@@ -614,7 +673,11 @@ fn create(
             (id.clone(), vec![drafted.manifest])
         }
     };
-    args.source = Some(source_id.clone());
+    // As asked, with its version, for the command that says the same again.
+    args.source = Some(match &origin {
+        guided::Origin::Manifest(asked_source) => asked_source.clone(),
+        _ => source_id.clone(),
+    });
     let manifest: &SourceManifest = manifests
         .iter()
         .find(|manifest| manifest.id == source_id)
@@ -1269,6 +1332,7 @@ fn create(
         changes,
         by_column: !args.cursor.is_empty(),
         notes,
+        published_manifest: downloaded.map(|published| (published.id, published.version)),
         experimental,
         warnings,
         planned,

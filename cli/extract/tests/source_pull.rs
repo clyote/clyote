@@ -1,7 +1,8 @@
-//! `clyote create manifest --from-registry`: the newest and a pinned version, a version this binary does not support,
-//! a file that does not match the index, an unknown id or version, a manifest already in the bundle
-//! (`--force`), and a server that cannot be reached. The binary reads a local HTTP fixture through
-//! `CLYOTE_SOURCES_URL`; nothing leaves the machine.
+//! A published manifest comes into a project: `create pipeline --source` brings it, and the
+//! `create manifest --from-registry` of 0.1.x still does. The newest and a pinned version, a version
+//! this binary does not support, a file that does not match the index, an unknown id or version, a
+//! manifest already in the bundle (`--force`), and a server that cannot be reached. The binary reads
+//! a local HTTP fixture through `CLYOTE_SOURCES_URL`; nothing leaves the machine.
 #![cfg(feature = "http")]
 #[path = "support/registry.rs"]
 mod registry;
@@ -440,18 +441,19 @@ fn github_notice() -> String {
 }
 
 #[test]
-fn a_name_alone_downloads_the_published_manifest_and_keeps_what_the_index_says_of_it() {
+fn a_manifest_downloaded_by_name_keeps_what_the_index_says_of_it() {
     let published = registry::published();
     let bundle = Bundle::new();
-    let output = clyote(
-        &published.url(),
-        &bundle.0,
-        &["create", "manifest", "github"],
-    );
+    let output = pull(&published.url(), &bundle.0, &["github"]);
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
     assert_eq!(
         out(&output).trim(),
         "pulled github 0.1.0 into manifests/github/manifest.yaml"
+    );
+    assert!(
+        !err(&output).contains("--from-registry"),
+        "{}",
+        err(&output)
     );
     assert_eq!(
         read(&bundle.0, "manifests/github/manifest.yaml"),
@@ -470,19 +472,50 @@ fn a_name_alone_downloads_the_published_manifest_and_keeps_what_the_index_says_o
     );
 }
 
+/// `create manifest` writes a manifest of your own: a name alone writes nothing and says what to
+/// give it, and for a published name how that manifest comes into a project.
 #[test]
-fn a_name_with_nothing_to_write_it_from_and_no_published_manifest_says_how_to_draft_one() {
+fn create_manifest_with_a_name_alone_writes_nothing_and_says_the_way() {
     let published = registry::published();
     let bundle = Bundle::new();
-    let output = clyote(
-        &published.url(),
-        &bundle.0,
-        &["create", "manifest", "nothing"],
+    for name in ["github", "github@0.1.0", "nothing"] {
+        let output = clyote(&published.url(), &bundle.0, &["create", "manifest", name]);
+        refused_with(&output, "CLY-MANIFEST-CREATE-BASE-URL-INVALID");
+        let text = err(&output);
+        assert!(text.contains("--url"), "{name}: {text}");
+        assert!(text.contains("--from-openapi"), "{name}: {text}");
+        assert_eq!(
+            text.contains(&format!("create pipeline PIPELINE --source {name}")),
+            name != "nothing",
+            "{name}: {text}"
+        );
+        assert!(!bundle.0.join("manifests").exists(), "{name}");
+    }
+    assert!(
+        published
+            .requests()
+            .iter()
+            .all(|path| path == "/sources/index.json"),
+        "{:?}",
+        published.requests()
     );
-    refused_with(&output, "CLY-SOURCE-PULL-ID-UNKNOWN");
-    assert!(err(&output).contains("--url"), "{}", err(&output));
-    assert!(err(&output).contains("--from-openapi"), "{}", err(&output));
-    assert!(!bundle.0.join("manifests").exists());
+}
+
+/// What 0.1.x shipped is known to be published with no network.
+#[test]
+fn create_manifest_with_a_published_name_names_the_way_offline_too() {
+    let bundle = Bundle::new();
+    let output = clyote(
+        &registry::unreachable(),
+        &bundle.0,
+        &["create", "manifest", "github"],
+    );
+    refused_with(&output, "CLY-MANIFEST-CREATE-BASE-URL-INVALID");
+    assert!(
+        err(&output).contains("create pipeline PIPELINE --source github"),
+        "{}",
+        err(&output)
+    );
 }
 
 #[test]
@@ -507,6 +540,90 @@ fn a_flag_that_drafts_a_manifest_reads_no_registry() {
         "{:?}",
         published.requests()
     );
+}
+
+/// `create pipeline` says in one line that it brought a manifest, and `@x.y.z` picks the version.
+#[test]
+fn create_pipeline_says_what_it_brought_and_takes_a_version() {
+    let mirror = mirror();
+    let bundle = Bundle::new();
+    let create = |name: &str, source: &str, more: &[&str]| {
+        let mut args = vec!["create", "pipeline", name, "--source", source, "--yes"];
+        args.extend_from_slice(more);
+        clyote(&mirror.url(), &bundle.0, &args)
+    };
+
+    let planned = create("first", "items@0.1.0", &["--plan"]);
+    assert_eq!(planned.status.code(), Some(0), "{}", err(&planned));
+    assert!(
+        out(&planned).contains("Would bring the published manifest items 0.1.0"),
+        "{}",
+        out(&planned)
+    );
+    assert!(!bundle.0.join("manifests").exists());
+
+    let created = create("first", "items@0.1.0", &[]);
+    assert_eq!(created.status.code(), Some(0), "{}", err(&created));
+    assert!(
+        out(&created).contains("Brought the published manifest items 0.1.0 into manifests/items/"),
+        "{}",
+        out(&created)
+    );
+    assert_eq!(read(&bundle.0, "manifests/items/manifest.yaml"), OLD);
+
+    // The project holds it now: the same version, or none, reads it and brings nothing.
+    for (name, source) in [("second", "items"), ("third", "items@0.1.0")] {
+        let again = create(name, source, &[]);
+        assert_eq!(again.status.code(), Some(0), "{source}: {}", err(&again));
+        assert!(
+            !out(&again).contains("published manifest"),
+            "{}",
+            out(&again)
+        );
+    }
+
+    // Another version does not replace the one other pipelines read.
+    let other = create("fourth", "items@0.1.1", &[]);
+    refused_with(&other, "CLY-PIPELINE-WRITE-REFUSED");
+    assert!(err(&other).contains("0.1.0"), "{}", err(&other));
+    assert!(!bundle.0.join("pipelines/fourth").exists());
+    assert_eq!(read(&bundle.0, "manifests/items/manifest.yaml"), OLD);
+}
+
+#[test]
+fn create_pipeline_reports_the_version_it_brought_in_json() {
+    let mirror = mirror();
+    let bundle = Bundle::new();
+    let report = json_of(&clyote(
+        &mirror.url(),
+        &bundle.0,
+        &["--json", "create", "pipeline", "p", "--source", "items"],
+    ));
+    assert_eq!(
+        report["published_manifest"],
+        json!({"id": "items", "version": "0.1.1", "path": "manifests/items/manifest.yaml"})
+    );
+}
+
+#[test]
+fn create_pipeline_refuses_a_version_that_cannot_be_had() {
+    let mirror = mirror();
+    let bundle = Bundle::new();
+    for (source, code) in [
+        ("items@9.9.9", "CLY-SOURCE-PULL-VERSION-UNKNOWN"),
+        ("items@0.1.2", "CLY-SOURCE-PULL-VERSION-UNSUPPORTED"),
+        ("items@latest", "CLY-SOURCE-PULL-ARGUMENT-INVALID"),
+        ("postgres@0.1.0", "CLY-SOURCE-PULL-ARGUMENT-INVALID"),
+    ] {
+        let output = clyote(
+            &mirror.url(),
+            &bundle.0,
+            &["create", "pipeline", "p", "--source", source, "--yes"],
+        );
+        refused_with(&output, code);
+        assert!(!bundle.0.join("manifests").exists(), "{source}");
+        assert!(!bundle.0.join("pipelines").exists(), "{source}");
+    }
 }
 
 #[test]
@@ -682,7 +799,7 @@ fn a_project_of_an_earlier_release_keeps_running_offline_and_keeps_its_notice() 
 fn remove_manifest_takes_the_record_and_the_sidecars_with_it() {
     let mirror = mirror();
     let bundle = Bundle::new();
-    let pulled = clyote(&mirror.url(), &bundle.0, &["create", "manifest", "pairs"]);
+    let pulled = pull(&mirror.url(), &bundle.0, &["pairs"]);
     assert_eq!(pulled.status.code(), Some(0), "{}", err(&pulled));
     let removed = clyote(
         &registry::unreachable(),

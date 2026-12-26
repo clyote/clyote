@@ -18,9 +18,8 @@ pub(crate) struct CreateArgs {
 pub(crate) enum CreateCommand {
     /// Connect a source to a destination; at a terminal, asks for what is missing.
     Pipeline(Box<pipeline::create::CreateArgs>),
-    /// Download a published source manifest, or write one from flags or an OpenAPI document.
+    /// Write a source manifest of your own, from flags or an OpenAPI document.
     ///
-    /// MANIFEST alone downloads the published manifest of that name, MANIFEST@VERSION one version.
     /// From a URL or a document, the API is then read for where the records are, how it pages and
     /// what a record holds. --offline contacts no API.
     Manifest(Box<ManifestArgs>),
@@ -40,7 +39,8 @@ pub(crate) struct ManifestArgs {
         conflicts_with = "from_registry"
     )]
     from_openapi: Option<String>,
-    /// Accepted, and changes nothing: MANIFEST alone downloads the published manifest.
+    /// Download the published manifest MANIFEST, or MANIFEST@VERSION, into the project: what
+    /// `create manifest` of 0.1.x did with it. Not shown: `create pipeline --source` brings it.
     #[arg(
         long = "from-registry",
         hide = true,
@@ -77,18 +77,18 @@ pub(crate) struct ManifestArgs {
 
 impl ManifestArgs {
     /// The published manifest this command downloads, as MANIFEST or MANIFEST@VERSION: with
-    /// `--from-registry`, or a name that is no source type and nothing to write a manifest from.
+    /// `--from-registry` alone.
     pub(crate) fn published(&self) -> Option<&str> {
-        let argument = self.flags.id.as_deref()?;
-        let id = argument.split_once('@').map_or(argument, |(id, _)| id);
+        self.flags.id.as_deref().filter(|_| self.from_registry)
+    }
+
+    /// The name given with nothing to write a manifest from: no document, no flag of one.
+    fn name_alone(&self) -> Option<&str> {
         let written_here = self.from_openapi.is_some()
-            || self.offline
             || !self.source_value.is_empty()
             || !self.source_secret.is_empty()
             || self.flags.drafts();
-        let downloads = self.from_registry
-            || !written_here && source_index::is_id(id) && source::source_type(id).is_none();
-        downloads.then_some(argument)
+        self.flags.id.as_deref().filter(|_| !written_here)
     }
 }
 
@@ -104,6 +104,9 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     if let Some(argument) = args.published() {
         return source::pull_command(argument, &args.dir, args.flags.force, args.plan, json);
     }
+    let nothing = args
+        .name_alone()
+        .and_then(|argument| nothing_to_write(argument, args.offline, json));
     let ManifestArgs {
         mut flags,
         from_openapi,
@@ -144,6 +147,9 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     };
     if flags.id.is_none() && from_openapi.is_none() {
         return needs_name("");
+    }
+    if let Some(message) = nothing {
+        return refuse(&message);
     }
     // The look at the API reads the `.env` of the project written to.
     clyote_core::secrets::dotenv::pin(&dir);
@@ -189,6 +195,26 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(message) => refuse(&message),
     }
+}
+
+/// The refusal of a name with nothing to write a manifest from, with the way to a published
+/// manifest of that name. `None` when the name is one `create manifest` refuses for its own reason:
+/// no id, or the id of a source type.
+fn nothing_to_write(argument: &str, offline: bool, json: bool) -> Option<String> {
+    let id = argument.split_once('@').map_or(argument, |(id, _)| id);
+    if !source_index::is_id(id) || source::source_type(id).is_some() {
+        return None;
+    }
+    let mut message =
+        "Nothing was written: give --url or --from-openapi to write a manifest of your own."
+            .to_owned();
+    if source::is_published(id, offline) {
+        let cli = clyote_core::product::command::CLI;
+        message.push_str(&format!(
+            " {id} is a published manifest: `{cli} create pipeline PIPELINE --source {argument}` brings it into the project."
+        ));
+    }
+    Some(manifest::create::missing_url(&message, json))
 }
 
 fn refused(message: &str) -> ExitCode {

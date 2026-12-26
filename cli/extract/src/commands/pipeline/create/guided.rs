@@ -199,7 +199,9 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
         "Source: one of these ids, an OpenAPI document (file or URL), or the URL of one list of an API:",
         "--source, --from-openapi or --url",
         |answer| {
-            if known.iter().any(|id| id == answer) {
+            // `id@x.y.z` is one version of a published id.
+            let id = answer.split_once('@').map_or(answer, |(id, _)| id);
+            if known.iter().any(|known| known == id) {
                 Ok(Origin::Manifest(answer.to_owned()))
             } else if openapi::is_address(answer) {
                 Ok(Origin::Url(answer.to_owned()))

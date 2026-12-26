@@ -1,5 +1,10 @@
 {
   "pipeline": "pipelines/pokemon/pipeline.yaml",
+  "published_manifest": {
+    "id": "pokeapi",
+    "path": "manifests/pokeapi/manifest.yaml",
+    "version": "0.1.0"
+  },
   "equivalent_command": null,
   "files": [
     ".gitattributes",

@@ -236,6 +236,14 @@ pub(crate) fn planned(target: &Path, force: bool) -> String {
     }
 }
 
+/// The refusal of a call that gives no `--url`, as `create manifest` prints it.
+pub(crate) fn missing_url(message: &str, report_json: bool) -> String {
+    render(
+        &[refusal(BASE_URL_INVALID, "/base_url", message.to_owned())],
+        report_json,
+    )
+}
+
 /// The refusals as `create manifest` prints them: one line each, or with `--json` one JSON
 /// array.
 pub(super) fn render(problems: &[Problem], report_json: bool) -> String {

@@ -94,7 +94,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A manifest id `list manifests` shows. A published one the project lacks is downloaded; the manifest is written in `manifests/` and pinned in `product.lock`"
+          "help": "A manifest id `list manifests` shows, or `id@x.y.z` for one published version. A published one the project lacks is downloaded; the manifest is written in `manifests/` and pinned in `product.lock`"
         },
         {
           "long": "--from-openapi",
@@ -342,7 +342,7 @@
         "create",
         "manifest"
       ],
-      "about": "Download a published source manifest, or write one from flags or an OpenAPI document",
+      "about": "Write a source manifest of your own, from flags or an OpenAPI document",
       "takes_documents": [
         "source_manifest:writes"
       ],
