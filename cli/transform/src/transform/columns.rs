@@ -2,6 +2,7 @@
 //! of an output that names no `schema`, which has the columns its SQL gives.
 
 use arrow::datatypes::{DataType, Schema, TimeUnit};
+use clyote_core::product::header;
 use clyote_runtime::derived::target::reserved_name;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -136,7 +137,7 @@ pub(crate) fn schema_of(result: &Schema, keys: &BTreeSet<&str>) -> Result<Value,
         let name = field.name().as_str();
         if reserved_name(name) || name == clyote_core::output_contract::PAYLOAD_COLUMN {
             return Err(format!(
-                "the SQL gives `{name}`, a name Clyote writes itself: name the columns you want instead of `*`"
+                "the SQL gives `{name}`, a name the load writes itself: name the columns you want instead of `*`"
             ));
         }
         let Some((kind, format)) = declared_as(field.data_type()) else {
@@ -157,8 +158,8 @@ pub(crate) fn schema_of(result: &Schema, keys: &BTreeSet<&str>) -> Result<Value,
             property.insert("format".to_owned(), json!(format));
         }
         if let DataType::Decimal128(precision, scale) = field.data_type() {
-            property.insert("x-clyote-precision".to_owned(), json!(precision));
-            property.insert("x-clyote-scale".to_owned(), json!(scale));
+            property.insert(header::DECIMAL_PRECISION.to_owned(), json!(precision));
+            property.insert(header::DECIMAL_SCALE.to_owned(), json!(scale));
         }
         if properties
             .insert(name.to_owned(), property.into())

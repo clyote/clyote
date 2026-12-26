@@ -27,7 +27,8 @@ fn echoed(request: &HttpRequest) -> Vec<String> {
     echoed
 }
 
-/// The message an error body carries, under the names APIs give it, or the body itself.
+/// The message a JSON error body carries, under the names APIs give it. A body of another shape
+/// is never quoted: nothing says it is a message, and it can hold anything.
 fn said_by(body: &[u8]) -> Option<String> {
     const NAMES: [&str; 6] = [
         "/error/message",
@@ -37,21 +38,12 @@ fn said_by(body: &[u8]) -> Option<String> {
         "/detail",
         "/error",
     ];
-    // The whole of a huge page is not worth reading for 200 characters.
-    let text = String::from_utf8_lossy(&body[..body.len().min(64 * 1024)]);
-    let text = text.trim();
-    if text.is_empty() || text.starts_with('<') {
-        return None;
-    }
-    if let Ok(value) = serde_json::from_str::<Value>(text)
-        && let Some(said) = NAMES
-            .iter()
-            .find_map(|name| value.pointer(name)?.as_str())
-            .filter(|said| !said.trim().is_empty())
-    {
-        return Some(said.to_owned());
-    }
-    Some(text.to_owned())
+    let value = serde_json::from_slice::<Value>(body).ok()?;
+    NAMES
+        .iter()
+        .find_map(|name| value.pointer(name)?.as_str())
+        .filter(|said| !said.trim().is_empty())
+        .map(str::to_owned)
 }
 
 /// The secrets a run has read or been handed, to take out of a message.
@@ -111,8 +103,8 @@ impl RunSecrets {
     }
 
     /// What the source itself said when it refused `request`, for a rule that has no message of
-    /// its own: the message of a JSON answer or the start of a text one, at most
-    /// [`ANSWER_CHARS`] characters. `None` for an HTML page and in a run that protects a field.
+    /// its own: the message of a JSON answer, at most [`ANSWER_CHARS`] characters. `None` for
+    /// any other answer and in a run that protects a field.
     pub(super) fn answer(
         &self,
         response: &HttpResponse,

@@ -544,9 +544,9 @@ fn refused_record_template(
         path,
         crate::dynamic_message(
             format!(
-                "Stream `{stream}`: `{shown}` cannot run over a record: it uses a name, filter, test or method Clyote does not have. Rewrite it."
+                "Stream `{stream}`: `{shown}` cannot run over a record: it uses a name, filter, test or method that is not there. Rewrite it."
             ),
-            "A record template of the manifest uses a name, filter, test or method Clyote does not have. Rewrite it.",
+            "A record template of the manifest uses a name, filter, test or method that is not there. Rewrite it.",
         ),
     )
 }

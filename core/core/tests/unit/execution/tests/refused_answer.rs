@@ -102,3 +102,17 @@ fn a_refused_token_request_without_a_manifest_message_shows_what_the_endpoint_sa
         "{shown}"
     );
 }
+
+// Nothing says that a text or a JSON without a message field is a message: it is not quoted.
+#[test]
+fn an_answer_that_names_no_message_is_not_quoted() {
+    let (source, pipeline) = documents();
+    let plan = compile(&source, &pipeline).unwrap();
+    for body in [json!("body-canary"), json!({"trace":"body-canary"})] {
+        let mut http = Http::new(vec![(403, body)]);
+        let (result, _) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+        let error = result.err().expect("the request was refused");
+        let diagnostic = error.source_http_diagnostic().expect("an HTTP refusal");
+        assert!(diagnostic.source_message.is_none(), "{diagnostic:?}");
+    }
+}

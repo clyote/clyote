@@ -369,7 +369,7 @@ pub(crate) fn plan_with_findings(
                 &output.primary_key,
                 output.order_by.as_deref(),
             )
-            .map_err(|finding| vec![finding])?,
+            .map_err(|finding| vec![*finding])?,
         };
         if let Some(column) = &output.order_by
             && !clyote_core::transform::order_column_is_typed(&schema, column)

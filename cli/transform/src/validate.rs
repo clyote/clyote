@@ -454,21 +454,22 @@ pub(crate) fn derived_schema(
     sql: &str,
     primary_key: &[String],
     order_by: Option<&str>,
-) -> Result<Value, Finding> {
+) -> Result<Value, Box<Finding>> {
     let at = format!("/transform/outputs/{table}");
     let outputs = BTreeSet::from([table]);
     let schemas = match input_schemas(loaded, &outputs, &loaded.stage_inputs) {
         Inputs::Declared(schemas) => schemas,
         Inputs::NamesOnly { reason, .. } => {
-            return Err(Finding::new(
+            return Err(Box::new(Finding::new(
                 TARGET_MISSING,
                 at,
                 "An output table has no schema, and the columns of its input are only known to a run, so none can be taken from the SQL.",
                 format!("output `{table}`: give it a schema ({reason})"),
-            ));
+            )));
         }
     };
-    let mut planned = clyote_transform::plan(&schemas, &[(table, sql)]).map_err(sql_finding)?;
+    let mut planned = clyote_transform::plan(&schemas, &[(table, sql)])
+        .map_err(|error| Box::new(sql_finding(error)))?;
     let result = planned.remove(table).expect("the output was planned");
     let keys: BTreeSet<&str> = primary_key
         .iter()
@@ -481,20 +482,20 @@ pub(crate) fn derived_schema(
         } else {
             (ORDER_NOT_IN_OUTPUT, "order_by")
         };
-        return Err(Finding::new(
+        return Err(Box::new(Finding::new(
             code,
             format!("{at}/{key}"),
             "A column the output is deduplicated by is not a column of the SQL result.",
             format!("output `{table}`: {key} column `{missing}` is not in the SQL result"),
-        ));
+        )));
     }
     columns::schema_of(&result, &keys).map_err(|detail| {
-        Finding::new(
+        Box::new(Finding::new(
             COLUMN_TYPE_UNSUPPORTED,
             format!("{at}/sql"),
             "The SQL gives a column that a table cannot have as it is.",
             format!("output `{table}`: {detail}"),
-        )
+        ))
     })
 }
 
