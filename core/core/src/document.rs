@@ -140,7 +140,7 @@ pub(crate) fn parse_as_written(
                     "CLY-DOCUMENT-MALFORMED",
                     document,
                     "",
-                    located(&strict, what),
+                    located(&strict, what, (what == NOT_YAML).then_some(bytes)),
                 )
             };
             let first = parse_yaml(bytes, serde_saphyr::DuplicateKeyPolicy::FirstWins)
@@ -158,14 +158,100 @@ pub(crate) fn parse_as_written(
 
 const NOT_YAML: &str = "Document is not valid supported YAML";
 
-/// `what` with the line and column the reader stopped at. The reader's own text is not used: it
-/// can quote the document, and a line of a document can hold a value.
-fn located(error: &serde_saphyr::Error, what: &'static str) -> &'static str {
+/// `what` with the line and column the reader stopped at, and the likely cause when the
+/// indentation of that line shows one. Neither the reader's own text nor a line of the document is
+/// used: both can hold a value.
+fn located(
+    error: &serde_saphyr::Error,
+    what: &'static str,
+    document: Option<&[u8]>,
+) -> &'static str {
     let text = match error.location() {
-        Some(at) => format!("{what}: line {}, column {}.", at.line(), at.column()),
+        Some(at) => {
+            let cause = document
+                .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                .and_then(|text| likely_cause(text, usize::try_from(at.line()).unwrap_or(0)));
+            let cause = cause.map(|cause| format!(" {cause}")).unwrap_or_default();
+            format!("{what}: line {}, column {}.{cause}", at.line(), at.column())
+        }
         None => format!("{what}."),
     };
     crate::diagnostics::dynamic_message(text, NOT_YAML)
+}
+
+/// A tab, or an indentation that fits no line above, at line `line` (from 1) or the one before:
+/// the reader may stop on the line after the mistake.
+fn likely_cause(text: &str, line: usize) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    [line, line.saturating_sub(1)]
+        .into_iter()
+        .find_map(|number| indentation_cause(&lines, number))
+}
+
+/// What is wrong with the indentation of line `number`, read against the lines above it.
+fn indentation_cause(lines: &[&str], number: usize) -> Option<String> {
+    let line = lines.get(number.checked_sub(1)?)?;
+    let written = line.trim_start_matches([' ', '\t']);
+    if written.is_empty() || written.starts_with('#') {
+        return None;
+    }
+    let before = &line[..line.len() - written.len()];
+    if before.contains('\t') {
+        return Some(format!("Line {number} is indented with a tab: use spaces."));
+    }
+    let indent = before.len();
+    // The columns a line above starts at: a list item starts one at its dash and one after it.
+    let mut columns = vec![0];
+    let mut above = None;
+    for (at, earlier) in lines[..number - 1].iter().enumerate() {
+        let written = earlier.trim_start_matches(' ');
+        if written.is_empty() || written.starts_with('#') {
+            continue;
+        }
+        let mut column = earlier.len() - written.len();
+        columns.push(column);
+        if let Some(item) = written.strip_prefix("- ") {
+            column += written.len() - item.trim_start().len();
+            columns.push(column);
+        }
+        above = Some((at + 1, column, item_of(written)));
+    }
+    let (above_number, above_column, above_written) = above?;
+    if columns.contains(&indent) || indent > above_column {
+        return None;
+    }
+    let spaces = |count: usize| {
+        if count == 1 {
+            "1 space".to_owned()
+        } else {
+            format!("{count} spaces")
+        }
+    };
+    let named = key_of(above_written).map_or_else(
+        || format!("line {above_number}"),
+        |key| format!("`{key}:` on line {above_number}"),
+    );
+    Some(format!(
+        "Line {number} is indented {}, which matches no line above; {named} has {}.",
+        spaces(indent),
+        spaces(above_column)
+    ))
+}
+
+/// `written` without the dash of a list item.
+fn item_of(written: &str) -> &str {
+    written.strip_prefix("- ").map_or(written, str::trim_start)
+}
+
+/// The key of a `key:` line, only when it is a plain name: any other text may be a value.
+fn key_of(written: &str) -> Option<&str> {
+    let (key, _) = written.split_once(':')?;
+    (!key.is_empty()
+        && key.len() <= 40
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'))
+    .then_some(key)
 }
 
 /// Parse an externally loaded YAML configuration with duplicate and merge keys disabled.
@@ -183,7 +269,7 @@ pub fn parse_config_yaml(bytes: &[u8]) -> Result<Value, Diagnostic> {
             "CLY-DOCUMENT-MALFORMED",
             "configuration",
             "",
-            located(&error, NOT_YAML),
+            located(&error, NOT_YAML, Some(bytes)),
         )
     })
 }
