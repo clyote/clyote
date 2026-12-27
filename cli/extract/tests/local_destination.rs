@@ -254,11 +254,32 @@ fn run_documents(args: &[String], adjust: impl FnOnce(&mut Command)) -> Output {
 }
 
 /// The files of one readable folder, by name, without the one that names its owner.
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 fn table_files(folder: &Path) -> Vec<String> {
     let mut names = std::fs::read_dir(folder)
         .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .filter(|name| name != ".owner.json")
+        .map(|name| by_number(&name))
         .collect::<Vec<_>>();
     names.sort();
     names

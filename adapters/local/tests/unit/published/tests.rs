@@ -46,7 +46,7 @@ impl Folder {
             .filter(|file| !file.path.ends_with(OWNER_FILE))
             .map(|file| {
                 let text = fs::read_to_string(self.0.join("data").join(&file.path)).unwrap();
-                (file.path, text)
+                (by_number(&file.path), text)
             })
             .collect::<Vec<_>>();
         files.sort();
@@ -55,6 +55,26 @@ impl Folder {
 
     fn names(&self) -> Vec<String> {
         self.data().into_iter().map(|(name, _)| name).collect()
+    }
+}
+
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
     }
 }
 

@@ -27,6 +27,26 @@ use std::time::Duration;
 const PIPELINE: &str = "flat-parts-run";
 const PUBLISHED: &str = "base/data/flat-parts-run/items/";
 
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 /// One in-memory bucket: the control store and the data store are two handles on it.
 #[derive(Clone, Default)]
 struct Bucket {
@@ -56,8 +76,16 @@ impl Bucket {
         generation
     }
 
+    /// The object at `path`, which may be a published name in the form of [`by_number`].
     fn get(&self, path: &str) -> Option<VersionedObject> {
-        self.objects.lock().unwrap().0.get(path).cloned()
+        let objects = self.objects.lock().unwrap();
+        objects.0.get(path).cloned().or_else(|| {
+            objects
+                .0
+                .iter()
+                .find(|(name, _)| by_number(name) == path)
+                .map(|(_, object)| object.clone())
+        })
     }
 
     /// The store carries out the copies the client had cut, now: each creates its name only when
@@ -87,7 +115,7 @@ impl Bucket {
             .0
             .iter()
             .filter(|(path, _)| path.starts_with(prefix))
-            .map(|(path, object)| (path.clone(), object.bytes.clone()))
+            .map(|(path, object)| (by_number(path), object.bytes.clone()))
             .collect()
     }
 }

@@ -282,6 +282,26 @@ pub(crate) fn publish(store: &mut Store) -> Result<FlatPartsOutcome, &'static st
     published.remove(0).outcome
 }
 
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 /// The published objects under the raw area, by name, with their bytes.
 pub(crate) fn raw(store: &Store) -> Vec<(String, Vec<u8>)> {
     let fake = store.client().fake();
@@ -293,7 +313,7 @@ pub(crate) fn raw(store: &Store) -> Vec<(String, Vec<u8>)> {
             let name = name
                 .strip_prefix("data/")
                 .or_else(|| name.strip_prefix("raw/"))?;
-            Some((name.to_owned(), object.bytes.clone()))
+            Some((by_number(name), object.bytes.clone()))
         })
         .collect::<Vec<_>>();
     found.sort();
@@ -417,6 +437,27 @@ fn a_publication_cut_short_after_the_commit_is_finished_by_the_next_one_under_th
         Some("r2"),
         T
     ));
+}
+
+#[test]
+fn a_name_carries_the_start_and_the_id_of_the_run_that_wrote_the_rows() {
+    let mut store = store();
+    let run = "1d290a32-7c1e-4a55-9f0e-000000000000";
+    let record = json!({"created_at": "2026-12-27T13:00:50.250Z"});
+    CommitControlPort::compare_and_swap(
+        &mut store,
+        &format!("commits/{CONN}/{run}/a.json"),
+        None,
+        serde_json::to_vec(&record).unwrap(),
+        T,
+    )
+    .unwrap();
+    let objects = vec![stage(&mut store, run, 0, None)];
+    commit(&mut store, run, objects, false);
+    publish(&mut store).unwrap();
+    let expected =
+        format!("{BUCKET}/{PREFIX}/data/{CONN}/items/20261227T130050Z-1d290a32-0000.parquet");
+    assert!(store.client().fake().output.contains_key(&expected));
 }
 
 #[test]
@@ -1278,7 +1319,7 @@ fn published_keys(store: &Store) -> Vec<String> {
         .keys()
         .filter_map(|key| key.strip_prefix(&under))
         .filter(|key| !key.starts_with("_clyote/"))
-        .map(str::to_owned)
+        .map(by_number)
         .collect::<Vec<_>>();
     keys.sort();
     keys
