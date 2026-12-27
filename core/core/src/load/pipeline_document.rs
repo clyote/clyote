@@ -166,8 +166,13 @@ fn load_read(
     require_destination(&merged)?;
     let identity = Identity::of(&merged);
     let written = written_of(&merged);
+    let data_folder = merged.data_folder.clone();
     load_merged(merged, selected_only, ports)
         .map(|loaded| identity.apply(loaded))
+        .map(|mut loaded| {
+            loaded.data_folder = data_folder;
+            loaded
+        })
         .map_err(|failure| written.locate(failure))
 }
 
@@ -314,6 +319,7 @@ fn load_source_only(
         file_sha256: None,
         stage_home: None,
         table_home: None,
+        data_folder: None,
         stage_inputs: Vec::new(),
         write_parallelism: 1,
     })
@@ -332,6 +338,8 @@ struct PipelineFile {
 
 /// A Pipeline document with its blocks merged.
 struct Merged {
+    /// The folder below `data/` the file gives its tables.
+    data_folder: Option<String>,
     source_type: String,
     /// Whether the Pipeline has a `destination` block. Without one the destination values below
     /// are empty and only the source side is read.
@@ -518,6 +526,7 @@ fn read_pipeline_from(
         read_pipeline_blocks(path, &pipeline_document, extraction)
             .map(|mut merged| {
                 merged.under_extract = keys;
+                merged.data_folder = crate::raw_names::data_folder_of(&written);
                 merged.stage_destination.clone_from(&stage);
                 merged
             })
@@ -669,6 +678,7 @@ fn merged_from_blocks(
     // binds to the Pipeline's directory.
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
     Ok(Merged {
+        data_folder: None,
         source_type,
         has_destination,
         destination_type,
@@ -814,7 +824,9 @@ pub fn load_stage(
         &raw,
         tool,
         &id,
-        loaded.raw_path(),
+        loaded
+            .new_data_folder()
+            .map_or_else(|| loaded.raw_path(), str::to_owned),
         loaded.raw_names().into_values().collect(),
     );
     let mut merged: Value = serde_json::from_slice(&loaded.pipeline_bytes)

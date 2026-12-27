@@ -183,6 +183,26 @@ pub fn raw_path_of(destination: &Value, pipeline_id: &str) -> String {
         .to_owned()
 }
 
+/// The Pipeline's `source` field that names the folder of its tables.
+pub const SOURCE_ALIAS_FIELD: &str = "alias";
+
+/// The folder below `data/` that holds the tables of a Pipeline document: its `source.alias`, or
+/// the name of its source, without `official:` and the version, so a new version of the source
+/// stays in the folder. `None` when the document names neither.
+#[must_use]
+pub fn data_folder_of(pipeline: &Value) -> Option<String> {
+    let source = pipeline
+        .pointer("/extract/source")
+        .or_else(|| pipeline.get("source"))?;
+    let name = |key: &str| source.get(key).and_then(Value::as_str);
+    let found = name(SOURCE_ALIAS_FIELD).or_else(|| {
+        let manifest = name("manifest")?;
+        let manifest = manifest.strip_prefix("official:").unwrap_or(manifest);
+        manifest.split('@').next()
+    })?;
+    valid_raw_segment(found).then(|| found.to_owned())
+}
+
 /// The raw name a pipeline stream entry names, or the default for its stream.
 pub fn raw_name_of(entry: Option<&Value>, namespace: Option<&str>, name: &str) -> String {
     entry
@@ -241,11 +261,11 @@ impl std::fmt::Display for RawFolderClaim {
                 owner_stream,
             } => write!(
                 f,
-                "{RAW_FOLDER_OWNED}: the folder {folder}/ belongs to pipeline {owner_pipeline}, stream {owner_stream}; give this pipeline its own raw_path or the stream its own raw_name"
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ belongs to pipeline {owner_pipeline}, stream {owner_stream}; give one of the two Pipelines a source.alias, or the stream its own raw_name"
             ),
             Self::LetterCase { folder, existing } => write!(
                 f,
-                "{RAW_FOLDER_OWNED}: the folder {folder}/ differs only in letter case from {existing}/, which is one folder on macOS and Windows; give the pipeline its own raw_path or the stream its own raw_name"
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ differs only in letter case from {existing}/, which is one folder on macOS and Windows; give one of the two Pipelines a source.alias, or the stream its own raw_name"
             ),
             Self::Unavailable => f.write_str("raw_folder_claim_unavailable"),
         }

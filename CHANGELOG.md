@@ -17,6 +17,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Changed
 
+- A table published for the first time goes to `data/<source>/<table>/`, such as `data/stripe/charges/`, and no longer to `data/<pipeline>/<table>/`. `source.alias` names another folder. Tables already published stay where they are, and a Pipeline with `raw_path` is not affected. Two Pipelines that would deliver the same table to one folder: the second is refused before it reads the source, unless it has committed before, when it keeps its own folder and says so.
+
 - A `gcs` or `local` destination writes its committed tables as plain files in data folders without being asked: `layout` can be left out, and `staging` is read and no longer changes anything. A table with `table: iceberg` is not published twice. The store keeps its own copy of the rows under `_clyote/` for now.
 - A published file is named after the run that wrote its rows: `<UTC start of the run>-<first eight characters of the run id>-<number>.<ext>`, such as `20261227T130050Z-1d290a32-0000.parquet`. Files already published under `part-` names keep them.
 

@@ -157,3 +157,25 @@ fn a_long_name_is_cut_and_stays_its_own() {
     let kept = slashes.split("~~").next().unwrap().len();
     assert!(kept.is_multiple_of(3), "{slashes}");
 }
+
+#[test]
+fn the_data_folder_is_the_alias_or_the_source_without_publisher_and_version() {
+    for (document, folder) in [
+        (
+            json!({"source": {"manifest": "official:stripe@0.1.0"}}),
+            Some("stripe"),
+        ),
+        (
+            json!({"source": {"manifest": "items-api"}}),
+            Some("items-api"),
+        ),
+        (
+            json!({"extract": {"source": {"manifest": "official:stripe@0.2.0", "alias": "stripe_eu"}}}),
+            Some("stripe_eu"),
+        ),
+        (json!({"source": {"manifest": "a/b"}}), None),
+        (json!({"id": "orders"}), None),
+    ] {
+        assert_eq!(data_folder_of(&document).as_deref(), folder, "{document}");
+    }
+}

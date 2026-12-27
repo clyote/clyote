@@ -417,8 +417,14 @@ fn per_stream(streams: &[&Value], setting: impl Fn(&Value) -> Option<Value>) -> 
 }
 
 /// Fields the `source` block of a Pipeline document may hold.
-pub const SOURCE_BLOCK_FIELDS: &[&str] =
-    &["manifest", "config", "secrets", "network", "budget_group"];
+pub const SOURCE_BLOCK_FIELDS: &[&str] = &[
+    "manifest",
+    "config",
+    "secrets",
+    "network",
+    "budget_group",
+    "alias",
+];
 
 /// Fields the `destination` block of a Pipeline document may hold.
 pub const DESTINATION_BLOCK_FIELDS: &[&str] = &["manifest", "config", "secrets", RECORD_AS_FIELD];
@@ -459,6 +465,18 @@ pub(crate) fn check_pipeline_blocks(pipeline: &Value) -> Result<BlockManifests, 
         &mut errors,
     );
     let source = check_block(pipeline, "source", SOURCE_BLOCK_FIELDS, &mut errors);
+    if pipeline.pointer("/source/alias").is_some_and(|alias| {
+        !alias
+            .as_str()
+            .is_some_and(crate::raw_names::valid_raw_segment)
+    }) {
+        errors.push(diagnostic(
+            "CLY-PIPELINE-SOURCE-ALIAS-INVALID",
+            "pipeline",
+            "/source/alias",
+            "source.alias must be 1 to 128 letters, digits, dots, underscores or hyphens, starting with a letter or a digit.",
+        ));
+    }
     // A Pipeline may have no destination block: `read`, `discover`, `check` and `sample` load it.
     let destination = match pipeline.get("destination") {
         None => Some(None),

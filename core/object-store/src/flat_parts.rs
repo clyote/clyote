@@ -936,6 +936,73 @@ where
         .collect())
 }
 
+/// Whether a stream was published before tables had a folder of their own: its record names no
+/// home, so the pipeline's tables stay where they are.
+pub fn published_without_home<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    streams: &[FlatStream],
+    timeout: Duration,
+) -> bool {
+    streams.iter().any(|stream| {
+        matches!(
+            read_state(control, pipeline_id, stream, timeout),
+            Ok((state, Some(_))) if state.home.is_none()
+        )
+    })
+}
+
+/// Give the streams of `target` that have no record yet the folder `folder` below `data/`, when
+/// the run claimed it for all of them (see `clyote_core::raw_names::claim_raw_folders`). A pipeline
+/// already published under its own id, or under `raw/`, stays where it is.
+///
+/// # Errors
+/// What reading the control store or listing `raw/` gives.
+pub fn place_in_data_folder<C, D>(
+    control: &mut C,
+    data: &mut D,
+    target: FlatPartsTarget<'_>,
+    folder: &str,
+    timeout: Duration,
+) -> Result<Vec<FlatStream>, CommitError>
+where
+    C: CommitControlPort + ?Sized,
+    D: PublishedObjectPort + ?Sized,
+{
+    let mut streams = target.streams.to_vec();
+    if published_without_home(control, target.pipeline_id, target.streams, timeout) {
+        return Ok(streams);
+    }
+    let mut new = Vec::new();
+    for (position, stream) in target.streams.iter().enumerate() {
+        if stream.home.is_some()
+            || read_state(control, target.pipeline_id, stream, timeout)?
+                .1
+                .is_some()
+        {
+            continue;
+        }
+        let owned = clyote_core::raw_names::owns_raw_folder(
+            control,
+            target.pipeline_id,
+            &stream.key,
+            folder,
+            &stream.dir,
+            timeout,
+        );
+        if !matches!(owned, Ok(Some(true))) {
+            return Ok(streams);
+        }
+        new.push(position);
+    }
+    if !new.is_empty() && unrecorded_area(control, data, target, timeout)? == Area::Data {
+        for position in new {
+            streams[position].home = Some(folder.to_owned());
+        }
+    }
+    Ok(streams)
+}
+
 /// Where a stream with no record publishes: under `raw/` when the pipeline was published there, by
 /// the records of its streams or by what lies under `raw/<raw_path>/` beside its landed files, and
 /// under `data/` otherwise.

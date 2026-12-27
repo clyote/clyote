@@ -56,6 +56,7 @@ pub(super) const SOURCE: &[(&str, Fate)] = &[
     ("secrets", Fate::Kept),
     ("network", Fate::Kept),
     ("budget_group", Fate::Kept),
+    ("alias", Fate::Kept),
 ];
 
 pub(super) const STREAM: &[(&str, Fate)] = &[

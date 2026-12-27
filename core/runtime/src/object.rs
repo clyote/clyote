@@ -372,6 +372,17 @@ fn claim_raw_folders(
     };
     #[cfg(not(any(feature = "gcs", feature = "localfs", feature = "object")))]
     let flat_parts = false;
+    #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
+    let flat_parts = {
+        // A table with a folder of its own is claimed there, not under the Pipeline's id.
+        let folder = loaded
+            .new_data_folder()
+            .filter(|_| loaded.table_home.is_none() && crate::flat_parts::declares(loaded));
+        if let Some(folder) = folder {
+            claim_data_folder(loaded, folder, run_id, control)?;
+        }
+        flat_parts && folder.is_none()
+    };
     // The folder of a stage's table is decided and claimed at its first publication: claimed here
     // under the run's own raw path, it would be made where nothing is published.
     if (!flat_parts || loaded.table_home.is_some()) && !loaded.plan.lands_files() {
@@ -385,25 +396,111 @@ fn claim_raw_folders(
         std::time::Duration::from_secs(30),
     )
     .and_then(|()| claim_local_folders(loaded, flat_parts))
-    .map_err(|refusal| {
-        log::emit(&serde_json::json!({
-            "severity": "ERROR",
-            "message": "clyote_raw_folder_refused",
-            "pipeline_id": loaded.pipeline_id,
-            "run_id": run_id,
-            "raw_path": loaded.raw_path(),
-            "reason": refusal.to_string(),
-        }));
-        let code = match refusal {
-            clyote_core::raw_names::RawFolderClaim::Owned { .. }
-            | clyote_core::raw_names::RawFolderClaim::LetterCase { .. } => {
-                clyote_core::raw_names::RAW_FOLDER_OWNED
-            }
-            clyote_core::raw_names::RawFolderClaim::Unavailable => "raw_folder_claim_unavailable",
-        };
-        clyote_core::sources::failure::note_code("commit", "raw_folders", code);
-        clyote_core::commit::RunFailure::Execution(code)
-    })
+    .map_err(|refusal| refused_folder(loaded, run_id, &loaded.raw_path(), refusal))
+}
+
+/// Claim `data/<folder>/<table>/` for the run's streams before the source is read. A folder that
+/// is another Pipeline's refuses a run that has committed nothing; one that has goes on under its
+/// own id.
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
+fn claim_data_folder(
+    loaded: &clyote_core::ValidatedConfiguration,
+    folder: &str,
+    run_id: &str,
+    control: &mut impl clyote_core::commit::CommitControlPort,
+) -> Result<(), clyote_core::commit::RunFailure> {
+    use clyote_core::raw_names::RawFolderClaim;
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+    let names = loaded.raw_names();
+    let streams = names
+        .iter()
+        .map(|(key, dir)| clyote_object_store::flat_parts::FlatStream {
+            key: key.clone(),
+            dir: dir.clone(),
+            empty_part: None,
+            home: None,
+        })
+        .collect::<Vec<_>>();
+    if clyote_object_store::flat_parts::published_without_home(
+        control,
+        &loaded.pipeline_id,
+        &streams,
+        TIMEOUT,
+    ) {
+        return Ok(());
+    }
+    // Pipelines that each keep their own control state meet only in the folders.
+    #[cfg(feature = "localfs")]
+    let local = match (
+        crate::flat_parts::local_base(loaded),
+        loaded.plan.destination(),
+    ) {
+        (Some(base), Some(destination)) => clyote_local::claim_data_folders(
+            &base,
+            &destination.prefix,
+            &loaded.pipeline_id,
+            folder,
+            &names,
+        ),
+        _ => Ok(()),
+    };
+    #[cfg(not(feature = "localfs"))]
+    let local: Result<(), RawFolderClaim> = Ok(());
+    let Err(refusal) = local.and_then(|()| {
+        clyote_core::raw_names::claim_raw_folders(
+            control,
+            &loaded.pipeline_id,
+            folder,
+            &names,
+            TIMEOUT,
+        )
+    }) else {
+        return Ok(());
+    };
+    let committed = control
+        .read(
+            &clyote_core::commit::pointer_path(&loaded.pipeline_id),
+            TIMEOUT,
+        )
+        .ok()
+        .flatten()
+        .and_then(|stored| clyote_core::commit::parse_pointer_object(&stored).ok())
+        .is_some_and(|pointer| !pointer.history.is_empty());
+    if committed && !matches!(refusal, RawFolderClaim::Unavailable) {
+        clyote_core::errln!(
+            "notice: data/{folder}/ belongs to another Pipeline: this one keeps its tables under \
+             data/{}/. Set source.alias for a folder of its own.",
+            loaded.raw_path()
+        );
+        return Ok(());
+    }
+    Err(refused_folder(loaded, run_id, folder, refusal))
+}
+
+/// Log a folder refusal and give the run its error.
+fn refused_folder(
+    loaded: &clyote_core::ValidatedConfiguration,
+    run_id: &str,
+    folder: &str,
+    refusal: clyote_core::raw_names::RawFolderClaim,
+) -> clyote_core::commit::RunFailure {
+    log::emit(&serde_json::json!({
+        "severity": "ERROR",
+        "message": "clyote_raw_folder_refused",
+        "pipeline_id": loaded.pipeline_id,
+        "run_id": run_id,
+        "raw_path": folder,
+        "reason": refusal.to_string(),
+    }));
+    let code = match refusal {
+        clyote_core::raw_names::RawFolderClaim::Owned { .. }
+        | clyote_core::raw_names::RawFolderClaim::LetterCase { .. } => {
+            clyote_core::raw_names::RAW_FOLDER_OWNED
+        }
+        clyote_core::raw_names::RawFolderClaim::Unavailable => "raw_folder_claim_unavailable",
+    };
+    clyote_core::sources::failure::note_code("commit", "raw_folders", code);
+    clyote_core::commit::RunFailure::Execution(code)
 }
 
 /// Claim the readable folders of a local destination too: pipelines that each keep their own

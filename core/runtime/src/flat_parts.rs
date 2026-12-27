@@ -17,7 +17,7 @@ use clyote_object_store::flat_parts::stage_table::{TableRun, place_stage_table};
 use clyote_object_store::flat_parts::{
     Area, EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, NAME_TAKEN,
     PublishedObjectPort, StreamPublication, declares_empty_part, declares_flat_parts,
-    flat_parts_pending, publish_flat_parts, published_prefix,
+    flat_parts_pending, place_in_data_folder, publish_flat_parts, published_prefix,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -293,8 +293,16 @@ pub fn data_root(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
 pub fn tables_folder(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
     let root = data_root(loaded).filter(|_| declares(loaded))?;
     let prefix = &loaded.plan.destination()?.prefix;
-    let table = published_prefix(prefix, Area::Data, &loaded.raw_path(), "_");
-    root.join(table).parent().map(std::path::Path::to_path_buf)
+    let folder_of = |name: &str| {
+        let table = published_prefix(prefix, Area::Data, name, "_");
+        root.join(table).parent().map(std::path::Path::to_path_buf)
+    };
+    // Tables published under the Pipeline's id before stay there.
+    let own = folder_of(&loaded.raw_path())?;
+    match loaded.new_data_folder() {
+        Some(folder) if !own.is_dir() => folder_of(folder),
+        _ => Some(own),
+    }
 }
 
 /// The store the publication copies in: the destination's bucket, or the folders of a local
@@ -418,6 +426,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
     let raw_path = loaded.raw_path();
     let pipeline_id = loaded.pipeline_id.clone();
     let home = loaded.table_home.clone();
+    let folder = loaded.new_data_folder().map(str::to_owned);
     let run_id = run_id.to_owned();
     let streams = selected_streams(loaded);
     #[cfg(feature = "localfs")]
@@ -453,6 +462,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
             &mut budget.bound(data),
             target,
             home.as_ref(),
+            folder.as_deref(),
             base.as_deref(),
             &run_id,
         )
@@ -583,6 +593,7 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
         &mut data,
         target,
         loaded.table_home.as_ref(),
+        loaded.new_data_folder(),
         base.as_deref(),
         run_id,
     )
@@ -638,10 +649,16 @@ fn publish_view(
     data: &mut impl PublishedObjectPort,
     target: FlatPartsTarget<'_>,
     home: Option<&StageHome>,
+    folder: Option<&str>,
     base: Option<&std::path::Path>,
     run_id: &str,
 ) -> AfterCommit {
-    let streams = match place_tables(control, data, target, home, base) {
+    let placed = match folder.filter(|_| home.is_none()) {
+        Some(folder) => place_in_data_folder(control, data, target, folder, TIMEOUT)
+            .map_err(|error| clyote_core::commit::safe_commit_error(&error)),
+        None => place_tables(control, data, target, home, base),
+    };
+    let streams = match placed {
         Ok(streams) => streams,
         Err(reason) => return AfterCommit::pending(run_id, reason),
     };
