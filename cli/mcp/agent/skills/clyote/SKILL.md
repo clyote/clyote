@@ -17,6 +17,8 @@ Use the tools of the `clyote` MCP server when they are listed, otherwise the `cl
 
 ## From API documentation to data
 
+First look for a published source: `clyote list manifests` (`list_manifests`) lists them. If the API has one, `clyote create pipeline NAME --source <id>` downloads and uses it, and you write no manifest: skip to step 5. Otherwise:
+
 1. Read the documentation yourself. Find the base URL, the authentication, the list endpoints, where the records are in a response, and the pagination.
 2. Write the manifest: `clyote create manifest NAME --from-openapi <file or URL>` when there is an OpenAPI 3 document, else `clyote create manifest NAME --url <base URL> --stream orders=orders`. Pass `--offline`: without it the command reads the API at once, and the person has not yet seen the hosts. It never replaces an existing manifest without `--force`. The `create_manifest` tool writes that file with `write: true`, on a server that allows effects. Otherwise it returns the YAML: save it at the path above. Ask before you replace a manifest that exists.
 3. Connect it: `clyote create pipeline NAME --source <manifest> --destination <destination>`. At a terminal it asks what is missing. A secret is a reference such as `env:API_TOKEN`, never a value.

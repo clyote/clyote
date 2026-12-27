@@ -150,3 +150,32 @@ fn a_folder_without_a_project_is_refused() {
     let project = Project::new(&[("notes.md", "a")]);
     assert!(collect(&project.0).unwrap_err().contains("--dir"));
 }
+
+/// Every file of a published version is taken, whatever its extension, and `product.lock` with
+/// it; a project with no published source publishes what an earlier release reads.
+#[test]
+fn a_published_version_is_taken_whole_and_with_the_lock() {
+    let version = "manifests/official/items/0.1.0";
+    let project = Project::new(&[
+        ("pipelines/orders/pipeline.yaml", "a"),
+        ("product.lock", "{}"),
+    ]);
+    assert_eq!(
+        taken(&collect(&project.0).unwrap()),
+        ["pipelines/orders/pipeline.yaml"]
+    );
+    for name in ["manifest.yaml", "registry.json", "items.pb", "items.table"] {
+        project.write(&format!("{version}/{name}"), "b");
+    }
+    assert_eq!(
+        taken(&collect(&project.0).unwrap()),
+        [
+            "manifests/official/items/0.1.0/items.pb",
+            "manifests/official/items/0.1.0/items.table",
+            "manifests/official/items/0.1.0/manifest.yaml",
+            "manifests/official/items/0.1.0/registry.json",
+            "pipelines/orders/pipeline.yaml",
+            "product.lock",
+        ]
+    );
+}

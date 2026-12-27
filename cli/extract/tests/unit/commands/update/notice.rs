@@ -237,6 +237,9 @@ fn only_a_person_at_a_terminal_is_told() {
         "clyote mcp --workdir .",
         "clyote update",
         "clyote completions bash",
+        "clyote ops completions bash",
+        "clyote --log-level debug enrich completions bash",
+        "clyote transform serve orders",
     ] {
         assert!(!told(command, &[], true, false), "{command}");
     }

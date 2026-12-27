@@ -20,6 +20,7 @@ use clyote_core::product::command::CLI;
 use serde_json::{Value, json};
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -213,12 +214,17 @@ fn offline(what: &str, fault: &FetchFault) -> Refusal {
             "the answer is larger than this command reads".to_owned(),
         ),
     };
-    Refusal::new(
+    let mut refusal = Refusal::new(
         code,
         format!(
             "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create manifest <id> --url` or `--from-openapi`."
         ),
-    )
+    );
+    refusal.unanswered = matches!(
+        fault,
+        FetchFault::Unreachable | FetchFault::Status(429 | 503)
+    );
+    refusal
 }
 
 fn index_invalid(fault: &IndexFault) -> Refusal {
@@ -568,9 +574,16 @@ fn as_copy(mut published: Published, name: &str) -> Result<Published, Refusal> {
     }
     entry["copied_from"] = json!(origin);
     entry["license"] = json!("Apache-2.0");
-    // Under another name the copy is no published id, and has no published versions.
+    // Under another name the copy is no published id, and has no published versions. The names
+    // of its files are kept for `remove manifest`.
     if renamed {
         entry["versions"] = json!([]);
+        let names: Vec<&str> = published
+            .files
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect();
+        entry["copied_files"] = json!(names);
     }
     let record = json!({"schema_version": 1, "sources": {name: entry}});
     published.record = format!(
@@ -600,17 +613,53 @@ fn with_id(manifest: &[u8], name: &str) -> Option<Vec<u8>> {
     found.then(|| lines.into_bytes())
 }
 
-/// Writes every file to a temporary file in `folder`, and only when all are written renames each
-/// into place, in the order given (the manifest is last). An interrupted pull leaves no truncated
-/// file; a failure removes the temporary files that remain.
-pub(super) fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
-    let failed = || {
-        Refusal::new(
-            "CLY-SOURCE-PULL-WRITE-FAILED",
-            "The manifest could not be written to the project. Check that --dir is writable and has room.",
-        )
+/// Puts the files of a published version in `folder`. When there is no such folder, it is made
+/// beside it, synced and renamed into place, so that it is there whole or not at all. A folder that
+/// is there already gets each file by itself.
+pub(super) fn install_version(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
+    let Some(parent) = folder
+        .parent()
+        .filter(|_| matches!(folder.try_exists(), Ok(false)))
+    else {
+        return install(folder, files);
     };
-    fs::create_dir_all(folder).map_err(|_| failed())?;
+    fs::create_dir_all(parent).map_err(|_| write_failed())?;
+    let beside = parent.join(format!(".pull-{}", uuid::Uuid::new_v4()));
+    let placed = install(&beside, files).and_then(|()| {
+        if fs::rename(&beside, folder).is_ok() {
+            sync_folder(parent);
+            Ok(())
+        } else {
+            // Another command made it in the meantime.
+            install(folder, files)
+        }
+    });
+    let _ = fs::remove_dir_all(&beside);
+    placed
+}
+
+fn write_failed() -> Refusal {
+    Refusal::new(
+        "CLY-SOURCE-PULL-WRITE-FAILED",
+        "The manifest could not be written to the project. Check that the project folder is writable and has room.",
+    )
+}
+
+/// Makes the renames of `folder` last through a stop of the machine, where the system can.
+fn sync_folder(folder: &Path) {
+    #[cfg(unix)]
+    if let Ok(folder) = fs::File::open(folder) {
+        let _ = folder.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = folder;
+}
+
+/// Writes every file to a temporary file in `folder`, and only when all are written and synced
+/// renames each into place, in the order given (the manifest is last). An interrupted pull leaves
+/// no truncated file; a failure removes the temporary files that remain.
+pub(super) fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
+    fs::create_dir_all(folder).map_err(|_| write_failed())?;
     let token = uuid::Uuid::new_v4();
     let temporary = |name: &str| -> PathBuf { folder.join(format!(".clyote-pull-{token}-{name}")) };
     let cleanup = || {
@@ -619,17 +668,22 @@ pub(super) fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refu
         }
     };
     for (name, bytes) in files {
-        if fs::write(temporary(name), bytes).is_err() {
+        let written = fs::File::create(temporary(name)).and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        });
+        if written.is_err() {
             cleanup();
-            return Err(failed());
+            return Err(write_failed());
         }
     }
     for (name, _) in files {
         if fs::rename(temporary(name), folder.join(name)).is_err() {
             cleanup();
-            return Err(failed());
+            return Err(write_failed());
         }
     }
+    sync_folder(folder);
     Ok(())
 }
 

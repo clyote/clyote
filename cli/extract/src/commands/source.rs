@@ -558,9 +558,9 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
         Ok(index) => (index, None),
         Err(refusal) => (Index::default(), Some(refusal)),
     };
-    add_published(&mut sources, &index);
+    // What the project holds goes first: `registry` is only an id it lacks.
     sources.extend(taken(dir));
-    sources.sort_by(|left, right| left.id.cmp(&right.id));
+    add_published(&mut sources, &index);
     let running = Version::running();
     // The versions of an id: the registry's, else those its record names.
     let versions_of = |source: &SourceManifest| {

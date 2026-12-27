@@ -5166,6 +5166,9 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::maintenance",
     "clyote_core::mapping",
     "clyote_core::object_failure",
+    // A service tells itself and its children to download no published source. The load of a
+    // Pipeline links the module anyway.
+    "clyote_core::official",
     "clyote_core::output_contract",
     "clyote_core::parse_strict_json",
     "clyote_core::parse_written_json",

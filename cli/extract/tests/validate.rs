@@ -2554,3 +2554,24 @@ fn a_refusal_inside_the_extract_block_names_the_path_under_it() {
         "{diagnostics:?}"
     );
 }
+
+/// The likely cause of a YAML mistake is said for a Pipeline document given to the command too.
+#[test]
+fn a_tab_in_a_pipeline_document_is_said_as_the_cause() {
+    let dir = FixtureDir::new();
+    let pipeline = dir.write(
+        "pipeline.yaml",
+        b"api_version: clyote/v1\nkind: pipeline\nid: orders\nsource:\n\tmanifest: shop\n",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "pipeline"])
+        .arg(&pipeline)
+        .output()
+        .expect("run the Clyote CLI");
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("Line 5 is indented with a tab: use spaces."),
+        "{said}"
+    );
+}

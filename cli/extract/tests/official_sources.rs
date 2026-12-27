@@ -275,6 +275,127 @@ fn changing_the_version_line_brings_that_version_and_says_so_once() {
     assert!(!err(&again).contains("Downloaded"), "{}", err(&again));
 }
 
+/// The write would be refused, so the API is not read: its address here answers nothing.
+#[test]
+fn detect_and_infer_refuse_a_published_manifest_before_they_read() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    let manifest = "manifests/official/items/0.1.0/manifest.yaml";
+    for command in [["detect", "pagination"], ["infer", "schema"]] {
+        let output = clyote(
+            &registry::unreachable(),
+            &project,
+            &[command[0], command[1], manifest, "--force"],
+        );
+        refused(&output, "CLY-SOURCE-OFFICIAL-EDITED");
+        assert!(
+            err(&output).contains("create manifest my-items"),
+            "{}",
+            err(&output)
+        );
+    }
+}
+
+#[test]
+fn validate_manifest_by_name_checks_the_published_bytes() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    let manifest = "manifests/official/items/0.1.0/manifest.yaml";
+    done(clyote(
+        &registry::unreachable(),
+        &project,
+        &["validate", "manifest", OLD],
+    ));
+    let changed = format!("{}# mine\n", project.read(manifest));
+    project.put(manifest, &changed);
+    for name in [OLD, "items"] {
+        let output = clyote(
+            &registry::unreachable(),
+            &project,
+            &["validate", "manifest", name],
+        );
+        refused(&output, "CLY-SOURCE-OFFICIAL-EDITED");
+    }
+    // One the project lacks says what brings it.
+    let lacking = clyote(
+        &registry::unreachable(),
+        &project,
+        &["validate", "manifest", NEW],
+    );
+    let said = err(&lacking);
+    assert!(
+        said.contains(&format!("create pipeline <name> --source {NEW}")),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_plain_id_is_the_newest_of_the_versions_the_project_holds() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "new", NEW);
+    create(&mirror.url(), &project, "old", OLD);
+    let shown = done(clyote(
+        &registry::unreachable(),
+        &project,
+        &["--json", "show", "manifest", "items"],
+    ));
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(shown["version"], "0.1.1", "{shown}");
+}
+
+#[test]
+fn the_download_event_names_the_source_and_the_version() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    std::fs::remove_dir_all(project.0.join("manifests/official/items/0.1.0")).unwrap();
+    let output = done(clyote(
+        &mirror.url(),
+        &project,
+        &[
+            "--log-format",
+            "json",
+            "validate",
+            "--pipeline",
+            "pipelines/p/pipeline.yaml",
+        ],
+    ));
+    let said = err(&output);
+    let event = said
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["event"] == clyote_core::product::event::SOURCE_DOWNLOADED)
+        .unwrap_or_else(|| panic!("{said}"));
+    assert_eq!(event["severity"], "INFO", "{event}");
+    assert_eq!(event["source_id"], "items", "{event}");
+    assert_eq!(event["source_version"], "0.1.0", "{event}");
+    let notice = event["notice"].as_str().unwrap_or_default();
+    assert!(
+        notice.starts_with(&format!("Downloaded {OLD} into ")),
+        "{event}"
+    );
+}
+
+#[test]
+fn a_busy_registry_leaves_the_version_the_project_holds() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    for status in [429, 503] {
+        let busy = Registry::empty();
+        busy.put("/sources/index.json", status, "later");
+        let made = create(&busy.url(), &project, &format!("q{status}"), "items");
+        assert!(
+            err(&made).contains(&format!("took {OLD}, which this project holds.")),
+            "{status}: {}",
+            err(&made)
+        );
+    }
+}
+
 #[test]
 fn a_missing_file_with_no_network_says_which_and_what_brings_it() {
     let mirror = mirror(BASE);
@@ -528,6 +649,21 @@ fn list_and_show_say_a_version_the_project_holds_is_official() {
     assert_eq!(row["manifest"], OLD);
     assert_eq!(row["version"], "0.1.0");
     assert_eq!(row["path"], "manifests/official/items/0.1.0/manifest.yaml");
+    // With the registry read, the held id is listed once: `registry` is what the project lacks.
+    let listed = done(clyote(
+        &mirror.url(),
+        &project,
+        &["--json", "list", "manifests"],
+    ));
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let origins: Vec<&Value> = listed["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|source| source["id"] == "items")
+        .map(|source| &source["origin"])
+        .collect();
+    assert_eq!(origins, ["official"], "{listed}");
     let shown = done(clyote(
         &registry::unreachable(),
         &project,
@@ -692,4 +828,70 @@ fn a_project_of_an_earlier_release_is_read_as_it_was() {
     let output = done(validate(&offline, &project, "p"));
     let said = format!("{}{}", out(&output), err(&output));
     assert!(!said.contains("official"), "{said}");
+}
+
+/// A project read from a config location asks no registry, also not for the newest version of a
+/// source named with none.
+#[test]
+fn a_config_location_asks_no_registry_for_the_newest_version() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", NEW);
+    project.change("p", NEW, "official:items");
+    let before = mirror.requests().len();
+    let location = format!("--config-location={}", project.0.display());
+    let output = clyote(
+        &mirror.url(),
+        &project,
+        &["validate", "pipeline", "p", &location],
+    );
+    refused(&output, "CLY-SOURCE-OFFICIAL-UNVERSIONED");
+    assert!(
+        err(&output).contains("for example official:items@0.1.0"),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(mirror.requests().len(), before);
+}
+
+/// `product.lock` keeps every file of a version, is made when the project has none, and an entry
+/// is not lost when two commands take two versions at once.
+#[test]
+fn the_lock_keeps_every_file_and_the_entry_of_each_version() {
+    let mirror = mirror(BASE);
+    let url = mirror.url();
+    let project = Project::new();
+    for (name, version) in [("first", OLD), ("second", NEW)] {
+        project.put(
+            &format!("pipelines/{name}/pipeline.yaml"),
+            &format!(
+                "api_version: clyote/v1\nkind: pipeline\nid: {name}\nsource:\n  manifest: {version}\nstreams:\n  - name: items\n    sync_mode: incremental\n"
+            ),
+        );
+    }
+    let children: Vec<_> = ["first", "second"]
+        .into_iter()
+        .map(|name| {
+            let pipeline = format!("pipelines/{name}/pipeline.yaml");
+            command(&url, &project, &["validate", "--pipeline", &pipeline])
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut child in children {
+        assert!(child.wait().unwrap().success());
+    }
+    let lock = project.lock();
+    for (version, number) in [(OLD, "0.1.0"), (NEW, "0.1.1")] {
+        let digest = digest(items(number, BASE).as_bytes());
+        assert_eq!(lock["manifests"][version], digest, "{lock}");
+        assert_eq!(
+            lock["files"][version],
+            json!({"manifest.yaml": digest}),
+            "{lock}"
+        );
+    }
+    // The lock made this way is one `create pipeline` completes.
+    create(&url, &project, "third", NEW);
+    assert_eq!(project.lock()["files"].as_object().unwrap().len(), 2);
 }

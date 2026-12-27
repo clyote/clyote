@@ -700,3 +700,29 @@ fn only_plain_name_characters_of_a_location_reach_the_terminal() {
     assert_eq!(printable(&"a".repeat(300)).len(), 100);
     assert_eq!(printable(""), "");
 }
+
+/// A version with no folder yet appears whole, with nothing left beside it; a folder that is
+/// there gets the files it lacks.
+#[test]
+fn a_version_is_put_in_place_whole() {
+    let bundle = Bundle::new();
+    let parent = bundle.0.join("manifests/official/items");
+    let folder = parent.join("0.1.0");
+    let names = |folder: &Path| {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    install_version(&folder, &[("registry.json", b"{}"), ("manifest.yaml", OLD)]).unwrap();
+    assert_eq!(names(&parent), ["0.1.0"]);
+    assert_eq!(names(&folder), ["manifest.yaml", "registry.json"]);
+    install_version(&folder, &[("items.pb", SIDECAR)]).unwrap();
+    assert_eq!(names(&parent), ["0.1.0"]);
+    assert_eq!(
+        names(&folder),
+        ["items.pb", "manifest.yaml", "registry.json"]
+    );
+}

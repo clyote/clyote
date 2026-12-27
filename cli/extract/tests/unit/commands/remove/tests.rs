@@ -208,3 +208,106 @@ fn a_pipeline_written_as_one_file_reads_and_is_removed_like_one_in_a_folder() {
     assert_eq!(removal.delete, [orders]);
     assert!(removal.folders.is_empty());
 }
+
+/// A project holding `official:shop@1.0.0`, with a file of the person beside it.
+fn published(dir: &TestDir) -> Vec<PathBuf> {
+    let folder = "manifests/official/shop/1.0.0";
+    let files = [
+        dir.write(&format!("{folder}/manifest.yaml"), "kind: manifest\n"),
+        dir.write(&format!("{folder}/schedule.pb"), "a schema"),
+        dir.write(
+            &format!("{folder}/registry.json"),
+            r#"{"schema_version":1,"sources":{"shop":{"versions":[{"version":"1.0.0","files":[
+                {"path":"shop/1.0.0/manifest.yaml","sha256":"a"},
+                {"path":"shop/1.0.0/schedule.pb","sha256":"b"}]}]}}}"#,
+        ),
+    ];
+    dir.write(
+        "product.lock",
+        r#"{"manifests":{"official:shop@1.0.0":"a","manifests/mine/manifest.yaml":"c"},
+            "files":{"official:shop@1.0.0":{"manifest.yaml":"a","schedule.pb":"b"}}}"#,
+    );
+    files.to_vec()
+}
+
+const OFFICIAL: &str = "kind: pipeline\nid: orders\nsource:\n  manifest: official:shop@1.0.0\n";
+
+fn note_of(dir: &TestDir) -> Option<String> {
+    let target = dir.0.join("pipelines/orders/pipeline.yaml");
+    let removal = plan_pipeline(&dir.0, target.to_str().unwrap()).unwrap();
+    removal
+        .notes
+        .into_iter()
+        .find(|note| note.starts_with("The manifest "))
+}
+
+#[test]
+fn a_published_version_in_use_stays_and_an_unused_one_goes_whole_with_its_pins() {
+    let dir = TestDir::new();
+    let files = published(&dir);
+    let pipeline = dir.write("pipelines/orders/pipeline.yaml", OFFICIAL);
+
+    // The command `remove pipeline` names is the one that works once the pipeline is gone.
+    let note = note_of(&dir).expect("nothing else uses it");
+    let command = format!(
+        "`clyote remove manifest official:shop@1.0.0 --dir {}`",
+        dir.0.display()
+    );
+    assert!(note.contains(&command), "{note}");
+
+    let Refusal(message) = plan_manifest(&dir.0, "official:shop@1.0.0").unwrap_err();
+    assert!(message.contains("used by: orders"), "{message}");
+    let Refusal(message) = plan_manifest(&dir.0, "shop").unwrap_err();
+    assert!(
+        message.contains("`clyote remove manifest official:shop@1.0.0` removes it."),
+        "{message}"
+    );
+    let Refusal(message) = plan_manifest(&dir.0, "official:shop").unwrap_err();
+    assert!(message.contains("official:shop@1.0.0"), "{message}");
+
+    std::fs::remove_file(pipeline).unwrap();
+    let removal = plan_manifest(&dir.0, "official:shop@1.0.0").unwrap();
+    assert_eq!(removal.delete.len(), files.len(), "{:?}", removal.delete);
+    carry_out(&removal).unwrap();
+    assert!(!dir.0.join("manifests/official").exists());
+    let lock: Value =
+        serde_json::from_slice(&std::fs::read(dir.0.join("product.lock")).unwrap()).unwrap();
+    assert_eq!(
+        lock,
+        json!({"manifests": {"manifests/mine/manifest.yaml": "c"}, "files": {}})
+    );
+}
+
+#[test]
+fn a_manifest_another_pipeline_uses_is_named_with_no_command() {
+    let dir = TestDir::new();
+    published(&dir);
+    dir.write("pipelines/orders/pipeline.yaml", OFFICIAL);
+    dir.write(
+        "pipelines/again/pipeline.yaml",
+        &OFFICIAL.replace("id: orders", "id: again"),
+    );
+    assert_eq!(note_of(&dir), None);
+
+    // A source type that ships has no file to remove.
+    dir.write("pipelines/orders/pipeline.yaml", PLAIN);
+    assert_eq!(note_of(&dir), None);
+}
+
+#[test]
+fn a_renamed_copy_takes_the_files_its_record_names() {
+    let dir = TestDir::new();
+    dir.write("manifests/mine/manifest.yaml", "kind: manifest\n");
+    let schema = dir.write("manifests/mine/schedule.pb", "a schema");
+    let notes = dir.write("manifests/mine/NOTES.md", "mine\n");
+    dir.write(
+        "manifests/mine/registry.json",
+        r#"{"schema_version":1,"sources":{"mine":{"versions":[],
+            "copied_from":"official:shop@1.0.0",
+            "copied_files":["manifest.yaml","schedule.pb","../product.lock"]}}}"#,
+    );
+    let removal = plan_manifest(&dir.0, "mine").unwrap();
+    assert!(removal.delete.contains(&schema), "{:?}", removal.delete);
+    assert_eq!(removal.delete.len(), 3, "{:?}", removal.delete);
+    assert_eq!(removal.kept, vec![notes]);
+}

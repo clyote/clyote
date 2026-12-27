@@ -257,21 +257,25 @@ pub(crate) fn prompt(
     }
 }
 
-/// With a list set, keep of the Pipelines `list pipelines` gave only those on it. `dir` is the
-/// folder of the bundle, against which each `path` is read.
+/// With a list set, keep only what is said of the Pipelines on it: the `pipelines` of
+/// `list pipelines`, and the `sources` and `unreadable` files of `update`. `dir` is the folder of
+/// the bundle, against which each path is read.
 pub(crate) fn only_listed(server: &Server, dir: &Path, output: &mut Value) {
     if server.policy.pipelines.is_empty() && server.policy.locations.is_empty() {
         return;
     }
-    let Some(list) = output.get_mut("pipelines").and_then(Value::as_array_mut) else {
-        return;
-    };
-    list.retain(|entry| {
-        entry["path"]
-            .as_str()
-            .and_then(|path| server.workdir.inside(dir, path, "").ok())
+    let shown = |path: Option<&str>| {
+        path.and_then(|path| server.workdir.inside(dir, path, "").ok())
             .is_some_and(|path| guard::listed(server, &path, "").is_ok())
-    });
+    };
+    for key in ["pipelines", "sources"] {
+        if let Some(list) = output.get_mut(key).and_then(Value::as_array_mut) {
+            list.retain(|entry| shown(entry["path"].as_str()));
+        }
+    }
+    if let Some(list) = output.get_mut("unreadable").and_then(Value::as_array_mut) {
+        list.retain(|path| shown(path.as_str()));
+    }
 }
 
 #[cfg(test)]

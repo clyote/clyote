@@ -19,13 +19,15 @@ destination as blocks that name a manifest by id. The service fetches the Pipeli
 `_clyote/config/pipelines/<name>.yaml` and its source manifest at
 `_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the project whose
 `pipelines/` folder holds the Pipeline. For a published source, the service fetches
-`_clyote/config/manifests/official/<id>/<version>/manifest.yaml` and the `registry.json` beside it.
+`_clyote/config/manifests/official/<id>/<version>/registry.json`, every file it lists (the manifest,
+and for some sources a second file such as a `.pb`), and `_clyote/config/product.lock` when it is
+there. It downloads nothing from the registry: a file that is not in the bucket stops it.
 A destination is compiled into the binary, so nothing is fetched for it. A
 manifest id cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
 
 ## Publish a version
 
-`clyote publish config` publishes the `manifests/`, `pipelines/` and `settings.yaml` of a project as one numbered version at a config location. The commands that look a pipeline up by name read it from there. Experimental.
+`clyote publish config` publishes the `manifests/`, `pipelines/` and `settings.yaml` of a project, and its `product.lock` when it holds a published source, as one numbered version at a config location. The commands that look a pipeline up by name read it from there. Experimental.
 
 ```sh
 clyote publish config --to=gs://<bucket>/<folder>
@@ -154,8 +156,9 @@ the environment it names. Give write access to it only to who may run the servic
 
 A source manifest, published or your own, is an object of the bundle, at the same path as in the
 project: `_clyote/config/manifests/<id>/manifest.yaml` for your own, or
-`_clyote/config/manifests/official/<id>/<version>/` (the manifest and `registry.json`) for a
-published one (or below `<root>/config/` locally). `clyote publish config` carries both.
+`_clyote/config/manifests/official/<id>/<version>/` (every file of that folder) with
+`_clyote/config/product.lock` for a published one (or below `<root>/config/` locally).
+`clyote publish config` carries all of them.
 
 The same files can live outside a bucket, in the `config/` folder of `~/.clyote` or of
 `CLYOTE_CONFIG_DIR` ([Clyote on your machine](#clyote-on-your-machine)).

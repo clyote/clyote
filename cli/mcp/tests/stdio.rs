@@ -33,6 +33,9 @@ mod secret_files;
 // What an agent reads of a failure, of a result that lost data and of what comes next.
 #[path = "findings/mod.rs"]
 mod findings;
+// Published sources: what may be downloaded, and from where.
+#[path = "published_sources/mod.rs"]
+mod published_sources;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};

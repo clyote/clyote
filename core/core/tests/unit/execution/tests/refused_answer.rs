@@ -103,6 +103,33 @@ fn a_refused_token_request_without_a_manifest_message_shows_what_the_endpoint_sa
     );
 }
 
+#[test]
+fn a_refused_session_login_shows_what_the_endpoint_said() {
+    let (mut source, mut pipeline) = documents();
+    pipeline["secrets"] = json!({"username":"projects/test/secrets/key/versions/latest"});
+    source["streams"][0]["reader"]["request"]["request_auth"] = json!({
+        "type":"SessionTokenAuth",
+        "login_request":{"type":"Request","url":"https://auth.example.invalid/login",
+            "http_method":"POST","request_body_json":{"user":"{{ config['username'] }}"}},
+        "session_token_path":["token"],"expiration_duration":"PT2M",
+        "request_authentication":{"type":"Bearer"}
+    });
+    let plan = compile(&source, &pipeline).unwrap();
+    let mut http = Http::new(vec![(401, json!({"message":"Unknown user SECRET-canary"}))]);
+    let (result, _) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    let error = result.err().expect("the login was refused");
+    let diagnostic = error.source_http_diagnostic().expect("an HTTP refusal");
+    let shown = diagnostic
+        .source_message
+        .as_ref()
+        .expect("what was said")
+        .as_str();
+    assert!(
+        shown.starts_with("Unknown user ") && !shown.contains("SECRET-canary"),
+        "{shown}"
+    );
+}
+
 // Nothing says that a text or a JSON without a message field is a message, and one unbroken run
 // of characters can be a secret: neither is quoted.
 #[test]

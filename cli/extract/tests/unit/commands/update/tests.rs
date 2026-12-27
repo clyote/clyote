@@ -99,6 +99,22 @@ fn project() -> Folder {
     folder
 }
 
+/// `create manifest <id> --from-registry` of 0.1.1 wrote no record, and the id may be one no
+/// release shipped: the index says what the file is.
+#[test]
+fn a_downloaded_manifest_with_no_record_is_found_in_the_index() {
+    let folder = Folder::new();
+    folder.pipeline("old", "items");
+    folder.put("manifests/items/manifest.yaml", COPY);
+    let report = Report::new(&folder.0, found(Ok(OWN)), Installed::Homebrew);
+    assert_eq!(report.project.newer(), 1, "{}", report.text());
+    assert!(
+        report.text().contains("`manifest: official:items@0.2.0`"),
+        "{}",
+        report.text()
+    );
+}
+
 #[test]
 fn the_report_says_what_is_newer_and_what_to_write() {
     let folder = project();

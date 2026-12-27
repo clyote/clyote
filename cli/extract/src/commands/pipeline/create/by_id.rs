@@ -122,7 +122,7 @@ fn published(dir: &Path, mut named: Named, wanted: Option<&str>) -> Result<Named
                 version
             }
             Err(refusal) => match source::newest_held(dir, &id).map(|held| held.version) {
-                Some(version) if refusal.code == "CLY-SOURCE-PULL-OFFLINE" => {
+                Some(version) if refusal.unanswered => {
                     named.warning = Some(format!(
                         "The registry of manifests could not be reached: took {}{id}@{version}, which this project holds.",
                         official::PREFIX
@@ -162,8 +162,11 @@ fn published(dir: &Path, mut named: Named, wanted: Option<&str>) -> Result<Named
 /// Refuses a download that the project says is not the published version: another digest than
 /// `product.lock` keeps, or another file already under one of its names.
 fn check_files(dir: &Path, taken: &Official, published: &Published) -> Result<(), Vec<Problem>> {
-    let digest = clyote_core::digest::sha256_hex(published.manifest());
-    if official::locked(dir, taken).is_some_and(|kept| kept != digest) {
+    let differs = published
+        .files
+        .iter()
+        .any(|file| official::differs_from_lock(dir, taken, &file.name, &file.sha256));
+    if differs {
         return Err(vec![Problem::new(
             "CLY-SOURCE-PULL-HASH-MISMATCH",
             "source",

@@ -3,8 +3,7 @@
 //! for a published one.
 use super::super::install;
 use super::{Problem, refused};
-use crate::commands::assets;
-use clyote_core::digest::{BodyDigest, sha256_hex};
+use clyote_core::digest::sha256_hex;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -16,13 +15,7 @@ pub(super) fn with_manifest(
     key: &str,
     manifest: &[u8],
 ) -> Result<(Vec<u8>, bool), Vec<Problem>> {
-    let mut digest = BodyDigest::new();
-    for (name, bytes) in assets::SCHEMAS {
-        digest.update(name.as_bytes());
-        digest.update(b"\0");
-        digest.update(bytes);
-    }
-    let mut lock = json!({"api_version": clyote_core::product::document::API_VERSION, "clyote_version": env!("CARGO_PKG_VERSION"), "schemas_sha256": digest.finalize_hex(), "manifests": {}});
+    let mut lock = crate::commands::official::new_lock();
     let lock_path = dir.join(clyote_core::official::LOCK_FILE);
     let mut upgraded = false;
     install::check_path(dir, Path::new(clyote_core::official::LOCK_FILE)).map_err(refused)?;
@@ -47,6 +40,10 @@ pub(super) fn with_manifest(
             .filter(|value| value.is_object())
             .cloned()
             .ok_or_else(|| refused("product.lock has no manifests map"))?;
+        // The digests of the files of each published version.
+        if let Some(files) = existing.get("files") {
+            lock["files"] = files.clone();
+        }
     }
     lock["manifests"][key] = json!(sha256_hex(manifest));
     let text = format!(

@@ -100,6 +100,9 @@ impl Published {
 pub(crate) struct Refusal {
     pub(crate) code: &'static str,
     pub(crate) message: String,
+    /// The registry gave no answer to act on: it was not reached, or it is busy (429) or down
+    /// (503). A version the project holds can be taken in its place.
+    pub(crate) unanswered: bool,
 }
 
 impl Refusal {
@@ -107,6 +110,7 @@ impl Refusal {
         Self {
             code,
             message: message.into(),
+            unanswered: false,
         }
     }
 

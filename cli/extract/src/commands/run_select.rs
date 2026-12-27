@@ -164,15 +164,25 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
                 chosen.len()
             );
         }
-        let mut command = clyote_runtime::companion::own_command(&exe);
-        command.args(&options).arg("-s").args(selectors(one));
-        let code = wait(command);
+        let code = wait(one_pipeline(&exe, &options, one));
         if code != EXIT_SUCCESS {
             not_run(Some(&one.name), &chosen[index + 1..], json);
             return ExitCode::from(code);
         }
     }
     ExitCode::from(EXIT_SUCCESS)
+}
+
+/// The command that runs one of the pipelines. The line that tells of something newer is said
+/// once, by the command the person typed.
+fn one_pipeline(exe: &std::path::Path, options: &[OsString], one: &Chosen) -> Command {
+    let mut command = clyote_runtime::companion::own_command(exe);
+    command
+        .args(options)
+        .arg("-s")
+        .args(selectors(one))
+        .env(clyote_core::product::env::NO_UPDATE_CHECK, "1");
+    command
 }
 
 /// The selector values that give one child its pipeline and its parts.

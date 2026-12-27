@@ -192,7 +192,7 @@ enrich:
 | Command | What it does with that file |
 |---|---|
 | `clyote validate pipeline github-issues` | Checks it offline |
-| `clyote sample github-issues` | Reads one page and writes nothing |
+| `clyote sample github-issues` | Reads one page and writes no data |
 | `clyote run github-issues` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages |
 | `clyote run github-issues --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages, which call a model. Experimental |
 | `clyote run -s github-issues.transform` | Runs one part alone, for [a job of its own](docs/operations/orchestrators.md#one-task-for-each-step) in Airflow, Dagster, Prefect or Argo |

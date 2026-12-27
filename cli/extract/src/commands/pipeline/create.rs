@@ -981,7 +981,15 @@ fn create(
     );
     let (lock, upgraded) =
         product_lock::with_manifest(&args.dir, args.force, &lock_key, &manifest.bytes)?;
-    files.insert(PathBuf::from("product.lock"), lock);
+    files.insert(
+        PathBuf::from("product.lock"),
+        crate::commands::official::lock_with_pins(
+            lock,
+            &args.dir,
+            official.as_ref(),
+            downloaded.as_ref(),
+        ),
+    );
     // A project somebody already has keeps its own README.md and .gitattributes, and its
     // .gitignore only gains lines.
     let mut wanted = vec![
@@ -1129,6 +1137,20 @@ fn create(
         // Stepped back: this run of the questions writes nothing.
         return Err(Vec::new());
     } else {
+        // The lock is read again with the project held, so that what another command pinned
+        // meanwhile stays.
+        let _project = crate::commands::official::lock_project(&args.dir);
+        let (lock, _) =
+            product_lock::with_manifest(&args.dir, args.force, &lock_key, &manifest.bytes)?;
+        files.insert(
+            PathBuf::from("product.lock"),
+            crate::commands::official::lock_with_pins(
+                lock,
+                &args.dir,
+                official.as_ref(),
+                downloaded.as_ref(),
+            ),
+        );
         install::publish(&args.dir, &files).map_err(refused)?;
         None
     };

@@ -86,11 +86,16 @@ impl Project {
 }
 
 /// The published version the project's own `manifests/<id>/` is, when it is an unchanged one and
-/// not a copy a person asked for.
-fn published_copy(dir: &Path, id: &str) -> Option<String> {
+/// not a copy a person asked for. An id with no record in the folder and none shipped before is
+/// looked up in `index`, as `list manifests` does.
+fn published_copy(dir: &Path, id: &str, index: Option<&Index>) -> Option<String> {
     let folder = dir.join("manifests").join(id);
     let bytes = clyote_core::candidate::read(&folder.join(MANIFEST_FILE)).ok()?;
     let record = source_record::of(Some(&folder), id);
+    let record = match index {
+        Some(index) if !record.knows(id) => index.clone(),
+        _ => record,
+    };
     if record.is_copy(id) {
         return None;
     }
@@ -108,7 +113,7 @@ fn source(
     let (id, version, official) = match official::source_name(manifest) {
         SourceName::Official(found) => (found.id, found.version, true),
         SourceName::Project(id) => {
-            let version = published_copy(dir, &id)?;
+            let version = published_copy(dir, &id, index)?;
             (id, version, false)
         }
         SourceName::Unversioned(_) | SourceName::Invalid => return None,

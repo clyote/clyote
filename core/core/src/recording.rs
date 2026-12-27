@@ -35,7 +35,7 @@ use crate::execution::{
     SecretValue, SecretWritePort,
 };
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -394,7 +394,7 @@ impl<H: HttpPort> HttpPort for Recorder<H> {
     }
 }
 
-/// The secrets of a run, as they are and in Base64, longest first. [`SecretForms::redact`] also
+/// The secrets of a run, as they are and in Base64 of both alphabets, longest first. [`SecretForms::redact`] also
 /// finds them percent-encoded and under JSON escapes.
 pub(crate) struct SecretForms {
     forms: Vec<String>,
@@ -407,6 +407,8 @@ impl SecretForms {
             forms.push(secret.clone());
             forms.push(STANDARD.encode(secret));
             forms.push(STANDARD_NO_PAD.encode(secret));
+            forms.push(URL_SAFE.encode(secret));
+            forms.push(URL_SAFE_NO_PAD.encode(secret));
         }
         forms.sort();
         forms.dedup();

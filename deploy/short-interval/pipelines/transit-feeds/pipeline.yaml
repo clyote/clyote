@@ -8,9 +8,9 @@
 # no Cloud Scheduler or cron job is needed (see README.md).
 #
 # Replace the three URLs with the publisher's and the bucket with your own. The manifest
-# `gtfs-realtime` is published in clyote/clyote-sources: `clyote create pipeline transit-feeds
-# --source gtfs-realtime` brings it with its `gtfs-realtime.pb` into `manifests/gtfs-realtime/`
-# of the bundle, so that this file is `pipelines/transit-feeds/pipeline.yaml` beside `manifests/`
+# `gtfs-realtime` is published in clyote/clyote-sources: `clyote create manifest --from
+# official:gtfs-realtime` copies it with its `gtfs-realtime.pb` into `manifests/gtfs-realtime/`
+# of the bundle, and this file is `pipelines/transit-feeds/pipeline.yaml` beside `manifests/`
 # (see README.md).
 api_version: clyote/v1
 kind: pipeline

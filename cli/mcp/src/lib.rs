@@ -264,8 +264,10 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     let mut secrets = Vec::new();
     for name in BASE_ENVIRONMENT.into_iter().chain([
         clyote_core::product::env::CONFIG_DIR,
-        // A mirror of the published manifests is where the server's commands read them too.
+        // A mirror of the published manifests is where the server's commands read them too,
+        // and a server told not to download holds them to it.
         clyote_core::product::env::SOURCES_URL,
+        clyote_core::product::env::SOURCES_DOWNLOAD,
     ]) {
         if let Some(value) = std::env::var_os(name) {
             variables.push((OsString::from(name), value));

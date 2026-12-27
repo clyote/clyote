@@ -45,7 +45,7 @@ use commands::{
 };
 use config::{list_config_versions, publish_config};
 pub(crate) use environment::{ChildEnvironment, command_for};
-use listing::list_pipelines;
+use listing::{list_pipelines, update};
 use maintenance::{
     command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_repartition,
     repair,

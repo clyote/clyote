@@ -2,7 +2,9 @@
 use std::ffi::OsStr;
 use std::process::Command;
 
-use clyote_core::product::env::{CONFIG_DIR, DOTENV, DOTENV_NAMES, SECRET_REFS};
+use clyote_core::product::env::{
+    CONFIG_DIR, DOTENV, DOTENV_NAMES, SECRET_REFS, SOURCES_DOWNLOAD, SOURCES_URL,
+};
 use clyote_runtime::companion::Located;
 
 use super::Server;
@@ -24,8 +26,12 @@ impl ChildEnvironment {
     pub(super) fn allows(self, name: &OsStr) -> bool {
         // Every child gets the server's configuration folder, so that the folder the server checks
         // is the one the child uses, and the list of `--secret-ref`, which holds each of them.
+        // Each one also gets where published manifests are read and whether any is downloaded:
+        // every command that loads a Pipeline asks.
         if name == CONFIG_DIR
             || name == SECRET_REFS
+            || name == SOURCES_URL
+            || name == SOURCES_DOWNLOAD
             || crate::BASE_ENVIRONMENT.iter().any(|base| name == *base)
         {
             return true;

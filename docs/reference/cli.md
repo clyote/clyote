@@ -37,7 +37,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote create manifest <name> --url URL --stream NAME=PATH` | Writes a source manifest of your own from flags and reads the API to complete it; `--from-openapi FILE\|URL` derives it from an OpenAPI 3 document instead. [`--offline`](#manifest-helpers) contacts no API. With `--json`, standard output is one document with `status`, `id`, `content` (the manifest as YAML, written or planned), `plan` with `--plan`, and what the report says of streams, authentication and gaps. | `manifests/<name>/manifest.yaml`, or `--out` |
 | `clyote create stage [stage] -s P --kind transform\|enrich` | Adds one stage to a Pipeline; `--plan` writes nothing. | the Pipeline, and a transform's SQL files |
 | `clyote remove pipeline <name>` | Removes the pipeline's file. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. Data and state at the destination stay. | the pipeline |
-| `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. | the manifest and its pin in `product.lock` |
+| `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. `official:<id>@<version>` removes a published version the project holds. | the files of the manifest and its pin in `product.lock` |
 | `clyote remove stage <name> -s P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
 | `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the project, in folders or written as one file: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
 | `clyote list manifests [--dir DIR]` | Every source manifest: the source types of this build, the ones under `manifests/` of the project and the published ones, read from the [registry](#published-manifests). Columns `id`, `version`, `kind`, `origin` (`shipped` for a source type, `local` for a file of the project, `official` for a published version the project holds, with `manifest` in `--json` as a Pipeline writes it, `registry` for a published one the project lacks), `path` for a local one, `available`, the published versions of the id (`-` for a manifest that is not published), and `stability`, `stable` or `experimental`. For a published one the project lacks, `version` is the newest this binary supports. With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`), and `stability`. A source type has no `stability` (`-`, `null` with `--json`), and nor does a local manifest that has the bytes of no published version the binary knows of, with one exception: a manifest whose `id` is experimental and whose `version` is later than every one it knows of keeps `experimental`. When the registry cannot be read, the command still lists the rest and exits 0: a note on standard error says so, and `--json` has `registry_unavailable` with `code` and `message`. The source types are one for each database, file and spreadsheet source the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under the id of a source type is yours to edit, and is marked as shadowing the shipped one only when its `kind` differs. | nothing |
@@ -67,10 +67,15 @@ says how, never what. Every command takes the global `--json`.
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
 | `clyote repair pipeline.stream --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
 | `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
-| `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing |
+| `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing but `update.json` in your cache folder ([the daily line](../operations/upgrading.md#the-daily-line)) |
 
 The project is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children.
+
+A command that loads a Pipeline naming a [published manifest](#published-manifests) the project
+lacks (`validate`, `check`, `sample`, `run`, `show pipeline` and the others) downloads it first into
+`manifests/official/<id>/<version>/` and keeps the digests of its files in `product.lock`. "Offline"
+and "nothing" above are of a project that holds its sources.
 
 ## Config location
 
@@ -419,7 +424,7 @@ Pipeline of an HTTP manifest declares no output schema: each stream is written w
 stream the manifest gives none is written as an open object, which its item of `streams` says). A destination that takes one schema for every stream (Kafka and Pub/Sub among them) is given `output.schema` when the chosen streams do not declare the same one: the columns of all of them, a column required only where every stream requires it, and a column a stream does not have left null. It stays as written when the manifest changes. Two types besides `null` under one column name, other than `integer` with `number`, are refused with `CLY-DESTINATION-SCHEMA-INCOMPATIBLE`; choose the streams with `--stream`. The streams of a built-in source kind are the ones named with `--stream`, chosen at a terminal from the tables of the database, or those its manifest declares (`files` and `sheets`, whose shipped streams are an example to replace), and the Pipeline says once, in `output.schema`, that they are open objects.
 
 `product.lock` is JSON. It records the binary version, API version, schema digest and a map from each
-vendored manifest path (for a published one, `official:<id>@<version>`) to its SHA-256. The schema digest hashes the sorted schema file names, each
+vendored manifest path (for a published one, `official:<id>@<version>`) to its SHA-256, under `manifests`; for a published one, `files` keeps the SHA-256 of each file of the version too. The schema digest hashes the sorted schema file names, each
 followed by a NUL byte and that file's bytes. The same flags with the same binary produce the same file
 bytes, for a manifest that exists.
 
@@ -468,7 +473,7 @@ source:
 ```
 
 The files of that version are in the project, at `manifests/official/github/0.1.0/`, and `product.lock`
-keeps the SHA-256 of its manifest. `manifest: my-api` is a manifest of the project,
+keeps the SHA-256 of each of them. `manifest: my-api` is a manifest of the project,
 `manifests/my-api/manifest.yaml`.
 
 ```sh
@@ -491,9 +496,11 @@ clyote create pipeline pokemon --source pokeapi@0.1.0 --yes                    #
   (`CLY-SOURCE-OFFICIAL-EDITED`). To change one, [copy it](#copying-a-published-manifest) into a
   manifest of your own.
 
-- **Services.** `clyote serve`, a run whose config is read from a [config location](../operations/clyote-config-outside-image.md),
-  and a command with `CLYOTE_SOURCES_DOWNLOAD=off` in its environment never download: the manifest is
-  published with the config (`CLY-SOURCE-OFFICIAL-MISSING` when it is not there).
+- **Services.** `clyote serve` and a run whose config is read from a [config location](../operations/clyote-config-outside-image.md)
+  never download, and with `CLYOTE_SOURCES_DOWNLOAD=off` no Pipeline causes a download: the manifest is
+  published with the config (`CLY-SOURCE-OFFICIAL-MISSING` when it is not there). With the variable, a
+  command that names a published source itself (`create pipeline --source`, `create manifest --from`,
+  `show manifest`, `list manifests`) still reads the registry.
 
 `clyote list manifests` lists what is published and what the project holds, and `clyote show manifest <id>`
 reads one without writing anything, for a look first. When the project holds a version and no manifest
@@ -517,9 +524,14 @@ your own from an API ([manifest helpers](#manifest-helpers)), also under the nam
   one that does not verify writes none. The manifest must then load in this binary, the step every
   pipeline takes first: a version this Clyote cannot read is refused with `CLY-SOURCE-PULL-MANIFEST-INVALID`,
   which names the code and the location of the first finding, and the manifest already in the project is left
-  as it was. The files are written to temporary names and renamed at the end,
-  the manifest last, so an interrupted download leaves no truncated file and a complete manifest means
-  a complete download.
+  as it was. The files are written and synced in a folder beside their place, which is then renamed to
+  it: a version is in the project whole or not at all. A folder that is there with a file missing gets
+  that file alone, by rename.
+- **What is trusted.** The first time a version is taken, the repository `clyote/clyote-sources` on
+  GitHub (or your mirror), read over HTTPS: the index is not signed, so whoever can change that
+  repository decides what a version not yet taken holds. After that, `product.lock`: it keeps the
+  digest of every file, and neither the index nor the project's own copy is believed against it.
+  Commit it. A project with no `product.lock` gets one with its first published source.
 - **What is kept beside it.** `registry.json`, in the folder of the version, holds what the index said of
   that id: the digests of the files, and whether the source is experimental. Commit the whole folder and
   `product.lock`. A digest of a version never changes: an index that gives another one for a version

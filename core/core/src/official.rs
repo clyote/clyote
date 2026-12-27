@@ -6,6 +6,7 @@ use crate::product::command::CLI;
 use serde_json::Value;
 use std::path::Path;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What a reference to a published source starts with.
 pub const PREFIX: &str = "official:";
@@ -148,16 +149,30 @@ pub struct Registry {
 
 static REGISTRY: OnceLock<Registry> = OnceLock::new();
 
+static SERVING: AtomicBool = AtomicBool::new(false);
+
+/// The process is a service: it downloads nothing, and tells every child it starts the same. What
+/// a service reads was published with its config.
+pub fn never_download() {
+    SERVING.store(true, Ordering::Relaxed);
+}
+
+/// Whether [`never_download`] was called in this process.
+#[must_use]
+pub fn never_downloads() -> bool {
+    SERVING.load(Ordering::Relaxed)
+}
+
 /// Gives the process the way to the registry. The first call stands.
 pub fn install(registry: Registry) {
     let _ = REGISTRY.set(registry);
 }
 
-/// The names and digests of the files of the version, as the record beside them lists them.
-fn recorded(bundle: &Path, official: &Official) -> Option<Vec<(String, String)>> {
-    let folder = bundle.join(official.folder());
-    let bytes = crate::candidate::read(&folder.join(RECORD_FILE)).ok()?;
-    let record: Value = serde_json::from_slice(&bytes).ok()?;
+/// The names and digests of the files of the version, as the record `bytes` lists them; `None`
+/// when it does not list the version with its manifest.
+#[must_use]
+pub fn record_files(bytes: &[u8], official: &Official) -> Option<Vec<(String, String)>> {
+    let record: Value = serde_json::from_slice(bytes).ok()?;
     let entry = record["sources"][official.id.as_str()]["versions"]
         .as_array()?
         .iter()
@@ -174,6 +189,15 @@ fn recorded(bundle: &Path, official: &Official) -> Option<Vec<(String, String)>>
     files.filter(|files| files.iter().any(|(name, _)| name == "manifest.yaml"))
 }
 
+/// [`record_files`] of the record beside the files of the version.
+fn recorded(bundle: &Path, official: &Official) -> Option<Vec<(String, String)>> {
+    let folder = bundle.join(official.folder());
+    record_files(
+        &crate::candidate::read(&folder.join(RECORD_FILE)).ok()?,
+        official,
+    )
+}
+
 /// Whether the project at `bundle` holds every file of the version.
 #[must_use]
 pub fn held(bundle: &Path, official: &Official) -> bool {
@@ -183,6 +207,34 @@ pub fn held(bundle: &Path, official: &Official) -> bool {
             .iter()
             .all(|(name, _)| crate::candidate::read(&folder.join(name)).is_ok())
     })
+}
+
+/// The SHA-256 `product.lock` keeps of each file of the version, by name; `None` for a lock of
+/// an earlier form, which keeps the manifest alone.
+#[must_use]
+pub fn locked_files(
+    bundle: &Path,
+    official: &Official,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    let bytes = crate::candidate::read(&bundle.join(LOCK_FILE)).ok()?;
+    let lock: Value = serde_json::from_slice(&bytes).ok()?;
+    let files = lock["files"][official.key().as_str()].as_object()?;
+    Some(
+        files
+            .iter()
+            .map(|(name, digest)| (name.clone(), digest.as_str().unwrap_or_default().to_owned()))
+            .collect(),
+    )
+}
+
+/// Whether `product.lock` keeps another digest than `digest` for the file `name` of the version,
+/// or keeps the files of the version and not this one.
+#[must_use]
+pub fn differs_from_lock(bundle: &Path, official: &Official, name: &str, digest: &str) -> bool {
+    let kept = |kept: Option<String>| kept.is_some_and(|kept| kept != digest);
+    name == "manifest.yaml" && kept(locked(bundle, official))
+        || locked_files(bundle, official)
+            .is_some_and(|files| files.get(name).is_none_or(|kept| kept != digest))
 }
 
 /// The SHA-256 `product.lock` keeps of the manifest of the version.
@@ -196,7 +248,7 @@ pub fn locked(bundle: &Path, official: &Official) -> Option<String> {
 }
 
 /// That the files of a version the project holds are the published ones: the digests of the
-/// record beside them, and the one `product.lock` keeps.
+/// record beside them, and the ones `product.lock` keeps.
 ///
 /// # Errors
 /// A file was changed; the message names it and says what to do.
@@ -209,12 +261,14 @@ pub fn verify(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
         let path = format!("{folder}/{name}");
         let bytes = crate::candidate::read(&bundle.join(&path)).map_err(|_| missing(official))?;
         let found = crate::digest::sha256_hex(&bytes);
-        if found != *digest {
+        if found != *digest || differs_from_lock(bundle, official, name, &found) {
             return Err(edited(official, &path));
         }
-        if name == "manifest.yaml" && locked(bundle, official).is_some_and(|kept| kept != found) {
-            return Err(edited(official, &path));
-        }
+    }
+    // A record that no longer lists a file the lock keeps was changed too.
+    let listed = |name: &String| files.iter().any(|(known, _)| known == name);
+    if locked_files(bundle, official).is_some_and(|kept| !kept.keys().all(listed)) {
+        return Err(edited(official, &format!("{folder}/{RECORD_FILE}")));
     }
     Ok(())
 }

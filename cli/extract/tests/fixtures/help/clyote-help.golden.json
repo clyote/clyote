@@ -77,7 +77,8 @@
       ],
       "effect": "writes_files",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -344,7 +345,8 @@
       ],
       "effect": "writes_files",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -864,7 +866,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The id of a manifest under `manifests/`"
+          "help": "The id of a manifest under `manifests/`, or `official:ID@VERSION` for a published one"
         },
         {
           "long": "--dir",
@@ -978,6 +980,9 @@
         "source_manifest:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "long": "--dir",
@@ -1023,7 +1028,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -1069,7 +1075,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1124,7 +1131,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1169,6 +1177,9 @@
         "pipeline:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "name",
@@ -1205,6 +1216,9 @@
         "source_manifest:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "name",
@@ -1256,7 +1270,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1310,7 +1325,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1352,7 +1368,8 @@
       ],
       "effect": "writes_files",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -1472,7 +1489,8 @@
       ],
       "effect": "writes_files",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -1599,6 +1617,9 @@
         "manifest:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "name",
@@ -1636,6 +1657,9 @@
         "pipeline:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "name",
@@ -1707,6 +1731,9 @@
         "serve_project:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "file",
@@ -1729,7 +1756,7 @@
       "path": [
         "check"
       ],
-      "about": "Reach a pipeline's source and destination, writing nothing",
+      "about": "Reach a pipeline's source and destination, writing no data",
       "takes_documents": [
         "pipeline:reads",
         "destination_manifest:reads"
@@ -1740,7 +1767,8 @@
       },
       "reaches": [
         "source",
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1839,7 +1867,7 @@
       "path": [
         "sample"
       ],
-      "about": "Read a few pages and check their schema, writing nothing",
+      "about": "Read a few pages and check their schema, writing no data",
       "takes_documents": [
         "pipeline:reads",
         "source_manifest:reads"
@@ -1849,7 +1877,8 @@
         "--record": "writes_files"
       },
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -1984,7 +2013,8 @@
       "effect": "writes_destination",
       "reaches": [
         "source",
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2262,7 +2292,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2310,7 +2341,8 @@
         "--out": "writes_files"
       },
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2387,7 +2419,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2451,7 +2484,8 @@
       "effect": "writes_destination",
       "reaches": [
         "source",
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2654,7 +2688,8 @@
       ],
       "effect": "changes_state",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2719,6 +2754,9 @@
         "destination_manifest:reads"
       ],
       "effect": "changes_state",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "long": "--to",
@@ -2848,6 +2886,9 @@
         "source_manifest:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "long": "--dir",

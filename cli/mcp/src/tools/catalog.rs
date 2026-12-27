@@ -497,17 +497,17 @@ pub(crate) const TOOLS: &[Tool] = &[
         [],
         ["--json"]
     ),
-    command_tool!(
-        "update",
-        "Only looks, and changes nothing: the newest release, and the published sources the Pipelines name, with the line to write.",
-        Class::Read,
-        true,
-        None,
-        ["update"],
-        [DIR],
-        [],
-        ["--json"]
-    ),
+    Tool {
+        name: "update",
+        title: "",
+        description: "Only looks, and changes nothing: the newest release, and the published sources the Pipelines name, with the line to write.",
+        class: Class::Read,
+        network: true,
+        companion: None,
+        one_of: &[],
+        properties: &[DIR],
+        call: update,
+    },
     Tool {
         name: "list_config_versions",
         title: "",
@@ -565,7 +565,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         title: "Show a pipeline",
         description: "`clyote show pipeline`: what a pipeline selects, its configuration and its checks, with no secret value. With `stage`: what that stage reads, calls and writes.",
         class: Class::Read,
-        network: false,
+        network: true,
         companion: None,
         one_of: &[],
         properties: &[
@@ -711,9 +711,9 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "validate",
         title: "Validate",
-        description: "`clyote validate`: check a pipeline or manifest, offline.",
+        description: "`clyote validate`: check a pipeline or manifest; offline once the project holds its published sources.",
         class: Class::Read,
-        network: false,
+        network: true,
         companion: None,
         one_of: &["pipeline", "manifest", "serve_project"],
         properties: &[

@@ -35,6 +35,10 @@ pub enum Reach {
     Source,
     Destination,
     Model,
+    /// The published sources on GitHub, or the mirror: a command downloads the version a Pipeline
+    /// names when the project lacks it, and `update` looks for newer releases there. That
+    /// download is not counted as the command's [`Effect`].
+    Registry,
 }
 
 /// Per-command metadata that Clap does not carry.
@@ -49,7 +53,7 @@ pub struct CommandAnnotation {
     pub effect: Effect,
     /// Flags that raise the command's effect, e.g. `&[("--out", Effect::WritesFiles)]`.
     pub effect_flags: &'static [(&'static str, Effect)],
-    /// External targets the command contacts (`source`, `destination`, `model`).
+    /// External targets the command contacts (`source`, `destination`, `model`, `registry`).
     pub reaches: &'static [Reach],
     /// When `Some(feature)`, the command is a compiled-out stub requiring that Cargo feature.
     pub unavailable_feature: Option<&'static str>,

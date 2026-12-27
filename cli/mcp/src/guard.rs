@@ -658,13 +658,47 @@ fn bundle(
             "The project directory must exist.",
         ));
     }
-    let listing_pipelines = tool.name == "list_pipelines";
+    // `update` reads the Pipelines and the manifests of the project.
+    let catalogs: &[bool] = match tool.name {
+        "list_pipelines" => &[true],
+        "update" => &[true, false],
+        _ => &[false],
+    };
+    for &listing_pipelines in catalogs {
+        catalog_files(server, admitted, &dir, listing_pipelines)?;
+    }
+    if tool.name == "create_pipeline" {
+        create_paths(server, arguments, admitted, &dir)?;
+    }
+    if tool.name == "create_manifest" {
+        if arguments.value("from_registry") == Some(&Value::Bool(true))
+            || arguments.text("from").is_some()
+        {
+            pull_paths(server, arguments, admitted, &dir)?;
+        } else if arguments.value(WRITE) == Some(&Value::Bool(true)) {
+            write_paths(server, arguments, admitted, &dir)?;
+        }
+    }
+    admitted.paths.push(("dir", dir));
+    Ok(())
+}
+
+/// Holds the Pipelines of the project at `dir`, or its manifests, to the working directory, and
+/// pins what the call reads.
+fn catalog_files(
+    server: &Server,
+    admitted: &mut Admitted,
+    dir: &Path,
+    listing_pipelines: bool,
+) -> Result<(), Refusal> {
+    let workdir = &server.workdir;
+    let at = &pointer("dir");
     let (folder, leaf) = if listing_pipelines {
         ("pipelines", "pipeline.yaml")
     } else {
         ("manifests", "manifest.yaml")
     };
-    let catalog = workdir.inside(&dir, folder, at)?;
+    let catalog = workdir.inside(dir, folder, at)?;
     admitted.pins.push(Pinned::take(dir.join(folder)));
     if catalog.is_dir() {
         let unreadable = || {
@@ -690,7 +724,7 @@ fn bundle(
             } else {
                 format!("{folder}/{name}/{leaf}")
             };
-            let path = workdir.inside(&dir, &relative, at)?;
+            let path = workdir.inside(dir, &relative, at)?;
             if path.is_file() {
                 not_the_audit_log(server, path.to_str().unwrap_or_default(), at)?;
                 if listing_pipelines {
@@ -706,19 +740,6 @@ fn bundle(
             }
         }
     }
-    if tool.name == "create_pipeline" {
-        create_paths(server, arguments, admitted, &dir)?;
-    }
-    if tool.name == "create_manifest" {
-        if arguments.value("from_registry") == Some(&Value::Bool(true))
-            || arguments.text("from").is_some()
-        {
-            pull_paths(server, arguments, admitted, &dir)?;
-        } else if arguments.value(WRITE) == Some(&Value::Bool(true)) {
-            write_paths(server, arguments, admitted, &dir)?;
-        }
-    }
-    admitted.paths.push(("dir", dir));
     Ok(())
 }
 

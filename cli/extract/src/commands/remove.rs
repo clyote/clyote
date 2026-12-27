@@ -10,6 +10,7 @@ use std::{
 use clap::Subcommand;
 use clyote_core::{
     documents::read_document_value,
+    official::{self, Official, SourceName},
     transform::{Tool, own_store, stages},
 };
 use clyote_runtime::consent;
@@ -18,8 +19,10 @@ use clyote_runtime::pipeline_arg::{self, PipelineOption, Places, Refused, Select
 use serde_json::{Value, json};
 
 use super::{
+    official::{held_files, lock_project},
+    pipeline::quote,
     source,
-    source_index::{MANIFEST_FILE, RECORD_FILE},
+    source_index::{MANIFEST_FILE, RECORD_FILE, Version},
     source_record,
 };
 
@@ -51,7 +54,7 @@ enum RemoveCommand {
     },
     /// Remove a manifest of the project that no pipeline uses.
     Manifest {
-        /// The id of a manifest under `manifests/`.
+        /// The id of a manifest under `manifests/`, or `official:ID@VERSION` for a published one.
         #[arg(id = "name", value_name = "MANIFEST")]
         id: String,
         /// The project: the directory that holds `manifests/` and `pipelines/`.
@@ -89,6 +92,8 @@ struct Removal {
     delete: Vec<PathBuf>,
     /// The files to replace, each with its new text.
     rewrite: Vec<(PathBuf, String)>,
+    /// The entry that leaves `product.lock`.
+    unpin: Option<Unpin>,
     /// What leaves a rewritten file, in words.
     lines: Vec<String>,
     /// The folders to delete when nothing is left in them.
@@ -97,6 +102,15 @@ struct Removal {
     kept: Vec<PathBuf>,
     /// What else the person should know.
     notes: Vec<String>,
+}
+
+/// The entry `key` of the lock at `path`. The file is read again when it is written, with the
+/// project held, so that what another command pinned meanwhile stays.
+#[derive(Debug)]
+struct Unpin {
+    path: PathBuf,
+    /// `manifests/<id>/manifest.yaml` or `official:<id>@<version>`.
+    key: String,
 }
 
 /// Why nothing is removed.
@@ -213,7 +227,12 @@ fn summary(removal: &Removal, would: bool) -> String {
 
 fn report(removal: &Removal, plan: bool, json: bool) {
     if json {
-        let changed: Vec<&PathBuf> = removal.rewrite.iter().map(|(path, _)| path).collect();
+        let changed: Vec<&PathBuf> = removal
+            .rewrite
+            .iter()
+            .map(|(path, _)| path)
+            .chain(removal.unpin.iter().map(|unpin| &unpin.path))
+            .collect();
         clyote_runtime::outln!(
             "{}",
             serde_json::to_string_pretty(&json!({
@@ -235,6 +254,13 @@ fn report(removal: &Removal, plan: bool, json: bool) {
 }
 
 fn carry_out(removal: &Removal) -> Result<(), Refusal> {
+    if let Some(Unpin { path, key }) = &removal.unpin {
+        let _project = lock_project(path.parent().unwrap_or_else(|| Path::new(".")));
+        if let Some(text) = without_pin(path, key)? {
+            replace(path, &text)
+                .map_err(|error| refused(format!("cannot write {}: {error}", path.display())))?;
+        }
+    }
     for (path, text) in &removal.rewrite {
         replace(path, text)
             .map_err(|error| refused(format!("cannot write {}: {error}", path.display())))?;
@@ -488,11 +514,8 @@ fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
         removal.kept = others(folder, &removal.delete);
         removal.folders.push(folder.to_path_buf());
     }
-    if let Some(manifest) = document.pointer("/source/manifest").and_then(Value::as_str) {
-        removal.notes.push(format!(
-            "The manifest {manifest} stays: `{cli} remove manifest {manifest}` removes a local copy \
-             nothing uses."
-        ));
+    if let Some(note) = manifest_note(dir, &document, &path) {
+        removal.notes.push(note);
     }
     removal.notes.push(format!(
         "Data and state at the destination are untouched: a new pipeline with the id {id} would \
@@ -523,80 +546,233 @@ fn uses(document: &Value, path: &Path, id: &str, manifest: &Path) -> bool {
     }
 }
 
-fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
-    let cli = clyote_core::product::command::CLI;
-    if !clyote_core::valid_document_id(id) {
-        return Err(refused(format!("{id:?} is not a manifest id.")));
-    }
-    let base = if dir == Path::new(".") {
+/// The project at `--dir` as the paths under it start.
+fn base_of(dir: &Path) -> PathBuf {
+    if dir == Path::new(".") {
         PathBuf::new()
     } else {
         dir.to_path_buf()
+    }
+}
+
+/// What `remove pipeline` says of the manifest the pipeline at `gone` used. A command is named
+/// only when it would remove it: a file of the project that no other pipeline uses.
+fn manifest_note(dir: &Path, document: &Value, gone: &Path) -> Option<String> {
+    let cli = clyote_core::product::command::CLI;
+    let name = document.pointer("/source/manifest")?.as_str()?;
+    let base = base_of(dir);
+    let manifest = match official::source_name(name) {
+        SourceName::Official(official) => base.join(official.manifest()),
+        SourceName::Project(id) => base.join("manifests").join(id).join(MANIFEST_FILE),
+        SourceName::Unversioned(_) | SourceName::Invalid => return None,
     };
-    let folder = base.join("manifests").join(id);
-    let manifest = folder.join(MANIFEST_FILE);
-    if std::fs::symlink_metadata(&folder).is_ok_and(|metadata| metadata.is_symlink()) {
+    let unused = users_of(&base, name, &manifest, Some(gone)).is_ok_and(|users| users.is_empty());
+    if !unused || !manifest.is_file() {
+        return None;
+    }
+    let at = if base.as_os_str().is_empty() {
+        String::new()
+    } else {
+        format!(" --dir {}", quote(&dir.display().to_string()))
+    };
+    Some(format!(
+        "The manifest {name} stays: `{cli} remove manifest {name}{at}` removes a local copy \
+         nothing uses."
+    ))
+}
+
+/// The pipelines of the project at `base`, without `gone`, whose source is the manifest `name`.
+fn users_of(
+    base: &Path,
+    name: &str,
+    manifest: &Path,
+    gone: Option<&Path>,
+) -> Result<Vec<String>, Refusal> {
+    let mut users = Vec::new();
+    for path in pipeline_files(&base.join("pipelines")) {
+        if gone.is_some_and(|gone| gone.canonicalize().ok() == path.canonicalize().ok()) {
+            continue;
+        }
+        let document = read_document_value(&path, "pipeline").map_err(|_| {
+            refused(format!(
+                "{} cannot be read, so it may use the manifest {name}: fix or remove it first.",
+                path.display()
+            ))
+        })?;
+        if uses(&document, &path, name, manifest) {
+            users.push(pipeline_name(&path));
+        }
+    }
+    Ok(users)
+}
+
+/// Refuses while a pipeline uses the manifest `name`.
+fn unused(base: &Path, name: &str, manifest: &Path) -> Result<(), Refusal> {
+    let users = users_of(base, name, manifest, None)?;
+    if users.is_empty() {
+        return Ok(());
+    }
+    Err(refused(format!(
+        "the manifest {name} is used by: {}. Remove {} first.",
+        users.join(", "),
+        if users.len() == 1 { "it" } else { "them" }
+    )))
+}
+
+fn not_a_link(folder: &Path) -> Result<(), Refusal> {
+    if std::fs::symlink_metadata(folder).is_ok_and(|metadata| metadata.is_symlink()) {
         return Err(refused(format!(
             "{} is a link: remove it by hand.",
             folder.display()
         )));
     }
-    if !manifest.is_file() {
-        return Err(refused(if source::ships(id) {
-            format!("the manifest {id} ships with this binary: there is no file to remove.")
-        } else {
-            format!("no manifest named `{id}`: `{cli} list manifests` shows them.")
-        }));
-    }
+    Ok(())
+}
 
-    let mut users = Vec::new();
-    for path in pipeline_files(&base.join("pipelines")) {
-        let document = read_document_value(&path, "pipeline").map_err(|_| {
-            refused(format!(
-                "{} cannot be read, so it may use the manifest {id}: fix or remove it first.",
-                path.display()
-            ))
-        })?;
-        if uses(&document, &path, id, &manifest) {
-            users.push(pipeline_name(&path));
+/// The names that are a file of `folder` and no path out of it, each once.
+fn add_files<'a>(delete: &mut Vec<PathBuf>, folder: &Path, names: impl Iterator<Item = &'a str>) {
+    for name in names {
+        let path = folder.join(name);
+        let plain = !name.starts_with('.') && !name.contains(['/', '\\']);
+        if plain && !delete.contains(&path) && path.is_file() {
+            delete.push(path);
         }
     }
-    if !users.is_empty() {
+}
+
+/// Adds to `removal` that the entry `key` leaves the lock of the project, when it is there.
+fn unpin(removal: &mut Removal, base: &Path, key: String) -> Result<(), Refusal> {
+    let path = base.join("product.lock");
+    if without_pin(&path, &key)?.is_some() {
+        removal
+            .lines
+            .push(format!("the pin of {key} in {}", path.display()));
+        removal.unpin = Some(Unpin { path, key });
+    }
+    Ok(())
+}
+
+/// The versions of the published source `id` the project at `base` holds, the oldest first.
+fn held_versions(base: &Path, id: &str) -> Vec<String> {
+    let folder = base.join("manifests").join(official::FOLDER).join(id);
+    let mut found: Vec<String> = others(&folder, &[])
+        .into_iter()
+        .filter(|version| version.join(MANIFEST_FILE).is_file())
+        .filter_map(|version| Some(version.file_name()?.to_str()?.to_owned()))
+        .collect();
+    found.sort_by_key(|version| Version::parse(version));
+    found
+}
+
+/// The files the record beside a renamed copy of a published manifest says it brought.
+fn copied_files(folder: &Path, id: &str) -> Vec<String> {
+    let record = std::fs::read(folder.join(RECORD_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .unwrap_or_default();
+    record["sources"][id]["copied_files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A published version the project holds: its folder's listed files and its entry of the lock.
+fn plan_published(dir: &Path, official: &Official) -> Result<Removal, Refusal> {
+    let cli = clyote_core::product::command::CLI;
+    let base = base_of(dir);
+    let key = official.key();
+    let folder = base.join(official.folder());
+    let of_the_id = base
+        .join("manifests")
+        .join(official::FOLDER)
+        .join(&official.id);
+    let published = base.join("manifests").join(official::FOLDER);
+    for link in [&published, &of_the_id, &folder] {
+        not_a_link(link)?;
+    }
+    let manifest = folder.join(MANIFEST_FILE);
+    if !manifest.is_file() {
         return Err(refused(format!(
-            "the manifest {id} is used by: {}. Remove {} first.",
-            users.join(", "),
-            if users.len() == 1 { "it" } else { "them" }
+            "the project holds no {key}: `{cli} list manifests` shows what it holds."
         )));
     }
+    unused(&base, &key, &manifest)?;
+
+    let mut delete = vec![manifest];
+    let listed = held_files(&base, official).unwrap_or_default();
+    let names = listed.iter().map(|(name, _)| name.as_str());
+    add_files(&mut delete, &folder, names.chain([RECORD_FILE]));
+    let mut removal = Removal {
+        kept: others(&folder, &delete),
+        delete,
+        folders: vec![folder, of_the_id, published],
+        ..Removal::default()
+    };
+    unpin(&mut removal, &base, key)?;
+    Ok(removal)
+}
+
+fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
+    let cli = clyote_core::product::command::CLI;
+    if let SourceName::Official(official) = official::source_name(id) {
+        return plan_published(dir, &official);
+    }
+    if !clyote_core::valid_document_id(id) {
+        let published = id.strip_prefix(official::PREFIX);
+        let held = published.map(|id| held_versions(&base_of(dir), id));
+        return Err(refused(
+            match (published, held.as_ref().and_then(|held| held.last())) {
+                (Some(published), Some(version)) => format!(
+                    "{id:?} names no version: `{cli} remove manifest \
+                     official:{published}@{version}` removes the one the project holds."
+                ),
+                _ => format!("{id:?} is not a manifest id."),
+            },
+        ));
+    }
+    let base = base_of(dir);
+    let folder = base.join("manifests").join(id);
+    let manifest = folder.join(MANIFEST_FILE);
+    not_a_link(&folder)?;
+    if !manifest.is_file() {
+        return Err(refused(match held_versions(&base, id).last() {
+            Some(version) => format!(
+                "the project holds `{id}` as a published source: `{cli} remove manifest \
+                 official:{id}@{version}` removes it."
+            ),
+            None if source::ships(id) => {
+                format!("the manifest {id} ships with this binary: there is no file to remove.")
+            }
+            None => format!("no manifest named `{id}`: `{cli} list manifests` shows them."),
+        }));
+    }
+    unused(&base, id, &manifest)?;
 
     // The manifest, the files a published version of it brings with it, and what the registry
     // said of it.
     let mut delete = vec![manifest.clone()];
     let record = source_record::of(Some(&folder), id);
-    let names = record
+    let listed = record
         .versions(id)
         .iter()
-        .flat_map(|entry| entry.files.iter().map(|file| file.name.as_str()))
-        .chain([RECORD_FILE]);
-    for name in names {
-        let path = folder.join(name);
-        if !delete.contains(&path) && path.is_file() {
-            delete.push(path);
-        }
-    }
+        .flat_map(|entry| entry.files.iter().map(|file| file.name.as_str()));
+    let copied = copied_files(&folder, id);
+    let names = listed.chain(copied.iter().map(String::as_str));
+    add_files(&mut delete, &folder, names.chain([RECORD_FILE]));
     let mut removal = Removal {
         kept: others(&folder, &delete),
         delete,
         folders: vec![folder],
         ..Removal::default()
     };
-    let lock_path = base.join("product.lock");
-    if let Some((text, pin)) = without_pin(&lock_path, id)? {
-        removal
-            .lines
-            .push(format!("the pin of {pin} in {}", lock_path.display()));
-        removal.rewrite.push((lock_path, text));
-    }
+    unpin(
+        &mut removal,
+        &base,
+        format!("manifests/{id}/{MANIFEST_FILE}"),
+    )?;
     if source::ships(id) {
         removal.notes.push(format!(
             "The manifest {id} that ships with this binary stays available."
@@ -605,13 +781,13 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
     Ok(removal)
 }
 
-/// The lock file without the pin of the manifest `id`, when it has one. A lock that is there and
-/// cannot be read refuses: its pin would stay without a word.
-fn without_pin(lock_path: &Path, id: &str) -> Result<Option<(String, String)>, Refusal> {
+/// The lock file without the entry `key`, when it has one. A lock that is there and cannot be
+/// read refuses: its pin would stay without a word.
+fn without_pin(lock_path: &Path, key: &str) -> Result<Option<String>, Refusal> {
     let unreadable = || {
         refused(format!(
-            "{} cannot be read, so the pin of the manifest {id} cannot be removed: fix or delete \
-             the lock first.",
+            "{} cannot be read, so the pin of {key} cannot be removed: fix or delete the lock \
+             first.",
             lock_path.display()
         ))
     };
@@ -621,16 +797,19 @@ fn without_pin(lock_path: &Path, id: &str) -> Result<Option<(String, String)>, R
         Err(_) => return Err(unreadable()),
     };
     let mut lock: Value = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
-    let Some(manifests) = lock.get_mut("manifests") else {
-        return Ok(None);
-    };
-    let manifests = manifests.as_object_mut().ok_or_else(unreadable)?;
-    let pin = format!("manifests/{id}/{}", MANIFEST_FILE);
-    if manifests.remove(&pin).is_none() {
+    let mut found = false;
+    for section in ["manifests", "files"] {
+        let Some(entries) = lock.get_mut(section) else {
+            continue;
+        };
+        let entries = entries.as_object_mut().ok_or_else(unreadable)?;
+        found |= entries.remove(key).is_some();
+    }
+    if !found {
         return Ok(None);
     }
     let text = serde_json::to_string_pretty(&lock).expect("a lock serializes");
-    Ok(Some((format!("{text}\n"), pin)))
+    Ok(Some(format!("{text}\n")))
 }
 
 fn plan_stage(path: &Path, id: &str) -> Result<Removal, Refusal> {

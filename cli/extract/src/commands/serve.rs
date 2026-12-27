@@ -260,8 +260,6 @@ pub(super) fn terminate(pid: u32) {
 pub(super) fn terminate(_: u32) {}
 
 pub(crate) fn serve(mut args: ServeArgs) -> ExitCode {
-    // A service downloads nothing: what it reads was published with its config.
-    super::official::never_download();
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));
     }
@@ -934,7 +932,6 @@ fn status_command(exe: &Path, words: &[String], pipeline: &Path) -> ProcessComma
     // This executable again, as `clyote` whatever its file is called.
     let mut command = clyote_runtime::companion::own_command(exe);
     command
-        .env(clyote_core::product::env::SOURCES_DOWNLOAD, "off")
         .args(words)
         .arg("--json")
         .arg("--pipeline")
@@ -1008,7 +1005,6 @@ pub(super) fn idempotency_key_argument(key: &str) -> OsString {
 fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<ProcessCommand> {
     // This executable again, as `clyote` whatever its file is called.
     let mut command = clyote_runtime::companion::own_command(&exe);
-    command.env(clyote_core::product::env::SOURCES_DOWNLOAD, "off");
     command.arg("run");
     // Startup has already loaded this Pipeline document, so the child receives exactly the
     // input the service accepted.

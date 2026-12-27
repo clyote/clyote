@@ -41,17 +41,33 @@ fn words(args: &[OsString]) -> Vec<&str> {
         .collect()
 }
 
-/// The first word that is a command.
-fn command_word<'a>(words: &[&'a str]) -> Option<&'a str> {
+/// The commands of other surfaces: the word after one of them is a command too.
+const SURFACES: [&str; 3] = ["ops", "enrich", "transform"];
+
+/// The words that are commands or arguments, the options before a command and their values left
+/// out.
+fn command_words<'a>(words: &[&'a str]) -> Vec<&'a str> {
     let mut rest = words.iter();
+    let mut found = Vec::new();
     while let Some(word) = rest.next() {
         if VALUE_OPTIONS.contains(word) {
             rest.next();
         } else if !word.starts_with('-') {
-            return Some(word);
+            found.push(*word);
         }
     }
-    None
+    found
+}
+
+/// Whether the command of `words` is one no line is said after.
+fn quiet_command(words: &[&str]) -> bool {
+    let commands = command_words(words);
+    let named = |at: usize| {
+        commands
+            .get(at)
+            .is_some_and(|word| QUIET_COMMANDS.contains(word))
+    };
+    named(0) || (commands.first().is_some_and(|word| SURFACES.contains(word)) && named(1))
 }
 
 /// The value of `option`, as `option=value` or as the word after it.
@@ -85,7 +101,7 @@ pub(super) fn allowed(
         .iter()
         .any(|word| matches!(*word, "--json" | "--quiet" | "-q"))
         || value_of(&words, "--log-format") == Some("json");
-    !for_a_program && command_word(&words).is_none_or(|word| !QUIET_COMMANDS.contains(&word))
+    !for_a_program && !quiet_command(&words)
 }
 
 /// The project whose sources are counted: `--dir`, else the folder of a Pipeline file the command

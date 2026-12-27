@@ -1,6 +1,6 @@
 //! The files of a project that a publication takes: the documents under `manifests/` and
-//! `pipelines/`, the files they name (SQL, prompts, templates, label files, descriptors), and
-//! `settings.yaml`.
+//! `pipelines/`, the files they name (SQL, prompts, templates, label files, descriptors),
+//! `settings.yaml`, and with a published source every file of its version and `product.lock`.
 //!
 //! Secrets, state and data stay where they are. A file that looks like a key, or a link that
 //! leaves the project, stops the publication by name: leaving it out in silence would publish a
@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use clyote_core::config_versions::{
     Files, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, is_version_path,
 };
+use clyote_core::official::LOCK_FILE;
 use clyote_core::settings::FILE as SETTINGS_FILE;
 use clyote_runtime::pipeline_arg::{MANIFESTS, PIPELINES};
 
@@ -19,6 +20,9 @@ const TAKEN: [&str; 9] = [
 ];
 /// The deepest folder a publication reads.
 const MAX_DEPTH: usize = 16;
+/// The folder of the published versions a project holds. Every file there is taken, whatever its
+/// extension: the record of the version lists it.
+const PUBLISHED: &str = "manifests/official/";
 /// The folders where a local destination keeps rows and state.
 const STATE_FOLDERS: [&str; 2] = ["control", "data"];
 
@@ -88,6 +92,17 @@ pub(super) fn collect(folder: &Path) -> Result<Collected, String> {
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err(format!("{SETTINGS_FILE} could not be read.")),
+    }
+    // Only beside published manifests, which it pins: a project with none publishes what an
+    // earlier release reads.
+    let lock = project.root.join(LOCK_FILE);
+    if found.files.keys().any(|path| path.starts_with(PUBLISHED))
+        && let Ok(metadata) = lock.symlink_metadata()
+    {
+        if metadata.is_symlink() {
+            project.inside(&lock, LOCK_FILE)?;
+        }
+        found.take(&lock, LOCK_FILE)?;
     }
     Ok(found)
 }
@@ -173,10 +188,12 @@ fn kept_out(path: &Path, name: &str) -> Option<&'static str> {
 impl Collected {
     fn take(&mut self, path: &Path, relative: &str) -> Result<(), String> {
         let unreadable = || format!("{relative} could not be read.");
-        let taken = path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| TAKEN.contains(&extension));
+        let taken = relative.starts_with(PUBLISHED)
+            || relative == LOCK_FILE
+            || path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| TAKEN.contains(&extension));
         let metadata = std::fs::metadata(path).map_err(|_| unreadable())?;
         if !metadata.is_file() {
             self.left_out.push((relative.to_owned(), NOT_CONFIG));

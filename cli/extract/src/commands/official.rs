@@ -1,29 +1,119 @@
 //! The published sources a command brings by itself: a version a Pipeline names and the project
 //! does not hold is downloaded, checked against the SHA-256 of the index, written to
-//! `manifests/official/<id>/<version>/`, and `product.lock` keeps the digest of its manifest.
+//! `manifests/official/<id>/<version>/`, and `product.lock` keeps the digest of each of its
+//! files.
+//!
+//! What is trusted: the repository of published manifests as GitHub (or the mirror) serves it over
+//! HTTPS, when a version is first taken; `product.lock` from then on. The index is not signed.
 //!
 //! Nothing downloads in `clyote serve`, under a config location, or with
 //! `CLYOTE_SOURCES_DOWNLOAD=off`: the files are published with the config.
+use super::assets;
+use super::source_index::Published;
+use clyote_core::digest::BodyDigest;
 use clyote_core::official::{self, Official, Registry};
 use clyote_core::product::env;
 use clyote_core::{Diagnostic, diagnostic};
 use clyote_runtime::config_location;
+use serde_json::{Map, Value, json};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
-static SERVING: AtomicBool = AtomicBool::new(false);
+/// Holds the project at `bundle` while `product.lock` or a version folder is changed, so that two
+/// commands do not write over each other. The lock ends when the value is dropped, or with the
+/// process. A folder that cannot be opened is not held.
+pub(crate) fn lock_project(bundle: &Path) -> Option<std::fs::File> {
+    let folder = if bundle.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        bundle
+    };
+    let held = std::fs::File::open(folder).ok()?;
+    held.lock().ok()?;
+    Some(held)
+}
+
+/// A `product.lock` of this binary that keeps no manifest yet.
+pub(crate) fn new_lock() -> Value {
+    let mut digest = BodyDigest::new();
+    for (name, bytes) in assets::SCHEMAS {
+        digest.update(name.as_bytes());
+        digest.update(b"\0");
+        digest.update(bytes);
+    }
+    json!({"api_version": clyote_core::product::document::API_VERSION, "clyote_version": env!("CARGO_PKG_VERSION"), "schemas_sha256": digest.finalize_hex(), "manifests": {}})
+}
+
+/// Keeps the SHA-256 of every file of the version in `lock`: the manifest under `manifests`, where
+/// every release reads it, and each file under `files`.
+pub(crate) fn pin(lock: &mut Value, official: &Official, files: &[(String, String)]) {
+    let key = official.key();
+    if let Some((_, digest)) = files.iter().find(|(name, _)| name == "manifest.yaml") {
+        lock["manifests"][&key] = json!(digest);
+    }
+    if !lock["files"].is_object() {
+        lock["files"] = Value::Object(Map::new());
+    }
+    lock["files"][&key] = Value::Object(
+        files
+            .iter()
+            .map(|(name, digest)| (name.clone(), json!(digest)))
+            .collect(),
+    );
+}
+
+/// The names and digests of the files of the version the project at `bundle` holds.
+pub(crate) fn held_files(bundle: &Path, official: &Official) -> Option<Vec<(String, String)>> {
+    let record = bundle.join(official.folder()).join(official::RECORD_FILE);
+    official::record_files(&std::fs::read(record).ok()?, official)
+}
+
+/// `lock` with the files of a published source pinned: those of the download, else those the
+/// project holds. The lock of a Pipeline with no published source is left as it is.
+pub(crate) fn lock_with_pins(
+    lock: Vec<u8>,
+    bundle: &Path,
+    official: Option<&Official>,
+    published: Option<&Published>,
+) -> Vec<u8> {
+    let Some(official) = official else {
+        return lock;
+    };
+    let files = published.map_or_else(
+        || held_files(bundle, official),
+        |published| Some(digests(published)),
+    );
+    match (serde_json::from_slice::<Value>(&lock), files) {
+        (Ok(mut read), Some(files)) => {
+            pin(&mut read, official, &files);
+            text_of(&read).into_bytes()
+        }
+        _ => lock,
+    }
+}
+
+/// The names and digests of the files of a download.
+fn digests(published: &Published) -> Vec<(String, String)> {
+    published
+        .files
+        .iter()
+        .map(|file| (file.name.clone(), file.sha256.clone()))
+        .collect()
+}
+
+/// A `product.lock` as it is written.
+fn text_of(lock: &Value) -> String {
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(lock).expect("a lock serializes")
+    )
+}
 
 /// Gives the loader the way to the registry. Every surface calls it once, before it loads a
 /// Pipeline.
 pub(crate) fn install() {
     official::install(Registry { bring, newest });
-}
-
-/// The process is a service: it downloads nothing, for itself or for a child it starts.
-pub(crate) fn never_download() {
-    SERVING.store(true, Ordering::Relaxed);
 }
 
 /// One download a command needed before it could load, for the telemetry of a command that keeps
@@ -42,7 +132,7 @@ pub(crate) fn take_pulls() -> Vec<Pull> {
 }
 
 fn switched_off() -> bool {
-    SERVING.load(Ordering::Relaxed)
+    official::never_downloads()
         || std::env::var_os(env::SOURCES_DOWNLOAD).is_some_and(|value| value == "off")
 }
 
@@ -60,7 +150,10 @@ fn published_config(bundle: &Path) -> bool {
 
 /// The newest version of `id` this program supports, when the registry can tell.
 fn newest(id: &str) -> Option<String> {
-    if switched_off() {
+    // A project read from a config location asks no registry either.
+    let published = config_location::loaded_root().is_some()
+        || std::env::var_os(env::CONFIG_SNAPSHOT).is_some_and(|value| !value.is_empty());
+    if switched_off() || published {
         return None;
     }
     super::source::newest_published(id)
@@ -149,13 +242,16 @@ mod download {
 
 #[cfg(feature = "http")]
 mod download {
-    use super::{Official, PULLS, Path, Pull, SystemTime, refusal};
-    use crate::commands::source_index::{Published, RECORD_FILE, Refusal, Version};
+    use super::{
+        Official, PULLS, Path, Published, Pull, SystemTime, digests, lock_project, new_lock, pin,
+        refusal, text_of,
+    };
+    use crate::commands::source_index::{RECORD_FILE, Refusal, Version};
     use crate::commands::{source, source_pull};
+    use clyote_core::Diagnostic;
     use clyote_core::official::{self, LOCK_FILE};
-    use clyote_core::{Diagnostic, digest::sha256_hex};
     use clyote_runtime::telemetry::record_start_failure;
-    use serde_json::{Value, json};
+    use serde_json::Value;
     use std::sync::PoisonError;
 
     /// The download under the span `clyote.source.pull`: a failure ends it with the code, counts
@@ -220,8 +316,13 @@ mod download {
         let published = source_pull::with_registry(|base, fetch| {
             source_pull::version(request, base, Version::running(), fetch)
         })?;
-        let digest = sha256_hex(published.manifest());
-        if official::locked(bundle, official).is_some_and(|kept| kept != digest) {
+        // From here to the lock file, one command at a time.
+        let _project = lock_project(bundle);
+        let differs = published
+            .files
+            .iter()
+            .any(|file| official::differs_from_lock(bundle, official, &file.name, &file.sha256));
+        if differs {
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-HASH-MISMATCH",
                 format!(
@@ -232,11 +333,12 @@ mod download {
             .into());
         }
         write(bundle, official, &published)?;
-        keep(bundle, official, &digest)?;
+        keep(bundle, official, &published)?;
         Ok(())
     }
 
-    /// The files of `published` the project does not hold, the manifest last, with the record.
+    /// The files of `published` the project does not hold, the manifest last, with the record. A
+    /// version the project has no folder of is put in place whole.
     fn write(bundle: &Path, official: &Official, published: &Published) -> Result<(), Failure> {
         let folder = official.folder();
         let mut wanted: Vec<(&str, &[u8])> = Vec::new();
@@ -249,27 +351,22 @@ mod download {
             }
         }
         wanted.insert(0, (RECORD_FILE, &published.record));
-        source_pull::install(&bundle.join(&folder), &wanted)?;
+        source_pull::install_version(&bundle.join(&folder), &wanted)?;
         Ok(())
     }
 
-    /// Adds the digest to `product.lock`, when the project has one.
-    fn keep(bundle: &Path, official: &Official, digest: &str) -> Result<(), Refusal> {
-        let path = bundle.join(LOCK_FILE);
-        let Ok(bytes) = std::fs::read(&path) else {
-            return Ok(());
+    /// Adds the digests to `product.lock`, which is made when the project has none. A lock that
+    /// is not readable is left as it is.
+    fn keep(bundle: &Path, official: &Official, published: &Published) -> Result<(), Refusal> {
+        let mut lock = match std::fs::read(bundle.join(LOCK_FILE)) {
+            Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+                Ok(lock) if lock["manifests"].is_object() => lock,
+                _ => return Ok(()),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => new_lock(),
+            Err(_) => return Ok(()),
         };
-        let Ok(mut lock) = serde_json::from_slice::<Value>(&bytes) else {
-            return Ok(());
-        };
-        if !lock["manifests"].is_object() {
-            return Ok(());
-        }
-        lock["manifests"][official.key()] = json!(digest);
-        let text = format!(
-            "{}\n",
-            serde_json::to_string_pretty(&lock).expect("a lock serializes")
-        );
-        source_pull::install(bundle, &[(LOCK_FILE, text.as_bytes())])
+        pin(&mut lock, official, &digests(published));
+        source_pull::install(bundle, &[(LOCK_FILE, text_of(&lock).as_bytes())])
     }
 }

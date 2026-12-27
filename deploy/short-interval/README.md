@@ -27,16 +27,13 @@ The files assume the bundle layout `pipelines/` beside `manifests/`:
   manifests/gtfs-realtime/gtfs-realtime.pb
 ```
 
-The manifest and its descriptor are published in [clyote-sources](https://github.com/clyote/clyote-sources/tree/main/gtfs-realtime), and `create pipeline` brings them, each checked against the index:
+The manifest and its descriptor are published in [clyote-sources](https://github.com/clyote/clyote-sources/tree/main/gtfs-realtime). This example keeps them as a manifest of its own, which `create manifest --from` copies into `manifests/gtfs-realtime/`, each file checked against the index:
 
 ```sh
-clyote create pipeline transit-feeds --source gtfs-realtime --dir /etc/clyote --yes \
-  --source-value vehicle_positions_url=https://feeds.example.com/vehicle-positions \
-  --source-value trip_updates_url=https://feeds.example.com/trip-updates \
-  --source-value alerts_url=https://feeds.example.com/alerts
+clyote create manifest --from official:gtfs-realtime --dir /etc/clyote
 ```
 
-Then copy this folder's `pipelines/transit-feeds/pipeline.yaml` over the one the command wrote. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
+Then put this folder's `serve.yaml` in `/etc/clyote/` and its `pipelines/transit-feeds/pipeline.yaml` in `/etc/clyote/pipelines/transit-feeds/`, and write your three feed URLs and your bucket in it. The `clyote` binary needs the `protobuf` Cargo feature to read the feeds (`cargo build -p clyote --features protobuf`); a build without it loads the Pipeline and fails the read with `CLY-EXECUTION-UNSUPPORTED`.
 
 `clyote validate project serve.yaml` checks the serve project offline; `clyote validate pipeline pipelines/transit-feeds/pipeline.yaml` checks the Pipeline.
 

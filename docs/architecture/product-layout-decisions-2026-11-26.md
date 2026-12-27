@@ -46,6 +46,8 @@ Transport allow-lists (`network` on a Source document or inline `source` block) 
 
 Built-in destination manifests ship compiled into the binary catalog; reusable source manifests live in `<bundle>/manifests/<id>/manifest.yaml` (or are shipped under `sources/`). The older `official:` URI prefix is retired (`runnel/core/src/load/pipeline_document.rs`).
 
+Since 0.1.2 this no longer holds for published sources: they ship in their own repository, not under `sources/`, and `official:<id>@<version>` names one, held at `manifests/official/<id>/<version>/`.
+
 ## D10. Single-pipeline CLI selection
 
 `runnel` operates on Pipeline documents via `--pipeline <selector>` (or a serve project via `--serve-project`). Combined `--source` + `--pipeline` + `--destination` flags and `--project` are not part of the `runnel` CLI.

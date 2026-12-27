@@ -58,3 +58,70 @@ fn only_a_file_of_a_published_version_folder_is_one() {
         assert_eq!(of_file(Path::new(mine)), None, "{mine}");
     }
 }
+
+/// A project holding `items` 0.1.0 with a second file, and the digests of its two files.
+fn held_project() -> (std::path::PathBuf, Official, String, String) {
+    let project = std::env::temp_dir().join(format!("clyote-lock-{}", uuid::Uuid::new_v4()));
+    let version = official("items", "0.1.0");
+    let folder = project.join(version.folder());
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("manifest.yaml"), "manifest").unwrap();
+    std::fs::write(folder.join("items.pb"), "descriptor").unwrap();
+    let manifest = crate::digest::sha256_hex("manifest");
+    let descriptor = crate::digest::sha256_hex("descriptor");
+    record_of(
+        &project,
+        &version,
+        &[("manifest.yaml", &manifest), ("items.pb", &descriptor)],
+    );
+    (project, version, manifest, descriptor)
+}
+
+fn record_of(project: &Path, version: &Official, files: &[(&str, &str)]) {
+    let files: Vec<serde_json::Value> = files
+        .iter()
+        .map(|(name, digest)| serde_json::json!({"path": format!("items/0.1.0/{name}"), "sha256": digest}))
+        .collect();
+    let record = serde_json::json!({"sources": {"items": {"versions": [
+        {"version": version.version, "files": files},
+    ]}}});
+    std::fs::write(
+        project.join(version.folder()).join(RECORD_FILE),
+        record.to_string(),
+    )
+    .unwrap();
+}
+
+/// The lock keeps every file: a second file changed together with the record beside it is found,
+/// and so is a record that drops it. A lock of the earlier form, which keeps the manifest alone,
+/// still reads.
+#[test]
+fn product_lock_holds_every_file_of_a_version() {
+    let (project, version, manifest, descriptor) = held_project();
+    let lock = |files: bool| {
+        let mut lock = serde_json::json!({"manifests": {version.key(): manifest}});
+        if files {
+            lock["files"][version.key()] =
+                serde_json::json!({"manifest.yaml": manifest, "items.pb": descriptor});
+        }
+        std::fs::write(project.join(LOCK_FILE), lock.to_string()).unwrap();
+    };
+    lock(false);
+    verify(&project, &version).unwrap();
+    lock(true);
+    verify(&project, &version).unwrap();
+
+    std::fs::write(project.join(version.folder()).join("items.pb"), "other").unwrap();
+    let other = crate::digest::sha256_hex("other");
+    record_of(
+        &project,
+        &version,
+        &[("manifest.yaml", &manifest), ("items.pb", &other)],
+    );
+    assert_eq!(verify(&project, &version).unwrap_err().code, EDITED);
+    record_of(&project, &version, &[("manifest.yaml", &manifest)]);
+    assert_eq!(verify(&project, &version).unwrap_err().code, EDITED);
+    lock(false);
+    verify(&project, &version).unwrap();
+    let _ = std::fs::remove_dir_all(&project);
+}

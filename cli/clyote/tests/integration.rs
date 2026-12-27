@@ -33,6 +33,11 @@ mod argument_refusals;
 #[path = "unreachable_host.rs"]
 mod unreachable_host;
 
+// A service downloads no published source.
+#[cfg(all(feature = "http", feature = "localfs", feature = "transform"))]
+#[path = "published_serve.rs"]
+mod published_serve;
+
 // `clyote update` and the daily line, through the binary.
 #[cfg(feature = "http")]
 #[path = "update.rs"]
