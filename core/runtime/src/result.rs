@@ -652,6 +652,9 @@ pub fn run_result_value_with(
     if !manifest.publication_warnings.is_empty() {
         result["publication_warnings"] = serde_json::json!(manifest.publication_warnings);
     }
+    if !manifest.table_folders.is_empty() {
+        result["table_folders"] = serde_json::json!(manifest.table_folders);
+    }
     // Published at checkpoints, so visible whatever the run's status.
     if !manifest.checkpoint_outputs.is_empty() {
         result["checkpoint_outputs"] = manifest.checkpoint_outputs.iter().map(object).collect();

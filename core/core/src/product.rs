@@ -182,6 +182,8 @@ pub mod event {
     pub const RUN_DEDUP_REFUSED: &str = "clyote_run_dedup_refused";
     /// What one run read and wrote of a table it merged one file at a time.
     pub const RUN_MERGED_BY_FILE: &str = "clyote_run_merged_by_file";
+    /// Where the table of one stream is written, and what became of it.
+    pub const TABLE_FOLDER: &str = "clyote_table_folder";
     /// A stream that does not paginate got a response that says there is more.
     pub const MORE_PAGES: &str = "clyote_more_pages";
     /// A stream's cursor cannot be read in some records, loses records or repeats them.

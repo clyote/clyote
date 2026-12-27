@@ -799,6 +799,7 @@ fn run() -> Value {
                 ("dedup_deltas", json!({"type": "boolean"})),
                 ("partition_retries", json!({"type": "object"})),
                 ("publication_warnings", json!({"type": "array"})),
+                ("table_folders", json!({"type": "object"})),
                 (
                     "checkpoint_outputs",
                     json!({"type": "array", "items": {"type": "object"}}),

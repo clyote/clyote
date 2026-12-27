@@ -1216,6 +1216,7 @@ fn publish_after_run_inner<C: CommitControlPort>(
     let raw_pending = {
         let pending = !raw.pending_events.is_empty();
         let reasons = pending_reasons(&raw.pending_events);
+        manifest.table_folders.extend(raw.folders.clone());
         raw.emit_pending_events();
         if pending {
             let next = if reasons.contains(clyote_object_store::flat_parts::NAME_TAKEN) {
@@ -1231,7 +1232,9 @@ fn publish_after_run_inner<C: CommitControlPort>(
                 .publication_warnings
                 .push(format!("Flat parts publication pending{reasons}. {next}"));
         }
-        pending
+        // Events wait for the tables where the document asks for them. A Pipeline that never
+        // wrote `layout` got them without any, and keeps getting them.
+        pending && crate::flat_parts::spells_flat_parts(loaded)
     };
     #[cfg(all(
         any(feature = "gcs", feature = "localfs", feature = "object"),

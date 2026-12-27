@@ -991,6 +991,8 @@ pub enum FlatPartsOutcome {
 pub struct StreamPublication {
     pub stream: String,
     pub outcome: Result<FlatPartsOutcome, &'static str>,
+    /// The prefix of the store the stream's table is written under, when it got that far.
+    pub folder: Option<String>,
 }
 
 /// Publish every stream of `target` from the pipeline's current commit pointer. The pointer is
@@ -1020,22 +1022,28 @@ where
     Ok(target
         .streams
         .iter()
-        .map(|stream| StreamPublication {
-            stream: stream.key.clone(),
-            outcome: publish_stream(
+        .map(|stream| {
+            let mut folder = None;
+            let outcome = publish_stream(
                 control,
                 data,
                 target,
                 stream,
                 &committed,
                 &mut unrecorded,
+                &mut folder,
                 timeout,
             )
             .map_err(|error| match error {
                 Failure::NameTaken => NAME_TAKEN,
                 Failure::FolderOwned => clyote_core::raw_names::RAW_FOLDER_OWNED,
                 Failure::Commit(error) => clyote_core::commit::safe_commit_error(&error),
-            }),
+            });
+            StreamPublication {
+                stream: stream.key.clone(),
+                outcome,
+                folder,
+            }
         })
         .collect())
 }
@@ -1336,6 +1344,7 @@ fn publish_stream<C, D>(
     stream: &FlatStream,
     committed: &Committed<'_>,
     unrecorded: &mut Option<Area>,
+    written_to: &mut Option<String>,
     timeout: Duration,
 ) -> Result<FlatPartsOutcome, Failure>
 where
@@ -1370,6 +1379,7 @@ where
             };
         }
     }
+    *written_to = Some(state.folder(target.prefix, target.raw_path, &stream.dir));
     // Whatever is written is claimed first, and a folder of another owner is never written.
     let names = BTreeMap::from([(stream.key.clone(), stream.dir.clone())]);
     let claimed = claim::claim_folder(

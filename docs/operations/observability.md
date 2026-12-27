@@ -256,7 +256,7 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
 `clyote_more_pages`, `clyote_cursor_warning`, `clyote_source_warning`, `clyote_parallel_adjusted`,
-`clyote_secret_expiring`,
+`clyote_secret_expiring`, `clyote_table_folder`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
 `clyote_destination_retry`, `clyote_destination_cleanup_failed`, `clyote_step_failed`,

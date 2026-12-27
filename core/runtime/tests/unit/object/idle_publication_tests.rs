@@ -536,6 +536,7 @@ fn an_idle_run_caps_events_at_the_verified_snapshot_run_when_a_commit_interleave
                 } else {
                     Vec::new()
                 },
+                ..Default::default()
             },
             |_, _, _, _| crate::iceberg_publication::AfterCommit {
                 durable: true,

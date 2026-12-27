@@ -237,13 +237,15 @@ pub struct AfterCommit {
     pub published: usize,
     /// One event per stream left pending, for the caller to log.
     pub pending_events: Vec<serde_json::Value>,
+    /// The address of each stream's table, by stream key.
+    pub folders: std::collections::BTreeMap<String, String>,
 }
 
 impl AfterCommit {
     fn pending(run_id: &str, reason: &str) -> Self {
         Self {
-            published: 0,
             pending_events: vec![pending_event(run_id, None, reason)],
+            ..Self::default()
         }
     }
 
@@ -425,6 +427,31 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
         Err(reason) => Some(format!(
             "table {folder}: not up to date ({reason}); the next run of the pipeline finishes it"
         )),
+    }
+}
+
+/// Say what became of one table: a line for a person at a terminal, else an event.
+fn say_folder(publication: &StreamPublication, folder: &str) {
+    let Some(line) = folder_line(publication, folder) else {
+        return;
+    };
+    let severity = if publication.outcome.is_ok() {
+        "INFO"
+    } else {
+        "WARNING"
+    };
+    if crate::view::for_people() {
+        if crate::log::enabled(severity) {
+            clyote_core::errln!("{line}");
+        }
+    } else {
+        crate::log::emit(&serde_json::json!({
+            "severity": severity,
+            "message": clyote_core::product::event::TABLE_FOLDER,
+            "stream": publication.stream,
+            "object": folder,
+            "warning": line,
+        }));
     }
 }
 
@@ -697,20 +724,22 @@ fn publish_view(
     };
     match publish_flat_parts(control, data, target, TIMEOUT) {
         Ok(publications) => {
+            let mut folders = std::collections::BTreeMap::new();
             for (publication, stream) in publications.iter().zip(target.streams) {
-                let below = published_prefix(
-                    target.prefix,
-                    Area::Data,
-                    stream.home.as_deref().unwrap_or(target.raw_path),
-                    &stream.dir,
-                );
+                let below = publication.folder.clone().unwrap_or_else(|| {
+                    published_prefix(
+                        target.prefix,
+                        Area::Data,
+                        stream.home.as_deref().unwrap_or(target.raw_path),
+                        &stream.dir,
+                    )
+                });
                 let folder = match base {
                     Some(base) => base.join(&below).display().to_string(),
                     None => format!("{uri_root}{below}"),
                 };
-                if let Some(line) = folder_line(publication, &folder) {
-                    clyote_core::errln!("{line}");
-                }
+                say_folder(publication, &folder);
+                folders.insert(publication.stream.clone(), folder);
             }
             AfterCommit {
                 published: publications
@@ -731,15 +760,16 @@ fn publish_view(
                         Some(pending_event(run_id, Some(&publication.stream), reason))
                     })
                     .collect(),
+                folders,
             }
         }
         Err(error) => AfterCommit {
-            published: 0,
             pending_events: vec![pending_event(
                 run_id,
                 None,
                 clyote_core::commit::safe_commit_error(&error),
             )],
+            ..AfterCommit::default()
         },
     }
 }

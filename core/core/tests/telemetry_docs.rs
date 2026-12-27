@@ -137,6 +137,7 @@ const DOCUMENTED_ONLY: &[(&str, &str)] = &[];
 const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_run_dedup_refused", "core/core/src/product.rs"),
     ("clyote_run_merged_by_file", "core/core/src/product.rs"),
+    ("clyote_table_folder", "core/core/src/product.rs"),
     ("clyote_more_pages", "core/core/src/product.rs"),
     ("clyote_cursor_warning", "core/core/src/product.rs"),
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),

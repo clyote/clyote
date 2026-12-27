@@ -172,6 +172,7 @@ pub fn external_run_manifest(
         run_progress: None,
         idle: None,
         publication_warnings: Vec::new(),
+        table_folders: Default::default(),
         partition_retries: Default::default(),
         repair_stop: None,
         step_failure: None,

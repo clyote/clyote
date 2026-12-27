@@ -1719,6 +1719,32 @@ mod events {
         );
     }
 
+    // A Pipeline that never wrote `layout` got its events without any table, and keeps getting
+    // them when the tables cannot be written.
+    #[test]
+    fn a_pipeline_without_a_layout_announces_its_rows_when_the_tables_cannot_be_written() {
+        let mut loaded = with_events(loaded_with(PIPELINE, "append", false, false, false));
+        let mut destination: Value = serde_json::from_slice(&loaded.destination_bytes).unwrap();
+        destination.as_object_mut().unwrap().remove("layout");
+        loaded.destination_bytes = serde_json::to_vec(&destination).unwrap();
+        let bucket = Bucket::default();
+        bucket.refuse_copies.store(true, Ordering::Relaxed);
+        let mut published = Published::default();
+        let manifest = run_and_publish(
+            &bucket,
+            &loaded,
+            "run-1",
+            0,
+            json!([{"id": 1}]),
+            &mut published,
+        );
+        assert!(
+            !manifest.publication_warnings.is_empty(),
+            "the publication of the tables is reported as pending"
+        );
+        assert!(!published.keys.is_empty());
+    }
+
     // The rule this pins: events announce committed rows. An overwrite stream's raw prefix holds
     // the newest view only, so a consumer treats an event as a signal to read the raw prefix
     // again, not as a promise that its row is there. Run 1's raw copy never happens: run 2's
