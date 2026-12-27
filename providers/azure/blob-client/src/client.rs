@@ -36,11 +36,11 @@ const SMALL_REPLY_BYTES: usize = 64 * 1024;
 const LIST_REPLY_BYTES: usize = 16 * 1024 * 1024;
 /// The component the client names in the events it says.
 const COMPONENT: &str = "azure_blob";
-/// The step of the abort of a copy that is still pending at the deadline.
+/// The step of the cleanup of a copy that did not succeed: its abort and the removal of its blob.
 const COPY_ABORT_STEP: &str = "copy_abort";
 /// How often a pending copy is polled.
 const COPY_POLL_INTERVAL: Duration = Duration::from_millis(200);
-/// How long an abort of a pending copy may take.
+/// How long the cleanup of a copy may take.
 const COPY_ABORT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The blob a write-access check puts one uncommitted block to. An uncommitted block creates no blob.
 const ACCESS_PROBE_BLOB: &str = "clyote-write-probe";
@@ -68,6 +68,66 @@ impl Condition {
                 headers.insert("if-match".to_owned(), etag.clone());
             }
         }
+    }
+}
+
+/// A copy this client asked for: the encoded path of its source, and its ID once the service gave
+/// one.
+struct StartedCopy<'a> {
+    source_path: &'a str,
+    id: Option<&'a str>,
+}
+
+impl StartedCopy<'_> {
+    /// The generation of the blob that `properties` describe when it is what this copy left behind:
+    /// the copy failed or was aborted, the blob holds no byte, and it is this copy's by its ID, or
+    /// by its source when no ID is known. Only such a blob is removed.
+    fn leftover(&self, properties: &Reply) -> Option<u64> {
+        let ended = matches!(
+            properties.header("x-ms-copy-status"),
+            Some("failed" | "aborted")
+        );
+        let empty = properties.header("content-length") == Some("0");
+        let own = match self.id {
+            Some(id) => properties.header("x-ms-copy-id") == Some(id),
+            None => copied_from(properties, self.source_path),
+        };
+        (ended && empty && own)
+            .then(|| generation_of_reply(properties))
+            .flatten()
+    }
+}
+
+/// Whether `properties` name the blob at the encoded `source_path` as the source of the copy. The
+/// service leaves the signature of a shared access signature out of that URL, so only the paths are
+/// compared, decoded.
+fn copied_from(properties: &Reply, source_path: &str) -> bool {
+    properties
+        .header("x-ms-copy-source")
+        .and_then(|source| url::Url::parse(source).ok())
+        .is_some_and(|source| percent_decoded(source.path()) == percent_decoded(source_path))
+}
+
+fn percent_decoded(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| text.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        out.push(escaped.unwrap_or(bytes[at]));
+        at += if escaped.is_some() { 3 } else { 1 };
+    }
+    out
+}
+
+/// The class of a request that got no answer.
+fn class_of_transport(error: &ExecutionError) -> StorageClass {
+    match error {
+        ExecutionError::Deadline => StorageClass::Timeout,
+        _ => StorageClass::Transport,
     }
 }
 
@@ -534,64 +594,184 @@ impl<H: HttpPort + Send> AzureBlobClient<H> {
         }
     }
 
-    /// Waits for a pending copy of `blob` to finish, polling its properties until the deadline. A
-    /// copy still pending at the deadline is aborted and the call fails: its outcome is then not
-    /// known to the caller, as with any unanswered write.
+    /// Waits for a pending copy to `blob` to finish, polling its properties until the deadline. A
+    /// copy that fails, is aborted, is still pending at the deadline or cannot be polled fails the
+    /// call, and what it left at the destination is removed.
     fn await_copy(
         &mut self,
         container: &str,
         blob: &str,
-        copy_id: Option<String>,
+        copy: &StartedCopy<'_>,
         deadline: Instant,
     ) -> Result<u64, CommitError> {
-        loop {
+        // The properties that show the copy ended without success, when the wait sees them.
+        let ended = loop {
             std::thread::sleep(COPY_POLL_INTERVAL);
             let Ok(timeout) = remaining(deadline) else {
-                break;
+                break None;
             };
-            let reply = self
-                .head_blob(container, blob, Condition::None, timeout)
-                .map_err(|_| CommitError::StoreFailure)?;
+            let Ok(reply) = self.head_blob(container, blob, Condition::None, timeout) else {
+                break None;
+            };
             if reply.status == 200 {
-                return match reply.header("x-ms-copy-status") {
+                match reply.header("x-ms-copy-status") {
                     Some("pending") => continue,
-                    Some("success") => generation_of_reply(&reply).ok_or(CommitError::StoreFailure),
-                    _ => Err(CommitError::StoreFailure),
-                };
+                    Some("success") => {
+                        return generation_of_reply(&reply).ok_or(CommitError::StoreFailure);
+                    }
+                    Some("failed" | "aborted") => break Some(reply),
+                    _ => return Err(CommitError::StoreFailure),
+                }
             }
             // The destination may not be visible yet; any other answer ends the wait.
             if reply.kind() != Kind::Missing {
-                return Err(CommitError::StoreFailure);
+                break None;
             }
+        };
+        let abort = ended.is_none();
+        self.discard_copy(container, blob, copy, abort, ended);
+        Err(CommitError::StoreFailure)
+    }
+
+    /// Clears what a copy that did not succeed leaves: with `abort`, a copy that may still be
+    /// pending is aborted; then the empty blob at the destination is removed, or it would hold the
+    /// name for good. `seen` is the destination's properties, when they are already known. A cleanup
+    /// that fails changes no answer: it is said once, with its step and the class of the answer,
+    /// never its text, and the next copy to this name meets what stayed.
+    fn discard_copy(
+        &mut self,
+        container: &str,
+        blob: &str,
+        copy: &StartedCopy<'_>,
+        abort: bool,
+        seen: Option<Reply>,
+    ) {
+        let deadline = Instant::now() + COPY_ABORT_TIMEOUT;
+        let mut failed = None;
+        if abort && let Some(id) = copy.id {
+            failed = self.abort_copy(container, blob, id, deadline).err();
         }
-        if let Some(copy_id) = copy_id {
-            let path = self.endpoint.resource_path(container, Some(blob));
-            let mut headers = BTreeMap::new();
-            headers.insert("x-ms-copy-action".to_owned(), "abort".to_owned());
-            // The outcome of the abort changes nothing: the call fails either way. An abort that
-            // fails is said once, with its step and the class of the answer, never its text.
-            let aborted = self.send(
+        let properties = seen.or_else(|| {
+            let answer = remaining(deadline)
+                .and_then(|timeout| self.head_blob(container, blob, Condition::None, timeout));
+            match answer {
+                Ok(reply) if reply.status == 200 => return Some(reply),
+                Ok(reply) if reply.kind() == Kind::Missing => {}
+                Ok(reply) => {
+                    failed.get_or_insert(class_of_status(reply.status));
+                }
+                Err(error) => {
+                    failed.get_or_insert(class_of_transport(&error));
+                }
+            }
+            None
+        });
+        if let Some(generation) = properties.and_then(|reply| copy.leftover(&reply))
+            && let Err(class) = self.remove_leftover(container, blob, generation, deadline)
+        {
+            failed.get_or_insert(class);
+        }
+        if let Some(class) = failed {
+            cleanup_failed(COMPONENT, COPY_ABORT_STEP, class);
+        }
+    }
+
+    /// Abort Copy Blob of the pending copy `copy_id` to `blob`.
+    fn abort_copy(
+        &mut self,
+        container: &str,
+        blob: &str,
+        copy_id: &str,
+        deadline: Instant,
+    ) -> Result<(), StorageClass> {
+        let path = self.endpoint.resource_path(container, Some(blob));
+        let mut headers = BTreeMap::new();
+        headers.insert("x-ms-copy-action".to_owned(), "abort".to_owned());
+        let answer = remaining(deadline).and_then(|timeout| {
+            self.send(
                 Call {
                     method: HttpMethod::Put,
                     path,
-                    query: vec![query("comp", "copy"), query("copyid", &copy_id)],
+                    query: vec![query("comp", "copy"), query("copyid", copy_id)],
                     headers,
                     body: Some(Vec::new()),
                 },
                 SMALL_REPLY_BYTES,
-                COPY_ABORT_TIMEOUT,
-            );
-            let class = match aborted {
-                Ok(reply) if (200..300).contains(&reply.status) => None,
-                Ok(reply) => Some(class_of_status(reply.status)),
-                Err(ExecutionError::Deadline) => Some(StorageClass::Timeout),
-                Err(_) => Some(StorageClass::Transport),
-            };
-            if let Some(class) = class {
-                cleanup_failed(COMPONENT, COPY_ABORT_STEP, class);
-            }
+                timeout,
+            )
+        });
+        match answer {
+            Ok(reply) if (200..300).contains(&reply.status) => Ok(()),
+            Ok(reply) => Err(class_of_status(reply.status)),
+            Err(error) => Err(class_of_transport(&error)),
         }
-        Err(CommitError::StoreFailure)
+    }
+
+    /// Delete Blob of what a copy left, only at the ETag it was seen with. A blob already gone is
+    /// removed.
+    fn remove_leftover(
+        &mut self,
+        container: &str,
+        blob: &str,
+        generation: u64,
+        deadline: Instant,
+    ) -> Result<(), StorageClass> {
+        let answer = remaining(deadline)
+            .and_then(|timeout| self.delete_blob_at(container, blob, generation, timeout));
+        match answer {
+            Ok(reply) if reply.status == 202 || reply.kind() == Kind::Missing => Ok(()),
+            Ok(reply) => Err(class_of_status(reply.status)),
+            Err(error) => Err(class_of_transport(&error)),
+        }
+    }
+
+    /// Looks at a destination that a create-only copy found taken: `true` when its name is free
+    /// now. The empty blob that a failed or aborted copy from this source left is removed, and a
+    /// copy from this source that is still pending is waited for. Any other blob stays.
+    fn free_destination(
+        &mut self,
+        container: &str,
+        blob: &str,
+        source_path: &str,
+        deadline: Instant,
+    ) -> Result<bool, CommitError> {
+        let reply = self
+            .head_blob(
+                container,
+                blob,
+                Condition::None,
+                remaining_commit(deadline)?,
+            )
+            .map_err(|_| CommitError::StoreFailure)?;
+        if reply.status != 200 {
+            // Gone since the copy was refused: the name is free. Any other answer is tried again.
+            return if reply.kind() == Kind::Missing {
+                Ok(true)
+            } else {
+                Err(CommitError::StoreFailure)
+            };
+        }
+        if !copied_from(&reply, source_path) {
+            return Ok(false);
+        }
+        if reply.header("x-ms-copy-status") == Some("pending") {
+            let copy = StartedCopy {
+                source_path,
+                id: reply.header("x-ms-copy-id"),
+            };
+            self.await_copy(container, blob, &copy, deadline)?;
+            return Ok(false);
+        }
+        let copy = StartedCopy {
+            source_path,
+            id: None,
+        };
+        let Some(generation) = copy.leftover(&reply) else {
+            return Ok(false);
+        };
+        self.remove_leftover(container, blob, generation, deadline)
+            .map(|()| true)
+            .map_err(|_| CommitError::StoreFailure)
     }
 }
 
@@ -838,8 +1018,8 @@ impl<H: HttpPort + Send> StorageClient for AzureBlobClient<H> {
     }
 
     /// Copy Blob of the source at exactly its generation's ETag, to a destination that must not
-    /// exist. A synchronous copy answers `success`; a pending one is polled until the deadline.
-    /// `None` when the destination already exists.
+    /// exist. A synchronous copy answers `success`; a pending one is polled until the deadline. A
+    /// copy that does not succeed leaves no blob behind. `None` when the destination already exists.
     fn copy_object_create_only(
         &mut self,
         bucket: &str,
@@ -868,49 +1048,68 @@ impl<H: HttpPort + Send> StorageClient for AzureBlobClient<H> {
         );
         Condition::Absent.apply(&mut headers);
         let path = self.endpoint.resource_path(bucket, Some(destination));
-        let reply = self
-            .send(
-                Call {
-                    method: HttpMethod::Put,
-                    path,
-                    query: Vec::new(),
-                    headers,
-                    body: Some(Vec::new()),
-                },
-                SMALL_REPLY_BYTES,
-                remaining_commit(deadline)?,
-            )
-            .map_err(|_| CommitError::StoreFailure)?;
-        if reply.status == 202 {
-            return match reply.header("x-ms-copy-status") {
-                Some("success") => generation_of_reply(&reply)
-                    .map(Some)
-                    .ok_or(CommitError::StoreFailure),
-                Some("pending") => {
-                    let copy_id = reply.header("x-ms-copy-id").map(str::to_owned);
-                    self.await_copy(bucket, destination, copy_id, deadline)
-                        .map(Some)
-                }
-                _ => Err(CommitError::StoreFailure),
-            };
-        }
-        match reply.kind() {
-            // The destination exists (If-None-Match), or the source ETag changed. The source's own
-            // ETag tells the two apart: it still matches, so the destination is the reason.
-            Kind::Condition => {
-                let source_still_matches = Condition::Match(etag_of_generation(source_generation));
-                match self.head_blob(
-                    bucket,
-                    source,
-                    source_still_matches,
+        let mut freed = false;
+        loop {
+            let reply = self
+                .send(
+                    Call {
+                        method: HttpMethod::Put,
+                        path: path.clone(),
+                        query: Vec::new(),
+                        headers: headers.clone(),
+                        body: Some(Vec::new()),
+                    },
+                    SMALL_REPLY_BYTES,
                     remaining_commit(deadline)?,
-                ) {
-                    Ok(check) if check.status == 200 => Ok(None),
-                    _ => Err(CommitError::InvalidPreparedOutput),
-                }
+                )
+                .map_err(|_| CommitError::StoreFailure)?;
+            if reply.status == 202 {
+                let copy = StartedCopy {
+                    source_path: &source_path,
+                    id: reply.header("x-ms-copy-id"),
+                };
+                return match reply.header("x-ms-copy-status") {
+                    Some("success") => generation_of_reply(&reply)
+                        .map(Some)
+                        .ok_or(CommitError::StoreFailure),
+                    Some("pending") => self
+                        .await_copy(bucket, destination, &copy, deadline)
+                        .map(Some),
+                    Some("failed" | "aborted") => {
+                        self.discard_copy(bucket, destination, &copy, false, None);
+                        Err(CommitError::StoreFailure)
+                    }
+                    _ => Err(CommitError::StoreFailure),
+                };
             }
-            Kind::Missing => Err(CommitError::InvalidPreparedOutput),
-            _ => Err(CommitError::StoreFailure),
+            match reply.kind() {
+                // The destination exists (If-None-Match), or the source ETag changed. The source's
+                // own ETag tells the two apart: it still matches, so the destination is the reason.
+                Kind::Condition => {}
+                Kind::Missing => return Err(CommitError::InvalidPreparedOutput),
+                _ => return Err(CommitError::StoreFailure),
+            }
+            let source_still_matches = Condition::Match(etag_of_generation(source_generation));
+            match self.head_blob(
+                bucket,
+                source,
+                source_still_matches,
+                remaining_commit(deadline)?,
+            ) {
+                Ok(check) if check.status == 200 => {}
+                Ok(check) if matches!(check.kind(), Kind::Missing | Kind::Condition) => {
+                    return Err(CommitError::InvalidPreparedOutput);
+                }
+                // The service did not say: the copy is tried again, the output is not wrong.
+                _ => return Err(CommitError::StoreFailure),
+            }
+            if !self.free_destination(bucket, destination, &source_path, deadline)? {
+                return Ok(None);
+            }
+            // One more copy to a name just freed; freed twice, it is left to the next try.
+            if std::mem::replace(&mut freed, true) {
+                return Err(CommitError::StoreFailure);
+            }
         }
     }
 
