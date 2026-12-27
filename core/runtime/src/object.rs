@@ -388,6 +388,9 @@ fn claim_raw_folders(
     if (!flat_parts || loaded.table_home.is_some()) && !loaded.plan.lands_files() {
         return Ok(());
     }
+    if place_refused(loaded, control) {
+        return Ok(());
+    }
     clyote_core::raw_names::claim_raw_folders(
         control,
         &loaded.pipeline_id,
@@ -397,6 +400,21 @@ fn claim_raw_folders(
     )
     .and_then(|()| claim_local_folders(loaded, flat_parts))
     .map_err(|refusal| refused_folder(loaded, run_id, &loaded.raw_path(), refusal))
+}
+
+/// Whether the store refuses the place of the Pipeline's records (`CLY-CONTROL-MOVED`). Nothing
+/// is claimed in such a place: the run goes on to its own first read, which reports it.
+fn place_refused(
+    loaded: &clyote_core::ValidatedConfiguration,
+    control: &mut impl clyote_core::commit::CommitControlPort,
+) -> bool {
+    matches!(
+        control.read(
+            &clyote_core::commit::pointer_path(&loaded.pipeline_id),
+            std::time::Duration::from_secs(30),
+        ),
+        Err(clyote_core::commit::CommitError::ControlMoved)
+    )
 }
 
 /// Claim `data/<folder>/<table>/` for the run's streams before the source is read. A folder that
@@ -426,7 +444,8 @@ fn claim_data_folder(
         &loaded.pipeline_id,
         &streams,
         TIMEOUT,
-    ) {
+    ) || place_refused(loaded, control)
+    {
         return Ok(());
     }
     // Pipelines that each keep their own control state meet only in the folders.
