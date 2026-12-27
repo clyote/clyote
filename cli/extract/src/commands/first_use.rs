@@ -5,6 +5,8 @@
 
 use std::path::Path;
 
+use clyote_runtime::config_location;
+use clyote_runtime::pipeline_arg::{PipelineName, Places, Selection, select};
 use clyote_runtime::source_names::{self, Known};
 
 use super::{official, source, source_index};
@@ -41,6 +43,30 @@ pub(crate) fn find(name: &str, project: &Path) -> Known {
         return Known::Unsure;
     }
     listed(name)
+}
+
+/// The source a command with `--sample` means by `name`: the word itself, when no Pipeline has it
+/// and a source does. Says so in one line, which begins what the command is `doing`. A Pipeline of
+/// that name always wins.
+pub(crate) fn source_meant(name: &PipelineName, doing: &str, json: bool) -> Option<String> {
+    let word = match (&name.name, name.selector.select.as_slice()) {
+        (Some(word), []) | (None, [word]) => word,
+        _ => return None,
+    };
+    if config_location::is_set() {
+        return None;
+    }
+    let unknown = matches!(
+        select(&Places::of_process(), Some(word)),
+        Selection::Unknown { .. }
+    );
+    if !unknown || find(word, Path::new("")) != Known::Source {
+        return None;
+    }
+    if !json {
+        eprintln!("No pipeline is named `{word}`: {doing} the source `{word}`.");
+    }
+    Some(word.clone())
 }
 
 #[cfg(feature = "http")]

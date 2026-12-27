@@ -156,6 +156,19 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         telemetry.shutdown();
         return ExitCode::from(code);
     }
+    // `run NAME --sample` of a source that no Pipeline is named for samples the source.
+    let mut name = name;
+    if args.sample
+        && args.pipeline.is_none()
+        && !args.all
+        && args.stage.is_none()
+        && !args.with_enrich
+        && args.from.source.is_none()
+        && let Some(source) = super::first_use::source_meant(&name, "sampling", args.json)
+    {
+        args.from.source = Some(source);
+        name = PipelineName::default();
+    }
     // A source read alone names no Pipeline, so none is looked for.
     if args.from.source.is_some() {
         let code = super::samples::source::run(&name, args, &telemetry);

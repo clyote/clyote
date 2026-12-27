@@ -5,9 +5,12 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clyote_core::product::command::CLI;
+use clyote_core::transform::{Tool, stages};
 use clyote_runtime::companion::{self, TRANSFORM, forward};
 use clyote_runtime::exit::EXIT_NOT_STARTED;
-use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector};
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, shell_word};
+use serde_json::Value;
 
 #[derive(clap::Args)]
 pub(crate) struct QueryArgs {
@@ -18,11 +21,7 @@ pub(crate) struct QueryArgs {
     #[arg(short = 's', long = "select", value_name = "PIPELINE[.PART]")]
     select: Option<String>,
     /// One SELECT over the committed tables.
-    #[arg(
-        value_name = "SQL",
-        required_unless_present_any = ["file", "select", "source"],
-        conflicts_with = "file"
-    )]
+    #[arg(value_name = "SQL", conflicts_with = "file")]
     sql: Option<String>,
     /// Read the SELECT from this file.
     #[arg(long, value_name = "FILE")]
@@ -90,15 +89,89 @@ fn after_select(args: &mut QueryArgs) -> Result<(), &'static str> {
             "`-s` and the position both name the pipeline: give one."
         });
     }
-    if args.sql.is_none() && args.file.is_none() {
-        return Err("`query` needs one SELECT, after the pipeline or in `--file`.");
-    }
     Ok(())
+}
+
+/// The most tables named to a person who gave no SELECT.
+const MOST_TABLES: usize = 20;
+
+/// The tables a SELECT over `pipeline` asks: its streams, and what its stages write.
+fn tables_of(pipeline: &Value) -> Vec<&str> {
+    let streams = [
+        pipeline.get("streams"),
+        pipeline.pointer("/extract/streams"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_array)
+    .flatten()
+    .filter_map(|stream| stream.get("name").and_then(Value::as_str));
+    let written = Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(pipeline, tool))
+        .filter_map(|stage| stage.value.get("outputs")?.as_object())
+        .flat_map(|outputs| outputs.keys().map(String::as_str));
+    let mut tables: Vec<&str> = Vec::new();
+    for table in streams.chain(written) {
+        if !tables.contains(&table) {
+            tables.push(table);
+        }
+    }
+    tables
+}
+
+/// What `query` says when it was given no SELECT: the `tables` that can be asked and one command
+/// to copy. `asked` is what names the pipeline or the source in that command.
+fn select_needed(name: &str, asked: &str, tables: &[&str]) -> String {
+    let mut message = "`query` needs one SELECT, after the pipeline or in `--file`.".to_owned();
+    let Some(first) = tables.first() else {
+        return format!(
+            "{message}\nFor example:\n  {CLI} query {asked} \"SELECT * FROM a_table LIMIT 10\""
+        );
+    };
+    let listed = tables[..tables.len().min(MOST_TABLES)].join(", ");
+    let more = tables.len().saturating_sub(MOST_TABLES);
+    let more = if more > 0 {
+        format!(" and {more} more")
+    } else {
+        String::new()
+    };
+    let plain = !first.starts_with(|c: char| c.is_ascii_digit())
+        && first
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    let select = if plain {
+        format!("\"SELECT * FROM {first} LIMIT 10\"")
+    } else {
+        shell_word(&format!(
+            "SELECT * FROM \"{}\" LIMIT 10",
+            first.replace('"', "\"\"")
+        ))
+    };
+    message.push_str(&format!(
+        "\nTables of `{name}`: {listed}{more}.\nFor example:\n  {CLI} query {asked} {select}"
+    ));
+    message
 }
 
 pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
     if let Err(message) = after_select(&mut args) {
         return Refused::Said(message.to_owned()).print(globals.json);
+    }
+    // `query NAME --sample` of a source that no Pipeline is named for asks the source's sample.
+    if args.sample && args.source.is_none() {
+        let given = PipelineName {
+            name: args.name.clone(),
+            selector: Selector {
+                select: args.select.clone().into_iter().collect(),
+            },
+        };
+        let doing = "reading the sample of";
+        if let Some(source) = super::first_use::source_meant(&given, doing, globals.json) {
+            args.source = Some(source);
+            args.name = None;
+            args.select = None;
+        }
     }
     if let Some(asked) = args.source.clone() {
         return run_source(&asked, &args, globals);
@@ -117,6 +190,14 @@ pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
         Ok(path) => path,
         Err(code) => return code,
     };
+    if args.sql.is_none() && args.file.is_none() {
+        let name = clyote_runtime::pipeline_arg::shown(&pipeline);
+        let sample = if args.sample { " --sample" } else { "" };
+        let asked = format!("{}{sample}", shell_word(&name));
+        let document = clyote_core::read_document_value(&pipeline, "pipeline").unwrap_or_default();
+        let message = select_needed(&name, &asked, &tables_of(&document));
+        return Refused::Said(message).print(globals.json);
+    }
     forward_to_transform(&args, pipeline, None, globals)
 }
 
@@ -126,10 +207,23 @@ fn run_source(asked: &str, args: &QueryArgs, globals: &Globals<'_>) -> ExitCode 
     if !args.sample {
         return source::needs_pipeline(asked, globals.json);
     }
-    match source::folder_of(asked, globals.json) {
-        Ok((folder, pipeline)) => forward_to_transform(args, pipeline, Some(folder), globals),
-        Err(code) => code,
+    let (folder, pipeline) = match source::folder_of(asked, globals.json) {
+        Ok(found) => found,
+        Err(code) => return code,
+    };
+    if args.sql.is_none() && args.file.is_none() {
+        let command = format!("--source {} --sample", shell_word(asked));
+        // The Pipeline of a sample is held beside its rows, not written as a file.
+        let document = match clyote_runtime::samples::open(&folder, None) {
+            Ok(sample) => {
+                clyote_core::read_document_value(&sample.pipeline, "pipeline").unwrap_or_default()
+            }
+            Err(refusal) => return refusal.exit(globals.json),
+        };
+        let message = select_needed(asked, &command, &tables_of(&document));
+        return Refused::Said(message).print(globals.json);
     }
+    forward_to_transform(args, pipeline, Some(folder), globals)
 }
 
 /// Starts the transform surface over the Pipeline at `pipeline`. `of_source` is the sample

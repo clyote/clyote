@@ -4,8 +4,7 @@ use crate::source_names::Known;
 
 use super::{
     Places, Selection, looked_in, name_to_file, never_ran, required_message, run_elsewhere, select,
-    shell_word, shown_in,
-    unknown_message,
+    shell_word, shown_in, unknown_message,
 };
 
 struct Scratch(PathBuf);
