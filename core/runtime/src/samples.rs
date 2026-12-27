@@ -19,13 +19,14 @@ use std::path::{Component, Path, PathBuf};
 
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use clyote_core::candidate;
+use clyote_core::digest::sha256_hex;
 use clyote_core::home::{Folders, own_folder};
+use clyote_core::product::{HOME_DIRECTORY, env};
 use clyote_core::settings::Settings;
 use clyote_core::transform::Tool;
 use clyote_core::{Diagnostic, ValidationFailure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 /// Why a sample could not be made or read.
 pub use crate::config_location::Refusal;
@@ -40,9 +41,8 @@ pub const SOURCE_NEEDS_PIPELINE: &str = "CLY-SOURCE-NEEDS-PIPELINE";
 pub const OPTION: &str = "--sample-folder";
 
 const DEFAULT_KEEP_DAYS: u16 = 7;
-/// The area below a project or the user's own folder.
+/// The area below a project's own folder, or the user's.
 const AREA: &str = "samples";
-const PROJECT_FOLDER: &str = ".clyote";
 const IGNORE: &str = ".gitignore";
 const CURRENT: &str = "current";
 const LOCK: &str = "lock";
@@ -227,7 +227,7 @@ impl Key {
     }
 
     fn folder_name(&self) -> String {
-        format!("{}-{}", self.name(), &digest(self.text().as_bytes())[..16])
+        format!("{}-{}", self.name(), &sha256_hex(self.text())[..16])
     }
 }
 
@@ -236,7 +236,7 @@ impl PipelineFile {
     pub fn of(path: &Path, bytes: &[u8]) -> Self {
         Self {
             path: candidate::resolved(path),
-            sha256: digest(bytes),
+            sha256: sha256_hex(bytes),
         }
     }
 }
@@ -364,9 +364,10 @@ fn place_in(
         .unwrap_or(DEFAULT_KEEP_DAYS);
     let own_area = || {
         own.map(|own| own.join(AREA)).ok_or_else(|| {
+            let named = env::CONFIG_DIR;
             Refusal::new(
                 UNSAFE,
-                "there is no folder to keep samples in: set HOME or CLYOTE_CONFIG_DIR.",
+                format!("there is no folder to keep samples in: set HOME or {named}."),
             )
         })
     };
@@ -397,7 +398,7 @@ fn place_in(
                         candidate::resolved(own) != candidate::resolved(&project)
                     }) =>
             {
-                project.join(PROJECT_FOLDER).join(AREA)
+                project.join(HOME_DIRECTORY).join(AREA)
             }
             _ => own_area()?,
         },
@@ -816,10 +817,6 @@ impl Record {
     }
 }
 
-fn digest(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
 /// 32 random hex digits.
 fn random() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -1069,7 +1066,7 @@ fn mark_changed(record: &mut Record) {
     if let Some(sampled) = &record.pipeline {
         // The file itself: the derived document may be held at its path.
         record.pipeline_changed =
-            fs::read(&sampled.path).is_ok_and(|bytes| digest(&bytes) != sampled.sha256);
+            fs::read(&sampled.path).is_ok_and(|bytes| sha256_hex(&bytes) != sampled.sha256);
     }
 }
 

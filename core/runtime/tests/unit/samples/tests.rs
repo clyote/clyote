@@ -12,7 +12,7 @@ impl Scratch {
 
     fn place(&self) -> Place {
         Place {
-            root: self.0.join(PROJECT_FOLDER).join(AREA),
+            root: self.0.join(HOME_DIRECTORY).join(AREA),
             keep_days: 7,
         }
     }
@@ -447,7 +447,7 @@ fn the_area_is_the_project_s_or_the_user_s() {
     let scratch = Scratch::new();
     let project = scratch.0.join("project");
     let home = scratch.0.join("home");
-    let own = home.join(PROJECT_FOLDER);
+    let own = home.join(HOME_DIRECTORY);
     let pipeline = project.join("pipelines/orders.yaml");
     fs::create_dir_all(pipeline.parent().unwrap()).unwrap();
     let folders = Folders {
