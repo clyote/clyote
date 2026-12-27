@@ -454,3 +454,23 @@ output:
         said(&output)
     );
 }
+
+#[test]
+fn a_password_in_an_address_is_printed_by_no_command() {
+    let world = World::new();
+    let address = "https://me:hunter2@api.invalid/v1/orders";
+    for arguments in [
+        &["run", "--source", address][..],
+        &["run", "--source", address, "--sample", "--json"],
+        &["query", "--source", address, "SELECT 1"],
+        &[
+            "query", "--source", address, "--sample", "SELECT 1", "--json",
+        ],
+        &["export", "--source", address, "--jsonl"],
+        &["export", "--source", address, "--sample", "--jsonl"],
+        &["remove", "sample", "--source", address, "--yes"],
+    ] {
+        let text = refused(world.command(arguments), 2, "CLY-VALUE-INVALID");
+        assert!(!text.contains("hunter2"), "{arguments:?}: {text}");
+    }
+}

@@ -255,7 +255,12 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
                     }
                     sample_of_pipeline(&dir, &target)
                 }
-                (None, Some(source)) => sample_of_source(&dir, &source),
+                (None, Some(source)) => {
+                    if let Err(code) = samples::source::check_address(&source, json) {
+                        return code;
+                    }
+                    sample_of_source(&dir, &source)
+                }
                 (None, None) if all => every_sample(&dir),
                 (None, None) => {
                     let cli = clyote_core::product::command::CLI;

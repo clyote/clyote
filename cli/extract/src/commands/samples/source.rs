@@ -108,6 +108,9 @@ pub(crate) fn of_source(asked: &str, project: &Path) -> Result<(Place, Key), Ref
 
 /// The refusal of a command with `--source` that has no sample to work on.
 pub(crate) fn needs_pipeline(asked: &str, json: bool) -> ExitCode {
+    if let Err(code) = check_address(asked, json) {
+        return code;
+    }
     let name = name_of(asked);
     let asked = quoted_text(asked);
     Refusal::new(
@@ -134,6 +137,7 @@ pub(crate) fn remembered(asked: &str, project: &Path) -> Option<(String, Remembe
 /// The sample of `asked` for `query` and `export`: its folder and the path its Pipeline is held
 /// at. `Err` is the exit code of the refusal, already said.
 pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), ExitCode> {
+    check_address(asked, json)?;
     let project = current_folder(json)?;
     let place = area::place_of(None).map_err(|refusal| refusal.exit(json))?;
     let found =
@@ -180,9 +184,10 @@ fn current_folder(json: bool) -> Result<PathBuf, ExitCode> {
         .map_err(|_| Refusal::new(area::UNSAFE, "The current folder cannot be read.").exit(json))
 }
 
-/// A credential in the address would be written down with the sample.
-fn check_address(asked: &str, json: bool) -> Result<(), ExitCode> {
-    if openapi::is_address(asked) && clyote_core::authoring::address_holds_credential(asked) {
+/// A credential in the address would be written down with the sample, and printed with each
+/// message that repeats what was given: this comes before any of them.
+pub(crate) fn check_address(asked: &str, json: bool) -> Result<(), ExitCode> {
+    if asked.contains("://") && clyote_core::authoring::address_holds_credential(asked) {
         return Err(Refusal::new(
             "CLY-VALUE-INVALID",
             "The address of --source holds a credential, which a sample would write down: take it out and give it with --source-secret.",
