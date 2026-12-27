@@ -121,5 +121,9 @@ pub(crate) fn command_for(
     if !matches!(environment, ChildEnvironment::Probe) {
         crate::location::pass_to(&mut command);
     }
+    // What a config location holds is what was published: no command adds to it or to its copy.
+    if crate::location::root().is_some() {
+        command.env(SOURCES_DOWNLOAD, "off");
+    }
     command
 }
