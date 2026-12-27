@@ -339,11 +339,12 @@ impl DestinationContract for DuckDbDestinationContract {
         let config = match DestinationConfig::parse(destination) {
             Ok(config) => config,
             Err(path) => {
+                let words = refusal_words(&path);
                 return vec![diagnostic(
                     "CLY-DUCKDB-DESTINATION-INVALID",
                     "destination",
                     path,
-                    "DuckDB destination configuration or schema is invalid.",
+                    words,
                 )];
             }
         };
@@ -411,12 +412,8 @@ impl DestinationContract for DuckDbDestinationContract {
 
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = DestinationConfig::parse(destination).map_err(|path| {
-            diagnostic(
-                "CLY-DUCKDB-DESTINATION-INVALID",
-                "destination",
-                path,
-                "DuckDB destination configuration or schema is invalid.",
-            )
+            let words = refusal_words(&path);
+            diagnostic("CLY-DUCKDB-DESTINATION-INVALID", "destination", path, words)
         })?;
         let identity = config.output_identity().map_err(|path| {
             diagnostic(
@@ -427,6 +424,17 @@ impl DestinationContract for DuckDbDestinationContract {
             )
         })?;
         Ok(Arc::new(LoadedDuckDb { config, identity }))
+    }
+}
+
+/// What is wrong at `path` of the destination, said for the field a file written by hand gets
+/// wrong.
+fn refusal_words(path: &str) -> &'static str {
+    match path {
+        "/write_mode" => {
+            "write_mode of a DuckDB destination is append, overwrite, append_deduped or overwrite_deduped."
+        }
+        _ => "DuckDB destination configuration or schema is invalid.",
     }
 }
 

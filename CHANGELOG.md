@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- A wrong `write_mode` of a DuckDB or PostgreSQL destination names the values it takes, a refused `ssl_mode: disable` says why, and a misspelled stream is one error, not two.
 - `create pipeline` ends with "Set before running" for a variable you named too, while it is not set, not only for the name it suggests.
 - `create pipeline --yes` (and `create_pipeline` over MCP) takes what the questions offer for the DuckDB file (`<pipeline>.duckdb`) and for the format of `gcs`, `s3` and `azure_blob` (`parquet`), in place of refusing.
 - `create stage --kind transform` writes no `schema` where the columns of the SQL are known before a run, so the first edit of the columns no longer fails with `CLY-TRANSFORM-SCHEMA-MISMATCH`.

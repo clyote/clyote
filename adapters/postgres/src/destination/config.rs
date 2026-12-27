@@ -110,6 +110,21 @@ fn simple_name(value: &str, max: usize) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
+/// What is wrong at `path` of `destination`, said for the fields a file written by hand gets
+/// wrong.
+fn refusal_words(path: &str, destination: &Value) -> &'static str {
+    match path {
+        "/write_mode" => {
+            "write_mode of a PostgreSQL destination is append, overwrite, append_deduped or overwrite_deduped."
+        }
+        "/ssl_mode" if destination["ssl_mode"] == "disable" => {
+            "ssl_mode: disable is taken only for a server on this machine, as the password would cross the network in the clear: remove ssl_mode, or write verify-full."
+        }
+        "/ssl_mode" => "ssl_mode of a PostgreSQL destination is verify-full or disable.",
+        _ => "PostgreSQL destination configuration or schema is invalid.",
+    }
+}
+
 impl DestinationConfig {
     /// Parse the merged destination. The error is the JSON pointer of the offending field.
     pub fn parse(value: &Value) -> Result<Self, String> {
@@ -505,11 +520,12 @@ impl DestinationContract for PostgresDestinationContract {
         let config = match DestinationConfig::parse(destination) {
             Ok(config) => config,
             Err(path) => {
+                let words = refusal_words(&path, destination);
                 return vec![diagnostic(
                     "CLY-POSTGRES-DESTINATION-INVALID",
                     "destination",
                     path,
-                    "PostgreSQL destination configuration or schema is invalid.",
+                    words,
                 )];
             }
         };
@@ -603,11 +619,12 @@ impl DestinationContract for PostgresDestinationContract {
 
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = DestinationConfig::parse(destination).map_err(|path| {
+            let words = refusal_words(&path, destination);
             diagnostic(
                 "CLY-POSTGRES-DESTINATION-INVALID",
                 "destination",
                 path,
-                "PostgreSQL destination configuration or schema is invalid.",
+                words,
             )
         })?;
         let identity = config.output_identity().map_err(|path| {

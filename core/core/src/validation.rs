@@ -683,6 +683,10 @@ fn only_causes(source: &Value, pipeline: &Value, errors: &mut Vec<Diagnostic>) {
     errors.retain(|error| match error.code {
         // A stream the manifest does not have brings no schema.
         "CLY-DESTINATION-SCHEMA-REQUIRED" => !unknown_stream,
+        // Which a destination that checks its own document says as the document's fault.
+        code if code.ends_with("-DESTINATION-INVALID") => {
+            !(unknown_stream && error.path == "/schema")
+        }
         // A misspelled `sync_mode` is why there is none.
         "CLY-SYNC-MODE-INVALID" => {
             selection_at(selections, &error.path).is_none_or(|(selection, index, _)| {

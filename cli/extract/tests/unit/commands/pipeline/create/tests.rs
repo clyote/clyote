@@ -1994,3 +1994,50 @@ fn a_variable_named_in_a_flag_is_listed_while_it_is_not_set() {
         "{lines}"
     );
 }
+
+/// One mistake of a file written by hand is one error, which says what to write.
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
+#[test]
+fn a_wrong_stream_or_write_mode_of_a_database_is_one_error_that_names_it() {
+    let bundle = Bundle::new();
+    keyed_events(&bundle, ZULU);
+    let database = format!("path={}/app.duckdb", bundle.0.display());
+    let argv = [
+        "support",
+        "--source",
+        "tickets",
+        "--destination",
+        "duckdb",
+        "--destination-value",
+        &database,
+        "--stream",
+        "zones",
+    ];
+    create(bare(&bundle, &argv), &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let file = bundle.0.join("pipelines/support/pipeline.yaml");
+    let good = written(&bundle);
+    let errors = |text: String| -> Vec<String> {
+        std::fs::write(&file, text).unwrap();
+        crate::commands::load_pipeline_for_source(Some(&file))
+            .map(drop)
+            .expect_err("a refusal")
+            .0
+            .iter()
+            .map(|error| format!("{}: {}", error.code, error.message))
+            .collect()
+    };
+    let unknown = errors(good.replace("name: zones", "name: zone"));
+    assert_eq!(unknown.len(), 1, "{unknown:?}");
+    assert!(
+        unknown[0].starts_with("CLY-STREAM-UNDECLARED"),
+        "{unknown:?}"
+    );
+    let mode = errors(good.replace("write_mode: overwrite", "write_mode: overwite"));
+    assert!(
+        mode.iter()
+            .any(|error| error.contains("append, overwrite, append_deduped or")),
+        "{mode:?}"
+    );
+}
