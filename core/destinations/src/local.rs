@@ -149,8 +149,17 @@ impl DestinationRuntime for LocalRuntime {
         open(path)
             .map_err(|_| noted_code(COMPONENT, step::CHECK_CLIENT, CHECK_FAILED))?
             .check_writable(timeout)
-            .map(|()| Access::Reached)
-            .map_err(|_| noted_code(COMPONENT, step::CHECK_WRITE, CHECK_FAILED))
+            .map_err(|_| noted_code(COMPONENT, step::CHECK_WRITE, CHECK_FAILED))?;
+        // The folders of the tables lie beside the store: the caller says which one, and why.
+        let refused = clyote_core::destinations::destination_reason(
+            clyote_local::LOCAL_DESTINATION_TYPE,
+            destination,
+            false,
+        );
+        match refused {
+            Some(_) => Err(noted_code(COMPONENT, step::CHECK_WRITE, CHECK_FAILED)),
+            None => Ok(Access::Reached),
+        }
     }
 
     fn describe_outputs(&self, manifest: &RunManifest) -> RunOutputs {

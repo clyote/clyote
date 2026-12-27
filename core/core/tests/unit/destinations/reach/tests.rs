@@ -110,3 +110,59 @@ fn a_folder_of_the_tables_that_cannot_be_written_is_named() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_table_folder_of_a_destination_without_a_path_that_cannot_be_written_is_named() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("locked-root");
+    let store = root.join("control/orders");
+    let table = root.join("data/orders/lines");
+    let other = root.join("data/other/lines");
+    for folder in [&store, &table, &other] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let mode = |folder: &std::path::Path, mode| {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let document = json!({"path": store, "data_root": root});
+    // The folder of another Pipeline is not its concern.
+    mode(&other, 0o555);
+    assert_eq!(destination_reason("local", &document, false), None);
+    mode(&other, 0o755);
+
+    mode(&table, 0o555);
+    // A user who may write anywhere has nothing to be told.
+    let locked = std::fs::write(table.join("probe"), "").is_err();
+    let reason = destination_reason("local", &document, false);
+    let staged = json!({"path": store, "data_root": root, "layout": "staging"});
+    let staged = destination_reason("local", &staged, false);
+    mode(&table, 0o755);
+    assert_eq!(staged, None);
+    if locked {
+        assert_eq!(
+            reason,
+            Some(format!(
+                "Cannot write in the folder {}: no permission.",
+                table.display()
+            ))
+        );
+    }
+
+    // Before the first run, the folder the tables will be made in.
+    let data = root.join("data");
+    std::fs::remove_dir_all(&data).unwrap();
+    std::fs::create_dir(&data).unwrap();
+    mode(&data, 0o555);
+    let reason = destination_reason("local", &document, false);
+    mode(&data, 0o755);
+    if locked {
+        assert_eq!(
+            reason,
+            Some(format!(
+                "Cannot write in the folder {}: no permission.",
+                data.display()
+            ))
+        );
+    }
+}

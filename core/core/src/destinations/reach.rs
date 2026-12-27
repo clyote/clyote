@@ -171,6 +171,49 @@ fn refused_words(name: &str, host: &str, port: u16, document: &Value) -> String 
     )
 }
 
+/// Why a folder the local destination `document` writes in cannot be written: its store and the
+/// folders in it, then, for one without a `path`, those of the tables of its Pipeline.
+fn local_reason(document: &Value) -> Option<String> {
+    let text = |field: &str| document.get(field).and_then(Value::as_str);
+    let store = Path::new(text("path")?);
+    let in_store = || {
+        ["data", "raw", "control", "objects"]
+            .into_iter()
+            .map(|name| store.join(name))
+            .filter(|folder| folder.is_dir())
+            .find_map(|folder| folder_reason(&folder))
+    };
+    folder_reason(store)
+        .or_else(in_store)
+        .or_else(|| tables_reason(document, store))
+}
+
+/// The same for the tables of a Pipeline whose destination says no `path`: they lie in
+/// `<data_root>/[<prefix>/]data/<pipeline>/<table>/`, and the store in a folder named as the
+/// Pipeline.
+fn tables_reason(document: &Value, store: &Path) -> Option<String> {
+    let text = |field: &str| document.get(field).and_then(Value::as_str);
+    if text("layout") == Some("staging") {
+        return None;
+    }
+    let tables = Path::new(text("data_root")?)
+        .join(text("prefix").unwrap_or_default())
+        .join("data")
+        .join(store.file_name()?);
+    let mut folders: Vec<_> = std::fs::read_dir(&tables)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.is_dir())
+        .collect();
+    // Before the first run the folder itself, or the nearest one above it, takes the tables.
+    if folders.is_empty() {
+        folders.push(tables);
+    }
+    folders.sort();
+    folders.iter().find_map(|folder| folder_reason(folder))
+}
+
 /// Why the destination of `destination_type` that `document` names cannot be used now. `refused`
 /// says that the connection itself failed, so a server that answers is one that did not let the
 /// run in. `None` when nothing is seen to be wrong with reaching it.
@@ -186,15 +229,7 @@ pub fn destination_reason(
         return Some(reason);
     }
     if destination_type == "local" {
-        let path = Path::new(document.get("path")?.as_str()?);
-        // The folders a run writes in below it, where they are there already.
-        return folder_reason(path).or_else(|| {
-            ["data", "raw", "control"]
-                .into_iter()
-                .map(|name| path.join(name))
-                .filter(|folder| folder.is_dir())
-                .find_map(|folder| folder_reason(&folder))
-        });
+        return local_reason(document);
     }
     let (name, host, port) = server_of(destination_type, document)?;
     address_reason(&host, port)

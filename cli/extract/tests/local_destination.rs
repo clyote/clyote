@@ -287,6 +287,50 @@ fn a_destination_without_a_path_writes_control_and_data_in_the_project() {
     );
 }
 
+/// `check` and a run name the folder of a table that cannot be written.
+#[cfg(unix)]
+#[test]
+fn a_table_folder_that_cannot_be_written_is_named_by_check_and_by_the_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let workspace = Workspace::new("locked");
+    let root = workspace.0.join("root");
+    let table = root.join("data/local-test/items");
+    let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
+    let configured = |command: &mut Command| {
+        command.env("CLYOTE_CONFIG_DIR", &root);
+    };
+    let documents = documents_without_path(&workspace, api.port);
+    let mut check: Vec<String> = documents
+        .iter()
+        .filter(|argument| *argument != "--json")
+        .map(|argument| match argument.as_str() {
+            "run" => "check".to_owned(),
+            _ => argument.clone(),
+        })
+        .collect();
+    check.push("--only=destination".to_owned());
+    succeeded(&run_documents(&documents, configured));
+    let output = run_documents(&check, configured);
+    assert!(output.status.success(), "{}", rendered(&output));
+
+    let mode = |mode| {
+        std::fs::set_permissions(&table, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o555);
+    // A user who may write anywhere is refused nothing.
+    let locked = std::fs::write(table.join("probe"), "").is_err();
+    let checked = run_documents(&check, configured);
+    let ran = run_documents(&documents, configured);
+    mode(0o755);
+    if locked {
+        let named = "data/local-test/items: no permission.";
+        for output in [&checked, &ran] {
+            assert!(!output.status.success(), "{}", rendered(output));
+            assert!(rendered(output).contains(named), "{}", rendered(output));
+        }
+    }
+}
+
 /// A run killed between its commit and the publication of its table leaves the table as it was;
 /// the next run publishes it, and a later view replaces its file under a new number.
 #[cfg(unix)]
