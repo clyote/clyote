@@ -12,6 +12,7 @@ fn the_sql_is_one_word_of_the_surface_whatever_it_starts_with() {
         sql: Some("-- totals\nSELECT count(*) FROM orders".to_owned()),
         file: None,
         show: Some(5),
+        sample: false,
     };
     let globals = Globals {
         json: true,
@@ -42,6 +43,7 @@ fn with_select_the_word_without_an_option_is_the_sql() {
         sql: None,
         file: None,
         show: None,
+        sample: false,
     };
     assert_eq!(after_select(&mut args), Ok(()));
     assert_eq!(args.sql.as_deref(), Some("select 1"));

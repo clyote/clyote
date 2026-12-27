@@ -31,6 +31,9 @@ pub(crate) struct ExportArgs {
     /// stream (default: 10).
     #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
+    /// Export the rows `run --sample` kept of the pipeline, not what its runs committed.
+    #[arg(long)]
+    sample: bool,
 }
 
 /// The global options the operator surface takes too.
@@ -102,8 +105,18 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
+    let sample = args
+        .sample
+        .then(|| super::samples::folder_of(&pipeline, globals.json));
+    let sample = match sample.transpose() {
+        Ok(folder) => folder,
+        Err(code) => return code,
+    };
     let mut command = located.command();
     command.arg("export").arg("--pipeline").arg(pipeline);
+    if let Some(folder) = sample {
+        command.arg(clyote_runtime::samples::OPTION).arg(folder);
+    }
     if let Some(stream) = args.stream {
         command.arg(format!("--stream={stream}"));
     }

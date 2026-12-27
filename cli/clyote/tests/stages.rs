@@ -848,6 +848,87 @@ fn a_sample_with_a_failed_stage_is_not_kept() {
     );
 }
 
+/// `query --sample` and `export --sample` answer over the rows of the sample; without one, no
+/// question reads the source, and with one a plain `query` of a Pipeline that never ran names it.
+#[test]
+fn a_sample_is_asked_like_loaded_rows() {
+    let bundle = Bundle::new("sample-asked", "SELECT id, name FROM items", "string", "");
+    let pipeline = "pipelines/items/pipeline.yaml";
+    let ids = "SELECT id FROM species ORDER BY id";
+
+    let (code, stdout, stderr) = bundle.typed(&["query", pipeline, ids, "--sample"]);
+    assert_eq!(code, Some(2), "{stdout} {stderr}");
+    assert!(
+        stderr.contains("CLY-SAMPLE-NOT-FOUND") && stderr.contains("--sample`."),
+        "{stderr}"
+    );
+    assert!(
+        bundle.source.seen().is_empty(),
+        "a question reads no source"
+    );
+
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+
+    let (code, stdout, stderr) = bundle.typed(&["query", pipeline, ids, "--sample"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(answer["records"], json!([{"id": 1}, {"id": 2}]), "{answer}");
+    assert_eq!(answer["sample"]["streams"][0]["rows"], 2, "{answer}");
+
+    let (code, stdout, stderr) = bundle.typed(&["export", pipeline, "--sample", "--jsonl"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+    assert!(stderr.contains("Sample, not all the data"), "{stderr}");
+
+    let (code, stdout, stderr) = bundle.typed(&["query", pipeline, ids]);
+    assert_eq!(code, Some(2), "{stdout} {stderr}");
+    assert!(
+        stderr.contains("There is a sample: add `--sample`."),
+        "{stderr}"
+    );
+    assert_eq!(bundle.source.seen().len(), 1, "a question reads no source");
+}
+
+/// A destination that is a database is not opened by a sample, which is asked all the same.
+#[test]
+fn a_sample_of_a_database_destination_makes_no_database() {
+    let bundle = Bundle::new(
+        "sample-database",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+    );
+    let pipeline = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).expect("read");
+    let local = format!(
+        "destination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+        bundle.dir.join("data").display()
+    );
+    assert!(text.contains(&local), "{text}");
+    let database = bundle.dir.join("marts.duckdb");
+    let duckdb = format!(
+        "destination:\n  manifest: duckdb\n  config:\n    path: {}\n",
+        database.display()
+    );
+    std::fs::write(&pipeline, text.replace(&local, &duckdb)).expect("write");
+
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert!(!database.exists(), "{stderr}");
+
+    let (code, stdout, stderr) = bundle.typed(&[
+        "query",
+        "pipelines/items/pipeline.yaml",
+        "SELECT count(*) AS n FROM items",
+        "--sample",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(answer["records"], json!([{"n": 2}]), "{answer}");
+    assert!(!database.exists(), "{stderr}");
+}
+
 #[test]
 fn a_plan_of_a_run_sends_nothing_and_writes_nothing() {
     let bundle = Bundle::new("plan", "SELECT id, name FROM items", "string", "");

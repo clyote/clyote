@@ -1,4 +1,5 @@
-//! The samples of the command line: `run --sample`, and finding the sample of a Pipeline.
+//! The samples of the command line: `run --sample`, and the sample `query` and `export` are asked
+//! over.
 //!
 //! The rows of a sample go to a store in the sample area ([`clyote_runtime::samples`]). The
 //! Pipeline the run reads is the derived one, held at the path of the real file, so that its
@@ -8,7 +9,8 @@ mod derive;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use chrono::{TimeDelta, Utc};
 use clyote_core::candidate;
@@ -56,6 +58,27 @@ pub(super) fn of_pipeline(path: &Path) -> Result<(Place, Key), Refusal> {
         area::place_of(Some(path))?,
         Key::Pipeline(candidate::resolved(path)),
     ))
+}
+
+/// The folder of the sample of the Pipeline at `path`, for a command that reads it. `Err` is the
+/// exit code of the refusal, already said: there is no sample, or it is too old.
+pub(super) fn folder_of(path: &Path, json: bool) -> Result<PathBuf, ExitCode> {
+    let path = super::config_dir::resolve_pipeline(path);
+    let (place, key) = of_pipeline(&path).map_err(|refusal| refusal.exit(json))?;
+    let found = area::current(&place, &key).map_err(|refusal| refusal.exit(json))?;
+    let old = match found {
+        Some(found) if !found.expired => return Ok(found.folder),
+        found => found.map(|found| found.record.read_at),
+    };
+    let named = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&path));
+    let message = match old {
+        Some(read_at) => format!(
+            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} run {named} --sample`.",
+            read_at.format("%Y-%m-%d")
+        ),
+        None => format!("{named} has no sample. Make one: `{CLI} run {named} --sample`."),
+    };
+    Err(Refusal::new(area::NOT_FOUND, message).exit(json))
 }
 
 fn bucket_address(path: &Path) -> Option<&str> {
