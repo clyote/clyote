@@ -54,6 +54,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     }),
                 ),
                 ("rows_total", counter()),
+                ("sample", sampled()),
             ],
             &["columns", "records", "rows_total"],
         ),
@@ -90,6 +91,22 @@ pub(super) fn success(name: &str) -> Option<Success> {
         ),
         _ => return None,
     })
+}
+
+/// The `sample` of a result: what a sample holds, in `query`, `export` and `run`.
+pub(super) fn sampled() -> Value {
+    object(
+        json!({
+            "rows": counter(),
+            "read_at": {"type": "string"},
+            "pages": counter(),
+            "complete": {"type": "boolean"},
+            "streams": {"type": "array", "items": {"type": "object"}},
+            "left_out": {"type": "array", "items": {"type": "string"}},
+            "pipeline_changed": {"type": "boolean"}
+        }),
+        &["rows", "read_at", "complete"],
+    )
 }
 
 /// `clyote status --stage --json`: the last run of one stage, and what its tool holds beside it.
@@ -810,6 +827,7 @@ fn run() -> Value {
                     json!({"type": "array", "items": {"type": "object"}}),
                 ),
                 ("warning", json!({"type": "object"})),
+                ("sample", sampled()),
                 (
                     "runs",
                     json!({"type": "integer", "minimum": 1, "description": "With `max_runs` above 1: how many runs the call made."}),

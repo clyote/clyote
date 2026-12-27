@@ -273,6 +273,11 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
             variables.push((OsString::from(name), value));
         }
     }
+    // A child gets no HOME, which would open the way to cloud logins, and still keeps the samples
+    // and the cache where a person's commands keep them.
+    if let Some(own) = clyote_core::home::own_folder() {
+        variables.push((OsString::from(product::env::OWN_FOLDER), own.into()));
+    }
     // The installation's token limit is the operator's, set where the server runs, and every
     // `clyote enrich` the server starts must keep it.
     for name in TOKEN_ENVIRONMENT {

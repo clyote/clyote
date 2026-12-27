@@ -429,7 +429,15 @@ impl Workdir {
         ) && holds_stages(&document);
         let companion = matches!(usage, Use::Companion | Use::Sample);
         if usage == Use::Companion || staged {
-            self.files(&document, directory, argument, false)?;
+            let mut read = document.clone();
+            // A sample writes into its own folder, to which `samples::open` holds the document,
+            // and that folder is often the user's own, outside the working directory.
+            if usage == Use::Sample
+                && let Some(map) = read.as_object_mut()
+            {
+                map.remove("destination");
+            }
+            self.files(&read, directory, argument, false)?;
         }
         if let Some(blocks) = clyote_core::resolve_pipeline_blocks(pipeline, &document) {
             if let Some(source_block) = document.get("source").filter(|value| value.is_object()) {

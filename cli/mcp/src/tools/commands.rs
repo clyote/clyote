@@ -181,8 +181,14 @@ pub(super) fn sample(
         .into());
     }
     let mut argv = words(&["sample", "--json"]);
-    for name in ["pages", "show"] {
+    for name in ["pages", "show", "stream"] {
         arguments.flag(name, &format!("--{name}"), &mut argv);
+    }
+    if arguments.text("source").is_some() {
+        for name in ["source", "source_value", "source_secret"] {
+            arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+        }
+        return Ok(report(clyote(server, id, admitted, argv)?, Shape::Json));
     }
     let input = admitted.path("input");
     if !input.as_os_str().is_empty() {
@@ -237,12 +243,6 @@ pub(super) fn check(
     Ok(reply)
 }
 
-fn names_a_document(source: &str) -> bool {
-    [".json", ".yaml", ".yml"]
-        .iter()
-        .any(|end| source.to_ascii_lowercase().ends_with(end))
-}
-
 pub(super) fn create_pipeline(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -251,14 +251,11 @@ pub(super) fn create_pipeline(
 ) -> Result<Reply, Stop> {
     // The command reads an address or a document given as `--source`, with the secrets named
     // beside it: here the address is the agent's to write, so only an id is taken.
-    if arguments
-        .text("source")
-        .is_some_and(|source| source.contains(['/', '\\']) || names_a_document(source))
-    {
+    if arguments.text("source").is_some_and(guard::names_a_place) {
         return Err(Stop::Refused(Refusal::new(
             ARGUMENT_INVALID,
             &pointer("source"),
-            "`source` takes a manifest id. To write a manifest from a URL or a document, call create_manifest, then give its name as `source`.",
+            guard::ID_ONLY,
         )));
     }
     let mut argv = words(&["create", "pipeline", "--json", "--yes"]);

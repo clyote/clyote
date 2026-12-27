@@ -30,6 +30,8 @@ pub(crate) enum Kind {
     /// The typed confirmation of a tool that deletes or resets: any value reaches the guard, which
     /// accepts one text only.
     Confirm,
+    /// A source read with no Pipeline: the id of a manifest of an API. The guard judges it.
+    Source,
     Text,
     /// A list of 1 to `max` texts: an option that may be given several times.
     Texts {
@@ -152,6 +154,7 @@ impl<'a> Arguments<'a> {
                 | Kind::ServeProject
                 | Kind::NameOrFile
                 | Kind::Pipeline(_)
+                | Kind::Source
                 | Kind::Text => match value.as_str() {
                     Some(text) if !text.is_empty() && !text.contains('\0') => {}
                     _ => {
@@ -240,12 +243,23 @@ impl<'a> Arguments<'a> {
                 ("state", "all"),
                 ("max_returned_records", "all"),
                 ("input", "stage"),
+                // A Pipeline has its own values.
+                ("source_value", "source"),
+                ("source_secret", "source"),
             ],
+            "query" | "export" => &[("source", "sample")],
             // A Pipeline has its own values.
             "detect_pagination" | "infer_schema" => {
                 &[("source_value", "manifest"), ("source_secret", "manifest")]
             }
-            "run" => &[("backfill", "stage")],
+            "run" => &[
+                ("backfill", "stage"),
+                ("pages", "sample"),
+                ("source", "sample"),
+                ("source_value", "source"),
+                ("source_secret", "source"),
+                ("stream", "source"),
+            ],
             // A stage belongs to a Pipeline.
             "validate" => &[("stage", "pipeline")],
             "ops_clean" => &[("keep", "cache"), ("retention_days", "cache")],
@@ -270,10 +284,16 @@ impl<'a> Arguments<'a> {
         }
         // A stage reads rows already committed, or its input file: as the command, it takes neither
         // the pages nor the whole read of the source.
-        if tool.name == "sample" && given("stage") {
-            for other in ["pages", "all"] {
-                if given(other) {
-                    return Err(invalid(other, "Not with `stage`.".into()));
+        // Nor one stream or a source alone, and a whole read takes neither.
+        for (of, others) in [
+            ("stage", &["pages", "all", "stream", "source"][..]),
+            ("all", &["stream", "source"][..]),
+        ] {
+            if tool.name == "sample" && given(of) {
+                for other in others {
+                    if given(other) {
+                        return Err(invalid(other, format!("Not with `{of}`.")));
+                    }
                 }
             }
         }
@@ -281,10 +301,33 @@ impl<'a> Arguments<'a> {
         if tool.name == "run" && given("stage") && given("step") {
             return Err(invalid("step", "Not with `stage`.".into()));
         }
-        // Without `confirm` the call is answered with the plan, which spends nothing.
+        // A sample is one run of the whole Pipeline, into its own folder.
+        if tool.name == "run" && given("sample") {
+            for other in [
+                "plan",
+                "stage",
+                "step",
+                "backfill",
+                "max_runs",
+                "idempotency_key",
+            ] {
+                if given(other) {
+                    return Err(invalid(other, "Not with `sample`.".into()));
+                }
+            }
+        }
+        // A source alone has no stage.
+        for (name, other) in [("run", "with_enrich"), ("export", "stage")] {
+            if tool.name == name && given("source") && given(other) {
+                return Err(invalid(other, "Not with `source`.".into()));
+            }
+        }
+        // Without `confirm` the call is answered with the plan, which spends nothing. A sample
+        // is one run.
         if tool.name == "run"
             && run_spends(|name| arguments.get(name))
             && arguments.get("plan") != Some(&Value::Bool(true))
+            && !given("sample")
             && given("confirm")
             && !given("max_runs")
         {
