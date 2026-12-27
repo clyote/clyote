@@ -496,27 +496,26 @@ fn claim_tables(
             home: None,
         })
         .collect::<Vec<_>>();
-    // Tables published before keep their folder, and it is claimed like any other.
-    let primary = if let Some(record) = kept {
-        record.folder.clone()
-    } else if clyote_object_store::flat_parts::published_without_home(
+    // A table published before stays in its folder, and is not claimed anywhere else: only a
+    // new one takes the folder the Pipeline asks for now.
+    let published = clyote_object_store::flat_parts::published_folders(
         control,
         &loaded.pipeline_id,
         &streams,
         TIMEOUT,
-    ) {
-        raw_path.clone()
-    } else {
-        clyote_object_store::flat_parts::published_home(
-            control,
-            &loaded.pipeline_id,
-            &streams,
-            TIMEOUT,
-        )
-        .unwrap_or_else(|| asked.clone())
+    );
+    let mut new_names = names.clone();
+    new_names.retain(|_, dir| !published.contains_key(dir));
+    let primary = match kept {
+        Some(record) => record.folder.clone(),
+        // Published under the Pipeline's own folder: its new tables join them.
+        None if published.values().any(Option::is_none) => raw_path.clone(),
+        None => asked.clone(),
     };
     if let Some(path) = chosen.and_then(|folder| folder.strip_prefix('/'))
-        && primary.strip_prefix('/') != Some(path)
+        && published
+            .values()
+            .any(|home| home.as_deref().and_then(|home| home.strip_prefix('/')) != Some(path))
     {
         clyote_core::errln!(
             "notice: tables already published stay where they are; the destination's path {path} is for new tables."
@@ -529,16 +528,6 @@ fn claim_tables(
     let on_machine = base.is_some();
     #[cfg(not(feature = "localfs"))]
     let on_machine = false;
-    // A bucket is asked once; a folder of this machine can be removed, so it is looked at again.
-    if !on_machine
-        && let Some(record) = kept
-        && names.values().all(|dir| record.tables.contains(dir))
-    {
-        return Ok(Some(Claimed {
-            folder: record.folder.clone(),
-            files_stay: record.files_stay,
-        }));
-    }
     let pointer = control
         .read(
             &clyote_core::commit::pointer_path(&loaded.pipeline_id),
@@ -550,6 +539,60 @@ fn claim_tables(
     let committed = pointer
         .and_then(|stored| clyote_core::commit::parse_pointer_object(&stored).ok())
         .is_some_and(|pointer| !pointer.history.is_empty());
+    // A bucket is asked once; a folder of this machine can be removed, so it is looked at again.
+    if !on_machine
+        && committed
+        && let Some(record) = kept
+        && new_names.values().all(|dir| record.tables.contains(dir))
+    {
+        return Ok(Some(Claimed {
+            folder: record.folder.clone(),
+            files_stay: record.files_stay,
+        }));
+    }
+    // The folders of the tables published before are kept claimed on this machine; a bucket
+    // claims them at each publication.
+    #[cfg(feature = "localfs")]
+    if let Some(base) = &base {
+        for (dir, home) in &published {
+            let folder = home.clone().unwrap_or_else(|| raw_path.clone());
+            let mut theirs = names.clone();
+            theirs.retain(|_, held| held == dir);
+            clyote_local::claim_data_folders(
+                base,
+                &destination.prefix,
+                &loaded.pipeline_id,
+                &folder,
+                &theirs,
+                crate::flat_parts::control_directory(loaded).as_deref(),
+            )
+            .map_err(|refusal| refused_folder(loaded, run_id, &folder, refusal))?;
+        }
+    }
+    // With every table published, the landed files lie beside the first of them.
+    if new_names.is_empty() {
+        let folder = kept.map(|record| record.folder.clone()).unwrap_or_else(|| {
+            published
+                .values()
+                .flatten()
+                .next()
+                .cloned()
+                .unwrap_or_else(|| raw_path.clone())
+        });
+        let files_stay = record
+            .as_ref()
+            .map_or(committed, |record| record.files_stay);
+        let new = FolderRecord {
+            asked,
+            folder: folder.clone(),
+            tables: names.values().cloned().collect(),
+            files_stay,
+        };
+        if record.as_ref() != Some(&new) {
+            write_folder(control, &loaded.pipeline_id, &new, generation, TIMEOUT);
+        }
+        return Ok(Some(Claimed { folder, files_stay }));
+    }
     let candidates = if committed && primary != raw_path {
         claim::candidates(&primary, &loaded.pipeline_id)
     } else {
@@ -578,7 +621,7 @@ fn claim_tables(
                 &destination.prefix,
                 &loaded.pipeline_id,
                 folder,
-                &names,
+                &new_names,
                 records.as_deref(),
             ),
             None => Ok(Vec::new()),
@@ -602,7 +645,7 @@ fn claim_tables(
                     markers,
                     claimant,
                     folder,
-                    &names,
+                    &new_names,
                     &mut |control, owner| claim::owns_nothing(control, owner, TIMEOUT),
                     TIMEOUT,
                 ) {
@@ -617,7 +660,7 @@ fn claim_tables(
                             .filter(|record| &record.folder == folder)
                             .map(|record| record.tables.clone())
                             .unwrap_or_default();
-                        tables.extend(names.values().cloned());
+                        tables.extend(new_names.values().cloned());
                         let new = FolderRecord {
                             asked: asked.clone(),
                             folder: folder.clone(),

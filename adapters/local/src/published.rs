@@ -428,7 +428,7 @@ fn generation_of(control: &str, pipeline_id: &str) -> u64 {
 /// Remove the markers [`claim_data_folders`] has just written.
 pub fn give_back(markers: &[PathBuf]) {
     for marker in markers {
-        remove_quietly(marker);
+        let _ = fs::remove_file(marker);
     }
 }
 
@@ -535,7 +535,9 @@ fn ignore_new_data(data: &Path) -> io::Result<()> {
     }
     require_inside_home(data)?;
     create_dir_all_durable(data)?;
-    write_create_only(&data.join(".gitignore"), b"*\n").map(|_| ())
+    write_create_only(&data.join(".gitignore"), b"*\n")
+        .map(|_| ())
+        .map_err(|_| io::Error::other("the .gitignore of data/ could not be written"))
 }
 
 /// The name of a folder beside `folder` that differs from it only in letter case.

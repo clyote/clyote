@@ -91,6 +91,25 @@ pub fn files_folder<C: CommitControlPort + ?Sized>(
         .unwrap_or_else(|| before.to_owned())
 }
 
+/// The folder each table that has a publication record is in, by the table's folder name;
+/// `None` for the Pipeline's own, where the releases before 0.1.4 put it.
+pub fn published_folders<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    streams: &[FlatStream],
+    timeout: Duration,
+) -> BTreeMap<String, Option<String>> {
+    streams
+        .iter()
+        .filter_map(
+            |stream| match read_state(control, pipeline_id, stream, timeout) {
+                Ok((state, Some(_))) => Some((stream.dir.clone(), state.home)),
+                _ => None,
+            },
+        )
+        .collect()
+}
+
 /// The folder of its own that the record of one of `streams` names.
 pub fn published_home<C: CommitControlPort + ?Sized>(
     control: &mut C,
