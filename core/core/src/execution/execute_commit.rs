@@ -547,6 +547,7 @@ impl ExecutionPlan {
                 .filter(|(index, _)| {
                     outcome.report.incomplete_streams.contains(*index)
                         || outcome.report.more_pages_by_stream.contains_key(*index)
+                        || self.reads_a_cut_parent(**index, &outcome.report.cut_parents)
                 })
                 .map(|(_, key)| key.clone())
                 .collect();

@@ -21,6 +21,8 @@ pub(in crate::execution) struct ParentRows {
     bytes: usize,
     limit: usize,
     usage: Arc<RunUsage>,
+    /// The pages of a sample this read has taken.
+    sample_pages: usize,
 }
 
 impl ParentRows {
@@ -30,7 +32,19 @@ impl ParentRows {
             bytes: 0,
             limit,
             usage,
+            sample_pages: 0,
         }
+    }
+
+    /// Take `amount` of the `limit` pages a sample reads to find partitions; `false` when this
+    /// read has fewer left.
+    pub(super) fn take_sample_pages(&mut self, amount: usize, limit: usize) -> bool {
+        let total = self.sample_pages.saturating_add(amount);
+        if total > limit {
+            return false;
+        }
+        self.sample_pages = total;
+        true
     }
 
     /// Retain `row`, or fail with a budget error, retaining nothing, when it would take the run's
@@ -208,19 +222,44 @@ impl ExecutionPlan {
         &self,
         indices: &[usize],
     ) -> BTreeMap<usize, usize> {
-        path_counts(indices, |index| {
-            let delegated = self
-                .delegated_incremental
-                .get(&index)
-                .map(|d| &*d.incremental);
-            self.streams
-                .get(index)
-                .into_iter()
-                .chain(delegated)
-                .filter_map(|stream| stream.partition.as_ref())
-                .flat_map(|partition| partition.parent_indices())
-                .collect()
-        })
+        path_counts(indices, |index| self.parents_of(index))
+    }
+
+    /// The parents the stream `index` takes partitions from, one for each router position.
+    fn parents_of(&self, index: usize) -> Vec<usize> {
+        let delegated = self
+            .delegated_incremental
+            .get(&index)
+            .map(|d| &*d.incremental);
+        self.streams
+            .get(index)
+            .into_iter()
+            .chain(delegated)
+            .filter_map(|stream| stream.partition.as_ref())
+            .flat_map(|partition| partition.parent_indices())
+            .collect()
+    }
+
+    /// Whether the stream `index` takes partitions from a parent in `cut`, or from a child of
+    /// one: a sample of it did not see all of them.
+    pub(in crate::execution) fn reads_a_cut_parent(
+        &self,
+        index: usize,
+        cut: &BTreeSet<usize>,
+    ) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut pending = vec![index];
+        while let Some(index) = pending.pop() {
+            for parent in self.parents_of(index) {
+                if cut.contains(&parent) {
+                    return true;
+                }
+                if seen.insert(parent) {
+                    pending.push(parent);
+                }
+            }
+        }
+        false
     }
 }
 

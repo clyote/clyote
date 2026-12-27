@@ -180,6 +180,10 @@ pub struct ExecutionReport {
     /// report's serialized form.
     #[serde(skip)]
     pub incomplete_streams: BTreeSet<usize>,
+    /// The parent streams of a sample that were not read to their end to find partitions: no
+    /// child of one is complete.
+    #[serde(skip)]
+    pub(crate) cut_parents: BTreeSet<usize>,
     /// The streams a sample read pages of, by source index; the parents read to find partitions
     /// are not among them. The result of `sample` names them: the HTTP runner fills this, and
     /// the command adds the streams of any other source that handed it a page.
@@ -277,6 +281,13 @@ impl ExecutionReport {
         self.incomplete_streams.insert(stream);
     }
 
+    /// Note that a sample read the parent stream `stream` to find partitions and left some of
+    /// its rows unread.
+    pub(in crate::execution) fn note_cut_parent(&mut self, stream: usize) {
+        self.incomplete_sampling = true;
+        self.cut_parents.insert(stream);
+    }
+
     /// Widen the dates read of `stream` to hold `from` and `to`.
     pub(in crate::execution) fn note_dates_read(
         &mut self,
@@ -325,6 +336,7 @@ impl ExecutionReport {
             more_pages_by_stream,
             incomplete_sampling,
             incomplete_streams,
+            cut_parents,
             sampled_streams,
             dates_read,
             // A worker takes no checkpoints: only its sample sets this.
@@ -392,6 +404,7 @@ impl ExecutionReport {
         }
         self.incomplete_sampling |= incomplete_sampling;
         self.incomplete_streams.extend(incomplete_streams);
+        self.cut_parents.extend(cut_parents);
         self.sampled_streams.extend(sampled_streams);
         for (stream, dates) in dates_read {
             self.note_dates_read(stream, dates.from, dates.to);

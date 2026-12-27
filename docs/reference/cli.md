@@ -753,7 +753,9 @@ clyote remove sample orders
 - **Cursors, state and history are not read or written.** An incremental stream is read from its start. Change
   capture reads the table as it is: no slot is created or moved.
 - **It reads `--pages N` pages of each stream, default 1.** A page is what one request or one read gives: often
-  100 rows of an API; 512 rows of a database, of files or of a spreadsheet.
+  100 rows of an API; 512 rows of a database, of files or of a spreadsheet. The rows
+  of a parent stream that give a child its partitions are read apart, as many pages again, and a child of a parent
+  that was not read to its end is not complete.
 - A streaming or webhook source gives one bounded batch, and no port is opened.
 - `notify` sends nothing, and no telemetry is sent. Each log event has `sample: true`, so an alert on the runs of
   the Pipeline can leave it out. A refresh token that changes at each use is written back, as in any run.

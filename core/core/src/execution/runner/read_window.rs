@@ -163,13 +163,21 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             let chunks_count = stream
                 .property_chunks()
                 .map_or(1, |(chunks, _)| chunks.len());
-            // A parent is read to find the partitions: it takes none of a sample's pages.
+            // A parent is read to find the partitions: it takes none of a sample's pages. Each
+            // such read has as many of its own, counted with the rows it collects.
             if !auxiliary && let Mode::Sample { pages } = self.mode {
-                if !self.usage.reserve_sample_pages(index, chunks_count, pages) {
-                    self.report.note_incomplete_sample(index);
-                    return Ok(WindowRead::Stop);
+                if window.parent {
+                    if !collected.take_sample_pages(chunks_count, pages) {
+                        self.report.note_cut_parent(index);
+                        return Ok(WindowRead::Stop);
+                    }
+                } else {
+                    if !self.usage.reserve_sample_pages(index, chunks_count, pages) {
+                        self.report.note_incomplete_sample(index);
+                        return Ok(WindowRead::Stop);
+                    }
+                    self.report.sampled_streams.insert(index);
                 }
-                self.report.sampled_streams.insert(index);
             }
             if chunks_count > 1 {
                 self.usage.reserve_pages(chunks_count, self.limits.pages)?;
