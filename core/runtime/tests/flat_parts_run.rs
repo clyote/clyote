@@ -389,12 +389,14 @@ fn loaded_with_checkpoints(checkpoint: bool) -> clyote_core::ValidatedConfigurat
     ] {
         std::fs::write(dir.join(name), serde_json::to_vec(&value).unwrap()).unwrap();
     }
-    let loaded = fixture_pipeline::load(
+    let mut loaded = fixture_pipeline::load(
         &dir.join("source.json"),
         &dir.join("pipeline.json"),
         &dir.join("destination.json"),
     )
     .unwrap();
+    // These tests are about publication: the folder stays the pipeline's own id.
+    loaded.data_folder = None;
     std::fs::remove_dir_all(&dir).unwrap();
     loaded
 }
@@ -591,12 +593,14 @@ fn loaded_with(
     ] {
         std::fs::write(dir.join(name), serde_json::to_vec(&value).unwrap()).unwrap();
     }
-    let loaded = fixture_pipeline::load(
+    let mut loaded = fixture_pipeline::load(
         &dir.join("source.json"),
         &dir.join("pipeline.json"),
         &dir.join("destination.json"),
     )
     .unwrap();
+    // These tests are about publication: the folder stays the pipeline's own id.
+    loaded.data_folder = None;
     std::fs::remove_dir_all(&dir).unwrap();
     loaded
 }
