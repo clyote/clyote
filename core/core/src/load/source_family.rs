@@ -233,7 +233,6 @@ pub(super) fn load_registered_source(
             stage_home: None,
             table_home: None,
             data_folder: None,
-            data_folder: None,
             stage_inputs: Vec::new(),
             pipeline_dir: Some(
                 pipeline_path
