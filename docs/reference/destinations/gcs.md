@@ -23,7 +23,7 @@ Writes committed objects to a Cloud Storage bucket and records the commit in a p
 
 ## Tables as plain files
 
-After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and writes under `data/`. The store keeps its own copy of the rows under `_clyote/` for now.
+After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged; reads, writes, lists and deletes under `data/`; lists under `raw/`; and reads and creates under `_clyote/owners/`. The store keeps its own copy of the rows under `_clyote/` for now.
 
 ## Size of a deduplicated table
 

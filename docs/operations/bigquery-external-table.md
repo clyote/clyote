@@ -5,7 +5,7 @@ A `gcs` destination writes each committed table to a stable prefix, `<prefix>/da
 ## What a reader gets
 
 - After the commit pointer moves, Clyote copies the committed objects to `<prefix>/data/<raw_path>/<raw_name>/<UTC start of the run>-<run id>-<number>.<ext>`. With `date_partitioning` the files sit under `dt=YYYY-MM-DD/`.
-- `raw_path` is a field of the Pipeline's `output` and defaults to `source.alias`, or the name of the source; a table published before 0.1.4 keeps the pipeline ID. `raw_name` is a field of the stream entry and defaults to the stream name.
+- Without `raw_path`, a field of the Pipeline's `output`, the folder is `<prefix>/data/raw/<source>/<raw_name>/`, with `source.alias` or the name of the source for `<source>`; a table published before 0.1.4 keeps the pipeline ID. `raw_name` is a field of the stream entry and defaults to the stream name.
 - The table of a `transform` stage is in `<prefix>/data/transformed/<source>/<table>/`, of an `enrich` stage in `<prefix>/data/enriched/<source>/<table>/`; [Where the files are](../reference/destinations/local.md#where-the-files-are) says when it is in `<stage id>/` below it.
 - With `empty_part: true` and `format: parquet`, a stream that commits an empty view still has one zero-row Parquet part, so an external table always matches a file.
 - A destination with `table: iceberg` writes no such files; see the [Iceberg destination](../compatibility/iceberg-destination.md).

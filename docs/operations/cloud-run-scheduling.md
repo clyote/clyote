@@ -714,7 +714,7 @@ Measured details:
 - **Resources.** Memory stayed at about half of the 256 MiB instance or less (the 99th-percentile
   utilization bucket began at 0.51) and CPU under 0.1.
 - **Layout.** With `layout: flat_parts`, data lands as
-  `<prefix>/data/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-NNNNNNNN.parquet` (an unpartitioned stream has no
+  `<prefix>/data/raw/<source>/<table>/dt=YYYY-MM-DD/<UTC start>-<run id>-<number>.parquet` (an unpartitioned stream has no
   `dt=` folder), one part file per run, and the control records under `<prefix>/_clyote/`. This trial
   used a prefix; a persistent deployment uses none, see
   [Persistent layout: one bucket, no prefix](#persistent-layout-one-bucket-no-prefix). A BigQuery
@@ -788,7 +788,7 @@ A persistent deployment, in development as in production, keeps every source in 
 under a partitioned stream) and the control records at `_clyote/` in the bucket's root. Sources are told
 apart by `raw_path`, and pipelines by their ID: each pipeline keeps its commit pointer at
 `_clyote/control/pipelines/<pipeline id>/`, and each raw folder has one owner marker,
-`_clyote/control/owners/<raw_path>/<raw_name>.json`. Two pipelines can share one `data/<raw_path>/` folder without
+`_clyote/owners/data/raw/<source>/<table>.json`. Two pipelines can share one `data/<raw_path>/` folder without
 colliding as long as no two of them write the same `raw_name`; a run that finds another pipeline's
 marker is refused (`raw_folder_owned`).
 

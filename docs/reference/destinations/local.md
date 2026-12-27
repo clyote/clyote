@@ -69,7 +69,7 @@ source:
   alias: stripe_eu          # data/raw/stripe_eu/charges/
 ```
 
-A table published before 0.1.4 stays in `data/<pipeline id>/<table>/`. Two Pipelines cannot deliver one table to one folder: the second is refused before it reads the source (`raw_folder_owned`), unless it had already committed, when it keeps `data/<pipeline id>/` and says so.
+A table published before 0.1.4 stays in `data/<pipeline id>/<table>/`. Two Pipelines cannot deliver one table to one folder: the second is refused before it reads the source (`raw_folder_owned`), unless it had already committed, when it takes `data/raw/<pipeline id>/`, or `data/raw/<source>_<pipeline id>/`, and says so. No table folder lies inside the folder of another table.
 
 With a `path`, on a volume for example, and the readable folders:
 
@@ -83,7 +83,7 @@ destination:
 
 About the readable folders:
 
-- `<table>` is the stream name, or its `raw_name`. `raw_path` of the Pipeline's `output` takes the place of `<source>`.
+- `<table>` is the stream name, or its `raw_name`. With `raw_path` in the Pipeline's `output`, the folder is `data/<raw_path>/<table>/`.
 - A file is named `<UTC start of the run that wrote the rows>-<first eight characters of its run id>-<number>.<ext>`. Files published before keep their `part-` names.
 - The table of a `transform` stage lies in `data/transformed/<source>/<table>/`, of an `enrich` stage in `data/enriched/<source>/<table>/`. When a stream of the Pipeline or a table of another stage has that name, it lies in the folder of its stage below that, `data/<step>/<source>/<stage id>/<table>/`. The first publication of the table decides, and the table stays there. A stage that writes `output.raw_path` publishes its tables there. The same holds in a bucket.
 - Files appear after each commit. `append` adds files. `overwrite` writes the new files and then removes the ones they replace, so a reader can see both for a moment. A file is complete once it has its name.

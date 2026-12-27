@@ -15,20 +15,30 @@ be read:
   holds them twice.
 - **A new table goes to `data/raw/<source>/<table>/`**, or `data/raw/<source.alias>/<table>/`, the tables of stages to `data/transformed/<source>/<table>/` and `data/enriched/<source>/<table>/`,
   and the landed files of new tables to `data/raw/<source>/_files/<table>/`. Tables already published
-  stay where they are. A Pipeline that has committed and finds the folder taken keeps `data/<pipeline id>/` and
-  says so. A new Pipeline is refused before it reads the source: give one of the two a `source.alias`.
+  stay where they are. A Pipeline that has committed and finds the folder taken takes `data/raw/<pipeline id>/`,
+  or `data/raw/<source>_<pipeline id>/` when that is taken too, and says so. A new Pipeline is refused before it reads the source: give one of the two a `source.alias`.
 - **A new local store lies in `_clyote/`**, beside `data/`: `_clyote/control/<pipeline id>/` in a project, `<path>/_clyote/`
   for a `path`. A project or a directory you already have keeps its `control/` folder, or the store at the top of its
   `path`, and goes on from its cursor. 0.1.3 does not read a store that 0.1.4 made.
+- **Records stay out of version control.** A `_clyote/` made by 0.1.4 holds a `.gitignore` with `*`, and so does a
+  `data/` that 0.1.4 makes on this machine. Nothing you have is edited.
+- **A table folder never lies inside another table's folder.** A new Pipeline, or a new table, whose `path` or
+  `raw_path` would bring that about is refused. Streams published before that differ only in letter case keep their
+  folders in a bucket.
+- **The first run asks the bucket whose each folder is.** It is several requests for each table, once: later runs
+  read what was decided.
+- **Landed files of a Pipeline that has committed stay where they are.**
 - **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
   files keep their names. A reader that matches `part-*` finds none of the new ones: match by extension.
 - **Domain events** of a Pipeline that writes `layout: flat_parts` still go out after its rows are in `data/`.
   Without the key they go out as before, and the run warns when the tables wait.
 - **`s3` and `azure_blob` need more access**: read what was staged; read, write, list and delete under `data/`; list
   under `raw/`; read and create under `_clyote/owners/`.
-- **A `gcs` identity limited to folders needs two more**: `data/raw/<source>/` and `<prefix>/_clyote/owners/raw/<source>/`
-  (`<source>` or the `source.alias`). Without them a new Pipeline is refused (`raw_folder_claim_unavailable`), and
-  one that has committed keeps its publication pending and says so.
+- **A `gcs` identity limited to folders needs more of them** (`<source>` or the `source.alias`): `data/raw/<source>/`,
+  `<prefix>/_clyote/owners/data/raw/<source>/` and `_clyote/control/owners/raw/<source>/`; the same three with
+  `transformed` or `enriched` for a Pipeline with such stages; and with `<pipeline id>` for `<source>` when it takes
+  that folder. Without them a new Pipeline is refused (`raw_folder_claim_unavailable`), and one that has committed
+  keeps its publication pending and says so.
 - **The publication of `gcs` copies over gRPC** (`RewriteObject`). Where only HTTP/1.1 reaches Cloud Storage, a run
   still commits, waits for the publication up to its time limit and reports it as pending.
 - **Copies cost requests and storage.** The first run copies every committed object of each table once.
@@ -37,9 +47,10 @@ be read:
   marker left by a Pipeline that is gone is deleted by hand: the refusal names it.
 - 0.1.3 and older refuse a Pipeline that writes `source.alias`.
 - **There is no way back for the data folder.** After the first run of 0.1.4, 0.1.3 refuses the record of a table
-  that holds new names, and on `s3` and `azure_blob` does not write `data/` at all. To go back with `gcs` or
-  `local`, delete the table's folder under `data/` and its record `pipelines/<id>/flat-parts/<table>.json`; 0.1.3
-  with `layout: flat_parts` then publishes it again.
+  that holds new names, and on `s3` and `azure_blob` does not write `data/` at all. To go back with `gcs`, delete
+  the table's folder under `data/` and its record `_clyote/control/pipelines/<id>/flat-parts/<table>.json`; 0.1.3
+  with `layout: flat_parts` then publishes it again. A `local` store names its records by digests, so none can be
+  picked out to delete: there, stay on 0.1.4.
 - **A Pipeline that 0.1.3 wrote with `--dir ~/.clyote` stays where it is**, in `~/.clyote/pipelines/`. It is still
   found by name and listed; one of the same name in `~/.clyote/config/pipelines/` comes first. New files go to
   `config/`.

@@ -26,6 +26,10 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 - A table published for the first time goes to `data/raw/<source>/<table>/`, such as `data/raw/stripe/charges/`, and no longer to `data/<pipeline>/<table>/`; the tables of `transform` stages to `data/transformed/<source>/<table>/`, of `enrich` stages to `data/enriched/<source>/<table>/`, and landed files of new tables to `data/raw/<source>/_files/<table>/`. `source.alias` names another folder. Tables already published stay where they are, and a Pipeline with `raw_path` is not affected. Two Pipelines that would deliver the same table to one folder: the second is refused before it reads the source, unless it has committed before, when it keeps its own folder and says so.
 - One published object keeps one name, however often its publication is cut and resumed, and the progress of a publication is saved as it goes. A run publishes within its own deadline; the next run finishes what is left.
 - Two Pipelines can no longer write one data folder: the folder is claimed beside the tables before the source is read, also when their control records are far apart.
+- A table folder never lies inside another table's folder: a `path` or a `raw_path` that would bring that about is refused, within one Pipeline when it is validated and between Pipelines when the folder is claimed. A marker is named after the folder in the bucket, however the folder was chosen.
+- The folder of a Pipeline's tables is decided once and recorded; the publication and `ops clean --files` read the record. Landed files of a Pipeline that had committed stay where they are.
+- A new `_clyote/` holds a `.gitignore` with `*`, and so does a `data/` made on this machine. No file of yours is edited.
+- A project above the current folder is taken only when the folder is your own, nobody else may write to it, and it is on the same file system.
 - `path` in a `gcs`, `s3` or `azure_blob` destination puts the tables in `<bucket>/<path>/<table>/`.
 - `run --json` names the folder of each table in `table_folders`.
 - Domain events wait for the tables only where the document writes `layout: flat_parts`.
@@ -50,6 +54,9 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 - The commands printed in messages work when pasted: the one for a Pipeline with no destination, the one that lists more runs, the hint of a run ID that is no run ID, and the one after a table that is not there. A tip no longer names an option the help does not show, nor `--record` for a word that was not it. "Already exists" says that `--force` loses the edits made to the files, and `show destination parquet` says that `parquet` is a file format.
 - A command run in a folder below a project finds the project; `create` there writes into it, and no second project is made inside it.
 - `run --all` inside a project runs the pipelines of that project alone, and outside one those of your own folder; it ran both. It and `list pipelines` say which place.
+- The record of a publication keeps a label only for the runs it still copies, so a long history does not outgrow it.
+- A `local` run that is refused a table folder writes no claim, and a claim left by a Pipeline that committed nothing is taken over.
+- When a `local` store is found both in `_clyote/` and where an earlier release put it, the one in `_clyote/` is used and both are named.
 
 
 ## [0.1.3] - 2026-12-27

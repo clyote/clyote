@@ -21,7 +21,7 @@
 
 ## Tables as plain files
 
-After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and reads, writes, lists and deletes under `data/`, lists under `raw/`, and reads and creates under `_clyote/owners/`. With `auth: sas` the signature needs to read and to create blobs; this was not run against the service. The store keeps its own copy of the rows under `_clyote/` for now. `clyote ops flat-parts` does not handle this destination: a run finishes what is pending.
+After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and reads, writes, lists and deletes under `data/`, lists under `raw/`, and reads and creates under `_clyote/owners/`. With `auth: sas` the signature needs to read, create, write, delete and list blobs; this was not run against the service. The store keeps its own copy of the rows under `_clyote/` for now. `clyote ops flat-parts` does not handle this destination: a run finishes what is pending.
 
 ## Size of a deduplicated table
 
@@ -197,7 +197,7 @@ behavior of a real account.
 
 ## A path of your own for the tables
 
-With `path` in the destination, the tables go to `<bucket>/<path>/<table>/`, exactly as written: no `data/` is added. Landed files go to `<path>/_files/<table>/`. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
+With `path` in the destination, the tables go to `<bucket>/<path>/<table>/`, exactly as written: no `data/` is added. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
 
 ```yaml
 destination:
