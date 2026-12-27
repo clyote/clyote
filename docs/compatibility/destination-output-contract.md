@@ -434,6 +434,13 @@ in a later change, and until then its external view stays strict.
 
 ## A schema per stream
 
+The database and warehouse destinations (DuckDB, PostgreSQL, MySQL, SQL Server,
+Redshift, Snowflake, ClickHouse, BigQuery and Databricks) write one table per
+stream, each with the columns its manifest declares or the `schema` of its item
+of `streams`; Google Sheets writes one tab per stream, each with its own header.
+A Pipeline with `output.schema` writes every stream with it, as before. A table
+that exists keeps its columns.
+
 A GCS destination's `schema` applies to every stream, unless `stream_schemas`
 gives one its own: `stream_schemas: {<stream name>: <JSON Schema>}`, under the
 destination's format. The named stream's

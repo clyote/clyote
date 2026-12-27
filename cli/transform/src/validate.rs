@@ -33,8 +33,12 @@ use clyote_runtime::result::{Console, Process};
 use clyote_transform::PlanError;
 use serde_json::{Map, Value, json};
 
-use crate::command::{check_pipeline, load_documents_offline, stage_required};
-use crate::transform::run::{OutputSpec, destination_value, plan_of, stream_names};
+use crate::command::{check_pipeline, load_documents_offline, refuse_unsupported, stage_required};
+use crate::transform::TargetKind;
+use crate::transform::columns;
+use crate::transform::run::{
+    OutputSpec, destination_value, plan_of, plan_with_findings, stream_names,
+};
 
 /// The diagnostic of an output SQL that does not parse as one `SELECT`.
 pub const SQL_SYNTAX: &str = "CLY-TRANSFORM-SQL-SYNTAX";
@@ -54,6 +58,10 @@ pub const INPUT_UNDECLARED: &str = "CLY-TRANSFORM-INPUT-SCHEMA-UNDECLARED";
 /// The diagnostic code of a relation the SQL reads that is not an input stream, as `clyote-transform run`
 /// reports it.
 const INPUT_INVALID: &str = "CLY-TRANSFORM-INPUT-INVALID";
+/// The diagnostic code of an output that does not give its table's columns, as a run reports it.
+const SCHEMA_MISMATCH: &str = "CLY-TRANSFORM-SCHEMA-MISMATCH";
+/// The diagnostic code of an output table without columns, as a run reports it.
+const TARGET_MISSING: &str = "CLY-TRANSFORM-TARGET-MISSING";
 /// The diagnostic code of a planner failure that is not the SQL, as `clyote-transform run` reports it.
 const ENGINE_FAILED: &str = "CLY-TRANSFORM-ENGINE-FAILED";
 /// The longest `detail` text, in bytes.
@@ -194,6 +202,11 @@ enum Inputs {
 pub fn check(args: &ValidateArgs) -> Result<Valid, Failure> {
     let loaded = load_documents_offline(args.pipeline.as_deref(), args.stage.as_deref())
         .map_err(|failure| Failure(Finding::of(failure)))?;
+    // First, and on its own: what stops a table without a `schema` is told with its detail.
+    if let Err(findings) = plan_with_findings(&loaded) {
+        refuse_unsupported(&loaded).map_err(|failure| Failure(Finding::of(failure)))?;
+        return Err(Failure(findings));
+    }
     check_pipeline(&loaded).map_err(|failure| Failure(Finding::of(failure)))?;
     let Some(plan) = plan_of(&loaded).map_err(|failure| Failure(Finding::of(failure)))? else {
         // `check_pipeline` has refused a pipeline without a block already.
@@ -217,7 +230,7 @@ pub fn check(args: &ValidateArgs) -> Result<Valid, Failure> {
     let mut reports = Vec::new();
     for spec in &plan.outputs {
         failures.extend(column_type_findings(spec));
-        match check_output(spec, &inputs) {
+        match check_output(spec, plan.kind, &inputs) {
             Ok((report, warning)) => {
                 reports.push(report);
                 warnings.extend(warning);
@@ -374,6 +387,7 @@ fn declared_columns(schema: &Value) -> Result<SchemaRef, String> {
 /// says why; or every finding.
 fn check_output(
     spec: &OutputSpec,
+    kind: TargetKind,
     inputs: &Inputs,
 ) -> Result<(OutputReport, Option<Finding>), Vec<Finding>> {
     let sql = [(spec.table.as_str(), spec.sql.as_str())];
@@ -382,7 +396,12 @@ fn check_output(
             let mut planned =
                 clyote_transform::plan(schemas, &sql).map_err(|e| vec![sql_finding(e)])?;
             let schema = planned.remove(&spec.table).expect("the output was planned");
-            let findings = column_findings(spec, &schema);
+            let mut findings = column_findings(spec, &schema);
+            // A key or order column that is missing or of another type is the cause: the
+            // comparison with the schema would say it again.
+            if findings.is_empty() {
+                findings.extend(mismatch_finding(spec, kind, &schema));
+            }
             if !findings.is_empty() {
                 return Err(findings);
             }
@@ -415,6 +434,73 @@ fn check_output(
             ))
         }
     }
+}
+
+/// The finding of an output whose SQL does not give the columns its schema declares, which a run
+/// would refuse after it read the input. `None` when the schema gives no columns at all, which
+/// [`column_type_findings`] tells.
+fn mismatch_finding(spec: &OutputSpec, kind: TargetKind, result: &Schema) -> Option<Finding> {
+    let table = kind.declared_schema(&spec.schema).ok()?;
+    let differences = columns::differences(result, &table)?;
+    Some(Finding::new(
+        SCHEMA_MISMATCH,
+        format!("/transform/outputs/{}", spec.table),
+        "The SQL does not give the columns the schema declares. Change one of them, or remove schema: the columns then come from the SQL.",
+        format!("output `{}`: {differences}", spec.table),
+    ))
+}
+
+/// The table of an output that names no `schema`: the columns its SQL gives over the columns of
+/// its inputs. `written` is what the Pipeline says those are.
+pub(crate) fn derived_schema(
+    loaded: &ValidatedConfiguration,
+    table: &str,
+    sql: &str,
+    primary_key: &[String],
+    order_by: Option<&str>,
+) -> Result<Value, Box<Finding>> {
+    let at = format!("/transform/outputs/{table}");
+    let outputs = BTreeSet::from([table]);
+    let schemas = match input_schemas(loaded, &outputs, &loaded.stage_inputs) {
+        Inputs::Declared(schemas) => schemas,
+        Inputs::NamesOnly { reason, .. } => {
+            return Err(Box::new(Finding::new(
+                TARGET_MISSING,
+                at,
+                "An output table has no schema, and the columns of its input are only known to a run, so none can be taken from the SQL.",
+                format!("output `{table}`: give it a schema ({reason})"),
+            )));
+        }
+    };
+    let mut planned = clyote_transform::plan(&schemas, &[(table, sql)])
+        .map_err(|error| Box::new(sql_finding(error)))?;
+    let result = planned.remove(table).expect("the output was planned");
+    let keys: BTreeSet<&str> = primary_key
+        .iter()
+        .map(String::as_str)
+        .chain(order_by)
+        .collect();
+    if let Some(missing) = keys.iter().find(|key| result.field_with_name(key).is_err()) {
+        let (code, key) = if primary_key.iter().any(|column| column == missing) {
+            (PRIMARY_KEY_NOT_IN_OUTPUT, "primary_key")
+        } else {
+            (ORDER_NOT_IN_OUTPUT, "order_by")
+        };
+        return Err(Box::new(Finding::new(
+            code,
+            format!("{at}/{key}"),
+            "A column the output is deduplicated by is not a column of the SQL result.",
+            format!("output `{table}`: {key} column `{missing}` is not in the SQL result"),
+        )));
+    }
+    columns::schema_of(&result, &keys).map_err(|detail| {
+        Box::new(Finding::new(
+            COLUMN_TYPE_UNSUPPORTED,
+            format!("{at}/sql"),
+            "The SQL gives a column that a table cannot have as it is.",
+            format!("output `{table}`: {detail}"),
+        ))
+    })
 }
 
 /// The columns of an output's declared schema that give no table column, with the type each

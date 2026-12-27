@@ -24,6 +24,8 @@ fn a_database_of_any_name_or_folder_has_its_ignore_lines() {
         ("db/shop.duckdb", "pipelines/shop/db/shop.duckdb"),
         ("./out/x.ddb", "pipelines/shop/out/x.ddb"),
         ("shop", "pipelines/shop/shop"),
+        // A folder whose name starts with `~` is not the home directory.
+        ("~data/shop.duckdb", "pipelines/shop/~data/shop.duckdb"),
         ("../../ware[1].db", "/ware\\[1].db"),
         ("/project/x.db", "/x.db"),
     ] {
@@ -106,5 +108,33 @@ fn an_upgrade_replaces_the_schemas_and_no_other_file_of_the_project() {
     assert_eq!(preflight(&root, &schema, &[], false, true), Ok(()));
     let other = Files::from([(PathBuf::from("mine.yaml"), b"new".to_vec())]);
     assert!(preflight(&root, &other, &[], false, true).is_err());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[cfg(feature = "http")]
+#[test]
+fn a_published_version_goes_in_whole_and_out_when_the_rest_fails() {
+    let root = std::env::temp_dir().join(format!("install-version-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let version = Path::new("manifests/official/items/0.1.0");
+    let files: Files = [
+        (version.join("manifest.yaml"), "m"),
+        (version.join("registry.json"), "r"),
+        (PathBuf::from("pipelines/p/pipeline.yaml"), "p"),
+    ]
+    .into_iter()
+    .map(|(path, text)| (path, text.as_bytes().to_vec()))
+    .collect();
+    // `pipelines` is a file, so the rest cannot be written.
+    std::fs::write(root.join("pipelines"), "mine").unwrap();
+    publish_with_version(&root, &files, Some(version)).unwrap_err();
+    assert!(!root.join("manifests").exists());
+
+    std::fs::remove_file(root.join("pipelines")).unwrap();
+    publish_with_version(&root, &files, Some(version)).unwrap();
+    for (path, bytes) in &files {
+        assert_eq!(&std::fs::read(root.join(path)).unwrap(), bytes, "{path:?}");
+    }
+    assert_eq!(std::fs::read_dir(root.join(version)).unwrap().count(), 2);
     std::fs::remove_dir_all(&root).unwrap();
 }

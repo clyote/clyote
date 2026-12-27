@@ -884,6 +884,10 @@ impl Pagination {
         }
         let token = value.page_value(context, &page)?;
         if !truthy(&token) {
+            // A path that can never read a token would end every read after its first page.
+            if let Some((list, name)) = value.name_asked_of_a_list(page.response) {
+                return Err(ExecutionError::CursorPathList { list, name });
+            }
             return Ok(false);
         }
         if !follow_next {

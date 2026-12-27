@@ -490,3 +490,16 @@ fn every_refusal_of_the_file_names_it() {
         }
     }
 }
+
+#[test]
+fn update_check_is_true_or_false() {
+    assert_eq!(parse(HEAD).unwrap().update_check(), None);
+    let settings = parse(&format!("{HEAD}update_check: false\n")).unwrap();
+    assert_eq!(settings.update_check(), Some(false));
+    let settings = parse(&format!("{HEAD}update_check: true\n")).unwrap();
+    assert_eq!(settings.update_check(), Some(true));
+    assert_eq!(
+        codes(&format!("{HEAD}update_check: sometimes\n")),
+        [("CLY-SETTINGS-INVALID", "/update_check".to_owned())]
+    );
+}

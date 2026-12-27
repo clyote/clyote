@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal, StoreRequest,
+    CommittedTables, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp,
+    DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
+    StoreRequest,
 };
 use serde_json::{Value, json};
 
@@ -41,17 +42,41 @@ impl DestinationRuntime for DuckDbRuntime {
             .get("path")
             .and_then(serde_json::Value::as_str)
             .filter(|path| crate::valid_local_database_path(path))
+            .map(crate::folder::from_home)
             .ok_or(invalid)?;
         let resources = document
             .as_object()
             .and_then(|object| crate::Resources::parse(object).ok())
             .ok_or(invalid)?;
-        if request.access == StoreAccess::ExistingOnly && !PathBuf::from(path).is_file() {
+        let path = std::path::Path::new(path.as_ref());
+        if request.access == StoreAccess::ExistingOnly && !path.is_file() {
             return Ok(None);
         }
         let store = crate::DuckDbControlStore::open_shared(path, &resources)
             .map_err(|_| StoreRefusal::Failed("storage_failed"))?;
         Ok(Some(DestinationStore::control_only(store)))
+    }
+
+    fn table_name(&self, loaded: &ValidatedConfiguration, stream_key: &str) -> Option<String> {
+        crate::destination_config(loaded).map(|config| config.table_name(stream_key))
+    }
+
+    fn reads_tables(&self) -> bool {
+        true
+    }
+
+    fn open_tables(
+        &self,
+        loaded: &ValidatedConfiguration,
+    ) -> Result<Option<Box<dyn CommittedTables>>, String> {
+        let config = crate::destination_config(loaded)
+            .ok_or("The DuckDB destination block is incomplete.")?;
+        Ok(crate::read::Tables::open(&config.path, &config.resources)?
+            .map(|tables| Box::new(tables) as Box<dyn CommittedTables>))
+    }
+
+    fn unreachable_reason(&self, destination: &Value) -> Option<String> {
+        crate::read::unreachable(destination.get("path")?.as_str()?)
     }
 
     fn repair_support(&self, loaded: &ValidatedConfiguration) -> Result<(), &'static str> {
@@ -67,7 +92,9 @@ impl DestinationRuntime for DuckDbRuntime {
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
-        let config = crate::destination_config(loaded).ok_or("destination_invalid")?;
+        let config = crate::destination_config(loaded)
+            .ok_or("destination_invalid")?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded));
         // An `append_deduped` stream merges each window by its key and its cursor, so what its
         // repair needs of the table is what `skip_existing` needs: the key as top-level columns.
         let dedup = if config.deduplicates() {
@@ -83,7 +110,8 @@ impl DestinationRuntime for DuckDbRuntime {
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
     ) -> Option<clyote_core::destinations::RepairCursorColumn> {
-        let config = crate::destination_config(loaded)?;
+        let config = crate::destination_config(loaded)?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded));
         crate::apply::repair_cursor_column(&config.schema, cursor_field)
     }
 
@@ -102,7 +130,7 @@ impl DestinationRuntime for DuckDbRuntime {
         let connection = connection.lock().map_err(|_| "storage_failed")?;
         crate::apply::repair_table_counts(
             &connection,
-            config,
+            &config.for_stream(request.stream),
             request.stream,
             request.cursor_field,
             request.from,

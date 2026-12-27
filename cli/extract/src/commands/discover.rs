@@ -101,6 +101,7 @@ pub(crate) fn discover_catalog(
     let mut clock = SystemClock::default();
     let loaded = super::load_executable_source_pipeline_with_ports(
         args.pipeline.as_deref(),
+        None,
         clyote_core::LoadScope::All,
         &mut http,
         &mut secrets,

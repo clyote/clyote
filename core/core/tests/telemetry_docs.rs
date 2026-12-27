@@ -142,6 +142,7 @@ const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),
     ("clyote_notify_not_delivered", "core/core/src/product.rs"),
     ("clyote_secret_expiring", "core/core/src/product.rs"),
+    ("clyote_source_downloaded", "core/core/src/product.rs"),
     (
         "clyote_telemetry_settings_secret_unavailable",
         "core/core/src/product.rs",
@@ -218,6 +219,10 @@ const EVENT_KEYS_WITHOUT_LITERAL: &[(&str, &str)] = &[
     (
         "cli/mcp/src/tools/output/enrich.rs",
         "the property `event` in the result shape of `taxonomy drift`: a schema object that describes that field, not a log event",
+    ),
+    (
+        "cli/extract/src/commands/official.rs",
+        "the constant `SOURCE_DOWNLOADED`, which HELPER_EVENTS lists",
     ),
 ];
 

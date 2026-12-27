@@ -136,14 +136,17 @@ fn arb_probe_case() -> impl Strategy<Value = (Value, Vec<String>, Vec<Vec<String
     })
 }
 
-/// The value an object-key path addresses. Arrays are not entered, as probes do not reach into
-/// them.
-fn object_value_at<'a>(document: &'a Value, path: &[String]) -> Option<&'a Value> {
+/// What the walk keeps of one object-key path, and where: the value the path addresses, or
+/// `[null]` at a list with items that the path meets, as probes do not reach into lists.
+fn kept_of<'a>(document: &Value, path: &'a [String]) -> Option<(&'a [String], Value)> {
     let mut value = document;
-    for key in path {
+    for (depth, key) in path.iter().enumerate() {
+        if value.as_array().is_some_and(|items| !items.is_empty()) {
+            return Some((&path[..depth], Value::Array(vec![Value::Null])));
+        }
         value = value.as_object()?.get(key)?;
     }
-    Some(value)
+    Some((path, value.clone()))
 }
 
 /// Whether a probe and a selection share no path: neither contains the other.
@@ -404,8 +407,8 @@ proptest! {
         if ok {
             let mut projection = Value::Null;
             for probe in set.paths() {
-                if let Some(found) = object_value_at(&value, probe) {
-                    insert_sparse(&mut projection, probe, found.clone());
+                if let Some((at, found)) = kept_of(&value, probe) {
+                    insert_sparse(&mut projection, at, found);
                 }
             }
             prop_assert_eq!(captured, projection);

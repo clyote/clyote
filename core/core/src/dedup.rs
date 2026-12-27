@@ -480,7 +480,10 @@ pub fn cursor_allows_null(schema: &Value, field: &str) -> bool {
 
 /// Object-column typing: the column must be typed and stored natively. A nullable
 /// `[null, T]` column is stored as a nullable `T`, so it ranks like `T`.
-fn object_cursor_diagnostic(schema: Option<&Value>, cursor: &SourceCursor) -> Option<Diagnostic> {
+pub(crate) fn object_cursor_diagnostic(
+    schema: Option<&Value>,
+    cursor: &SourceCursor,
+) -> Option<Diagnostic> {
     cursor.typing_diagnostic(schema.and_then(|schema| declared_cursor(schema, &cursor.field)))
 }
 
@@ -625,9 +628,15 @@ pub(crate) fn validate_dedup_streams(
                         "The cursor field must resolve to a declared field in the stream's local schema.",
                     ));
                 } else if object_storage {
+                    let key = crate::commit::stream_key(
+                        descriptor.namespace.as_deref(),
+                        &descriptor.name,
+                    );
                     let schema = destination
                         .get("stream_schemas")
-                        .and_then(|schemas| schemas.get(&descriptor.name))
+                        .and_then(serde_json::Value::as_object)
+                        .and_then(|schemas| crate::destinations::stream_entry(schemas, &key))
+                        .map(|(_, schema)| schema)
                         .or_else(|| destination.get("schema"));
                     errors.extend(object_cursor_diagnostic(schema, &cursor));
                 }

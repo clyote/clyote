@@ -170,6 +170,30 @@ fn a_surface_this_executable_holds_is_this_executable_run_as_clyote() {
     assert_eq!(from_env.source, LocationSource::Env);
 }
 
+/// A service says it once: every command of a child it starts, however it was found, is told to
+/// download nothing.
+#[test]
+fn a_child_of_a_service_is_told_to_download_nothing() {
+    clyote_core::official::never_download();
+    let found = |source| Located {
+        path: PathBuf::from("/nonexistent/clyote-transform"),
+        source,
+    };
+    for command in [
+        companion_command("clyote-transform"),
+        own_command(Path::new("/nonexistent/clyote")),
+        found(LocationSource::Own(Some("transform"))).command(),
+        found(LocationSource::Env).command(),
+        found(LocationSource::Beside).command(),
+    ] {
+        let told = command
+            .get_envs()
+            .find(|(name, _)| *name == clyote_core::product::env::SOURCES_DOWNLOAD)
+            .and_then(|(_, value)| value);
+        assert_eq!(told, Some(std::ffi::OsStr::new("off")), "{command:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_alias_of_an_executable_that_leaves_a_surface_out_does_not_provide_it() {

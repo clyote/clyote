@@ -593,8 +593,9 @@ fn a_committed_table_other_than_the_derived_target_is_refused_at_the_first_stage
 
 #[test]
 fn a_run_that_must_refuse_empty_overwrites_touches_bigquery_only_after_the_source_ends() {
-    // `reject_empty_overwrite` promises that an empty stream is refused before any provider
-    // request, which is known only at the end of the source: nothing is staged early.
+    // `reject_empty_overwrite` promises that an empty stream does not empty a table with rows
+    // and leaves nothing behind, and a stream is known to be empty only at the end of the
+    // source: nothing is staged early.
     let guarded = run(30, None, "overwrite");
     let (manifest, _) = guarded.result.unwrap();
     assert_eq!(manifest.status, TerminalStatus::Succeeded);

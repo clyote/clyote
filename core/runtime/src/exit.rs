@@ -102,17 +102,35 @@ fn rewrite_try_help(rendered: &str, hint: &str) -> String {
     }
 }
 
+/// Words people reach for that name no command: the words before them, the word, and the
+/// command of `clyote` they mean. Said in the refusal only; none of them runs.
+const ALIASES: &[(&[&str], &str, &str)] = &[
+    (&[], "init", "create pipeline"),
+    (&[], "load", "run"),
+    (&[], "sources", "list manifests"),
+    (&["list"], "sources", "list manifests"),
+];
+
 /// The command a mistyped word most likely meant, when the parser suggests none of its own.
 fn mistyped_hint(root: &clap::Command, path: &[String], error: &clap::Error) -> Option<String> {
     use clap::error::{ContextKind, ContextValue, ErrorKind};
-    if error.kind() != ErrorKind::InvalidSubcommand
-        || error.get(ContextKind::SuggestedSubcommand).is_some()
-    {
+    if error.kind() != ErrorKind::InvalidSubcommand {
         return None;
     }
     let ContextValue::String(typed) = error.get(ContextKind::InvalidSubcommand)? else {
         return None;
     };
+    let alias = ALIASES.iter().find(|(before, word, _)| {
+        word == typed && path.iter().map(String::as_str).eq(before.iter().copied())
+    });
+    if let Some((_, _, meant)) = alias
+        && root.get_name() == clyote_core::product::binary::CLI
+    {
+        return Some(format!("  tip: that is `{} {meant}`", root.get_name()));
+    }
+    if error.get(ContextKind::SuggestedSubcommand).is_some() {
+        return None;
+    }
     let command = path
         .iter()
         .try_fold(root, |command, word| command.find_subcommand(word))?;

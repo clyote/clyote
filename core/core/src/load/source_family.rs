@@ -232,6 +232,7 @@ pub(super) fn load_registered_source(
             file_sha256: None,
             stage_home: None,
             table_home: None,
+            stage_inputs: Vec::new(),
             pipeline_dir: Some(
                 pipeline_path
                     .parent()
@@ -258,16 +259,40 @@ pub(super) fn load_registered_source(
     // selected streams all declare the same one. An output pipeline of a `clyote-transform` or an
     // `enrich` block keeps its own rule, below.
     let derived = pipeline.get("transform").is_some() || pipeline.get("enrich").is_some();
-    let declared: Vec<(&str, Option<Value>)> = source_plan
+    // What the settings of each stream are looked up by: of all of them, and of the selected.
+    let descriptor = |stream: &sources::SourceStreamDefinition| {
+        Some(crate::StreamDescriptor {
+            namespace: stream.namespace.clone(),
+            name: stream.name.clone(),
+        })
+    };
+    let stream_names = destinations::settings_keys(
+        &source_plan
+            .streams
+            .iter()
+            .map(descriptor)
+            .collect::<Vec<_>>(),
+    );
+    let selected_keys: Vec<String> = destinations::settings_keys(
+        &source_plan
+            .selected_streams
+            .iter()
+            .map(|selected| descriptor(&source_plan.streams[selected.source_index]))
+            .collect::<Vec<_>>(),
+    )
+    .into_iter()
+    .flatten()
+    .collect();
+    let names: Vec<&str> = selected_keys.iter().map(String::as_str).collect();
+    let schemas: Vec<Option<Value>> = source_plan
         .selected_streams
         .iter()
         .map(|selected| {
-            let stream = &source_plan.streams[selected.source_index];
-            (stream.name.as_str(), stream.json_schema.clone())
+            source_plan.streams[selected.source_index]
+                .json_schema
+                .clone()
         })
         .collect();
-    let names: Vec<&str> = declared.iter().map(|(name, _)| *name).collect();
-    let schemas: Vec<Option<Value>> = declared.into_iter().map(|(_, schema)| schema).collect();
     let destination_bytes = if !derived
         && crate::documents::default_output_schemas(&mut destination, &names, &schemas, false)
     {
@@ -280,9 +305,10 @@ pub(super) fn load_registered_source(
         let declared: Vec<_> = source_plan
             .selected_streams
             .iter()
-            .map(|selected| {
+            .zip(&names)
+            .map(|(selected, name)| {
                 let stream = &source_plan.streams[selected.source_index];
-                (stream.name.as_str(), stream.json_schema.as_ref())
+                (*name, stream.json_schema.as_ref())
             })
             .collect();
         errors.extend(protected.shared_drops(&destination, false, &declared));
@@ -297,10 +323,11 @@ pub(super) fn load_registered_source(
         source_plan
             .selected_streams
             .iter()
-            .map(|selected| {
+            .zip(&names)
+            .map(|(selected, name)| {
                 let stream = &source_plan.streams[selected.source_index];
                 super::record_as::Stream::new(
-                    &stream.name,
+                    name,
                     stream.json_schema.clone(),
                     &stream.primary_key,
                     stream.cursor_field.as_deref(),
@@ -318,6 +345,7 @@ pub(super) fn load_registered_source(
         stage: derived,
         // A family writes every stream with one schema.
         per_stream: false,
+        split_if_needed: false,
         streams,
     };
     let (record_as, recast) =
@@ -392,20 +420,31 @@ pub(super) fn load_registered_source(
         .chain(registration.contract.internal_fields().iter().copied())
         .collect::<Vec<_>>();
     reject_unknown_fields(&destination, "destination", "", &fields, &mut errors);
+    // A run ranks the rows of one key by the cursor column, so `validate` asks the destination for
+    // that column now. A transform or enrich Pipeline never writes these streams.
+    let ranked = !transform && !sources::reads_oldest_first(&source_type);
     let selections = source_plan
         .selected_streams
         .iter()
-        .map(|selected| {
+        .zip(&names)
+        .map(|(selected, name)| {
             let stream = &source_plan.streams[selected.source_index];
             destinations::StreamSelection {
                 index: selected.source_index,
-                name: Some(stream.name.clone()),
+                name: Some((*name).to_owned()),
                 sync_mode: Some(match selected.sync_mode {
                     execution::SyncMode::FullRefresh => "full_refresh".into(),
                     execution::SyncMode::Incremental => "incremental".into(),
                 }),
                 primary_key: Ok(Some(stream.primary_key.clone())),
-                cursor: None,
+                cursor: stream
+                    .cursor_field
+                    .as_ref()
+                    .filter(|_| ranked && deduplicates(&destination, name))
+                    .filter(|_| stream.cursor_kind != Some(sources::SourceCursorKind::SyncToken))
+                    .map(|field| {
+                        ranking_cursor(&destination, selected.source_index, stream, field)
+                    }),
             }
         })
         .collect::<Vec<_>>();
@@ -421,6 +460,12 @@ pub(super) fn load_registered_source(
                 &selection.primary_key,
                 selection.index,
             ));
+            if let Some(cursor) = &selection.cursor {
+                errors.extend(crate::dedup::object_cursor_diagnostic(
+                    destination.get("schema"),
+                    cursor,
+                ));
+            }
         }
     }
     if let Some(column) = sources::committed_record_key_of(&source_type) {
@@ -619,11 +664,6 @@ pub(super) fn load_registered_source(
     plan.set_interval_policy(&pipeline);
     plan.set_source_identity_bound(pipeline.get("source_identity").is_some());
     plan.set_stream_cursor_identities(stream_cursor_identities);
-    let stream_names: Vec<Option<String>> = source_plan
-        .streams
-        .iter()
-        .map(|stream| Some(stream.name.clone()))
-        .collect();
     super::schema_drift::bind(
         &mut plan,
         &stream_names,
@@ -694,6 +734,7 @@ pub(super) fn load_registered_source(
         file_sha256: None,
         stage_home: None,
         table_home: None,
+        stage_inputs: Vec::new(),
         pipeline_dir: Some(
             pipeline_path
                 .parent()
@@ -790,4 +831,37 @@ fn without_protection(pipeline: &Value) -> Value {
         }
     }
     pipeline
+}
+
+/// Whether the stream `name` is written with one row for each primary key.
+fn deduplicates(destination: &Value, name: &str) -> bool {
+    destinations::effective_destination(destination, Some(name))
+        .get("write_mode")
+        .and_then(Value::as_str)
+        .and_then(destinations::parse_write_mode)
+        .is_some_and(destinations::is_deduplicated)
+}
+
+/// The cursor of a table as the destination has to hold it: an integer, or for a date or time
+/// cursor the date or date-time its column declares.
+fn ranking_cursor(
+    destination: &Value,
+    index: usize,
+    stream: &sources::SourceStreamDefinition,
+    field: &str,
+) -> crate::dedup::SourceCursor {
+    let dates = stream.cursor_kind == Some(sources::SourceCursorKind::Datetime);
+    let declared = destination
+        .get("schema")
+        .and_then(|schema| crate::dedup::declared_cursor(schema, field));
+    let format = match declared {
+        _ if !dates => "%s",
+        Some(crate::dedup::CursorType::Date) => "%Y-%m-%d",
+        _ => "%Y-%m-%dT%H:%M:%SZ",
+    };
+    crate::dedup::SourceCursor {
+        field: field.to_owned(),
+        input_formats: vec![format.to_owned()],
+        path: format!("/streams/{index}/cursor_field"),
+    }
 }

@@ -36,6 +36,11 @@ pub fn empty_batch(
     clyote_formats::committed_records_batch(format, schema, identity, &[])
 }
 
+/// The rows of a database table as the same Arrow columns, under the JSON Schema of its columns.
+pub fn rows_batch(columns: &Value, records: &[Value]) -> Result<RecordBatch, ExecutionError> {
+    clyote_formats::physical_records_batch(columns, records)
+}
+
 /// The committed object `bytes`, written under `schema` and `identity`, as Arrow batches of at most
 /// `batch_rows` rows, each handed to `on_batch` as it is decoded; returns the rows decoded. The
 /// decode may retain `memory_bytes`, and the object what one committed object may hold.

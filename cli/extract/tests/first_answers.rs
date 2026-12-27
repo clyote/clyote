@@ -1,6 +1,9 @@
 //! The first answers a person gets: before the first run, with a name in the former option, and
-//! with something that is no run ID. A project is made as a person makes it.
+//! with something that is no run ID. A project is made as a person makes it; the `pokeapi` manifest
+//! it downloads comes from a server of this machine.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+#[path = "support/registry.rs"]
+mod registry;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -43,6 +46,7 @@ impl Project {
             .args(arguments)
             .current_dir(&self.0)
             .env("CLYOTE_CONFIG_DIR", self.0.join("config-root"))
+            .env(registry::VARIABLE, registry::url())
             .output()
             .expect("clyote starts");
         let said = format!(

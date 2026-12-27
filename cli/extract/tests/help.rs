@@ -338,13 +338,16 @@ fn golden_help_json() {
         assert_eq!(word["effect"], "none", "{path:?}");
         assert_eq!(word["arguments"][0]["value_name"], value_name, "{path:?}");
     }
-    assert!(
-        find(&["validate"])["arguments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|argument| argument["positional"].is_null())
-    );
+    // Of its own, `validate` takes one name: a pipeline's.
+    let validate = find(&["validate"]);
+    let positions: Vec<&str> = validate["arguments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|argument| !argument["positional"].is_null())
+        .filter_map(|argument| argument["value_name"].as_str())
+        .collect();
+    assert_eq!(positions, ["PIPELINE"]);
 }
 
 #[test]
@@ -613,4 +616,45 @@ fn every_argument_of_every_binary_is_explained() {
         }
     }
     assert!(unexplained.is_empty(), "{}", unexplained.join("\n"));
+}
+
+#[test]
+fn clyote_alone_says_where_to_start_and_a_word_people_reach_for_names_its_command() {
+    let alone = clyote(&[]);
+    assert_eq!(alone.status.code(), Some(64));
+    let said = stderr(&alone);
+    for line in [
+        "clyote create pipeline <name>",
+        "clyote sample <name>",
+        "clyote run <name>",
+        "All commands: clyote --help",
+        "https://clyote.com/docs/",
+    ] {
+        assert!(said.contains(line), "{said}");
+    }
+    assert!(said.lines().count() < 12, "{said}");
+
+    for (args, meant) in [
+        (&["list", "sources"][..], "clyote list manifests"),
+        (&["sources"][..], "clyote list manifests"),
+        (&["load", "orders"][..], "clyote run"),
+        (&["init"][..], "clyote create pipeline"),
+    ] {
+        let refused = clyote(args);
+        assert_eq!(refused.status.code(), Some(64), "{args:?}");
+        assert!(
+            stderr(&refused).contains(&format!("tip: that is `{meant}`")),
+            "{args:?}: {}",
+            stderr(&refused)
+        );
+    }
+
+    let help = stdout(&clyote(&["create", "pipeline", "--help"]));
+    let global = help.find("Global options:").expect("the heading");
+    assert!(help.find("--source ").expect("its own") < global, "{help}");
+    assert!(help.find("--log-level").expect("global") > global, "{help}");
+    assert!(
+        help.contains("Examples:\n  clyote create pipeline orders\n"),
+        "{help}"
+    );
 }

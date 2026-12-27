@@ -1908,6 +1908,19 @@ fn lower_request_window_splitting() {
         ir["streams"][0]["reader"]["window_split"],
         json!({"type": "WindowSplit", "min_split_window": "P1D", "failure_message": "window too small"})
     );
+    // With no time between one window and the next, the first split would fail in a run.
+    for granularity in ["PT0S", "P1M"] {
+        manifest["streams"][0]["incremental"]["granularity"] = json!(granularity);
+        let refused = lower(&manifest).unwrap_err().0.remove(0);
+        assert_eq!(refused.path, "/streams/0/incremental/granularity");
+        assert!(
+            refused.message.contains("above zero"),
+            "{}",
+            refused.message
+        );
+    }
+    manifest["streams"][0]["incremental"]["granularity"] = json!("PT1S");
+    assert!(lower(&manifest).is_ok());
     manifest["streams"][0]["incremental"]
         .as_object_mut()
         .unwrap()

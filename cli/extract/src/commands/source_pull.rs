@@ -1,19 +1,26 @@
-//! `clyote create manifest <id>[@<version>] --from-registry`: download one published version of an official source
-//! manifest into a bundle.
+//! The download of a published source manifest: `clyote create manifest <id>[@<version>]`, and
+//! every command that needs a manifest the project does not hold.
 //!
 //! The index and the files of a version come from the public repository `clyote/clyote-sources` (or
 //! from `CLYOTE_SOURCES_URL`). Every file is checked against the SHA-256 of the index before any is
-//! written, and the manifest must then lower in this binary (the step the loader takes first), so
+//! used, and the manifest must then lower in this binary (the step the loader takes first), so
 //! a version this Clyote cannot read never replaces one it can. Then each file goes to a temporary
 //! file beside its target and is renamed into place, the manifest last, to
-//! `manifests/<id>/<name>`. A file that did not verify, or a manifest that does not lower, is
+//! `manifests/<id>/<name>`, with `registry.json` beside them. A file that did not verify, or a manifest that does not lower, is
 //! never written and the bundle is left as it was. Stored cursors live in the Pipeline's state,
 //! not in the manifest, so replacing a manifest keeps them.
-use super::source_index::{Entry, Index, IndexFault, MANIFEST_FILE, Version, is_id};
+pub(crate) use super::source_index::Refusal;
+use super::source_index::{
+    Entry, Index, IndexFault, MANIFEST_FILE, Published, PublishedFile, RECORD_FILE, Version, is_id,
+    record,
+};
 use clyote_core::digest::sha256_hex;
+use clyote_core::official::Official;
+use clyote_core::product::command::CLI;
 use serde_json::{Value, json};
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -24,46 +31,6 @@ pub(crate) const SOURCES_URL: &str = clyote_core::product::env::SOURCES_URL;
 /// The most bytes read of the index and of a manifest.
 const MAX_INDEX_BYTES: usize = 1024 * 1024;
 const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
-
-/// A failed pull: the diagnostic code and the sentence that carries its hint.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Refusal {
-    pub(crate) code: &'static str,
-    pub(crate) message: String,
-}
-
-impl Refusal {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-
-    /// The closed class of the `clyote.start_failures` counter: `arguments` for a request the index
-    /// cannot serve, `environment` for the network and the mirror, `resources` for the bundle.
-    pub(crate) fn class(&self) -> &'static str {
-        match self.code {
-            "CLY-SOURCE-PULL-ARGUMENT-INVALID"
-            | "CLY-SOURCE-PULL-ID-UNKNOWN"
-            | "CLY-SOURCE-PULL-VERSION-UNKNOWN"
-            | "CLY-SOURCE-PULL-VERSION-UNSUPPORTED"
-            | "CLY-SOURCE-PULL-REPLACE-REQUIRED" => "arguments",
-            "CLY-SOURCE-PULL-WRITE-FAILED" => "resources",
-            "CLY-SOURCE-PULL-OFFLINE"
-            | "CLY-SOURCE-PULL-HTTP-STATUS"
-            | "CLY-SOURCE-PULL-RESPONSE-TOO-LARGE"
-            | "CLY-SOURCE-PULL-INDEX-INVALID"
-            | "CLY-SOURCE-PULL-MANIFEST-INVALID"
-            | "CLY-SOURCE-PULL-HASH-MISMATCH" => "environment",
-            _ => "other",
-        }
-    }
-
-    pub(crate) fn line(&self) -> String {
-        clyote_core::diagnostic_text_line(self.code, "source", &self.message, "")
-    }
-}
 
 /// One file a pull put in the bundle.
 #[derive(Debug, PartialEq, Eq)]
@@ -83,8 +50,10 @@ pub(crate) struct Pulled {
     /// The version the replaced manifest declared, when a manifest was replaced.
     pub(crate) previous_version: Option<String>,
     pub(crate) replaced: bool,
-    /// The project already held these bytes: nothing was written.
+    /// The project already held these bytes: no file of the version was written.
     pub(crate) unchanged: bool,
+    /// `registry.json` alone was written, the files being there already.
+    pub(crate) recorded: bool,
 }
 
 impl Pulled {
@@ -143,8 +112,13 @@ impl Pulled {
         let path = self.manifest_path();
         let sidecars = self.sidecars();
         if self.unchanged {
+            let written = if self.recorded {
+                "only registry.json was written beside it"
+            } else {
+                "nothing was written"
+            };
             return format!(
-                "{} {} is already in {path}{sidecars}; nothing was written",
+                "{} {} is already in {path}{sidecars}; {written}",
                 self.id, self.version
             );
         }
@@ -181,9 +155,16 @@ pub(crate) struct Request {
     pub(crate) version: Option<Version>,
     /// Everything is read and checked, and nothing reaches the bundle.
     pub(crate) plan: bool,
+    /// The manifest the copy is written as, when it is not the id of the source.
+    pub(crate) name: Option<String>,
 }
 
 impl Request {
+    /// The name of the manifest this request writes into a project.
+    pub(crate) fn written_as(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
+
     pub(crate) fn parse(text: &str) -> Result<Self, Refusal> {
         let invalid = || {
             Refusal::new(
@@ -202,6 +183,7 @@ impl Request {
             id: id.to_owned(),
             version,
             plan: false,
+            name: None,
         })
     }
 }
@@ -232,12 +214,17 @@ fn offline(what: &str, fault: &FetchFault) -> Refusal {
             "the answer is larger than this command reads".to_owned(),
         ),
     };
-    Refusal::new(
+    let mut refusal = Refusal::new(
         code,
         format!(
-            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, or set {SOURCES_URL} to a mirror of the manifests repository."
+            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create manifest <id> --url` or `--from-openapi`."
         ),
-    )
+    );
+    refusal.unanswered = matches!(
+        fault,
+        FetchFault::Unreachable | FetchFault::Status(429 | 503)
+    );
+    refusal
 }
 
 fn index_invalid(fault: &IndexFault) -> Refusal {
@@ -307,13 +294,16 @@ pub(crate) fn choose<'a>(
     running: Version,
 ) -> Result<&'a Entry, Refusal> {
     if !index.knows(&request.id) {
-        return Err(Refusal::new(
+        let near = index.did_you_mean(&request.id);
+        let mut refusal = Refusal::new(
             "CLY-SOURCE-PULL-ID-UNKNOWN",
             format!(
-                "The index has no manifest with the id {}. The published ids are at https://github.com/clyote/clyote-sources.",
+                "The index has no manifest with the id {}.{near} `{CLI} list manifests` lists the ids; draft your own with `create manifest <id> --url` or `--from-openapi`.",
                 request.id
             ),
-        ));
+        );
+        refusal.near = near;
+        return Err(refusal);
     }
     match request.version {
         Some(version) => {
@@ -364,7 +354,7 @@ fn unsupported(id: &str, entry: &Entry) -> Refusal {
 }
 
 /// Refuses a path with a link or a non-directory in it, so a pull cannot write outside the bundle.
-fn check_target(bundle: &Path, id: &str) -> Result<(), Refusal> {
+pub(super) fn check_target(bundle: &Path, parts: &[&str]) -> Result<(), Refusal> {
     let unusable = || {
         Refusal::new(
             "CLY-SOURCE-PULL-WRITE-FAILED",
@@ -372,7 +362,7 @@ fn check_target(bundle: &Path, id: &str) -> Result<(), Refusal> {
         )
     };
     let mut path = bundle.to_path_buf();
-    for part in ["manifests", id] {
+    for part in parts {
         path.push(part);
         match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
@@ -387,26 +377,28 @@ fn check_target(bundle: &Path, id: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Pulls one manifest into `bundle`. `fetch` returns the body of a URL, at most the given bytes.
 /// Reads one URL with a byte ceiling.
 pub(crate) type Fetch<'a> = dyn Fn(&str, usize) -> Result<Vec<u8>, FetchFault> + 'a;
 
-/// `replace` allows replacing a manifest that differs.
-pub(crate) fn pull(
+/// The published index, as parsed and as downloaded.
+pub(crate) fn index(base: &str, fetch: &Fetch<'_>) -> Result<(Index, Vec<u8>), Refusal> {
+    let bytes = fetch(&format!("{base}/index.json"), MAX_INDEX_BYTES)
+        .map_err(|fault| offline("index", &fault))?;
+    let index = Index::parse(&bytes).map_err(|fault| index_invalid(&fault))?;
+    Ok((index, bytes))
+}
+
+/// Downloads the version `request` names into memory: every file verified against the index, and
+/// the manifest lowered.
+pub(crate) fn version(
     request: &Request,
-    bundle: &Path,
-    replace: bool,
     base: &str,
     running: Version,
     fetch: &Fetch<'_>,
-) -> Result<Pulled, Refusal> {
-    check_target(bundle, &request.id)?;
-    let index_bytes = fetch(&format!("{base}/index.json"), MAX_INDEX_BYTES)
-        .map_err(|fault| offline("index", &fault))?;
-    let index = Index::parse(&index_bytes).map_err(|fault| index_invalid(&fault))?;
+) -> Result<Published, Refusal> {
+    let (index, document) = index(base, fetch)?;
     let entry = choose(&index, request, running)?;
-    // Every file is downloaded and verified before the first byte reaches the bundle.
-    let mut files: Vec<(&str, Vec<u8>, String)> = Vec::new();
+    let mut files: Vec<PublishedFile> = Vec::new();
     for file in &entry.files {
         let bytes = fetch(&format!("{base}/{}", file.path), MAX_FILE_BYTES)
             .map_err(|fault| offline("file", &fault))?;
@@ -420,43 +412,80 @@ pub(crate) fn pull(
                 ),
             ));
         }
+        let downloaded = PublishedFile {
+            name: file.name.clone(),
+            bytes,
+            sha256: digest,
+        };
         // The manifest goes first in the report and last into place.
         if file.name == MANIFEST_FILE {
-            files.insert(0, (file.name.as_str(), bytes, digest));
+            files.insert(0, downloaded);
         } else {
-            files.push((file.name.as_str(), bytes, digest));
+            files.push(downloaded);
         }
     }
-
-    // The manifest must lower in this binary before anything of the version reaches the bundle:
-    // with or without --force, and when the bundle already holds the same bytes.
-    if let Some((_, bytes, _)) = files.iter().find(|(name, _, _)| *name == MANIFEST_FILE) {
-        check_lowers(&request.id, &entry.version, bytes)?;
+    // The manifest must lower in this binary before anything of the version is used: with or
+    // without --force, and when the bundle already holds the same bytes.
+    if let Some(manifest) = files.first() {
+        check_lowers(&request.id, &entry.version, &manifest.bytes)?;
     }
-
-    let folder = format!("manifests/{}", request.id);
-    let mut pulled = Pulled {
+    let record = record(&document, &request.id).expect("the index lists the id it chose");
+    Ok(Published {
         id: request.id.clone(),
         version: entry.version.clone(),
+        files,
+        record,
+    })
+}
+
+/// Pulls one manifest into `bundle`. `replace` allows replacing a manifest that differs.
+pub(crate) fn pull(
+    request: &Request,
+    bundle: &Path,
+    replace: bool,
+    base: &str,
+    running: Version,
+    fetch: &Fetch<'_>,
+) -> Result<Pulled, Refusal> {
+    check_target(bundle, &["manifests", request.written_as()])?;
+    let published = version(request, base, running, fetch)?;
+    place(published, request, bundle, replace)
+}
+
+/// Writes `published` into `manifests/` of `bundle`, as a manifest of the person's own.
+pub(super) fn place(
+    published: Published,
+    request: &Request,
+    bundle: &Path,
+    replace: bool,
+) -> Result<Pulled, Refusal> {
+    check_target(bundle, &["manifests", request.written_as()])?;
+    let published = as_copy(published, request.written_as())?;
+    let files = &published.files;
+    let folder = format!("manifests/{}", published.id);
+    let mut pulled = Pulled {
+        id: published.id.clone(),
+        version: published.version.clone(),
         files: files
             .iter()
-            .map(|(name, _, digest)| PulledFile {
-                path: format!("{folder}/{name}"),
-                sha256: digest.clone(),
+            .map(|file| PulledFile {
+                path: format!("{folder}/{}", file.name),
+                sha256: file.sha256.clone(),
             })
             .collect(),
         previous_version: None,
         replaced: false,
         unchanged: false,
+        recorded: false,
     };
     // What the bundle holds of these files: identical, different or missing.
     let (mut differs, mut missing) = (false, false);
-    for (name, bytes, _) in &files {
-        match fs::read(bundle.join(&folder).join(name)) {
-            Ok(existing) if existing == *bytes => {}
+    for file in files {
+        match fs::read(bundle.join(&folder).join(&file.name)) {
+            Ok(existing) if existing == file.bytes => {}
             Ok(existing) => {
                 differs = true;
-                if *name == MANIFEST_FILE {
+                if file.name == MANIFEST_FILE {
                     pulled.previous_version = declared_version(&existing);
                 }
             }
@@ -469,8 +498,14 @@ pub(crate) fn pull(
             }
         }
     }
+    let record: (&str, &[u8]) = (RECORD_FILE, &published.record);
     if !differs && !missing {
         pulled.unchanged = true;
+        let kept = fs::read(bundle.join(&folder).join(RECORD_FILE));
+        if !request.plan && kept.ok().as_deref() != Some(record.1) {
+            install(&bundle.join(&folder), &[record])?;
+            pulled.recorded = true;
+        }
         return Ok(pulled);
     }
     if differs {
@@ -478,7 +513,7 @@ pub(crate) fn pull(
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-REPLACE-REQUIRED",
                 format!(
-                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept.",
+                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept. Or keep it and choose another name: `{CLI} create manifest my-{} --from {}`.",
                     pulled.manifest_path(),
                     pulled
                         .previous_version
@@ -486,8 +521,14 @@ pub(crate) fn pull(
                         .map_or("a manifest with no version".to_owned(), |version| {
                             format!("version {version}")
                         }),
+                    published.id,
+                    pulled.version,
                     request.id,
-                    pulled.version
+                    Official {
+                        id: request.id.clone(),
+                        version: pulled.version.clone(),
+                    }
+                    .key()
                 ),
             ));
         }
@@ -496,26 +537,132 @@ pub(crate) fn pull(
     if request.plan {
         return Ok(pulled);
     }
-    let ordered: Vec<(&str, &[u8])> = files
-        .iter()
-        .rev()
-        .map(|(name, bytes, _)| (*name, bytes.as_slice()))
+    let ordered: Vec<(&str, &[u8])> = std::iter::once(record)
+        .chain(
+            files
+                .iter()
+                .rev()
+                .map(|file| (file.name.as_str(), file.bytes.as_slice())),
+        )
         .collect();
     install(&bundle.join(&folder), &ordered)?;
     Ok(pulled)
 }
 
-/// Writes every file to a temporary file in `folder`, and only when all are written renames each
-/// into place, in the order given (the manifest is last). An interrupted pull leaves no truncated
-/// file; a failure removes the temporary files that remain.
-fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
-    let failed = || {
+/// The version as a manifest of the project named `name`: its `id` line says `name`, and the
+/// record says what it was copied from and under which licence, so that a copy of an
+/// experimental source keeps the word after a change.
+fn as_copy(mut published: Published, name: &str) -> Result<Published, Refusal> {
+    let origin = Official {
+        id: published.id.clone(),
+        version: published.version.clone(),
+    }
+    .key();
+    let unusable = || {
         Refusal::new(
-            "CLY-SOURCE-PULL-WRITE-FAILED",
-            "The manifest could not be written to the project. Check that --dir is writable and has room.",
+            "CLY-SOURCE-PULL-MANIFEST-INVALID",
+            format!("{origin} has no `id:` line or no record to copy. Nothing was written."),
         )
     };
-    fs::create_dir_all(folder).map_err(|_| failed())?;
+    let renamed = name != published.id;
+    if renamed {
+        let manifest = published.files.first_mut().ok_or_else(unusable)?;
+        manifest.bytes = with_id(&manifest.bytes, name).ok_or_else(unusable)?;
+        manifest.sha256 = sha256_hex(&manifest.bytes);
+    }
+    let mut record: Value = serde_json::from_slice(&published.record).map_err(|_| unusable())?;
+    let mut entry = record["sources"][published.id.as_str()].take();
+    if !entry.is_object() {
+        return Err(unusable());
+    }
+    entry["copied_from"] = json!(origin);
+    entry["license"] = json!("Apache-2.0");
+    // Under another name the copy is no published id, and has no published versions. The names
+    // of its files are kept for `remove manifest`.
+    if renamed {
+        entry["versions"] = json!([]);
+        let names: Vec<&str> = published
+            .files
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect();
+        entry["copied_files"] = json!(names);
+    }
+    let record = json!({"schema_version": 1, "sources": {name: entry}});
+    published.record = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&record).expect("a record serializes")
+    )
+    .into_bytes();
+    name.clone_into(&mut published.id);
+    Ok(published)
+}
+
+/// The manifest with its top-level `id` line naming `name`.
+fn with_id(manifest: &[u8], name: &str) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(manifest).ok()?;
+    let mut found = false;
+    let lines: String = text
+        .split_inclusive('\n')
+        .map(|line| {
+            if found || !line.starts_with("id:") {
+                return line.to_owned();
+            }
+            found = true;
+            let end = &line[line.trim_end_matches(['\r', '\n']).len()..];
+            format!("id: {name}{end}")
+        })
+        .collect();
+    found.then(|| lines.into_bytes())
+}
+
+/// Puts the files of a published version in `folder`. When there is no such folder, it is made
+/// beside it, synced and renamed into place, so that it is there whole or not at all. A folder that
+/// is there already gets each file by itself.
+pub(super) fn install_version(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
+    let Some(parent) = folder
+        .parent()
+        .filter(|_| matches!(folder.try_exists(), Ok(false)))
+    else {
+        return install(folder, files);
+    };
+    fs::create_dir_all(parent).map_err(|_| write_failed())?;
+    let beside = parent.join(format!(".pull-{}", uuid::Uuid::new_v4()));
+    let placed = install(&beside, files).and_then(|()| {
+        if fs::rename(&beside, folder).is_ok() {
+            sync_folder(parent);
+            Ok(())
+        } else {
+            // Another command made it in the meantime.
+            install(folder, files)
+        }
+    });
+    let _ = fs::remove_dir_all(&beside);
+    placed
+}
+
+fn write_failed() -> Refusal {
+    Refusal::new(
+        "CLY-SOURCE-PULL-WRITE-FAILED",
+        "The manifest could not be written to the project. Check that the project folder is writable and has room.",
+    )
+}
+
+/// Makes the renames of `folder` last through a stop of the machine, where the system can.
+fn sync_folder(folder: &Path) {
+    #[cfg(unix)]
+    if let Ok(folder) = fs::File::open(folder) {
+        let _ = folder.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = folder;
+}
+
+/// Writes every file to a temporary file in `folder`, and only when all are written and synced
+/// renames each into place, in the order given (the manifest is last). An interrupted pull leaves
+/// no truncated file; a failure removes the temporary files that remain.
+pub(super) fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
+    fs::create_dir_all(folder).map_err(|_| write_failed())?;
     let token = uuid::Uuid::new_v4();
     let temporary = |name: &str| -> PathBuf { folder.join(format!(".clyote-pull-{token}-{name}")) };
     let cleanup = || {
@@ -524,17 +671,22 @@ fn install(folder: &Path, files: &[(&str, &[u8])]) -> Result<(), Refusal> {
         }
     };
     for (name, bytes) in files {
-        if fs::write(temporary(name), bytes).is_err() {
+        let written = fs::File::create(temporary(name)).and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        });
+        if written.is_err() {
             cleanup();
-            return Err(failed());
+            return Err(write_failed());
         }
     }
     for (name, _) in files {
         if fs::rename(temporary(name), folder.join(name)).is_err() {
             cleanup();
-            return Err(failed());
+            return Err(write_failed());
         }
     }
+    sync_folder(folder);
     Ok(())
 }
 
@@ -546,6 +698,22 @@ pub(crate) fn download(
     limit: usize,
     custom_mirror: bool,
 ) -> Result<Vec<u8>, FetchFault> {
+    download_within(
+        url,
+        limit,
+        custom_mirror,
+        std::time::Duration::from_secs(30),
+    )
+}
+
+/// [`download`] that gives up after `time`, the connection included.
+#[cfg(feature = "http")]
+pub(crate) fn download_within(
+    url: &str,
+    limit: usize,
+    custom_mirror: bool,
+    time: std::time::Duration,
+) -> Result<Vec<u8>, FetchFault> {
     use std::io::Read;
     use std::time::Duration;
     let plain = url.starts_with("http://");
@@ -554,7 +722,7 @@ pub(crate) fn download(
     }
     let mut options = clyote_http::HardenedOptions::https();
     options.https_only = !plain;
-    options.connect_timeout = Some(Duration::from_secs(10));
+    options.connect_timeout = Some(Duration::from_secs(10).min(time));
     options.never_retry = true;
     options.egress = Some(if custom_mirror {
         clyote_http::EgressPolicy::permissive()
@@ -566,7 +734,7 @@ pub(crate) fn download(
     let response = client
         .get(url)
         .header("User-Agent", clyote_core::product::USER_AGENT)
-        .timeout(Duration::from_secs(30))
+        .timeout(time)
         .send()
         .map_err(|_| FetchFault::Unreachable)?;
     let status = response.status().as_u16();
@@ -594,6 +762,18 @@ fn is_loopback(url: &str) -> bool {
         _ => authority,
     };
     matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+}
+
+/// Runs `use_registry` with the address of the registry of this process and the client that reads
+/// it: `CLYOTE_SOURCES_URL`, else the public repository.
+pub(crate) fn with_registry<T>(use_registry: impl FnOnce(&str, &Fetch<'_>) -> T) -> T {
+    let environment = std::env::var(SOURCES_URL).ok();
+    let base = base_url(environment.as_deref());
+    let custom = environment
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
+    let fetch = move |url: &str, limit: usize| download(url, limit, custom);
+    use_registry(&base, &fetch)
 }
 
 /// The event a failed pull writes to the log: the code, the id and the version asked for, and

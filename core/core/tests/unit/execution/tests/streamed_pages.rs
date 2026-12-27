@@ -514,6 +514,28 @@ fn a_page_whose_templates_read_the_response_falls_back_to_the_budgeted_buffer() 
     assert!(memory.peak_bytes > 0);
 }
 
+#[test]
+fn a_streamed_page_whose_cursor_path_asks_a_list_for_a_name_fails_too() {
+    let plan = plan_with(json!({"type":"JsonDecode"}), json!(["items"]), |source| {
+        source["streams"][0]["reader"]["paging_rule"] = json!({
+            "type":"Paginator",
+            "paging_mode":{"type":"CursorPaging","cursor_value":"{{ response.meta.next }}"},
+            "paging_token":{"type":"RequestOption","inject_into":"request_parameter","field_name":"after"}
+        });
+    });
+    let mut http = Lazy::new(vec![Box::new(|part| {
+        (part == 0).then(|| br#"{"items":[{"id":1}],"meta":[{"next":"t2"}]}"#.to_vec())
+    })]);
+    let mut sink = Batches::default();
+    let error = run_lazy(&plan, &mut http, &mut sink).err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .starts_with("CLY-EXECUTION-CURSOR-PATH-LIST: `meta` is a list"),
+        "{error}"
+    );
+}
+
 /// A paginator that reads the response document through an index, which no fixed path can
 /// follow: the page is decoded whole.
 fn response_cursor_paginator(source: &mut Value) {

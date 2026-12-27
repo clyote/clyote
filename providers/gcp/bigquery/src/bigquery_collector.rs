@@ -6,8 +6,8 @@
 //! the stage buffer by an estimate of their heap size, not their serialized size.
 //!
 //! One configuration cannot stage early: `reject_empty_overwrite` on an overwrite stream
-//! promises that an empty stream is refused before any provider request, and whether a stream
-//! is empty is known only when the source ends. A run with such a stream holds its mapped rows
+//! promises that an empty stream does not empty a table that has rows, and that such a refusal
+//! leaves nothing behind. Whether a stream is empty is known only when the source ends. A run with such a stream holds its mapped rows
 //! until then. That is memory held for the whole read, so it has a bound of its own,
 //! [`HELD_ROWS_BUFFER_BYTES`] of estimated heap: a run that outgrows it is refused with a budget
 //! error, still before any provider request, instead of running until the process is killed.
@@ -396,6 +396,8 @@ impl RecordSink for BigQueryRecordCollector<'_> {
             }
         }
         let stream_key = selected.stream_key.clone();
+        // The columns of this stream, which may have a schema of its own.
+        let config = self.config.for_stream(&stream_key).into_owned();
         let key_fields = selected
             .primary_key_paths
             .iter()
@@ -428,8 +430,7 @@ impl RecordSink for BigQueryRecordCollector<'_> {
                 ordinal,
             )
             .map_err(|_| ExecutionError::Sink)?;
-            let (mapped, mut nulls) = self
-                .config
+            let (mapped, mut nulls) = config
                 .map_configured_record_counted(record, &metadata, &key_fields)
                 .map_err(|_| ExecutionError::Sink)?;
             if let Some(source) = replaced.remove(&offset) {

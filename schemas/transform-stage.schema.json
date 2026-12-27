@@ -25,8 +25,7 @@
             "additionalProperties": false,
             "required": [
               "sql",
-              "primary_key",
-              "schema"
+              "primary_key"
             ],
             "properties": {
               "sql": {
@@ -55,7 +54,7 @@
                 "maxLength": 64
               },
               "schema": {
-                "description": "The JSON schema of the output table.",
+                "description": "Optional. The JSON schema of the output table. Left out, the table has the columns the SQL gives, when the columns of the inputs are known before a run.",
                 "type": "object"
               }
             }

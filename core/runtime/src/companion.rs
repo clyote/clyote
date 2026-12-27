@@ -295,6 +295,10 @@ pub fn companion_command(program: impl AsRef<OsStr>) -> Command {
     }
     // And the version of the config this process read.
     crate::config_location::pass_to(&mut command);
+    // A service's child downloads nothing either, whatever starts it.
+    if clyote_core::official::never_downloads() {
+        command.env(clyote_core::product::env::SOURCES_DOWNLOAD, "off");
+    }
     command
 }
 

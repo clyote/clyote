@@ -20,6 +20,8 @@ mod control_metadata;
 mod count_pagination_items;
 #[path = "tests/cursor_ceiling.rs"]
 mod cursor_ceiling;
+#[path = "tests/cursor_path_list.rs"]
+mod cursor_path_list;
 #[path = "tests/cursor_values.rs"]
 mod cursor_values;
 #[path = "tests/freshness.rs"]
@@ -58,6 +60,8 @@ mod partition_concurrency;
 mod partition_values;
 #[path = "tests/preparation.rs"]
 mod preparation;
+#[path = "tests/refused_answer.rs"]
+mod refused_answer;
 #[path = "tests/repair_run.rs"]
 mod repair_run;
 #[path = "tests/request_observer.rs"]
@@ -72,6 +76,8 @@ mod retry_on_accepted;
 mod run_deadline;
 #[path = "tests/safe_points.rs"]
 mod safe_points;
+#[path = "tests/sample_windows.rs"]
+mod sample_windows;
 #[path = "tests/schema_observations.rs"]
 mod schema_observations;
 #[path = "tests/soft_stop.rs"]
@@ -3875,6 +3881,37 @@ fn an_added_null_is_null_whatever_the_value_type() {
     );
 }
 
+// A response converted for every record costs the square of its records. The integer no
+// template can hold is the witness: the run fails if the response is converted at all for a
+// value that reads only its record, whatever the speed of the machine.
+#[test]
+fn an_added_value_that_reads_its_record_does_not_convert_the_response() {
+    let (mut source, pipeline) = documents();
+    source["streams"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_source");
+    source["streams"][0]["reader"]["request"]["error_rules"] = json!({
+        "type":"ErrorRules",
+        "response_rules":[{"type":"ResponseRule","predicate":"{{ false }}","action":"RETRY"}]
+    });
+    source["streams"][0]["transformations"] = json!([{"type":"FieldAdd","fields":[
+        {"type":"FieldSpec","path":["seen"],"value":"{% if record.id %}yes{% else %}no{% endif %}"}
+    ]}]);
+    let plan = compile(&source, &pipeline).unwrap();
+    let answer = json!({"items":[{"id":1},{"id":2}],"request_cost":u64::MAX});
+    let mut http = Http::new(vec![(200, answer)]);
+    let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
+    result.unwrap();
+    assert_eq!(
+        sink.pages,
+        vec![(
+            0,
+            vec![json!({"id":1,"seen":"yes"}), json!({"id":2,"seen":"yes"})]
+        )]
+    );
+}
+
 #[test]
 fn a_list_added_as_a_string_names_the_field_and_what_to_write() {
     let (mut source, pipeline) = documents();
@@ -4836,6 +4873,10 @@ fn a_reset_limit_smaller_than_the_records_at_one_cursor_value_fails() {
         Some(ExecutionError::PaginationResetNoProgress)
     );
     assert_eq!(http.requests.len(), 2);
+    assert_eq!(
+        ExecutionError::PaginationResetNoProgress.to_string(),
+        "CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS: starting over at the first page would read the same records again, so the read stops. `pagination.reset` works only when `after_records` is more than one window holds: raise it, or remove `reset` from the stream."
+    );
 }
 
 #[test]
@@ -11856,10 +11897,10 @@ fn next_url_query_keys_drop_equal_clyote_values_and_reject_conflicts() {
         s["streams"][0]["reader"]["request"]["request_parameters"] = json!({"status":"active"});
         compile(&s, &c).unwrap()
     };
-    for next in [
-        "/items?country=SECRET-b&status=active&p=2",
-        "/items?country=a&status=SECRET-deleted&p=2",
-        "/items?country=a&country=SECRET-b&p=2",
+    for (next, name) in [
+        ("/items?country=SECRET-b&status=active&p=2", "country"),
+        ("/items?country=a&status=SECRET-deleted&p=2", "status"),
+        ("/items?country=a&country=SECRET-b&p=2", "country"),
     ] {
         let plan = partitioned();
         let mut http = Http::new(vec![
@@ -11868,7 +11909,17 @@ fn next_url_query_keys_drop_equal_clyote_values_and_reject_conflicts() {
         ]);
         let (result, sink) = run(&plan, &mut http, Mode::Extract, &Limits::default());
         let error = result.err().unwrap();
-        assert_eq!(error, ExecutionError::NextPageUrlRejected, "{next}");
+        assert_eq!(
+            error,
+            ExecutionError::NextPageUrlParameter(name.to_owned()),
+            "{next}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "CLY-EXECUTION-NEXT-PAGE-URL-REJECTED: the next-page URL gives `{name}` another value than the request sends, so it would read something else. Send `{name}` as the API writes it back (a date in the same format), or stop sending it."
+            )
+        );
         assert!(!format!("{error:?}{error}").contains("SECRET"));
         assert_eq!(http.requests.len(), 1, "{next}");
         assert_eq!(sink.pages.len(), 1);
@@ -12156,7 +12207,12 @@ fn oauth_failures_commit_nothing_and_persist_no_token() {
                 .unwrap();
         assert_eq!(outcome.status, crate::commit::TerminalStatus::Failed);
         assert_eq!(outcome.safe_error_code.as_deref(), Some("execution_failed"));
-        assert_eq!(outcome.http_error.as_ref(), Some(&diagnostic));
+        // The record keeps the fields of the refusal and not what the endpoint said.
+        let recorded = crate::execution::SourceHttpDiagnostic {
+            source_message: None,
+            ..diagnostic.clone()
+        };
+        assert_eq!(outcome.http_error.as_ref(), Some(&recorded));
         let manifest = crate::commit::read_run_manifest(
             &mut store,
             "test",
@@ -12164,7 +12220,7 @@ fn oauth_failures_commit_nothing_and_persist_no_token() {
             Duration::from_secs(1),
         )
         .unwrap();
-        assert_eq!(manifest.http_error.as_ref(), Some(&diagnostic));
+        assert_eq!(manifest.http_error.as_ref(), Some(&recorded));
         assert_eq!(
             manifest.safe_error_code.as_deref(),
             Some("execution_failed")
@@ -12183,7 +12239,7 @@ fn oauth_failures_commit_nothing_and_persist_no_token() {
         let crate::commit::RunInspection::Terminal(status) = inspection else {
             panic!("failed authentication must have terminal status");
         };
-        assert_eq!(status.http_error.as_ref(), Some(&diagnostic));
+        assert_eq!(status.http_error.as_ref(), Some(&recorded));
         assert_eq!(status.safe_error_code.as_deref(), Some("execution_failed"));
 
         assert!(canary_free(&store));

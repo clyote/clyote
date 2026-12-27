@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "global_arguments": [
     {
       "long": "--log-level",
@@ -77,7 +77,8 @@
       ],
       "effect": "writes_files",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -94,7 +95,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A manifest id `list manifests` shows. A shipped one is copied into `manifests/` and pinned in `product.lock`"
+          "help": "Where the rows come from: an OpenAPI document or the address of one list of an API, as --from-openapi and --url take them, or a manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`"
         },
         {
           "long": "--from-openapi",
@@ -110,7 +111,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH: the manifest is written first"
+          "help": "The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH: the manifest is written first. With --from-openapi: the base URL of the API, where the document names no https server"
         },
         {
           "long": "--auth",
@@ -261,7 +262,7 @@
           ],
           "required": false,
           "repeatable": false,
-          "help": "How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append"
+          "help": "How the destination takes the records; one of the destination's `write_modes`. Default: an incremental stream with a primary key is append_deduped, where the destination has it; overwrite when every stream is a full refresh and the destination has it; else append"
         },
         {
           "long": "--record-as",
@@ -324,10 +325,6 @@
           "--source"
         ],
         [
-          "--from-openapi",
-          "--url"
-        ],
-        [
           "--interactive",
           "--yes"
         ],
@@ -342,13 +339,14 @@
         "create",
         "manifest"
       ],
-      "about": "Write a source manifest from flags, an OpenAPI document or the published ones",
+      "about": "Write a source manifest of your own, from flags, an OpenAPI document or a published one",
       "takes_documents": [
         "source_manifest:writes"
       ],
       "effect": "writes_files",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -357,7 +355,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. With --from-openapi it defaults to the file's name"
+          "help": "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. With --from-openapi it defaults to the file's name, and with --from to the published id"
         },
         {
           "long": "--url",
@@ -381,7 +379,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without it the response is read as the records, or as the document says. With --from-openapi, one stream must be written"
+          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]; with one stream, FIELD alone. Repeatable; without it the response is read as the records, or as the document says. With --from-openapi, one stream must be written"
         },
         {
           "long": "--param",
@@ -470,11 +468,12 @@
           "help": "An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the other flags say what differs"
         },
         {
-          "long": "--from-registry",
-          "value_type": "boolean",
+          "long": "--from",
+          "value_name": "official:ID[@VERSION]",
+          "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Download the published manifest MANIFEST, or MANIFEST@VERSION, into the project"
+          "help": "Copy a published manifest, `official:ID` or `official:ID@VERSION`, into one of your own, to edit it. MANIFEST names the copy, else it keeps the id. Never needed to use a source"
         },
         {
           "long": "--dir",
@@ -519,15 +518,15 @@
       "conflicts": [
         [
           "--auth",
-          "--from-registry"
+          "--from"
         ],
         [
           "--auth-header",
-          "--from-registry"
+          "--from"
         ],
         [
           "--auth-param",
-          "--from-registry"
+          "--from"
         ],
         [
           "--dir",
@@ -535,50 +534,50 @@
         ],
         [
           "--documentation",
-          "--from-registry"
+          "--from"
         ],
         [
-          "--from-openapi",
-          "--from-registry"
+          "--from",
+          "--from-openapi"
         ],
         [
-          "--from-registry",
+          "--from",
           "--header"
         ],
         [
-          "--from-registry",
+          "--from",
           "--offline"
         ],
         [
-          "--from-registry",
+          "--from",
           "--out"
         ],
         [
-          "--from-registry",
+          "--from",
           "--param"
         ],
         [
-          "--from-registry",
+          "--from",
           "--primary-key"
         ],
         [
-          "--from-registry",
+          "--from",
           "--records-path"
         ],
         [
-          "--from-registry",
+          "--from",
           "--source-secret"
         ],
         [
-          "--from-registry",
+          "--from",
           "--source-value"
         ],
         [
-          "--from-registry",
+          "--from",
           "--stream"
         ],
         [
-          "--from-registry",
+          "--from",
           "--url"
         ],
         [
@@ -867,7 +866,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The id of a manifest under `manifests/`"
+          "help": "The id of a manifest under `manifests/`, or `official:ID@VERSION` for a published one"
         },
         {
           "long": "--dir",
@@ -976,11 +975,14 @@
         "list",
         "manifests"
       ],
-      "about": "List the manifests this binary ships and the ones under the project's manifests folder",
+      "about": "List the source types, the published manifests and the ones under the project's manifests folder",
       "takes_documents": [
         "source_manifest:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "long": "--dir",
@@ -1026,7 +1028,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -1072,7 +1075,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1127,7 +1131,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1172,6 +1177,9 @@
         "pipeline:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "name",
@@ -1208,6 +1216,9 @@
         "source_manifest:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "name",
@@ -1259,7 +1270,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1313,7 +1325,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1355,7 +1368,8 @@
       ],
       "effect": "writes_files",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -1475,7 +1489,8 @@
       ],
       "effect": "writes_files",
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -1602,7 +1617,18 @@
         "manifest:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
+        {
+          "positional": "name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "A pipeline, by its name or its file: `validate NAME` is `validate pipeline NAME`"
+        },
         {
           "long": "--select",
           "short": "-s",
@@ -1631,6 +1657,9 @@
         "pipeline:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "name",
@@ -1702,6 +1731,9 @@
         "serve_project:reads"
       ],
       "effect": "none",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "positional": "file",
@@ -1724,7 +1756,7 @@
       "path": [
         "check"
       ],
-      "about": "Reach a pipeline's source and destination, writing nothing",
+      "about": "Reach a pipeline's source and destination, writing no data",
       "takes_documents": [
         "pipeline:reads",
         "destination_manifest:reads"
@@ -1735,7 +1767,8 @@
       },
       "reaches": [
         "source",
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -1834,7 +1867,7 @@
       "path": [
         "sample"
       ],
-      "about": "Read a few pages and check their schema, writing nothing",
+      "about": "Read a few pages and check their schema, writing no data",
       "takes_documents": [
         "pipeline:reads",
         "source_manifest:reads"
@@ -1844,7 +1877,8 @@
         "--record": "writes_files"
       },
       "reaches": [
-        "source"
+        "source",
+        "registry"
       ],
       "arguments": [
         {
@@ -1921,6 +1955,14 @@
           "help": "With --all: the state an earlier full read printed, to read on from it"
         },
         {
+          "long": "--stream",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Read this one stream of the Pipeline alone: NAME or NAMESPACE/NAME"
+        },
+        {
           "long": "--input",
           "value_name": "FILE",
           "value_type": "path",
@@ -1947,6 +1989,10 @@
           "--show"
         ],
         [
+          "--all",
+          "--stream"
+        ],
+        [
           "--record",
           "--replay"
         ],
@@ -1967,7 +2013,8 @@
       "effect": "writes_destination",
       "reaches": [
         "source",
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2245,7 +2292,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2293,7 +2341,8 @@
         "--out": "writes_files"
       },
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2342,7 +2391,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each stream (default: 10 when there are several)"
+          "help": "The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each stream (default: 10)"
         }
       ],
       "conflicts": [
@@ -2370,7 +2419,8 @@
       ],
       "effect": "none",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2434,7 +2484,8 @@
       "effect": "writes_destination",
       "reaches": [
         "source",
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2637,7 +2688,8 @@
       ],
       "effect": "changes_state",
       "reaches": [
-        "destination"
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2702,6 +2754,9 @@
         "destination_manifest:reads"
       ],
       "effect": "changes_state",
+      "reaches": [
+        "registry"
+      ],
       "arguments": [
         {
           "long": "--to",
@@ -2818,6 +2873,30 @@
           "required": false,
           "repeatable": true,
           "help": "Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
+        }
+      ]
+    },
+    {
+      "path": [
+        "update"
+      ],
+      "about": "Only look for newer versions; change nothing",
+      "takes_documents": [
+        "pipeline:reads",
+        "source_manifest:reads"
+      ],
+      "effect": "none",
+      "reaches": [
+        "registry"
+      ],
+      "arguments": [
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "The project: the directory that holds `pipelines/` and `manifests/`. Without it, the config location, else the current folder, else the configuration folder"
         }
       ]
     },

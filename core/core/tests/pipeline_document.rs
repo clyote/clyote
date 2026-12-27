@@ -27,7 +27,7 @@ impl Drop for Scratch {
 }
 
 /// The directories of the repository that hold configuration documents: fixtures, examples,
-/// deployment templates and shipped sources. Dated design notes are history and are not read.
+/// deployment templates and source types. Dated design notes are history and are not read.
 const DOCUMENT_ROOTS: &[&str] = &[
     "adapters",
     "cli",
@@ -129,7 +129,7 @@ fn write_manifest(bundle: &Path, id: &str) {
     let directory = bundle.join("manifests").join(id);
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::copy(
-        repo_root().join("sources/pokeapi/0.1.0/manifest.yaml"),
+        repo_root().join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
         directory.join("manifest.yaml"),
     )
     .unwrap();
@@ -293,9 +293,18 @@ fn missing_and_misplaced_ids_are_refused_where_they_are_written() {
         "/destination/manifest",
     );
 
-    // `official:` and every other way to name a file are no ids.
+    // A published source is named with its version.
+    let mut unversioned = pipeline_json();
+    unversioned["source"]["manifest"] = "official:pokeapi".into();
+    refused_with(
+        &at(&unversioned),
+        "CLY-SOURCE-OFFICIAL-UNVERSIONED",
+        "pipeline",
+        "/source/manifest",
+    );
+    // A file and every other text are no ids; a destination is never `official:`.
     for (slot, id) in [
-        ("source", "official:pokeapi"),
+        ("destination", "official:gcs@0.1.0"),
         ("source", "../pokeapi"),
         ("source", "a/b"),
         ("source", "Pokeapi"),

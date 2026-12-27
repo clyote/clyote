@@ -55,11 +55,13 @@ pub mod interval;
 mod load;
 pub mod maintenance;
 mod manifest;
+pub use manifest::check_record_templates;
 pub mod mapping;
 pub mod more_pages;
 pub mod native_manifest;
 pub mod notify;
 pub mod object_failure;
+pub mod official;
 pub mod output_contract;
 mod overlay;
 pub mod parallel;
@@ -107,8 +109,8 @@ pub use load::{
     CommitGranularity, LoadPorts, LoadScope, ResolvedPipelineBlocks, SourceExecutionConfiguration,
     ValidatedConfiguration, ValidationReport, ValueRole, check_config_keys_declared,
     check_config_schema_closed, check_values, load_manifest_config_schema, load_pipeline,
-    load_pipeline_for_source, load_pipeline_stream, load_pipeline_with_family,
-    load_source_execution, load_source_execution_files_with_ports,
+    load_pipeline_for_source, load_pipeline_stream, load_pipeline_stream_for_source,
+    load_pipeline_with_family, load_source_execution, load_source_execution_files_with_ports,
     load_source_execution_with_ports, load_source_read_files_with_ports,
     load_source_read_with_ports, load_stage, missing_sign_in_values, read_pipeline_limits,
     read_pipeline_source, read_stage_limits, resolve_pipeline_blocks, selected_stream_label,
@@ -117,6 +119,7 @@ pub use load::{
 pub use load::{StageInput, stage_inputs};
 pub use partial::{IgnoredCause, IgnoredKind, IgnoredStream, IgnoredStreams};
 pub use secret_paths::spec_secret_paths;
+pub use validation::nearest as nearest_name;
 
 pub(crate) use components::SUPPORTED_COMPONENTS;
 pub use diagnostics::{

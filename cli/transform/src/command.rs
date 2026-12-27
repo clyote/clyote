@@ -849,6 +849,7 @@ fn print_transform_result(
         idempotency_key,
         false,
         &Default::default(),
+        &Default::default(),
         object_manifest_uri,
         object_output_lines,
         |value| {

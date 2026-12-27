@@ -1,10 +1,10 @@
-//! The index of the published versions of the official source manifests (`sources/index.json` of the
-//! repository). The binary embeds the index of its own release, so `clyote list manifests` names the
-//! versions without a network; `clyote create manifest --from-registry` fetches the same file and checks every download
-//! against it. Reading the index is pure: nothing here touches the network or the disk.
+//! The index of the published versions of the official source manifests: `index.json` of the
+//! repository `clyote/clyote-sources`. No manifest of an API is part of the program; a command that
+//! needs one downloads the index and checks every file against it. Reading the index is pure:
+//! nothing here touches the network or the disk.
 #![cfg_attr(not(feature = "http"), allow(dead_code))]
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A release number, `x.y.z`. A pre-release suffix of the running binary (`0.1.0-rc.1`) is dropped
 /// before the comparison: a release candidate supports what its release supports.
@@ -64,6 +64,95 @@ pub(crate) struct IndexedFile {
 /// The name of the file every version holds, the manifest itself.
 pub(crate) const MANIFEST_FILE: &str = "manifest.yaml";
 
+/// The file beside a downloaded manifest that keeps what the index said of its id
+/// (see [`record`]). No version may publish a file of this name.
+pub(crate) const RECORD_FILE: &str = "registry.json";
+
+/// One published version, downloaded and verified, held in memory: nothing is on disk.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Published {
+    pub(crate) id: String,
+    pub(crate) version: String,
+    /// Every file of the version, the manifest first.
+    pub(crate) files: Vec<PublishedFile>,
+    /// The bytes of the [`RECORD_FILE`] that goes beside them.
+    pub(crate) record: Vec<u8>,
+}
+
+/// One downloaded file of a version, its bytes matching the digest of the index.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PublishedFile {
+    pub(crate) name: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) sha256: String,
+}
+
+impl Published {
+    /// The bytes of the manifest itself.
+    pub(crate) fn manifest(&self) -> &[u8] {
+        self.files.first().map_or(&[], |file| file.bytes.as_slice())
+    }
+}
+
+/// Why a published manifest could not be had: the diagnostic code and the sentence that carries its
+/// hint.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+    /// The registry gave no answer to act on: it was not reached, or it is busy (429) or down
+    /// (503). A version the project holds can be taken in its place.
+    pub(crate) unanswered: bool,
+    /// For an id the index does not list, [`Index::did_you_mean`]; empty otherwise.
+    pub(crate) near: String,
+}
+
+impl Refusal {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            unanswered: false,
+            near: String::new(),
+        }
+    }
+
+    /// The closed class of the `clyote.start_failures` counter: `arguments` for a request the index
+    /// cannot serve, `environment` for the network and the mirror, `resources` for the bundle.
+    pub(crate) fn class(&self) -> &'static str {
+        match self.code {
+            "CLY-SOURCE-PULL-ARGUMENT-INVALID"
+            | "CLY-SOURCE-PULL-ID-UNKNOWN"
+            | "CLY-SOURCE-PULL-VERSION-UNKNOWN"
+            | "CLY-SOURCE-PULL-VERSION-UNSUPPORTED"
+            | "CLY-SOURCE-PULL-REPLACE-REQUIRED" => "arguments",
+            "CLY-SOURCE-PULL-WRITE-FAILED" => "resources",
+            "CLY-SOURCE-PULL-OFFLINE"
+            | "CLY-SOURCE-PULL-HTTP-STATUS"
+            | "CLY-SOURCE-PULL-RESPONSE-TOO-LARGE"
+            | "CLY-SOURCE-PULL-INDEX-INVALID"
+            | "CLY-SOURCE-PULL-MANIFEST-INVALID"
+            | "CLY-SOURCE-PULL-HASH-MISMATCH" => "environment",
+            _ => "other",
+        }
+    }
+
+    pub(crate) fn line(&self) -> String {
+        clyote_core::diagnostic_text_line(self.code, "source", &self.message, "")
+    }
+}
+
+/// The [`RECORD_FILE`] of `id`: the index document cut down to that one id, with what it says of it
+/// kept as written. `None` when `document` does not list the id.
+pub(crate) fn record(document: &[u8], id: &str) -> Option<Vec<u8>> {
+    let document: Value = serde_json::from_slice(document).ok()?;
+    let source = document.get("sources")?.get(id)?;
+    let record = serde_json::json!({"schema_version": 1, "sources": {id: source}});
+    let mut bytes = serde_json::to_vec_pretty(&record).ok()?;
+    bytes.push(b'\n');
+    Some(bytes)
+}
+
 /// A file name of a version: letters, digits, `.`, `-` and `_`, from a letter or a digit.
 fn is_file_name(text: &str) -> bool {
     text.len() <= 64
@@ -89,6 +178,8 @@ pub(crate) struct Index {
     sources: BTreeMap<String, Vec<Entry>>,
     /// The ids declared `stability: experimental`, each with what is not proven of it.
     experimental: BTreeMap<String, String>,
+    /// The ids of a record whose manifest is a copy a person made, to edit it.
+    copies: BTreeSet<String>,
 }
 
 /// What is not proven of an experimental id that gives no `experimental_reason` of its own.
@@ -154,6 +245,9 @@ fn indexed_files(version: &Value, id: &str, name: &str) -> Result<Vec<IndexedFil
             .ok_or(IndexFault(
                 "a sha256 is not 64 lower-case hexadecimal digits",
             ))?;
+        if file_name == RECORD_FILE {
+            return Err(IndexFault("a version lists a file named registry.json"));
+        }
         if files.iter().any(|known| known.name == file_name) {
             return Err(IndexFault("a version lists one file twice"));
         }
@@ -185,6 +279,7 @@ impl Index {
             .ok_or(IndexFault("it has no sources object"))?;
         let mut parsed = BTreeMap::new();
         let mut experimental = BTreeMap::new();
+        let mut copies = BTreeSet::new();
         for (id, source) in sources {
             if !is_id(id) {
                 return Err(IndexFault("an id is not a manifest id"));
@@ -224,22 +319,49 @@ impl Index {
                 let reason = text(source, "experimental_reason").unwrap_or(NOT_PROVEN);
                 experimental.insert(id.clone(), reason.to_owned());
             }
+            if text(source, "copied_from").is_some() {
+                copies.insert(id.clone());
+            }
         }
         Ok(Self {
             sources: parsed,
             experimental,
+            copies,
         })
     }
 
-    /// The index this binary embeds. It is a file of the repository that a test checks, so a
-    /// failure to read it is a build fault.
-    pub(crate) fn embedded() -> Self {
-        Self::parse(super::assets::INDEX).expect("the embedded sources/index.json is valid")
+    /// Every id the index lists, in order.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
+        self.sources.keys().map(String::as_str)
     }
 
     /// Whether the index knows `id`.
     pub(crate) fn knows(&self, id: &str) -> bool {
         self.sources.contains_key(id)
+    }
+
+    /// ` Did you mean ...?` for the unknown id `written`, or nothing: the listed id one or two
+    /// letters away, `_` and `-` alike, else those of which it is a part, three at most.
+    pub(crate) fn did_you_mean(&self, written: &str) -> String {
+        let plain = |id: &str| id.to_ascii_lowercase().replace('_', "-");
+        let written = plain(written);
+        let ids: Vec<(String, &str)> = self.ids().map(|id| (plain(id), id)).collect();
+        let nearest = clyote_core::nearest_name(&written, ids.iter().map(|(plain, _)| &**plain));
+        // Fewer than four letters are a part of too many names.
+        let shares = |id: &str| {
+            written.len() >= 4 && id.contains(&written) || id.len() >= 4 && written.contains(id)
+        };
+        let near: Vec<String> = ids
+            .iter()
+            .filter(|(plain, _)| nearest.map_or_else(|| shares(plain), |found| found == plain))
+            .map(|(_, id)| format!("`{id}`"))
+            .take(3)
+            .collect();
+        match near.split_last() {
+            None => String::new(),
+            Some((last, [])) => format!(" Did you mean {last}?"),
+            Some((last, others)) => format!(" Did you mean {} or {last}?", others.join(", ")),
+        }
     }
 
     /// `experimental` or `stable` for an id the index lists; `None` for any other.
@@ -251,6 +373,11 @@ impl Index {
                 "stable"
             }
         })
+    }
+
+    /// Whether the record is of a manifest of `id` a person copied from a published one.
+    pub(crate) fn is_copy(&self, id: &str) -> bool {
+        self.copies.contains(id)
     }
 
     /// Whether `version` is later than every version of `id` listed here.

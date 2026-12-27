@@ -55,9 +55,9 @@ use http_dynamic::preflight_http_dynamic_documents;
 use mapping_value::*;
 pub use pipeline_document::{
     LoadPorts, LoadScope, ResolvedPipelineBlocks, StageInput, load_pipeline,
-    load_pipeline_for_source, load_pipeline_stream, load_pipeline_with_family, load_stage,
-    read_pipeline_source, resolve_pipeline_blocks, selected_stream_label, stage_inputs,
-    stage_reads_in_place,
+    load_pipeline_for_source, load_pipeline_stream, load_pipeline_stream_for_source,
+    load_pipeline_with_family, load_stage, read_pipeline_source, resolve_pipeline_blocks,
+    selected_stream_label, stage_inputs, stage_reads_in_place,
 };
 pub(crate) use schema_files::hydrate_json_file_schemas;
 use source_documents::{
@@ -588,6 +588,9 @@ impl CommitGranularity {
 /// Retains original bytes and identities separately from the executable plan.
 pub struct ValidatedConfiguration {
     pub report: ValidationReport,
+    /// Of a transform stage with an output that names no `schema`: what each input holds, as far
+    /// as the Pipeline says offline. Empty for every other load.
+    pub stage_inputs: Vec<StageInput>,
     pub plan: execution::ExecutionPlan,
     pub pipeline_id: String,
     pub source_bytes: Vec<u8>,
@@ -791,7 +794,10 @@ fn load_resolved_documents(
     let per_stream = manifest_schemas::per_stream(&destination);
     if !protected.is_empty() {
         let declared = manifest_schemas::declared_by_source(&source, &pipeline);
-        let declared: Vec<_> = declared.iter().map(|(n, s)| (*n, s.as_ref())).collect();
+        let declared: Vec<_> = declared
+            .iter()
+            .map(|(n, s)| (n.as_str(), s.as_ref()))
+            .collect();
         protect_errors.extend(protected.shared_drops(&destination, per_stream, &declared));
     }
     let protect_rewrote = protected.rewrite_destination(&mut destination, per_stream);
@@ -803,12 +809,17 @@ fn load_resolved_documents(
         .into_iter()
         .flat_map(|schemas| schemas.keys().cloned())
         .collect();
+    // `record_as: json` gives the streams of a table one schema of keys where one can hold them.
+    let keys_in_one = per_stream
+        && !manifest_schemas::writes_objects(&destination)
+        && record_as_word.as_ref().and_then(Value::as_str) == Some("json");
     let derived = manifest_schemas::apply_manifest_schemas(
         &source,
         &pipeline,
         &mut destination,
         resolved,
         &protected,
+        keys_in_one,
     )?;
     // After the schemas of the manifest are in: `record_as` chooses the columns of what is written.
     let streams = if record_as_word.is_some() {
@@ -821,7 +832,8 @@ fn load_resolved_documents(
     let selection = record_as::Selection {
         source_type: sources::SourceType::API.as_str(),
         stage: pipeline.get("transform").is_some() || pipeline.get("enrich").is_some(),
-        per_stream,
+        per_stream: per_stream && !keys_in_one,
+        split_if_needed: keys_in_one,
         streams,
     };
     let (record_as, recast) = record_as::apply(&mut destination, record_as_word, &selection)?;

@@ -1,0 +1,12 @@
+# The exceptions of ../../osv-scanner.toml that this lock file needs too: a scanner reads the file
+# beside each Cargo.lock. Keep them in step.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-01-21
+reason = "chrono is unmaintained and has no fixed release; the parsers under test depend on it"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+effectiveUntil = 2027-01-21
+reason = "chrono-tz is unmaintained and has no fixed release; the parsers under test depend on it"

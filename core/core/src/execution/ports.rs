@@ -177,6 +177,20 @@ pub trait HttpPort {
         let _ = value;
     }
 
+    /// Whether a sample that found no record in a date window of `stream` may read the next one.
+    /// A replay says no once the windows its recording passed are passed, so that the sample ends
+    /// where the recording ends. A transport that wraps another passes it on.
+    fn may_pass_sample_window(&self, stream: &str) -> bool {
+        let _ = stream;
+        true
+    }
+
+    /// A sample went on past an empty date window of `stream`. A recorder writes how many it
+    /// passed. A transport that wraps another passes it on.
+    fn sample_window_passed(&mut self, stream: &str) {
+        let _ = stream;
+    }
+
     /// Send `request` and hand back the body as a reader instead of buffering it. `timeout`
     /// bounds the whole exchange, body included. The default buffers through
     /// [`send`](Self::send), so a port that does not stream keeps working; the runner reads

@@ -104,7 +104,11 @@ Server control reader. See [delivery guarantees](../delivery-guarantees.md#sql-s
 | `access_token_secret` | no | A Microsoft Entra ID token in place of the two fields above. |
 | `target_schema` | no | The schema of the stream tables and the control tables. Default `dbo`. |
 | `ssl_mode` | no | TLS with certificate verification by default. `disable` is accepted for a loopback host only. |
-| `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records. Nothing of the run is written. Default `true`. Set `false` to allow an empty replacement. |
+| `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records and its table has rows. A table that does not exist or has no row is written empty. Nothing of a refused run is written. Default `true`. Set `false` to allow an empty replacement. |
+
+## Columns
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
 
 ## Control tables
 

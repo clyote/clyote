@@ -45,6 +45,8 @@ use commands::run::RunArgs;
 use commands::serve::ServeArgs;
 use commands::show::ShowArgs;
 use commands::status::StatusArgs;
+use commands::update::UpdateArgs;
+pub use commands::update::notice::UpdateNotice;
 use commands::validate::ValidateArgs;
 
 /// The headings of `clyote --help` and the commands under each, in order.
@@ -57,9 +59,22 @@ pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
     ("Run", &["run", "serve", "status"]),
     ("Share", &["publish"]),
     ("Data", &["export", "query", "repair", "reset"]),
-    ("Tools", &["enrich", "ops", "mcp"]),
+    ("Tools", &["enrich", "ops", "mcp", "update"]),
     ("Help", &["explain", "completions", "help"]),
 ];
+
+/// The heading of the options every command takes, listed after its own.
+const GLOBAL: &str = "Global options";
+
+/// What `clyote` alone prints: where to start, as the installer says it.
+const START: &str = "\
+Start here:
+  clyote create pipeline <name>   say where the data comes from and where it goes
+  clyote sample <name>            read one page, writing no data
+  clyote run <name>               load the data
+
+All commands: clyote --help
+Documentation: https://clyote.com/docs/";
 
 /// `clyote --help`: the commands under their headings, one line each.
 fn help_template() -> String {
@@ -97,19 +112,20 @@ fn help_template() -> String {
 pub(crate) struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or
     /// `debug`. Overrides `CLYOTE_LOG_LEVEL`.
-    #[arg(long, alias = "log_level", global = true, value_name = "LEVEL")]
+    #[arg(long, alias = "log_level", global = true, help_heading = GLOBAL, value_name = "LEVEL")]
     log_level: Option<String>,
     /// Emit machine-readable JSON on stdout and errors on stderr.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = GLOBAL)]
     json: bool,
     /// Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_QUIET=1`).
-    #[arg(long, short = 'q', global = true)]
+    #[arg(long, short = 'q', global = true, help_heading = GLOBAL)]
     quiet: bool,
     /// How events and errors are written: `auto` writes steps for a person at a terminal, log
     /// lines there when a level is named, and JSON lines otherwise.
     #[arg(
         long,
         global = true,
+        help_heading = GLOBAL,
         value_enum,
         default_value_t,
         value_name = "FORMAT",
@@ -117,16 +133,16 @@ pub(crate) struct Cli {
     )]
     log_format: LogFormat,
     /// Print hashes and memory estimates in the lines for people too.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = GLOBAL)]
     verbose: bool,
     /// Read the project's `.env` also when the run's state is not on this machine. `serve` never
     /// reads it.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = GLOBAL)]
     dotenv: bool,
     /// Read pipelines and manifests from a folder, or from the version published at a `gs://`,
     /// `s3://`, `az://` or `postgres://` address. Overrides `CLYOTE_CONFIG_LOCATION`.
     /// Experimental.
-    #[arg(long, global = true, value_name = "LOCATION")]
+    #[arg(long, global = true, help_heading = GLOBAL, value_name = "LOCATION")]
     config_location: Option<String>,
     #[command(subcommand)]
     command: Command,
@@ -150,17 +166,17 @@ enum Command {
     ///
     /// The word after `validate` says what is checked: a pipeline with the source and destination
     /// it names, a manifest alone, or a serve project with every pipeline it lists. Without a word,
-    /// every pipeline and every manifest under manifests/ is checked. Nothing is read from the
-    /// network or a cloud.
+    /// every pipeline and every manifest under manifests/ is checked. A published source the
+    /// project lacks is downloaded first; otherwise nothing is read from the network or a cloud.
     Validate(ValidateArgs),
-    /// Reach a pipeline's source and destination, writing nothing.
+    /// Reach a pipeline's source and destination, writing no data.
     Check {
         #[command(flatten)]
         name: PipelineName,
         #[command(flatten)]
         args: CheckArgs,
     },
-    /// Read a few pages and check their schema, writing nothing.
+    /// Read a few pages and check their schema, writing no data.
     Sample {
         #[command(flatten)]
         name: PipelineName,
@@ -271,6 +287,12 @@ enum Command {
         )]
         args: Vec<String>,
     },
+    /// Only look for newer versions; change nothing.
+    ///
+    /// It only looks: the version of this program and the newest release, and each published source
+    /// the Pipelines of the project name, with the newest version this program supports and the line
+    /// to write. Two GET requests of public files, with nothing of the project in them.
+    Update(UpdateArgs),
     /// Explain a diagnostic code and how to resolve it.
     Explain {
         /// The code as a refusal prints it, such as `CLY-CLI-PIPELINE-REQUIRED`.
@@ -310,7 +332,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -318,7 +340,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["source_manifest:writes"],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -366,7 +388,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["source_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -390,7 +412,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -398,7 +420,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -406,7 +428,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -414,7 +436,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -422,7 +444,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["source_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -438,7 +460,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -446,7 +468,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "run_record:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -458,7 +480,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -470,7 +492,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -478,7 +500,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "serve_project:reads", "manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -486,7 +508,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -502,7 +524,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["serve_project:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -510,7 +532,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "destination_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[("--record", Effect::WritesFiles)],
-            reaches: &[Reach::Source, Reach::Destination],
+            reaches: &[Reach::Source, Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -518,7 +540,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "source_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[("--record", Effect::WritesFiles)],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -526,7 +548,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesDestination,
             effect_flags: &[],
-            reaches: &[Reach::Source, Reach::Destination],
+            reaches: &[Reach::Source, Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -550,7 +572,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -558,7 +580,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[("--out", Effect::WritesFiles)],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -566,7 +588,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -574,7 +596,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesDestination,
             effect_flags: &[],
-            reaches: &[Reach::Source, Reach::Destination],
+            reaches: &[Reach::Source, Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -582,7 +604,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::ChangesState,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -594,7 +616,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::ChangesState,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry],
             unavailable_feature: None,
         },
         // The forwarding commands carry the strongest effect of the executable they start: what
@@ -621,6 +643,14 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             effect: Effect::None,
             effect_flags: &[],
             reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
+            path: &["update"],
+            takes_documents: &["pipeline:reads", "source_manifest:reads"],
+            effect: Effect::None,
+            effect_flags: &[],
+            reaches: &[Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -748,6 +778,10 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["enrich"], CommandTelemetry::Skipped),
     (&["ops"], CommandTelemetry::Skipped),
     (&["mcp"], CommandTelemetry::Skipped),
+    (
+        &["update"],
+        observed(clyote_core::product::telemetry::UPDATE),
+    ),
     (&["explain"], CommandTelemetry::Skipped),
     (&["completions"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
@@ -834,6 +868,11 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         return code;
     }
     let args = clyote_runtime::cli::named(args, clyote_core::product::binary::CLI);
+    // Not the whole list of commands: the three to begin with.
+    if args.len() == 1 {
+        eprintln!("{START}");
+        return ExitCode::from(clyote_runtime::exit::EXIT_USAGE);
+    }
     // `clyote-transform|enrich|ops|mcp ...` becomes another executable of the same release, before
     // anything is parsed, logged or exported: that executable does all of that itself. The `clyote`
     // binary comes here only for a word it does not run itself: a surface it leaves out, or one
@@ -871,7 +910,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         clyote_core::secrets::dotenv::ask();
     }
     // The exporters start once per process: through the wrapper for a command it observes, through
-    // `create manifest --from-registry` for itself, and only as the log export otherwise (`run` and `serve` start
+    // a downloading `create manifest` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
     let telemetry = telemetry_of(&invoked_path(&args));
     let own = starts_own_telemetry(&cli.command);
@@ -912,6 +951,7 @@ fn given_to_serve(args: &[OsString]) -> commands::serve::Given {
 /// it too, since it may look a name up in a location.
 pub fn install_config_location() {
     clyote_destinations::install_config_stores();
+    commands::official::install();
 }
 
 /// The commands that write the files of a project: a config location is where published files are
@@ -927,7 +967,8 @@ fn writes_project_files(command: &Command) -> Option<&'static str> {
 }
 
 /// Who reads this process: every command but `serve`, whose events are its output, and the words
-/// another surface answers, has steps for a person at a terminal.
+/// another surface answers, has steps for a person at a terminal. The events of `serve` are log
+/// lines there.
 fn settle_view(cli: &Cli) {
     let has_view = !matches!(
         cli.command,
@@ -941,21 +982,22 @@ fn settle_view(cli: &Cli) {
         format: cli.log_format,
         has_view,
         json: cli.json || view::program_asked(),
-        level_named: cli.log_level.is_some()
+        level_named: matches!(cli.command, Command::Serve { .. })
+            || cli.log_level.is_some()
             || std::env::var_os(clyote_core::product::env::LOG_LEVEL).is_some(),
         verbose: cli.verbose,
     });
 }
 
-/// Whether the command starts the process telemetry itself (`create manifest --from-registry`
-/// does), so the log export must not start a second time.
+/// Whether the command starts the process telemetry itself (a `create manifest` that copies a
+/// published one does), so the log export must not start a second time.
 fn starts_own_telemetry(command: &Command) -> bool {
     cfg!(feature = "http")
         && matches!(
             command,
             Command::Create(CreateArgs {
                 command: CreateCommand::Manifest(manifest),
-            }) if manifest.from_registry
+            }) if manifest.copies_published()
         )
 }
 
@@ -1028,6 +1070,7 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Run { name, args } => commands::run::run(name, args),
         Command::Publish(args) => commands::publish::run(args, cli.json),
+        Command::Update(args) => commands::update::run(args, cli.json),
         Command::Repair(args) => commands::repair::repair(*args),
         Command::Reset(args) => commands::reset::run(args, cli.json),
         Command::Status { name, mut args } => {
@@ -1067,8 +1110,10 @@ fn dispatch(cli: Cli) -> ExitCode {
             mut events,
             ..
         } => {
-            // A server takes its secrets from where it is deployed, never from a `.env`.
+            // A server takes its secrets from where it is deployed, never from a `.env`, and
+            // downloads nothing, for itself or for a child it starts.
             clyote_core::secrets::dotenv::forbid();
+            clyote_core::official::never_download();
             match args.name_pipeline(PipelineName { name, selector }, &mut events, cli.json) {
                 Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
                 Ok(()) => commands::serve::serve(*args),

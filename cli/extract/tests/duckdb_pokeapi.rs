@@ -120,7 +120,7 @@ fn publish_catalog(http: &mut impl HttpPort, page_size: usize) -> (Catalog, u64)
     )
     .unwrap();
     let loaded = fixture_pipeline::load(
-        &root.join("sources/pokeapi/0.1.0/manifest.yaml"),
+        &root.join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
         &pipeline_path,
         &destination_path,
     )

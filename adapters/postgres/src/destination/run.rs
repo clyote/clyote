@@ -136,18 +136,24 @@ pub fn run_postgres_with_ports(
             )
         })
         .collect::<Vec<_>>();
-    let identity = config
-        .output_identity()
-        .map_err(|_| RunFailure::Execution("destination_invalid"))?;
-    // The schema document is recorded before any run writes under it, so a later run that only
-    // adds optional columns can show that it continues this view.
-    record_external_output_schema(
-        &mut control,
-        &loaded.pipeline_id,
-        &identity,
-        &config.schema,
-        Duration::from_secs(10),
-    )?;
+    // The schema document of each stream is recorded before any run writes under it, so a later
+    // run that only adds optional columns can show that it continues this view.
+    let mut recorded = std::collections::BTreeSet::new();
+    for stream in &streams {
+        let of_stream = config.for_stream(&stream.1);
+        let identity = of_stream
+            .output_identity()
+            .map_err(|_| RunFailure::Execution("destination_invalid"))?;
+        if recorded.insert(identity.schema.clone()) {
+            record_external_output_schema(
+                &mut control,
+                &loaded.pipeline_id,
+                &identity,
+                &of_stream.schema,
+                Duration::from_secs(10),
+            )?;
+        }
+    }
     clyote_core::commit::record_output_contract_version(
         &mut control,
         &loaded.pipeline_id,
@@ -392,6 +398,17 @@ fn appends(
     Ok(matches!(mode, WriteMode::Append | WriteMode::AppendDeduped))
 }
 
+/// The identity the table of one stream is written under.
+fn stream_identity(
+    config: &DestinationConfig,
+    stream_key: &str,
+) -> Result<clyote_core::mapping::OutputIdentity, CommitError> {
+    config
+        .for_stream(stream_key)
+        .output_identity()
+        .map_err(|_| CommitError::InvalidPreparedOutput)
+}
+
 /// The proof, per stream, that this run's identity continues the view the pointer holds
 /// under another identity. A change the core cannot show additive gets no proof, and
 /// [`validate_append_targets`] refuses it.
@@ -402,11 +419,9 @@ fn continuation_proofs(
     config: &DestinationConfig,
     streams: &[SelectedStreamDescriptor],
 ) -> Result<BTreeMap<String, EvolutionProof>, CommitError> {
-    let identity = config
-        .output_identity()
-        .map_err(|_| CommitError::InvalidPreparedOutput)?;
     let mut proofs = BTreeMap::new();
     for stream in streams {
+        let identity = stream_identity(config, &stream.stream_key)?;
         // A table outlives an overwrite, so a change of its columns is carried in every mode.
         let Some(view) = pointer.external_streams.get(&stream.stream_key) else {
             continue;
@@ -435,10 +450,8 @@ fn validate_append_targets(
     streams: &[SelectedStreamDescriptor],
     proofs: &BTreeMap<String, EvolutionProof>,
 ) -> Result<(), CommitError> {
-    let identity = config
-        .output_identity()
-        .map_err(|_| CommitError::InvalidPreparedOutput)?;
     for stream in streams {
+        let identity = stream_identity(config, &stream.stream_key)?;
         if !appends(config, stream)? {
             continue;
         }

@@ -75,3 +75,28 @@ fn one_message_names_every_reference_with_no_value_and_no_other() {
     );
     assert!(missing(&needed[1..3], "CLY-EXECUTION-SECRET").is_none());
 }
+
+#[test]
+fn a_command_that_reads_and_a_run_say_one_missing_key_the_same_way() {
+    let needed = [named(
+        "`secrets.api_key` of the source",
+        "env:MADE_UP_UNSET_KEY",
+    )];
+    let said = |code| {
+        let failure = missing(&needed, code).expect("the key is unset");
+        (failure.0[0].code, failure.0[0].message)
+    };
+    let (read_code, read) = said("CLY-EXECUTION-SECRET");
+    let (run_code, run) = said("CLY-SECRET-BACKEND-UNAVAILABLE");
+    assert_eq!(
+        (read_code, run_code),
+        ("CLY-EXECUTION-SECRET", "CLY-SECRET-BACKEND-UNAVAILABLE")
+    );
+    assert_eq!(read, run);
+    assert!(
+        read.starts_with(
+            "`secrets.api_key` of the source reads env:MADE_UP_UNSET_KEY, and that environment variable is not set or is empty."
+        ),
+        "{read}"
+    );
+}

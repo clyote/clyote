@@ -15,6 +15,7 @@ pub(super) const NAMES: &[&str] = &[
     "list_config_versions",
     "publish_config",
     "list_manifests",
+    "update",
     "list_destinations",
     "list_pipelines",
     "show_manifest",
@@ -132,8 +133,9 @@ fn source_list() -> Value {
                         "id": {"type": "string"},
                         "version": text_or_null(),
                         "kind": {"type": "string"},
-                        "origin": {"type": "string", "description": "`shipped` or `local`."},
-                        "path": {"type": ["string", "null"], "description": "Relative to the project; `null` for a shipped manifest."},
+                        "origin": {"type": "string", "description": "`shipped`, `local`, `registry` or `official`."},
+                        "manifest": {"type": "string", "description": "For a published version the project holds: what a Pipeline writes, `official:id@x.y.z`."},
+                        "path": {"type": ["string", "null"], "description": "Relative to the project; `null` for one that is no file of it."},
                         "shadows_shipped": {"type": "boolean"},
                         "versions": {"type": "array", "items": version_entry()},
                         "stability": source_stability()
@@ -149,9 +151,79 @@ fn source_list() -> Value {
                         "stability",
                     ],
                 )
-            }
+            },
+            "registry_unavailable": object(
+                json!({"code": {"type": "string"}, "message": {"type": "string"}}),
+                &["code", "message"],
+            )
         }),
         &["schema_version", "sources"],
+    )
+}
+
+/// `update --json` (`update.rs`, `Report::to_json`).
+fn newer_versions() -> Value {
+    let program = object(
+        json!({
+            "version": {"type": "string"},
+            "newest": text_or_null(),
+            "newer": {"type": "boolean"},
+            "installed_with": {"type": "string", "description": "`install.sh`, `homebrew`, `cargo`, `image` or `unknown`."},
+            "command": text_or_null(),
+            "guide": {"type": "string"}
+        }),
+        &[
+            "version",
+            "newest",
+            "newer",
+            "installed_with",
+            "command",
+            "guide",
+        ],
+    );
+    let sources = json!({
+        "type": "array",
+        "items": object(
+            json!({
+                "pipeline": {"type": "string"},
+                "path": {"type": "string"},
+                "manifest": {"type": "string"},
+                "id": {"type": "string"},
+                "version": {"type": "string"},
+                "origin": {"type": "string", "description": "`official` or `project`."},
+                "newest": text_or_null(),
+                "newer": {"type": "boolean"},
+                "write": text_or_null(),
+                "needs_program": {"type": ["object", "null"]}
+            }),
+            &["pipeline", "path", "manifest", "id", "version", "origin", "newest", "newer", "write", "needs_program"],
+        )
+    });
+    object(
+        json!({
+            "schema_version": counter(),
+            "changed": {"type": "boolean"},
+            "program": program,
+            "project": {"type": "string"},
+            "sources": sources,
+            "unreadable": text_list(),
+            "unavailable": {
+                "type": "array",
+                "items": object(
+                    json!({"what": {"type": "string"}, "message": {"type": "string"}}),
+                    &["what", "message"],
+                )
+            }
+        }),
+        &[
+            "schema_version",
+            "changed",
+            "program",
+            "project",
+            "sources",
+            "unreadable",
+            "unavailable",
+        ],
     )
 }
 
@@ -163,7 +235,7 @@ fn source_describe() -> Value {
             "id": {"type": "string"},
             "version": text_or_null(),
             "kind": {"type": "string"},
-            "origin": {"type": "string", "description": "`shipped` or `local`."},
+            "origin": {"type": "string", "description": "`shipped`, `local`, `registry` or `official`."},
             "path": text_or_null(),
             "stability": source_stability(),
             "streams": {
@@ -221,7 +293,9 @@ fn source_pull() -> Value {
             },
             "replaced": {"type": "boolean"},
             "previous_version": text_or_null(),
-            "unchanged": {"type": "boolean", "description": "The project already held these bytes: nothing was written."},
+            "unchanged": {"type": "boolean", "description": "The project already held these bytes."},
+            "from": {"type": "string", "description": "The published version copied, `official:<id>@<version>`."},
+            "next": {"type": "string", "description": "What the copy is and how a Pipeline reads it."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."}
         }),
         &[
@@ -328,7 +402,22 @@ fn pipeline_create() -> Value {
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."},
             "content": {"type": "string", "description": "With `plan`: the Pipeline document that would be written."},
             "warnings": {"type": "array", "items": {"type": "string"}, "description": "Present when the write mode chosen for the Pipeline adds the rows of some stream again on every run: which streams, and what to change."},
-            "project_manifest_notice": {"type": "string", "description": "Present when the project's manifest is used in place of the packaged one of its id."},
+            "published_manifest": object(
+                json!({
+                    "id": {"type": "string"},
+                    "version": {"type": "string"},
+                    "path": {"type": "string", "description": "Relative to the project."}
+                }),
+                &["id", "version", "path"],
+            ),
+            "source_manifest": object(
+                json!({
+                    "manifest": {"type": "string", "description": "What the Pipeline names as its source manifest."},
+                    "version": text_or_null(),
+                    "origin": {"type": "string", "description": "`official` or `project`."}
+                }),
+                &["manifest", "version", "origin"],
+            ),
             "experimental_source": object(
                 json!({
                     "source_id": {"type": "string"},
@@ -393,7 +482,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     (
                         "manifest",
                         manifest_text(
-                            "The new manifest, as YAML text. A file is written only with `write`. With `from_registry`, `output` says what was written instead.",
+                            "The new manifest, as YAML text. A file is written only with `write`. For a published manifest, `output` says what was written instead.",
                         ),
                     ),
                     (
@@ -445,6 +534,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
         }
         "show_manifest" => document(any_of([source_describe(), json!({"type": "object"})])),
         "list_manifests" => document(source_list()),
+        "update" => document(newer_versions()),
         "list_destinations" => document(destination_list()),
         "show_destination" => document(any_of([destination_describe(), json!({"type": "object"})])),
         "list_pipelines" => document(pipeline_list()),

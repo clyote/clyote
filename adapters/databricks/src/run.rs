@@ -2,7 +2,7 @@
 //! extracted files, then publish them through the commit pointer.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
@@ -143,7 +143,7 @@ pub fn run_databricks<O: ObjectPort>(
             stream.source_index,
             ExternalCommittedOutput {
                 stream: stream.stream_key.clone(),
-                identity: config.output_identity(),
+                identity: config.identity_of(&stream.stream_key),
                 target: ExternalTableRef {
                     project: config.catalog.clone(),
                     dataset: config.schema.clone(),
@@ -160,13 +160,18 @@ pub fn run_databricks<O: ObjectPort>(
         return Err(RunFailure::Execution("destination_invalid"));
     }
     signals::set_step("record_contract");
-    record_external_output_schema(
-        control,
-        pipeline,
-        &config.output_identity(),
-        config.record_schema(),
-        IO,
-    )?;
+    let mut recorded = BTreeSet::new();
+    for output in outputs.values() {
+        if recorded.insert(output.identity.schema.clone()) {
+            record_external_output_schema(
+                control,
+                pipeline,
+                &output.identity,
+                config.schema_of(&output.stream),
+                IO,
+            )?;
+        }
+    }
 
     let effective_limits = loaded.remaining_execution_limits(limits);
     let primary_keys: BTreeMap<usize, Vec<String>> = loads
@@ -268,26 +273,6 @@ pub fn run_databricks<O: ObjectPort>(
                     .try_fold(0_u64, |sum, output| sum.checked_add(output.records))
                     .ok_or_else(|| commit(CommitError::InvalidPreparedOutput))?;
 
-                signals::set_step("empty_overwrite_check");
-                if config.reject_empty_overwrite
-                    && outputs.iter().any(|output| {
-                        matches!(
-                            output.mode,
-                            WriteMode::Overwrite | WriteMode::OverwriteDeduped
-                        ) && output.records == 0
-                    })
-                {
-                    control
-                        .finish_failed(
-                            context.clock.now(),
-                            TerminalStatus::Failed,
-                            "empty_overwrite",
-                        )
-                        .map_err(commit)?;
-                    failure = Some("empty_overwrite");
-                    return Err(CommittedExecutionError::Execution(ExecutionError::Sink));
-                }
-
                 let budget = control
                     .supervise_lease(context.clock.now(), context.publisher_budget)
                     .map_err(commit)?;
@@ -297,6 +282,39 @@ pub fn run_databricks<O: ObjectPort>(
                     end: Instant::now() + budget,
                     cancel,
                 };
+                // An overwrite with no row loses nothing where the table is not there or has
+                // none. Only a table with rows refuses it.
+                signals::set_step("empty_overwrite_check");
+                for output in outputs.iter().filter(|output| {
+                    config.reject_empty_overwrite
+                        && matches!(
+                            output.mode,
+                            WriteMode::Overwrite | WriteMode::OverwriteDeduped
+                        )
+                        && output.records == 0
+                }) {
+                    let code = match publisher.holds_rows(&output.target.table) {
+                        Ok(false) => continue,
+                        Ok(true) => "empty_overwrite_rejected",
+                        Err(error) => error.code(),
+                    };
+                    control
+                        .finish_failed(context.clock.now(), TerminalStatus::Failed, code)
+                        .map_err(commit)?;
+                    failure = Some(code);
+                    if code != "empty_overwrite_rejected" {
+                        return Err(CommittedExecutionError::Execution(ExecutionError::Sink));
+                    }
+                    clyote_core::destinations::note_empty_overwrite(
+                        &output.stream,
+                        "its table",
+                        true,
+                    );
+                    return Err(CommittedExecutionError::Execution(
+                        ExecutionError::EmptyOverwriteRejected,
+                    ));
+                }
+
                 // Nothing is written to the data before this point: a failure here ends the run.
                 signals::set_step("prepare_tables");
                 let expected = match publisher.prepare(pipeline, &outputs, &pointer) {
@@ -382,13 +400,13 @@ fn dedup_options(
     if !mode.is_deduplicated() {
         return Ok((Vec::new(), None));
     }
+    let columns = config.columns_of(&stream.stream_key);
     let keys = stream
         .primary_key_paths
         .iter()
         .map(|path| match path.as_slice() {
             [name]
-                if config
-                    .columns
+                if columns
                     .iter()
                     .any(|column| column.name == *name && column.key_compatible()) =>
             {
@@ -402,8 +420,7 @@ fn dedup_options(
     }
     let cursor = stream.cursor_field.clone();
     if let Some(name) = &cursor
-        && !config
-            .columns
+        && !columns
             .iter()
             .any(|column| column.name == *name && column.key_compatible())
     {

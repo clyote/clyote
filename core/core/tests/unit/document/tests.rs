@@ -93,3 +93,21 @@ fn yaml_that_does_not_parse_names_the_line_and_the_column_and_no_content() {
         }
     }
 }
+
+#[test]
+fn a_yaml_mistake_of_indentation_says_the_likely_cause_and_quotes_no_value() {
+    let said = |yaml: &str| parse_config_yaml(yaml.as_bytes()).unwrap_err().message;
+    let dedented = said(
+        "source:\n  manifest: github\n  config:\n    key: canary-value\n streams:\n  - issues\n",
+    );
+    assert!(
+        dedented.contains("Line 5 is indented 1 space, which matches no line above; `key:` on line 4 has 4 spaces."),
+        "{dedented}"
+    );
+    let tab = said("source:\n\tmanifest: github\n");
+    assert!(
+        tab.contains("Line 2 is indented with a tab: use spaces."),
+        "{tab}"
+    );
+    assert!(!dedented.contains("canary-value"), "{dedented}");
+}

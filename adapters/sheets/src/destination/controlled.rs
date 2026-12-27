@@ -19,8 +19,8 @@ use serde_json::Value;
 use super::steps;
 use super::{
     LoadedSheets, SHEETS_COMMIT_PREFIX, SHEETS_WRITE_SCOPE, SheetsDestinationConfig,
-    SheetsWriteError, TabWrite, encode_sheet_row, machine_login_allowed, publish_tabs,
-    sheet_headers, tab_name_for_stream,
+    SheetsWriteError, TabWrite, encode_sheet_row, machine_login_allowed, publish_headed_tabs,
+    tab_name_for_stream,
 };
 
 /// The rows of a run that goes through a declared control location: the contract columns come
@@ -29,7 +29,8 @@ use super::{
 struct ControlledSink {
     contexts: BTreeMap<String, RecordContext>,
     stream_keys: BTreeMap<usize, String>,
-    data_columns: Vec<String>,
+    /// The columns of each stream index.
+    data_columns: BTreeMap<usize, Vec<String>>,
     rows_by_stream: BTreeMap<usize, Vec<Vec<Value>>>,
     held: BufferedRows,
 }
@@ -48,12 +49,16 @@ impl RecordSink for ControlledSink {
         let context = self.contexts.get(key).ok_or(ExecutionError::Sink)?;
         let offset = usize::try_from(context.record_offset).map_err(|_| ExecutionError::Sink)?;
         let entry = self.rows_by_stream.entry(stream).or_default();
+        let columns = self
+            .data_columns
+            .get(&stream)
+            .map_or(&[][..], Vec::as_slice);
         for record in records {
             let ordinal = entry
                 .len()
                 .checked_add(offset)
                 .ok_or(ExecutionError::Sink)?;
-            let (row, _) = encode_sheet_row(record, &self.data_columns, context, stream, ordinal)?;
+            let (row, _) = encode_sheet_row(record, columns, context, stream, ordinal)?;
             self.held.hold_cells(&row);
             entry.push(row);
         }
@@ -123,21 +128,21 @@ pub(super) fn run_controlled(
             Some(resolved.value)
         }
     };
-    let headers = sheet_headers(config.schema.as_ref());
     let selected = loaded.plan.selected_stream_descriptors();
+    let headers: Vec<Vec<String>> = selected
+        .iter()
+        .map(|s| config.headers_of(&s.stream_key))
+        .collect();
     let sink = ControlledSink {
         contexts: BTreeMap::new(),
         stream_keys: selected
             .iter()
             .map(|s| (s.source_index, s.stream_key.clone()))
             .collect(),
-        data_columns: config
-            .schema
-            .as_ref()
-            .and_then(|s| s.get("properties"))
-            .and_then(Value::as_object)
-            .map(|props| props.keys().cloned().collect())
-            .unwrap_or_default(),
+        data_columns: selected
+            .iter()
+            .map(|s| (s.source_index, config.data_columns_of(&s.stream_key)))
+            .collect(),
         rows_by_stream: BTreeMap::new(),
         held: BufferedRows::for_run(limits, loaded.plan.resources().memory_bytes),
     };
@@ -145,7 +150,11 @@ pub(super) fn run_controlled(
     let destination = ControlledDestination {
         record_prefix: SHEETS_COMMIT_PREFIX,
         identity,
-        schema: config.schema.as_ref(),
+        // A schema document is recorded only under the identity it hashes to.
+        schema: config
+            .schema
+            .as_ref()
+            .filter(|_| config.stream_schemas.is_empty()),
         pins,
         append_targets: selected
             .iter()
@@ -184,7 +193,7 @@ pub(super) fn run_controlled(
                     rows: rows.get(&s.source_index).map_or(&[], Vec::as_slice),
                 })
                 .collect();
-            publish_tabs(
+            publish_headed_tabs(
                 http,
                 &config,
                 &token,

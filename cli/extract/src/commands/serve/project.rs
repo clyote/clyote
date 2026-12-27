@@ -72,7 +72,7 @@ pub(crate) const MAX_CHAIN_DEPTH: usize = 3;
 const MAX_PIPELINE_BYTES: u64 = 1024 * 1024;
 
 const SHAPE: &str = "CLY-SERVE-PROJECT-INVALID";
-const SHAPE_MESSAGE: &str = "A serve project needs api_version clyote/v1, kind serve, a limits block with max_concurrent_runs, and a non-empty pipelines list; no other key is read.";
+const SHAPE_MESSAGE: &str = "A serve project needs api_version clyote/v1, kind serve and a non-empty pipelines list; limits and classes are optional. No other key is read.";
 
 /// The limits of the whole process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,17 +382,18 @@ fn parse(
     if document.get("kind").and_then(Value::as_str) != Some(SERVE_KIND) {
         return Err(shape("/kind"));
     }
-    let limits = document
-        .get("limits")
-        .and_then(Value::as_object)
-        .ok_or_else(|| shape("/limits"))?;
+    let none = Map::new();
+    let limits = match document.get("limits") {
+        Some(limits) => limits.as_object().ok_or_else(|| shape("/limits"))?,
+        None => &none,
+    };
     only(limits, &LIMIT_FIELDS, "/limits")?;
     let max_concurrent_runs = positive(
         limits.get("max_concurrent_runs"),
         "/limits/max_concurrent_runs",
         MAX_CONCURRENT_RUNS,
     )?
-    .ok_or_else(|| shape("/limits/max_concurrent_runs"))?;
+    .unwrap_or(1);
     let memory_bytes = positive(limits.get("memory_bytes"), "/limits/memory_bytes", u64::MAX)?
         .map(|bytes| usize::try_from(bytes).map_err(|_| shape("/limits/memory_bytes")))
         .transpose()?;

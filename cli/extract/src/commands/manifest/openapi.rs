@@ -95,6 +95,8 @@ impl From<&str> for Refusal {
 
 /// One GET operation of the document that a stream can read.
 struct Operation<'a> {
+    /// The name its `operationId` gives, or its whole path: what `--stream` also selects it by.
+    known_as: String,
     name: String,
     path: &'a str,
     /// The schema of its JSON response, when the document gives one.
@@ -220,13 +222,15 @@ pub(crate) fn bootstrap_manifest(
             None => None,
         };
         found.push(Operation {
-            name: derive_stream_name(op, raw_path),
+            name: path_name(raw_path),
+            known_as: derive_stream_name(op, raw_path),
             path: raw_path,
             response,
             shape,
         });
     }
 
+    name_streams(&mut found, &flags.stream);
     // The operations with records take their names first, so that one without never changes them.
     let mut used_names = BTreeSet::new();
     for shaped in [true, false] {
@@ -871,6 +875,49 @@ fn derive_stream_name(op: &Value, path: &str) -> String {
         "stream".into()
     } else {
         trimmed.to_owned()
+    }
+}
+
+/// The last part of a path as a stream's name, `orders` for `/v1/orders.json`; empty where that
+/// part starts with no letter.
+fn path_name(path: &str) -> String {
+    let last = path
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default();
+    let stem = last.split('.').next().unwrap_or_default();
+    let name: String = stem
+        .chars()
+        .map(|one| {
+            if one.is_ascii_alphanumeric() {
+                one.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let name = name.trim_matches('_');
+    if name.starts_with(|first: char| first.is_ascii_lowercase()) {
+        name.to_owned()
+    } else {
+        String::new()
+    }
+}
+
+/// A stream is named after its path, and by what else the document calls it where two paths end
+/// alike. A name `--stream` gives that is that other one stays the stream's name.
+fn name_streams(found: &mut [Operation], asked: &[String]) {
+    let mut ends: BTreeMap<String, usize> = BTreeMap::new();
+    for operation in found.iter() {
+        *ends.entry(operation.name.clone()).or_default() += 1;
+    }
+    let names: BTreeSet<String> = ends.keys().cloned().collect();
+    for operation in found {
+        let by_hand = asked.contains(&operation.known_as) && !names.contains(&operation.known_as);
+        if by_hand || operation.name.is_empty() || ends[&operation.name] > 1 {
+            operation.name.clone_from(&operation.known_as);
+        }
     }
 }
 

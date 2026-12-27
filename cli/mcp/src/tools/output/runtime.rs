@@ -245,6 +245,14 @@ fn validate() -> Value {
                 }),
                 &["destination_type", "stability", "notice"],
             ),
+            "source_manifest": object(
+                json!({
+                    "manifest": string(),
+                    "version": string(),
+                    "origin": string()
+                }),
+                &["manifest", "version", "origin"],
+            ),
             "experimental_source": object(
                 json!({
                     "source_id": string(),
@@ -423,6 +431,7 @@ fn execution_report() -> Value {
                 ("ignored_responses", counter()),
                 ("incomplete_sampling", json!({"type": "boolean"})),
                 ("streams_read", json!({"type": "array", "items": string()})),
+                ("dates_read", by_source_index(json!({"type": "object"}))),
                 ("windows_remaining", json!({"type": "boolean"})),
                 ("repair", json!({"type": "object"})),
                 ("checked_streams", counter()),
@@ -749,7 +758,7 @@ fn run() -> Value {
                 ),
                 (
                     "credentials",
-                    json!({"type": "string", "description": "After a 401 or 403: the secrets the source used, by name and reference, or how to register one."}),
+                    json!({"type": "string", "description": "After a 401 or 403: the secrets the source used, by name and reference, or how to register one. When the limit of requests is used up: until when, and what to do."}),
                 ),
                 ("retryable", json!({"type": "boolean"})),
                 ("retry_class", string()),
@@ -788,6 +797,14 @@ fn run() -> Value {
                     json!({"type": "array", "items": {"type": "object"}}),
                 ),
                 ("empty_streams", json!({"type": "array", "items": string()})),
+                (
+                    "read_since",
+                    json!({"type": "object", "additionalProperties": string(), "description": "Where each incremental stream began to read; a stream read from the start is not listed."}),
+                ),
+                (
+                    "new_database_file",
+                    json!({"type": "boolean", "description": "This run made the database file: no earlier run is in it."}),
+                ),
                 (
                     "merged_by_file",
                     json!({"type": "array", "items": {"type": "object"}}),

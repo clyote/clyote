@@ -3,7 +3,7 @@
   "title": "Clyote serve project",
   "description": "A serve project (kind: serve) for clyote serve --serve-project: the Pipeline documents one process hosts, each on its own timer (interval_seconds, else where its schedule fires in its time zone) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a child, as `clyote run --stage` does. Keys not listed here are rejected. This schema checks shape only; clyote validate project FILE stays authoritative.",
   "type": "object",
-  "required": ["api_version", "kind", "limits", "pipelines"],
+  "required": ["api_version", "kind", "pipelines"],
   "additionalProperties": false,
   "properties": {
     "api_version": {
@@ -17,11 +17,11 @@
     "limits": {
       "description": "The limits of the whole process.",
       "type": "object",
-      "required": ["max_concurrent_runs"],
       "additionalProperties": false,
       "properties": {
         "max_concurrent_runs": {
-          "description": "Runs the process holds at once, across every pipeline. A tick that finds every slot held is skipped, never queued; an entry timed by its schedule alone holds the latest one until a run ends.",
+          "default": 1,
+          "description": "Runs the process holds at once, across every pipeline; 1 when left out. A tick that finds every slot held is skipped, never queued; an entry timed by its schedule alone holds the latest one until a run ends.",
           "type": "integer",
           "minimum": 1,
           "maximum": 64

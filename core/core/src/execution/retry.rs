@@ -106,6 +106,22 @@ fn mapped_response(status: u16) -> (SourceHttpAction, SourceHttpFailureCategory)
     }
 }
 
+/// The `error_message` of the first `fail` rule that names `status`, when it is text alone: a
+/// refused sign-in has no response of the stream to read a message from.
+pub(super) fn written_for_status(rules: &[Rule], status: u16) -> Option<String> {
+    let rule = rules
+        .iter()
+        .find(|rule| !rule.transport && rule.action == "FAIL" && rule.codes.contains(&status))?;
+    if rule.message_quotes_response() {
+        return None;
+    }
+    rule.message_for(&HttpResponse {
+        status,
+        headers: Default::default(),
+        body: Vec::new(),
+    })
+}
+
 /// The first rule that matches a response decides it, in the order the handlers declare their
 /// rules. A response no rule matches follows the default mapping, with the backoff of the
 /// default rule that ends the list.
@@ -933,6 +949,35 @@ pub(super) fn retry_after_seconds(response: &HttpResponse, now: DateTime<Utc>) -
     decimal(text)
         .or_else(|| http_date_wait(text, now))
         .filter(|seconds| *seconds > 0.0)
+}
+
+/// When the source says it takes requests again: `Retry-After`, else the reset a response names
+/// once nothing remains of the limit (or with a 429). Epoch seconds, or delta-seconds when small.
+/// `None` when the response names no time.
+pub(super) fn next_try(response: &HttpResponse, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let header = |name: &str| header_text(response, name, None);
+    let after = |seconds: f64| {
+        let millis = Duration::try_from_secs_f64(seconds).ok()?.as_millis();
+        now.checked_add_signed(chrono::Duration::try_milliseconds(
+            i64::try_from(millis).ok()?,
+        )?)
+    };
+    if let Some(text) = header("retry-after") {
+        return decimal(text)
+            .or_else(|| http_date_wait(text, now))
+            .filter(|seconds| *seconds > 0.0)
+            .and_then(after);
+    }
+    let remaining = header("x-ratelimit-remaining").or_else(|| header("ratelimit-remaining"));
+    if remaining.map_or(response.status != 429, |left| left.trim() != "0") {
+        return None;
+    }
+    let reset = decimal(header("x-ratelimit-reset").or_else(|| header("ratelimit-reset"))?)?;
+    if reset >= super::budget::MIN_EPOCH_SECS as f64 {
+        DateTime::from_timestamp(reset as i64, 0).filter(|at| *at > now)
+    } else {
+        Some(reset).filter(|seconds| *seconds > 0.0).and_then(after)
+    }
 }
 
 /// A computed (non-constant) wait: at least [`MIN_COMPUTED_WAIT`], so no

@@ -95,7 +95,7 @@ One scheduled call starts one Fargate task that runs `clyote run` once and exits
 
 The pipeline reads the secret as `env:SOURCE_API_TOKEN`. The task definition injects it, and `clyote` does not call Secrets Manager for an `env:` reference.
 
-The bundle is in the image, not in a bucket. A derived image adds it as a layer; the folder layout is the one `clyote create pipeline` writes (`pipelines/<id>/pipeline.yaml` beside `manifests/<id>/manifest.yaml`), under `config/` of the configuration root:
+The bundle is in the image, not in a bucket. A derived image adds it as a layer; the folder layout is the one `clyote create pipeline` writes (`pipelines/<id>/pipeline.yaml` beside `manifests/<id>/manifest.yaml`, or `manifests/official/<id>/<version>/` for a published one), under `config/` of the configuration root:
 
 ```dockerfile
 # Example only, not built. The release image, by digest.

@@ -49,7 +49,7 @@ impl Drop for Bundle {
 fn pokeapi() -> String {
     std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../sources/pokeapi/0.1.0/manifest.yaml"
+        "/../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
     ))
     .unwrap()
 }

@@ -1,6 +1,9 @@
 //! `clyote create pipeline` writes one
-//! Pipeline from flags and from what each manifest's `config_schema` says must be filled, offline.
+//! Pipeline from flags and from what each manifest's `config_schema` says must be filled. A
+//! published manifest the project lacks is downloaded, here from a server of this machine.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+#[path = "support/registry.rs"]
+mod registry;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +36,7 @@ impl Workspace {
             .env("HTTPS_PROXY", "http://127.0.0.1:1")
             .env("ALL_PROXY", "http://127.0.0.1:1")
             .env("API_TOKEN", "planted-secret-do-not-write")
+            .env(registry::VARIABLE, registry::url())
             .env_remove("CLYOTE_CONFIG_DIR")
             .output()
             .unwrap()
@@ -192,14 +196,14 @@ const TICKET_VALUES: &[&str] = &[
 ];
 
 #[test]
-fn creates_offline_and_a_second_run_is_refused_until_forced() {
+fn creates_a_pipeline_and_a_second_run_is_refused_until_forced() {
     let workspace = Workspace::new();
     success(&workspace.run_local(&["--yes"]));
     let repo = workspace.repo();
     let before = files(&repo);
     assert_eq!(
-        before[Path::new("manifests/pokeapi/manifest.yaml")],
-        include_bytes!("../../../sources/pokeapi/0.1.0/manifest.yaml")
+        before[Path::new("manifests/official/pokeapi/0.1.0/manifest.yaml")],
+        include_bytes!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml")
     );
     let again = workspace.run_local(&[]);
     assert!(refused(&again).contains("CLY-PIPELINE-WRITE-REFUSED"));
@@ -405,11 +409,12 @@ fn every_missing_required_value_is_named_with_its_flag() {
     for expected in [
         "--source-value start_date=VALUE",
         "--destination-value bucket=VALUE",
-        "--destination-value format=VALUE, one of avro, parquet, csv, orc or jsonl",
     ] {
         assert!(text.contains(expected), "{expected} missing from: {text}");
     }
-    assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 3, "{text}");
+    // The format is the one the destination suggests.
+    assert!(!text.contains("format=VALUE"), "{text}");
+    assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 2, "{text}");
     assert!(!workspace.repo().join("pipelines").exists());
     // With --json the list has the shape of `show manifest --json` values.
     let output = workspace.create(&[
@@ -423,7 +428,7 @@ fn every_missing_required_value_is_named_with_its_flag() {
     ]);
     let text = refused(&output);
     let diagnostics: Vec<Value> = serde_json::from_str(&text).unwrap();
-    assert_eq!(diagnostics.len(), 3, "{text}");
+    assert_eq!(diagnostics.len(), 2, "{text}");
     let first = &diagnostics[0];
     assert_eq!(first["code"], "CLY-VALUE-REQUIRED");
     assert_eq!(first["value"]["name"], "start_date");
@@ -443,10 +448,7 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
         "--yes",
     ]));
     assert!(text.contains("CLY-MANIFEST-NOT-FOUND"), "{text}");
-    assert!(
-        text.contains("`clyote create manifest nothing --from-registry`"),
-        "{text}"
-    );
+    assert!(text.contains("`clyote list manifests`"), "{text}");
     let text = refused(&workspace.create(&[
         "x",
         "--source",
@@ -608,38 +610,30 @@ streams:
 }
 
 #[test]
-fn a_local_manifest_with_the_id_of_a_shipped_one_is_used_in_its_place() {
-    let notice = "manifests/pokeapi/manifest.yaml of this project is used, not the version packaged in clyote.";
-    let shipped = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
-    // A newer version than the packaged one, as `create manifest --from-registry` leaves it.
-    let newer = shipped.replacen("version: 0.1.0", "version: 0.1.1", 1);
-    assert_ne!(newer, shipped);
+fn a_manifest_of_the_project_is_used_and_nothing_is_downloaded() {
+    let published =
+        include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
+    // Another version than the newest published one.
+    let own = published.replacen("version: 0.1.0", "version: 0.1.1", 1);
+    assert_ne!(own, published);
     let workspace = Workspace::new();
-    workspace.manifest("pokeapi", &newer);
+    workspace.manifest("pokeapi", &own);
     let created = workspace.run_local(&["--yes"]);
     success(&created);
-    let said = String::from_utf8_lossy(&created.stdout);
-    assert!(said.contains(&format!("Notice: {notice}")), "{said}");
+    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
     assert_eq!(
         std::fs::read_to_string(workspace.repo().join("manifests/pokeapi/manifest.yaml")).unwrap(),
-        newer
+        own
+    );
+    assert!(
+        !workspace
+            .repo()
+            .join("manifests/pokeapi/registry.json")
+            .exists()
     );
     success(&validate(
         &workspace.repo().join("pipelines/pokemon/pipeline.yaml"),
     ));
-    // With `--json` the notice is a field of the one document, not a line beside it.
-    let other = Workspace::new();
-    other.manifest("pokeapi", &format!("{shipped}# edited locally\n"));
-    let created = other.run_local(&["--yes", "--json"]);
-    success(&created);
-    let report: Value = serde_json::from_slice(&created.stdout).unwrap();
-    assert_eq!(report["project_manifest_notice"], notice);
-    // The shipped bytes under the same id are the same manifest: nothing is said of them.
-    let same = Workspace::new();
-    same.manifest("pokeapi", shipped);
-    let created = same.run_local(&["--yes"]);
-    success(&created);
-    assert!(!String::from_utf8_lossy(&created.stdout).contains("Notice:"));
 }
 
 #[cfg(feature = "files")]
@@ -904,10 +898,10 @@ fn a_project_with_a_lower_version_in_its_lock_takes_another_pipeline() {
     assert_eq!(std::fs::read(&lock_path).unwrap(), written);
 }
 
-/// `--all --mode incremental` writes `append`; a stream without a cursor is read in full, so its
-/// rows are added again on every run. The command names those streams and what to change.
+/// `--all --mode incremental` appends the streams that have a cursor. A stream without one is read
+/// in full, and its rows are replaced, so no run adds them again.
 #[test]
-fn streams_read_in_full_beside_appended_ones_are_named() {
+fn streams_read_in_full_beside_appended_ones_replace_their_rows() {
     let workspace = Workspace::new();
     let data = format!("path={}", workspace.0.join("data").display());
     let github = |name: &str, more: &[&str]| {
@@ -933,15 +927,27 @@ fn streams_read_in_full_beside_appended_ones_are_named() {
         success(&output);
         String::from_utf8(output.stdout).unwrap()
     };
-    let warning = "Warning: these streams are read in full, so every run adds all their rows again: repositories, commits, releases. To replace their rows instead, set `write_mode: overwrite` on each of them under `streams` in pipelines/chosen/pipeline.yaml.";
-    assert!(github("chosen", &[]).contains(warning));
-    let report: Value = serde_json::from_str(&github("program", &["--json"])).unwrap();
-    assert_eq!(
-        report["warnings"],
-        serde_json::json!([warning.replace("chosen", "program")])
+    let pipeline = |name: &str| {
+        let file = workspace
+            .repo()
+            .join(format!("pipelines/{name}/pipeline.yaml"));
+        std::fs::read_to_string(file).unwrap()
+    };
+    let said = github("chosen", &[]);
+    assert!(
+        said.contains("Write mode overwrite for repositories, commits, releases: read in full"),
+        "{said}"
     );
-    // A write mode that was asked for is written as asked, without the warning.
-    assert!(!github("asked", &["--write-mode", "append"]).contains("Warning:"));
+    assert!(!said.contains("Warning:"), "{said}");
+    let written = pipeline("chosen");
+    assert_eq!(
+        written.matches("write_mode: overwrite\n").count(),
+        3,
+        "{written}"
+    );
+    // A write mode that was asked for is written as asked.
+    github("asked", &["--write-mode", "append"]);
+    assert!(!pipeline("asked").contains("overwrite"));
 }
 
 #[test]
@@ -981,7 +987,8 @@ fn a_manifest_that_declares_dynamic_streams_or_is_invalid_leaves_existing_files_
     let workspace = Workspace::new();
     success(&workspace.run_local(&["--yes"]));
     let before = files(&workspace.repo());
-    let shipped = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml");
+    let shipped =
+        include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
     for (id, text) in [
         ("dynamic", format!("{shipped}\ndynamic_streams: []\n")),
         ("invalid", shipped.replace("method: GET", "method: INVALID")),
@@ -1042,8 +1049,9 @@ fn pipeline_create_never_contacts_the_manifest_endpoint_or_proxy() {
         .as_ref()
         .map(|listener| listener.local_addr().unwrap().to_string())
         .unwrap_or_else(|| "127.0.0.1:1".to_owned());
-    let source = include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml")
-        .replace("https://pokeapi.co/api/v2/", &format!("https://{address}/"));
+    let source =
+        include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml")
+            .replace("https://pokeapi.co/api/v2/", &format!("https://{address}/"));
     workspace.manifest("offline", &source);
     let mut flags = workspace.local();
     flags[1] = "offline".into();
@@ -1111,8 +1119,10 @@ fn manifest_and_schema_pins_match_the_exact_copied_bytes() {
     let lock: Value =
         serde_json::from_slice(&std::fs::read(repo.join("product.lock")).unwrap()).unwrap();
     assert_eq!(
-        lock["manifests"]["manifests/pokeapi/manifest.yaml"],
-        sha256_hex(std::fs::read(repo.join("manifests/pokeapi/manifest.yaml")).unwrap())
+        lock["manifests"]["official:pokeapi@0.1.0"],
+        sha256_hex(
+            std::fs::read(repo.join("manifests/official/pokeapi/0.1.0/manifest.yaml")).unwrap()
+        )
     );
     let sources = schema_sources(&schema_root());
     for (name, bytes) in &sources {
@@ -1412,11 +1422,12 @@ fn an_overwrite_of_a_files_source_names_the_write_modes_it_takes() {
     );
 }
 
-/// What a shipped source is created with: the values its manifest requires, a user and a password
+/// What a source is created with: the values its manifest requires, a user and a password
 /// where it takes them, and for a source type one table where the manifest declares none.
-fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
+fn source_flags(source: &str, api: bool) -> Vec<String> {
     let described = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["show", "manifest", source, "--json"])
+        .env(registry::VARIABLE, registry::url())
         .output()
         .unwrap();
     success(&described);
@@ -1435,18 +1446,6 @@ fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
             flags.push(format!("{name}={}", placeholder(value)));
         }
     }
-    // The default sign-in of `shopify` reads two values that its schema cannot require.
-    if source == "shopify" {
-        flags.extend(
-            [
-                "--source-value",
-                "client_id=example-client",
-                "--source-secret",
-                "client_secret=env:EXAMPLE_SECRET",
-            ]
-            .map(str::to_owned),
-        );
-    }
     if !api && !matches!(source, "files" | "sheets") {
         flags.extend(["--stream".to_owned(), "orders".to_owned()]);
     }
@@ -1454,9 +1453,15 @@ fn shipped_source_flags(source: &str, api: bool) -> Vec<String> {
 }
 
 #[test]
-fn every_shipped_source_and_every_available_destination_create_and_validate() {
+fn every_source_and_every_available_destination_create_and_validate() {
     let binary = env!("CARGO_BIN_EXE_clyote-extract");
-    let run = |args: &[&str]| Command::new(binary).args(args).output().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(binary)
+            .args(args)
+            .env(registry::VARIABLE, registry::url())
+            .output()
+            .unwrap()
+    };
     let listed = run(&["list", "destinations", "--json"]);
     success(&listed);
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
@@ -1467,7 +1472,8 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
     // Every pair is tried before the test fails, so one run names all that are refused.
     let mut refused = Vec::new();
     for source in sources["sources"].as_array().unwrap() {
-        if source["origin"] != "shipped" {
+        // The built source types, and the published manifests of the test registry.
+        if source["origin"] != "shipped" && source["origin"] != "registry" {
             continue;
         }
         // The manifest of a source type declares no columns of its tables, and a `files` source
@@ -1475,7 +1481,7 @@ fn every_shipped_source_and_every_available_destination_create_and_validate() {
         // `local`, and an API manifest into every destination.
         let api = source["kind"] == "manifest";
         let source = source["id"].as_str().unwrap();
-        let of_source = shipped_source_flags(source, api);
+        let of_source = source_flags(source, api);
         for destination in listed["destinations"].as_array().unwrap() {
             if destination["available"] != true || (!api && destination["id"] != "local") {
                 continue;
@@ -1609,6 +1615,13 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
             "{args:?}: {combined}"
         );
     }
+    // A person gets the whole command, which works on a Pipeline that exists.
+    let output = run(&["run", "--pipeline", pipeline_arg]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("create pipeline sample --source pokeapi --destination local --yes --force`"),
+        "{said}"
+    );
 }
 
 /// A document of a built-in source kind (here `kind: postgres`) under `manifests/` is not an HTTP
@@ -1842,4 +1855,131 @@ fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
             clyote_core::product::PROJECT_DIRECTORY
         )
     );
+}
+
+/// `create pipeline` at a terminal of this test, stopped at the question of the key: what it says
+/// from then on, the keyboard and the terminal.
+#[cfg(unix)]
+struct AtTheKey {
+    child: std::process::Child,
+    said: std::process::ChildStderr,
+    keyboard: std::fs::File,
+    terminal: std::os::fd::OwnedFd,
+}
+
+#[cfg(unix)]
+impl AtTheKey {
+    fn new(workspace: &Workspace) -> Self {
+        use nix::sys::signal::{Signal, kill};
+        use std::process::Stdio;
+        let terminal = nix::pty::openpty(None, None).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["create", "pipeline", "--dir"])
+            .arg(workspace.repo())
+            .args([
+                "shop",
+                "--url",
+                "https://api.example.invalid/",
+                "--stream",
+                "items=/items",
+                "--auth",
+                "bearer",
+                "--destination",
+                "local",
+                "--destination-value",
+                "path=data",
+                "--destination-value",
+                "format=jsonl",
+            ])
+            .stdin(Stdio::from(terminal.slave.try_clone().unwrap()))
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A command that asks something else would wait for an answer that never comes.
+        let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            let _ = kill(pid, Signal::SIGKILL);
+        });
+        let said = child.stderr.take().unwrap();
+        let mut at = Self {
+            child,
+            said,
+            keyboard: std::fs::File::from(terminal.master),
+            terminal: terminal.slave,
+        };
+        // The variable that holds the key is asked first: the one offered is taken.
+        at.read_until("[env:SHOP_API_TOKEN]: ");
+        std::io::Write::write_all(&mut at.keyboard, b"\n").unwrap();
+        at.read_until("not shown as you type");
+        at
+    }
+
+    /// What the command says, up to `words`.
+    fn read_until(&mut self, words: &str) -> String {
+        use std::io::Read;
+        let mut said = Vec::new();
+        let mut byte = [0];
+        while !String::from_utf8_lossy(&said).contains(words) {
+            assert_eq!(
+                self.said.read(&mut byte).unwrap(),
+                1,
+                "{}",
+                String::from_utf8_lossy(&said)
+            );
+            said.push(byte[0]);
+        }
+        String::from_utf8_lossy(&said).into_owned()
+    }
+
+    fn flags(&self) -> nix::sys::termios::LocalFlags {
+        nix::sys::termios::tcgetattr(&self.terminal)
+            .unwrap()
+            .local_flags
+    }
+}
+
+/// Ctrl-C while a key is typed ends the command and the terminal shows what is typed again.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_at_a_hidden_question_leaves_the_terminal_as_it_was() {
+    use nix::sys::signal::Signal;
+    use nix::sys::termios::LocalFlags;
+    use std::io::Write;
+    use std::os::unix::process::ExitStatusExt;
+    let workspace = Workspace::new();
+    let mut at = AtTheKey::new(&workspace);
+    assert!(!at.flags().contains(LocalFlags::ECHO));
+    at.keyboard.write_all(b"sk_half\x03").unwrap();
+    assert_eq!(
+        at.child.wait().unwrap().signal(),
+        Some(Signal::SIGINT as i32)
+    );
+    assert!(
+        at.flags()
+            .contains(LocalFlags::ECHO | LocalFlags::ICANON | LocalFlags::ISIG)
+    );
+}
+
+/// The lines of a paste after the first answer no other question, and are not shown.
+#[cfg(unix)]
+#[test]
+fn the_lines_pasted_after_a_key_are_thrown_away_and_said() {
+    use std::io::Write;
+    let workspace = Workspace::new();
+    let mut at = AtTheKey::new(&workspace);
+    at.keyboard
+        .write_all(b"sk_first\nsecond-line-of-the-paste\n")
+        .unwrap();
+    let said = at.read_until("the rest thrown away.");
+    let written = at.read_until("which Git ignores.");
+    assert!(
+        !format!("{said}{written}").contains("second-line"),
+        "{said}{written}"
+    );
+    at.child.kill().unwrap();
+    at.child.wait().unwrap();
+    let env = std::fs::read_to_string(workspace.repo().join(".env")).unwrap();
+    assert!(env.ends_with("=sk_first\n"), "{env}");
 }

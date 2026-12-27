@@ -21,7 +21,7 @@ pub(crate) const STEPS: [&str; 10] = [
     "tabs_read",
     // The first row of an existing tab could not be read.
     "header_read",
-    // An existing tab with no header could not be read to see whether it is empty.
+    // An existing tab could not be read to see whether it is empty.
     "tab_read",
     // The one request that replaces the tabs of an overwrite failed.
     "tab_replace",

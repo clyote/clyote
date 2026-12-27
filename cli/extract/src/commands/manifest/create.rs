@@ -26,7 +26,8 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 #[derive(clap::Args, Default)]
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
-    /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name.
+    /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name,
+    /// and with --from to the published id.
     #[arg(id = "name", value_name = "MANIFEST")]
     pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
@@ -40,7 +41,8 @@ pub(crate) struct CreateArgs {
     /// stream of the document is written.
     #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,
-    /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without
+    /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]; with one stream,
+    /// FIELD alone. Repeatable; without
     /// it the response is read as the records, or as the document says. With --from-openapi, one
     /// stream must be written.
     #[arg(long = "records-path", value_name = "NAME=FIELD[.FIELD...]")]
@@ -82,6 +84,27 @@ pub(crate) struct CreateArgs {
     /// `message`.
     #[arg(skip)]
     pub(crate) report_json: bool,
+}
+
+impl CreateArgs {
+    /// Whether any flag says what to write the manifest from, or where.
+    pub(crate) fn drafts(&self) -> bool {
+        self.base_url.is_some()
+            || self.auth.is_some()
+            || self.auth_header.is_some()
+            || self.auth_param.is_some()
+            || self.out.is_some()
+            || [
+                &self.stream,
+                &self.records_path,
+                &self.param,
+                &self.header,
+                &self.primary_key,
+                &self.documentation,
+            ]
+            .iter()
+            .any(|given| !given.is_empty())
+    }
 }
 
 /// One refusal in the document the manifest would be.
@@ -129,17 +152,26 @@ impl Undelivered {
     }
 }
 
-/// Refuses, before the API is read, the id of a manifest this binary ships: a new manifest under it
-/// would make the id mean two things, and `create pipeline` would use it in place of the shipped one.
+/// Refuses, before the API is read, the id of a source type of this binary: a new manifest under it
+/// would make the id mean two things, and `create pipeline` would use it in place of the type.
 pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
-    if crate::commands::source::shipped(id).is_none() {
+    if id == clyote_core::official::FOLDER {
+        return Err(vec![refusal(
+            "CLY-MANIFEST-ID-AMBIGUOUS",
+            "/id",
+            format!(
+                "{id} is the folder of the published manifests, manifests/{id}/: choose another name."
+            ),
+        )]);
+    }
+    if !crate::commands::source::ships(id) {
         return Ok(());
     }
     Err(vec![refusal(
         "CLY-MANIFEST-ID-AMBIGUOUS",
         "/id",
         format!(
-            "{id} is a manifest this binary ships: choose another name, or read it with `{CLI} create pipeline PIPELINE --source {id}`."
+            "{id} is a source type of this program: choose another name, or read it with `{CLI} create pipeline PIPELINE --source {id}`."
         ),
     )])
 }
@@ -213,6 +245,14 @@ pub(crate) fn planned(target: &Path, force: bool) -> String {
     } else {
         format!("Nothing was written. Without --plan this is written to {shown}.")
     }
+}
+
+/// The refusal of a call that gives no `--url`, as `create manifest` prints it.
+pub(crate) fn missing_url(message: &str, report_json: bool) -> String {
+    render(
+        &[refusal(BASE_URL_INVALID, "/base_url", message.to_owned())],
+        report_json,
+    )
 }
 
 /// The refusals as `create manifest` prints them: one line each, or with `--json` one JSON
@@ -553,7 +593,13 @@ pub(super) fn keys(
     problems: &mut Vec<Problem>,
 ) {
     for text in &args.records_path {
-        match pair("--records-path", "NAME=FIELD[.FIELD...]", text) {
+        // With one stream the field alone says enough. Its own name alone is a `=FIELD` forgotten.
+        let alone = at
+            .keys()
+            .next()
+            .filter(|name| at.len() == 1 && !text.contains('=') && *name != text)
+            .map(|name| (name.as_str(), text.as_str()));
+        match alone.map_or_else(|| pair("--records-path", "NAME=FIELD[.FIELD...]", text), Ok) {
             Ok((name, fields)) => {
                 let Some(&index) = at.get(name) else {
                     problems.push(unknown("--records-path", name));
@@ -789,10 +835,10 @@ fn auth(args: &CreateArgs) -> Result<(Value, Value), Vec<Problem>> {
                 "--auth api_key needs --auth-header HEADER or --auth-param PARAMETER to say where the key goes.",
             ),
             (Some(header), None) => {
-                if !valid_header(header) {
+                if !names_a_header(header) {
                     return refuse(
                         "/auth/header",
-                        "A header name is letters, digits and the characters ! # $ % & ' * + - . ^ _ ` | ~; Host, Content-Length, Transfer-Encoding, Content-Type and Connection are not credential headers.",
+                        "--auth-header takes the name of the header that carries the key, such as X-Api-Key, never the key itself; Host, Content-Length, Transfer-Encoding, Content-Type and Connection carry none.",
                     );
                 }
                 Ok((
@@ -801,10 +847,10 @@ fn auth(args: &CreateArgs) -> Result<(Value, Value), Vec<Problem>> {
                 ))
             }
             (None, Some(param)) => {
-                if !valid_param(param) {
+                if !names_a_parameter(param) {
                     return refuse(
                         "/auth/param",
-                        "A query parameter name is letters, digits, `-`, `_` and `.`, at most 64 characters.",
+                        "--auth-param takes the name of the query parameter that carries the key, such as api_key, never the key itself: letters, digits, `-`, `_` and `.`, at most 64 characters.",
                     );
                 }
                 Ok((
@@ -814,6 +860,48 @@ fn auth(args: &CreateArgs) -> Result<(Value, Value), Vec<Problem>> {
             }
         },
     }
+}
+
+/// Whether `name` can be the header that carries a key.
+pub(crate) fn names_a_header(name: &str) -> bool {
+    valid_header(name) && !reads_as_a_key(name)
+}
+
+/// Whether `name` can be the query parameter that carries a key.
+pub(crate) fn names_a_parameter(name: &str) -> bool {
+    valid_param(name) && !reads_as_a_key(name)
+}
+
+/// Whether `text` reads as a key rather than as the name of the place that carries one: it starts
+/// as the keys of common services do, or is long and full of digits.
+fn reads_as_a_key(text: &str) -> bool {
+    const STARTS: [&str; 15] = [
+        "sk-",
+        "sk_",
+        "pk_",
+        "rk_",
+        "whsec_",
+        "ghp_",
+        "gho_",
+        "ghs_",
+        "github_pat_",
+        "glpat-",
+        "xoxb-",
+        "xoxp-",
+        "AKIA",
+        "AIza",
+        "eyJ",
+    ];
+    let digits = |part: &str| part.bytes().filter(u8::is_ascii_digit).count();
+    let letters = |part: &str| part.bytes().any(|byte| byte.is_ascii_alphabetic());
+    STARTS.iter().any(|start| text.starts_with(start))
+        || text.len() > 64
+        || (text.len() >= 32 && digits(text) >= 8)
+        || text
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| {
+                word.len() >= 32 || (word.len() >= 12 && digits(word) >= 3 && letters(word))
+            })
 }
 
 fn valid_header(name: &str) -> bool {

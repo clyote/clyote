@@ -374,7 +374,14 @@ header is kept, and a failure with no response, or a response without one of the
 omits the field.
 Beside `http_error`, the output of the command that ran can carry `source_message`, the
 [message of the manifest's retry rule](../reference/clyote-manifest.md#the-message-of-a-rule)
-that ended it. It is not part of `http_error`, run records, `status` or lifecycle events.
+that ended it. On a `401` or `403` whose rule has none, it is what the source answered: the
+message of its JSON answer (`error.message`, `message`, `error_description`, `errors[0].message`,
+`detail` or `error`), at most 200 characters on one line with the secrets of the run masked. A
+message of one unbroken word can be a value and is left out, as is an answer of another shape, and so is every answer in a run whose Pipeline has
+`protect`. A refused token request or session login is told the same way: with the
+`error_message` of the stream's `fail` rule for its status, when that message is text alone, else
+with what the endpoint answered. A `403` to a source that reads a key also says which stream the
+key may not read. It is not part of `http_error`, run records, `status` or lifecycle events.
 The stable run `error_code` remains
 `execution_failed`. Failures without an HTTP cause omit the
 object. Authentication endpoint failures retain their authenticator error codes
@@ -638,13 +645,16 @@ Choose the Cloud Run memory size per write mode from
 Object stores (GCS, local, S3 and Azure Blob), BigQuery, DuckDB, PostgreSQL,
 MySQL, SQL Server and Databricks default to `reject_empty_overwrite: true`.
 An `overwrite` or `overwrite_deduped` run fails if a selected stream has no
-output records, including when a filter removes every row. The run preserves
-the prior view or table. Set `reject_empty_overwrite: false` to allow a
-zero-row replacement. Append modes accept an empty result.
+output records, including when a filter removes every row, and the destination
+holds rows of that stream. The run preserves the prior view or table, and the
+refusal names the stream. A stream whose table or view does not exist or has no
+row is written empty. Set `reject_empty_overwrite: false` to allow a zero-row
+replacement. Append modes accept an empty result.
 
 GCS extraction can create attempt-scoped staging objects before the run finds
 an empty stream. Those objects stay outside the published view. BigQuery
-checks all fresh streams before provider writes or durable query intents. An
+checks all fresh streams before provider writes or durable query intents; for a
+stream with no record it reads the table first. An
 existing BigQuery intent resumes with its accepted record counts even if the
 retry has empty input, because a provider job may already have started. The
 default BigQuery guard buffers overwrite rows until extraction ends, within
@@ -729,7 +739,7 @@ Under that line a run prints each field with its count, the reason and a command
 | `unreadable` | is an error in the source, such as `#DIV/0!` in a spreadsheet |
 | `not_sent` | was left out of the change by the database, as PostgreSQL does with a large value that did not change |
 
-`find_rows` is there for a `local` or `gcs` destination, where `clyote query` reads. For another destination look the ids up in the table; where the run does not know the ids, it gives the count alone. A run that resumed after a failure names no row of what an earlier attempt wrote.
+`find_rows` is there for a `local`, `gcs` or `duckdb` destination, where `clyote query` reads. For another destination look the ids up in the table; where the run does not know the ids, it gives the count alone. A run that resumed after a failure names no row of what an earlier attempt wrote.
 
 A database or file source declares no schema that its records are examined against. Its streams
 report the values written as null, with `examined`, `matching` and `mismatching` at 0.

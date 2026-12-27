@@ -87,7 +87,7 @@ fn project(dir: &FixtureDir, kind: &str, destination: &str) -> PathBuf {
         "clyote.yaml",
         &format!(
             "api_version: clyote/v1\nsource:\n  id: pokeapi\n  manifest: {}\npipeline: pipeline.yaml\ndestination:\n  type: {kind}\n  config: destination.yaml\n",
-            repo().join("sources/pokeapi/0.1.0/manifest.yaml").display(),
+            repo().join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml").display(),
         ),
     )
 }

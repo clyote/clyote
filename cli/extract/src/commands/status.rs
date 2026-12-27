@@ -875,13 +875,14 @@ fn rfc3339(value: &serde_json::Value) -> &str {
 }
 
 /// What the header of a listing adds when it left runs out, and how to see them.
-fn older_runs(value: &serde_json::Value, shown: usize) -> &'static str {
+fn older_runs(value: &serde_json::Value, shown: usize) -> String {
     if value["more"] != true {
-        ""
+        String::new()
     } else if shown as u64 >= MAX_LISTED_RUNS {
-        "; older runs exist"
+        "; older runs exist".to_owned()
     } else {
-        "; older runs exist: `list runs --limit N` lists more"
+        let name = value["pipeline_id"].as_str().unwrap_or_default();
+        format!("; older runs exist: `list runs {name} --limit N` lists more")
     }
 }
 

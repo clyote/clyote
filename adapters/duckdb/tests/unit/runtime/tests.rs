@@ -14,6 +14,7 @@ fn duckdb_destination(resources: crate::Resources) -> crate::DestinationConfig {
         table_prefix: String::new(),
         write_mode: "append".to_owned(),
         schema: serde_json::json!({"type": "object"}),
+        stream_schemas: Default::default(),
         reject_empty_overwrite: Some(false),
         resources,
     }

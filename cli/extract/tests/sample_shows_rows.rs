@@ -7,17 +7,23 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// The stored first page of the PokeAPI list and the Pipeline that read it.
+fn first_page() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../core/core/tests/fixtures/pokeapi/recordings/first-page")
+}
+
 #[test]
 fn sample_show_prints_the_rows_it_read() {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let recording = crate::source_conformance::first_page("pokeapi");
+    let recording = first_page();
     let root = std::env::temp_dir().join(format!("clyote-sample-rows-{}", uuid::Uuid::new_v4()));
     let manifests = root.join("manifests/pokeapi");
     let pipelines = root.join("pipelines");
     fs::create_dir_all(&manifests).unwrap();
     fs::create_dir_all(&pipelines).unwrap();
     fs::copy(
-        repository.join("sources/pokeapi/0.1.0/manifest.yaml"),
+        repository.join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
         manifests.join("manifest.yaml"),
     )
     .unwrap();
@@ -48,6 +54,21 @@ fn sample_show_prints_the_rows_it_read() {
     let value: serde_json::Value = serde_json::from_str(&sample(&["--json"])).unwrap();
     assert_eq!(value["shown_records"].as_array().unwrap().len(), 2);
     assert_eq!(value["shown_records"][0]["record"]["name"], "bulbasaur");
+
+    // One stream alone, and a name the Pipeline does not select is refused, not ignored.
+    assert!(sample(&["--stream", "pokemon"]).contains("bulbasaur"));
+    let refused = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .current_dir(&pipelines)
+        .args(["sample", "pipeline.yaml", "--stream", "berries", "--replay"])
+        .arg(&recording)
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        said.contains("selects no stream `berries`. It selects: pokemon."),
+        "{said}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -56,7 +77,7 @@ fn sample_show_prints_the_rows_it_read() {
 #[test]
 fn sample_replays_a_source_with_a_secret_whose_variable_is_not_set() {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let recording = crate::source_conformance::first_page("pokeapi");
+    let recording = first_page();
     let root = std::env::temp_dir().join(format!("clyote-sample-keyed-{}", uuid::Uuid::new_v4()));
     let manifests = root.join("manifests/pokeapi");
     let pipelines = root.join("pipelines");
@@ -70,7 +91,7 @@ fn sample_replays_a_source_with_a_secret_whose_variable_is_not_set() {
     fs::write(
         manifests.join("manifest.yaml"),
         edited(
-            repository.join("sources/pokeapi/0.1.0/manifest.yaml"),
+            repository.join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
             "  properties:\n",
             "  properties:\n    token: {type: string, secret: true}\n",
         )

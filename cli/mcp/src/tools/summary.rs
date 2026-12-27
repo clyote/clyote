@@ -35,7 +35,7 @@ const SECRET_UNREAD: [&str; 2] = ["CLY-SECRET-BACKEND-UNAVAILABLE", "CLY-EXECUTI
 /// The next step after a run.
 const RUN_THEN: &str = "Call status to see what is committed, or export to read the rows.";
 /// The same where `export` and `query` do not read the destination.
-const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local` or `gcs` destination: the person reads the rows in the destination itself, such as the tables of the DuckDB file or database it names.";
+const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local`, `gcs` or `duckdb` destination: the person reads the rows in the destination itself, such as the tables of the database it names.";
 /// The next step after a failure that has a cause.
 const FIX_THE_CAUSE: &str = "Fix the cause, then call this tool again.";
 /// What is said of a run or a repair that may or may not have written, as the skill and the
@@ -227,7 +227,21 @@ fn in_argument_words(tool: &ServerTool, arguments: &Map<String, Value>, body: &m
         Some("transform") => "transform_input",
         _ => "stream",
     };
-    let words = |value: &mut Value| rewrite(value, &|text| with_arguments(text, tool, stream));
+    in_failure_parts(body, &|text| with_arguments(text, tool, stream));
+}
+
+/// Write a command that lists as the tool that does the same: an agent calls tools.
+fn in_tool_names(body: &mut Value) {
+    let cli = clyote_core::product::binary::CLI;
+    in_failure_parts(body, &|text| {
+        text.replace(&format!("`{cli} list manifests`"), "`list_manifests`")
+            .replace(&format!("`{cli} list destinations`"), "`list_destinations`")
+    });
+}
+
+/// The parts of the result that say what failed, rewritten.
+fn in_failure_parts(body: &mut Value, words: &dyn Fn(&str) -> String) {
+    let words = |value: &mut Value| rewrite(value, words);
     for key in ["cause", "diagnostics", "messages"] {
         if let Some(value) = body.get_mut(key) {
             words(value);
@@ -394,11 +408,12 @@ fn summarize(
     if let Some(next) = next {
         body.insert("next".to_owned(), Value::from(next));
     }
+    in_tool_names(&mut reply.body);
 }
 
 /// Where `next` sends the agent to a tool that does not read the destination of the Pipeline in
-/// `file`, say what the person does instead: `export` reads a `local` or `gcs` destination, and
-/// `status` a few more.
+/// `file`, say what the person does instead: `export` reads a `local`, `gcs` or `duckdb`
+/// destination, and `status` one more.
 fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply) {
     let Some(pipeline) = arguments
         .get("pipeline")
@@ -657,13 +672,30 @@ const PATH_ARGUMENTS: [&str; 8] = [
 ];
 
 /// The first diagnostic of a failure: its code, where it is and what to do.
+/// Whether `item` is an event of the log that says its name and its code and no more, as
+/// `[ERROR] clyote_source_pull_failed code=...` of a download does.
+fn bare_log_line(item: &Value) -> bool {
+    item.get("event").is_some()
+        && item["code"].as_str().is_some_and(|code| {
+            item["message"].as_str().is_some_and(|message| {
+                message.starts_with('[') && message.ends_with(&format!(" code={code}"))
+            })
+        })
+}
+
 fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
-    let listed = body["diagnostics"]
-        .as_array()
-        .into_iter()
-        .chain(body["output"]["diagnostics"].as_array())
-        .flatten()
-        .find(|item| item["code"].is_string());
+    let listed = || {
+        body["diagnostics"]
+            .as_array()
+            .into_iter()
+            .chain(body["output"]["diagnostics"].as_array())
+            .flatten()
+            .filter(|item| item["code"].is_string())
+    };
+    // The command's own refusal says more than a line of the log before it.
+    let listed = listed()
+        .find(|item| !bare_log_line(item))
+        .or_else(|| listed().next());
     let diagnostic = match listed.cloned() {
         Some(diagnostic) => diagnostic,
         None => match output_codes(body).first() {
@@ -818,6 +850,13 @@ fn outcome(code: &str, body: &Value) -> Option<(String, String)> {
             message.push_str(&format!(" status={status}"));
         }
         if let Some(note) = output["credentials"].as_str() {
+            // A used-up limit says the cause and what to do by itself.
+            if let Some((used_up, todo)) = note
+                .split_once(". ")
+                .filter(|_| note.starts_with(clyote_core::execution::LIMIT_USED_UP))
+            {
+                return Some((format!("{used_up}.\n{message}"), todo.to_owned()));
+            }
             message.push('\n');
             message.push_str(note);
         }
@@ -1000,6 +1039,8 @@ fn usual_next(
     body: &Value,
 ) -> Option<&'static str> {
     let asked = |argument| arguments.get(argument) == Some(&Value::Bool(true));
+    // A call that copies a published manifest, by either argument.
+    let copies = || asked("from_registry") || arguments.contains_key("from");
     let planned = asked("plan") || status == "confirm_required";
     let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
     let ops_writes = name.starts_with("ops_")
@@ -1065,26 +1106,45 @@ fn usual_next(
         ("ok", "query") if rows_are_missing(body) => {
             "Not every row of the result is here: aggregate or narrow the SELECT, or raise `max_records` or `max_bytes`. Every row was read and counted."
         }
-        ("ok", "create_manifest") if asked("from_registry") && planned && effects_allowed => {
-            "Nothing was written. Call again without `plan` to download the manifest."
+        ("ok", "create_manifest") if copies() && planned && effects_allowed => {
+            "Nothing was written. Call again without `plan` to copy the manifest."
         }
-        ("ok", "create_manifest") if asked("from_registry") && planned => {
-            "Nothing was written. The person downloads it with create manifest --from-registry."
+        ("ok", "create_manifest") if copies() && planned => {
+            "Nothing was written. To use the published source as it is, call create_pipeline with `source`: no copy is needed."
         }
-        ("ok", "create_manifest") if asked("from_registry") => "Call create_pipeline.",
+        ("ok", "create_manifest") if copies() => {
+            "The copy gets no new versions. Call create_pipeline with `source` as the `id` of the copy, or write `manifest:` with it in the Pipeline."
+        }
+        // Without `write` the answer only holds the text: that is said first.
+        ("ok", "create_manifest")
+            if arguments.contains_key("from_openapi")
+                && manifest_holds(body, PLACEHOLDER_HOST)
+                && effects_allowed =>
+        {
+            "Nothing was written. `base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API, and `write: true`."
+        }
         ("ok", "create_manifest")
             if arguments.contains_key("from_openapi") && manifest_holds(body, PLACEHOLDER_HOST) =>
         {
-            "`base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API."
+            "Nothing was written. `base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API."
+        }
+        ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) && effects_allowed => {
+            "Nothing was written: the call had no `write: true`. `base_url` in `manifest` is a placeholder: call create_manifest again with `url`, the base URL of the API, and `write: true`."
         }
         ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) => {
-            "`base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
+            "Nothing was written, and this server writes no file. `base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
+        }
+        ("ok", "create_manifest") if manifest_holds(body, "# GAP:") && effects_allowed => {
+            "Nothing was written: the call had no `write: true`. Read the `# GAP:` lines of `manifest`, call create_manifest again with `write: true`, and complete what the API needs in manifests/<name>/manifest.yaml before create_pipeline."
         }
         ("ok", "create_manifest") if manifest_holds(body, "# GAP:") => {
-            "Read the `# GAP:` lines of `manifest` and complete what the API needs, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
+            "Nothing was written, and this server writes no file. Read the `# GAP:` lines of `manifest`, complete what the API needs, save it as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
+        }
+        ("ok", "create_manifest") if effects_allowed => {
+            "Nothing was written: the call had no `write: true`. Call create_manifest again with `write: true` to write manifests/<name>/manifest.yaml, then call create_pipeline."
         }
         ("ok", "create_manifest") => {
-            "Save `manifest` as manifests/<name>/manifest.yaml, then call create_pipeline."
+            "Nothing was written, and this server writes no file: save `manifest` as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
         }
         ("ok", "detect_pagination")
             if manifest_holds(body, "# GAP: pagination for stream '")
@@ -1325,6 +1385,23 @@ mod tests {
     }
 
     #[test]
+    fn a_used_up_limit_is_the_cause_and_its_advice_the_fix() {
+        let body = json!({"exit_code": 3, "output": {
+            "code": "execution_failed",
+            "credentials": "The limit of requests is used up until 06:46 UTC. Run again then.",
+            "http_error": {"action": "RATE_LIMITED", "attempts": 1, "category": "config_error",
+                           "retry_exhausted": true, "status": 403},
+        }});
+        let cause = summarized("run", json!({}), body, true)["cause"].clone();
+        let message = cause["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("The limit of requests is used up until 06:46 UTC.\n"),
+            "{cause}"
+        );
+        assert_eq!(cause["fix"], "Run again then.", "{cause}");
+    }
+
+    #[test]
     fn a_failed_run_says_why_and_what_to_do() {
         let note = "Secrets the source used: `api_token` (env:ORDERS_TOKEN).";
         let body = json!({"exit_code": 3, "output": {
@@ -1466,7 +1543,11 @@ mod tests {
     fn a_destination_status_does_not_read_is_checked_by_the_person() {
         let dir = std::env::temp_dir().join(format!("clyote-mcp-next-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (file, destination) in [("remote.yaml", "postgres"), ("local.yaml", "local")] {
+        for (file, destination) in [
+            ("remote.yaml", "postgres"),
+            ("local.yaml", "local"),
+            ("database.yaml", "duckdb"),
+        ] {
             std::fs::write(
                 dir.join(file),
                 format!("destination: {{manifest: {destination}}}\n"),
@@ -1500,6 +1581,8 @@ mod tests {
             reply.body["next"].as_str().unwrap().to_owned()
         };
         assert_eq!(ran("local.yaml"), format!("{RUN_THEN} Labels wait."));
+        // A DuckDB file is read by `export` and `query` too.
+        assert_eq!(ran("database.yaml"), format!("{RUN_THEN} Labels wait."));
         let refused_by_both = ran("remote.yaml");
         assert!(
             refused_by_both.contains("`clyote status orders`"),
@@ -1637,6 +1720,48 @@ mod tests {
     }
 
     #[test]
+    fn an_id_without_a_manifest_is_told_in_the_commands_words_and_names_the_tool() {
+        let cli = clyote_core::product::binary::CLI;
+        let said = format!(
+            "No manifest has this id: run `{cli} list manifests` to see the ids. Did you mean `usgs-earthquakes`?"
+        );
+        let body = json!({"exit_code": 2, "diagnostics": [
+            {
+                "code": "CLY-SOURCE-PULL-ID-UNKNOWN",
+                "event": "clyote_source_pull_failed",
+                "level": "ERROR",
+                "message": "[ERROR] clyote_source_pull_failed code=CLY-SOURCE-PULL-ID-UNKNOWN",
+            },
+            {"code": "CLY-MANIFEST-NOT-FOUND", "level": "ERROR", "message": said},
+        ]});
+        let result = summarized("create_pipeline", json!({}), body, true);
+        assert_eq!(
+            result["cause"]["code"], "CLY-MANIFEST-NOT-FOUND",
+            "{result}"
+        );
+        assert_eq!(
+            result["cause"]["message"],
+            "No manifest has this id: run `list_manifests` to see the ids. Did you mean `usgs-earthquakes`?"
+        );
+        let fix = result["cause"]["fix"].as_str().unwrap();
+        assert!(fix.contains("`list_manifests`"), "{fix}");
+        assert!(fix.contains("`list_destinations`"), "{fix}");
+        assert!(!result["diagnostics"].to_string().contains("list manifests"));
+
+        // A line of the log is still the cause when the command says no more.
+        let body = json!({"exit_code": 4, "diagnostics": [{
+            "code": "CLY-SOURCE-PULL-OFFLINE",
+            "event": "clyote_source_pull_failed",
+            "message": "[ERROR] clyote_source_pull_failed code=CLY-SOURCE-PULL-OFFLINE",
+        }]});
+        let result = summarized("create_pipeline", json!({}), body, true);
+        assert_eq!(
+            result["cause"]["code"], "CLY-SOURCE-PULL-OFFLINE",
+            "{result}"
+        );
+    }
+
+    #[test]
     fn a_refusal_of_a_command_names_arguments_not_flags() {
         let tool = |name: &str| {
             let tools = crate::tools::TOOLS.iter();
@@ -1711,9 +1836,15 @@ mod tests {
         };
         let draft =
             "# GAP: url_base: replace placeholder\nbase_url: https://api.example.invalid/\n";
-        assert!(next("create_manifest", draft).starts_with("`base_url`"));
-        assert!(next("create_manifest", "# GAP: auth\n").starts_with("Read the `# GAP:`"));
-        assert!(next("create_manifest", "id: a\n").starts_with("Save"));
+        for manifest in [draft, "# GAP: auth\n", "id: a\n"] {
+            let said = next("create_manifest", manifest);
+            assert!(
+                said.starts_with("Nothing was written: the call had no `write: true`."),
+                "{said}"
+            );
+        }
+        assert!(next("create_manifest", draft).contains("`base_url`"));
+        assert!(next("create_manifest", "# GAP: auth\n").contains("`# GAP:`"));
         let missed = "# GAP: pagination for stream 'a' was not detected\n";
         assert!(next("detect_pagination", missed).starts_with("No pagination was added"));
         assert!(next("detect_pagination", "id: a\n").starts_with("Save"));
@@ -1729,7 +1860,25 @@ mod tests {
         let result = summarized("create_manifest", json!({"name": "shop"}), body, false);
         assert_eq!(
             result["next"],
-            "Save `manifest` as manifests/shop/manifest.yaml, then call create_pipeline."
+            "Nothing was written: the call had no `write: true`. Call create_manifest again with `write: true` to write manifests/shop/manifest.yaml, then call create_pipeline."
+        );
+        // A server that writes no file does not ask for `write`.
+        let mut reply = Reply {
+            body: json!({"exit_code": 0, "manifest": "id: a\n"}),
+            is_error: false,
+        };
+        let arguments = json!({"name": "shop"});
+        summarize(
+            "create_manifest",
+            true,
+            false,
+            arguments.as_object().unwrap(),
+            &EnrichStages::default(),
+            &mut reply,
+        );
+        assert_eq!(
+            reply.body["next"],
+            "Nothing was written, and this server writes no file: save `manifest` as manifests/shop/manifest.yaml yourself, then call create_pipeline."
         );
     }
 

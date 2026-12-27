@@ -237,12 +237,30 @@ pub(super) fn check(
     Ok(reply)
 }
 
+fn names_a_document(source: &str) -> bool {
+    [".json", ".yaml", ".yml"]
+        .iter()
+        .any(|end| source.to_ascii_lowercase().ends_with(end))
+}
+
 pub(super) fn create_pipeline(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
+    // The command reads an address or a document given as `--source`, with the secrets named
+    // beside it: here the address is the agent's to write, so only an id is taken.
+    if arguments
+        .text("source")
+        .is_some_and(|source| source.contains(['/', '\\']) || names_a_document(source))
+    {
+        return Err(Stop::Refused(Refusal::new(
+            ARGUMENT_INVALID,
+            &pointer("source"),
+            "`source` takes a manifest id. To write a manifest from a URL or a document, call create_manifest, then give its name as `source`.",
+        )));
+    }
     let mut argv = words(&["create", "pipeline", "--json", "--yes"]);
     argv.push(path_flag("--dir", admitted.path("dir")));
     for name in [
@@ -288,7 +306,100 @@ pub(super) fn create_pipeline(
         CLYOTE_UNAVAILABLE,
         "The clyote executable",
     )?;
-    Ok(command_report(captured))
+    let mut reply = command_report(captured);
+    name_the_arguments(&mut reply);
+    Ok(reply)
+}
+
+/// The options of `create pipeline` that a message of the command can name, and whether the
+/// argument of `create_pipeline` that each one is takes a list.
+const CREATE_OPTIONS: [(&str, bool); 12] = [
+    ("source_value", true),
+    ("source_secret", true),
+    ("destination_value", true),
+    ("destination_secret", true),
+    ("stream", true),
+    ("cursor", true),
+    ("source", false),
+    ("destination", false),
+    ("write_mode", false),
+    ("record_as", false),
+    ("mode", false),
+    ("force", false),
+];
+
+/// The command speaks of its options; the agent gives arguments of a tool.
+fn name_the_arguments(reply: &mut Reply) {
+    // `get_mut`, not an index, which would add `diagnostics: null` to a result that has none.
+    let Some(items) = reply
+        .body
+        .get_mut("diagnostics")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for item in items {
+        let Some(message) = item["message"].as_str() else {
+            continue;
+        };
+        let said = in_arguments(message);
+        if said == message {
+            continue;
+        }
+        item["message"] = Value::from(said);
+        // What the registry says of a missing value is where a person writes it in a file.
+        if item["code"] == "CLY-VALUE-REQUIRED" {
+            item["hint"] = Value::from(
+                "Give it in the argument the message names and call create_pipeline again.",
+            );
+        }
+    }
+}
+
+/// `text` with each option of `create pipeline`, and the value written after it, as the argument of
+/// the tool: `--destination-value path=VALUE` is `destination_value: ["path=VALUE"]`.
+fn in_arguments(text: &str) -> String {
+    let mut said = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("--") {
+        said.push_str(&rest[..at]);
+        let from = &rest[at..];
+        let end = from[2..]
+            .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))
+            .map_or(from.len(), |found| found + 2);
+        let option = &from[..end];
+        rest = &from[end..];
+        let argument = option[2..].replace('-', "_");
+        let Some(&(_, list)) = CREATE_OPTIONS.iter().find(|(name, _)| *name == argument) else {
+            said.push_str(option);
+            continue;
+        };
+        said.push_str(&argument);
+        let value = rest.strip_prefix(' ').map(|after| {
+            let end = after
+                .find(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '`' | ')'))
+                .unwrap_or(after.len());
+            after[..end].trim_end_matches(['.', ':'])
+        });
+        // A word of the sentence is not a value: one is `NAME=...`, or written in capitals.
+        if let Some(value) = value.filter(|value| {
+            value.contains('=')
+                || (!value.is_empty() && value.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
+        }) {
+            let quoted = Value::from(value).to_string();
+            said.push_str(": ");
+            if list {
+                said.push('[');
+                said.push_str(&quoted);
+                said.push(']');
+            } else {
+                said.push_str(&quoted);
+            }
+            rest = &rest[1 + value.len()..];
+        }
+    }
+    said.push_str(rest);
+    said
 }
 
 pub(super) fn show_pipeline(
@@ -454,3 +565,7 @@ pub(super) fn create_stage(
     let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
     Ok(report(captured, Shape::Json))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/tools/commands/tests.rs"]
+mod tests;

@@ -84,10 +84,16 @@ mod manifest_read;
 mod native_manifest_e2e;
 // `otlp.rs` declares a module `otlp` itself; a module of the same name
 // inside it would trip `clippy::module_inception`, so this one is named differently.
+#[path = "child_processes.rs"]
+mod child_processes;
 #[path = "clyote_view_dedup.rs"]
 mod clyote_view_dedup;
+#[path = "deploy_examples.rs"]
+mod deploy_examples;
 #[path = "notify_local.rs"]
 mod notify_local;
+#[path = "official_sources.rs"]
+mod official_sources;
 #[path = "otlp.rs"]
 mod otlp_tests;
 #[path = "packaging.rs"]
@@ -138,8 +144,6 @@ mod serve_token_digest;
 mod show_refuses;
 #[path = "sigterm_exit.rs"]
 mod sigterm_exit;
-#[path = "source_conformance.rs"]
-mod source_conformance;
 #[path = "source_pull.rs"]
 mod source_pull;
 #[path = "test_layout.rs"]

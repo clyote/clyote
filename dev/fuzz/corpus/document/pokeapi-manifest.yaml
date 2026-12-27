@@ -16,7 +16,7 @@ config_schema:
       minimum: 1
       maximum: 1000
       default: 200
-base_url: https://pokeapi.co/api/v2/
+base_url: https://api.example.com/v1/
 auth:
   type: none
 streams:

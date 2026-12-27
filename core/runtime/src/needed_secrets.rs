@@ -147,6 +147,8 @@ pub fn missing(needed: &[NamedSecret], code: &'static str) -> Option<ValidationF
     let next = clyote_core::secrets::dotenv::hint_for(&references);
     let said = match absent.as_slice() {
         [] => return None,
+        // Set already, in a file this command does not read: that is all there is to say.
+        _ if clyote_core::secrets::dotenv::unread_in_file(&references).is_some() => next,
         [one] => format!(
             "{} reads {}, and that environment variable is not set or is empty. {next}",
             one.place, one.reference

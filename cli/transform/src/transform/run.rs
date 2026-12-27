@@ -43,6 +43,8 @@ pub use clyote_runtime::derived::run::{
 use clyote_runtime::derived::spool::Spooled;
 use clyote_transform::Limits as TransformLimits;
 
+use crate::validate::Finding;
+
 use super::shared::SharedControl;
 use super::sink::Captured;
 use super::{
@@ -313,6 +315,26 @@ pub fn has_block(loaded: &ValidatedConfiguration) -> bool {
 pub fn plan_of(
     loaded: &ValidatedConfiguration,
 ) -> Result<Option<TransformPlan>, ValidationFailure> {
+    plan_with_findings(loaded).map_err(|findings| {
+        for finding in &findings {
+            if let Some(detail) = &finding.detail {
+                eprintln!("{}: {detail}", finding.diagnostic.code);
+            }
+        }
+        ValidationFailure(
+            findings
+                .into_iter()
+                .map(|finding| finding.diagnostic)
+                .collect(),
+        )
+    })
+}
+
+/// [`plan_of`], whose refusal keeps the line that says which column or why. An output without a
+/// `schema` gets the columns of its SQL here, so every reader of the plan sees one table.
+pub(crate) fn plan_with_findings(
+    loaded: &ValidatedConfiguration,
+) -> Result<Option<TransformPlan>, Vec<Finding>> {
     let Some(pipeline) = clyote_core::transform::pipeline_document(&loaded.pipeline_bytes) else {
         return Ok(None);
     };
@@ -320,40 +342,44 @@ pub fn plan_of(
         return Ok(None);
     };
     let destination = destination_value(loaded);
-    let parsed: TransformBlock =
-        clyote_core::transform::parse(block, &pipeline).map_err(ValidationFailure)?;
+    let parsed: TransformBlock = clyote_core::transform::parse(block, &pipeline)
+        .map_err(|diagnostics| Finding::of(ValidationFailure(diagnostics)))?;
     let kind = TargetKind::for_destination(&loaded.destination_bytes);
     let dir = loaded.pipeline_dir.as_deref().unwrap_or(Path::new("."));
     let mut outputs = Vec::with_capacity(parsed.outputs.len());
     for output in parsed.outputs {
         let at = format!("/transform/outputs/{}", output.table);
-        let schema = destination
-            .pointer(&format!("/stream_schemas/{}", output.table))
-            .filter(|schema| schema.is_object())
-            .cloned()
-            .ok_or_else(|| {
-                refuse(
-                    "CLY-TRANSFORM-TARGET-MISSING",
-                    &at,
-                    "An output table has no destination table schema to check its rows against.",
-                )
-            })?;
-        if let Some(column) = &output.order_by
-            && !clyote_core::transform::order_column_is_typed(&schema, column)
-        {
-            return Err(refuse(
-                "CLY-TRANSFORM-ORDER-INVALID",
-                &format!("{at}/order_by"),
-                "order_by names one column that the output's stream schema declares as an integer or a date-time string.",
-            ));
-        }
         let sql = read_sql(dir, &dir.join(&output.sql_path)).ok_or_else(|| {
-            refuse(
+            Finding::of(refuse(
                 "CLY-TRANSFORM-SQL-UNREADABLE",
                 &format!("{at}/sql"),
                 "The SQL file of an output is not a readable text file of at most 1 MiB.",
-            )
+            ))
         })?;
+        let declared = destination
+            .pointer(&format!("/stream_schemas/{}", output.table))
+            .filter(|schema| schema.is_object())
+            .cloned();
+        let schema = match declared {
+            Some(schema) => schema,
+            None => crate::validate::derived_schema(
+                loaded,
+                &output.table,
+                &sql,
+                &output.primary_key,
+                output.order_by.as_deref(),
+            )
+            .map_err(|finding| vec![*finding])?,
+        };
+        if let Some(column) = &output.order_by
+            && !clyote_core::transform::order_column_is_typed(&schema, column)
+        {
+            return Err(Finding::of(refuse(
+                "CLY-TRANSFORM-ORDER-INVALID",
+                &format!("{at}/order_by"),
+                "order_by names one column that the output's stream schema declares as an integer or a date-time string.",
+            )));
+        }
         outputs.push(OutputSpec {
             table: output.table,
             sql,

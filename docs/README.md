@@ -5,7 +5,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 ## Run
 
 - [Install](operations/install.md): `install.sh`, the systems it covers and what to do on the others.
-- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [GitHub manifest](../sources/github/0.1.0/manifest.yaml) is the manifest it uses.
+- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [GitHub manifest](https://github.com/clyote/clyote-sources/tree/main/github) is the manifest it uses.
 - [Extract and transform example](examples/shop-transform/README.md): a whole project: the orders of an example shop, a local directory and a `transform` stage.
 - [Give a pipeline its keys](operations/pipeline-keys.md): `.env` on your machine, Secret Manager and AWS Secrets Manager in the cloud, expiry dates, and what an agent sees over MCP.
 - [Discover and select streams from the terminal](operations/stream-selection.md)
@@ -61,7 +61,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 
 - [Reference index](reference/README.md): one canonical reference per topic. Start with the [glossary](reference/glossary.md), the [output contract](reference/output-contract.md), the [manifest reference](reference/clyote-manifest.md) and the [diagnostic codes](reference/diagnostics.md).
 - [Delivery guarantees](reference/delivery-guarantees.md) and the [evidence per destination](reference/evidence.md)
-- [Native manifest coverage](reference/native-manifest-coverage.md) and [source conformance](reference/source-conformance.md)
+- [Native manifest coverage](reference/native-manifest-coverage.md)
 - [Source types](reference/sources/README.md) and [destination types](reference/destinations/README.md): one page per type, with a comparison table. [Source execution](source-execution.md) describes how a run reads and [destination events](destination-events.md) what a committed run can publish.
 - [Repair a stream's history](reference/repair.md) and its [state contract](reference/repair-state.md)
 - [Data-quality checks](reference/quality-checks.md), [schema drift and typed columns](reference/schema-drift.md) and [change capture](reference/change-capture.md)

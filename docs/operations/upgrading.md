@@ -1,6 +1,90 @@
 # Upgrading
 
-How to move a deployment to a newer Clyote and how to go back. 0.1.0 is the first public version: there is no earlier one to upgrade from.
+How to move a deployment to a newer Clyote and how to go back.
+
+## From 0.1.1 to 0.1.2
+
+Your Pipelines, your own manifests, the stored state and the tables keep working. Tables keep their columns; the exception is a kind of Google Sheets tab, under **Before the next run**. These are the changes you can meet without having changed anything.
+
+**New Pipelines get another default. Pipelines that exist do not change.**
+
+- A script that runs `create pipeline` with `--mode incremental` or `--stream NAME:incremental`, and no `--write-mode`, now writes `append_deduped` (one row for each key) for a stream that has a primary key, and with `--force` it rewrites a Pipeline that way. `--write-mode append` gives the old result.
+- With `--cursor NAME=COLUMN:datetime` or `:incrementing`, `create pipeline` now reads the database to learn the primary keys. When the database does not answer, the Pipeline says `append`, with a warning.
+- A manifest newly written from an OpenAPI document names a stream `orders`, not `listorders`. A script that then names it, as in `create pipeline --source shop --stream listorders`, writes `orders`.
+
+**Before the next run**
+
+- **A Google Sheets tab that holds only the payload and control columns gets the columns of its stream at its next overwrite,** which moves the control columns. Appends go on as before. Check what reads the tab by column letter.
+- **A `duckdb` destination now makes a missing folder and a new database.** A run that says `(new file)` where you have data wrote to another place, such as the folder of a disk that is not mounted.
+- **A source that pages through a list may have rows missing.** If the `cursor_path` of a manifest of yours goes through a list by position (`[data, boards, "0", items_page, cursor]`), 0.1.1 read only the first page of each date window and still moved the cursor. 0.1.2 reads every page from there on, so the earlier gap stays. [`repair`](../reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.
+- **A `cursor_path` or `next_url_path` that asks a list for a name stops the run** with `CLY-EXECUTION-CURSOR-PATH-LIST`. Put the position of the item after the list, `"0"` for the first.
+- **OAuth `scopes` are now sent as one field, `scope`.** A server that ignored the old form reads the list now, and may answer `invalid_scope` when the list holds more than you were granted. Correct the list, or take `scopes` out of the manifest.
+
+**A published project, read by more than one install**
+
+- **Update everything that reads a config location before you publish a published source to it.** A Clyote 0.1.1 refuses a whole version that holds one (`CLY-CONFIG-VERSION-DAMAGED`), so every Pipeline of it stops, not only those that name `official:`. `publish config --version N` makes the version before current again.
+
+**Commands that can now fail**
+
+- `clyote check` opens a DuckDB file or a database destination and exits 2 when it cannot be reached, or when a DuckDB file cannot be written. `--only source` leaves the destination out.
+- `clyote validate` and the start of `clyote serve` refuse a `transform` stage whose `schema` names other columns than its SQL gives. `run` refused it already.
+- `validate manifest` refuses an `add_fields` or record filter template that the run would refuse, and `split_window` with a granularity of no fixed length (`PT0S`, `P1M`).
+- `official` is no longer a name for a new manifest.
+- A `duckdb` file whose `clyote_control_objects` is a view, not a table, is refused.
+- `validate` refuses a Pipeline of a DuckDB source that keeps one row for each key and does not declare its cursor column in `output.schema` as an integer, date or timestamp, and `serve` does not start while its project holds one. Such a run failed before, except into SQL Server: declare the column there.
+- With `record_as: json` on `local`, `gcs`, `s3` or Azure Blob Storage, an appending Pipeline whose source has two streams of one name with different keys can be refused at its next run, before a row is written, as each stream now has a schema of its own. Give the Pipeline a new destination path, where it reads from the start.
+
+**What reads differently**
+
+- Without `--verbose`, `run` and `check` print no `Peak memory estimate` and no `Source schema observations`. A script that reads them adds `--verbose`.
+- At a terminal, `serve` writes log lines, not JSON. `--log-format json` keeps JSON.
+- `clyote help --json` may list `registry` in `reaches`: the command reads the public index of published sources. A script that takes only the values it knows adds it.
+- `product.lock` holds every file of a published source, and the first download may create it. Commit it with the manifests.
+- A refused empty overwrite ends with `empty_overwrite_rejected` everywhere. DuckDB gave `execution_failed` and Databricks `empty_overwrite`.
+- A first load of a stream with no record writes an empty table and succeeds; before, it was refused.
+- With `record_as: json`, two streams of one name in two namespaces no longer hold each other's key columns.
+- At a terminal, `export` shows 10 rows of a stream without `--max-records`; it showed 100 of one stream. `--jsonl` keeps 100.
+- `sample` of a stream read in date windows goes on past empty ones, with up to 24 requests more for each stream.
+
+**The network**
+
+- No API manifest comes with the program any more. A project keeps the ones it has. `list manifests`, `show manifest` of a published source and `create pipeline` for a new one need the network.
+- `create manifest <name>` with nothing to write from reads the public index to say whether the name is a published source; `--offline` leaves that out.
+- At a terminal, a command may look for a newer release once a day ([below](#the-daily-line)). `CLYOTE_SOURCES_DOWNLOAD=off` does not stop it; `CLYOTE_NO_UPDATE_CHECK=1` does.
+
+## See what is newer
+
+[`clyote update`](../reference/cli.md#clyote-update) says the newest release, the command that takes it the way you installed Clyote, and the newer versions of the published sources your Pipelines name. It only looks: you decide what to change.
+
+### The daily line
+
+At a terminal, a command may end with one line on standard error, at most once a day:
+
+```text
+Clyote 0.1.3 is out (this is 0.1.2): clyote update
+```
+
+or `2 sources of this project have a newer version: clyote update`.
+
+It is for a person only. It never appears when standard error is not a terminal (a scheduled run, a pipe, a container without one), with `--json`, `--quiet` or `--log-format json`, with `CI` set, after `serve`, `mcp`, `update` or `completions`, or in the published container image. It never changes standard output, an exit code or what a command does.
+
+What it costs and sends: after at most 24 hours a command looks again, with the two `GET` requests of public files that [`clyote update`](../reference/cli.md#clyote-update) sends, with no identifier and no name of anything in your project. The answer is kept in your cache folder (`$XDG_CACHE_HOME/clyote/update.json`, else `~/.cache/clyote/`, or `~/Library/Caches/clyote/` on macOS). A command waits for the answer one second at most, counted from its start; a failure says nothing.
+
+To turn it off, for yourself or for a project:
+
+```sh
+export CLYOTE_NO_UPDATE_CHECK=1
+```
+
+or a [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml) beside `pipelines/` that holds these three lines; with `update_check: false` alone, every command refuses the file:
+
+```yaml
+api_version: clyote/v1
+kind: settings
+update_check: false
+```
+
+Both stop the looking and the line. `clyote update` still works when you run it.
 
 ## Upgrade
 
@@ -24,6 +108,11 @@ Install the version you ran before, the same way: `CLYOTE_VERSION` for `install.
 A version that added something may have left it behind. Before you go back:
 
 - **Take new keys out of your documents.** A Clyote refuses a key of a Pipeline that it does not know (`CLY-DOCUMENT-UNKNOWN-FIELD`), and it refuses a manifest whose `min_clyote` is above its own version.
+- **A published source named `official:<id>@<version>` is new after 0.1.1.** An older Clyote refuses that text. To go back, copy `manifests/official/<id>/<version>/manifest.yaml` (and its `.pb` file, when it has one) to `manifests/<id>/` and write `manifest: <id>` in the Pipeline.
+- **Columns for each stream are new after 0.1.1.** 0.1.1 refuses a Pipeline whose streams have unlike columns and no `output.schema`: split it into one Pipeline for each stream.
+- **A published config version that holds a published source** is refused whole by 0.1.1 readers. Make an older version current with `publish config --version N`.
+- **`update_check` of `settings.yaml` is new after 0.1.1.** An older Clyote refuses a settings file with it: take the key out.
+- **A recording made by 0.1.2 whose `sample` went past empty date windows** is replayed by 0.1.2 and later only. Record it again with the older version.
 - **State of a newer form is refused, not guessed.** A Clyote that meets a commit pointer of a version it does not know stops and changes nothing ([commit pointer archive, Rollback](commit-pointer-archive.md#rollback)).
 
 ## What a version number promises

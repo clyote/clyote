@@ -46,6 +46,9 @@ struct StreamState {
     cursor_field: Option<String>,
     copy_sql: String,
     next_ordinal: u64,
+    /// The columns of the stream's own schema.
+    columns: Vec<Column>,
+    encoder: RowEncoder,
 }
 
 impl StreamState {
@@ -60,6 +63,7 @@ impl StreamState {
             cursor_field: self.cursor_field.clone(),
             staged: self.next_ordinal,
             checkpointed,
+            columns: self.columns.clone(),
         }
     }
 }
@@ -76,13 +80,13 @@ pub(crate) struct StreamRun {
     pub(crate) staged: u64,
     /// Rows the windows of the run already committed.
     pub(crate) checkpointed: u64,
+    /// The columns of the stream's table.
+    pub(crate) columns: Vec<Column>,
 }
 
 pub struct PostgresRecordSink {
     session: SharedSession,
     epoch: u64,
-    columns: Vec<Column>,
-    encoder: RowEncoder,
     streams: BTreeMap<usize, StreamState>,
     deduplicates: bool,
     required_cursors: BTreeMap<usize, (clyote_core::dedup::CursorColumn, bool)>,
@@ -267,7 +271,6 @@ pub struct StagedRun {
     pub(crate) memory_estimate: Option<clyote_core::execution::MemoryMetrics>,
     pub(crate) session: SharedSession,
     pub(crate) epoch: u64,
-    pub(crate) columns: Vec<Column>,
     pub(crate) streams: Vec<StreamRun>,
     pub(crate) records: u64,
     pub(crate) windows_remaining: bool,
@@ -293,9 +296,6 @@ impl PostgresRecordSink {
         config: &DestinationConfig,
         streams: impl IntoIterator<Item = StreamInput>,
     ) -> Result<Self, ExecutionError> {
-        let columns = config
-            .columns()
-            .map_err(|_| ExecutionError::Configuration)?;
         let deduplicates = config.deduplicates();
         let mut states = BTreeMap::new();
         let mut tables = std::collections::BTreeSet::new();
@@ -313,10 +313,14 @@ impl PostgresRecordSink {
                 refusal::note("table_name_conflict");
                 return Err(ExecutionError::Configuration);
             }
+            let of_stream = config.for_stream(&key);
+            let columns = of_stream
+                .columns()
+                .map_err(|_| ExecutionError::Configuration)?;
             let key_columns = if deduplicates {
                 primary_key
                     .iter()
-                    .map(|path| config.key_column(path))
+                    .map(|path| of_stream.key_column(path))
                     .collect::<Option<Vec<_>>>()
                     .filter(|keys| !keys.is_empty())
                     .ok_or(ExecutionError::Configuration)?
@@ -334,27 +338,31 @@ impl PostgresRecordSink {
                     cursor_field,
                     copy_sql: copy_stage_sql(index, &columns),
                     next_ordinal: 0,
+                    encoder: RowEncoder::new(&columns),
+                    columns,
                 },
             );
         }
         let epoch = {
             let mut guard = lock(&session).map_err(|_| ExecutionError::Sink)?;
             let client = guard.client().map_err(|_| ExecutionError::Sink)?;
-            for index in states.keys() {
+            for (index, state) in &states {
                 client
                     .batch_execute(&drop_stage_sql(*index))
-                    .and_then(|()| client.batch_execute(&create_stage_sql(*index, &columns)))
+                    .and_then(|()| client.batch_execute(&create_stage_sql(*index, &state.columns)))
                     .map_err(|_| ExecutionError::Sink)?;
             }
             guard.epoch
         };
         let mut required_cursors = BTreeMap::new();
         if deduplicates {
-            let required = config.schema.get("required").and_then(Value::as_array);
             for (index, state) in &states {
+                let of_stream = config.for_stream(&state.key);
+                let required = of_stream.schema.get("required").and_then(Value::as_array);
                 if let Some(field) = &state.cursor_field
                     && required.is_some_and(|required| required.iter().any(|name| name == field))
-                    && let Some(kind) = clyote_core::dedup::declared_cursor(&config.schema, field)
+                    && let Some(kind) =
+                        clyote_core::dedup::declared_cursor(&of_stream.schema, field)
                 {
                     required_cursors.insert(
                         *index,
@@ -363,7 +371,7 @@ impl PostgresRecordSink {
                                 field: field.clone(),
                                 kind,
                             },
-                            clyote_core::dedup::cursor_allows_null(&config.schema, field),
+                            clyote_core::dedup::cursor_allows_null(&of_stream.schema, field),
                         ),
                     );
                 }
@@ -372,8 +380,6 @@ impl PostgresRecordSink {
         Ok(Self {
             session,
             epoch,
-            encoder: RowEncoder::new(&columns),
-            columns,
             streams: states,
             deduplicates,
             required_cursors,
@@ -437,8 +443,9 @@ impl PostgresRecordSink {
             .window_commits
             .as_ref()
             .ok_or("checkpoint_unsupported")?;
-        let config = &commits.config;
         let state = self.streams.get(&index).ok_or("checkpoint_unsupported")?;
+        let of_stream = commits.config.for_stream(&state.key).into_owned();
+        let config = &of_stream;
         let write_mode = config
             .mode_for_source(state.source_mode)
             .map_err(|_| "write_mode_unsupported")?;
@@ -476,14 +483,14 @@ impl PostgresRecordSink {
             table: &run.table,
             index,
             stream: &run.key,
-            columns: &self.columns,
+            columns: &run.columns,
             keys: &run.key_columns,
             changes: evolution.map_or(&[][..], |proof| proof.changes()),
             staged: run.staged,
         };
         let landed = commit_unit(&unit, |transaction, generation, bytes| {
             if run.staged > 0 {
-                move_rows(transaction, config, &self.columns, &run, write_mode)?;
+                move_rows(transaction, config, &run.columns, &run, write_mode)?;
             }
             clyote_core::commit::external_checkpoint_pointer(
                 generation,
@@ -533,6 +540,7 @@ impl PostgresRecordSink {
         let state = self.streams.get(&index).ok_or("checkpoint_unsupported")?;
         let (stream, table, source_mode) =
             (state.key.clone(), state.table.clone(), state.source_mode);
+        let config = config.for_stream(&stream).into_owned();
         let staged = state.next_ordinal;
         let write_mode = config
             .mode_for_source(source_mode)
@@ -557,7 +565,8 @@ impl PostgresRecordSink {
             return Err("record_context_missing");
         }
         let target = qualified(&config.target_schema, &table);
-        let columns = &self.columns;
+        let columns = state.columns.clone();
+        let columns = &columns;
         let ensure_keys: &[String] = if merges { &key_columns } else { &[] };
         let unit = Unit {
             session: &self.session,
@@ -907,7 +916,8 @@ impl clyote_core::execution::RecordSink for PostgresRecordSink {
                 },
             )
             .map_err(|error| refusal::note_mapping("metadata_invalid", error))?;
-            self.encoder
+            state
+                .encoder
                 .encode(record, &control, ordinal, &mut buffer)
                 .map_err(|error| {
                     refusal::note(error.reason);
@@ -954,7 +964,6 @@ impl clyote_core::execution::DestinationRecordSink for PostgresRecordSink {
             memory_estimate: None,
             session: self.session,
             epoch: self.epoch,
-            columns: self.columns,
             streams,
             records: self.records,
             windows_remaining: self.windows_remaining,

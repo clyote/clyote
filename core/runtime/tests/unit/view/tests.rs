@@ -302,7 +302,8 @@ fn a_source_status_reads_as_cause_details_what_to_do_and_code() {
         )),
         "{text}"
     );
-    assert!(text.contains("explain CLY-SOURCE-HTTP"), "{text}");
+    // `explain` would say the same a third time.
+    assert!(!text.contains("explain CLY-SOURCE-HTTP"), "{text}");
 }
 
 #[test]
@@ -410,4 +411,68 @@ fn the_format_of_a_file_counts_only_where_the_command_line_says_nothing() {
         ..asked
     };
     assert!(with_format(flag, LogFormat::Json, false).is_none());
+}
+
+// No file is involved in what the command line or a secret lacks.
+#[test]
+fn a_refusal_of_the_command_or_of_a_secret_names_no_file() {
+    let said = |code: &'static str| {
+        super::diagnostics_text(&[clyote_core::Diagnostic {
+            code,
+            document: "pipeline",
+            path: String::new(),
+            message: "Name the pipeline.",
+            http_error: None,
+        }])
+    };
+    for code in [
+        "CLY-CLI-PIPELINE-REQUIRED",
+        "CLY-SECRET-BACKEND-UNAVAILABLE",
+    ] {
+        assert!(
+            !said(code).contains("In the pipeline file."),
+            "{}",
+            said(code)
+        );
+    }
+    assert!(said("CLY-FILE-READ").contains("In the pipeline file."));
+}
+
+#[test]
+fn the_fields_of_a_request_read_as_words() {
+    assert_eq!(
+        super::in_words(
+            "status=404 category=system_error action=FAIL attempts=1 retry_exhausted=false"
+        )
+        .as_deref(),
+        Some("The source answered HTTP 404 (1 attempt).")
+    );
+    assert_eq!(
+        super::in_words(
+            "status=none category=transient_error action=RETRY attempts=5 retry_exhausted=true"
+        )
+        .as_deref(),
+        Some("No answer from the source (5 attempts).")
+    );
+    assert_eq!(super::in_words("Nothing answers at api.example.com."), None);
+}
+
+#[test]
+fn a_used_up_limit_is_the_cause_and_no_key_is_blamed() {
+    let text = failures(&[(
+        "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET",
+        "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET: Source retry wait does not fit the remaining budget \
+         or time.\nstatus=403 category=config_error action=RATE_LIMITED attempts=1 \
+         retry_exhausted=false\nThe limit of requests is used up until 06:46 UTC. Run again \
+         then, or sign in: `auth_mode: token`.",
+    )]);
+    assert!(
+        text.starts_with("✗ error: The limit of requests is used up until 06:46 UTC.\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  What to do: Run again then, or sign in: `auth_mode: token`.\n"),
+        "{text}"
+    );
+    assert!(!text.contains("Check the secrets"), "{text}");
 }

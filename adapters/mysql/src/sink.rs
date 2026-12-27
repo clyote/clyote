@@ -19,7 +19,6 @@ use std::time::Duration;
 
 pub(crate) struct Sink {
     pub db: Shared,
-    pub columns: Vec<Column>,
     /// The durable context of each stream, by stream key: the source of the contract columns.
     contexts: BTreeMap<String, clyote_core::mapping::RecordContext>,
     pub streams: BTreeMap<usize, Stream>,
@@ -47,14 +46,12 @@ pub(crate) struct Sink {
 /// What a repair run's sink needs to commit a window.
 struct RepairCommit {
     database: String,
-    identity: clyote_core::mapping::OutputIdentity,
     pipeline_id: String,
 }
 
 /// What a run's sink needs to commit a window while it goes.
 struct WindowCommits {
     database: String,
-    identity: OutputIdentity,
     mode: WriteMode,
     pipeline_id: String,
     /// Per stream key, the proof that this run's schema continues the view the pointer holds.
@@ -84,6 +81,9 @@ pub(crate) struct Stream {
     pub rows: u64,
     /// Rows the windows of the run already committed.
     pub checkpointed: u64,
+    /// The columns of the stream's own schema, and the identity its table is written under.
+    columns: Vec<Column>,
+    pub identity: OutputIdentity,
     encoded: BTreeSet<String>,
     cursor: Option<clyote_core::dedup::CursorColumn>,
     /// The cursor field the schema requires on every record, and whether it may be null.
@@ -107,7 +107,6 @@ pub(crate) fn overwrites(mode: WriteMode) -> bool {
 
 impl Sink {
     pub fn new(db: Shared, config: &Config, plan: &ExecutionPlan, pipeline: &str) -> Result<Self> {
-        let columns = sql::columns(&config.schema)?;
         let keyed = is_deduplicated(config.mode);
         let mut streams = BTreeMap::new();
         let mut table_names = BTreeSet::new();
@@ -147,8 +146,11 @@ impl Sink {
             let owner = crate::digest(format!("{pipeline}:{}", descriptor.stream_key));
             let policy = crate::digest(key_policy);
             let marker = format!("clyote-mysql-v1-{owner}-{policy}");
+            let of_stream = config.for_stream(&descriptor.stream_key);
+            let columns = sql::columns(&of_stream.schema)?;
+            let identity = of_stream.identity()?;
             let cursor = descriptor.cursor_field.as_ref().and_then(|field| {
-                clyote_core::dedup::declared_cursor(&config.schema, field).map(|kind| {
+                clyote_core::dedup::declared_cursor(&of_stream.schema, field).map(|kind| {
                     clyote_core::dedup::CursorColumn {
                         field: field.clone(),
                         kind,
@@ -165,13 +167,13 @@ impl Sink {
                 .filter(|field| {
                     keyed
                         && cursor.is_some()
-                        && config
+                        && of_stream
                             .schema
                             .get("required")
                             .and_then(Value::as_array)
                             .is_some_and(|required| required.iter().any(|name| name == *field))
                 })
-                .map(|field| clyote_core::dedup::cursor_allows_null(&config.schema, field));
+                .map(|field| clyote_core::dedup::cursor_allows_null(&of_stream.schema, field));
             let encoded = columns
                 .iter()
                 .filter(|column| {
@@ -198,6 +200,8 @@ impl Sink {
                     marker,
                     rows: 0,
                     checkpointed: 0,
+                    columns,
+                    identity,
                     encoded,
                     cursor,
                     required_cursor,
@@ -205,10 +209,10 @@ impl Sink {
             );
         }
         let resources = plan.resources();
-        let column_limit = 65_535 / (columns.len() + 2);
+        let widest = streams.values().map(|stream| stream.columns.len()).max();
+        let column_limit = 65_535 / (widest.unwrap_or(0) + 2);
         Ok(Self {
             db,
-            columns,
             contexts: BTreeMap::new(),
             streams,
             keyed,
@@ -219,12 +223,6 @@ impl Sink {
             source_schema_observations: BTreeMap::new(),
             repair: plan.repair().map(|_| RepairCommit {
                 database: config.database.clone(),
-                identity: config
-                    .identity()
-                    .unwrap_or(clyote_core::mapping::OutputIdentity {
-                        schema: String::new(),
-                        format: String::new(),
-                    }),
                 pipeline_id: pipeline.to_owned(),
             }),
             window_commits: None,
@@ -247,7 +245,7 @@ impl Sink {
             .iter()
             .map(|path| match path.as_slice() {
                 [name]
-                    if self.columns.iter().any(|column| {
+                    if stream.columns.iter().any(|column| {
                         &column.name == name
                             && !matches!(column.kind, sql::Kind::Json | sql::Kind::Null)
                     }) && !stream.encoded.contains(name) =>
@@ -270,7 +268,6 @@ impl Sink {
     ) -> Result<Self> {
         self.window_commits = Some(WindowCommits {
             database: config.database.clone(),
-            identity: config.identity()?,
             mode: config.mode,
             pipeline_id: pipeline_id.to_owned(),
             evolutions,
@@ -445,7 +442,7 @@ impl Sink {
         let evolution = commits.evolutions.get(&stream.descriptor.stream_key);
         let output = ExternalCommittedOutput {
             stream: stream.descriptor.stream_key.clone(),
-            identity: commits.identity.clone(),
+            identity: stream.identity.clone(),
             target: ExternalTableRef {
                 project: crate::DESTINATION_TYPE.into(),
                 dataset: commits.database.clone(),
@@ -514,15 +511,12 @@ impl Sink {
             .repair
             .as_ref()
             .ok_or(CommitError::InvalidPreparedOutput)?;
-        let (database, identity, pipeline_id) = (
-            repair.database.clone(),
-            repair.identity.clone(),
-            repair.pipeline_id.clone(),
-        );
+        let (database, pipeline_id) = (repair.database.clone(), repair.pipeline_id.clone());
         let stream = self
             .streams
             .get(&index)
             .ok_or(CommitError::InvalidPreparedOutput)?;
+        let identity = stream.identity.clone();
         let (stream_key, target, staged, stage, source_mode) = (
             stream.descriptor.stream_key.clone(),
             stream.target.clone(),
@@ -536,8 +530,9 @@ impl Sink {
             self.repair_key_columns(stream)?
         };
         let cursor = stream.descriptor.cursor_field.clone();
+        let columns = &stream.columns;
         let cursor_kind = cursor.as_ref().and_then(|field| {
-            self.columns
+            columns
                 .iter()
                 .find(|column| &column.name == field)
                 .map(|column| column.kind)
@@ -590,7 +585,7 @@ impl Sink {
                     // the window does not hold stay as they are.
                     RepairDedup::Replace | RepairDedup::Merge if self.keyed => {
                         db.text(
-                            &sql::move_rows(&stage, &target, &self.columns, true, true),
+                            &sql::move_rows(&stage, &target, columns, true, true),
                             REPAIR_STATEMENT,
                         )?;
                         staged
@@ -611,7 +606,7 @@ impl Sink {
                             REPAIR_STATEMENT,
                         )?;
                         db.text(
-                            &sql::move_rows(&stage, &target, &self.columns, false, false),
+                            &sql::move_rows(&stage, &target, columns, false, false),
                             REPAIR_STATEMENT,
                         )?
                     }
@@ -623,7 +618,7 @@ impl Sink {
                             )?;
                         }
                         db.text(
-                            &sql::repair_insert_absent(&stage, &target, &self.columns, &keys),
+                            &sql::repair_insert_absent(&stage, &target, columns, &keys),
                             REPAIR_STATEMENT,
                         )?
                     }
@@ -675,7 +670,7 @@ impl Sink {
                     db.text(
                         &sql::create(
                             &stream.target,
-                            &self.columns,
+                            &stream.columns,
                             self.keyed,
                             false,
                             &stream.marker,
@@ -721,7 +716,7 @@ impl Sink {
             timeout,
         )?;
         let existing: BTreeMap<_, _> = existing.into_iter().collect();
-        for column in &self.columns {
+        for column in &stream.columns {
             match existing.get(&column.name) {
                 // A table without a column of the output contract was not made by this build:
                 // it is refused, never given the column.
@@ -756,9 +751,24 @@ impl Sink {
         Ok(())
     }
 
-    /// Whether an overwrite would publish an empty stream.
-    pub fn has_empty_stream(&self) -> bool {
-        self.streams.values().any(|stream| stream.rows == 0)
+    /// The first stream that brought no row while its table holds rows: what
+    /// `reject_empty_overwrite` protects. A table that is missing or has no row is not one.
+    pub fn emptied_stream(&self) -> Result<Option<&str>> {
+        let mut db = self.db.lock().map_err(|_| STORAGE)?;
+        for stream in self.streams.values().filter(|stream| stream.rows == 0) {
+            if db.table(&stream.target)?.is_none() {
+                continue;
+            }
+            let held: Vec<(i64,)> = db.query(
+                &format!("SELECT 1 FROM {} LIMIT 1", quote(&stream.target)),
+                (),
+                IO,
+            )?;
+            if !held.is_empty() {
+                return Ok(Some(&stream.descriptor.stream_key));
+            }
+        }
+        Ok(None)
     }
 
     /// Move the staged rows into the tables, inside the publication transaction. An overwrite first
@@ -787,7 +797,7 @@ impl Sink {
             &sql::move_rows(
                 &stream.stage,
                 &stream.target,
-                &self.columns,
+                &stream.columns,
                 self.keyed,
                 !overwrites(mode),
             ),
@@ -1023,7 +1033,7 @@ impl RecordSink for Sink {
         let mut bytes = 0;
         let execute = |db: &mut crate::control::Session, batch, count| {
             db.exec(
-                &sql::insert_batch(&stream.stage, &self.columns, self.keyed, count),
+                &sql::insert_batch(&stream.stage, &stream.columns, self.keyed, count),
                 Params::Positional(batch),
                 IO,
             )
@@ -1062,7 +1072,7 @@ impl RecordSink for Sink {
                 .collect::<BTreeMap<_, _>>();
             generated.insert(sql::PAYLOAD, Value::String(control.payload.clone()));
             let mut row = Vec::new();
-            for column in &self.columns {
+            for column in &stream.columns {
                 let generated_value = generated.get(column.name.as_str());
                 let value = generated_value
                     .unwrap_or_else(|| object.get(&column.name).unwrap_or(&Value::Null));

@@ -811,11 +811,25 @@ fn append_mode_is_unaffected_after_rows_and_retires_initial_empty_part() {
 fn reject_empty_overwrite_still_refuses_before_commit_when_empty_part_is_enabled() {
     let loaded = loaded_with("empty-rejected", "overwrite", false, true, true);
     let bucket = Bucket::default();
-    let rejected = run(
+    let seeded = run(
         &bucket,
         &loaded,
         "run-1",
         0,
+        vec![(
+            200,
+            json!({"items": [{"id": 1, "updated_at": "2026-11-20T10:00:00Z"}]}),
+        )],
+    )
+    .unwrap();
+    assert_eq!(publish(&bucket, &loaded, &seeded).published, 1);
+    let held = bucket.under("base/data/");
+
+    let rejected = run(
+        &bucket,
+        &loaded,
+        "run-2",
+        1,
         vec![(200, json!({"items": []}))],
     )
     .unwrap();
@@ -825,7 +839,22 @@ fn reject_empty_overwrite_still_refuses_before_commit_when_empty_part_is_enabled
         Some("empty_overwrite_rejected")
     );
     assert_eq!(publish(&bucket, &loaded, &rejected).published, 0);
-    assert!(bucket.under("base/data/").is_empty());
+    assert_eq!(bucket.under("base/data/"), held);
+}
+
+#[test]
+fn an_empty_first_run_is_not_refused_because_no_row_is_at_stake() {
+    let loaded = loaded_with("empty-first", "overwrite", false, true, true);
+    let bucket = Bucket::default();
+    let first = run(
+        &bucket,
+        &loaded,
+        "run-1",
+        0,
+        vec![(200, json!({"items": []}))],
+    )
+    .unwrap();
+    assert_eq!(first.status, TerminalStatus::Succeeded);
 }
 
 fn run_checkpointed(

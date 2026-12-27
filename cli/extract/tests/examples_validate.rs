@@ -37,7 +37,9 @@ impl FixtureDir {
         let dir = Self::new();
         dir.manifest(
             "pokeapi",
-            include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml"),
+            include_str!(
+                "../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
+            ),
         );
         dir
     }

@@ -18,8 +18,8 @@ impl Staged {
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(path.join("manifests/pokeapi")).unwrap();
         std::fs::create_dir_all(path.join("pipelines")).unwrap();
-        let shipped =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml");
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
         let records = "    records_path:\n      - results\n";
         let manifest = std::fs::read_to_string(shipped).unwrap();
         assert!(manifest.contains(records));

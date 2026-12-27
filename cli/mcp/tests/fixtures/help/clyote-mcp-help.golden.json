@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "global_arguments": [
     {
       "long": "--json",
@@ -173,6 +173,13 @@
           "required": false,
           "repeatable": false,
           "help": "Replace or remove an entry or an agent file that differs from what this command writes"
+        },
+        {
+          "long": "--keep-agent-files",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --force: replace the entry, and keep an agent file that differs from this version"
         },
         {
           "long": "--workdir",

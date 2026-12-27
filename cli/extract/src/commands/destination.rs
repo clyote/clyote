@@ -249,15 +249,27 @@ pub(crate) fn check_destination(
         .to_owned());
     }
     let mut not_checked = NotChecked::new();
-    if reach(pipeline, &loaded.destination_type, destination, timeout)? == Access::NotChecked {
+    let (access, _) = reach(
+        pipeline,
+        &loaded.destination_type,
+        destination,
+        None,
+        timeout,
+    )?;
+    if access == Access::NotChecked && opens(&loaded, None)? == Access::NotChecked {
         not_checked.push(None);
     }
     let path = super::selected_pipeline(pipeline)
         .map_err(|failure| failure.to_string().trim_end().to_owned())?;
     for (stage, destination_type, values) in stage_destinations(&path) {
-        let access = reach(Some(&path), &destination_type, values, timeout)
-            .map_err(|code| format!("{code}: the destination of stage {stage}"))?;
-        if access == Access::NotChecked {
+        let (access, values) = reach(
+            Some(&path),
+            &destination_type,
+            values,
+            Some(&stage),
+            timeout,
+        )?;
+        if access == Access::NotChecked && seen(&destination_type, &values, Some(&stage))? {
             not_checked.push(Some(stage));
         }
     }
@@ -296,14 +308,138 @@ fn stage_destinations(path: &std::path::Path) -> Vec<(String, String, serde_json
         .collect()
 }
 
+/// Whether a destination of `destination_type` cannot be called checked from its values alone:
+/// `false` for a database file, which is looked at; an error when it, or its server, is not there.
+fn seen(
+    destination_type: &str,
+    values: &serde_json::Value,
+    stage: Option<&str>,
+) -> Result<bool, String> {
+    if let Some(reason) =
+        clyote_core::destinations::destination_reason(destination_type, values, false)
+    {
+        return Err(unreached(
+            unreached_code(destination_type),
+            Some(reason),
+            stage,
+        ));
+    }
+    Ok(!reads_tables(destination_type))
+}
+
+fn reads_tables(destination_type: &str) -> bool {
+    clyote_core::destinations::runtime(destination_type)
+        .is_some_and(|runtime| runtime.reads_tables())
+}
+
+/// Opens the destination of `loaded` for reading, for a type with no access check of its own: its
+/// server is asked for an answer, then its control records are opened, which creates nothing.
+/// `NotChecked` for a type that has neither.
+fn opens(
+    loaded: &clyote_core::ValidatedConfiguration,
+    stage: Option<&str>,
+) -> Result<Access, String> {
+    use clyote_core::destinations::{ControlAccess, ControlOpenError, ControlRequest};
+    let destination_type = loaded.destination_type.as_str();
+    let document = clyote_core::destinations::destination_document(&loaded.destination_bytes)
+        .unwrap_or_default();
+    if !seen(destination_type, &document, stage)? {
+        return Ok(Access::Reached);
+    }
+    // Only a destination that keeps its control records beside its rows says something of itself
+    // when they are opened.
+    let together = clyote_core::destinations::registered(destination_type).is_some_and(|entry| {
+        entry.contract.control_block_refusal()
+            == Some(clyote_core::destinations::ROWS_AND_POINTER_TOGETHER)
+    });
+    if !together {
+        return Ok(Access::NotChecked);
+    }
+    let mut secrets = clyote_runtime::composition::LazySecrets::default();
+    let opened = clyote_core::destinations::open_control(ControlRequest {
+        loaded,
+        secrets: &mut secrets,
+        configured_bucket: std::env::var(clyote_core::product::env::CONTROL_BUCKET).ok(),
+        access: ControlAccess::ReadOnly,
+    });
+    match opened {
+        Ok(_) => Ok(Access::Reached),
+        Err(ControlOpenError::Unsupported) => Ok(Access::NotChecked),
+        Err(ControlOpenError::Invalid(code)) => Err(unreached(code, None, stage)),
+        Err(ControlOpenError::Unavailable) => {
+            let code = unreached_code(destination_type);
+            let reason =
+                clyote_core::destinations::destination_reason(destination_type, &document, true);
+            Err(unreached(code, reason, stage))
+        }
+    }
+}
+
+/// The code of a destination that cannot be reached: the one a run gives.
+fn unreached_code(destination_type: &str) -> &'static str {
+    if reads_tables(destination_type) || destination_type == "local" {
+        "storage_failed"
+    } else {
+        "destination_connection_failed"
+    }
+}
+
+/// A refusal of the check: the code, and where one is known the reason.
+fn unreached(code: &'static str, reason: Option<String>, stage: Option<&str>) -> String {
+    let Some(reason) = reason else {
+        return match stage {
+            Some(stage) => format!("{code}: the destination of stage {stage}"),
+            None => code.to_owned(),
+        };
+    };
+    let reason = match stage {
+        Some(stage) => format!("The destination of stage {stage}: {reason}"),
+        None => reason,
+    };
+    failure(code, reason).to_string().trim_end().to_owned()
+}
+
+fn failure(code: &'static str, reason: String) -> clyote_core::ValidationFailure {
+    clyote_core::ValidationFailure(vec![clyote_core::diagnostic(
+        code,
+        "destination",
+        "",
+        clyote_core::dynamic_message(reason, "The destination cannot be reached."),
+    )])
+}
+
+/// Why the destination of `loaded` cannot be used, as the diagnostic of `code`, the code a run
+/// failed with. `None` for a code that is not of the destination, and when nothing is seen to be
+/// wrong with reaching it.
+pub(super) fn cause(
+    loaded: &clyote_core::ValidatedConfiguration,
+    code: &'static str,
+) -> Option<clyote_core::ValidationFailure> {
+    let refused = matches!(
+        code,
+        "destination_connection_failed" | "destination_control_unavailable"
+    );
+    if !refused && !matches!(code, "storage_failed" | "raw_folder_claim_unavailable") {
+        return None;
+    }
+    let document = clyote_core::destinations::destination_document(&loaded.destination_bytes)?;
+    let reason = clyote_core::destinations::destination_reason(
+        &loaded.destination_type,
+        &document,
+        refused,
+    )?;
+    Some(failure(code, reason))
+}
+
 /// Reaches the destination of the type `destination_type` with the values `destination`, which the
 /// Pipeline at `pipeline` names, writing nothing.
 fn reach(
     pipeline: Option<&std::path::Path>,
     destination_type: &str,
     mut destination: serde_json::Value,
+    stage: Option<&str>,
     timeout: std::time::Duration,
-) -> Result<Access, String> {
+) -> Result<(Access, serde_json::Value), String> {
     // A relative setting, such as the `path` of a local directory, binds to the Pipeline's
     // directory, as the load of a run binds it.
     if let Some(registered) = clyote_core::destinations::registered(destination_type) {
@@ -330,9 +466,17 @@ fn reach(
             .map(|secrets| Box::new(secrets) as _)
             .map_err(|_| "CLY-SECRET-BACKEND-UNAVAILABLE")
     };
-    runtime
+    let access = runtime
         .check(&destination, &secrets, timeout)
-        .map_err(str::to_owned)
+        .map_err(|code| {
+            let reason = clyote_core::destinations::destination_reason(
+                destination_type,
+                &destination,
+                false,
+            );
+            unreached(code, reason, stage)
+        })?;
+    Ok((access, destination))
 }
 
 #[cfg(test)]

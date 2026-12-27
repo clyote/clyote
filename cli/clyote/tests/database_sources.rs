@@ -429,17 +429,18 @@ fn by_date(server: &mut dyn Orders, column: &str, last: &str) {
         "UPDATE {table} SET updated_at = '{last}' WHERE id = 3"
     ));
     let cursor = format!("{}=updated_at", server.stream());
-    let appended = Bundle::create("dated", server, &["--cursor", &cursor]);
+    let appended = Bundle::create(
+        "dated",
+        server,
+        &["--cursor", &cursor, "--write-mode", "append"],
+    );
     let written = appended.written();
     assert!(
         written.contains("cursor_kind: datetime") && written.contains("write_mode: append"),
         "{written}"
     );
-    let latest = Bundle::create(
-        "latest",
-        server,
-        &["--cursor", &cursor, "--write-mode", "append_deduped"],
-    );
+    // A table with a primary key, read by a column, keeps one row for each key unasked.
+    let latest = Bundle::create("latest", server, &["--cursor", &cursor]);
     let written = latest.written();
     assert!(
         written.contains("primary_key") && written.contains("write_mode: append_deduped"),

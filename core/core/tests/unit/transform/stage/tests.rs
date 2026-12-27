@@ -470,12 +470,12 @@ fn a_stage_replaces_its_tables_only_over_overwrite_streams_of_its_pipeline() {
 }
 
 #[test]
-fn every_output_names_its_schema() {
+fn an_output_may_leave_its_schema_to_the_sql_but_not_write_it_as_text() {
     let mut pipeline = pokemon_with_stage();
-    pipeline["transform"]["pokemon-transform"]["outputs"]["pokemon"]
-        .as_object_mut()
-        .unwrap()
-        .remove("schema");
+    let output = &mut pipeline["transform"]["pokemon-transform"]["outputs"]["pokemon"];
+    output.as_object_mut().unwrap().remove("schema");
+    assert!(codes(&pipeline, Some("api")).is_empty());
+    pipeline["transform"]["pokemon-transform"]["outputs"]["pokemon"]["schema"] = json!("id");
     assert_eq!(codes(&pipeline, Some("api")), ["CLY-STAGE-OUTPUT-INVALID"]);
 }
 

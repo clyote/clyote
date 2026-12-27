@@ -1,8 +1,10 @@
 # Supplying Clyote configuration outside the image
 
-The release image contains the binaries and the official manifests. A Pipeline names its
-manifest by id, and `clyote create pipeline --source github` copies the shipped manifest into
-`manifests/github/` of the project and pins it in `product.lock`. Publish the project with
+The release image contains the binaries and no manifest of an API. A Pipeline names a published
+source as `official:github@0.1.0`, and the project holds its manifest in
+`manifests/official/github/0.1.0/`, pinned in `product.lock`: `clyote create pipeline --source github`
+downloads it, and so does the first `validate`, `run` or `publish config` after the version in the
+line changes. A service never downloads: what it reads is published. Publish the project with
 `clyote publish config` ([Publish a version](#publish-a-version)), or upload a Pipeline and its
 manifest yourself and deploy a service with this command (all names are placeholders):
 
@@ -16,13 +18,16 @@ a bucket change takes effect when a new instance starts. A Pipeline holds its so
 destination as blocks that name a manifest by id. The service fetches the Pipeline at
 `_clyote/config/pipelines/<name>.yaml` and its source manifest at
 `_clyote/config/manifests/<id>/manifest.yaml`, the `manifests/<id>/manifest.yaml` of the project whose
-`pipelines/` folder holds the Pipeline. A destination is compiled into the binary, so nothing is
-fetched for it. A
+`pipelines/` folder holds the Pipeline. For a published source, the service fetches
+`_clyote/config/manifests/official/<id>/<version>/registry.json`, every file it lists (the manifest,
+and for some sources a second file such as a `.pb`), and `_clyote/config/product.lock` when it is
+there. It downloads nothing from the registry: a file that is not in the bucket stops it.
+A destination is compiled into the binary, so nothing is fetched for it. A
 manifest id cannot select another bucket or escape the expected prefix. Each fetched object is limited to 16 MiB.
 
 ## Publish a version
 
-`clyote publish config` publishes the `manifests/`, `pipelines/` and `settings.yaml` of a project as one numbered version at a config location. The commands that look a pipeline up by name read it from there. Experimental.
+`clyote publish config` publishes the `manifests/`, `pipelines/` and `settings.yaml` of a project, and its `product.lock` when it holds a published source, as one numbered version at a config location. The commands that look a pipeline up by name read it from there. Experimental.
 
 ```sh
 clyote publish config --to=gs://<bucket>/<folder>
@@ -73,6 +78,8 @@ clyote publish config --version 3
 ```
 
 `--version N` makes an older version the current one again. Old versions are kept: Clyote removes none.
+
+**Before the first version with a published source** (`manifest: official:...`), update everything that reads the location: every `serve` process, job and image. A Clyote before 0.1.2 refuses such a version whole (`CLY-CONFIG-VERSION-DAMAGED`), so every Pipeline of it stops, also those that name no published source. To go back, make the version before it current with `publish config --version N`. `publish config` says so in a note, also with `--plan`.
 
 ### What a run reads
 
@@ -149,9 +156,11 @@ the environment it names. Give write access to it only to who may run the servic
 
 ## Other places
 
-A source manifest, shipped or new, is an object of the bundle: upload it under
-`_clyote/config/manifests/<id>/manifest.yaml` (or `<root>/config/manifests/<id>/manifest.yaml` locally).
-`clyote create pipeline --source <id>` copies a shipped manifest into the project for you.
+A source manifest, published or your own, is an object of the bundle, at the same path as in the
+project: `_clyote/config/manifests/<id>/manifest.yaml` for your own, or
+`_clyote/config/manifests/official/<id>/<version>/` (every file of that folder) with
+`_clyote/config/product.lock` for a published one (or below `<root>/config/` locally).
+`clyote publish config` carries all of them.
 
 The same files can live outside a bucket, in the `config/` folder of `~/.clyote` or of
 `CLYOTE_CONFIG_DIR` ([Clyote on your machine](#clyote-on-your-machine)).

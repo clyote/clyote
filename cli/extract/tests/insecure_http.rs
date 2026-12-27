@@ -553,3 +553,79 @@ fn an_extra_ca_file_that_is_missing_or_holds_no_certificate_stops_the_run_before
         "no pipeline was made"
     );
 }
+
+/// A server whose one answer says that the limit of requests is used up until 2100.
+fn used_up_server() -> (u16, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0];
+        while !head.ends_with(b"\r\n\r\n") && head.len() < 8192 {
+            if socket.read_exact(&mut byte).is_err() {
+                break;
+            }
+            head.push(byte[0]);
+        }
+        let body = br#"{"message":"API rate limit exceeded"}"#;
+        let _ = socket.write_all(
+            format!(
+                "HTTP/1.1 403 Forbidden\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 4102444800\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .as_bytes(),
+        );
+        let _ = socket.write_all(body);
+        let _ = socket.flush();
+    });
+    (port, handle)
+}
+
+#[test]
+fn a_used_up_limit_says_until_when_and_how_to_sign_in_and_blames_no_key() {
+    let workspace = Workspace::new("used-up");
+    let (port, server) = used_up_server();
+    let manifest = format!(
+        "api_version: clyote/v1
+kind: manifest
+id: items-api
+version: 0.1.0
+config_schema: {{type: object, additionalProperties: false, properties: {{auth_mode: {{type: string, enum: [none, token], default: none}}, token: {{type: string, secret: true}}}}}}
+base_url: http://127.0.0.1:{port}/
+auth: {{type: selective, selection_path: [auth_mode], authenticators: {{none: {{type: none}}, token: {{type: bearer, token: \"{{{{ config.token }}}}\"}}}}}}
+retry:
+  rules:
+    - action: rate_limited
+      predicate: \"{{{{ headers.get('x-ratelimit-remaining') == '0' }}}}\"
+check: {{stream_names: [items]}}
+streams:
+  - name: items
+    path: items
+    records_path: []
+    schema: {{type: object, properties: {{id: {{type: integer}}}}}}
+"
+    );
+    let listed = format!("network:\n  insecure_http_hosts: [\"127.0.0.1:{port}\"]\n");
+    let output = clyote(
+        &workspace,
+        &["sample"],
+        &manifest,
+        &pipeline(&listed, false),
+    );
+    let text = rendered(&output);
+    assert!(!output.status.success(), "{text}");
+    server.join().unwrap();
+    for said in [
+        "The limit of requests is used up until 2100-01-01 00:00 UTC.",
+        "Run again then, or sign in: `auth_mode: token`.",
+    ] {
+        assert!(text.contains(said), "no {said:?} in {text}");
+    }
+    for wrong in ["no key registered", "Check the secrets", "not expired"] {
+        assert!(!text.contains(wrong), "{wrong:?} in {text}");
+    }
+}

@@ -3,8 +3,8 @@
 //! cannot make with certainty, so a recorded result stands for them in
 //! `cli/mcp/tests/fixtures/results/`: `infer_schema` and `detect_pagination` (the loopback source
 //! answers them with a refusal or a manifest depending on its pages:
-//! `the_manifest_tools_return_what_the_commands_print` accepts both). `create_manifest` with
-//! `from_registry` reads the public `clyote-sources` repository and is checked by no test here.
+//! `the_manifest_tools_return_what_the_commands_print` accepts both). A published manifest is
+//! downloaded from the registry of this machine (`support/registry.rs`).
 
 use serde_json::json;
 
@@ -14,6 +14,7 @@ use super::Shapes;
 /// The tools whose result is taken from the real command below.
 pub(super) const CHECKED: &[&str] = &[
     "list_manifests",
+    "update",
     "show_manifest",
     "list_destinations",
     "show_destination",
@@ -34,10 +35,17 @@ fn the_read_tools_of_the_bundle_and_the_catalogs_match_their_result_shapes() {
     );
     write(&work, "orders-openapi.json", ORDERS_OPENAPI);
     write(&work, "manifests/probe/manifest.yaml", PROBE_MANIFEST);
-    let mut session = Session::start(&dir, &[], &[]);
+    // `update` asks the server of this machine for the newest release.
+    let release = super::super::registry::release_url();
+    let mut session = Session::start(
+        &dir,
+        &["--pass-env", "CLYOTE_TEST_RELEASE_URL"],
+        &[("CLYOTE_TEST_RELEASE_URL", &release)],
+    );
     let shapes = Shapes::of(&mut session);
     let calls = [
         ("list_manifests", json!({"dir": "."})),
+        ("update", json!({"dir": "."})),
         ("show_manifest", json!({"name": "pokeapi"})),
         // A manifest given by its file is printed as it is.
         (
@@ -87,10 +95,30 @@ fn the_tools_that_create_a_pipeline_and_a_stage_match_their_result_shapes() {
         }),
     );
     shapes.assert_success(CHECKED, "create_pipeline", &created);
+    // The source was not in the project: the published manifest came with the Pipeline.
+    assert_eq!(
+        created["structuredContent"]["output"]["published_manifest"]["version"],
+        "0.1.0"
+    );
     let added = session.call(
         "create_stage",
         json!({"pipeline": "pipelines/pokemon/pipeline.yaml", "kind": "transform"}),
     );
     shapes.assert_success(CHECKED, "create_stage", &added);
+    // What a call written for 0.1.x sends, though the tool lists no such argument.
+    let downloaded = session.call(
+        "create_manifest",
+        json!({"name": "github", "from_registry": true}),
+    );
+    shapes.assert_success(CHECKED, "create_manifest", &downloaded);
+    assert!(work.join("manifests/github/manifest.yaml").is_file());
+    assert!(work.join("manifests/github/registry.json").is_file());
+    // The same copy, said with `from` and under another name.
+    let copied = session.call(
+        "create_manifest",
+        json!({"name": "mine", "from": "official:github"}),
+    );
+    shapes.assert_success(CHECKED, "create_manifest", &copied);
+    assert!(work.join("manifests/mine/manifest.yaml").is_file());
     session.finish();
 }

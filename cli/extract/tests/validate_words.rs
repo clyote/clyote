@@ -1,6 +1,8 @@
 //! `clyote validate` with the word that says what is checked, and without it: everything in the
 //! bundle. A project is made as a person makes it, with `create pipeline`.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+#[path = "support/registry.rs"]
+mod registry;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -44,6 +46,7 @@ impl Project {
             .args(arguments)
             .current_dir(&self.0)
             .env("CLYOTE_CONFIG_DIR", self.0.join("config-root"))
+            .env(registry::VARIABLE, registry::url())
             .output()
             .expect("clyote starts");
         Said {
@@ -53,7 +56,8 @@ impl Project {
         }
     }
 
-    /// A Pipeline `name` from the shipped manifest `pokeapi`, into a local directory.
+    /// A Pipeline `name` from the published manifest `pokeapi` of the test registry, into a local
+    /// directory.
     fn pipeline(&self, name: &str) {
         let path = format!("path={}", self.0.join("data").display());
         let made = self.run(&[
@@ -73,9 +77,9 @@ impl Project {
         assert_eq!(made.code, Some(0), "{}", made.all());
     }
 
-    /// The manifest `id`, a copy of the one the first Pipeline brought.
+    /// The manifest `id` of the project, a copy of the published one the first Pipeline brought.
     fn manifest(&self, id: &str) {
-        let text = std::fs::read_to_string(self.0.join("manifests/pokeapi/manifest.yaml")).unwrap();
+        let text = std::fs::read_to_string(self.0.join(PUBLISHED)).unwrap();
         assert!(text.contains("\nid: pokeapi\n"), "{text}");
         let folder = self.0.join("manifests").join(id);
         std::fs::create_dir_all(&folder).unwrap();
@@ -99,6 +103,9 @@ impl Drop for Project {
     }
 }
 
+/// The published manifest a Pipeline created from `pokeapi` names.
+const PUBLISHED: &str = "manifests/official/pokeapi/0.1.0/manifest.yaml";
+
 #[test]
 fn one_pipeline_and_its_manifest_are_one_document() {
     let project = Project::empty();
@@ -121,11 +128,13 @@ fn one_pipeline_and_its_manifest_are_one_document() {
         alone.all()
     );
 
-    // The manifest by its word, by name or file; with no name, the only one.
+    // The manifest by its word, by id, by the name the Pipeline writes, or by file; with no name,
+    // the only one the project holds.
     for arguments in [
         &["validate", "manifest", "pokeapi"][..],
+        &["validate", "manifest", "official:pokeapi@0.1.0"],
         &["validate", "manifest"],
-        &["validate", "manifest", "manifests/pokeapi/manifest.yaml"],
+        &["validate", "manifest", PUBLISHED],
     ] {
         let checked = project.run(arguments);
         assert_eq!(checked.code, Some(0), "{}", checked.all());
@@ -144,10 +153,11 @@ fn everything_in_the_bundle_is_one_line_each() {
     project.pipeline("users");
     project.manifest("customers");
 
+    // A published manifest is checked with the Pipeline that names it: it has no line of its own.
     let all = project.run(&["validate"]);
     assert_eq!(all.code, Some(0), "{}", all.all());
     let lines: Vec<&str> = all.stdout.lines().collect();
-    assert_eq!(lines.len(), 4, "{}", all.all());
+    assert_eq!(lines.len(), 3, "{}", all.all());
     assert!(
         lines[0].starts_with("Pipeline orders is valid."),
         "{}",
@@ -160,11 +170,6 @@ fn everything_in_the_bundle_is_one_line_each() {
     );
     assert!(
         lines[2].starts_with("Manifest customers is valid ("),
-        "{}",
-        all.all()
-    );
-    assert!(
-        lines[3].starts_with("Manifest pokeapi is valid ("),
         "{}",
         all.all()
     );
@@ -189,7 +194,6 @@ fn everything_in_the_bundle_is_one_line_each() {
             ("pipeline", "orders", true),
             ("pipeline", "users", true),
             ("manifest", "customers", true),
-            ("manifest", "pokeapi", true),
         ]
     );
     assert!(listed[0]["report"]["pipeline_sha256"].is_string());
@@ -290,6 +294,7 @@ fn several_and_none_named_is_a_usage_error_for_both_words() {
     project.pipeline("orders");
     project.pipeline("users");
     project.manifest("catalog");
+    project.manifest("customers");
     for arguments in [
         &["validate", "pipeline"][..],
         &["validate", "pipeline", "--json"],
@@ -305,12 +310,24 @@ fn several_and_none_named_is_a_usage_error_for_both_words() {
             refused.all()
         );
     }
-    let shipped = project.run(&["validate", "manifest", "github"]);
-    assert_eq!(shipped.code, Some(64), "{}", shipped.all());
+    // The manifest of a source type ships with the binary: there is no file, and no pipeline to
+    // name.
+    if clyote_destinations::READS_FILES {
+        let shipped = project.run(&["validate", "manifest", "files"]);
+        assert_eq!(shipped.code, Some(64), "{}", shipped.all());
+        assert!(
+            !shipped.stderr.contains("Pipelines found"),
+            "{}",
+            shipped.all()
+        );
+    }
+    // A published manifest the project does not hold is no manifest of the project.
+    let published = project.run(&["validate", "manifest", "github"]);
+    assert_eq!(published.code, Some(64), "{}", published.all());
     assert!(
-        !shipped.stderr.contains("Pipelines found"),
+        published.stderr.contains("no manifest named `github`"),
         "{}",
-        shipped.all()
+        published.all()
     );
 }
 
@@ -339,8 +356,8 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
     assert_eq!(unknown.code, Some(64), "{}", unknown.all());
     assert!(
         unknown.stderr.contains(
-            "no pipeline named `customers`. Pipelines found: orders. Manifests found: customers, \
-             pokeapi. There is a manifest of that name: `clyote validate manifest customers`."
+            "no pipeline named `customers`. Pipelines found: orders. Manifests found: customers. \
+             There is a manifest of that name: `clyote validate manifest customers`."
         ),
         "{}",
         unknown.all()
@@ -357,8 +374,7 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
     assert_eq!(neither.code, Some(64), "{}", neither.all());
     assert!(
         neither.stderr.contains(
-            "no manifest named `nothing`. Manifests found: customers, pokeapi. Pipelines found: \
-             orders."
+            "no manifest named `nothing`. Manifests found: customers. Pipelines found: orders."
         ),
         "{}",
         neither.all()
@@ -375,11 +391,11 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
     );
 
     // A file of another kind says its kind and the command.
-    let file = project.run(&["validate", "pipeline", "manifests/pokeapi/manifest.yaml"]);
+    let file = project.run(&["validate", "pipeline", PUBLISHED]);
     assert_eq!(file.code, Some(2), "{}", file.all());
     assert!(
         file.stderr
-            .contains("`clyote validate manifest manifests/pokeapi/manifest.yaml`"),
+            .contains(&format!("`clyote validate manifest {PUBLISHED}`")),
         "{}",
         file.all()
     );
@@ -414,18 +430,23 @@ fn a_pipeline_named_like_a_word_is_named_after_the_word() {
 }
 
 #[test]
-fn a_name_without_the_word_is_unknown() {
+fn a_name_without_the_word_is_a_pipeline() {
     let project = Project::empty();
     project.pipeline("orders");
 
-    let refused = project.run(&["validate", "orders"]);
-    assert_eq!(refused.code, Some(64), "{}", refused.all());
+    let named = project.run(&["validate", "orders"]);
+    assert_eq!(named.code, Some(0), "{}", named.all());
+    let worded = project.run(&["validate", "pipeline", "orders"]);
+    assert_eq!(named.stdout, worded.stdout, "{}", named.all());
+
+    let unknown = project.run(&["validate", "pay"]);
+    assert_eq!(unknown.code, Some(64), "{}", unknown.all());
     assert!(
-        refused.stderr.contains("unrecognized subcommand 'orders'"),
+        unknown.stderr.contains("no pipeline named `pay`"),
         "{}",
-        refused.all()
+        unknown.all()
     );
-    assert!(refused.stdout.is_empty(), "{}", refused.all());
+    assert!(unknown.stdout.is_empty(), "{}", unknown.all());
 }
 
 /// What `create pipeline` is given beside the source, for each source type it writes with no
@@ -440,66 +461,6 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
             r#"repositories=["example"]"#,
         ],
         "sheets" => &["--source-value", "spreadsheet=stand-in-spreadsheet-id"],
-        "google-ads" => &[
-            "--source-value",
-            "customer_id=1234567890",
-            "--source-value",
-            "start_date=2026-01-01",
-            "--source-secret",
-            "service_account_key=env:EXAMPLE_SECRET",
-        ],
-        "google-analytics" => &[
-            "--source-value",
-            "property_id=123456789",
-            "--source-value",
-            "start_date=2026-01-01",
-            "--source-secret",
-            "service_account_key=env:EXAMPLE_SECRET",
-        ],
-        "hubspot" => &["--source-secret", "access_token=env:EXAMPLE_SECRET"],
-        "jira" => &[
-            "--source-value",
-            "site=example.atlassian.net",
-            "--source-value",
-            "email=reader@example.com",
-            "--source-secret",
-            "api_token=env:EXAMPLE_SECRET",
-        ],
-        "meta-ads" => &[
-            "--source-value",
-            "account_id=1234567890",
-            "--source-value",
-            "start_date=2026-01-01",
-            "--source-secret",
-            "access_token=env:EXAMPLE_SECRET",
-        ],
-        "notion" => &["--source-secret", "token=env:EXAMPLE_SECRET"],
-        "salesforce" => &[
-            "--source-value",
-            "my_domain=example",
-            "--source-value",
-            "client_id=example-client",
-            "--source-secret",
-            "client_secret=env:EXAMPLE_SECRET",
-        ],
-        "shopify" => &[
-            "--source-value",
-            "shop=example-shop",
-            "--source-value",
-            "client_id=example-client",
-            "--source-secret",
-            "client_secret=env:EXAMPLE_SECRET",
-        ],
-        "slack" => &["--source-secret", "bot_token=env:EXAMPLE_SECRET"],
-        "stripe" => &["--source-secret", "api_key=env:EXAMPLE_SECRET"],
-        "zendesk" => &[
-            "--source-value",
-            "subdomain=example",
-            "--source-value",
-            "client_id=example-client",
-            "--source-secret",
-            "client_secret=env:EXAMPLE_SECRET",
-        ],
         "bigquery" => &[
             "--source-value",
             "project=example-project",
@@ -525,15 +486,16 @@ fn values_of(source: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// The source types of the build, as `list manifests` gives them.
-fn shipped_sources() -> Vec<String> {
+/// The source types of the build and the manifests of the test registry, as `list manifests` gives
+/// them in a folder with no manifest.
+fn every_source() -> Vec<String> {
     let listed = Project::empty().run(&["list", "manifests", "--json"]);
     assert_eq!(listed.code, Some(0), "{}", listed.all());
     listed.json()["sources"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|source| source["origin"] == "shipped")
+        .filter(|source| source["origin"] == "shipped" || source["origin"] == "registry")
         .map(|source| source["id"].as_str().unwrap().to_owned())
         .collect()
 }
@@ -565,7 +527,7 @@ fn created_for(source: &str) -> (Project, Said) {
 
 #[test]
 fn what_create_pipeline_writes_is_valid_alone_and_by_its_manifest() {
-    let sources = shipped_sources();
+    let sources = every_source();
     assert!(
         sources.iter().any(|source| source == "pokeapi"),
         "{sources:?}"
@@ -588,7 +550,18 @@ fn what_create_pipeline_writes_is_valid_alone_and_by_its_manifest() {
             let said = project.run(&arguments);
             assert_eq!(said.code, Some(0), "{source} {arguments:?}: {}", said.all());
         }
-        let manifest = format!("manifests/{source}/manifest.yaml");
+        // A source type has a manifest of the project; a published source, the version's file.
+        let own = format!("manifests/{source}/manifest.yaml");
+        let manifest = if project.0.join(&own).is_file() {
+            own
+        } else {
+            format!("manifests/official/{source}/0.1.0/manifest.yaml")
+        };
+        assert!(
+            project.0.join(&manifest).is_file(),
+            "{source}: {}",
+            made.all()
+        );
         let report = project.run(&["validate", "manifest", &manifest, "--json"]);
         assert_eq!(report.code, Some(0), "{source}: {}", report.all());
         assert_eq!(report.json()["kind"], "manifest", "{}", report.all());
@@ -623,7 +596,7 @@ fn show_manifest_gives_a_files_stream_its_modes_and_its_schema() {
 
 #[test]
 fn a_broken_manifest_of_a_source_type_is_refused_at_its_field() {
-    let sources = shipped_sources();
+    let sources = every_source();
     // The type, a change of its manifest and the field the refusal points at.
     for (source, from, to, field) in [
         ("files", "format: parquet", "format: tsv", "/format"),

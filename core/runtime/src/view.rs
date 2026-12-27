@@ -22,7 +22,7 @@ use std::sync::{Mutex, PoisonError};
 
 use clyote_core::product::event::{
     CURSOR_WARNING, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
-    RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING,
+    RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING, SOURCE_DOWNLOADED,
 };
 use clyote_core::{Diagnostic, diagnostic_explain_line, diagnostic_registry};
 use serde_json::Value;
@@ -249,6 +249,8 @@ pub struct Reader {
     pub people: bool,
     /// Technical details are wanted: see [`details`].
     pub details: bool,
+    /// `--verbose` was given: what only a person who asks reads, on a terminal or not.
+    pub verbose: bool,
 }
 
 /// The reader of this process.
@@ -257,6 +259,7 @@ pub fn reader() -> Reader {
     Reader {
         people: for_people(),
         details: details(),
+        verbose: VERBOSE.load(Ordering::Relaxed),
     }
 }
 
@@ -560,6 +563,23 @@ fn said(code: &str, block: &str) -> Said {
         details.insert(0, std::mem::replace(&mut cause, note));
         action = Some(clyote_core::execution::UNANSWERED_ACTION.to_owned());
     }
+    // A used-up limit is the cause, whatever the status and whatever then stopped the run.
+    if let Some(at) = details
+        .iter()
+        .position(|line| line.starts_with(clyote_core::execution::LIMIT_USED_UP))
+    {
+        let note = details.remove(at);
+        let (used_up, todo) = note.split_once(". ").unwrap_or((&note, ""));
+        details.insert(0, std::mem::replace(&mut cause, format!("{used_up}.")));
+        action = Some(todo.to_owned());
+    }
+    // The stream a key may not read says what to do better than the status does.
+    if let Some(at) = details
+        .iter()
+        .position(|line| line.starts_with(clyote_core::execution::MAY_NOT_READ))
+    {
+        action = Some(details.remove(at));
+    }
     let status: Option<u16> = details
         .iter()
         .find_map(|line| line.strip_prefix("status="))
@@ -572,12 +592,44 @@ fn said(code: &str, block: &str) -> Said {
                 .map(str::to_owned)
         })
         .or_else(|| diagnostic_registry::hint(code).map(str::to_owned));
+    // The line of fields a program reads is shown whole with `--verbose` only.
+    if !self::details() {
+        for line in &mut details {
+            if let Some(words) = in_words(line) {
+                *line = words;
+            }
+        }
+    }
     Said {
         cause,
         place,
         details,
         action,
     }
+}
+
+/// `status=404 category=... attempts=1 ...` as a person reads it: the status the source answered,
+/// if it answered, how often it was asked, and the id it gave the request.
+fn in_words(line: &str) -> Option<String> {
+    if !line.starts_with("status=") {
+        return None;
+    }
+    let field = |name: &str| {
+        line.split(' ')
+            .find_map(|part| part.strip_prefix(name)?.strip_prefix('='))
+    };
+    let attempts = field("attempts")?;
+    let asked = if attempts == "1" {
+        "1 attempt".to_owned()
+    } else {
+        format!("{attempts} attempts")
+    };
+    let answered = field("status")?.parse::<u16>().map_or_else(
+        |_| "No answer from the source".to_owned(),
+        |status| format!("The source answered HTTP {status}"),
+    );
+    let id = field("request_id").map_or_else(String::new, |id| format!(" Request id: {id}."));
+    Some(format!("{answered} ({asked}).{id}"))
 }
 
 /// Every failure of `items` as a person reads it, and the line that says how to read the codes.
@@ -598,6 +650,9 @@ fn failure_text(items: &[(&str, String)], label: &str, look: Look) -> String {
         }
     }
     let mut text = String::new();
+    // `explain` prints what a code means and what to do about it: it adds nothing to a failure
+    // that has said both.
+    let mut to_explain = Vec::new();
     for (code, block) in &failures {
         let said = said(code, block);
         text.push_str(&format!("{label} {}\n", said.cause));
@@ -609,13 +664,14 @@ fn failure_text(items: &[(&str, String)], label: &str, look: Look) -> String {
         }
         if let Some(action) = said.action {
             text.push_str(&format!("  What to do: {action}\n"));
+        } else {
+            to_explain.push(*code);
         }
         if !code.is_empty() {
             text.push_str(&format!("  Code: {code}\n"));
         }
     }
-    let codes: Vec<&str> = failures.iter().map(|(code, _)| *code).collect();
-    push_explain_line(&mut text, &codes);
+    push_explain_line(&mut text, &to_explain);
     text
 }
 
@@ -779,6 +835,10 @@ pub fn line_of(event: &Value) -> Option<String> {
             count("elapsed_seconds")
         ));
     }
+    // A manifest the command downloaded: one line, whatever its severity.
+    if name == SOURCE_DOWNLOADED {
+        return text("notice").map(crate::table::clean);
+    }
     let severity = text("severity");
     if !matches!(severity, Some("ERROR" | "WARNING")) {
         return None;
@@ -835,10 +895,13 @@ pub fn counted(count: u64, noun: &str) -> String {
 pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
     let label = error_label();
     let mut text = String::new();
+    let mut to_explain = Vec::new();
     for diagnostic in diagnostics {
         text.push_str(&format!("{label} {}\n", diagnostic.message));
         if diagnostic.path.is_empty() {
-            if diagnostic.document != "query" || !INLINE_QUERY.get() {
+            if names_a_file(diagnostic.code)
+                && (diagnostic.document != "query" || !INLINE_QUERY.get())
+            {
                 text.push_str(&format!("  In the {} file.\n", diagnostic.document));
             }
         } else {
@@ -848,7 +911,11 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
             ));
         }
         if let Some(http_error) = &diagnostic.http_error {
-            text.push_str(&format!("  {http_error}\n"));
+            let whole = http_error.to_string();
+            let words = (!details())
+                .then(|| whole.find("status=").and_then(|at| in_words(&whole[at..])))
+                .flatten();
+            text.push_str(&format!("  {}\n", words.unwrap_or(whole)));
         }
         if let Some(note) =
             clyote_core::execution::source_message_note(diagnostic.http_error.as_ref())
@@ -864,15 +931,23 @@ pub fn diagnostics_text(diagnostics: &[Diagnostic]) -> String {
             .or_else(|| diagnostic_registry::hint(diagnostic.code));
         if let Some(action) = action {
             text.push_str(&format!("  What to do: {action}\n"));
+        } else {
+            to_explain.push(diagnostic.code);
         }
         text.push_str(&format!("  Code: {}\n", diagnostic.code));
     }
-    let codes: Vec<&str> = diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic.code)
-        .collect();
-    push_explain_line(&mut text, &codes);
+    push_explain_line(&mut text, &to_explain);
     text
+}
+
+/// Whether a diagnostic with no place in a document is still about one: what the command line or
+/// a secret lacks is in no file.
+fn names_a_file(code: &str) -> bool {
+    let family = code
+        .strip_prefix(clyote_core::product::diagnostic::PREFIX)
+        .and_then(|rest| rest.split_once('-'))
+        .map(|(family, _)| family);
+    !(matches!(family, Some("CLI" | "SECRET")) || code == "CLY-EXECUTION-SECRET")
 }
 
 /// A failure known by its code alone, in the same order.
@@ -883,11 +958,14 @@ pub fn code_text(code: &str) -> String {
         return format!("{label} {code}\n");
     };
     let mut text = format!("{label} {}\n", entry.summary);
-    if let Some(action) = diagnostic_registry::hint(code) {
+    let action = diagnostic_registry::hint(code);
+    if let Some(action) = &action {
         text.push_str(&format!("  What to do: {action}\n"));
     }
     text.push_str(&format!("  Code: {code}\n"));
-    push_explain_line(&mut text, &[code]);
+    if action.is_none() {
+        push_explain_line(&mut text, &[code]);
+    }
     text
 }
 

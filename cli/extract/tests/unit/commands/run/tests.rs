@@ -6017,7 +6017,7 @@ fn a_run_ends_with_its_rows_time_destination_and_next_command() {
     ]);
     assert_eq!(
         summary_lines(
-            &rows,
+            (&rows, &BTreeMap::new()),
             Duration::from_millis(3240),
             ("local", "/data"),
             Some("clyote status orders".to_owned()),
@@ -6030,8 +6030,46 @@ fn a_run_ends_with_its_rows_time_destination_and_next_command() {
         ]
     );
     assert_eq!(
-        summary_lines(&BTreeMap::new(), Duration::ZERO, ("devnull", ""), None),
+        summary_lines(
+            (&BTreeMap::new(), &BTreeMap::new()),
+            Duration::ZERO,
+            ("devnull", ""),
+            None
+        ),
         ["Finished in 0.0 s. Destination: devnull."]
+    );
+}
+
+#[test]
+fn an_incremental_stream_says_what_it_read_and_since_when() {
+    let rows = BTreeMap::from([
+        (
+            "earthquakes".to_owned(),
+            StreamCount {
+                records: 485,
+                read: Some(89),
+                holder: Some("the table"),
+            },
+        ),
+        (
+            "zones".to_owned(),
+            StreamCount {
+                records: 0,
+                ..Default::default()
+            },
+        ),
+    ]);
+    let since = BTreeMap::from([
+        ("earthquakes".to_owned(), "2026-12-19".to_owned()),
+        ("zones".to_owned(), "41".to_owned()),
+    ]);
+    let lines = summary_lines((&rows, &since), Duration::ZERO, ("duckdb", ""), None);
+    assert_eq!(
+        &lines[..2],
+        [
+            "  earthquakes: 89 rows read since 2026-12-19, 485 in the table",
+            "  zones: 0 rows read since 41",
+        ]
     );
 }
 
@@ -6040,7 +6078,7 @@ fn a_destination_inside_the_current_directory_is_named_from_it() {
     let current = std::env::current_dir().unwrap();
     let inside = current.join("pipelines").join("orders").join("data");
     let lines = summary_lines(
-        &BTreeMap::new(),
+        (&BTreeMap::new(), &BTreeMap::new()),
         Duration::ZERO,
         ("local", &inside.display().to_string()),
         None,
@@ -6077,6 +6115,7 @@ fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {
                 ..Default::default()
             },
         )]),
+        since: BTreeMap::new(),
         elapsed: Duration::ZERO,
         destination: (kind.to_owned(), "data".to_owned()),
     };

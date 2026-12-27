@@ -11,6 +11,7 @@ mod columns;
 mod config;
 mod control;
 mod folder;
+mod read;
 mod receipt;
 mod refusal;
 mod resources;
@@ -47,6 +48,7 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "table_prefix",
     "write_mode",
     "schema",
+    "stream_schemas",
     "reject_empty_overwrite",
     "memory_limit_bytes",
     "threads",
@@ -73,6 +75,7 @@ pub(crate) fn connection_config() -> Result<Config, Error> {
 /// The caller is responsible for validating and resolving the path before
 /// invoking this function; errors returned here must never include SQL values.
 pub fn open(path: impl AsRef<std::path::Path>) -> Result<Connection, Error> {
+    read::make_folder(path.as_ref());
     Connection::open_with_flags(path, connection_config()?)
 }
 
@@ -131,3 +134,7 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/unit/extensions.rs"]
 mod extension_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/streams.rs"]
+mod stream_tests;

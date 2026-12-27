@@ -48,6 +48,19 @@ fn a_minimal_project_takes_the_defaults() {
     );
 }
 
+// There is one sensible value for a project that says nothing: one run at a time.
+#[test]
+fn a_project_without_limits_runs_one_at_a_time() {
+    for yaml in [
+        MINIMAL.replace("limits: {max_concurrent_runs: 2}\n", ""),
+        MINIMAL.replace("{max_concurrent_runs: 2}", "{shutdown_seconds: 9}"),
+    ] {
+        let (limits, classes, _) = parse(&document(&yaml), Path::new("")).unwrap();
+        assert_eq!(limits.max_concurrent_runs, 1, "{yaml}");
+        assert_eq!(classes[DEFAULT_CLASS], 1, "{yaml}");
+    }
+}
+
 #[test]
 fn classes_limits_and_pins_are_read() {
     let pin = "AB".repeat(32);

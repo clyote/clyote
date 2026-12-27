@@ -22,7 +22,8 @@ use clyote_runtime::config_location::Location;
 use serde_json::Value;
 
 use crate::confine::{
-    ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, stage_destinations,
+    ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, not_from_home,
+    stage_destinations,
 };
 #[cfg(test)]
 use crate::places::within;
@@ -509,6 +510,7 @@ pub(crate) fn confirmed(
 /// is for the operator, and a tool must not read it back or point a command at it. Start-up keeps
 /// the log outside the working directory, so a path that reaches it has passed through a link.
 fn not_the_audit_log(server: &Server, text: &str, argument: &str) -> Result<(), Refusal> {
+    not_from_home(text, argument)?;
     let Some(audit) = &server.audit else {
         return Ok(());
     };
@@ -658,13 +660,47 @@ fn bundle(
             "The project directory must exist.",
         ));
     }
-    let listing_pipelines = tool.name == "list_pipelines";
+    // `update` reads the Pipelines and the manifests of the project.
+    let catalogs: &[bool] = match tool.name {
+        "list_pipelines" => &[true],
+        "update" => &[true, false],
+        _ => &[false],
+    };
+    for &listing_pipelines in catalogs {
+        catalog_files(server, admitted, &dir, listing_pipelines)?;
+    }
+    if tool.name == "create_pipeline" {
+        create_paths(server, arguments, admitted, &dir)?;
+    }
+    if tool.name == "create_manifest" {
+        if arguments.value("from_registry") == Some(&Value::Bool(true))
+            || arguments.text("from").is_some()
+        {
+            pull_paths(server, arguments, admitted, &dir)?;
+        } else if arguments.value(WRITE) == Some(&Value::Bool(true)) {
+            write_paths(server, arguments, admitted, &dir)?;
+        }
+    }
+    admitted.paths.push(("dir", dir));
+    Ok(())
+}
+
+/// Holds the Pipelines of the project at `dir`, or its manifests, to the working directory, and
+/// pins what the call reads.
+fn catalog_files(
+    server: &Server,
+    admitted: &mut Admitted,
+    dir: &Path,
+    listing_pipelines: bool,
+) -> Result<(), Refusal> {
+    let workdir = &server.workdir;
+    let at = &pointer("dir");
     let (folder, leaf) = if listing_pipelines {
         ("pipelines", "pipeline.yaml")
     } else {
         ("manifests", "manifest.yaml")
     };
-    let catalog = workdir.inside(&dir, folder, at)?;
+    let catalog = workdir.inside(dir, folder, at)?;
     admitted.pins.push(Pinned::take(dir.join(folder)));
     if catalog.is_dir() {
         let unreadable = || {
@@ -690,7 +726,7 @@ fn bundle(
             } else {
                 format!("{folder}/{name}/{leaf}")
             };
-            let path = workdir.inside(&dir, &relative, at)?;
+            let path = workdir.inside(dir, &relative, at)?;
             if path.is_file() {
                 not_the_audit_log(server, path.to_str().unwrap_or_default(), at)?;
                 if listing_pipelines {
@@ -706,17 +742,6 @@ fn bundle(
             }
         }
     }
-    if tool.name == "create_pipeline" {
-        create_paths(server, arguments, admitted, &dir)?;
-    }
-    if tool.name == "create_manifest" {
-        if arguments.value("from_registry") == Some(&Value::Bool(true)) {
-            pull_paths(server, arguments, admitted, &dir)?;
-        } else if arguments.value(WRITE) == Some(&Value::Bool(true)) {
-            write_paths(server, arguments, admitted, &dir)?;
-        }
-    }
-    admitted.paths.push(("dir", dir));
     Ok(())
 }
 
@@ -802,7 +827,8 @@ fn completed_manifest(server: &Server, admitted: &mut Admitted) -> Result<(), Re
     Ok(())
 }
 
-/// The file `create_manifest` writes with `from_registry`.
+/// The files `create_manifest` writes for a copy of a published manifest: the folder of `name`,
+/// else of the id `from` names.
 fn pull_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -810,8 +836,10 @@ fn pull_paths(
     dir: &Path,
 ) -> Result<(), Refusal> {
     let at = &pointer("name");
-    let text = arguments.text("name").unwrap_or_default();
-    let id = text.split_once('@').map_or(text, |(id, _)| id);
+    let id = match arguments.text("name") {
+        Some(name) => name.split_once('@').map_or(name, |(id, _)| id),
+        None => clyote_core::official::id_of(arguments.text("from").unwrap_or_default()),
+    };
     if !clyote_core::valid_document_id(id) {
         return Err(Refusal::new(
             ARGUMENT_INVALID,
@@ -820,6 +848,8 @@ fn pull_paths(
         ));
     }
     manifest_output(server, dir, id, admitted)?;
+    let record = format!("manifests/{id}/registry.json");
+    pin_output(&server.workdir, dir, Path::new(&record), at, admitted)?;
     Ok(())
 }
 
@@ -855,7 +885,9 @@ fn create_paths(
     let workdir = &server.workdir;
     let at = &pointer("name");
     let pipeline = arguments.text("name").unwrap_or_default();
-    let source = arguments.text("source").unwrap_or_default();
+    let asked = arguments.text("source").unwrap_or_default();
+    // `official:id@x.y.z` is one version of a published id: the files are those of the id.
+    let source = clyote_core::official::id_of(asked);
     for (name, value) in [("name", pipeline), ("source", source)] {
         if !clyote_core::valid_document_id(value) {
             return Err(Refusal::new(
@@ -866,9 +898,11 @@ fn create_paths(
         }
     }
     let pipeline_file = format!("pipelines/{pipeline}/pipeline.yaml");
+    // A published version is written below its own folder, whichever version it turns out to be.
     for relative in [
         pipeline_file.as_str(),
         &format!("manifests/{source}/manifest.yaml"),
+        &format!("manifests/official/{source}"),
         "product.lock",
         ".gitattributes",
         ".gitignore",

@@ -16,7 +16,8 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The project is the folder that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
 
 ```sh
-# 1. A project for this guide, and one Pipeline that reads the GitHub manifest shipped inside the binary.
+# 1. A project for this guide, and one Pipeline that reads the published GitHub manifest,
+#    downloaded into the project.
 mkdir -p target/local-guide && cd target/local-guide
 clyote create pipeline github-issues --source github \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' \
@@ -37,7 +38,7 @@ id: github-issues
 
 extract:
   source:
-    manifest: github
+    manifest: official:github@0.1.0
     config:
       owner: rust-lang
       repositories:
@@ -53,7 +54,7 @@ extract:
     write_mode: append_deduped
 ```
 
-The command also copied the manifest to `manifests/github/manifest.yaml` and pinned it in `product.lock`. The write mode and an optional `prefix` belong to the Pipeline's `output` block, as for every destination.
+The command also downloaded the published manifest of GitHub to `manifests/official/github/0.1.0/` and pinned it in `product.lock`; the number after `@` is its version, and changing it is how you take another one. The write mode and an optional `prefix` belong to the Pipeline's `output` block, as for every destination.
 
 The destination has no `path`, so the store and the tables are in the two folders above. The command also
 added `/control/` and `/data/` to `.gitignore`. They are created at the first run, for their owner alone.
@@ -104,7 +105,7 @@ A `transform` stage is held by the same Pipeline, under its `transform` key. `cl
 clyote create stage -s github-issues --kind transform
 ```
 
-The lines it adds to `pipeline.yaml` begin with these; `properties` goes on with every column of the stream:
+These are the first lines it adds to `pipeline.yaml`. The table has the columns the SQL gives, so editing the query is enough:
 
 ```yaml
 transform:
@@ -118,13 +119,6 @@ transform:
         sql: sql/issues_clean.sql
         primary_key:
           - id
-        schema:
-          type: object
-          properties:
-            assignees:
-              type:
-                - string
-                - "null"
 ```
 
 and `pipelines/github-issues/sql/issues_clean.sql` holds a query to edit: rename, cast and filter the columns of the relation `issues`, which is the raw rows.
@@ -132,7 +126,7 @@ and `pipelines/github-issues/sql/issues_clean.sql` holds a query to edit: rename
 ```sql
 -- Starter SQL of a transform stage for stream `issues`. Edit freely: rename, cast and filter columns.
 -- `issues` is the raw relation: the rows the raw pipeline committed.
--- `assignees`, `labels`, `milestone`, `pull_request`, `user`: arrays, objects and mixed types arrive as JSON text, and the schema declares them as strings.
+-- `assignees`, `labels`, `milestone`, `pull_request`, `user`: arrays, objects and mixed types arrive as JSON text.
 SELECT
   "assignees",
   "author_association",
@@ -178,33 +172,10 @@ From the repository root:
 # 1. Build the cloud-free binary (features: http, duckdb, localfs).
 cargo build --release --locked -p clyote --no-default-features --features local
 
-# 2. Copy the GitHub manifest into a project and write the Pipeline document.
-mkdir -p target/quickstart/manifests/github target/quickstart/pipelines/github-issues-duckdb
-cp sources/github/0.1.0/manifest.yaml target/quickstart/manifests/github/manifest.yaml
-
-cat > target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml <<'EOF'
-api_version: clyote/v1
-kind: pipeline
-id: github-issues-duckdb
-
-extract:
-  source:
-    manifest: github
-    config:
-      owner: rust-lang
-      repositories:
-        - log
-  destination:
-    manifest: duckdb
-    config:
-      path: github.duckdb
-  streams:
-    - name: issues
-      sync_mode: incremental
-  output:
-    write_mode: append_deduped
-    table_prefix: clyote
-EOF
+# 2. Make the project, which brings the published GitHub manifest, and a Pipeline into DuckDB.
+./target/release/clyote create pipeline github-issues-duckdb --source github --stream issues:incremental \
+  --destination duckdb --yes \
+  --source-value owner=rust-lang --source-value 'repositories=["log"]' --dir target/quickstart
 
 # 3. Validate the Pipeline and the manifest offline.
 ./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
@@ -212,13 +183,28 @@ EOF
 # 4. Read a few sample pages and check them against the schema. Writes nothing.
 ./target/release/clyote sample target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
-# 5. Load the issues of rust-lang/log into github.duckdb, beside the Pipeline.
+# 5. Load the issues of rust-lang/log into github-issues-duckdb.duckdb, beside the Pipeline.
 ./target/release/clyote run target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 ```
 
-Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/quickstart/pipelines/github-issues-duckdb/github.duckdb "SELECT count(*) FROM clyote_issues"`.
+Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). A released `clyote` counts the rows with [`clyote query`](../reference/cli.md#clyote-query), and the build of step 1 does too once `transform` is added to its `--features`:
 
-The `source.manifest` id resolves to `manifests/<id>/manifest.yaml` inside the project (the folder above `pipelines/`). A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](../../sources/github/0.1.0/manifest.yaml) is written from GitHub's public documentation.
+```sh
+clyote query target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml "SELECT count(*) AS n FROM issues"
+```
+
+`source.manifest: official:github@0.1.0` is one version of the published manifest, at `manifests/official/github/0.1.0/manifest.yaml` inside the project (the folder above `pipelines/`); a plain id, as `my-api`, is `manifests/my-api/manifest.yaml`. A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](https://github.com/clyote/clyote-sources/tree/main/github) is published in `clyote/clyote-sources` and written from GitHub's public documentation.
+
+## Schedule it with cron
+
+A pipeline name is looked up in the folder the command starts in, and cron starts in your home folder: go to the project first, or give the path of the file. `command -v clyote` prints the path of the program, which cron may not find by its name.
+
+```
+# Every day at 06:00
+0 6 * * * cd "$HOME/loads" && /usr/local/bin/clyote run sales >> clyote.log 2>&1
+```
+
+Cron passes almost no environment, so a secret set only in your shell is not there. Put it in the project's `.env`, and add `--dotenv` when the command says the file is not read for the destination.
 
 ## Guarantees
 

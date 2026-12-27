@@ -975,6 +975,33 @@ impl Template {
     pub(crate) fn uses_engine(&self) -> bool {
         self.0.iter().any(|part| matches!(part, Part::Engine(_)))
     }
+    /// The step of a plain `response` path that asks a list with items for a name: the list,
+    /// as `data.boards`, and the name. Such a path reads nothing on any page. `None` for every
+    /// other template, and for a path that reads through.
+    pub(crate) fn name_asked_of_a_list(&self, response: &Value) -> Option<(String, String)> {
+        let [Part::Expression(Expr::Page(PageRoot::Response, segments))] = self.0.as_slice() else {
+            return None;
+        };
+        let mut value = response;
+        let mut walked: Vec<&str> = Vec::new();
+        for segment in segments {
+            let next = match (segment, value) {
+                (Segment::Key(key), Value::Object(object)) => object.get(key),
+                (Segment::Key(key), Value::Array(items)) => match syntax::list_position(key) {
+                    Some(index) => items.get(index),
+                    None if items.is_empty() => None,
+                    None => return Some((walked.join("."), key.clone())),
+                },
+                (Segment::Index(index), Value::Array(items)) => items.get(*index),
+                _ => None,
+            };
+            value = next?;
+            if let Segment::Key(key) = segment {
+                walked.push(key);
+            }
+        }
+        None
+    }
     /// Evaluate a template from [`Template::parse_page`] against one page.
     pub(crate) fn page_value(&self, context: &Context<'_>, page: &Page<'_>) -> Result<Value> {
         match self.0.as_slice() {

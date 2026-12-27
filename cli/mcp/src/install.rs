@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use crate::confine::{ARGUMENT_INVALID, Workdir, too_broad};
 use crate::{
     AUDIT_LOG_EXPOSED, AUDIT_LOG_REQUIRED, NOT_A_REFERENCE, ServerOptions, WORKDIR_INVALID,
-    WORKSPACE_FOLDER, guard,
+    WORKSPACE_FOLDER, guard, needs_workdir,
 };
 pub(crate) use clients::Client;
 use clients::{Comments, Config, Entry, Scope, starts_this_server};
@@ -82,6 +82,9 @@ pub(crate) struct Install {
     client: Option<Client>,
     #[command(flatten)]
     at: Where,
+    /// With --force: replace the entry, and keep an agent file that differs from this version.
+    #[arg(long = "keep-agent-files")]
+    keep_agent_files: bool,
     #[command(flatten)]
     server: ServerOptions,
 }
@@ -325,7 +328,7 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
         let Some(root) = &workdir else {
             return Err(Failure::new(
                 WORKDIR_INVALID,
-                "--allow-effects needs --workdir DIR, so that you choose what the server may change.",
+                needs_workdir(options.audit_log.is_some()),
             ));
         };
         let Some(log) = &options.audit_log else {
@@ -893,6 +896,9 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
             files::read(&target).map_err(|message| Failure::new(CONFIG_UNEDITABLE, message))?;
         match existing {
             Some(existing) if existing == *text => {}
+            Some(_) if command.keep_agent_files => {
+                lines.push(format!("Kept {path}, which differs from this version."));
+            }
             Some(_) if !at.force => {
                 lines.push(format!(
                     "Kept {path}, which differs from this version. Add --force to replace it."
@@ -918,6 +924,9 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
         let still = set_by_others(&config, client, now.as_deref(), &at.name, &entry);
         notes.extend(also_sets(others.intersection(&still)));
     }
+    if !entry.effects {
+        notes.extend(let_it_write(host, client, command, &entry));
+    }
     let changed = !same || !written.is_empty();
     lines.extend(notes.iter().cloned());
     let value = json!({
@@ -926,6 +935,70 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
         "command": ran, "agent_files": written, "notes": notes,
     });
     Ok(Outcome { lines, value })
+}
+
+/// The last lines of an entry that only reads: the command that lets the agent write and load,
+/// whole, with every option of this entry kept.
+fn let_it_write(host: &Host, client: Client, command: &Install, entry: &Entry) -> [String; 2] {
+    let workdir = command
+        .server
+        .workdir
+        .as_ref()
+        .map(|given| host.cwd.join(given))
+        .unwrap_or_else(|| host.cwd.clone());
+    let workdir = workdir
+        .canonicalize()
+        .ok()
+        .filter(|root| !too_broad(root, host.home.as_deref()));
+    // The log given, unless a tool could change it where it is.
+    let log = command
+        .server
+        .audit_log
+        .as_ref()
+        .zip(workdir.as_ref())
+        .and_then(|(log, root)| {
+            Workdir::resolve(&root.join(log)).filter(|log| !log.starts_with(root))
+        })
+        .or_else(|| {
+            host.home
+                .as_ref()
+                .map(|home| home.join(format!("{}-mcp-audit.jsonl", product::binary::CLI)))
+        });
+    let mut args = vec![client.id().to_owned()];
+    if command.at.scope() == Scope::Project {
+        args.push("--project".to_owned());
+    }
+    if command.at.name != product::NAME {
+        args.extend(["--name".to_owned(), command.at.name.clone()]);
+    }
+    let shown_path = |path: Option<PathBuf>, otherwise: &str| {
+        path.map_or_else(|| otherwise.to_owned(), |path| path.display().to_string())
+    };
+    args.extend(["--workdir".to_owned(), shown_path(workdir, "DIR")]);
+    args.push("--allow-effects".to_owned());
+    args.extend(["--audit-log".to_owned(), shown_path(log, "FILE")]);
+    let mut kept = entry.args.iter().skip_while(|arg| *arg == "mcp");
+    while let Some(arg) = kept.next() {
+        if matches!(arg.as_str(), "--workdir" | "--audit-log") {
+            kept.next();
+        } else {
+            args.push(arg.clone());
+        }
+    }
+    // The entry that is there now differs from the new one.
+    args.push("--force".to_owned());
+    // What a person wrote into the agent files of the project stays.
+    if command.at.scope() == Scope::Project {
+        args.push("--keep-agent-files".to_owned());
+    }
+    [
+        "Your agent can read and check. To let it write and load:".to_owned(),
+        format!(
+            "  {} install {}",
+            product::command::MCP,
+            shown(&args[0], &args[1..])
+        ),
+    ]
 }
 
 /// The names of what the entry `name` in `text` sets that writing `entry` would not: its other
@@ -1082,7 +1155,13 @@ fn notes(client: Client, scope: Scope, entry: &Entry, config: &Config) -> Vec<St
     };
     let mut notes: Vec<String> = scoped.map(str::to_owned).into_iter().collect();
     if !entry.args.iter().any(|arg| arg == "--secret-env") {
-        notes.push("A key, from a variable or a project's `.env`, is used only for a name listed with `--secret-env NAME`: install again with it and --force.".to_owned());
+        let again = match scope {
+            Scope::Project => "--force and --keep-agent-files",
+            Scope::User => "--force",
+        };
+        notes.push(format!(
+            "A key, from a variable or a project's `.env`, is used only for a name listed with `--secret-env NAME`: install again with it and {again}."
+        ));
     }
     if spec.variables_by_hand && !entry.env_names.is_empty() {
         notes.push(format!(

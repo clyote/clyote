@@ -141,6 +141,19 @@ pub struct RunOutputs {
 /// Builds a secret backend on demand. A destination that needs none never calls it.
 pub type SecretSource<'a> = &'a dyn Fn() -> Result<Box<dyn SecretBackend>, &'static str>;
 
+/// The key of the stream `loaded` selects first. A repair loads one stream, and the checks of its
+/// columns read the schema of that stream.
+#[must_use]
+pub fn repaired_stream(loaded: &ValidatedConfiguration) -> String {
+    loaded
+        .plan
+        .selected_stream_descriptors()
+        .into_iter()
+        .next()
+        .map(|stream| stream.stream_key)
+        .unwrap_or_default()
+}
+
 /// The run-time behavior of one registered destination. Every method except `run`
 /// and `describe_outputs` has a default that suits a destination without that feature.
 pub trait DestinationRuntime: Send + Sync {
@@ -318,6 +331,37 @@ pub trait DestinationRuntime: Send + Sync {
         Ok(())
     }
 
+    /// The table that holds the rows of `stream_key`, for a destination that keeps each stream in
+    /// a table of a database that [`open_tables`](Self::open_tables) reads.
+    fn table_name(&self, _loaded: &ValidatedConfiguration, _stream_key: &str) -> Option<String> {
+        None
+    }
+
+    /// Whether [`open_tables`](Self::open_tables) reads the rows of this destination.
+    fn reads_tables(&self) -> bool {
+        false
+    }
+
+    /// Opens the committed tables of the destination for reading only, for `query` and `export`:
+    /// nothing is created, claimed or written. `Ok(None)` when nothing was ever written.
+    ///
+    /// # Errors
+    /// A sentence that names the database and says why it could not be opened.
+    fn open_tables(
+        &self,
+        _loaded: &ValidatedConfiguration,
+    ) -> Result<Option<Box<dyn CommittedTables>>, String> {
+        Err("This destination type has no tables that can be read here.".to_owned())
+    }
+
+    /// Why the destination that `destination` names cannot be used now, in one or two sentences
+    /// that name the path or the `host:port` and the reason of the system. Asked after a failure
+    /// and by `check`; it writes nothing that stays and never names a secret value. `None` when
+    /// nothing is seen to be wrong with reaching it.
+    fn unreachable_reason(&self, _destination: &Value) -> Option<String> {
+        None
+    }
+
     /// Bounded live check. `secrets` builds a backend only when the destination needs one. A
     /// type with no check of its own answers [`Access::NotChecked`]: it is not a failure.
     fn check(
@@ -328,6 +372,33 @@ pub trait DestinationRuntime: Send + Sync {
     ) -> Result<Access, &'static str> {
         Ok(Access::NotChecked)
     }
+}
+
+/// The rows of one destination that keeps them in tables of a database, open for reading only.
+pub trait CommittedTables: Send {
+    /// The control records of the database: the commit pointer of each pipeline.
+    fn control(&mut self) -> &mut super::DestinationStore;
+
+    /// The columns of `table` as a JSON Schema object, the record's JSON column left out: it is
+    /// in every row. `None` when the database has no such table.
+    ///
+    /// # Errors
+    /// A sentence with no value of a row.
+    fn schema(&mut self, table: &str) -> Result<Option<Value>, String>;
+
+    /// The rows `table` holds.
+    ///
+    /// # Errors
+    /// A sentence with no value of a row.
+    fn rows(&mut self, table: &str) -> Result<u64, String>;
+
+    /// Some rows of `table` as JSON objects, from `from` (`None` at the start), and where the
+    /// next call starts; `None` there when no row is left. A page may be empty before the end.
+    ///
+    /// # Errors
+    /// A sentence with no value of a row.
+    fn page(&mut self, table: &str, from: Option<i64>)
+    -> Result<(Vec<Value>, Option<i64>), String>;
 }
 
 /// What a check of a destination found, when it refused nothing.
@@ -411,6 +482,14 @@ impl HttpPort for DynHttp<'_> {
     // Defaulted in the port: forwarded, so a recorder under this handle learns the token.
     fn credential_obtained(&mut self, value: &str) {
         self.0.credential_obtained(value);
+    }
+
+    fn may_pass_sample_window(&self, stream: &str) -> bool {
+        self.0.may_pass_sample_window(stream)
+    }
+
+    fn sample_window_passed(&mut self, stream: &str) {
+        self.0.sample_window_passed(stream);
     }
 
     // Defaulted in the port: forwarded, so a lazy body stays lazy.

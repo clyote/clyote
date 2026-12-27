@@ -1625,7 +1625,7 @@
             "inject_on_first_request": { "type": ["boolean", "null"] },
             "expression": { "type": "string" },
             "stop_condition": {
-              "description": "A page expression that ends the pagination after the page it holds for. Cursor, next_url, link_header, offset and page_number take it (a count strategy still also stops on an empty or short page).",
+              "description": "A page expression that ends the pagination after the page it holds for. Cursor, next_url, link_header, offset and page_number take it (offset and page_number also stop on an empty or short page, also when the condition is false).",
               "type": "string"
             },
             "start_page": { "type": "integer", "minimum": 0 },
@@ -1689,7 +1689,7 @@
               "additionalProperties": false,
               "properties": {
                 "after_records": {
-                  "description": "Records after which the read starts over.",
+                  "description": "Records after which the read starts over at the first page. The records already read would come again, so a window with that many records and another page after it fails (CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS): set it above what one window holds, or leave reset out.",
                   "type": "integer",
                   "minimum": 1
                 }
@@ -1787,6 +1787,7 @@
                       "minLength": 1
                     },
                     "inject_into": {
+                      "description": "Where the parent's value goes: a query parameter named param (the default, on a POST too), a header, or path, which adds nothing: a template of the path, a header or the body reads stream_partition.<param>.",
                       "enum": ["request_parameter", "header", "path"]
                     },
                     "incremental_dependency": { "type": "boolean" },

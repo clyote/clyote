@@ -220,6 +220,7 @@ pub struct ServeArgs {
 
 pub fn serve(args: &ServeArgs) -> ExitCode {
     clyote_core::secrets::dotenv::forbid();
+    clyote_core::official::never_download();
     match serve_inner(args) {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(code) => {

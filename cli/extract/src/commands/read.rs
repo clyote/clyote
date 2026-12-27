@@ -51,6 +51,7 @@ fn checked_read(args: ReadArgs) -> Result<(), Exit> {
     let mut clock = clyote_core::execution::SystemClock::default();
     let loaded = super::load_executable_source_pipeline_with_ports(
         args.pipeline.as_deref(),
+        None,
         clyote_core::LoadScope::Selected,
         &mut http,
         &mut secrets,

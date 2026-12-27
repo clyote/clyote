@@ -592,6 +592,40 @@ impl Telemetry {
         let _ = class;
     }
 
+    /// The span `clyote.source.pull` of a manifest a run downloaded before it could load, from
+    /// `started` to now, with the diagnostic code of one that failed. Nothing without the
+    /// feature or an exporter.
+    pub(crate) fn record_source_pull(
+        &self,
+        started: std::time::SystemTime,
+        failed: Option<&'static str>,
+    ) {
+        #[cfg(feature = "otel")]
+        if let Some(active) = &self.active {
+            use opentelemetry::trace::{Span, Status, Tracer};
+            let mut span = active.tracer.build_with_context(
+                active
+                    .tracer
+                    .span_builder(clyote_core::product::telemetry::SOURCE_PULL)
+                    .with_start_time(started),
+                &opentelemetry::Context::current(),
+            );
+            let outcome = if failed.is_some() {
+                "failed"
+            } else {
+                "succeeded"
+            };
+            span.set_attribute(opentelemetry::KeyValue::new("outcome", outcome));
+            if let Some(code) = failed {
+                span.set_attribute(opentelemetry::KeyValue::new("code", code));
+                span.set_status(Status::error(code));
+            }
+            span.end();
+        }
+        #[cfg(not(feature = "otel"))]
+        let _ = (started, failed);
+    }
+
     /// Records one start, skip or outcome of a pipeline a serve project hosts. Nothing without
     /// the feature or an exporter.
     pub(crate) fn record_serve(&self, pipeline_id: &str, class: &str, event: &'static str) {

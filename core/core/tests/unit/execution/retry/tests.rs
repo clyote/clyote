@@ -20,7 +20,7 @@ mod status_table_tests;
 mod substream_tests;
 use super::super::*;
 use super::render_config;
-use super::{Strategy, token_endpoint_rule};
+use super::{Strategy, next_try, token_endpoint_rule};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use std::{cell::RefCell, collections::BTreeMap, collections::VecDeque, rc::Rc, time::Duration};
@@ -1876,4 +1876,48 @@ fn response_budget_metadata_uses_current_status_and_actual_attempts() {
             assert_eq!(clock.elapsed_secs(), 0.0);
         }
     }
+}
+
+#[test]
+fn the_next_try_is_the_time_the_response_names_and_no_other() {
+    let now = DateTime::parse_from_rfc3339("2026-12-27T06:00:00Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    let next = |status: u16, headers: &[(&str, &str)]| {
+        next_try(
+            &HttpResponse {
+                status,
+                headers: headers
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                    .collect(),
+                body: Vec::new(),
+            },
+            now,
+        )
+        .map(|at| at.to_rfc3339())
+    };
+    let later = Some("2026-12-27T06:01:00+00:00".to_owned());
+    assert_eq!(next(403, &[("retry-after", "60")]), later);
+    assert_eq!(
+        next(
+            403,
+            &[
+                ("x-ratelimit-remaining", "0"),
+                ("x-ratelimit-reset", "1798351260")
+            ]
+        ),
+        later
+    );
+    assert_eq!(next(429, &[("ratelimit-reset", "60")]), later);
+    // A limit that is not used up says nothing about the next try.
+    assert_eq!(
+        next(
+            403,
+            &[("x-ratelimit-remaining", "12"), ("x-ratelimit-reset", "60")]
+        ),
+        None
+    );
+    assert_eq!(next(403, &[("x-ratelimit-reset", "60")]), None);
+    assert_eq!(next(429, &[]), None);
 }

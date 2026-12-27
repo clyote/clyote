@@ -47,7 +47,7 @@ The `destination` block of the Pipeline holds the server, the target and what is
 | `ssl_mode` | no | `verify-full` (default) requires TLS and checks the server certificate and host name. `disable` connects without TLS and is accepted only for a numeric loopback address. |
 | `table_prefix` | no | Default `clyote`. At most 64 characters, not starting with `_clyote_`. |
 | `write_mode` | no | `append`, `overwrite`, `append_deduped` or `overwrite_deduped`. Default `overwrite`. |
-| `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records, so an empty answer does not replace the table with nothing. Nothing of the run is written. Append modes are unchanged. Default `true`. Set `false` to allow an empty replacement. |
+| `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records, so an empty answer does not replace the table with nothing. A stream whose table does not exist or has no row is written empty instead. Nothing of a refused run is written. Append modes are unchanged. Default `true`. Set `false` to allow an empty replacement. |
 | `schema` | yes | The record schema; see [Types](#types). |
 
 TLS is required unless `ssl_mode` is `disable`, and the connection uses rustls with the
@@ -58,6 +58,8 @@ Use a dedicated database and an account that may read and write its tables and c
 tables in it. The destination never drops a table and never needs the privilege to.
 
 ## Tables
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
 
 All tables live in `database`.
 

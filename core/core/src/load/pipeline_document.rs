@@ -6,6 +6,8 @@
 //! A source manifest id resolves to `<bundle>/manifests/<id>/manifest.yaml` only, where the bundle is
 //! the parent of the nearest directory named `pipelines` above the Pipeline file. A destination
 //! manifest id resolves to the catalog compiled into the binary only.
+mod needs_destination;
+mod one_stream;
 use super::*;
 use crate::destinations::{DynClock, DynHttp, DynSecrets};
 use crate::document::parse_pipeline;
@@ -14,6 +16,8 @@ use crate::documents::{
     merge_pipeline_blocks,
 };
 use crate::sources::SourceType;
+use needs_destination::require_destination;
+pub use one_stream::load_pipeline_stream_for_source;
 
 /// How much of the source a load compiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,23 +314,9 @@ fn load_source_only(
         file_sha256: None,
         stage_home: None,
         table_home: None,
+        stage_inputs: Vec::new(),
         write_parallelism: 1,
     })
-}
-
-/// A Pipeline without a `destination` block is read, discovered, checked and sampled; a load
-/// that compiles what the destination writes needs the block.
-fn require_destination(merged: &Merged) -> Result<(), ValidationFailure> {
-    if merged.has_destination {
-        return Ok(());
-    }
-    let missing = ValidationFailure(vec![diagnostic(
-        "CLY-PIPELINE-DESTINATION-REQUIRED",
-        "pipeline",
-        "/destination",
-        "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote create pipeline --destination; list streams, sample and check need none.",
-    )]);
-    Err(written::authored(missing, merged.under_extract))
 }
 
 /// One read of a Pipeline file.
@@ -607,6 +597,13 @@ fn read_pipeline_blocks(
     // The blocks are read through the one resolver the MCP server confines paths with, so the load
     // and the confinement follow the same bundle and catalog rules.
     let resolved = resolve_pipeline_blocks(path, &pipeline);
+    // A published version the project does not hold is brought, and one that it holds is checked.
+    if let crate::official::SourceName::Official(official) =
+        crate::official::source_name(&ids.source)
+        && let Some(bundle) = bundle_root(path)
+    {
+        crate::official::ensure(&bundle, &official).map_err(|d| ValidationFailure(vec![d]))?;
+    }
     let manifest = existing_source_manifest(
         resolved
             .as_ref()
@@ -631,7 +628,7 @@ fn read_pipeline_blocks(
     // Where this Pipeline's secrets may come from besides the environment. Only a Pipeline read
     // from a file says so: a document built in memory is read with the folder of the one the
     // person named.
-    crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref());
+    crate::secrets::dotenv::pipeline_of(bundle_root(path).as_deref(), path);
     crate::settings::keep(crate::settings::of_pipeline(path)?);
     let destination_type = destination.map(|(_, connector)| {
         resolved
@@ -881,6 +878,12 @@ pub fn load_stage(
     pipeline["destination"] = json!({"manifest": destination_type, "config": config});
     let origin = canonical(&companion.origin)?;
     let pipeline = canonical(&pipeline)?;
+    // An output without a schema takes its columns from the SQL, which is planned over these.
+    let written = if tool == crate::transform::Tool::Transform && lacks_schema(entry.value) {
+        stage_inputs(path, tool, &id)
+    } else {
+        Vec::new()
+    };
     load_pipeline_with_family(
         &pipeline,
         path,
@@ -889,6 +892,7 @@ pub fn load_stage(
         "view",
     )
     .map(|mut loaded| {
+        loaded.stage_inputs = written;
         // A replacement is made of the whole of every input, so the run reads them from their
         // start and not from where the last one stopped.
         if let Some(replacement) = replacement {
@@ -907,6 +911,16 @@ pub fn load_stage(
             None => written::authored(failure, under_extract),
         }
     })
+}
+
+/// Whether an output of the stage names no `schema`.
+fn lacks_schema(stage: &Value) -> bool {
+    stage
+        .get("outputs")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(serde_json::Map::values)
+        .any(|output| output.get("schema").is_none())
 }
 
 /// Where the tables of the stage `id` of `tool` are published: beside the folders of the
@@ -1195,7 +1209,7 @@ fn check_block_values(
             _ => None,
         };
         found.extend(super::values::check_values(
-            id,
+            crate::official::id_of(id),
             schema,
             role,
             normalized.as_ref().unwrap_or(&config),
@@ -1264,9 +1278,14 @@ pub fn resolve_pipeline_blocks(
     })
 }
 
-/// `<bundle>/manifests/<id>/manifest.yaml` for a source manifest id, without checking existence.
+/// `<bundle>/manifests/<id>/manifest.yaml` for a source manifest id, and
+/// `<bundle>/manifests/official/<id>/<version>/manifest.yaml` for a published version, without
+/// checking existence.
 pub(super) fn resolve_source_manifest_path(pipeline: &Path, id: &str) -> Option<PathBuf> {
     let bundle = bundle_root(pipeline)?;
+    if let crate::official::SourceName::Official(official) = crate::official::source_name(id) {
+        return Some(bundle.join(official.manifest()));
+    }
     Some(bundle.join("manifests").join(id).join("manifest.yaml"))
 }
 
@@ -1284,14 +1303,51 @@ fn existing_source_manifest(resolved: Option<PathBuf>) -> Result<PathBuf, Diagno
         || std::fs::metadata(&manifest).is_ok_and(|metadata| metadata.is_file())
             && std::fs::File::open(&manifest).is_ok();
     if !readable {
+        let expected = "No manifest has this id: expected manifests/<id>/manifest.yaml beside the pipelines folder.";
+        let message = held_published(&manifest).map_or(expected, |official| {
+            crate::dynamic_message(
+                format!(
+                    "No manifest has this id: the project holds the published `{}`, which a Pipeline names as `{}`.",
+                    official.id,
+                    official.key()
+                ),
+                expected,
+            )
+        });
         return Err(diagnostic(
             "CLY-MANIFEST-NOT-FOUND",
             "pipeline",
             "/source/manifest",
-            "No manifest has this id: expected manifests/<id>/manifest.yaml beside the pipelines folder.",
+            message,
         ));
     }
     Ok(manifest)
+}
+
+/// The newest published version the project holds of the id that `manifest`, the path
+/// `<bundle>/manifests/<id>/manifest.yaml`, was looked for under.
+fn held_published(manifest: &Path) -> Option<crate::official::Official> {
+    let folder = manifest.parent()?;
+    let id = folder.file_name()?.to_str()?;
+    let versions = folder.parent()?.join(crate::official::FOLDER).join(id);
+    std::fs::read_dir(versions)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().join("manifest.yaml").is_file())
+        .filter_map(|entry| {
+            let version = entry.file_name().into_string().ok()?;
+            let numbers: Vec<u64> = version
+                .split('.')
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .ok()?;
+            Some((numbers, version))
+        })
+        .max()
+        .map(|(_, version)| crate::official::Official {
+            id: id.to_owned(),
+            version,
+        })
 }
 
 /// The destination manifest compiled into this binary under `id`, with the destination type it

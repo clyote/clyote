@@ -3,7 +3,7 @@ use std::ffi::OsString;
 
 use serde_json::{Map, Value};
 
-use super::{Tool, WRITE, run_spends};
+use super::{Tool, WRITE, run_spends, unlisted};
 use crate::confine::{ARGUMENT_INVALID, Refusal, Use};
 
 #[derive(Clone, Copy)]
@@ -198,29 +198,37 @@ impl<'a> Arguments<'a> {
         // A client that fills in every default sends `false` for a flag nobody gave: the rules below
         // read it as not given.
         let given = |name: &str| !matches!(arguments.get(name), None | Some(Value::Bool(false)));
-        // The published manifest is taken as it is.
-        if tool.name == "create_manifest" && given("from_registry") {
-            // Said as `false` too: the call would write what it was asked not to.
-            if arguments.contains_key(WRITE) {
-                return Err(invalid(
-                    WRITE,
-                    "Not with `from_registry`: it always writes.".into(),
-                ));
-            }
-            for other in [
-                "stream",
-                "records_path",
-                "primary_key",
-                "param",
-                "header",
-                "auth",
-                "auth_header",
-                "auth_param",
-                "documentation",
-            ] {
-                if given(other) {
-                    return Err(invalid(other, "Not with `from_registry`.".into()));
+        // The published manifest is copied as it is.
+        if tool.name == "create_manifest" {
+            let copy = ["from", "from_registry"]
+                .into_iter()
+                .find(|name| given(name));
+            if let Some(copy) = copy {
+                // Said as `false` too: the call would write what it was asked not to.
+                if arguments.contains_key(WRITE) {
+                    return Err(invalid(
+                        WRITE,
+                        format!("Not with `{copy}`: it always writes."),
+                    ));
                 }
+                for other in [
+                    "stream",
+                    "records_path",
+                    "primary_key",
+                    "param",
+                    "header",
+                    "auth",
+                    "auth_header",
+                    "auth_param",
+                    "documentation",
+                ] {
+                    if given(other) {
+                        return Err(invalid(other, format!("Not with `{copy}`.")));
+                    }
+                }
+            }
+            if !given("name") && !given("from") {
+                return Err(invalid("name", "Required without `from`.".into()));
             }
         }
         if tool.name == "publish_config" && given("version") && given("dir") {
@@ -256,11 +264,9 @@ impl<'a> Arguments<'a> {
             && given("force")
             && !writing(WRITE)
             && !writing("from_registry")
+            && !given("from")
         {
-            return Err(invalid(
-                "force",
-                "Give it with `write` or `from_registry`.".into(),
-            ));
+            return Err(invalid("force", "Give it with `write`.".into()));
         }
         // A stage reads rows already committed, or its input file: as the command, it takes neither
         // the pages nor the whole read of the source.
@@ -325,9 +331,14 @@ impl<'a> Arguments<'a> {
                 .filter(|name| given(name) && !replaces(name))
                 .count();
             if sources != 1 {
-                // Two sources of `create_manifest` mean that one of them is `from_registry`.
+                // Two sources of `create_manifest` mean that one of them copies a published one.
                 let message = if sources > 1 && tool.name == "create_manifest" {
-                    "`from_registry` takes neither `url` nor `from_openapi`.".to_owned()
+                    let copy = if given("from") {
+                        "from"
+                    } else {
+                        "from_registry"
+                    };
+                    format!("`{copy}` takes neither `url` nor `from_openapi`.")
                 } else {
                     one_of_rule(tool).unwrap_or_default()
                 };
@@ -383,6 +394,11 @@ pub(super) fn one_of_rule(tool: &Tool) -> Option<String> {
     } else {
         "exactly"
     };
-    let names: Vec<String> = tool.one_of.iter().map(|name| format!("`{name}`")).collect();
+    let names: Vec<String> = tool
+        .one_of
+        .iter()
+        .filter(|name| !unlisted(tool.name, name))
+        .map(|name| format!("`{name}`"))
+        .collect();
     (!names.is_empty()).then(|| format!("Give {count} one of {}.", names.join(" or ")))
 }

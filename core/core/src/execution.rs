@@ -45,7 +45,7 @@ pub(crate) mod concurrency;
 mod conditional_get;
 pub use conditional_get::take_not_modified;
 pub(crate) mod credentials;
-pub use credentials::credential_note;
+pub use credentials::{LIMIT_USED_UP, MAY_NOT_READ, credential_note};
 mod continuation;
 mod cursor;
 pub(crate) use cursor::{CURSOR_FORMAT_REFUSED, refused_format_path};
@@ -220,7 +220,7 @@ pub use schema_observation::{
 
 use runner::CommitPace;
 pub use runner::{
-    CursorBeyondCeiling, CursorValues, ExecutionOutcome, ExecutionReport,
+    CursorBeyondCeiling, CursorValues, DatesRead, ExecutionOutcome, ExecutionReport,
     PARTITION_STATE_EVICTION_WARNING, PartitionEvictions, RepairRunReport, RepairStop,
 };
 pub use source_job::{

@@ -28,6 +28,7 @@ impl DuckDbRecordSink {
         if !matches!(write_mode, WriteMode::Append | WriteMode::AppendDeduped) {
             return Err("checkpoint_unsupported".to_owned());
         }
+        let config = config.for_stream(&stream).into_owned();
         let connection = self
             .connection
             .lock()

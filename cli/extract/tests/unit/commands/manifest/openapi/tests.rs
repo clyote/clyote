@@ -294,3 +294,32 @@ fn a_text_of_the_document_reaches_a_gap_or_a_refusal_as_one_line() {
     let unresolved = resolve_ref(&document, &reference, &mut Vec::new()).unwrap_err();
     assert_eq!(unresolved, "unresolved $ref `#/a b`");
 }
+
+#[test]
+fn a_stream_is_named_after_its_path_and_the_old_name_still_selects_it() {
+    let list = || json!({"type": "array", "items": record()});
+    let one = document(json!({"/v1/orders": listing("listOrders", list())}));
+    let (manifest, _) = made("path-name", &one, &[]);
+    assert_eq!(manifest["streams"][0]["name"], "orders");
+    let (manifest, _) = made("old-name", &one, &["--stream", "listorders"]);
+    assert_eq!(manifest["streams"][0]["name"], "listorders");
+
+    // Two paths that end alike keep the names that tell them apart.
+    let two = document(json!({
+        "/open/items": listing("listOpen", list()),
+        "/sold/items": listing("listSold", list()),
+    }));
+    let (manifest, _) = made("alike", &two, &[]);
+    assert_eq!(manifest["streams"][0]["name"], "listopen");
+    assert_eq!(manifest["streams"][1]["name"], "listsold");
+}
+
+#[test]
+fn with_one_stream_the_records_path_is_the_field_alone() {
+    let envelope = json!({"type": "object", "properties": {
+        "data": {"type": "array", "items": record()},
+    }});
+    let one = document(json!({"/orders": listing("orders", envelope)}));
+    let (manifest, _) = made("field-alone", &one, &["--records-path", "data"]);
+    assert_eq!(manifest["streams"][0]["records_path"], json!(["data"]));
+}

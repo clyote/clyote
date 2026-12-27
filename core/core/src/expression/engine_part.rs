@@ -225,7 +225,7 @@ impl EnginePart {
         if charged > allowance {
             return Err(ExecutionError::Budget);
         }
-        let inputs = Self::inputs(context, Some(page))?;
+        let inputs = self.inputs(context, Some(page))?;
         let value = match self.program.evaluate(&inputs) {
             Ok(value) => value,
             Err(Failure::Budget) => return Err(ExecutionError::Budget),
@@ -242,7 +242,7 @@ impl EnginePart {
     }
 
     /// The names a template reads, from the context and, where there is one, the page.
-    fn inputs(context: &Context<'_>, page: Option<&Page<'_>>) -> Result<Inputs> {
+    fn inputs(&self, context: &Context<'_>, page: Option<&Page<'_>>) -> Result<Inputs> {
         let mut inputs = Inputs::new(context.now);
         // The page token is the request's, not part of the partition a template reads.
         let mut visible = context.partition.clone();
@@ -273,7 +273,11 @@ impl EnginePart {
             inputs.insert("raw_schema", from(page.record)?);
             inputs.insert("last_record", from(page.last_record)?);
             inputs.insert("value", from(page.last_record)?);
-            inputs.insert("response", from(page.response)?);
+            // The whole response is converted only for a template that reads it: this runs
+            // once for each record, and a page of records costs their square otherwise.
+            if self.facts().names.iter().any(|read| read == "response") {
+                inputs.insert("response", from(page.response)?);
+            }
             inputs.insert(
                 "headers",
                 Headers::value(page.headers).map_err(|_| invalid())?,
@@ -302,7 +306,7 @@ impl EnginePart {
     /// A lone `{{ expression }}` keeps its type, anything else is text. A name or key that is not
     /// there, used as a value, is "no value".
     pub(super) fn evaluate(&self, context: &Context<'_>, page: Option<&Page<'_>>) -> Result<Value> {
-        self.evaluate_with(&Self::inputs(context, page)?)
+        self.evaluate_with(&self.inputs(context, page)?)
     }
 
     /// The caller supplies the sanitized URL only for response predicates.
@@ -312,7 +316,7 @@ impl EnginePart {
         page: &Page<'_>,
         request_url: &str,
     ) -> Result<Value> {
-        let mut inputs = Self::inputs(context, Some(page))?;
+        let mut inputs = self.inputs(context, Some(page))?;
         inputs.insert("request_url", Engine::from(request_url));
         self.evaluate_with(&inputs)
     }
@@ -327,7 +331,7 @@ impl EnginePart {
     }
 
     pub(super) fn render(&self, context: &Context<'_>, page: Option<&Page<'_>>) -> Result<String> {
-        match self.program.render(&Self::inputs(context, page)?) {
+        match self.program.render(&self.inputs(context, page)?) {
             Ok(text) => Ok(text),
             Err(Failure::Undefined) => Ok(String::new()),
             Err(Failure::Budget) => Err(ExecutionError::Budget),

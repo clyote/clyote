@@ -3,13 +3,13 @@ use super::types::{Column, ColumnKind, identifier_error, project_columns};
 use clyote_core::commit::{SourceSyncMode, WriteMode};
 use clyote_core::destinations::{
     self, DestinationContract, DestinationRegistration, LoadedDestination, RegistrationError,
-    StreamSelection,
+    StreamSchemas, StreamSelection,
 };
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::postgres_contract::PostgresSslMode;
 use clyote_core::{Diagnostic, ValidatedConfiguration};
 use serde_json::Value;
-use std::{any::Any, net::IpAddr, sync::Arc};
+use std::{any::Any, borrow::Cow, net::IpAddr, sync::Arc};
 
 pub(crate) const DESTINATION_TYPE: &str = "postgres";
 /// The prefix of the terminal records this destination keeps in its control table. The command
@@ -33,6 +33,7 @@ pub(crate) const SUPPORTED_FIELDS: &[&str] = &[
     "write_mode",
     "reject_empty_overwrite",
     "schema",
+    "stream_schemas",
 ];
 
 /// The control table every pipeline of one target schema shares. A stream table cannot take
@@ -69,6 +70,8 @@ pub struct DestinationConfig {
     /// records. Append modes are unchanged.
     pub reject_empty_overwrite: bool,
     pub schema: Value,
+    /// The schema of each stream that has columns of its own.
+    pub stream_schemas: StreamSchemas,
 }
 
 fn integer(
@@ -105,6 +108,21 @@ fn simple_name(value: &str, max: usize) -> bool {
             .next()
             .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// What is wrong at `path` of `destination`, said for the fields a file written by hand gets
+/// wrong.
+fn refusal_words(path: &str, destination: &Value) -> &'static str {
+    match path {
+        "/write_mode" => {
+            "write_mode of a PostgreSQL destination is append, overwrite, append_deduped or overwrite_deduped."
+        }
+        "/ssl_mode" if destination["ssl_mode"] == "disable" => {
+            "ssl_mode: disable is taken only for a server on this machine, as the password would cross the network in the clear: remove ssl_mode, or write verify-full."
+        }
+        "/ssl_mode" => "ssl_mode of a PostgreSQL destination is verify-full or disable.",
+        _ => "PostgreSQL destination configuration or schema is invalid.",
+    }
 }
 
 impl DestinationConfig {
@@ -183,6 +201,9 @@ impl DestinationConfig {
             .ok_or_else(|| "/schema".to_owned())?;
         jsonschema::validator_for(&schema).map_err(|_| "/schema".to_owned())?;
         project_columns(&schema)?;
+        let stream_schemas = StreamSchemas::parse(object, |schema| {
+            jsonschema::validator_for(schema).is_ok() && project_columns(schema).is_ok()
+        })?;
         Ok(Self {
             host: host.to_owned(),
             port: u16::try_from(port).map_err(|_| "/port".to_owned())?,
@@ -197,7 +218,19 @@ impl DestinationConfig {
             write_mode: write_mode.to_owned(),
             reject_empty_overwrite,
             schema,
+            stream_schemas,
         })
+    }
+
+    /// The settings as they stand for one stream: its own schema when it has one.
+    pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        match self.stream_schemas.of(stream) {
+            Some(schema) => Cow::Owned(Self {
+                schema: schema.clone(),
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
     }
 
     /// The columns of every stream table. Validated by [`Self::parse`].
@@ -243,12 +276,13 @@ impl DestinationConfig {
     /// The identity of what a run publishes, recorded in its terminal record. It covers where the
     /// rows land and how, not how to reach the server.
     pub(crate) fn commit_identity(&self) -> Result<String, String> {
-        let config = serde_json::json!({
+        let mut config = serde_json::json!({
             "target_schema": self.target_schema,
             "table_prefix": self.table_prefix,
             "write_mode": self.write_mode,
             "schema": self.schema,
         });
+        self.stream_schemas.add_to(&mut config);
         let canonical = serde_json_canonicalizer::to_string(&config)
             .map_err(|_| "destination_identity_invalid".to_owned())?;
         Ok(clyote_core::digest::sha256_hex(canonical.as_bytes()))
@@ -470,7 +504,8 @@ impl DestinationContract for PostgresDestinationContract {
                     "table_prefix": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,32}$", "default": "clyote"},
                     "write_mode": {"type": "string", "default": "overwrite"},
                     "reject_empty_overwrite": {"type": "boolean", "default": true},
-                    "schema": {"type": "object"}
+                    "schema": {"type": "object"},
+                    "stream_schemas": {"type": "object", "additionalProperties": {"type": "object"}}
                 }
             }
         });
@@ -485,18 +520,23 @@ impl DestinationContract for PostgresDestinationContract {
         let config = match DestinationConfig::parse(destination) {
             Ok(config) => config,
             Err(path) => {
+                let words = refusal_words(&path, destination);
                 return vec![diagnostic(
                     "CLY-POSTGRES-DESTINATION-INVALID",
                     "destination",
                     path,
-                    "PostgreSQL destination configuration or schema is invalid.",
+                    words,
                 )];
             }
         };
-        let columns = config.columns().unwrap_or_default();
         streams
             .iter()
             .filter_map(|stream| {
+                let of_stream = stream
+                    .name
+                    .as_deref()
+                    .map_or(Cow::Borrowed(&config), |name| config.for_stream(name));
+                let columns = of_stream.columns().unwrap_or_default();
                 let source_mode = match stream.sync_mode.as_deref()? {
                     "full_refresh" => SourceSyncMode::FullRefresh,
                     "incremental" => SourceSyncMode::Incremental,
@@ -535,7 +575,7 @@ impl DestinationContract for PostgresDestinationContract {
                     Ok(Some(paths)) if !paths.is_empty() => {
                         if paths.iter().any(|path| {
                             !clyote_core::mapping::primary_key_paths_exist(
-                                &config.schema,
+                                &of_stream.schema,
                                 std::slice::from_ref(path),
                             )
                         }) {
@@ -566,7 +606,8 @@ impl DestinationContract for PostgresDestinationContract {
                     )),
                 }
                 if let Some(cursor) = &stream.cursor {
-                    let declared = clyote_core::dedup::declared_cursor(&config.schema, &cursor.field);
+                    let declared =
+                        clyote_core::dedup::declared_cursor(&of_stream.schema, &cursor.field);
                     if let Some(error) = cursor.typing_diagnostic(declared) {
                         errors.push(error);
                     }
@@ -578,11 +619,12 @@ impl DestinationContract for PostgresDestinationContract {
 
     fn load(&self, destination: &Value) -> Result<Arc<dyn LoadedDestination>, Diagnostic> {
         let config = DestinationConfig::parse(destination).map_err(|path| {
+            let words = refusal_words(&path, destination);
             diagnostic(
                 "CLY-POSTGRES-DESTINATION-INVALID",
                 "destination",
                 path,
-                "PostgreSQL destination configuration or schema is invalid.",
+                words,
             )
         })?;
         let identity = config.output_identity().map_err(|path| {
@@ -621,6 +663,10 @@ impl LoadedPostgresDestination {
 impl LoadedDestination for LoadedPostgresDestination {
     fn output_identity(&self) -> OutputIdentity {
         self.identity.clone()
+    }
+
+    fn stream_output_identity(&self, stream: &str) -> Option<OutputIdentity> {
+        self.config.for_stream(stream).output_identity().ok()
     }
 
     fn write_mode(&self, source_mode: SourceSyncMode) -> Result<WriteMode, Diagnostic> {

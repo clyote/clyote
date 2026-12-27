@@ -179,7 +179,12 @@ impl<'de, F: FnMut(Value) -> Result<(), ExecutionError>> Visitor<'de> for Select
             return ItemsArrayVisitor { walk: self.walk }.visit_seq(sequence);
         };
         // `value_at_path` reads a key as an index into an array, and nothing else. Probes do not
-        // reach into arrays, so the selected element is walked without any.
+        // reach into arrays, so the selected element is walked without any; a list that a probe
+        // meets keeps only that it holds items.
+        let probed = self.at.filter(|at| match at.node {
+            ProbeNode::Branch(below) | ProbeNode::Paths { named: below, .. } => !below.is_empty(),
+            _ => false,
+        });
         let wanted = head.parse::<usize>().ok();
         let mut index = 0usize;
         loop {
@@ -200,6 +205,12 @@ impl<'de, F: FnMut(Value) -> Result<(), ExecutionError>> Visitor<'de> for Select
                     .is_some()
             };
             if !more {
+                if let Some(at) = probed
+                    && index > 0
+                {
+                    at.sink
+                        .store(self.location.as_slice(), Value::Array(vec![Value::Null]));
+                }
                 return Ok(());
             }
             index += 1;
@@ -301,6 +312,21 @@ impl<'de> DeserializeSeed<'de> for ProbeSeed<'_> {
     }
 }
 
+/// Discard a list under the strict rules, and say whether it holds any item.
+fn discard_list<'de, A>(mut items: A, guard: &RetainedGuard) -> Result<bool, A::Error>
+where
+    A: SeqAccess<'de>,
+{
+    let mut any = false;
+    while items
+        .next_element_seed(StrictDiscardSeed { guard })?
+        .is_some()
+    {
+        any = true;
+    }
+    Ok(any)
+}
+
 /// A value under a probe that continues through it. An object is walked with the probes below its
 /// keys; every other value is discarded exactly as [`StrictDiscardVisitor`] discards it.
 struct ProbeVisitor<'a> {
@@ -348,11 +374,18 @@ impl<'de> Visitor<'de> for ProbeVisitor<'_> {
         StrictDiscardVisitor { guard: self.guard }.visit_string(value)
     }
 
+    /// A list where the probes expect an object: nothing below it is kept, only that it holds
+    /// items, so that a cursor path that meets it is refused as on a page held whole.
     fn visit_seq<A>(self, sequence: A) -> Result<Self::Value, A::Error>
     where
         A: SeqAccess<'de>,
     {
-        StrictDiscardVisitor { guard: self.guard }.visit_seq(sequence)
+        if discard_list(sequence, self.guard)? {
+            self.probes
+                .sink
+                .store(self.location.as_slice(), Value::Array(vec![Value::Null]));
+        }
+        Ok(())
     }
 
     fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
@@ -450,7 +483,13 @@ impl<'de> Visitor<'de> for EnvelopeVisitor<'_> {
     where
         A: SeqAccess<'de>,
     {
-        StrictDiscardVisitor { guard: self.guard }.visit_seq(sequence)
+        let probed = matches!(self.probes.node, ProbeNode::Paths { .. });
+        if discard_list(sequence, self.guard)? && probed {
+            self.probes
+                .sink
+                .store(self.location.as_slice(), Value::Array(vec![Value::Null]));
+        }
+        Ok(())
     }
 
     fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>

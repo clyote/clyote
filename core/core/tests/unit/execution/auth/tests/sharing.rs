@@ -423,7 +423,7 @@ fn matching_nested_declarations_reuse_tokens_but_same_provider_distinct_scopes_d
         if distinct {
             assert!(
                 http.form(2)
-                    .contains(&("scopes".into(), "different-scope".into()))
+                    .contains(&("scope".into(), "different-scope".into()))
             );
         }
     }

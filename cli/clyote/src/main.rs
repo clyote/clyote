@@ -9,7 +9,9 @@
 //!    that a variable overrides, to the executable the companion lookup finds.
 //!
 //! One process runs one surface: the panic hook, the log level and the telemetry providers are
-//! set once. Nothing else lives here; each surface is a library.
+//! set once. Around the surface, a person at a terminal may be told once a day that something
+//! newer exists ([`clyote_extract::UpdateNotice`]). Nothing else lives here; each surface is a
+//! library.
 #[cfg(test)]
 #[path = "../tests/unit/dispatch.rs"]
 mod tests;
@@ -104,7 +106,8 @@ fn main() -> ExitCode {
     let mut args: Vec<OsString> = std::env::args_os().collect();
     // Another command of this executable started it; anything else is what a person or a
     // program typed, which reaches no command that only such a child runs.
-    if args.get(1).is_some_and(|word| word == forward::CHILD) {
+    let child = args.get(1).is_some_and(|word| word == forward::CHILD);
+    if child {
         args.remove(1);
     } else if let Some(code) = clyote_runtime::cli::refuse_child_command(&args) {
         return code;
@@ -113,12 +116,17 @@ fn main() -> ExitCode {
     // this function returns.
     clyote_extract::install_config_location();
     let _copy = clyote_runtime::config_location::Cleanup;
-    match route(args, |word| entry(word).is_some(), overridden) {
+    // The line is for a person, after the command: it changes neither what the command does nor
+    // how it ends.
+    let notice = clyote_extract::UpdateNotice::start(&args, child);
+    let code = match route(args, |word| entry(word).is_some(), overridden) {
         Route::Surface(word, args) => match entry(word) {
             Some(run) => run(args),
             // `route` selects only a surface this build holds.
             None => clyote_runtime::exit::command_not_compiled(binary::CLI, word, word, false),
         },
         Route::Extract(args) => clyote_extract::run(args),
-    }
+    };
+    notice.say();
+    code
 }

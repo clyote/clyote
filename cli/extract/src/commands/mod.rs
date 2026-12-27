@@ -27,6 +27,7 @@ pub(crate) mod manifest;
 mod needed;
 mod notify;
 pub(crate) mod nulls;
+pub(crate) mod official;
 pub(crate) mod open;
 mod parallel;
 pub(crate) mod pipeline;
@@ -56,11 +57,17 @@ mod source_failure;
 pub(crate) mod source_index;
 #[cfg(feature = "http")]
 mod source_pull;
+pub(crate) mod source_record;
 pub(crate) mod stages;
 pub(crate) mod state;
 pub(crate) mod state_show;
 pub(crate) mod status;
 pub(crate) mod telemetry;
+#[cfg(feature = "http")]
+pub(crate) mod update;
+#[cfg(not(feature = "http"))]
+#[path = "update_not_built.rs"]
+pub(crate) mod update;
 pub(crate) mod validate;
 pub(crate) mod values;
 pub(crate) mod webhook;
@@ -185,6 +192,7 @@ pub(crate) fn load_executable_stream_with_ports(
 /// `check`, `sample`): a Pipeline without a `destination` block loads its source side alone.
 pub(crate) fn load_executable_source_pipeline_with_ports(
     pipeline: Option<&Path>,
+    stream: Option<&str>,
     scope: clyote_core::LoadScope,
     http: &mut dyn clyote_core::execution::HttpPort,
     secrets: &mut dyn clyote_core::execution::SecretPort,
@@ -193,16 +201,18 @@ pub(crate) fn load_executable_source_pipeline_with_ports(
 ) -> Result<clyote_core::ValidatedConfiguration, clyote_core::ValidationFailure> {
     let pipeline = selected_pipeline(pipeline)?;
     crate::register_for_validation()?;
-    let mut loaded = clyote_core::load_pipeline_for_source(
-        &pipeline,
-        scope,
-        Some(clyote_core::LoadPorts {
-            http,
-            secrets,
-            clock,
-            limits,
-        }),
-    )?;
+    let ports = Some(clyote_core::LoadPorts {
+        http,
+        secrets,
+        clock,
+        limits,
+    });
+    let mut loaded = match stream {
+        Some(stream) => {
+            clyote_core::load_pipeline_stream_for_source(&pipeline, scope, ports, stream)?
+        }
+        None => clyote_core::load_pipeline_for_source(&pipeline, scope, ports)?,
+    };
     if loaded.destination_type.is_empty() {
         if loaded.plan.source_type() == clyote_core::sources::SourceType::API.as_str()
             && let Some(message) = clyote_core::adapters::source_not_compiled()

@@ -84,6 +84,31 @@ mod root_type;
 pub(crate) use registry::{SPEC_FIELDS, component_fields, inert_metadata, inert_stray_field};
 pub(crate) use root_type::infer_root_type;
 
+/// The refusal of a record filter that reads a `config` key nobody set, which says how to write
+/// a key that may be left out.
+fn unset_filter_key(
+    template: &crate::expression::Template,
+    context: &Audit<'_>,
+    path: &str,
+) -> Diagnostic {
+    let key = template
+        .required_config_keys()
+        .into_iter()
+        .find(|key| !context.config.contains_key(key) && !context.secrets.contains(key))
+        .unwrap_or_default();
+    diagnostic(
+        "CLY-MANIFEST-COMPONENT-UNSUPPORTED",
+        "source",
+        path,
+        crate::dynamic_message(
+            format!(
+                "The record filter reads `config.{key}`, which the Pipeline does not set: write `config.get('{key}')`, which is empty when the key is left out, or set the key."
+            ),
+            "The record filter reads a config key that the Pipeline does not set: write config.get('key'), or set the key.",
+        ),
+    )
+}
+
 fn audit_value(
     value: &Value,
     path: &str,
@@ -318,6 +343,9 @@ fn audit_value(
                     // integer else 3`), and the compiler resolves it against the real config.
                     let normalizing = path.starts_with("/spec/config_normalization_rules/")
                         || kind == Some("ConcurrencyLevel");
+                    if kind == Some("RecordFilter") && missing(&template) {
+                        return Err(unset_filter_key(&template, context, path));
+                    }
                     if !normalizing
                         && (missing(&template)
                             || template
@@ -450,6 +478,77 @@ fn audit_value(
         _ => {}
     }
     Ok(())
+}
+
+/// The templates a lowered manifest runs over each record, read as the load of a Pipeline reads
+/// them, so that `validate manifest`, which has no Pipeline, refuses the same forms. What a
+/// template reads of the config is left to the load.
+pub fn check_record_templates(lowered: &Value) -> Vec<Diagnostic> {
+    let mut found = Vec::new();
+    record_templates(lowered, "", "", &mut found);
+    found
+}
+
+fn record_templates(value: &Value, path: &str, stream: &str, found: &mut Vec<Diagnostic>) {
+    match value {
+        Value::Object(object) => {
+            let stream = match object.get("name").and_then(Value::as_str) {
+                Some(name) if object.contains_key("reader") => name,
+                _ => stream,
+            };
+            let kind = object.get("type").and_then(Value::as_str);
+            for (key, child) in object {
+                // A dynamic stream's templates are filled in before they are read.
+                if key == "dynamic_streams" || key == "$params" {
+                    continue;
+                }
+                let path = format!("{path}/{key}");
+                if matches!(kind, Some("FieldAdd" | "FieldSpec" | "RecordFilter"))
+                    && let Some(parse) = record_template_parser(kind, key)
+                    && let Some(text) = child.as_str()
+                    && !(key == "condition" && text.trim().is_empty())
+                {
+                    if let Err(error) = parse(text) {
+                        found.push(refused_record_template(&error, &path, stream, text));
+                    }
+                    continue;
+                }
+                record_templates(child, &path, stream, found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                record_templates(item, &format!("{path}/{index}"), stream, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn refused_record_template(
+    error: &crate::execution::ExecutionError,
+    path: &str,
+    stream: &str,
+    text: &str,
+) -> Diagnostic {
+    let code = if matches!(error, crate::execution::ExecutionError::TemplateUnsupported) {
+        crate::clyote_template::TEMPLATE_UNSUPPORTED
+    } else {
+        "CLY-MANIFEST-COMPONENT-UNSUPPORTED"
+    };
+    let shown: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let shown: String = shown.chars().take(120).collect();
+    diagnostic(
+        code,
+        "source",
+        path,
+        crate::dynamic_message(
+            format!(
+                "Stream `{stream}`: `{shown}` cannot run over a record: it uses a name, filter, test or method that is not there. Rewrite it."
+            ),
+            "A record template of the manifest uses a name, filter, test or method that is not there. Rewrite it.",
+        ),
+    )
 }
 
 type TemplateParser =

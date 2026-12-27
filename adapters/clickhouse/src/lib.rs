@@ -38,4 +38,5 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "reject_empty_overwrite",
     "use_json_type",
     "require_strict_lease",
+    "stream_schemas",
 ];

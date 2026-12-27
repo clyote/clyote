@@ -75,7 +75,7 @@ Every exception needs four things: the advisory ID or license, the crate, a reas
   ignore = ["RUSTSEC-YYYY-NNNN"]
   ```
 
-- Advisory, in `osv-scanner.toml`, which the OpenSSF Scorecard reads. After `effectiveUntil` the advisory counts again:
+- Advisory, in `osv-scanner.toml`, which the OpenSSF Scorecard reads. An advisory of a crate that `dev/fuzz/Cargo.lock` holds goes in `dev/fuzz/osv-scanner.toml` too. After `effectiveUntil` the advisory counts again:
 
   ```toml
   [[IgnoredVulns]]

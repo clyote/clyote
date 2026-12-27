@@ -440,45 +440,16 @@ fn every_release_build_names_the_existing_product_dockerfile() {
     assert_eq!(count, 2);
 }
 
+/// No source manifest of `sources/` enters the image: the program holds the copies of the source
+/// types under `packaged/`, and no manifest of an API is in the repository.
 #[test]
-fn only_checksum_reviewed_manifests_enter_the_image_context() {
-    use sha2::{Digest, Sha256};
-    use std::collections::BTreeSet;
-    let root = workspace_root();
-    let ignore = fs::read_to_string(root.join(".dockerignore")).unwrap();
-    let mut exceptions = BTreeSet::new();
-    for rule in ignore
-        .lines()
-        .skip_while(|rule| *rule != "sources/*")
-        .skip(1)
-    {
-        if let Some(path) = rule.strip_prefix("!sources/") {
-            // A directory re-included on the way to a file names no manifest itself, and the index
-            // is the list of digests, not a manifest: `shipped_sources` checks it against the files.
-            if !["image-manifest-allowlist.sha256", "index.json"].contains(&path)
-                && !path.ends_with('/')
-            {
-                exceptions.insert(format!("sources/{path}"));
-            }
-        } else if rule.starts_with('!') {
-            assert!(rule.starts_with("!dev/") || rule.starts_with("!docs/"));
-        }
-    }
-    let allowlist =
-        fs::read_to_string(root.join("sources/image-manifest-allowlist.sha256")).unwrap();
-    let mut approved = BTreeSet::new();
-    for entry in allowlist
-        .lines()
-        .filter(|s| !s.is_empty() && !s.starts_with('#'))
-    {
-        let (digest, path) = entry.split_once("  ").unwrap();
-        assert_eq!(
-            hex::encode(Sha256::digest(fs::read(root.join(path)).unwrap())),
-            digest
-        );
-        approved.insert(path.to_owned());
-    }
-    assert_eq!(exceptions, approved);
+fn no_source_manifest_enters_the_image_context() {
+    let ignore = fs::read_to_string(workspace_root().join(".dockerignore")).unwrap();
+    assert!(docker_ignored(&ignore, "sources/postgres/manifest.yaml"));
+    assert!(!docker_ignored(
+        &ignore,
+        "cli/extract/packaged/sources/postgres/manifest.yaml"
+    ));
 }
 
 /// The `.dockerignore` rules, applied the way Docker applies them: patterns are relative to the
@@ -638,10 +609,6 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
         "deploy/dependency-skeleton.py".into(),
         "deploy/third-party-notices.py".into(),
         "docs/compatibility/THIRD_PARTY_NOTICES.md".into(),
-        // cli/extract/build.rs: the manifest allowlist, the manifests it names, the index of the
-        // published versions and the schemas.
-        "sources/image-manifest-allowlist.sha256".into(),
-        "sources/index.json".into(),
         "engine/enrich/registry/diagnostics.tsv".into(),
         "schemas/clyote-manifest.schema.json".into(),
         "schemas/clyote-pipeline.schema.json".into(),
@@ -657,15 +624,6 @@ fn every_file_the_image_build_reads_is_in_the_docker_context() {
         }
     }
     assert!(count > 0, "the destination catalog is empty");
-    // cli/extract/build.rs: every manifest of the allowlist.
-    let allowlist =
-        fs::read_to_string(root.join("sources/image-manifest-allowlist.sha256")).unwrap();
-    for entry in allowlist
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        needed.push(entry.split_once("  ").unwrap().1.to_owned());
-    }
     // cli/extract/build.rs: every schema of schemas/.
     for entry in fs::read_dir(root.join("schemas")).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();

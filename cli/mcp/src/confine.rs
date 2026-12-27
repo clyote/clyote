@@ -46,7 +46,7 @@ const COMPANION_SOURCES: [&str; 3] = ["view", "files", "derived"];
 /// a host the document names, and no tool here reaches one.
 const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 /// The destination types `export` and `query` read.
-const EXPORT_DESTINATIONS: [&str; 2] = ["gcs", "local"];
+const EXPORT_DESTINATIONS: [&str; 3] = ["duckdb", "gcs", "local"];
 /// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
 /// gets no secret value and only the Google Cloud credential settings, so a store that needs more
 /// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself, and so is the
@@ -210,6 +210,30 @@ pub(crate) fn too_broad(root: &Path, home: Option<&Path>) -> bool {
             .is_some_and(|home| home == root)
 }
 
+/// A path that starts with `~` is refused: write it in full.
+pub(crate) fn not_from_home(text: &str, argument: &str) -> Result<(), Refusal> {
+    if text.starts_with('~') {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            argument,
+            "A path that starts with `~` is refused: write it in full.",
+        ));
+    }
+    Ok(())
+}
+
+/// `refusal` of the `path` of a destination, naming that path. A secret or an address, which can
+/// hold a password, is not repeated.
+fn named_destination(mut refusal: Refusal, section: &str, path: &str) -> Refusal {
+    if refusal.code == PATH_OUTSIDE && section == "config" && !path.contains("://") {
+        refusal.message = format!(
+            "`{}`, the `path` of the destination, leaves the working directory the server was started with.",
+            path.escape_debug()
+        );
+    }
+    refusal
+}
+
 /// `path` as the operating system reads it: each existing component has its symbolic links
 /// followed before the next one is applied, so `link/..` is the parent of the link's target and
 /// not the directory that holds the link. The components after the first one that does not exist
@@ -302,6 +326,7 @@ impl Workdir {
                 "A path is a non-empty string.",
             ));
         }
+        not_from_home(text, argument)?;
         // A storage or web address is no path of the working directory.
         if text.contains("://") {
             return Err(outside());
@@ -566,8 +591,10 @@ impl Workdir {
                 .and_then(|map| map.get("path"))
                 .and_then(Value::as_str)
             {
-                self.inside(directory, path, argument)?;
-                self.inside(&self.root, path, argument)?;
+                // The file is named: a Pipeline inside can name a destination that is not.
+                self.inside(directory, path, argument)
+                    .and_then(|_| self.inside(&self.root, path, argument))
+                    .map_err(|refusal| named_destination(refusal, section, path))?;
                 if destination_type == "local" {
                     let root = self.inside(directory, path, argument)?;
                     self.local_store(&root, argument)?;
@@ -737,6 +764,17 @@ mod tests {
     }
 
     #[test]
+    fn a_path_that_starts_with_a_tilde_is_refused() {
+        let (_dir, workdir) = sandbox("tilde");
+        for text in ["~", "~/x.duckdb", "~data.duckdb"] {
+            let refusal = workdir.inside(workdir.root(), text, "/p").unwrap_err();
+            assert_eq!(refusal.code, ARGUMENT_INVALID, "{text}");
+            assert!(refusal.message.contains("write it in full"), "{text}");
+        }
+        assert!(workdir.inside(workdir.root(), "data/~x", "/p").is_ok());
+    }
+
+    #[test]
     fn a_path_inside_is_accepted_relative_or_absolute() {
         let (dir, workdir) = sandbox("inside");
         std::fs::write(dir.join("work/nested/pipeline.yaml"), "id: a\n").unwrap();
@@ -862,6 +900,20 @@ mod tests {
                 "{destination}"
             );
         }
+        let path = bundle(
+            &dir,
+            "",
+            "",
+            API,
+            "  manifest: local\n  config:\n    path: ../../outside/data\n",
+        );
+        assert_eq!(
+            workdir
+                .pipeline(&path, "/c", Use::Write)
+                .unwrap_err()
+                .message,
+            "`../../outside/data`, the `path` of the destination, leaves the working directory the server was started with."
+        );
     }
 
     #[cfg(unix)]

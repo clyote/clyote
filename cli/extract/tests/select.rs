@@ -2,6 +2,8 @@
 //! several pipelines. A project is made as a person makes it, with `create pipeline`; nothing here
 //! reaches a source.
 #![cfg(all(feature = "http", feature = "localfs", feature = "gcs"))]
+#[path = "support/registry.rs"]
+mod registry;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -26,8 +28,8 @@ impl Said {
 }
 
 impl Project {
-    /// A project with the pipelines `customers` and `orders`, from the shipped manifest `pokeapi`,
-    /// into a local directory.
+    /// A project with the pipelines `customers` and `orders`, from the published manifest
+    /// `pokeapi` of the test registry, into a local directory.
     fn two() -> Self {
         let path = std::env::temp_dir().join(format!(
             "clyote-select-{}-{}",
@@ -62,6 +64,7 @@ impl Project {
             .args(arguments)
             .current_dir(&self.0)
             .env("CLYOTE_CONFIG_DIR", self.0.join("config-root"))
+            .env(registry::VARIABLE, registry::url())
             .stdin(Stdio::null())
             .output()
             .expect("clyote starts");
@@ -122,6 +125,15 @@ fn a_command_of_one_pipeline_refuses_two_and_a_part_it_does_not_take() {
         stream.stderr.contains("cannot run one stream alone yet"),
         "{}",
         stream.all()
+    );
+
+    let flag = project.run(&["run", "orders", "--stream", "pokemon"]);
+    assert_eq!(flag.code, Some(64), "{}", flag.all());
+    assert!(
+        flag.stderr
+            .contains("`sample PIPELINE --stream NAME` reads one"),
+        "{}",
+        flag.all()
     );
 
     let unknown = project.run(&["run", "-s", "orders", "nothing"]);

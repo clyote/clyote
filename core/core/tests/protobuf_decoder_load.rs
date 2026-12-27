@@ -148,3 +148,24 @@ fn a_decoder_without_a_message_is_refused() {
     let descriptor = feed_descriptor();
     assert!(load("no-message", &manifest("feed.pb", ""), Some(&descriptor)).is_err());
 }
+
+/// A manifest downloaded with its descriptor is checked before either is written: `create pipeline`
+/// holds both at their paths, in a folder that does not exist yet.
+#[test]
+fn a_descriptor_held_with_its_manifest_is_read_before_it_is_written() {
+    common::register_objects();
+    let path = stage("held", &manifest("feed.pb", FEED), None);
+    let project = path.parent().unwrap().parent().unwrap();
+    let folder = project.join("manifests/snapshots");
+    let bytes = std::fs::read(folder.join("manifest.yaml")).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let held = clyote_core::candidate::hold([
+        (folder.join("manifest.yaml"), bytes),
+        (folder.join("feed.pb"), feed_descriptor()),
+    ]);
+    clyote_core::load_pipeline(&path, clyote_core::LoadScope::All, None)
+        .map(|_| ())
+        .unwrap_or_else(|failure| panic!("{failure}"));
+    assert!(!folder.exists(), "the load wrote nothing");
+    drop(held);
+}

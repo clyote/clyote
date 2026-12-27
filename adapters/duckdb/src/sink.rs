@@ -38,6 +38,9 @@ pub struct DuckDbRecordSink {
     required_cursors: BTreeMap<usize, (clyote_core::dedup::CursorColumn, bool)>,
     /// Set when the connection commits per checkpoint.
     checkpoint_commit: Option<(DestinationConfig, String)>,
+    /// Two streams of the run, or one and a table of the adapter, have one table name: no row
+    /// is taken.
+    table_name_conflict: bool,
     /// Set for a repair run: each window commits its rows and the repair's progress in one
     /// transaction.
     repair_commit: Option<RepairCommit>,
@@ -178,6 +181,7 @@ impl DuckDbRecordSink {
             require_primary_keys: false,
             required_cursors: BTreeMap::new(),
             checkpoint_commit: None,
+            table_name_conflict: false,
             repair_commit: None,
             checkpointed: BTreeMap::new(),
             windows_remaining: false,
@@ -337,6 +341,7 @@ impl DuckDbRecordSink {
             "{durable}.{}",
             quote_identifier(&config.table_name(&stream))
         );
+        let config = config.for_stream(&stream).into_owned();
         ensure_output_table(
             &transaction,
             &durable,
@@ -547,11 +552,30 @@ impl DuckDbRecordSink {
         self
     }
 
+    /// Refuse the first row of a run whose streams cannot each have a table of their own, so
+    /// that no window commit mixes two of them before the publication finds it out.
+    #[must_use]
+    pub(crate) fn with_table_names(mut self, config: &DestinationConfig) -> Self {
+        self.table_name_conflict = table_names_conflict(config, self.stream_names.values());
+        self
+    }
+
+    fn refuse_table_names(&self) -> bool {
+        if self.table_name_conflict {
+            crate::refusal::note("table_name_conflict");
+        }
+        self.table_name_conflict
+    }
+
     /// Enforce explicitly required typed cursors before staging. Optional cursor
     /// columns retain their existing nullable ranking behavior.
-    pub fn with_required_cursors(mut self, schema: &Value) -> Self {
-        let required = schema.get("required").and_then(Value::as_array);
+    pub(crate) fn with_required_cursors(mut self, config: &DestinationConfig) -> Self {
         for (index, field) in &self.cursor_fields {
+            let schema = match self.stream_names.get(index) {
+                Some(stream) => config.stream_schemas.of(stream).unwrap_or(&config.schema),
+                None => &config.schema,
+            };
+            let required = schema.get("required").and_then(Value::as_array);
             if let Some(field) = field
                 && required.is_some_and(|required| required.iter().any(|name| name == field))
                 && let Some(kind) = clyote_core::dedup::declared_cursor(schema, field)
@@ -570,6 +594,25 @@ impl DuckDbRecordSink {
         }
         self
     }
+}
+
+/// Stream names are flattened into table names, so two streams, or one stream and the adapter's
+/// own control and state tables, can map to the same table. DuckDB identifiers are
+/// case-insensitive.
+fn table_names_conflict<'a>(
+    config: &DestinationConfig,
+    streams: impl IntoIterator<Item = &'a String>,
+) -> bool {
+    let mut reserved = vec![
+        "clyote_control_objects".to_owned(),
+        format!("{}__clyote_state", config.table_prefix).to_lowercase(),
+    ];
+    reserved.extend(crate::staging::RESERVED_TABLES.map(str::to_owned));
+    let mut tables = std::collections::BTreeSet::new();
+    streams.into_iter().any(|stream| {
+        let table = config.table_name(stream).to_lowercase();
+        reserved.contains(&table) || !tables.insert(table)
+    })
 }
 
 impl clyote_core::execution::RecordSink for DuckDbRecordSink {
@@ -663,6 +706,9 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> Result<Option<u64>, clyote_core::execution::ExecutionError> {
+        if self.refuse_table_names() {
+            return Err(clyote_core::execution::ExecutionError::Sink);
+        }
         self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
             .map_err(|code| match code.as_str() {
                 "commit_outcome_unknown" => {
@@ -681,7 +727,7 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
         stream_index: usize,
         records: &[Value],
     ) -> Result<(), clyote_core::execution::ExecutionError> {
-        if !self.stream_names.contains_key(&stream_index) {
+        if !self.stream_names.contains_key(&stream_index) || self.refuse_table_names() {
             return Err(clyote_core::execution::ExecutionError::Sink);
         }
         if self.require_primary_keys
@@ -935,20 +981,8 @@ impl StagedRun {
         }) {
             return Err("cursor_state_invalid".to_owned());
         }
-        // Stream names are flattened into table names, so two streams, or one
-        // stream and the adapter's own control and state tables, can map to
-        // the same table. DuckDB identifiers are case-insensitive.
-        let mut reserved = vec![
-            "clyote_control_objects".to_owned(),
-            format!("{}__clyote_state", config.table_prefix).to_lowercase(),
-        ];
-        reserved.extend(crate::staging::RESERVED_TABLES.map(str::to_owned));
-        let mut tables = std::collections::BTreeSet::new();
-        for stream in self.stream_names.values() {
-            let table = config.table_name(stream).to_lowercase();
-            if reserved.contains(&table) || !tables.insert(table) {
-                return Err("table_name_conflict".to_owned());
-            }
+        if table_names_conflict(config, self.stream_names.values()) {
+            return Err("table_name_conflict".to_owned());
         }
         let mut connection = self
             .connection
@@ -1023,12 +1057,13 @@ impl StagedRun {
                 .map_err(|_| "write_mode_unsupported".to_owned())?;
             let output_table =
                 format!("{durable}.{}", quote_identifier(&config.table_name(stream)));
+            let of_stream = config.for_stream(stream);
             ensure_output_table(
                 &transaction,
                 &durable,
                 &output_table,
                 &config.table_name(stream),
-                config,
+                &of_stream,
                 stream,
                 self.evolutions
                     .get(stream)
@@ -1041,6 +1076,7 @@ impl StagedRun {
                     |row| row.get(0),
                 )
                 .map_err(|_| "database_read_failed".to_owned())?;
+            // An empty answer is refused only for the rows it would take away.
             if config.reject_empty_overwrite.unwrap_or(true)
                 && source_records == 0
                 && self.checkpointed.get(index).copied().unwrap_or(0) == 0
@@ -1048,12 +1084,14 @@ impl StagedRun {
                     write_mode,
                     WriteMode::Overwrite | WriteMode::OverwriteDeduped
                 )
+                && holds_rows(&transaction, &output_table)?
             {
+                clyote_core::destinations::note_empty_overwrite(stream, "its table", true);
                 return Err("empty_overwrite_rejected".to_owned());
             }
             let winners = apply_stage(
                 &transaction,
-                config,
+                &of_stream,
                 &durable,
                 &output_table,
                 stream,
@@ -1098,7 +1136,7 @@ impl StagedRun {
             }
             external_outputs.push(ExternalCommittedOutput {
                 stream: stream.clone(),
-                identity: config
+                identity: of_stream
                     .output_identity()
                     .map_err(|_| "destination_identity_invalid".to_owned())?,
                 target: ExternalTableRef {
@@ -1208,4 +1246,15 @@ impl StagedRun {
             record,
         })
     }
+}
+
+/// Whether the table holds a row.
+fn holds_rows(connection: &Connection, table: &str) -> Result<bool, String> {
+    connection
+        .query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table})"),
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| "database_read_failed".to_owned())
 }

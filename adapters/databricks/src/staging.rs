@@ -21,7 +21,8 @@ use crate::planner::{Column, ORDINAL, stage_schema, table_columns};
 /// The common writer adds the `_clyote_record_json` column itself.
 pub(crate) struct Sink<O: ObjectPort> {
     inner: ParquetRecordSink<O>,
-    columns: Vec<Column>,
+    /// The columns of each stream index.
+    columns: BTreeMap<usize, Vec<Column>>,
     primary_keys: BTreeMap<usize, Vec<String>>,
     /// The stream key of each stream index: the key of its durable context.
     stream_keys: BTreeMap<usize, String>,
@@ -103,6 +104,14 @@ impl<O: ObjectPort> Sink<O> {
         stream_keys: BTreeMap<usize, String>,
         buffer: usize,
     ) -> Result<Self, ExecutionError> {
+        let columns: BTreeMap<usize, Vec<Column>> = stream_keys
+            .iter()
+            .map(|(index, key)| (*index, config.columns_of(key).into_owned()))
+            .collect();
+        let schemas = columns
+            .iter()
+            .map(|(index, columns)| (*index, stage_schema(&table_columns(columns))))
+            .collect();
         let inner = ParquetRecordSink::new(
             store,
             config.prefix.clone(),
@@ -112,10 +121,11 @@ impl<O: ObjectPort> Sink<O> {
             &stage_schema(&table_columns(&config.columns)),
             BatchLimits::run_default(),
         )?
+        .with_stream_schemas(&schemas)?
         .with_buffer_limit(buffer)?;
         Ok(Self {
             inner,
-            columns: config.columns.clone(),
+            columns,
             primary_keys,
             stream_keys,
             contexts: BTreeMap::new(),
@@ -150,6 +160,7 @@ impl<O: ObjectPort> RecordSink for Sink<O> {
             .and_then(|key| self.contexts.get(key))
             .ok_or(ExecutionError::Sink)?;
         let offset = usize::try_from(context.record_offset).map_err(|_| ExecutionError::Sink)?;
+        let columns = self.columns.get(&index).ok_or(ExecutionError::Sink)?;
         for record in records {
             let ordinal = self.ordinals.entry(index).or_default();
             let position = usize::try_from(*ordinal)
@@ -158,7 +169,7 @@ impl<O: ObjectPort> RecordSink for Sink<O> {
                 .ok_or(ExecutionError::Sink)?;
             *ordinal = ordinal.checked_add(1).ok_or(ExecutionError::Sink)?;
             let mapped = staged_row(
-                &self.columns,
+                columns,
                 self.primary_keys.get(&index),
                 record,
                 index,

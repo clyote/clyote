@@ -152,9 +152,9 @@ impl Refresh {
         safe_url(&template.render(context)?)
     }
 
-    /// The token request: the standard fields, then `scopes` (one pair per
-    /// scope), then `refresh_request_body` extras the standard fields do not
-    /// already set. Beside it, the assertion it signed, a credential until it expires.
+    /// The token request: the standard fields, then `scope` (one field, the
+    /// `scopes` joined by spaces, RFC 6749 3.3), then `refresh_request_body` extras the standard
+    /// fields do not already set. A manifest that writes `scope` itself in the body wins. Beside it, the assertion it signed, a credential until it expires.
     fn request(&self, context: &Context<'_>) -> Result<(HttpRequest, Option<String>)> {
         let credential = |key: &str| {
             if key.is_empty() {
@@ -181,8 +181,8 @@ impl Refresh {
         for (name, key) in self.client.iter().flatten() {
             pairs.push((name.clone(), credential(key)?));
         }
-        for scope in &self.scopes {
-            pairs.push(("scopes".into(), scope.clone()));
+        if !self.scopes.is_empty() && !self.body.iter().any(|(name, _)| name == "scope") {
+            pairs.push(("scope".into(), self.scopes.join(" ")));
         }
         let standard: BTreeSet<String> = pairs.iter().map(|(name, _)| name.clone()).collect();
         for (name, template) in &self.body {
@@ -991,6 +991,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         {
             diagnostic.action = SourceHttpAction::Fail;
             diagnostic.category = SourceHttpFailureCategory::ConfigError;
+        }
+        if !(200..300).contains(&response.status) {
+            diagnostic.source_message = self.usage.secrets().answer(&response, &request);
         }
         let contextualize = |error: ExecutionError| error.with_http_diagnostic(diagnostic.clone());
         if !(200..300).contains(&response.status) {

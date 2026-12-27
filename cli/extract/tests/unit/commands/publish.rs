@@ -150,3 +150,103 @@ fn a_project_of_manifests_with_wrong_settings_is_not_published() {
     let failure = wrong_settings(&wrong.0).unwrap();
     assert_eq!(failure.0[0].path, "/unknown");
 }
+
+/// A published file changed by hand stops the publication: what a run reads is the published one.
+#[test]
+fn a_changed_file_of_a_published_version_is_not_published() {
+    let folder = std::env::temp_dir().join(format!("clyote-publish-{}", uuid::Uuid::new_v4()));
+    let write = |relative: &str, text: &str| {
+        let path = folder.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let manifest = "id: items\n";
+    write(
+        "pipelines/p/pipeline.yaml",
+        "kind: pipeline\nsource:\n  manifest: official:items@0.1.0\n",
+    );
+    write("manifests/official/items/0.1.0/manifest.yaml", manifest);
+    write(
+        "manifests/official/items/0.1.0/registry.json",
+        &serde_json::json!({"schema_version": 1, "sources": {"items": {"versions": [{
+            "version": "0.1.0",
+            "files": [{
+                "path": "items/0.1.0/manifest.yaml",
+                "sha256": clyote_core::digest::sha256_hex(manifest.as_bytes()),
+            }],
+        }]}}})
+        .to_string(),
+    );
+    assert!(bring_sources(&folder).is_ok());
+    write("manifests/official/items/0.1.0/manifest.yaml", "id: mine\n");
+    assert_eq!(
+        bring_sources(&folder).unwrap_err().code,
+        "CLY-SOURCE-OFFICIAL-EDITED"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_first_version_with_a_published_source_says_who_to_update_first() {
+    let plain = files(&[("pipelines/orders.yaml", "a")]);
+    let published = files(&[
+        ("pipelines/orders.yaml", "a"),
+        ("manifests/official/pokeapi/0.1.0/manifest.yaml", "b"),
+    ]);
+    assert_eq!(
+        first_published_source(&published, Some((3, &plain))).as_deref(),
+        Some(
+            "this is the first version here with a published source. A release before 0.1.2 refuses the whole version, every pipeline of it: update everything that reads this location first. `publish config --version 3` goes back."
+        )
+    );
+    // Nothing was published before: there is no version to go back to.
+    let said = first_published_source(&published, None).expect("a first version");
+    assert!(said.ends_with("reads this location first."), "{said}");
+    assert_eq!(
+        first_published_source(&published, Some((4, &published))),
+        None
+    );
+    assert_eq!(first_published_source(&plain, Some((3, &published))), None);
+}
+
+/// `--plan` writes nothing: a version the project lacks goes into a copy, and the plan lists it.
+#[test]
+fn a_plan_brings_a_missing_version_into_a_copy() {
+    let folder = std::env::temp_dir().join(format!("clyote-publish-{}", uuid::Uuid::new_v4()));
+    let pipeline = folder.join("pipelines/p/pipeline.yaml");
+    std::fs::create_dir_all(pipeline.parent().unwrap()).unwrap();
+    std::fs::write(
+        &pipeline,
+        "kind: pipeline\nsource:\n  manifest: official:items@0.1.0\n",
+    )
+    .unwrap();
+
+    let lacking = lacking_sources(&folder).unwrap();
+    assert_eq!(lacking.len(), 1);
+    let collected = files::collect(&folder).unwrap();
+    let manifest = "id: items\n";
+    let brought = with_sources(&folder, &collected.files, &lacking, |copy, official| {
+        let version = copy.join(official.folder());
+        std::fs::create_dir_all(&version).unwrap();
+        std::fs::write(version.join("manifest.yaml"), manifest).unwrap();
+        let record = serde_json::json!({"schema_version": 1, "sources": {"items": {"versions": [{
+            "version": "0.1.0",
+            "files": [{
+                "path": "items/0.1.0/manifest.yaml",
+                "sha256": clyote_core::digest::sha256_hex(manifest.as_bytes()),
+            }],
+        }]}}});
+        std::fs::write(version.join("registry.json"), record.to_string()).unwrap();
+        Ok(())
+    });
+    let Ok(files) = brought else {
+        panic!("the copy is collected");
+    };
+    assert!(files.contains_key("manifests/official/items/0.1.0/manifest.yaml"));
+    assert!(
+        !folder.join("manifests").exists(),
+        "the project is not written"
+    );
+    assert!(!folder.join("product.lock").exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}

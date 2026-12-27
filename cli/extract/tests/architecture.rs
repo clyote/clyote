@@ -627,6 +627,12 @@ const CORE_PROVIDER_WORDS: &[&str] = &[
 /// Recorded core provider lines: (file, word, exact line count, unit that removes them).
 const CORE_PROVIDER_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
     (
+        "core/core/src/destinations/reach.rs",
+        "postgres",
+        1,
+        "follow-up: each database runtime gives its own host and port",
+    ),
+    (
         "core/core/src/lib.rs",
         "postgres",
         1,
@@ -4252,7 +4258,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        228,
+        226,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];
@@ -4977,6 +4983,7 @@ const SPLIT_CONTRACT: &[&str] = &[
     "more_pages",
     "notify",
     "object_failure",
+    "official",
     "output_contract",
     "overlay",
     "parallel",
@@ -5159,6 +5166,9 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::maintenance",
     "clyote_core::mapping",
     "clyote_core::object_failure",
+    // A service tells itself and its children to download no published source. The load of a
+    // Pipeline links the module anyway.
+    "clyote_core::official",
     "clyote_core::output_contract",
     "clyote_core::parse_strict_json",
     "clyote_core::parse_written_json",

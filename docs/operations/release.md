@@ -64,7 +64,6 @@ Then:
 - Add a third line to `SOURCE.txt` when the tag did not exist yet (for example `The tag did not exist when this was taken: this is the release commit on main`).
 - Move every `UNRELEASED` entry of `ALLOWED_BREAKING` in `schema_snapshot.rs` to `release: "X.Y.Z"`: the break shipped with that release. The list is otherwise left alone.
 - Never edit a snapshot folder afterwards: `a_snapshot_is_the_files_its_digests_name` fails when a file is not the one its digest names. A tool that rewrites files across the repository (a rename, a formatter) must skip `core/core/tests/golden/schema-snapshot/`.
-- A manifest in `sources/index.json` whose `min_clyote` is `X.Y.Z` is checked against `X.Y.Z/clyote-manifest.schema.json` from then on (see [the sources index](../reference/sources/README.md)).
 
 ## Dry run
 

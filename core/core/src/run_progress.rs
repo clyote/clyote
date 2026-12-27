@@ -261,6 +261,21 @@ pub fn take_read() -> BTreeMap<String, u64> {
 }
 
 thread_local! {
+    static SINCE: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Note where each incremental stream of the run this thread is executing began to read, by stream
+/// label, for [`take_since`]: a stream that read from the start is not listed. No record stores it.
+pub fn note_since(since: BTreeMap<String, String>) {
+    SINCE.with(|last| *last.borrow_mut() = since);
+}
+
+/// The words of [`note_since`], taken. `clyote run` takes them as it takes [`take`].
+pub fn take_since() -> BTreeMap<String, String> {
+    SINCE.with(|last| std::mem::take(&mut *last.borrow_mut()))
+}
+
+thread_local! {
     static COMMITTED_ROWS: Cell<bool> = const { Cell::new(false) };
 }
 

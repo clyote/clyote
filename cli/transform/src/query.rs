@@ -1,7 +1,8 @@
 //! `clyote query`: one `SELECT` over the committed tables of a Pipeline, which are its selected
 //! streams and the tables its transform and enrich stages write. Each table the SQL names is read
 //! from the destination it was committed to, object by object, with the engine and the limits of a
-//! transform stage.
+//! transform stage. A destination that keeps its rows in database tables hands them to the same
+//! engine page by page, so the SQL is one dialect everywhere and the database never sees it.
 //!
 //! It only reads: no lease is taken, no cursor moves, nothing is written, no model is called and
 //! nothing is sent to the source. A limit that is passed refuses the query, so a result is never
@@ -17,16 +18,20 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use clyote_core::commit::{
-    CommitControlPort, CommitError, MAX_OBJECT_BYTES, MAX_OBJECT_DECODE_MEMORY_BYTES,
-    MAX_OBJECT_RECORDS, ObjectRef,
+    CommitControlPort, CommitError, CommitPointer, MAX_OBJECT_BYTES,
+    MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef,
 };
-use clyote_core::destinations::{DestinationStore, StoreAccess, StoreRefusal, StoreRequest};
+use clyote_core::destinations::{
+    CommittedTables, DestinationStore, StoreAccess, StoreRefusal, StoreRequest,
+};
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
 use clyote_core::product::command::CLI;
 use clyote_core::transform::Tool;
 use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
-use clyote_runtime::derived::convert::{batches_to_rows, committed_batches, empty_batch};
+use clyote_runtime::derived::convert::{
+    batches_to_rows, committed_batches, empty_batch, rows_batch,
+};
 use clyote_runtime::exit::{EXIT_RUN_FAILED, EXIT_SUCCESS, operator_commit_error};
 use clyote_runtime::result::{Console, Process, print_run_error, start_failed};
 use clyote_runtime::{limits, load, pipeline_arg, resources, table};
@@ -117,6 +122,8 @@ enum Place {
 struct Table {
     name: String,
     place: Place,
+    /// The name the destination gives the table, when that is another one.
+    alias: Option<String>,
 }
 
 impl Table {
@@ -239,6 +246,64 @@ impl Relation for CommittedTable {
             },
         ))
     }
+}
+
+/// The tables of one database, opened once for all the tables a query reads from it.
+type Database = Arc<Mutex<Box<dyn CommittedTables>>>;
+
+/// The rows of one committed table of a database, read while a query asks for them.
+#[derive(Clone)]
+struct DatabaseTable {
+    database: Database,
+    name: Arc<str>,
+    columns: Arc<Value>,
+    schema: SchemaRef,
+}
+
+impl Relation for DatabaseTable {
+    fn schema(&self) -> SchemaRef {
+        Arc::clone(&self.schema)
+    }
+
+    fn scan(&self) -> clyote_transform::Batches {
+        let table = self.clone();
+        let mut from = None;
+        let mut done = false;
+        Box::new(std::iter::from_fn(
+            move || -> Option<Result<RecordBatch, String>> {
+                while !done {
+                    let page = table
+                        .database
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .page(&table.name, from);
+                    let (records, next) = match page {
+                        Ok(page) => page,
+                        Err(message) => {
+                            done = true;
+                            return Some(Err(message));
+                        }
+                    };
+                    done = next.is_none();
+                    from = next;
+                    if !records.is_empty() {
+                        return Some(rows_batch(&table.columns, &records).map_err(|_| {
+                            done = true;
+                            "a row does not fit the columns of its table".to_owned()
+                        }));
+                    }
+                }
+                None
+            },
+        ))
+    }
+}
+
+/// What the tables of one query are read from. Kept until the command ends.
+#[derive(Default)]
+struct Opened {
+    stores: Vec<Arc<Mutex<DestinationStore>>>,
+    databases: BTreeMap<Option<PathBuf>, Database>,
 }
 
 /// The process entry of `clyote-transform query`.
@@ -365,6 +430,7 @@ fn tables_of(loaded: &ValidatedConfiguration, document: &Value) -> Vec<Table> {
                 serde_json::from_str::<(Option<String>, String)>(&stream.stream_key)
             {
                 tables.push(Table {
+                    alias: alias_of(loaded, &stream.stream_key, &name),
                     name,
                     place: Place::Stream {
                         key: stream.stream_key.clone(),
@@ -381,6 +447,7 @@ fn tables_of(loaded: &ValidatedConfiguration, document: &Value) -> Vec<Table> {
             .flat_map(serde_json::Map::keys)
         {
             tables.push(Table {
+                alias: alias_of(loaded, &clyote_core::commit::stream_key(None, name), name),
                 name: name.clone(),
                 place: Place::Stage {
                     tool,
@@ -390,6 +457,13 @@ fn tables_of(loaded: &ValidatedConfiguration, document: &Value) -> Vec<Table> {
         }
     }
     tables
+}
+
+/// The other name the destination gives the table of the stream `key`, which `name` calls it.
+fn alias_of(loaded: &ValidatedConfiguration, key: &str, name: &str) -> Option<String> {
+    clyote_core::destinations::runtime(&loaded.destination_type)?
+        .table_name(loaded, key)
+        .filter(|alias| alias != name)
 }
 
 /// Whether the engine can read a table under `name`: a lower-case identifier.
@@ -414,6 +488,20 @@ fn chosen<'a>(
                     !is_table_name(&table.name) && table.name.eq_ignore_ascii_case(name)
                 })
                 .collect();
+        }
+        // A table's own name wins over the name the destination gives another.
+        let mut aliased = false;
+        if matches.is_empty() {
+            matches = tables
+                .iter()
+                .filter(|table| {
+                    table
+                        .alias
+                        .as_deref()
+                        .is_some_and(|alias| alias.eq_ignore_ascii_case(name))
+                })
+                .collect();
+            aliased = !matches.is_empty();
         }
         let table = match matches.as_slice() {
             [table] => *table,
@@ -443,7 +531,7 @@ fn chosen<'a>(
                 ));
             }
         };
-        if !is_table_name(&table.name) {
+        if !aliased && !is_table_name(&table.name) {
             return Err(Refusal::before(
                 "CLY-QUERY-TABLE-UNKNOWN",
                 format!(
@@ -463,7 +551,7 @@ fn store_of(loaded: &ValidatedConfiguration) -> Result<Option<DestinationStore>,
         Refusal::before(
             "CLY-STAGE-DESTINATION-UNSUPPORTED",
             format!(
-                "A query reads a `local` or `gcs` destination, not `{}`.",
+                "A query reads a `local`, `gcs` or `duckdb` destination, not `{}`.",
                 loaded.destination_type
             ),
         )
@@ -504,30 +592,28 @@ fn read_failed(table: &Table, error: &CommitError) -> Refusal {
     )
 }
 
-/// The committed view of `table`, which the pipeline `pipeline_id` wrote to the destination of
-/// `loaded` under the stream `key`.
-fn committed(
+/// The refusal of a table that was never committed.
+fn never_committed(table: &Table, shown: &str) -> Refusal {
+    Refusal::before(
+        "CLY-QUERY-TABLE-NOT-COMMITTED",
+        format!(
+            "{} has no committed rows. {} commits it.",
+            table.label(),
+            table.command(shown)
+        ),
+    )
+}
+
+/// The commit pointer of the pipeline `pipeline_id`, whose data this version can read.
+fn pointer_of(
     table: &Table,
-    loaded: &ValidatedConfiguration,
+    store: &mut DestinationStore,
     pipeline_id: &str,
-    key: &str,
     shown: &str,
-) -> Result<CommittedTable, Refusal> {
-    let never = || {
-        Refusal::before(
-            "CLY-QUERY-TABLE-NOT-COMMITTED",
-            format!(
-                "{} has no committed rows. {} commits it.",
-                table.label(),
-                table.command(shown)
-            ),
-        )
-    };
-    let mut store = store_of(loaded)?.ok_or_else(never)?;
-    if let Some(code) =
-        clyote_core::commit::read_data_version(&mut store, pipeline_id, READ_TIMEOUT)
-            .map_err(|error| read_failed(table, &error))?
-            .refusal()
+) -> Result<CommitPointer, Refusal> {
+    if let Some(code) = clyote_core::commit::read_data_version(store, pipeline_id, READ_TIMEOUT)
+        .map_err(|error| read_failed(table, &error))?
+        .refusal()
     {
         let message = if code == clyote_core::commit::VERSION_NEWER {
             "was written by a newer version: upgrade to that release to read it."
@@ -545,19 +631,103 @@ fn committed(
             READ_TIMEOUT,
         )
         .map_err(|error| read_failed(table, &error))?
-        .ok_or_else(never)?;
-    let pointer = clyote_core::commit::parse_pointer_object(&pointer)
-        .map_err(|error| read_failed(table, &error))?;
+        .ok_or_else(|| never_committed(table, shown))?;
+    clyote_core::commit::parse_pointer_object(&pointer).map_err(|error| read_failed(table, &error))
+}
+
+fn undecodable(table: &Table) -> Refusal {
+    Refusal::during(
+        "CLY-QUERY-READ-FAILED",
+        format!("The committed schema of {} cannot be read.", table.label()),
+    )
+}
+
+/// The committed rows of `table`, which the pipeline `pipeline_id` wrote to the destination of
+/// `loaded` under the stream `key`.
+fn committed(
+    table: &Table,
+    loaded: &ValidatedConfiguration,
+    pipeline_id: &str,
+    key: &str,
+    shown: &str,
+    opened: &mut Opened,
+) -> Result<Arc<dyn Relation>, Refusal> {
+    if clyote_core::destinations::runtime(&loaded.destination_type)
+        .is_some_and(|runtime| runtime.reads_tables())
+    {
+        let relation = database_table(table, loaded, pipeline_id, key, shown, opened)?;
+        return Ok(Arc::new(relation));
+    }
+    let relation = stored_table(table, loaded, pipeline_id, key, shown)?;
+    opened.stores.push(Arc::clone(&relation.store));
+    Ok(Arc::new(relation))
+}
+
+/// A table of a destination that keeps its rows in a database.
+fn database_table(
+    table: &Table,
+    loaded: &ValidatedConfiguration,
+    pipeline_id: &str,
+    key: &str,
+    shown: &str,
+    opened: &mut Opened,
+) -> Result<DatabaseTable, Refusal> {
+    let never = || never_committed(table, shown);
+    let cannot_open = |message: String| Refusal::during("CLY-QUERY-READ-FAILED", message);
+    let runtime = clyote_core::destinations::runtime(&loaded.destination_type).ok_or_else(never)?;
+    let path = runtime.control_database_path(loaded);
+    let database = match opened.databases.get(&path) {
+        Some(database) => Arc::clone(database),
+        None => {
+            let database = Arc::new(Mutex::new(
+                runtime
+                    .open_tables(loaded)
+                    .map_err(cannot_open)?
+                    .ok_or_else(never)?,
+            ));
+            opened.databases.insert(path, Arc::clone(&database));
+            database
+        }
+    };
+    let (name, columns) = {
+        let mut held = database.lock().unwrap_or_else(PoisonError::into_inner);
+        let pointer = pointer_of(table, held.control(), pipeline_id, shown)?;
+        let name = pointer
+            .external_streams
+            .get(key)
+            .ok_or_else(never)?
+            .target
+            .table
+            .clone();
+        let columns = held.schema(&name).map_err(cannot_open)?.ok_or_else(never)?;
+        (name, columns)
+    };
+    let schema = rows_batch(&columns, &[])
+        .map_err(|_| undecodable(table))?
+        .schema();
+    Ok(DatabaseTable {
+        database,
+        name: name.into(),
+        columns: Arc::new(columns),
+        schema,
+    })
+}
+
+/// A table of a destination that keeps its rows in objects.
+fn stored_table(
+    table: &Table,
+    loaded: &ValidatedConfiguration,
+    pipeline_id: &str,
+    key: &str,
+    shown: &str,
+) -> Result<CommittedTable, Refusal> {
+    let never = || never_committed(table, shown);
+    let mut store = store_of(loaded)?.ok_or_else(never)?;
+    let pointer = pointer_of(table, &mut store, pipeline_id, shown)?;
     let view = pointer.streams.get(key).ok_or_else(never)?;
     let objects =
         clyote_core::commit::view_objects(&mut store, pipeline_id, key, view, READ_TIMEOUT)
             .map_err(|error| read_failed(table, &error))?;
-    let undecodable = || {
-        Refusal::during(
-            "CLY-QUERY-READ-FAILED",
-            format!("The committed schema of {} cannot be read.", table.label()),
-        )
-    };
     let document = clyote_core::commit::read_schema_document(
         &mut store,
         pipeline_id,
@@ -565,14 +735,14 @@ fn committed(
         READ_TIMEOUT,
     )
     .map_err(|error| read_failed(table, &error))?
-    .ok_or_else(undecodable)?;
+    .ok_or_else(|| undecodable(table))?;
     let format = loaded
         .plan
         .destination()
         .map(|destination| destination.format)
-        .ok_or_else(undecodable)?;
+        .ok_or_else(|| undecodable(table))?;
     let schema = empty_batch(&document, &view.identity, format)
-        .map_err(|_| undecodable())?
+        .map_err(|_| undecodable(table))?
         .schema();
     let memory_bytes = usize::try_from(resources::transform_memory_bytes())
         .unwrap_or(usize::MAX)
@@ -616,27 +786,31 @@ fn found(
     let tables = tables_of(loaded, document);
     let shown_name = pipeline_arg::shown(path);
     let mut relations: BTreeMap<String, Arc<dyn Relation>> = BTreeMap::new();
-    let mut stores = Vec::new();
+    let mut opened = Opened::default();
     for (name, table) in chosen(&tables, &named)? {
         let relation = match &table.place {
-            Place::Stream { key } => {
-                committed(table, loaded, &loaded.pipeline_id, key, &shown_name)?
-            }
+            Place::Stream { key } => committed(
+                table,
+                loaded,
+                &loaded.pipeline_id,
+                key,
+                &shown_name,
+                &mut opened,
+            )?,
             Place::Stage { tool, id } => {
                 let stage = load::load_stage(Some(path), *tool, Some(id), register)
                     .map_err(Failure::Load)?;
                 let pipeline_id = format!("{id}--{}", table.name);
                 let key = clyote_core::commit::stream_key(None, &table.name);
-                committed(table, &stage, &pipeline_id, &key, &shown_name)?
+                committed(table, &stage, &pipeline_id, &key, &shown_name, &mut opened)?
             }
         };
-        stores.push(Arc::clone(&relation.store));
-        relations.insert(name, Arc::new(relation));
+        relations.insert(name, relation);
     }
     let result = run(args, path, &relations, sql);
     // A store may own an async runtime, which must not be dropped from inside the engine's, where
     // a query that was stopped can let go of it last. The command ends here, so they are kept.
-    std::mem::forget(stores);
+    std::mem::forget(opened);
     Ok(result?)
 }
 

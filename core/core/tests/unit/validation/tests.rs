@@ -1012,3 +1012,45 @@ fn the_token_endpoint_of_an_iceberg_catalog_is_an_address_and_nothing_else_named
         json!({"iceberg": {"auth": {"token_uri": address}}})
     ));
 }
+
+// One mistake, one error: the cause, with the near name.
+#[test]
+fn a_mistyped_stream_or_key_is_one_error_with_the_name_it_meant() {
+    let source = json!({"streams":[{"type":"ManifestStream","name":"pokemon"}]});
+    let found = |selection: Value| {
+        let destination = json!({"type":"gcs","bucket":"b","format":"parquet"});
+        let pipeline = json!({"id":"dex","streams":[selection],"destination":destination});
+        validate_configs(&source, &pipeline, &destination)
+    };
+    let codes = |errors: &[Diagnostic]| -> Vec<&'static str> {
+        errors.iter().map(|error| error.code).collect()
+    };
+    let stream = found(json!({"name":"pokemn","sync_mode":"full_refresh"}));
+    assert!(
+        codes(&stream).contains(&"CLY-STREAM-UNDECLARED"),
+        "{stream:?}"
+    );
+    assert!(
+        !codes(&stream).contains(&"CLY-DESTINATION-SCHEMA-REQUIRED"),
+        "{stream:?}"
+    );
+    assert!(
+        stream
+            .iter()
+            .any(|error| error.message.contains("Did you mean `pokemon`?")),
+        "{stream:?}"
+    );
+    let key = found(json!({"name":"pokemon","syncmode":"full_refresh"}));
+    assert!(!codes(&key).contains(&"CLY-SYNC-MODE-INVALID"), "{key:?}");
+    assert!(
+        key.iter()
+            .any(|error| error.message.contains("Did you mean `sync_mode`?")),
+        "{key:?}"
+    );
+    // A sync mode that is written and wrong is still said.
+    let wrong = found(json!({"name":"pokemon","sync_mode":"full"}));
+    assert!(
+        codes(&wrong).contains(&"CLY-SYNC-MODE-INVALID"),
+        "{wrong:?}"
+    );
+}

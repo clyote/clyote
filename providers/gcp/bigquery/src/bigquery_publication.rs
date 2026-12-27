@@ -89,29 +89,33 @@ fn additive_target_flags<S: CommitControlPort>(
     plan: &PublicationPlan,
     timeout: Duration,
 ) -> Result<Vec<bool>, BigQueryApiError> {
-    let (schema, format) = config
-        .output_identity()
-        .map_err(|_| BigQueryApiError::InvalidRequest)?;
-    let output = clyote_core::mapping::OutputIdentity { schema, format };
-    let document = config
-        .output_schema()
-        .map_err(|_| BigQueryApiError::InvalidRequest)?;
-    // Best effort, as on the object path: a document that does not hash to the identity is not
-    // recorded, and the views of this pipeline then stay strict.
-    clyote_core::destinations::signals::swallowed_commit(
-        crate::bigquery_control::BIGQUERY_DESTINATION_TYPE,
-        "record_output_schema",
-        clyote_core::commit::record_external_output_schema(
-            store,
-            identity.pipeline_id,
-            &output,
-            &document,
-            timeout,
-        ),
-    );
+    let mut recorded = std::collections::BTreeSet::new();
     plan.stages
         .iter()
         .map(|stage| {
+            let config = config.for_stream(&stage.stream_key);
+            let (schema, format) = config
+                .output_identity()
+                .map_err(|_| BigQueryApiError::InvalidRequest)?;
+            let output = clyote_core::mapping::OutputIdentity { schema, format };
+            if recorded.insert(output.schema.clone()) {
+                let document = config
+                    .output_schema()
+                    .map_err(|_| BigQueryApiError::InvalidRequest)?;
+                // Best effort, as on the object path: a document that does not hash to the
+                // identity is not recorded, and the views of this pipeline then stay strict.
+                clyote_core::destinations::signals::swallowed_commit(
+                    crate::bigquery_control::BIGQUERY_DESTINATION_TYPE,
+                    "record_output_schema",
+                    clyote_core::commit::record_external_output_schema(
+                        store,
+                        identity.pipeline_id,
+                        &output,
+                        &document,
+                        timeout,
+                    ),
+                );
+            }
             crate::bigquery_control::stream_evolution_proof(
                 store,
                 identity.pipeline_id,
@@ -718,6 +722,7 @@ impl<H, A> BigQueryRestClient<H, A> {
             }
             let pointer = active_run_pointer(store, identity, window.remaining()?)?;
             ensure_committed_targets_match(&pointer, &plan.proposed_streams)?;
+            self.refuse_emptying_a_table_with_rows(&plan.emptied, &window)?;
             let expiration = staging_expiration_time(active_run_created_at(&pointer)?)?;
             let additive = additive_target_flags(
                 store,
@@ -776,6 +781,37 @@ impl<H, A> BigQueryRestClient<H, A> {
             ) {
                 cleanup(self);
                 return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuse an overwrite that would empty a table that has rows. A table that does not exist,
+    /// or has no row, loses nothing and takes the empty result.
+    fn refuse_emptying_a_table_with_rows(
+        &mut self,
+        emptied: &[plan::EmptiedStream],
+        window: &StageWindow,
+    ) -> Result<(), BigQueryApiError>
+    where
+        H: BigQueryHttpPort,
+        A: GoogleTokenPort,
+    {
+        for plan::EmptiedStream { stream, target } in emptied {
+            let found = self.get_table(
+                &target.project,
+                &target.dataset,
+                &target.table,
+                window.remaining()?,
+            )?;
+            // Only a sure "no rows" goes on. A table that answers without a row count is taken to
+            // have rows, and so is one with a streaming buffer, whose rows `numRows` leaves out.
+            if found.is_some_and(|table| {
+                table.get("numRows").and_then(Value::as_str) != Some("0")
+                    || table.get("streamingBuffer").is_some()
+            }) {
+                clyote_core::destinations::note_empty_overwrite(stream, "its table", true);
+                return Err(BigQueryApiError::EmptyOverwriteRejected);
             }
         }
         Ok(())
@@ -1064,6 +1100,9 @@ fn is_terminal_job_failure(error: BigQueryApiError) -> bool {
 #[cfg(test)]
 #[path = "../tests/unit/bigquery_publication/empty_overwrite_tests.rs"]
 mod empty_overwrite_tests;
+#[cfg(test)]
+#[path = "../tests/unit/bigquery_publication/stream_schema_tests.rs"]
+mod stream_schema_tests;
 #[cfg(test)]
 #[path = "../tests/unit/bigquery_publication/tests.rs"]
 mod tests;

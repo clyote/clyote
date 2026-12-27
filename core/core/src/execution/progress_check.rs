@@ -4,7 +4,7 @@ use super::cursor::{Cursor, CursorKind, CursorStep, parse_cursor_datetime};
 use super::plan::{ExecutionPlan, SyncMode};
 use crate::commit::CursorCheckpoint;
 use crate::run_progress::{Reason, RunProgress, StreamFacts, assess};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, Months, Timelike, Utc};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -40,7 +40,46 @@ impl ExecutionPlan {
                 }
             })
             .collect();
+        crate::run_progress::note_since(
+            self.selected
+                .iter()
+                .zip(&self.selected_modes)
+                .zip(&self.selected_stream_keys)
+                .filter(|((_, mode), _)| **mode == SyncMode::Incremental)
+                .filter_map(|((index, _), key)| {
+                    let since = self.read_since(*index, &prior.get(index)?.value)?;
+                    Some((crate::commit::stream_label(key), since))
+                })
+                .collect(),
+        );
         assess(records, &facts)
+    }
+
+    /// Where incremental stream `index` began to read, given its committed cursor `before`: for a
+    /// time, the earliest the state holds less the lookback; else the one value the state holds.
+    /// `None` where the state holds nothing a person reads, such as a token or several values.
+    fn read_since(&self, index: usize, before: &Value) -> Option<String> {
+        let cursor = self
+            .streams
+            .get(index)
+            .and_then(|stream| stream.cursor.as_ref());
+        match cursor {
+            Some(cursor) if cursor.kind == CursorKind::SyncToken => None,
+            Some(cursor) if cursor.kind == CursorKind::Datetime => {
+                let from = earliest_cursor_time(cursor, before)?
+                    .checked_sub_months(Months::new(cursor.lookback_months))?
+                    .checked_sub_signed(cursor.lookback)?;
+                Some(
+                    if from.num_seconds_from_midnight() == 0 {
+                        from.format("%Y-%m-%d")
+                    } else {
+                        from.format("%Y-%m-%d %H:%M:%S UTC")
+                    }
+                    .to_string(),
+                )
+            }
+            _ => single_value(before),
+        }
     }
 
     /// Why stream `index` may have moved nothing: its stepped cursor lags the run's clock by more
@@ -106,6 +145,33 @@ fn latest_cursor_time(cursor: &Cursor, value: &Value) -> Option<DateTime<Utc>> {
             .filter_map(|value| latest_cursor_time(cursor, value))
             .max(),
         value => parse_cursor_datetime(cursor, value).ok(),
+    }
+}
+
+/// The earliest datetime a cursor state holds, as [`latest_cursor_time`] reads it.
+fn earliest_cursor_time(cursor: &Cursor, value: &Value) -> Option<DateTime<Utc>> {
+    match value {
+        Value::Object(fields) => fields
+            .values()
+            .filter_map(|value| earliest_cursor_time(cursor, value))
+            .min(),
+        value => parse_cursor_datetime(cursor, value).ok(),
+    }
+}
+
+/// The one value a cursor state holds, when it holds one.
+fn single_value(state: &Value) -> Option<String> {
+    match state {
+        Value::Object(fields) => {
+            let mut values = fields.values();
+            match (values.next(), values.next()) {
+                (Some(only), None) => single_value(only),
+                _ => None,
+            }
+        }
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
     }
 }
 

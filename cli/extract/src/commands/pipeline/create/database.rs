@@ -3,7 +3,7 @@
 //! table is read by.
 use super::super::{
     Problem,
-    interactive::{Prompter, ask_with_attempts},
+    interactive::{Prompter, ask_with_attempts, or_near},
     probe::Scratch,
     selection::{Chosen, Offered},
 };
@@ -136,12 +136,19 @@ pub(super) fn ask_reading(
     ask_with_attempts(
         prompter,
         question,
+        "tables: every row on each run. new: the rows added or changed since the last run, told by a column such as updated_at. changes: each insert, update and delete, from the database's log.",
         "input ended before the question was answered; give --cursor NAME=COLUMN, or --source-value replication_method=standard or =cdc",
         |answer| match answer {
             "" | "tables" => Ok(Reading::Tables),
             "new" => Ok(Reading::New),
             "changes" if changes_offered => Ok(Reading::Changes),
-            _ => Err(expected.to_owned()),
+            written => Err(or_near(
+                expected,
+                written,
+                ["tables", "new", "changes"]
+                    .into_iter()
+                    .filter(|word| changes_offered || *word != "changes"),
+            )),
         },
     )
     .map_err(refused)
@@ -164,14 +171,43 @@ pub(super) fn read_catalog(
 }
 
 /// What a chosen table is read by, beyond its name and mode.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct TableRead {
     /// The column, and whether it holds dates or times.
     column: Option<(String, bool)>,
     primary_key: Vec<String>,
+    /// The columns of a key taken without being asked for ([`Reads::keys_wanted`]), as the
+    /// output schema declares them.
+    wanted_columns: Map<String, Value>,
+    /// The table has a key, and the output schema cannot declare the columns a deduplicating
+    /// write reads: it is appended.
+    unkept: bool,
 }
 
 impl TableRead {
+    /// Whether the table has a key to keep one row of.
+    pub(super) fn keyed(&self) -> bool {
+        !self.primary_key.is_empty()
+    }
+
+    /// Whether the table has a key that its Pipeline cannot keep.
+    pub(super) fn unkept(&self) -> bool {
+        self.unkept
+    }
+
+    /// The key columns the output schema declares for a key that was not asked for.
+    pub(super) fn wanted_columns(&self) -> &Map<String, Value> {
+        &self.wanted_columns
+    }
+
+    /// The table without its key, for a write that appends.
+    pub(super) fn without_key(&self) -> Self {
+        Self {
+            column: self.column.clone(),
+            ..Self::default()
+        }
+    }
+
     /// Add the column and the key to the Pipeline's `stream`.
     pub(super) fn write(&self, stream: &mut Value) {
         if let Some((column, datetime)) = &self.column {
@@ -198,6 +234,12 @@ pub(super) struct Reads<'a> {
     pub(super) mode: Option<&'a str>,
     /// The write mode keeps one row for each key.
     pub(super) deduped: bool,
+    /// Such a write ranks the rows of one key by the column the table is read by, so the output
+    /// schema declares that column too. A source that reads oldest first needs none.
+    pub(super) cursor_ranks: bool,
+    /// The destination can keep one row for each key and no write mode was asked for: the key of
+    /// each table read by a column is taken where the source gives one.
+    pub(super) keys_wanted: bool,
     /// The person at the terminal asked for only new or updated rows.
     pub(super) ask_columns: bool,
 }
@@ -323,6 +365,7 @@ fn ask_column(
             shown(stream),
             columns.join(", ")
         ),
+        "The column whose value grows when a row is added or changed, such as updated_at or an id that counts up.",
         "input ended before the question was answered; give --cursor NAME=COLUMN",
         |answer| {
             if answer.is_empty()
@@ -334,7 +377,13 @@ fn ask_column(
                 .iter()
                 .find(|column| *column == answer)
                 .cloned()
-                .ok_or_else(|| format!("one of {}", columns.join(", ")))
+                .ok_or_else(|| {
+                    or_near(
+                        format!("one of {}", columns.join(", ")),
+                        answer,
+                        columns.iter().map(String::as_str),
+                    )
+                })
         },
     )
     .map_err(refused)
@@ -356,6 +405,8 @@ pub(super) struct ReadPlan {
     /// The key columns of a deduplicating write. It finds the key among typed columns only, and
     /// a table of a database declares none without this.
     pub(super) key_columns: Map<String, Value>,
+    /// The keys wanted are unknown: the source could not be read.
+    pub(super) unread: bool,
 }
 
 /// The type a key column is declared with.
@@ -369,19 +420,44 @@ fn key_type(property: &Value) -> Option<&str> {
         .filter(|kind| matches!(*kind, "integer" | "string" | "boolean"))
 }
 
+/// How the output schema declares a column a table is read by: an integer, or a text that says
+/// it holds dates or date-times. `None` for a column that is neither.
+fn cursor_declaration(property: &Value) -> Option<Value> {
+    Some(if column_is_time(property)? {
+        json!({"type": ["string", "null"], "format": property["format"]})
+    } else {
+        json!({"type": ["integer", "null"]})
+    })
+}
+
+/// The declaration of the column `table` is read by. `None` when the column cannot be declared,
+/// or another of the chosen tables has a column of that name with another type: one output schema
+/// serves every table.
+fn ranked_column(catalog: &Value, chosen: &[Chosen], table: &Value, column: &str) -> Option<Value> {
+    let declared = cursor_declaration(&table["json_schema"]["properties"][column])?;
+    let agreed = chosen.iter().all(|other| {
+        catalog_table(catalog, &other.stream).is_ok_and(|other| {
+            let property = &other["json_schema"]["properties"][column];
+            property.is_null() || cursor_declaration(property).as_ref() == Some(&declared)
+        })
+    });
+    agreed.then_some(declared)
+}
+
 /// The key of each chosen table, added to the table it is read as, and the columns that hold them.
 /// One output schema serves every table, so a column of a key has one type in all of them.
 fn key_columns(
     catalog: &Value,
     chosen: &[Chosen],
     planned: &mut [TableRead],
+    cursor_ranks: bool,
 ) -> Result<Map<String, Value>, String> {
     let tables = chosen
         .iter()
         .map(|item| catalog_table(catalog, &item.stream))
         .collect::<Result<Vec<_>, _>>()?;
     let mut columns = Map::new();
-    for ((item, table), read) in chosen.iter().zip(&tables).zip(planned) {
+    for ((item, table), read) in chosen.iter().zip(&tables).zip(planned.iter_mut()) {
         let key: Vec<String> = table["primary_key"]
             .as_array()
             .into_iter()
@@ -416,7 +492,79 @@ fn key_columns(
             }
         }
     }
+    for ((item, table), read) in chosen.iter().zip(&tables).zip(planned.iter()) {
+        let Some((column, _)) = read.column.as_ref().filter(|_| cursor_ranks) else {
+            continue;
+        };
+        let declared = ranked_column(catalog, chosen, table, column).ok_or_else(|| {
+            format!(
+                "A deduplicating write ranks the rows of {} by column {column}, which is not one integer, date or timestamp column in all the tables of this Pipeline: create with --write-mode append, or a Pipeline for each table.",
+                shown(&item.stream)
+            )
+        })?;
+        columns.insert(column.clone(), declared);
+    }
     Ok(columns)
+}
+
+/// The key of each table read by a column, where it has one that a deduplicating write keeps:
+/// a table without one, or whose key column has another type in another table, stays as it is.
+fn wanted_keys(catalog: &Value, chosen: &[Chosen], planned: &mut [TableRead], cursor_ranks: bool) {
+    let mut declared = Map::new();
+    for (item, read) in chosen.iter().zip(planned) {
+        if read.column.is_none() {
+            continue;
+        }
+        let Ok(table) = catalog_table(catalog, &item.stream) else {
+            continue;
+        };
+        let key: Vec<String> = table["primary_key"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|path| path[0].as_str().map(str::to_owned))
+            .collect();
+        let columns: Option<Map<String, Value>> = key
+            .iter()
+            .map(|column| {
+                let kind = key_type(&table["json_schema"]["properties"][column])?;
+                let same = chosen.iter().all(|other| {
+                    catalog_table(catalog, &other.stream).is_ok_and(|other| {
+                        let property = &other["json_schema"]["properties"][column];
+                        property.is_null() || key_type(property) == Some(kind)
+                    })
+                });
+                let declared_so = declared
+                    .get(column)
+                    .is_none_or(|found: &Value| found["type"][0] == kind);
+                (same && declared_so).then(|| (column.clone(), json!({"type": [kind, "null"]})))
+            })
+            .collect();
+        if key.is_empty() {
+            continue;
+        }
+        let columns = columns.and_then(|mut columns| {
+            if let Some((column, _)) = read.column.as_ref().filter(|_| cursor_ranks) {
+                let ranked = ranked_column(catalog, chosen, table, column)?;
+                if declared
+                    .get(column)
+                    .is_some_and(|found: &Value| found["type"] != ranked["type"])
+                {
+                    return None;
+                }
+                columns.insert(column.clone(), ranked);
+            }
+            Some(columns)
+        });
+        match columns {
+            Some(columns) => {
+                declared.extend(columns.clone());
+                read.primary_key = key;
+                read.wanted_columns = columns;
+            }
+            None => read.unkept = true,
+        }
+    }
 }
 
 /// The column each chosen table is read by, from `--cursor` or from the answers, which are added
@@ -442,6 +590,7 @@ pub(super) fn plan_reads(
         return Ok(ReadPlan {
             tables: planned,
             key_columns: Map::new(),
+            unread: false,
         });
     }
     let mut given: Vec<Option<CursorFlag>> = chosen.iter().map(|_| None).collect();
@@ -483,6 +632,14 @@ pub(super) fn plan_reads(
                     .as_ref()
                     .is_some_and(|flag| flag.datetime.is_none())
         });
+    // The keys nobody asked for are no reason to fail: a source that cannot be read gives none.
+    let wanted = reads.keys_wanted
+        && !reads.deduped
+        && chosen
+            .iter()
+            .enumerate()
+            .any(|(index, item)| given[index].is_some() || asks(index, item));
+    let mut unread = false;
     let catalog = if unsaid {
         Some(catalog().map_err(|error| {
             invalid(if reads.deduped {
@@ -495,6 +652,10 @@ pub(super) fn plan_reads(
                 )
             })
         })?)
+    } else if wanted {
+        let found = catalog().ok();
+        unread = found.is_none();
+        found
     } else {
         None
     };
@@ -571,13 +732,18 @@ pub(super) fn plan_reads(
     }
     let key_columns = match &catalog {
         Some(catalog) if reads.deduped => {
-            key_columns(catalog, chosen, &mut planned).map_err(invalid)?
+            key_columns(catalog, chosen, &mut planned, reads.cursor_ranks).map_err(invalid)?
+        }
+        Some(catalog) if wanted => {
+            wanted_keys(catalog, chosen, &mut planned, reads.cursor_ranks);
+            Map::new()
         }
         _ => Map::new(),
     };
     Ok(ReadPlan {
         tables: planned,
         key_columns,
+        unread,
     })
 }
 
@@ -620,6 +786,7 @@ pub(super) fn ask_tables(
     let chosen = ask_with_attempts(
         prompter,
         "Tables to read, separated by commas; empty for all:",
+        "The tables to copy, as they are listed above. An empty answer takes every one.",
         "input ended before the question was answered; give --stream",
         |answer| {
             let names: Vec<String> = answer
@@ -643,7 +810,11 @@ pub(super) fn ask_tables(
                 })
             });
             match unknown {
-                Some(unknown) => Err(format!("{unknown} is not a table of the list")),
+                Some(unknown) => Err(or_near(
+                    format!("{unknown} is not a table of the list"),
+                    unknown,
+                    tables.iter().map(String::as_str),
+                )),
                 None => Ok(names),
             }
         },

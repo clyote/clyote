@@ -44,6 +44,7 @@ impl RecordAs {
 
 /// One selected stream, as the schemas are rewritten for it.
 pub(super) struct Stream {
+    /// What its per-stream settings are looked up by.
     name: String,
     /// The source's schema of the stream, without what `protect` removes, when it declares one.
     declared: Option<Value>,
@@ -77,7 +78,7 @@ impl Stream {
             protected: protected
                 .streams
                 .iter()
-                .filter(|stream| stream.stream.name == name)
+                .filter(|stream| crate::destinations::is_stream(&stream.stream, name))
                 .flat_map(|stream| &stream.fields)
                 .map(|field| (field.output.clone(), field.action))
                 .collect(),
@@ -92,6 +93,9 @@ pub(super) struct Selection<'a> {
     pub(super) stage: bool,
     /// The destination takes one schema for each stream of this source.
     pub(super) per_stream: bool,
+    /// The destination takes one for each stream, which `json` uses only for keys that one
+    /// schema cannot hold.
+    pub(super) split_if_needed: bool,
     pub(super) streams: Vec<Stream>,
 }
 
@@ -183,9 +187,7 @@ pub(super) fn keys_without_column(
         .streams
         .iter()
         .filter_map(|stream| {
-            let columns = destination
-                .get("stream_schemas")
-                .and_then(|schemas| schemas.get(&stream.name))
+            let columns = own_schema(destination, stream)
                 .or_else(|| destination.get("schema"))
                 .and_then(|schema| schema.get("properties"));
             let missing: Vec<String> = stream
@@ -194,7 +196,7 @@ pub(super) fn keys_without_column(
                 .filter(|key| columns.is_none_or(|columns| columns.get(key.as_str()).is_none()))
                 .cloned()
                 .collect();
-            (!missing.is_empty()).then(|| (stream.name.clone(), missing))
+            (!missing.is_empty()).then(|| (crate::commit::stream_label(&stream.name), missing))
         })
         .collect()
 }
@@ -252,13 +254,25 @@ fn subschemas(schema: &mut Value) -> Vec<&mut Value> {
     found
 }
 
-/// The selected streams that one schema of `stream_schemas` is written for: two namespaces may
-/// each hold a stream of the name.
+/// The schema of its own `destination` gives `stream`.
+fn own_schema<'a>(destination: &'a Value, stream: &Stream) -> Option<&'a Value> {
+    let schemas = destination.get("stream_schemas")?.as_object()?;
+    crate::destinations::stream_entry(schemas, &stream.name).map(|(_, schema)| schema)
+}
+
+/// The key of the entry of `stream_schemas` that `stream` is written with, when it has one.
+fn entry_of(destination: &Value, stream: &Stream) -> Option<String> {
+    let schemas = destination.get("stream_schemas")?.as_object()?;
+    crate::destinations::stream_entry(schemas, &stream.name).map(|(key, _)| key.clone())
+}
+
+/// The selected streams of a name, or those that one schema of `stream_schemas` is written for:
+/// two namespaces may each hold a stream of the name.
 fn named<'a>(selection: &'a Selection<'_>, name: &str) -> Vec<&'a Stream> {
     selection
         .streams
         .iter()
-        .filter(|stream| stream.name == name)
+        .filter(|stream| crate::destinations::name_of(&stream.name) == name)
         .collect()
 }
 
@@ -271,32 +285,44 @@ fn keys_of(streams: &[&Stream]) -> BTreeSet<String> {
 }
 
 /// `json`: each schema keeps the columns of the keys and cursors. A destination that takes one
-/// schema for all streams gets the columns of all of them.
+/// schema for all streams gets the columns of all of them; one that takes a schema for each gives
+/// each stream its own, also where two namespaces hold a stream of the name.
 fn keys_only_schemas(
     destination: &mut Value,
     selection: &Selection<'_>,
 ) -> Result<(), ValidationFailure> {
-    let kept: Vec<Value> = selection
+    let kept_with = |apart: bool| -> Vec<Value> {
+        selection
+            .streams
+            .iter()
+            .map(|stream| {
+                let written = own_schema(destination, stream)
+                    .or_else(|| destination.get("schema"))
+                    .or(stream.declared.as_ref());
+                if apart {
+                    keys_only(written, &stream.keys)
+                } else {
+                    let name = crate::destinations::name_of(&stream.name);
+                    keys_only(written, &keys_of(&named(selection, &name)))
+                }
+            })
+            .collect()
+    };
+    let mut kept = kept_with(selection.per_stream);
+    let split = selection.split_if_needed
+        && shared_output_schema(&kept.iter().map(Some).collect::<Vec<_>>()).is_err();
+    if split {
+        kept = kept_with(true);
+    }
+    let per_stream = split || selection.per_stream;
+    let entries: Vec<Option<String>> = selection
         .streams
         .iter()
-        .map(|stream| {
-            let written = destination
-                .get("stream_schemas")
-                .and_then(|schemas| schemas.get(&stream.name))
-                .or_else(|| destination.get("schema"))
-                .or(stream.declared.as_ref());
-            keys_only(written, &keys_of(&named(selection, &stream.name)))
-        })
+        .map(|stream| entry_of(destination, stream))
         .collect();
     let (Some(first), Some(object)) = (kept.first(), destination.as_object_mut()) else {
         return Ok(());
     };
-    let names: BTreeSet<&str> = selection
-        .streams
-        .iter()
-        .map(|stream| stream.name.as_str())
-        .collect();
-    let per_stream = selection.per_stream && names.len() == selection.streams.len();
     let apiece = per_stream
         && (object.contains_key("stream_schemas") || kept.iter().any(|schema| schema != first));
     if apiece {
@@ -312,8 +338,8 @@ fn keys_only_schemas(
         .get_mut("stream_schemas")
         .and_then(Value::as_object_mut)
     {
-        for (stream, schema) in selection.streams.iter().zip(&kept) {
-            if let Some(written) = schemas.get_mut(&stream.name) {
+        for (entry, schema) in entries.iter().zip(&kept) {
+            if let Some(written) = entry.as_deref().and_then(|key| schemas.get_mut(key)) {
                 *written = schema.clone();
             }
         }
@@ -388,12 +414,7 @@ fn flatten(destination: &mut Value, selection: &Selection<'_>, limit: usize) -> 
     let uncovered: Vec<&Stream> = selection
         .streams
         .iter()
-        .filter(|stream| {
-            destination
-                .get("stream_schemas")
-                .and_then(|schemas| schemas.get(&stream.name))
-                .is_none()
-        })
+        .filter(|stream| own_schema(destination, stream).is_none())
         .collect();
     let written_shared: Vec<&Stream> = if uncovered.is_empty() {
         selection.streams.first().into_iter().collect()
@@ -415,20 +436,22 @@ fn flatten(destination: &mut Value, selection: &Selection<'_>, limit: usize) -> 
             .collect()
     };
     let mut errors = Vec::new();
+    // The streams each entry of `stream_schemas` is written for. Each entry is opened once: a
+    // second pass would open what the first left closed.
+    let mut written: BTreeMap<String, Vec<&Stream>> = BTreeMap::new();
+    for stream in &selection.streams {
+        if let Some(key) = entry_of(destination, stream) {
+            written.entry(key).or_default().push(stream);
+        }
+    }
     if let Some(schemas) = destination
         .get_mut("stream_schemas")
         .and_then(Value::as_object_mut)
     {
-        let mut done = BTreeSet::new();
-        for stream in &selection.streams {
-            // Once for each schema: a second pass would open what the first left closed.
-            if !done.insert(stream.name.as_str()) {
-                continue;
-            }
-            if let Some(schema) = schemas.get_mut(&stream.name) {
-                let streams = named(selection, &stream.name);
-                let keys = keys_of(&streams);
-                open_schema(schema, &keys, &streams, limit, &kind, &mut errors);
+        for (key, streams) in &written {
+            if let Some(schema) = schemas.get_mut(key) {
+                let keys = keys_of(streams);
+                open_schema(schema, &keys, streams, limit, &kind, &mut errors);
             }
         }
     }

@@ -55,6 +55,21 @@ fn a_listed_name_is_a_whole_name() {
 }
 
 #[test]
+fn a_secret_that_is_in_the_unread_file_is_said_with_the_command_that_reads_it() {
+    assert_eq!(
+        said_unread(&["PGPASS"], Some("pg")),
+        "PGPASS is in `.env`, which is not read for this destination. Run: clyote run pg --dotenv"
+    );
+    assert_eq!(
+        said_unread(&["PGPASS", "PGUSER"], None),
+        "PGPASS and PGUSER are in `.env`, which is not read for this destination. Run the command \
+         again with --dotenv"
+    );
+    assert_eq!(called(Path::new("/x/pipelines/pg/pipeline.yaml")), "pg");
+    assert_eq!(called(Path::new("jobs/pg.yaml")), "jobs/pg.yaml");
+}
+
+#[test]
 fn over_mcp_the_advice_is_about_the_entry_of_the_server() {
     let text = unread_here("it", true);
     assert!(!text.contains("--dotenv"), "{text}");

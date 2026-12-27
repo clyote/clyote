@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use chrono::DateTime;
 use clyote_core::commit::WriteMode;
-use clyote_core::destinations::StreamSelection;
+use clyote_core::destinations::{StreamSchemas, StreamSelection};
 use clyote_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
 use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{CONTROL_COLUMNS, PAYLOAD_COLUMN, RunLoad};
@@ -66,6 +66,7 @@ fn config(mode: WriteMode) -> SheetsDestinationConfig {
         control: None,
         mode,
         schema: None,
+        stream_schemas: StreamSchemas::default(),
     }
 }
 
@@ -292,9 +293,14 @@ fn overwrite_replaces_every_tab_in_one_batch_update_that_clears_the_retired_rang
     );
 }
 
-#[test]
-fn overwrite_with_an_empty_stream_sends_nothing() {
-    let mut http = RecordingHttp::answering(vec![one_tab(10, 10), json!({})]);
+/// `users` with a row and `orders` with none, published over a spreadsheet with `tabs`.
+fn publish_one_empty_stream(
+    tabs_answer: Value,
+    more: Vec<Value>,
+) -> (Result<(), SheetsWriteError>, RecordingHttp) {
+    let mut answers = vec![tabs_answer];
+    answers.extend(more);
+    let mut http = RecordingHttp::answering(answers);
     let users = vec![vec![json!(1), json!("{\"id\":1}")]];
     let tabs = [
         TabWrite {
@@ -306,6 +312,128 @@ fn overwrite_with_an_empty_stream_sends_nothing() {
             rows: &[],
         },
     ];
+    let result = publish_tabs(
+        &mut http,
+        &config(WriteMode::Overwrite),
+        "ya29.tok",
+        &headers(),
+        &tabs,
+        65_536,
+    );
+    (result, http)
+}
+
+fn users_and_orders_tabs() -> Value {
+    json!({ "sheets": [
+        { "properties": { "sheetId": 7, "title": "users",
+            "gridProperties": { "rowCount": 10, "columnCount": 2 } } },
+        { "properties": { "sheetId": 8, "title": "orders",
+            "gridProperties": { "rowCount": 10, "columnCount": 2 } } },
+    ]})
+}
+
+#[test]
+fn an_empty_stream_does_not_empty_a_tab_with_rows() {
+    let (result, http) = publish_one_empty_stream(
+        users_and_orders_tabs(),
+        vec![json!({ "values": [["9", "{}"]] })],
+    );
+    assert_eq!(result, Err(SheetsWriteError::EmptyOverwrite));
+    assert_eq!(
+        SheetsWriteError::EmptyOverwrite.safe_code(),
+        "empty_overwrite_rejected"
+    );
+    assert!(
+        http.calls
+            .iter()
+            .all(|(method, _, _)| *method == HttpMethod::Get),
+        "nothing was written"
+    );
+}
+
+#[test]
+fn an_empty_stream_writes_the_header_of_a_tab_with_no_row_or_no_tab() {
+    for (tabs_answer, more) in [
+        // Row 2, then the rows below it, then the update.
+        (
+            users_and_orders_tabs(),
+            vec![json!({}), json!({}), json!({})],
+        ),
+        (one_tab(10, 10), vec![json!({})]),
+    ] {
+        let (result, http) = publish_one_empty_stream(tabs_answer, more);
+        assert_eq!(result, Ok(()));
+        let (method, _, body) = http.calls.last().expect("the update");
+        assert_eq!(*method, HttpMethod::Post);
+        assert!(body.to_string().contains("\"rows\":[{\"values\""), "{body}");
+    }
+}
+
+/// `users` with a row and `orders` with none, over a grid of `rows` rows for `orders`; `rows` of 0
+/// is a tab whose answer names no row count.
+fn users_and_orders_grid(rows: u64) -> Value {
+    let mut tabs = users_and_orders_tabs();
+    let grid = tabs["sheets"][1]["properties"]["gridProperties"]
+        .as_object_mut()
+        .expect("the grid of orders");
+    if rows == 0 {
+        grid.remove("rowCount");
+    } else {
+        grid.insert("rowCount".into(), json!(rows));
+    }
+    tabs
+}
+
+#[test]
+fn a_blank_row_under_the_header_does_not_make_a_tab_empty() {
+    for (rows, looks, ranges) in [
+        // Row 2 is blank and the rows start under it.
+        (
+            10,
+            vec![json!({}), json!({ "values": [[], ["9", "{}"]] })],
+            vec!["%27orders%27!2:2", "%27orders%27!3:10"],
+        ),
+        // No row count, so the whole tab is read.
+        (
+            0,
+            vec![json!({ "values": [["id"], [], ["9"]] })],
+            vec!["%27orders%27"],
+        ),
+    ] {
+        let (result, http) = publish_one_empty_stream(users_and_orders_grid(rows), looks);
+        assert_eq!(result, Err(SheetsWriteError::EmptyOverwrite), "{rows}");
+        assert!(
+            http.calls.iter().all(|call| call.0 == HttpMethod::Get),
+            "nothing was written"
+        );
+        let asked: Vec<String> = http.calls[1..].iter().map(|call| call.1.clone()).collect();
+        let expected: Vec<String> = ranges
+            .iter()
+            .map(|range| format!("{ROOT}/values/{range}"))
+            .collect();
+        assert_eq!(asked, expected);
+    }
+}
+
+#[test]
+fn a_tab_that_ends_at_its_header_takes_the_empty_result_again() {
+    // The tab an earlier empty run made has one row, and the service refuses a range outside it.
+    let (result, http) = publish_one_empty_stream(users_and_orders_grid(1), vec![json!({})]);
+    assert_eq!(result, Ok(()));
+    let methods: Vec<HttpMethod> = http.calls.iter().map(|call| call.0).collect();
+    assert_eq!(methods, vec![HttpMethod::Get, HttpMethod::Post]);
+}
+
+#[test]
+fn a_look_below_the_header_that_fails_writes_nothing() {
+    let mut http = RecordingHttp {
+        answers: [(200, users_and_orders_tabs()), (400, json!({}))].into(),
+        calls: Vec::new(),
+    };
+    let tabs = [TabWrite {
+        tab_name: "orders".into(),
+        rows: &[],
+    }];
     assert_eq!(
         publish_tabs(
             &mut http,
@@ -315,13 +443,9 @@ fn overwrite_with_an_empty_stream_sends_nothing() {
             &tabs,
             65_536,
         ),
-        Err(SheetsWriteError::EmptyOverwrite)
+        Err(SheetsWriteError::Transport)
     );
-    assert!(http.calls.is_empty());
-    assert_eq!(
-        SheetsWriteError::EmptyOverwrite.safe_code(),
-        "empty_overwrite_rejected"
-    );
+    assert!(http.calls.iter().all(|call| call.0 == HttpMethod::Get));
 }
 
 #[test]

@@ -343,13 +343,38 @@ fn streams_of(loaded: &clyote_core::ValidatedConfiguration) -> Vec<StreamInfo> {
         .collect()
 }
 
-/// The tables the stages of the file write, with what each declares of them.
-fn stage_tables(pipeline: &Value) -> Vec<StageTable> {
+/// The tables the stages of the file write, with what each declares of them. A table with no
+/// `schema` has the columns its SQL gives; `like` gives it, for the starter of a stage that reads
+/// it, those of the stream it was made from.
+fn stage_tables(pipeline: &Value, like: Option<&[StreamInfo]>) -> Vec<StageTable> {
     [Tool::Transform, Tool::Enrich]
         .into_iter()
         .flat_map(|tool| stages(pipeline, tool))
         .flat_map(|entry| {
             let id = entry.id;
+            let read: Vec<&str> = entry
+                .value
+                .get("inputs")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|input| input.get("pipeline").is_none() && input.get("stage").is_none())
+                .filter_map(|input| input["stream"].as_str())
+                .collect();
+            let columns_of = move |table: &str| {
+                let name = read
+                    .iter()
+                    .find(|stream| table.strip_suffix("_clean") == Some(stream))
+                    .or(match read.as_slice() {
+                        [only] => Some(only),
+                        _ => None,
+                    })?;
+                like?
+                    .iter()
+                    .find(|stream| stream.name == *name)?
+                    .schema
+                    .clone()
+            };
             entry
                 .value
                 .get("outputs")
@@ -362,7 +387,8 @@ fn stage_tables(pipeline: &Value) -> Vec<StageTable> {
                     schema: output
                         .get("schema")
                         .filter(|schema| schema.is_object())
-                        .cloned(),
+                        .cloned()
+                        .or_else(|| columns_of(table)),
                     primary_key: output
                         .get("primary_key")
                         .and_then(Value::as_array)
@@ -381,6 +407,7 @@ fn build(
     directory: &Path,
     streams: &[StreamInfo],
     stage_tables: Vec<StageTable>,
+    declare: bool,
 ) -> Result<Built, Problem> {
     let selected: Vec<String> = streams.iter().map(|stream| stream.name.clone()).collect();
     if args.kind == "transform" {
@@ -394,6 +421,7 @@ fn build(
                 tables: args.transform_table.clone(),
                 keys: args.transform_key.clone(),
                 stage_tables,
+                declare,
             },
         )
     } else if args.stream.len() > 1 {
@@ -463,6 +491,22 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         .map_err(|refused| vec![Problem::coded(refused.code, refused.message)])?;
     let loaded = clyote_core::load_pipeline(path, clyote_core::LoadScope::All, None)
         .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
+    // Said before anything else is asked for: no option changes it. A stage over a `view` or
+    // `files` source is the Pipeline itself, and writes to more destinations.
+    let in_place = matches!(loaded.source_type.as_str(), "view" | "files");
+    if !in_place
+        && !loaded.destination_type.is_empty()
+        && !clyote_core::transform::writes_to(&loaded.destination_type)
+    {
+        return Err(vec![Problem::coded(
+            "CLY-STAGE-DESTINATION-UNSUPPORTED",
+            format!(
+                "A {} stage needs a `local` or `gcs` destination, and this Pipeline writes to `{}`: make a Pipeline with `--destination local` to add one.",
+                tool.key(),
+                loaded.destination_type
+            ),
+        )]);
+    }
     let directory = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -470,12 +514,19 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         .to_path_buf();
     let streams = streams_of(&loaded);
 
+    let open_tables = serde_json::from_slice::<Value>(&loaded.destination_bytes)
+        .is_ok_and(|destination| clyote_runtime::writes_open_tables(&destination));
     let first = build(
         args,
         &loaded.pipeline_id,
         &directory,
         &streams,
-        stage_tables(&value),
+        // An enrich stage judges the columns of a computed table itself.
+        stage_tables(
+            &value,
+            (args.kind == "transform").then_some(streams.as_slice()),
+        ),
+        in_place || open_tables,
     )
     .map_err(|problem| vec![problem])?;
     if !clyote_core::valid_document_id(&first.id) {

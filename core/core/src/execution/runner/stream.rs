@@ -156,6 +156,32 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
     }
 
+    /// A refused token or login request is told with what the manifest says of its status, as a
+    /// refused data request is; else it keeps what the source itself answered.
+    fn of_refused_login(
+        &self,
+        rules: &[super::super::retry::Rule],
+        error: ExecutionError,
+    ) -> ExecutionError {
+        let ExecutionError::WithHttpContext {
+            cause,
+            mut diagnostic,
+        } = error
+        else {
+            return error;
+        };
+        if matches!(
+            *cause,
+            ExecutionError::OAuthTokenEndpoint | ExecutionError::SessionLoginEndpoint
+        ) && let Some(text) = diagnostic
+            .status
+            .and_then(|status| super::super::retry::written_for_status(rules, status))
+        {
+            diagnostic.source_message = self.usage.secrets().written(&text);
+        }
+        ExecutionError::WithHttpContext { cause, diagnostic }
+    }
+
     /// As [`send_stream_request`](Self::send_stream_request), but when `stream_body` and the
     /// port reads lazily, the accepted response comes back with its body unread. Every
     /// decision before the body (retry, refresh, ignore, reset, split) is made from the status
@@ -179,7 +205,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 execution::requester_transport::ensure_supported(self.http, &request.transport)?;
                 let usage = Arc::clone(&self.usage);
                 let (reservation, authorization, pooled, timeout) = loop {
-                    self.authorize(stream.auth.as_ref(), &mut request)?;
+                    self.authorize(stream.auth.as_ref(), &mut request)
+                        .map_err(|error| self.of_refused_login(&stream.rules, error))?;
                     let reservation = execution::concurrency::wait_for_shared_response_capacity(
                         &usage,
                         self.limits.response_bytes,
@@ -364,6 +391,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     self.usage
                         .secrets()
                         .message(resolution.rule, &response, &request);
+                let refused = matches!(response.status, 401 | 403);
+                if refused {
+                    execution::credentials::answered_no(&stream.metric_stream);
+                    if diagnostic.source_message.is_none() {
+                        diagnostic.source_message =
+                            self.usage.secrets().answer(&response, &request);
+                    }
+                }
                 last_failure = diagnostic.is_valid().then(|| diagnostic.clone());
                 let action = resolution.action.as_str();
                 // A response whose status is 2xx is parsed whatever a filter says (a
@@ -398,7 +433,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     let mut read = 0usize;
                     let mut sink = [0u8; 4096];
                     // Kept only for a rule whose message quotes the body.
-                    let mut quoted = resolution.rule.message_reads_body().then(Vec::new);
+                    let mut quoted =
+                        (refused || resolution.rule.message_reads_body()).then(Vec::new);
                     let mut body = std::io::Read::take(body, max_bytes as u64 + 1);
                     loop {
                         match std::io::Read::read(&mut body, &mut sink) {
@@ -428,10 +464,15 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                             headers: response.headers.clone(),
                             body,
                         };
-                        diagnostic.source_message =
-                            self.usage
-                                .secrets()
-                                .message(resolution.rule, &whole, &request);
+                        diagnostic.source_message = self
+                            .usage
+                            .secrets()
+                            .message(resolution.rule, &whole, &request)
+                            .or_else(|| {
+                                refused
+                                    .then(|| self.usage.secrets().answer(&whole, &request))
+                                    .flatten()
+                            });
                         last_failure = diagnostic.is_valid().then(|| diagnostic.clone());
                     }
                 }
@@ -1264,6 +1305,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 }
             } else {
                 let records_before = self.report.records;
+                let sample = self
+                    .before_sample_window(index)
+                    .filter(|_| !parent && !auxiliary);
                 match self.read_window(
                     &window,
                     &mut interval,
@@ -1272,6 +1316,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     collected,
                 )? {
                     WindowRead::Stop => {
+                        if let Some(before) = sample {
+                            let left = more_windows || !intervals.is_empty();
+                            self.sample_stopped(stream, index, &interval, before, left);
+                        }
                         return Ok(true);
                     }
                     WindowRead::Read { split: true, .. }
@@ -1283,6 +1331,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     WindowRead::Read { split, .. } => {
                         if !split {
                             completed_end = interval.get("end_time").cloned();
+                            if let Some(before) = sample {
+                                self.sample_window_read(stream, index, &interval, before);
+                            }
                         }
                     }
                 }

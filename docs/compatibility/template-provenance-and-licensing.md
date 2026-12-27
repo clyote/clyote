@@ -2,8 +2,9 @@
 
 ## Current PokeAPI template
 
-`sources/pokeapi/0.1.0/manifest.yaml` is a Clyote manifest (`api_version: clyote/v1`,
-`kind: manifest`) written against the public PokeAPI v2 documentation
+`pokeapi/0.1.0/manifest.yaml`, published in
+[clyote-sources](https://github.com/clyote/clyote-sources/tree/main/pokeapi), is a Clyote
+manifest (`api_version: clyote/v1`, `kind: manifest`) written against the public PokeAPI v2 documentation
 (<https://pokeapi.co/docs/v2>, resource lists and pagination). It lists the Pokémon
 through bounded offset pagination and declares each entry's name and resource URL.
 Its `version` is the version of this manifest. On 2026-11-30 it replaced an earlier

@@ -590,7 +590,7 @@ cap; BigQuery limits the load jobs a table
 may receive per day, so check that quota before scheduling many large runs on `load_job`
 (`insert_all` has no such per-batch job). Two limits remain. An overwrite stream with the default
 `reject_empty_overwrite: true` holds its mapped rows until
-the source ends, because that guard must run before any provider request. That memory has a
+the source ends, because that guard must run before anything is written. That memory has a
 bound of its own, 64 MiB of estimated heap: a run that reaches it is refused with a budget error
 before any provider request, instead of holding rows until the process is killed. Setting `reject_empty_overwrite: false` lets rows stage as they are read and permits empty replacements. And the target table is verified or created by the publication,
 after the source ends (before any DML), so an unowned target is reported after the source was

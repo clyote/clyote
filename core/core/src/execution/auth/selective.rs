@@ -82,6 +82,33 @@ pub(crate) fn selected<'a>(
     Ok((name.as_str(), child))
 }
 
+/// When the selected child sends no credential and others of the declaration do, the choices
+/// that sign in, as the Pipeline writes them: `` `auth_mode: token` ``.
+pub(crate) fn sign_in(a: &Value, config: &Map<String, Value>) -> Option<String> {
+    let kind = |child: &Value| child.get("type").and_then(Value::as_str).map(str::to_owned);
+    if !is_selective(a) || kind(selected(a, config).ok()?.1)? != "NoAuth" {
+        return None;
+    }
+    let path: Vec<&str> = a
+        .get("auth_selection_path")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let names: Vec<&str> = a
+        .get("authenticators")?
+        .as_object()?
+        .iter()
+        .filter(|(_, child)| {
+            kind(child).is_some_and(|kind| kind != "NoAuth" && CHILDREN.contains(&kind.as_str()))
+        })
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let (first, others) = names.split_first()?;
+    let others: String = others.iter().map(|name| format!(" or `{name}`")).collect();
+    Some(format!("`{}: {first}`{others}", path.join(".")))
+}
+
 /// The authenticator that runs: a selective declaration's selected child,
 /// or the declaration itself.
 pub(crate) fn effective<'a>(

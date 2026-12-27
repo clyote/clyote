@@ -199,3 +199,49 @@ fn a_first_run_a_later_run_and_a_replacement_go_on() {
         assert!(sent[4].contains("clyote_orders"), "{sent:?}");
     }
 }
+
+/// What `holds_rows` says for a server that answers `script`, and the statements it was sent.
+fn asked_for_rows(script: Vec<(u16, String)>) -> (bool, Vec<String>) {
+    let (base, server) = serve(script);
+    let config = Config::parse(&json!({
+        "type": "databricks",
+        "host": "https://dbc.example.cloud.databricks.com",
+        "warehouse_id": "warehouse-1",
+        "catalog": "main",
+        "target_schema": "raw",
+        "staging_bucket": "acme-staging",
+        "staging_prefix": "clyote",
+        "pat_secret": "env:TOKEN",
+        "publication": "separate",
+        "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+    }))
+    .expect("the destination");
+    let mut api = SqlApi::new(base, "warehouse-1".into(), Auth::Pat("pat".into()), false)
+        .expect("the loopback client builds");
+    let holds = Publisher {
+        config: &config,
+        api: &mut api,
+        end: Instant::now() + Duration::from_secs(20),
+        cancel: &Never,
+    }
+    .holds_rows("clyote_orders")
+    .expect("the warehouse answers");
+    let sent = server.join().expect("the server");
+    (
+        holds,
+        sent.into_iter().map(|request| request.body).collect(),
+    )
+}
+
+#[test]
+fn only_a_table_that_is_there_and_has_a_row_holds_rows() {
+    let there = (200, answer(&["table_name"], &[&["clyote_orders"]]));
+    let (holds, sent) = asked_for_rows(vec![(200, answer(&["table_name"], &[]))]);
+    assert!(!holds, "a table that is not there");
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let (holds, sent) = asked_for_rows(vec![there.clone(), (200, answer(&["1"], &[]))]);
+    assert!(!holds, "a table with no row");
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    let (holds, _) = asked_for_rows(vec![there, (200, answer(&["1"], &[&["1"]]))]);
+    assert!(holds);
+}

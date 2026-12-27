@@ -802,9 +802,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         })?;
         let (response, attempts) =
             self.auth_send(&request, ExecutionError::SessionLoginEndpoint)?;
-        let diagnostic = super::token::response_diagnostic(response.status, attempts)
+        let mut diagnostic = super::token::response_diagnostic(response.status, attempts)
             .with_request_id(&response.headers);
         if !(200..300).contains(&response.status) {
+            diagnostic.source_message = self.usage.secrets().answer(&response, &request);
             return Err(ExecutionError::SessionLoginEndpoint.with_http_diagnostic(diagnostic));
         }
         let json = crate::parse_strict_json(&response.body).map_err(|_| {

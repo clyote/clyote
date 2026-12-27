@@ -299,3 +299,29 @@ fn a_repair_that_compares_keys_needs_top_level_scalar_key_columns() {
         }
     }
 }
+
+#[test]
+fn each_stream_has_the_columns_of_its_own_schema() {
+    let tags = json!({"type": "object", "properties": {"id": {"type": "string"}}});
+    let config = DestinationConfig::parse(&with("stream_schemas", json!({"tags": tags}))).unwrap();
+    let kind = |stream: &str| config.for_stream(stream).columns().unwrap()[0].kind;
+    assert_eq!(kind(r#"[null,"orders"]"#), ColumnKind::BigInt);
+    assert_eq!(kind(r#"[null,"tags"]"#), ColumnKind::Text);
+    assert_ne!(
+        config.for_stream("tags").output_identity().unwrap(),
+        config.output_identity().unwrap()
+    );
+}
+
+#[test]
+fn a_pipeline_with_one_schema_keeps_its_identity() {
+    // The entry that repeats `schema` is no entry.
+    let same = document()["schema"].clone();
+    let repeated =
+        DestinationConfig::parse(&with("stream_schemas", json!({"orders": same}))).unwrap();
+    let plain = DestinationConfig::parse(&document()).unwrap();
+    assert_eq!(
+        repeated.commit_identity().unwrap(),
+        plain.commit_identity().unwrap()
+    );
+}

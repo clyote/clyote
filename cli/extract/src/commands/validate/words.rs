@@ -4,16 +4,18 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use clyote_core::official::{self, SourceName};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::pipeline_arg::{
     PipelineName, Places, Selection, Selector, Takes, declared_kind, is_file_spelling, looked_in,
-    required_message, select, split, take_former,
+    required_message, run_elsewhere, select, split, take_former,
 };
 
 use super::{
     check_stages, checked_line, checked_manifest, is_manifest_kind, load, manifest_line,
     manifest_report, refuse, validate, validate_manifest, validate_serve_project,
 };
+use crate::commands::source;
 
 const CLI: &str = clyote_core::product::command::CLI;
 
@@ -24,6 +26,9 @@ const NOTHING: &str = "There is no pipeline and no manifest to validate here.";
 pub(crate) struct ValidateArgs {
     #[command(subcommand)]
     kind: Option<ValidateKind>,
+    /// A pipeline, by its name or its file: `validate NAME` is `validate pipeline NAME`.
+    #[arg(value_name = "PIPELINE")]
+    name: Option<String>,
     /// The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream.
     #[arg(
         short = 's',
@@ -99,12 +104,14 @@ impl ValidateArgs {
 pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
     let json = args.json() || global_json;
     let done = match args.kind {
-        Some(_) if args.pipeline.is_some() || !args.select.is_empty() => Err(usage(
-            &format!(
-                "name what to check after the word, as in `{CLI} validate pipeline PIPELINE`."
-            ),
-            json,
-        )),
+        Some(_) if args.pipeline.is_some() || args.name.is_some() || !args.select.is_empty() => {
+            Err(usage(
+                &format!(
+                    "name what to check after the word, as in `{CLI} validate pipeline PIPELINE`."
+                ),
+                json,
+            ))
+        }
         Some(ValidateKind::Pipeline {
             name,
             selector,
@@ -126,6 +133,10 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
                 "`--pipeline` and `-s` both name the pipeline: give one.",
                 json,
             )),
+            Some(_) if args.name.is_some() => Err(usage(
+                "`--pipeline` and the name both name the pipeline: give one.",
+                json,
+            )),
             Some(mut path) => {
                 let written = [path.display().to_string()];
                 places(&written, json).and_then(|places| {
@@ -136,9 +147,9 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
                 })
             }
             // A stage belongs to one pipeline, so the only one there is is checked.
-            None if args.stage.is_some() || !args.select.is_empty() => {
+            None if args.name.is_some() || args.stage.is_some() || !args.select.is_empty() => {
                 let name = PipelineName {
-                    name: None,
+                    name: args.name,
                     selector: Selector {
                         select: args.select,
                     },
@@ -234,9 +245,9 @@ fn no_pipeline(places: &Places, name: &str, names: &[String], json: bool) -> u8 
     let pipelines: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut message = if names.is_empty() {
         format!(
-            "no pipeline named `{name}`: there is none {}. Create one with \
-             `{CLI} create pipeline`, or pass the path of its file.",
-            looked_in()
+            "no pipeline named `{name}`: there is none {}. {}",
+            looked_in(),
+            run_elsewhere()
         )
     } else {
         format!(
@@ -257,9 +268,23 @@ fn no_pipeline(places: &Places, name: &str, names: &[String], json: bool) -> u8 
 fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
     let places = places(&name.iter().cloned().collect::<Vec<_>>(), json)?;
     let mut manifests = places.manifests();
+    // With none of its own, a project is answered with the published ones it holds.
+    if name.is_none() && manifests.is_empty() {
+        manifests = source::published_held(&places.project)
+            .into_iter()
+            .map(|held| (held.key(), places.project.join(held.manifest())))
+            .collect();
+    }
+    let file_spelled = name
+        .as_deref()
+        .is_some_and(|argument| is_file_spelling(&places.project, argument));
     let path = match name {
-        Some(argument) if is_file_spelling(&places.project, &argument) => PathBuf::from(argument),
-        Some(id) => match manifests.remove(&id) {
+        Some(argument) if file_spelled => PathBuf::from(argument),
+        // The manifest of the project wins over a published one of the same id.
+        Some(id) => match manifests
+            .remove(&id)
+            .or_else(|| published_file(&places.project, &id))
+        {
             Some(path) => path,
             None => return Err(no_manifest(&places, &id, json)),
         },
@@ -286,6 +311,15 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
             ));
         }
     };
+    // A published manifest is the published one, byte for byte, however it is named.
+    let absolute = std::path::absolute(&path).unwrap_or_else(|_| path.clone());
+    if let Some(held) = official::of_file(&absolute)
+        && let Some(project) = absolute.ancestors().nth(5)
+        && let Err(changed) = official::verify(project, &held)
+    {
+        refuse(&clyote_core::ValidationFailure(vec![changed]), json);
+        return Ok(EXIT_NOT_STARTED);
+    }
     if !json {
         let shown = path.display();
         match declared_kind(&path).as_deref() {
@@ -303,10 +337,29 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
     Ok(validate_manifest(&path, json))
 }
 
+/// The file of the published version `name` stands for: `official:<id>@<version>`, or a plain
+/// id, the newest the project holds.
+fn published_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let held = match official::source_name(name) {
+        SourceName::Official(named) => official::held(dir, &named).then_some(named),
+        SourceName::Project(id) | SourceName::Unversioned(id) => source::newest_held(dir, &id),
+        SourceName::Invalid => None,
+    }?;
+    Some(dir.join(held.manifest()))
+}
+
 /// The refusal of a manifest id no file under `manifests/` has.
 fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
+    if let SourceName::Official(named) = official::source_name(id) {
+        let key = named.key();
+        let message = format!(
+            "the project holds no {key}: `{CLI} create pipeline <name> --source {key}` downloads \
+             it, and `{CLI} show manifest {key}` describes it without writing."
+        );
+        return usage(&message, json);
+    }
     let pipelines = places.pipelines();
-    let mut message = if crate::commands::source::shipped(id).is_some() {
+    let mut message = if crate::commands::source::ships(id) {
         format!(
             "the manifest {id} ships with this binary: there is no file to check. \
              `{CLI} show manifest {id}` describes it."
@@ -324,7 +377,7 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
         }
     };
     // A shipped manifest is described by `show`: the pipelines here say nothing of it.
-    if crate::commands::source::shipped(id).is_none() {
+    if !crate::commands::source::ships(id) {
         let listed: Vec<&str> = pipelines.keys().map(String::as_str).collect();
         message.push_str(&found("Pipelines", &listed));
     }

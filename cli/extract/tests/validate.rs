@@ -860,13 +860,9 @@ fn tls_fixture_with_body(
 #[test]
 fn validate_reports_the_digests_of_its_documents_without_rewriting_the_source() {
     let dir = FixtureDir::new();
-    fs::create_dir_all(dir.0.join("sources/pokeapi/0.1.0")).unwrap();
     fs::create_dir_all(dir.0.join("pipelines")).unwrap();
     fs::create_dir_all(dir.0.join("destinations/gcs")).unwrap();
-    let source = dir.write(
-        "sources/pokeapi/0.1.0/manifest.yaml",
-        source_yaml("").as_bytes(),
-    );
+    let source = dir.write("source.yaml", source_yaml("").as_bytes());
     let source_bytes = fs::read(&source).unwrap();
     let pipeline = dir.write("pipelines/pokeapi.yaml", PIPELINE.as_bytes());
     let destination = dir.write("destinations/gcs/destination.yaml", DESTINATION.as_bytes());
@@ -2556,5 +2552,26 @@ fn a_refusal_inside_the_extract_block_names_the_path_under_it() {
     assert_eq!(
         diagnostics[0]["path"], "/extract/unknown",
         "{diagnostics:?}"
+    );
+}
+
+/// The likely cause of a YAML mistake is said for a Pipeline document given to the command too.
+#[test]
+fn a_tab_in_a_pipeline_document_is_said_as_the_cause() {
+    let dir = FixtureDir::new();
+    let pipeline = dir.write(
+        "pipeline.yaml",
+        b"api_version: clyote/v1\nkind: pipeline\nid: orders\nsource:\n\tmanifest: shop\n",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["validate", "pipeline"])
+        .arg(&pipeline)
+        .output()
+        .expect("run the Clyote CLI");
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("Line 5 is indented with a tab: use spaces."),
+        "{said}"
     );
 }

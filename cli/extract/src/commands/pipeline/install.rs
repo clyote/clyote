@@ -57,9 +57,14 @@ pub(super) fn check_path(root: &Path, relative: &Path) -> Result<(), String> {
 /// README.md and no .gitattributes of ours.
 pub(super) fn has_files_of_its_own(root: &Path) -> bool {
     fs::read_dir(root).is_ok_and(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .any(|entry| entry.file_name() != ".git")
+        entries.filter_map(Result::ok).any(|entry| {
+            let name = entry.file_name();
+            // What a key typed at a question leaves before the project is written.
+            let of_a_key = name == ".env"
+                || (name == ".gitignore"
+                    && fs::read(entry.path()).is_ok_and(|held| held.trim_ascii() == b".env"));
+            name != ".git" && !of_a_key
+        })
     })
 }
 
@@ -74,7 +79,8 @@ pub(super) fn with_lines(existing: &[u8], wanted: &[String]) -> Vec<u8> {
     for line in wanted {
         let held = existing
             .split(|byte| *byte == b'\n')
-            .any(|held| held.trim_ascii() == line.as_bytes());
+            // Git reads a leading space as part of the pattern, and drops a trailing one.
+            .any(|held| held.trim_ascii_end() == line.as_bytes());
         if held {
             continue;
         }
@@ -87,6 +93,14 @@ pub(super) fn with_lines(existing: &[u8], wanted: &[String]) -> Vec<u8> {
     out
 }
 
+/// Whether the DuckDB `path` starts at the home directory, as the adapter reads it: `~` alone or
+/// before a separator. `~data` is a name in the folder, as any other.
+pub(super) fn from_home(path: &str) -> bool {
+    path.strip_prefix('~').is_some_and(|rest| {
+        rest.is_empty() || rest.starts_with('/') || (cfg!(windows) && rest.starts_with('\\'))
+    })
+}
+
 /// The `.gitignore` lines for the DuckDB database at `path` of the Pipeline `id` in the project
 /// `root`, with its write-ahead log and spill folder; a relative path is beside the Pipeline. None
 /// where the lines of every project cover it, or the file is outside the project.
@@ -97,7 +111,7 @@ pub(super) fn database_ignores(root: &Path, id: &str, path: &str) -> Vec<String>
             .ok()
             .and_then(|root| written.strip_prefix(root).ok().map(Path::to_path_buf))
     } else {
-        (!path.starts_with('~')).then(|| Path::new("pipelines").join(id).join(written))
+        (!from_home(path)).then(|| Path::new("pipelines").join(id).join(written))
     };
     let mut parts: Vec<String> = Vec::new();
     for component in inside.iter().flat_map(|inside| inside.components()) {
@@ -245,6 +259,55 @@ pub(super) fn publish(root: &Path, files: &Files) -> Result<(), String> {
         }
     }
     result
+}
+
+/// [`publish`] for a project that takes a published version: the files under `version` are put in
+/// place first and whole, as a command that downloads one by itself does, so that no project holds
+/// part of a version. A failure of the rest takes a folder made here back.
+pub(super) fn publish_with_version(
+    root: &Path,
+    files: &Files,
+    version: Option<&Path>,
+) -> Result<(), String> {
+    #[cfg(feature = "http")]
+    if let Some(version) = version {
+        let mut whole: Vec<(&str, &[u8])> = Vec::new();
+        let mut rest = Files::new();
+        for (relative, bytes) in files {
+            match relative.strip_prefix(version).ok().and_then(Path::to_str) {
+                Some(name) => {
+                    check_path(root, relative)?;
+                    whole.push((name, bytes));
+                }
+                None => {
+                    rest.insert(relative.clone(), bytes.clone());
+                }
+            }
+        }
+        // The manifest last, as a download writes it.
+        whole.sort_by_key(|(name, _)| *name == "manifest.yaml");
+        let folder = root.join(version);
+        // The folder and those above it that are not there yet, the deepest first.
+        let made: Vec<&Path> = folder
+            .ancestors()
+            .take_while(|path| {
+                !path.as_os_str().is_empty() && matches!(path.try_exists(), Ok(false))
+            })
+            .collect();
+        crate::commands::source_pull::install_version(&folder, &whole)
+            .map_err(|refusal| refusal.message)?;
+        return publish(root, &rest).inspect_err(|_| {
+            if let Some((folder, above)) = made.split_first() {
+                let _ = fs::remove_dir_all(folder);
+                for parent in above {
+                    let _ = fs::remove_dir(parent);
+                }
+            }
+        });
+    }
+    #[cfg(not(feature = "http"))]
+    let _ = version;
+    publish(root, files)
 }
 
 #[cfg(test)]

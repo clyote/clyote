@@ -19,6 +19,12 @@
     "streams_read": [
       "[null,\"items\"]"
     ],
+    "dates_read": {
+      "0": {
+        "from": "2026-01-01",
+        "to": "2026-03-01"
+      }
+    },
     "windows_remaining": false,
     "checked_streams": 1,
     "schemas_validated": 10,

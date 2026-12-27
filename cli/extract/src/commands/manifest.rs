@@ -65,6 +65,23 @@ pub(super) fn validate_manifest_offline(
     .map_err(|failure| format!("CLY-MANIFEST-INVALID: {failure}"))
 }
 
+/// A published manifest stays as published: a change goes into one of your own. A command that
+/// would write there says so before it reads the API.
+pub(super) fn refuse_published(target: &Path) -> Result<(), String> {
+    let absolute = std::path::absolute(target).unwrap_or_else(|_| target.to_owned());
+    let Some(published) = clyote_core::official::of_file(&absolute) else {
+        return Ok(());
+    };
+    Err(format!(
+        "{}: {} is a published manifest and is not changed: run `{} create manifest my-{} --from {}`, then use that one.",
+        clyote_core::official::EDITED,
+        target.display(),
+        clyote_core::product::command::CLI,
+        published.id,
+        published.key()
+    ))
+}
+
 /// Write the updated manifest atomically in place (`write_in_place`), to `output`, or to stdout.
 pub(super) fn write_or_print_manifest(
     source_path: &Path,
@@ -81,6 +98,7 @@ pub(super) fn write_or_print_manifest(
         clyote_runtime::out!("{yaml_text}");
         return Ok(());
     };
+    refuse_published(target_path)?;
     let temp_path = stage_manifest(target_path, yaml_text)?;
     if std::fs::rename(&temp_path, target_path).is_err() {
         let _ = std::fs::remove_file(&temp_path);

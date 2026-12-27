@@ -2538,3 +2538,139 @@ fn conforms_to_output_contract() {
     let rows = contract_rows(&world, "clyote_items");
     conformance::verify(&facts, &rows).unwrap_or_else(|violation| panic!("{violation}"));
 }
+
+/// Two streams one schema cannot hold: `id` is a number in one and text in the other.
+const TWO_SHAPES: &str = r#"api_version: clyote/v1
+kind: manifest
+id: fixture-source
+version: 0.1.0
+base_url: https://fake.example/api/
+config_schema:
+  type: object
+  additionalProperties: false
+  properties: {}
+check:
+  stream_names: [orders]
+streams:
+  - name: orders
+    path: orders
+    records_path: [results]
+    schema:
+      type: object
+      properties: {id: {type: integer}, total: {type: number}}
+  - name: tags
+    path: tags
+    records_path: [results]
+    schema:
+      type: object
+      properties: {id: {type: string}, color: {type: string}}
+"#;
+
+/// Answers each stream with one record, and with none for the streams of `empty`.
+struct PerStreamHttp(&'static [&'static str]);
+
+impl HttpPort for PerStreamHttp {
+    fn send(
+        &mut self,
+        request: &HttpRequest,
+        _: usize,
+        _: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        let (stream, record) = if request.url.contains("/orders") {
+            ("orders", json!({"id": 1, "total": 9.5}))
+        } else {
+            ("tags", json!({"id": "a", "color": "red"}))
+        };
+        let records = if self.0.contains(&stream) {
+            Vec::new()
+        } else {
+            vec![record]
+        };
+        Ok(HttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: serde_json::to_vec(&json!({ "results": records })).unwrap(),
+        })
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable loopback SQL Server: CLYOTE_TEST_MSSQL_DISPOSABLE=1, CLYOTE_TEST_MSSQL_PORT and CLYOTE_TEST_MSSQL_PASSWORD"]
+fn each_stream_has_its_own_columns_and_an_empty_one_takes_no_rows_away() {
+    let world = World::new("streams");
+    let source = world.dir.join("source.yaml");
+    let pipeline = world.dir.join("pipeline.yaml");
+    let destination = world.dir.join("destination.yaml");
+    std::fs::write(&source, TWO_SHAPES).unwrap();
+    std::fs::write(
+        &pipeline,
+        "id: shop-pipeline\nstreams:\n  - name: orders\n    sync_mode: full_refresh\n  - name: tags\n    sync_mode: full_refresh\nconfig: {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &destination,
+        format!(
+            "type: mssql\nhost: 127.0.0.1\nport: {}\ndatabase: {}\nusername: sa\npassword_secret: {PASSWORD_REFERENCE}\nssl_mode: disable\ntable_prefix: clyote\nwrite_mode: overwrite\n",
+            world.port, world.database
+        ),
+    )
+    .unwrap();
+    let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
+        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let go = |run_id: &str, empty: &'static [&'static str]| {
+        clyote_mssql::run(
+            &loaded,
+            run_id,
+            &format!("attempt-{run_id}"),
+            "owner",
+            &limits(),
+            60,
+            &mut PerStreamHttp(empty),
+            &mut Password,
+            &mut SystemClock::default(),
+            &NotCancelled,
+        )
+    };
+    let count = |table: &str| {
+        world.rows(&format!(
+            "SELECT CAST(COUNT(*) AS varchar(10)) FROM {}",
+            world.table(table)
+        ))[0][0]
+            .clone()
+    };
+    let columns = |table: &str| {
+        world.rows(&format!(
+            "SELECT CAST(COLUMN_NAME AS varchar(128)), CAST(DATA_TYPE AS varchar(128)) FROM [{}].INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = N'{table}' AND COLUMN_NAME NOT LIKE '[_]%' ORDER BY COLUMN_NAME",
+            world.database
+        ))
+    };
+    // A first run with nothing to read writes an empty table, and so does the next one.
+    for run_id in ["first", "second"] {
+        assert_eq!(
+            run_outcome_state(&go(run_id, &["tags"])).0,
+            "succeeded",
+            "{run_id}"
+        );
+        assert_eq!(count("clyote_orders").as_deref(), Some("1"), "{run_id}");
+        assert_eq!(count("clyote_tags").as_deref(), Some("0"), "{run_id}");
+    }
+    assert_eq!(run_outcome_state(&go("third", &[])).0, "succeeded");
+    let text = |pairs: &[(&str, &str)]| {
+        pairs
+            .iter()
+            .map(|(name, kind)| vec![Some((*name).to_owned()), Some((*kind).to_owned())])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        columns("clyote_orders"),
+        text(&[("id", "bigint"), ("total", "decimal")])
+    );
+    assert_eq!(
+        columns("clyote_tags"),
+        text(&[("color", "nvarchar"), ("id", "nvarchar")])
+    );
+    let refused = refusal(go("fourth", &["tags"]));
+    assert_eq!(refused.code, "empty_overwrite_rejected");
+    assert_eq!(count("clyote_orders").as_deref(), Some("1"));
+    assert_eq!(count("clyote_tags").as_deref(), Some("1"));
+}

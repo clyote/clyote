@@ -147,7 +147,7 @@ pub(crate) fn canonical_type(name: &str) -> String {
 }
 
 /// The precision and the scale of a canonical `DECIMAL(p,s)` type.
-fn decimal_of(canonical: &str) -> Option<(u8, u8)> {
+pub(crate) fn decimal_of(canonical: &str) -> Option<(u8, u8)> {
     let inner = canonical.strip_prefix("DECIMAL(")?.strip_suffix(')')?;
     let (precision, scale) = inner.split_once(',')?;
     Some((precision.parse().ok()?, scale.parse().ok()?))

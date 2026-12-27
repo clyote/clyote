@@ -287,6 +287,50 @@ fn a_destination_without_a_path_writes_control_and_data_in_the_project() {
     );
 }
 
+/// `check` and a run name the folder of a table that cannot be written.
+#[cfg(unix)]
+#[test]
+fn a_table_folder_that_cannot_be_written_is_named_by_check_and_by_the_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let workspace = Workspace::new("locked");
+    let root = workspace.0.join("root");
+    let table = root.join("data/local-test/items");
+    let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
+    let configured = |command: &mut Command| {
+        command.env("CLYOTE_CONFIG_DIR", &root);
+    };
+    let documents = documents_without_path(&workspace, api.port);
+    let mut check: Vec<String> = documents
+        .iter()
+        .filter(|argument| *argument != "--json")
+        .map(|argument| match argument.as_str() {
+            "run" => "check".to_owned(),
+            _ => argument.clone(),
+        })
+        .collect();
+    check.push("--only=destination".to_owned());
+    succeeded(&run_documents(&documents, configured));
+    let output = run_documents(&check, configured);
+    assert!(output.status.success(), "{}", rendered(&output));
+
+    let mode = |mode| {
+        std::fs::set_permissions(&table, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o555);
+    // A user who may write anywhere is refused nothing.
+    let locked = std::fs::write(table.join("probe"), "").is_err();
+    let checked = run_documents(&check, configured);
+    let ran = run_documents(&documents, configured);
+    mode(0o755);
+    if locked {
+        let named = "data/local-test/items: no permission.";
+        for output in [&checked, &ran] {
+            assert!(!output.status.success(), "{}", rendered(output));
+            assert!(rendered(output).contains(named), "{}", rendered(output));
+        }
+    }
+}
+
 /// A run killed between its commit and the publication of its table leaves the table as it was;
 /// the next run publishes it, and a later view replaces its file under a new number.
 #[cfg(unix)]
@@ -707,8 +751,19 @@ fn view_rows(
     stream: &str,
     format: DestinationFormat,
 ) -> Vec<Value> {
+    view_rows_of(root, pipeline_id, None, stream, format)
+}
+
+/// [`view_rows`] of a stream that has a namespace, as a table of a database has its schema.
+fn view_rows_of(
+    root: &Path,
+    pipeline_id: &str,
+    namespace: Option<&str>,
+    stream: &str,
+    format: DestinationFormat,
+) -> Vec<Value> {
     let mut store = LocalObjectStore::open_existing(root.to_owned()).unwrap();
-    let key = serde_json::to_string(&(None::<&str>, stream)).unwrap();
+    let key = serde_json::to_string(&(namespace, stream)).unwrap();
     let mut rows = Vec::new();
     let _: Option<_> = read_view_increment(
         &mut store,
@@ -1608,5 +1663,141 @@ mod over_the_limits {
         assert!(garbage.deleted.is_empty(), "{garbage:?}");
         assert_eq!(large.files(), files);
         assert_eq!(large.rows(), table);
+    }
+}
+
+/// A table of a DuckDB source is read by its `seq` column and written one row for each `id`, the
+/// key its manifest declares. The rows are ranked by `seq`, so `validate` refuses a Pipeline whose
+/// schema lacks that column; with it, two loads hold the newest row of each key.
+#[cfg(feature = "duckdb")]
+#[test]
+fn a_duckdb_table_kept_one_row_for_each_key_needs_its_cursor_column_and_loads_twice() {
+    for destination in ["duckdb", "local"] {
+        let workspace = Workspace::new(&format!("one-row-{destination}"));
+        let source = workspace.0.join("source.duckdb");
+        let change = |sql: &str| {
+            clyote_duckdb::open(&source)
+                .unwrap()
+                .execute_batch(sql)
+                .unwrap();
+        };
+        change(
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY, seq BIGINT, name VARCHAR); INSERT INTO orders VALUES (1, 1, 'a'), (2, 2, 'b')",
+        );
+        let written = if destination == "duckdb" {
+            workspace.0.join("loaded.duckdb")
+        } else {
+            workspace.raw()
+        };
+        // The workspace is the `pipelines` folder of a bundle, beside its `manifests`.
+        workspace.write(
+            "../manifests/shopdb/manifest.yaml",
+            "api_version: clyote/v1
+kind: duckdb
+streams:
+  - name: orders
+    primary_key: [id]
+    cursor_field: seq
+",
+        );
+        let format = if destination == "local" {
+            "\n    format: jsonl"
+        } else {
+            ""
+        };
+        let pipeline = |columns: &str| {
+            workspace.write(
+                "shop.yaml",
+                &format!(
+                    "api_version: clyote/v1
+kind: pipeline
+id: shop
+source:
+  manifest: shopdb
+  config:
+    path: {}
+destination:
+  manifest: {destination}
+  config:
+    path: {}{format}
+streams:
+  - name: orders
+    sync_mode: incremental
+output:
+  schema:
+    type: object
+    properties:
+{columns}  write_mode: append_deduped
+",
+                    source.display(),
+                    written.display()
+                ),
+            )
+        };
+        let clyote = |command: &str, pipeline: &Path| {
+            Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+                .args([command, "--pipeline"])
+                .arg(pipeline)
+                .env_remove("CLYOTE_CONFIG_DIR")
+                .env_remove("CLYOTE_CONTROL_BUCKET")
+                .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+                .current_dir(&workspace.0)
+                .output()
+                .expect("run clyote")
+        };
+        let done = |command: &str, pipeline: &Path| {
+            let output = clyote(command, pipeline);
+            assert_eq!(output.status.code(), Some(0), "{}", rendered(&output));
+        };
+
+        // Refused offline, where the run used to be the first to say it.
+        let key = "      id: {type: [integer, \"null\"]}\n";
+        let output = clyote("validate", &pipeline(key));
+        assert_eq!(output.status.code(), Some(2), "{}", rendered(&output));
+        assert!(
+            rendered(&output).contains("CLY-DEDUP-CURSOR-UNTYPED"),
+            "{}",
+            rendered(&output)
+        );
+
+        let full = pipeline(&format!("{key}      seq: {{type: [integer, \"null\"]}}\n"));
+        done("validate", &full);
+        done("run", &full);
+        change(
+            "UPDATE orders SET seq = 3, name = 'a2' WHERE id = 1; INSERT INTO orders VALUES (3, 4, 'c')",
+        );
+        done("run", &full);
+
+        let mut rows: Vec<(i64, i64)> = if destination == "duckdb" {
+            let loaded = clyote_duckdb::open(&written).unwrap();
+            let table: String = loaded
+                .query_row(
+                    "SELECT table_name FROM information_schema.tables WHERE table_name IN ('clyote_orders', 'clyote_main_orders')",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut statement = loaded
+                .prepare(&format!("SELECT id, seq FROM \"{table}\""))
+                .unwrap();
+            statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        } else {
+            view_rows_of(
+                &written,
+                "shop",
+                Some("main"),
+                "orders",
+                DestinationFormat::Jsonl,
+            )
+            .iter()
+            .map(|row| (row["id"].as_i64().unwrap(), row["seq"].as_i64().unwrap()))
+            .collect()
+        };
+        rows.sort_unstable();
+        assert_eq!(rows, [(1, 3), (2, 2), (3, 4)], "{destination}");
     }
 }

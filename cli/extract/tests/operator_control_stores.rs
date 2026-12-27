@@ -80,7 +80,7 @@ impl Drop for Workspace {
 fn write_pipeline(workspace: &Workspace, destination_yaml: &str, output_yaml: &str) -> PathBuf {
     workspace.write(
         "manifests/pokeapi/manifest.yaml",
-        include_str!("../../../sources/pokeapi/0.1.0/manifest.yaml"),
+        include_str!("../../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
     );
     workspace.write(
         "pipelines/pipeline.yaml",

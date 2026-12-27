@@ -179,6 +179,8 @@ const CURSOR_DATETIME_FORMATS: &[&str] = &[
     "%Y-%m-%dT%H:%M:%S.%f%z",
     // snapchat-marketing's hourly stats: the hour, fixed zeros, and the offset.
     "%Y-%m-%dT%H:00:00.0000000%z",
+    // RFC 2822, as e-mail writes a time: `Fri, 13 Aug 2010 01:16:24 +0000`.
+    "%a, %d %b %Y %H:%M:%S %z",
 ];
 /// A cursor format written as plain text around one of the formats above (`created_on:gte:` before
 /// `%Y-%m-%dT%H:%M:%S%z`, a literal `0` after `%f`): Python's `strftime` and `strptime` keep the
@@ -226,7 +228,7 @@ fn bound_format_ok(format: &str) -> bool {
 
 /// What a manifest is told about a date format its cursor does not take. It names every format of
 /// the two lists above, which a test holds it to.
-pub(crate) const CURSOR_FORMAT_REFUSED: &str = "This date format is not one a cursor takes. The formats are: %Y-%m-%d, %d/%m/%Y, %m/%d/%Y, %m-%d-%Y, %d-%m-%Y, %Y%m%d, %Y%m%d%H, %Y-%m-%dT%H, %Y-%m, %Y, %d/%m/%Y %H:%M, %Y-%m-%d %H:%M, %ms, %Y-%m-%dT%H:%M:%SZ, %s, %Y-%m-%d %H:%M:%S, %Y-%m-%d %H:%M:%S.%f, %Y-%m-%dT%H:%M:%S.%fZ, %Y-%m-%dT%H:%M:%S, %Y-%m-%dT%H:%M:%S+0000, %Y-%m-%dT%H:%M:%S+00:00, %Y-%m-%d %H:%M:%S+00:00, %Y-%m-%dT%H:%M:%S.%f, %Y-%m-%dT%H:%M:%S.%f+00:00, %Y-%m-%dT%H:%M:%S%z, %Y-%m-%dT%H:%M:%S.%f%z, %Y-%m-%dT%H:00:00.0000000%z. %_ms may stand where %f does, for milliseconds. Text with no space may stand around a format other than %s and %ms. read_formats and the format of a start or end also take %Y-%m-%d %H:%M:%S.%f+00:00 and %Y-%m-%dT%H:%MZ. A start or end is not read in %ms.";
+pub(crate) const CURSOR_FORMAT_REFUSED: &str = "This date format is not one a cursor takes. The formats are: %Y-%m-%d, %d/%m/%Y, %m/%d/%Y, %m-%d-%Y, %d-%m-%Y, %Y%m%d, %Y%m%d%H, %Y-%m-%dT%H, %Y-%m, %Y, %d/%m/%Y %H:%M, %Y-%m-%d %H:%M, %ms, %Y-%m-%dT%H:%M:%SZ, %s, %Y-%m-%d %H:%M:%S, %Y-%m-%d %H:%M:%S.%f, %Y-%m-%dT%H:%M:%S.%fZ, %Y-%m-%dT%H:%M:%S, %Y-%m-%dT%H:%M:%S+0000, %Y-%m-%dT%H:%M:%S+00:00, %Y-%m-%d %H:%M:%S+00:00, %Y-%m-%dT%H:%M:%S.%f, %Y-%m-%dT%H:%M:%S.%f+00:00, %Y-%m-%dT%H:%M:%S%z, %Y-%m-%dT%H:%M:%S.%f%z, %Y-%m-%dT%H:00:00.0000000%z. A time as e-mail writes it (RFC 2822) is %a, %d %b %Y %H:%M:%S %z. %_ms may stand where %f does, for milliseconds. Text with no space may stand around a format other than %s and %ms. read_formats and the format of a start or end also take %Y-%m-%d %H:%M:%S.%f+00:00 and %Y-%m-%dT%H:%MZ. A start or end is not read in %ms.";
 
 /// The key of stream `index` of a lowered manifest that names a date format its cursor does not
 /// take, as the manifest spells it (`/streams/0/incremental/format`); `None` when it takes all.
@@ -895,6 +897,10 @@ pub(super) fn parse_one(format: &str, value: &Value) -> Option<DateTime<Utc>> {
                     })
                     .map(|value| value.with_timezone(&Utc))
             }
+            "%a, %d %b %Y %H:%M:%S %z" => value
+                .as_str()
+                .and_then(|raw| DateTime::parse_from_str(raw, format).ok())
+                .map(|value| value.with_timezone(&Utc)),
             "%Y-%m-%dT%H:%M:%SZ"
             | "%Y-%m-%d %H:%M:%S"
             | "%d/%m/%Y %H:%M"

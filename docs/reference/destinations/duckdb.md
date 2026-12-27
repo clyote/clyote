@@ -25,8 +25,8 @@ Writes tables into one DuckDB database file. The release archives and images hav
 
 `destination.config.path` names the file. A relative path is read from the folder of the Pipeline file, as the
 directory of a [`local` destination](../../operations/run-locally.md) is, so a command writes the same database from
-whatever folder it runs. An absolute path is used as written, and so is one that starts with `~`, which DuckDB reads
-from the home directory. The folder the file is in must exist.
+whatever folder it runs. An absolute path is used as written. `~` alone or before `/` (`\` on Windows) is the home
+directory; `~data.duckdb` is a file of that name in the Pipeline's folder. A run makes the folder the file is in when it is missing.
 
 When no file is at the path beside the Pipeline and
 one is at the same path of the current folder, every command that loads the Pipeline stops with
@@ -34,11 +34,38 @@ one is at the same path of the current folder, every command that loads the Pipe
 `.wal` file, if there is one) to the Pipeline's folder, or write its absolute path. The committed state is inside the
 file, so it moves with it.
 
+## A new file
+
+A missing folder of the file is made. A run that makes the database file says `(new file)` after its path
+(`new_database_file` with `--json`): the committed state is inside the file, so a new one starts from the beginning.
+When a file from an earlier run was expected, look at the path, and at the disk it is on, before you go on.
+
+## Reading the rows
+
+After a load, `clyote run` prints the full path of the file and the command that shows the rows:
+
+```sh
+clyote query pokemon "select * from pokemon limit 10"
+clyote export pokemon --jsonl --max-records 5
+```
+
+[`query`](../cli.md#clyote-query) and [`export`](../cli.md#clyote-export) open the file read only and read what the
+Pipeline committed, under the limits they have for a `local` destination. A table is named by its stream (`pokemon`) or
+by its name in the database (`clyote_pokemon`). DuckDB opens a file for one writer at a time: while another program
+holds it, the command says so. `NaN` and infinity, which JSON cannot hold, are read as null. A `transform` stage of a Pipeline that extracts does not write to `duckdb`; use a `local`
+or `gcs` destination for that.
+
 ## Size of a deduplicated table
 
 `limits.max_records` and `limits.max_total_bytes` bound what one run brings, not what the table holds. The merge runs inside DuckDB, so a table with more rows than these limits takes the next run of `append_deduped`. After the merge, the destination counts the rows of the run, one for each key, and the bytes of their records; a run over a limit changes nothing. With `overwrite_deduped` those rows are the whole new table, so the limits bound it too.
 
 The unique index on the key lives in the database file, and DuckDB needs memory for it as the table grows. No size of table has been measured.
+
+## Columns and empty streams
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
+
+With `write_mode` `overwrite` or `overwrite_deduped` and `reject_empty_overwrite` not `false` (the default): A stream with no record is refused with `empty_overwrite_rejected` only when its table has rows, and the refusal names the stream; a table that does not exist or has no row is written empty.
 
 ## Schema widening
 

@@ -227,6 +227,39 @@ pub fn physical_records_batch(
     parquet_batch(&columns.schema, &columns.fields, records)
 }
 
+/// One Parquet file of a database table, written page by page, as `export --out` gives it.
+pub struct TableParquet<W: std::io::Write + Send>(parquet::arrow::ArrowWriter<W>);
+
+impl<W: std::io::Write + Send> TableParquet<W> {
+    /// A file of the columns of the JSON Schema `columns`, compressed with Snappy.
+    pub fn new(writer: W, columns: &Value) -> Result<Self, ExecutionError> {
+        let columns = parquet_columns(columns)?;
+        let properties = parquet::file::properties::WriterProperties::builder()
+            .set_compression(parquet::basic::Compression::SNAPPY)
+            .set_key_value_metadata(Some(vec![parquet::file::metadata::KeyValue::new(
+                clyote_core::output_contract::VERSION_METADATA_KEY.into(),
+                clyote_core::output_contract::CONTRACT_VERSION.to_string(),
+            )]))
+            .build();
+        parquet::arrow::ArrowWriter::try_new(writer, columns.schema, Some(properties))
+            .map(Self)
+            .map_err(|_| ExecutionError::Sink)
+    }
+
+    pub fn write(&mut self, batch: &RecordBatch) -> Result<(), ExecutionError> {
+        self.0.write(batch).map_err(|_| ExecutionError::Sink)
+    }
+
+    /// Writes the end of the file.
+    pub fn finish(self) -> Result<(), ExecutionError> {
+        self.0
+            .into_inner()
+            .map_err(|_| ExecutionError::Sink)?
+            .flush()
+            .map_err(|_| ExecutionError::Sink)
+    }
+}
+
 /// Encode a zero-row Parquet file with the physical schema `format_schema` and `compression`,
 /// carrying deterministic pipeline and stream metadata.
 pub fn encode_empty_parquet(

@@ -430,3 +430,59 @@ fn replay_secrets_answer_a_version_that_the_reference_accepts() {
             .unwrap_or_else(|_| panic!("{reference}: {}", value.version));
     }
 }
+
+/// 0.1.1 sent one `scopes` field for each scope of an OAuth grant, 0.1.2 sends one `scope`
+/// field. A recording made before still answers the token request of this run.
+#[test]
+fn a_token_request_recorded_with_one_field_per_scope_still_matches() {
+    let token = "https://api.example/token";
+    let recorded = |url: &str, body: Option<&str>| {
+        let mut recorder = Recorder::new(Canned {
+            answers: vec![answer(r#"{"ok":true}"#)],
+        });
+        send(&mut recorder, &request(url, body, &[]));
+        replayer(&files_of(recorder, &[]).unwrap()).unwrap()
+    };
+    let old = "grant_type=client_credentials&scopes=write&scopes=read+all&audience=x";
+    let now = "grant_type=client_credentials&scope=write+read+all&audience=x";
+    let mut replay = recorded(token, Some(old));
+    replay
+        .send(
+            &request(token, Some(now), &[]),
+            1 << 20,
+            Duration::from_secs(1),
+        )
+        .unwrap();
+    replay.finish().unwrap();
+
+    // Other scopes are another request.
+    let mut replay = recorded(token, Some(old));
+    let other = "grant_type=client_credentials&scope=write&audience=x";
+    assert!(
+        replay
+            .send(
+                &request(token, Some(other), &[]),
+                1 << 20,
+                Duration::from_secs(1)
+            )
+            .is_err()
+    );
+
+    // A grant that writes its fields in the URL.
+    let mut replay = recorded(
+        &format!("{token}?grant_type=client_credentials&scopes=write&scopes=read"),
+        None,
+    );
+    replay
+        .send(
+            &request(
+                &format!("{token}?grant_type=client_credentials&scope=write+read"),
+                None,
+                &[],
+            ),
+            1 << 20,
+            Duration::from_secs(1),
+        )
+        .unwrap();
+    replay.finish().unwrap();
+}

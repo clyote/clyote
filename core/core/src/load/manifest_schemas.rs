@@ -7,9 +7,10 @@ use super::*;
 const INCOMPATIBLE: &str = "CLY-DESTINATION-SCHEMA-INCOMPATIBLE";
 
 /// One selected stream: where the pipeline selects it and what the source declares for it.
-struct Selected<'a> {
+struct Selected {
     index: usize,
-    name: &'a str,
+    /// What its per-stream settings are looked up by.
+    name: String,
     /// The source's schema of the stream, when it declares a usable one.
     declared: Option<Value>,
 }
@@ -21,24 +22,30 @@ struct Selected<'a> {
 /// A pipeline with a `clyote-transform` or an `enrich` block is left as written: its schemas are those
 /// of its output tables. While HTTP-resolved dynamic streams are still stand-ins (`resolved` is
 /// false) a selected stream the source does not name yet is written as an open object.
+///
+/// With `one_first`, streams that declare unlike schemas are left to the caller, which writes one
+/// schema for all of them where one can hold them (`record_as: json` into a table).
 pub(super) fn apply_manifest_schemas(
     source: &Value,
     pipeline: &Value,
     destination: &mut Value,
     resolved: bool,
     protected: &crate::protect::Declared,
+    one_first: bool,
 ) -> Result<bool, ValidationFailure> {
     if pipeline.get("transform").is_some() || pipeline.get("enrich").is_some() {
         return Ok(false);
     }
     let streams = source.get("streams").and_then(Value::as_array);
+    let keys = selection_keys(pipeline);
     let selected = pipeline
         .get("streams")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
+        .zip(keys)
         .enumerate()
-        .filter_map(|(index, selection)| {
+        .filter_map(|(index, (selection, name))| {
             let wanted = crate::stream_descriptor(selection)?;
             let found = streams.into_iter().flatten().find(|stream| {
                 crate::stream_descriptor(stream).is_some_and(|declared| declared == wanted)
@@ -48,9 +55,9 @@ pub(super) fn apply_manifest_schemas(
                 None if !resolved => Some(serde_json::json!({"type": "object"})),
                 None => None,
             };
-            let name = selection.get("name")?.as_str()?;
+            let name = name?;
             if let Some(schema) = &mut declared {
-                protected.rewrite_stream_schema(name, schema);
+                protected.rewrite_stream_schema(&name, schema);
             }
             Some(Selected {
                 index,
@@ -60,19 +67,57 @@ pub(super) fn apply_manifest_schemas(
         })
         .collect::<Vec<_>>();
     let schemas: Vec<Option<Value>> = selected.iter().map(|s| s.declared.clone()).collect();
-    let names: Vec<&str> = selected.iter().map(|s| s.name).collect();
+    let names: Vec<&str> = selected.iter().map(|s| s.name.as_str()).collect();
     refuse_incompatible(&selected, destination)?;
-    let per_stream = per_stream(destination);
-    Ok(crate::documents::default_output_schemas(
-        destination,
-        &names,
-        &schemas,
-        per_stream,
-    ))
+    let per_stream = per_stream(destination) && !one_first;
+    let filled =
+        crate::documents::default_output_schemas(destination, &names, &schemas, per_stream);
+    Ok(fold_one_stream(destination, &names) || filled)
 }
 
-/// Whether `destination` takes one schema for each stream.
+/// A table destination with one selected stream has one schema, that stream's own when it has one:
+/// what reads the schema without a stream name, a repair among them, reads the one written with.
+fn fold_one_stream(destination: &mut Value, names: &[&str]) -> bool {
+    let [name] = names else {
+        return false;
+    };
+    if writes_objects(destination) {
+        return false;
+    }
+    let Some(object) = destination.as_object_mut() else {
+        return false;
+    };
+    let Some(schemas) = object
+        .get_mut("stream_schemas")
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    let Some(own) = schemas.remove(*name) else {
+        return false;
+    };
+    if schemas.is_empty() {
+        object.remove("stream_schemas");
+    }
+    object.insert("schema".to_owned(), own);
+    true
+}
+
+/// Whether `destination` writes files into an object store or a folder, not tables.
+pub(super) fn writes_objects(destination: &Value) -> bool {
+    destination
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(destinations::uses_object_storage)
+}
+
+/// Whether each stream of `destination` is written with a schema of its own when it declares one.
+/// A table destination that was given one `schema` and no stream one keeps writing every stream
+/// with it: its tables have those columns.
 pub(super) fn per_stream(destination: &Value) -> bool {
+    let one_schema_given = !writes_objects(destination)
+        && destination.get("schema").is_some()
+        && destination.get("stream_schemas").is_none();
     destination
         .get("type")
         .and_then(Value::as_str)
@@ -84,6 +129,7 @@ pub(super) fn per_stream(destination: &Value) -> bool {
                 .contains(&"stream_schemas")
         })
         && destination.get("decimal").is_none()
+        && !one_schema_given
 }
 
 /// `failure` with the refusal of a column moved to where its author wrote it, when the schema the
@@ -160,18 +206,28 @@ fn manifest_schema(stream: &Value) -> Option<Value> {
     .then_some(schema)
 }
 
+/// What the per-stream settings of each item of `streams` of `pipeline` are looked up by.
+fn selection_keys(pipeline: &Value) -> Vec<Option<String>> {
+    let selected: Vec<_> = pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(crate::stream_descriptor)
+        .collect();
+    crate::destinations::settings_keys(&selected)
+}
+
 /// Each selected stream with the schema its source declares for it.
-pub(super) fn declared_by_source<'a>(
-    source: &Value,
-    pipeline: &'a Value,
-) -> Vec<(&'a str, Option<Value>)> {
+pub(super) fn declared_by_source(source: &Value, pipeline: &Value) -> Vec<(String, Option<Value>)> {
     let streams = source.get("streams").and_then(Value::as_array);
     pipeline
         .get("streams")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|selection| {
+        .zip(selection_keys(pipeline))
+        .filter_map(|(selection, name)| {
             let wanted = crate::stream_descriptor(selection)?;
             let declared = streams
                 .into_iter()
@@ -180,7 +236,7 @@ pub(super) fn declared_by_source<'a>(
                     crate::stream_descriptor(stream).is_some_and(|declared| declared == wanted)
                 })
                 .and_then(manifest_schema);
-            Some((selection.get("name")?.as_str()?, declared))
+            Some((name?, declared))
         })
         .collect()
 }
@@ -198,7 +254,8 @@ pub(super) fn record_streams(
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|selection| {
+        .zip(selection_keys(pipeline))
+        .filter_map(|(selection, name)| {
             let wanted = crate::stream_descriptor(selection)?;
             let found = streams.into_iter().flatten().find(|stream| {
                 crate::stream_descriptor(stream).is_some_and(|declared| declared == wanted)
@@ -213,7 +270,7 @@ pub(super) fn record_streams(
                 .and_then(|cursor| cursor.get("cursor_field"))
                 .and_then(Value::as_str);
             Some(super::record_as::Stream::new(
-                selection.get("name")?.as_str()?,
+                &name?,
                 found.and_then(manifest_schema),
                 &primary_key,
                 cursor,
@@ -226,7 +283,7 @@ pub(super) fn record_streams(
 /// Refuse a schema the pipeline declares for a stream when one of its columns has a type no
 /// value of the manifest's column can have.
 fn refuse_incompatible(
-    selected: &[Selected<'_>],
+    selected: &[Selected],
     destination: &Value,
 ) -> Result<(), ValidationFailure> {
     let mut errors = Vec::new();
@@ -236,7 +293,9 @@ fn refuse_incompatible(
         };
         let own = destination
             .get("stream_schemas")
-            .and_then(|schemas| schemas.get(stream.name));
+            .and_then(Value::as_object)
+            .and_then(|schemas| crate::destinations::stream_entry(schemas, &stream.name))
+            .map(|(_, schema)| schema);
         let (written, base) = match (own, destination.get("schema")) {
             (Some(schema), _) => (schema, format!("/streams/{}/schema", stream.index)),
             (None, Some(schema)) => (schema, "/output/schema".to_owned()),

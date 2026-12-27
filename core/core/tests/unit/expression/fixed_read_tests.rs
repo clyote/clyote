@@ -23,6 +23,8 @@ fn a_cursor_reads_fixed_response_keys_or_refuses_the_read() {
         ("{{ response }}", None),
         ("{{ response['items'][0] }}", None),
         ("{{ response['items'][-1] }}", None),
+        // A position in a list written as a key, as `cursor_path` writes it.
+        ("{{ response['boards']['0']['cursor'] }}", None),
     ] {
         let parsed = Template::parse_page(template).unwrap_or_else(|_| panic!("{template}"));
         assert_eq!(parsed.fixed_response_paths(), expected, "{template}");

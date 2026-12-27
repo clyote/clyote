@@ -156,20 +156,27 @@ where
     // name what changed and to apply the policy to it. Without it a changed schema is refused by the
     // commit protocol's identity check, whatever the policy says.
     signals::set_step("record_contract");
-    let (schema, format) = config
-        .output_identity()
-        .map_err(|_| RunFailure::Execution("destination_invalid"))?;
-    let document = config
-        .output_schema()
-        .map_err(|_| RunFailure::Execution("destination_invalid"))?;
-    clyote_core::commit::record_external_output_schema(
-        control,
-        &loaded.pipeline_id,
-        &clyote_core::mapping::OutputIdentity { schema, format },
-        &document,
-        Duration::from_secs(10),
-    )?;
     let selected = loaded.plan.selected_stream_descriptors();
+    let mut recorded = std::collections::BTreeSet::new();
+    for stream in &selected {
+        let of_stream = config.for_stream(&stream.stream_key);
+        let (schema, format) = of_stream
+            .output_identity()
+            .map_err(|_| RunFailure::Execution("destination_invalid"))?;
+        if !recorded.insert(schema.clone()) {
+            continue;
+        }
+        let document = of_stream
+            .output_schema()
+            .map_err(|_| RunFailure::Execution("destination_invalid"))?;
+        clyote_core::commit::record_external_output_schema(
+            control,
+            &loaded.pipeline_id,
+            &clyote_core::mapping::OutputIdentity { schema, format },
+            &document,
+            Duration::from_secs(10),
+        )?;
+    }
     let selected_modes = selected
         .iter()
         .map(|stream| stream.source_mode)

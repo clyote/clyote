@@ -52,7 +52,9 @@ pub(crate) use oauth::{
 };
 pub(crate) use oauth_errors::oauth_error_classifier;
 pub(super) use pool::{PoolRun, TokenPool, Verdict};
-pub(crate) use selective::{SELECTIVE_FIELDS, Unselected, effective, selected, unselected};
+pub(crate) use selective::{
+    SELECTIVE_FIELDS, Unselected, effective, selected, sign_in, unselected,
+};
 use session::{Injection, Session};
 pub(crate) use session::{SESSION_FIELDS, TokenTemplate};
 use sigv4::Sigv4;
@@ -601,6 +603,9 @@ pub(super) fn compile(
     let Some(a) = q.get("request_auth") else {
         return Ok(None);
     };
+    if selective::is_selective(a) {
+        crate::execution::credentials::offers_sign_in(sign_in(a, context.config));
+    }
     let a = effective(a, context.config)?;
     let is_secret = |key: &str| secrets.contains_key(key);
     let dynamic = |declarations: &mut Vec<Value>| declaration_id(a, declarations);

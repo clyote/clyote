@@ -1,4 +1,5 @@
 //! Bounded, private snapshots of bucket-hosted pipeline documents: `gs://`, `s3://` and `az://`.
+use clyote_core::official::{self, SourceName};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -200,6 +201,13 @@ where
         needs_limit,
         &mut read,
     )?);
+    documents.extend(published_lock(
+        scheme,
+        &bucket,
+        &pipeline,
+        &pipeline_path,
+        &mut read,
+    )?);
     write_snapshot(documents, pipeline_path).map(Some)
 }
 
@@ -257,6 +265,33 @@ fn shared_settings(
             );
             Ok(None)
         }
+        Err(reason) => Err(reason),
+    }
+}
+
+/// The `product.lock` of the bundle of a Pipeline that names a published source, when the bucket
+/// holds one: the digests the version is held to beside those of its own record.
+fn published_lock(
+    scheme: &str,
+    bucket: &str,
+    pipeline: &Value,
+    pipeline_path: &Path,
+    read: &mut impl FnMut(&str, &str) -> Result<Vec<u8>, &'static str>,
+) -> Result<Option<(PathBuf, Vec<u8>)>, &'static str> {
+    let named = pipeline["source"]["manifest"]
+        .as_str()
+        .map(official::source_name);
+    if !matches!(named, Some(SourceName::Official(_))) {
+        return Ok(None);
+    }
+    let object = bundle_of(pipeline_path)?.join(official::LOCK_FILE);
+    let name = object.to_str().ok_or("invalid configuration object link")?;
+    match read(bucket, name) {
+        Ok(bytes) if bytes.len() > MAX_BYTES => Err("configuration object exceeds 16 MiB"),
+        Ok(bytes) => Ok(Some((object, bytes))),
+        Err(clyote_destinations::CONFIG_NOT_FOUND) => Ok(None),
+        // What S3 answers for a file that is not there to a role without s3:ListBucket.
+        Err(clyote_destinations::CONFIG_ACCESS_DENIED) if scheme == "s3" => Ok(None),
         Err(reason) => Err(reason),
     }
 }
@@ -334,8 +369,9 @@ fn destination_is_served(connector: &str, block: &Value) -> Result<(), Refusal> 
 
 /// The objects a Pipeline with `source` and `destination` blocks needs besides itself: its source
 /// manifest, at `<bundle>/manifests/<id>/manifest.yaml`, where the bundle is the parent of the
-/// nearest `pipelines` folder above the Pipeline object. The destination manifest is compiled
-/// into the binary, so nothing is fetched for it; [`destination_is_served`] says which are accepted.
+/// nearest `pipelines` folder above the Pipeline object; of a published source, the record of the
+/// version and every file it lists. The destination manifest is compiled into the binary, so
+/// nothing is fetched for it; [`destination_is_served`] says which are accepted.
 fn blocks_documents(
     pipeline: &Value,
     pipeline_path: &Path,
@@ -347,7 +383,11 @@ fn blocks_documents(
             .get(block)
             .and_then(|value| value.get("manifest"))
             .and_then(Value::as_str)
-            .filter(|id| clyote_core::valid_document_id(id))
+            .filter(|id| {
+                clyote_core::valid_document_id(id)
+                    || block == "source"
+                        && matches!(official::source_name(id), SourceName::Official(_))
+            })
             .ok_or(match block {
                 "source" => "pipeline source must name a manifest by id",
                 _ => "pipeline destination must name a manifest by id",
@@ -360,15 +400,40 @@ fn blocks_documents(
     // Refused before anything else is fetched.
     destination_is_served(&connector, &pipeline["destination"])?;
     let source_id = block_id("source")?;
-    let object = bundle_of(pipeline_path)?
-        .join("manifests")
-        .join(source_id)
-        .join("manifest.yaml");
+    let bundle = bundle_of(pipeline_path)?;
+    let published = match official::source_name(source_id) {
+        SourceName::Official(published) => Some(published),
+        _ => None,
+    };
+    let object = published.as_ref().map_or_else(
+        || {
+            bundle
+                .join("manifests")
+                .join(source_id)
+                .join("manifest.yaml")
+        },
+        |published| bundle.join(published.manifest()),
+    );
     let bytes = fetch(&object)?;
     if !digest_matches(&bytes, manifest_pin) {
         return Err("CLYOTE_MANIFEST_SHA256 does not match the manifest bytes".into());
     }
-    Ok(vec![(object, bytes)])
+    let mut documents = vec![(object.clone(), bytes)];
+    // A published version is checked against the record beside it, and is every file the record
+    // lists.
+    if let Some(published) = &published {
+        let record = object.with_file_name(official::RECORD_FILE);
+        let bytes = fetch(&record)?;
+        let listed = official::record_files(&bytes, published)
+            .ok_or("the registry.json of the published manifest does not list its version")?;
+        documents.push((record, bytes));
+        for (name, _) in listed.iter().filter(|(name, _)| name != "manifest.yaml") {
+            let file = object.with_file_name(name);
+            let bytes = fetch(&file)?;
+            documents.push((file, bytes));
+        }
+    }
+    Ok(documents)
 }
 
 /// Writes the fetched objects under a private directory, read-only, and returns it.
@@ -409,6 +474,9 @@ pub(super) fn load(path: &Path) -> Result<Option<Snapshot>, Refusal> {
     let Some(address) = uri(path)? else {
         return Ok(None);
     };
+    // What a bucket holds is what was published: nothing is added to it from a registry, by this
+    // process or by a child it starts.
+    official::never_download();
     let mut read = clyote_destinations::open_config_bucket(
         address.scheme,
         &address.bucket,
@@ -458,7 +526,10 @@ mod tests {
             ),
             (
                 "_clyote/config/manifests/pokeapi/manifest.yaml".into(),
-                std::fs::read(root.join("sources/pokeapi/0.1.0/manifest.yaml")).unwrap(),
+                std::fs::read(
+                    root.join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
+                )
+                .unwrap(),
             ),
         ])
     }
@@ -481,6 +552,62 @@ mod tests {
             },
         )?
         .ok_or(Refusal::Reason("missing snapshot"))
+    }
+
+    /// A published source comes with every file its record lists and with `product.lock`, so
+    /// that the version in the snapshot is whole and nothing is left to download.
+    #[test]
+    fn a_published_source_is_fetched_whole_with_the_lock() {
+        let published = official::Official {
+            id: "pokeapi".into(),
+            version: "0.1.0".into(),
+        };
+        let mut objects = blocks_fixture("gcs");
+        let manifest = objects.remove(MANIFEST_KEY).unwrap();
+        let mut pipeline: Value = serde_json::from_slice(&objects[PIPELINE_KEY]).unwrap();
+        pipeline["source"]["manifest"] = published.key().into();
+        objects.insert(PIPELINE_KEY.into(), serde_json::to_vec(&pipeline).unwrap());
+        let file = |name: &str, bytes: &[u8]| {
+            serde_json::json!({
+                "path": format!("pokeapi/0.1.0/{name}"),
+                "sha256": clyote_core::digest::sha256_hex(bytes),
+            })
+        };
+        let record = serde_json::json!({"schema_version": 1, "sources": {"pokeapi": {
+            "versions": [{"version": "0.1.0", "files": [
+                file("manifest.yaml", &manifest),
+                file("pokeapi.pb", b"descriptor"),
+            ]}],
+        }}});
+        let lock = serde_json::json!({"manifests": {
+            published.key(): clyote_core::digest::sha256_hex(&manifest),
+        }});
+        let folder = format!("_clyote/config/{}", published.folder());
+        objects.insert(format!("{folder}/manifest.yaml"), manifest);
+        objects.insert(format!("{folder}/pokeapi.pb"), b"descriptor".to_vec());
+        objects.insert(
+            format!("{folder}/registry.json"),
+            serde_json::to_vec(&record).unwrap(),
+        );
+        objects.insert(
+            "_clyote/config/product.lock".into(),
+            serde_json::to_vec(&lock).unwrap(),
+        );
+
+        let taken = snapshot(&objects, None, None).unwrap();
+        let bundle = taken.root.join("_clyote/config");
+        assert!(official::held(&bundle, &published));
+        official::verify(&bundle, &published).unwrap();
+        assert_eq!(
+            official::locked(&bundle, &published),
+            lock["manifests"][published.key()]
+                .as_str()
+                .map(str::to_owned)
+        );
+
+        // A file the record lists and the bucket lacks refuses the run before anything starts.
+        objects.remove(&format!("{folder}/pokeapi.pb"));
+        assert!(snapshot(&objects, None, None).is_err());
     }
 
     /// The same Pipeline with the extraction's keys under `extract`.
@@ -573,8 +700,8 @@ mod tests {
         .unwrap();
         let from_local =
             clyote_core::load_pipeline(&local.pipeline, clyote_core::LoadScope::All, None).unwrap();
-        let image_source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sources/pokeapi/0.1.0/manifest.yaml");
+        let image_source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml");
         assert_eq!(
             from_bucket.source_bytes,
             std::fs::read(image_source).unwrap()

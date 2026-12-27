@@ -46,7 +46,7 @@ const MAX_EPOCH_SECS: i64 = 253_402_300_799;
 /// Reset header values below this (2001-09-09T01:46:40Z as an epoch) are
 /// delta-seconds from now, as the IETF `RateLimit-Reset` draft and many
 /// providers send them. A value below this floor is read as delta-seconds.
-const MIN_EPOCH_SECS: i64 = 1_000_000_000;
+pub(super) const MIN_EPOCH_SECS: i64 = 1_000_000_000;
 
 const BUDGET_FIELDS: &[&str] = &[
     "policies",

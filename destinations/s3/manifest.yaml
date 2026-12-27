@@ -105,6 +105,8 @@ config_schema:
         - avro
         - parquet
         - jsonl
+      examples:
+        - parquet
       type: string
     iceberg:
       additionalProperties: false

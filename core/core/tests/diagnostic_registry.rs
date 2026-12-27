@@ -423,6 +423,92 @@ fn every_code_in_source_has_an_explanation() {
 
 /// The two error types that print one code per variant. Each code is a literal in its `code`
 /// function, so the scan above sees it; this pins the spellings the glossary names.
+/// The lower-case codes `text` can print as the code of a failure: the literals of a failure a run,
+/// a store or a step returns, and the ones of a match arm or a constant that end as a failure does.
+fn lower_case_codes(text: &str) -> Vec<&str> {
+    const RETURNED: [&str; 4] = [
+        "RunFailure::Execution(",
+        "StoreRefusal::Failed(",
+        "Err(",
+        "ok_or(",
+    ];
+    const ENDINGS: [&str; 7] = [
+        "_failed",
+        "_invalid",
+        "_unavailable",
+        "_refused",
+        "_required",
+        "_unsupported",
+        "_missing",
+    ];
+    let text = text
+        .split_once("#[cfg(test)]\nmod ")
+        .map_or(text, |(before, _)| before);
+    let mut codes = Vec::new();
+    for (start, _) in text.match_indices('"') {
+        let rest = &text[start + 1..];
+        let length = rest
+            .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
+            .unwrap_or(rest.len());
+        let code = &rest[..length];
+        let snake = rest[length..].starts_with('"')
+            && code.contains('_')
+            && code.split('_').all(|group| !group.is_empty())
+            && code.starts_with(|c: char| c.is_ascii_lowercase());
+        // `clyote_…` is the name of a log event, not a code.
+        if !snake || code.starts_with("clyote_") {
+            continue;
+        }
+        let before = text[..start].trim_end();
+        let near = |length: usize| {
+            let mut from = before.len().saturating_sub(length);
+            while !before.is_char_boundary(from) {
+                from += 1;
+            }
+            &before[from..]
+        };
+        let returned = RETURNED.iter().any(|call| before.ends_with(call))
+            || (before.ends_with(',') && near(100).contains("noted_code("));
+        let named = ENDINGS.iter().any(|ending| code.ends_with(ending))
+            && (before.ends_with("=>")
+                || (before.ends_with("&str =") && near(100).contains("const ")));
+        if returned || named {
+            codes.push(code);
+        }
+    }
+    codes
+}
+
+#[test]
+fn lower_case_codes_are_the_literals_of_a_failure() {
+    let source = "return Err(\"lease_lost\"); Self::A => \"staging_invalid\",\n\
+                  const CODE: &str = \"input_missing\"; let key = \"table_prefix\";";
+    assert_eq!(
+        lower_case_codes(source),
+        ["lease_lost", "staging_invalid", "input_missing"]
+    );
+}
+
+#[test]
+fn every_lower_case_code_the_program_prints_is_explained() {
+    let mut unknown: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (file, text) in scanned_sources() {
+        for code in lower_case_codes(&text) {
+            if lookup(code).is_none() {
+                unknown
+                    .entry(code.to_owned())
+                    .or_default()
+                    .insert(file.clone());
+            }
+        }
+    }
+    assert!(
+        unknown.is_empty(),
+        "codes `clyote explain` does not know; add a row to core/core/registry/ops.tsv:\n{}",
+        describe(&unknown)
+    );
+}
+
 #[test]
 fn error_types_print_registered_upper_case_codes() {
     use clyote_core::commit::CommitError;
@@ -894,7 +980,6 @@ fn the_bare_codes_of_repair_have_their_rows() {
 fn a_pull_of_an_unknown_manifest_says_where_they_are_published() {
     for code in [
         "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-        "CLY-SOURCE-PULL-ID-UNKNOWN",
         "CLY-SOURCE-PULL-VERSION-UNKNOWN",
     ] {
         let action = &lookup(code).unwrap().action;
@@ -902,5 +987,26 @@ fn a_pull_of_an_unknown_manifest_says_where_they_are_published() {
             action.contains("https://github.com/clyote/clyote-sources"),
             "{code}: {action}"
         );
+    }
+    // An unknown id is answered with the command that lists the ids, not with a web page.
+    let action = &lookup("CLY-SOURCE-PULL-ID-UNKNOWN").unwrap().action;
+    assert!(action.contains(" list manifests`"), "{action}");
+}
+
+/// New Pipelines keep one row for each key, so a record that has no key or cursor stops a run
+/// that `append` would have written: the advice names that way out.
+#[test]
+fn a_record_without_a_key_or_cursor_is_told_the_write_mode_that_takes_it() {
+    for (code, action) in [
+        (
+            "CLY-DEDUP-PRIMARY-KEY-MISSING",
+            "Give every record a value at each primary_key path. If the source cannot, set write_mode: append for the stream (overwrite for a full load).",
+        ),
+        (
+            "CLY-DEDUP-CURSOR-INVALID",
+            "Give each record a cursor value of the column's type. If the source cannot, set write_mode: append for the stream (overwrite for a full load).",
+        ),
+    ] {
+        assert_eq!(clyote_core::diagnostic_registry::hint(code), Some(action));
     }
 }

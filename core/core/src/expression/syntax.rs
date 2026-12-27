@@ -552,6 +552,14 @@ pub(super) fn last_step_of_get(text: &str, operand: Expr) -> Expr {
     }
 }
 
+/// The position a key names in a list: digits and nothing else.
+pub(super) fn list_position(key: &str) -> Option<usize> {
+    key.bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| key.parse().ok())
+        .flatten()
+}
+
 /// What a page path reads: `None` when the path is undefined, as a key, an index or a config key
 /// that is not there is, and once a step is undefined every later step is too. A `.get(key,
 /// default)` step is always defined: it reads the default, or Null where the value it reads is not
@@ -601,6 +609,11 @@ pub(super) fn page_read(
             }
             (Segment::KeyOr(..), _) => Some(&NULL),
             (Segment::Index(n), Value::Array(a)) => a.get(*n),
+            // `response['boards']['0']`, as `cursor_path` writes it: the item at that position,
+            // which `records_path` reads the same way.
+            (Segment::Key(k), Value::Array(a)) if root == PageRoot::Response => {
+                list_position(k).and_then(|index| a.get(index))
+            }
             (Segment::FromEnd(n), Value::Array(a)) => {
                 a.len().checked_sub(*n).and_then(|index| a.get(index))
             }

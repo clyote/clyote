@@ -194,6 +194,16 @@ fn a_pinned_version_is_pulled_even_when_it_is_not_the_newest() {
 }
 
 #[test]
+fn a_pull_keeps_what_the_index_said_of_the_id_beside_the_manifest() {
+    let bundle = Bundle::new();
+    pull_from(&mirror(), "items", &bundle, false).unwrap();
+    let kept = fs::read(bundle.manifest("items").with_file_name("registry.json")).unwrap();
+    let record = Index::parse(&kept).unwrap();
+    assert_eq!(record.versions("items").len(), 3);
+    assert_eq!(record.stability("items"), Some("stable"));
+}
+
+#[test]
 fn a_version_the_binary_does_not_support_is_refused_and_nothing_is_written() {
     let bundle = Bundle::new();
     assert_eq!(
@@ -342,7 +352,11 @@ fn replacing_a_manifest_needs_replace_and_names_both_versions() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
-    assert_eq!(leftovers.len(), 1, "no temporary file stays: {leftovers:?}");
+    assert_eq!(
+        leftovers.len(),
+        2,
+        "the manifest and registry.json, and no temporary file: {leftovers:?}"
+    );
 }
 
 #[test]
@@ -370,7 +384,13 @@ fn the_same_bytes_are_left_alone_and_need_no_replace() {
         .unwrap();
     let pulled = pull_from(&mirror(), "items", &bundle, false).unwrap();
     assert!(pulled.unchanged && !pulled.replaced);
-    assert!(pulled.text().contains("nothing was written"));
+    assert!(
+        pulled.text().contains("only registry.json was written"),
+        "{}",
+        pulled.text()
+    );
+    let again = pull_from(&mirror(), "items", &bundle, false).unwrap();
+    assert!(again.unchanged && again.text().contains("nothing was written"));
     assert_eq!(
         fs::metadata(bundle.manifest("items"))
             .unwrap()
@@ -511,7 +531,8 @@ fn every_file_of_a_version_is_written_and_the_manifest_leads_the_report() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(leftovers.len(), 2, "no temporary file stays: {leftovers:?}");
+    // The manifest, its sidecar and `registry.json`.
+    assert_eq!(leftovers.len(), 3, "no temporary file stays: {leftovers:?}");
 }
 
 #[test]
@@ -678,4 +699,30 @@ fn only_plain_name_characters_of_a_location_reach_the_terminal() {
     assert_eq!(printable("/streams/0/na\u{1b}[31mme"), "/streams/0/na31mme");
     assert_eq!(printable(&"a".repeat(300)).len(), 100);
     assert_eq!(printable(""), "");
+}
+
+/// A version with no folder yet appears whole, with nothing left beside it; a folder that is
+/// there gets the files it lacks.
+#[test]
+fn a_version_is_put_in_place_whole() {
+    let bundle = Bundle::new();
+    let parent = bundle.0.join("manifests/official/items");
+    let folder = parent.join("0.1.0");
+    let names = |folder: &Path| {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    install_version(&folder, &[("registry.json", b"{}"), ("manifest.yaml", OLD)]).unwrap();
+    assert_eq!(names(&parent), ["0.1.0"]);
+    assert_eq!(names(&folder), ["manifest.yaml", "registry.json"]);
+    install_version(&folder, &[("items.pb", SIDECAR)]).unwrap();
+    assert_eq!(names(&parent), ["0.1.0"]);
+    assert_eq!(
+        names(&folder),
+        ["items.pb", "manifest.yaml", "registry.json"]
+    );
 }

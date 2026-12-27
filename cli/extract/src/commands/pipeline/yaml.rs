@@ -255,7 +255,12 @@ fn scalar_text(text: &str) -> String {
         && !text.ends_with(':')
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_./:-".contains(c))
+            // `official:id@x.y.z`: an `@` is reserved only at the start of a scalar.
+            .all(|c| {
+                c.is_ascii_alphanumeric()
+                    || "_./:-".contains(c)
+                    || (c == '@' && text.starts_with(clyote_core::official::PREFIX))
+            })
         && !["true", "false", "null", "yes", "no", "on", "off", "y", "n"]
             .iter()
             .any(|word| word.eq_ignore_ascii_case(text));

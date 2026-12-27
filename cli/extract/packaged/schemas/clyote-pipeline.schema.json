@@ -238,9 +238,16 @@
       "additionalProperties": false,
       "properties": {
         "manifest": {
-          "description": "The id of the manifest: manifests/<id>/manifest.yaml beside the pipelines folder of the bundle. A lowercase identifier: a letter, then letters, digits, hyphens or underscores, at most 64 characters.",
+          "description": "The id of the manifest: manifests/<id>/manifest.yaml beside the pipelines folder of the bundle. A lowercase identifier: a letter, then letters, digits, hyphens or underscores, at most 64 characters. Or one version of a published source, official:<id>@<x.y.z>: manifests/official/<id>/<x.y.z>/manifest.yaml, downloaded when the project does not hold it.",
           "type": "string",
-          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            },
+            {
+              "pattern": "^official:[a-z0-9][a-z0-9_-]{0,63}@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+            }
+          ]
         },
         "config": {
           "description": "Source configuration values. A field the manifest's config_schema marks secret: true takes a reference in secrets, not a literal value.",

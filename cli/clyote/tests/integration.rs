@@ -10,6 +10,17 @@ use std::process::{Command, Output, Stdio};
 #[path = "stages.rs"]
 mod stages;
 
+// The rows of a DuckDB destination, read by the commands that read a `local` one. Skips itself in a
+// build without DuckDB.
+#[cfg(all(
+    feature = "transform",
+    feature = "enrich",
+    feature = "ops",
+    feature = "localfs"
+))]
+#[path = "duckdb_rows.rs"]
+mod duckdb_rows;
+
 #[cfg(all(feature = "ops", feature = "files", feature = "localfs"))]
 #[path = "history_index_remove.rs"]
 mod history_index_remove;
@@ -21,6 +32,16 @@ mod argument_refusals;
 #[cfg(feature = "localfs")]
 #[path = "unreachable_host.rs"]
 mod unreachable_host;
+
+// A service downloads no published source.
+#[cfg(all(feature = "http", feature = "localfs", feature = "transform"))]
+#[path = "published_serve.rs"]
+mod published_serve;
+
+// `clyote update` and the daily line, through the binary.
+#[cfg(feature = "http")]
+#[path = "update.rs"]
+mod update;
 
 // The database sources, read through the binary and read back with `export`.
 #[cfg(all(

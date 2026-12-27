@@ -661,7 +661,8 @@ pub fn run_result_value_with(
 
 /// Prints a run's result to `console`, either as JSON (with `mark_json` applied) or human text
 /// (using `output_lines` for succeeded non-idle runs). `read` is what the run read of each stream,
-/// by stream key, empty when not known (see [`stream_counts`]).
+/// by stream key, empty when not known (see [`stream_counts`]); `since` is where each incremental
+/// stream began to read, by stream label.
 #[allow(clippy::too_many_arguments)]
 pub fn print_run_result_with(
     console: &mut dyn Console,
@@ -671,6 +672,7 @@ pub fn print_run_result_with(
     idempotency_key: Option<&str>,
     insecure: bool,
     read: &std::collections::BTreeMap<String, u64>,
+    since: &std::collections::BTreeMap<String, String>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
@@ -684,6 +686,7 @@ pub fn print_run_result_with(
         idempotency_key,
         insecure,
         read,
+        since,
         manifest_uri_fallback,
         output_lines,
         mark_json,
@@ -745,11 +748,25 @@ impl StreamCount {
     /// The count in words: `3 rows`, or `1 row read, 755 in the table`.
     #[must_use]
     pub fn said(&self, noun: &str) -> String {
+        self.said_since(noun, None)
+    }
+
+    /// [`Self::said`], naming where an incremental stream began to read: `89 rows read since
+    /// 2026-12-19, 485 in the table`.
+    #[must_use]
+    pub fn said_since(&self, noun: &str, since: Option<&str>) -> String {
+        let from = since.map_or_else(String::new, |since| {
+            format!(" since {}", crate::table::clean(since))
+        });
         match (self.read, self.holder) {
             (Some(read), Some(holder)) => format!(
-                "{} read, {} in {holder}",
+                "{} read{from}, {} in {holder}",
                 view::counted(read, noun),
                 self.records
+            ),
+            (read, _) if since.is_some() => format!(
+                "{} read{from}",
+                view::counted(read.unwrap_or(self.records), noun)
             ),
             _ => view::counted(self.records, noun),
         }
@@ -866,8 +883,12 @@ fn failed_run_text(manifest: &RunManifest) -> String {
     let mut action = None;
     let cause = if outcome == "empty_overwrite_rejected" {
         action = Some(empty_overwrite_action(manifest));
-        "A selected stream gave no row, so the overwrite was refused and the destination was left as it was."
-            .to_owned()
+        // The destination's own line names the stream; without one the cause is said in general.
+        own.map_or_else(
+            || "A selected stream gave no row, so the overwrite was refused and the destination was left as it was."
+                .to_owned(),
+            |line| line[code.len()..].trim_start_matches(':').trim().to_owned(),
+        )
     } else if let Some(line) = own {
         line[code.len()..].trim_start_matches(':').trim().to_owned()
     } else if let Some(diagnostic) = http {
@@ -915,7 +936,9 @@ fn empty_overwrite_action(manifest: &RunManifest) -> String {
         manifest.pipeline_id
     );
     match manifest.configuration.destination_type.as_str() {
-        "sheets" | "redshift" | "snowflake" => format!("{sample}, then run again."),
+        "sheets" | "redshift" | "snowflake" | "clickhouse" => {
+            format!("{sample}, then run again.")
+        }
         _ => format!(
             "{sample}. To let an empty result replace the data, set `reject_empty_overwrite: false` in `destination.config`."
         ),
@@ -933,6 +956,7 @@ fn print_run_result_to(
     idempotency_key: Option<&str>,
     insecure: bool,
     read: &std::collections::BTreeMap<String, u64>,
+    since: &std::collections::BTreeMap<String, String>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
@@ -977,7 +1001,11 @@ fn print_run_result_to(
             // A terminal shows these counts in its own summary; a pipe gets them here.
             if !reader.people {
                 for (stream, count) in stream_counts(manifest, read) {
-                    console.out(&format!("Stream {stream}: {}", count.said("record")));
+                    let since = since.get(&stream).map(String::as_str);
+                    console.out(&format!(
+                        "Stream {stream}: {}",
+                        count.said_since("record", since)
+                    ));
                 }
             }
             let mut unnamed = false;
@@ -1038,7 +1066,7 @@ fn print_run_result_to(
         if let Some(memory) = manifest
             .memory_estimate
             .as_ref()
-            .filter(|memory| reader.details && memory.limit_bytes > 0)
+            .filter(|memory| reader.verbose && memory.limit_bytes > 0)
         {
             console.out(&format!(
                 "Peak memory estimate: {} bytes of {} (an estimate; process peak RSS is measured separately)",
@@ -1059,7 +1087,7 @@ fn print_run_result_to(
         if !manifest.source_schema_observations.is_empty() {
             let observations =
                 clyote_core::commit::labelled_by_stream(&manifest.source_schema_observations);
-            if reader.details {
+            if reader.verbose {
                 console.out(&format!(
                     "Source schema observations: {}",
                     serde_json::to_string(&observations).expect("safe counters serialize")

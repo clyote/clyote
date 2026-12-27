@@ -72,6 +72,9 @@ pub(crate) struct RunArgs {
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
+    /// Refused with what to do instead: `sample` reads one stream, `run` does not.
+    #[arg(long, value_name = "NAME", hide = true)]
+    stream: Vec<String>,
     /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
     #[arg(long, conflicts_with_all = ["name", "select", "pipeline"])]
@@ -222,6 +225,7 @@ pub(crate) fn hosted_run_args(
         parallel: None,
         with_enrich: false,
         stage: None,
+        stream: Vec::new(),
         all: false,
         yes: false,
         parts: Vec::new(),
@@ -242,7 +246,11 @@ impl RunArgs {
             .parts
             .iter()
             .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)));
-        if self.parallel.is_some() && !extracts {
+        if !self.stream.is_empty() {
+            Some(
+                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one.",
+            )
+        } else if self.parallel.is_some() && !extracts {
             Some(
                 "`--parallel` sets how the extraction runs: a transform or enrich part alone extracts nothing.",
             )
@@ -295,11 +303,14 @@ fn dispatch(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8
 pub(super) fn extract_alone(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
     let mut tail = Tail::default();
     let code = extract(args, console, host, &mut None, &mut tail);
-    let next = tail
-        .summary
-        .as_ref()
-        .zip(args.pipeline.as_deref())
-        .map(|(summary, path)| next_command(path, summary.readable()));
+    let readable = tail.summary.as_ref().map(Summary::readable);
+    let next = args
+        .pipeline
+        .as_deref()
+        .and_then(|path| match (&tail.query, readable) {
+            (Some(table), _) => Some(query_command(path, table)),
+            (None, readable) => readable.map(|readable| next_command(path, readable)),
+        });
     tail.print(console, next);
     code
 }
@@ -311,6 +322,8 @@ pub(super) struct Tail {
     pub(super) summary: Option<Summary>,
     /// Printed last, so a person sees them.
     pub(super) warnings: Vec<String>,
+    /// A table the run loaded into a database, which the next command reads.
+    pub(super) query: Option<String>,
     /// The span of the last run of the chain, which the stages that follow take as their parent.
     #[cfg(feature = "otel")]
     pub(super) run_span: Option<opentelemetry::Context>,
@@ -319,6 +332,8 @@ pub(super) struct Tail {
 pub(super) struct Summary {
     /// The rows of each stream over the chain of runs.
     pub(super) rows: BTreeMap<String, StreamCount>,
+    /// Where each incremental stream began to read.
+    pub(super) since: BTreeMap<String, String>,
     pub(super) elapsed: std::time::Duration,
     /// The type and the place of the destination.
     pub(super) destination: (String, String),
@@ -340,6 +355,7 @@ pub(super) fn exports(kind: &str) -> bool {
         clyote_gcs::GCS_DESTINATION_TYPE,
     ]
     .contains(&kind)
+        || clyote_core::destinations::runtime(kind).is_some_and(|runtime| runtime.reads_tables())
 }
 
 impl Tail {
@@ -347,24 +363,37 @@ impl Tail {
     pub(super) fn print(self, console: &mut dyn Console, next: Option<String>) {
         if let Some(Summary {
             rows,
+            since,
             elapsed,
             destination: (kind, place),
         }) = self.summary
         {
             let steps = view::steps_on_stdout();
-            let lines = summary_lines(&rows, elapsed, (&kind, &place), next);
+            let lines = summary_lines((&rows, &since), elapsed, (&kind, &place), next);
             for line in if steps {
-                summary_steps(&rows, lines)
+                summary_steps((&rows, &since), lines)
             } else {
                 lines
             } {
                 console.out(&line);
             }
+        } else if let Some(next) = next {
+            // Output that is not read at a terminal has no summary, and still names the command.
+            console.out(&format!("Next: {next}"));
         }
         for warning in self.warnings {
             console.err(&warning);
         }
     }
+}
+
+/// Whether the line a component kept explains the failure the run reports: it starts with the
+/// code of the failed step, or it says which stream an empty overwrite was refused for, a failure
+/// whose outcome code is not a diagnostic code.
+fn explains(line: &str, code: &str, error_code: Option<&str>) -> bool {
+    line.starts_with(code)
+        || (error_code == Some("empty_overwrite_rejected")
+            && line.starts_with("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED"))
 }
 
 /// The extraction of one `clyote run`. `key` receives the run's idempotency key, and `tail` what
@@ -378,6 +407,19 @@ pub(super) fn extract(
 ) -> u8 {
     let mut timeline = Timeline::start();
     let telemetry = host.telemetry;
+    let opened = super::open::open_pipeline(&super::open::Open {
+        pipeline: args.pipeline.as_deref(),
+        control_database: None,
+        resources: &args.resources,
+        stream: None,
+        repair: false,
+        pipeline_pin: host.pipeline_pin.as_deref(),
+        runs_sharing: host.runs_sharing,
+    });
+    // A manifest this run had to download is in its telemetry, whether the load then worked.
+    for pull in super::official::take_pulls() {
+        telemetry.record_source_pull(pull.started, pull.failed);
+    }
     let super::open::Opened {
         mut loaded,
         runtime,
@@ -388,15 +430,7 @@ pub(super) fn extract(
         limits,
         control_database,
         control_bucket,
-    } = match super::open::open_pipeline(&super::open::Open {
-        pipeline: args.pipeline.as_deref(),
-        control_database: None,
-        resources: &args.resources,
-        stream: None,
-        repair: false,
-        pipeline_pin: host.pipeline_pin.as_deref(),
-        runs_sharing: host.runs_sharing,
-    }) {
+    } = match opened {
         Ok(opened) => opened,
         Err(super::open::OpenFailure::Start { code, details }) => {
             return start_failed(console, telemetry, args.json, None, None, &code, details);
@@ -495,11 +529,16 @@ pub(super) fn extract(
     } else {
         args.max_runs
     };
+    // A database file this command makes is said to be new: a missing folder is made too, such as
+    // that of a disk that is not mounted, and a new file holds no state of an earlier run.
+    let new_database = database_file(&loaded).filter(|path| !std::path::Path::new(path).exists());
     let mut runs = 0;
     // What a person is told at the end: the rows of each stream over the chain, and how long the
     // command took.
     let started = std::time::Instant::now();
     let mut rows = BTreeMap::new();
+    // Where each incremental stream began to read, in the first run of the chain that says it.
+    let mut since = BTreeMap::new();
     // Every run of the chain, in order: `--json` prints one object for the chain, which lists them.
     let mut run_ids: Vec<String> = Vec::new();
     loop {
@@ -583,6 +622,7 @@ pub(super) fn extract(
         let _ = clyote_core::commit::identity_change::take_changed();
         let _ = clyote_core::run_progress::take();
         let _ = clyote_core::run_progress::take_read();
+        let _ = clyote_core::run_progress::take_since();
         let _ = clyote_core::more_pages::take();
         let _ = clyote_core::sources::warnings::take();
         let _ = clyote_core::cursor_notes::take();
@@ -693,6 +733,9 @@ pub(super) fn extract(
             )
         });
         let read = clyote_core::run_progress::take_read();
+        for (stream, from) in clyote_core::run_progress::take_since() {
+            since.entry(stream).or_insert(from);
+        }
         // The tables merged one committed file at a time, of a run that committed.
         let merged_by_file = take_merged_by_file(&run_id, &loaded.pipeline_id, &result);
         if let Some(progress) = &progress {
@@ -721,7 +764,7 @@ pub(super) fn extract(
         {
             let said: Vec<String> = refused_host_line(&failure.code, refused_host.as_deref())
                 .into_iter()
-                .chain(refused_source.filter(|line| line.starts_with(&failure.code)))
+                .chain(refused_source.filter(|line| explains(line, &failure.code, error_code)))
                 .chain(
                     source_message
                         .as_ref()
@@ -843,6 +886,7 @@ pub(super) fn extract(
                         .and_modify(|held: &mut StreamCount| held.then(count))
                         .or_insert(count);
                 }
+                let database = database_file(&loaded);
                 if runs_again(&manifest, runs, max_runs, host.cancellation.is_cancelled()) {
                     if !args.json {
                         print_run_result(
@@ -862,9 +906,12 @@ pub(super) fn extract(
                                 progress: progress.as_ref(),
                                 merged_by_file: &merged_by_file,
                                 read: &read,
+                                since: &since,
                                 warnings: &page_warnings,
                                 config: config.as_ref(),
                                 source_message: source_message.as_deref(),
+                                database: database.as_deref(),
+                                new_database: runs == 1 && new_database == database,
                             },
                         );
                     }
@@ -882,8 +929,13 @@ pub(super) fn extract(
                     mark_progress(&mut value, &manifest, progress.as_ref());
                     mark_merged_by_file(&mut value, &merged_by_file);
                     mark_warnings(&mut value, &page_warnings);
+                    mark_since(&mut value, &manifest, &since);
                     mark_config(&mut value, config.as_ref());
                     mark_source_message(&mut value, &manifest, source_message.as_deref());
+                    mark_new_database(
+                        &mut value,
+                        new_database.is_some() && new_database == database,
+                    );
                     value["runs"] = serde_json::json!(runs);
                     value["run_ids"] = serde_json::json!(run_ids);
                     console.out(&value.to_string());
@@ -905,9 +957,12 @@ pub(super) fn extract(
                             progress: progress.as_ref(),
                             merged_by_file: &merged_by_file,
                             read: &read,
+                            since: &since,
                             warnings: &page_warnings,
                             config: config.as_ref(),
                             source_message: source_message.as_deref(),
+                            database: database.as_deref(),
+                            new_database: new_database == database,
                         },
                     );
                 }
@@ -928,9 +983,13 @@ pub(super) fn extract(
                 if let Some(code) = failed_exit_code(outcome) {
                     return code;
                 }
+                if !args.json && outcome == "succeeded" {
+                    tail.query = loaded_table(&manifest);
+                }
                 if view::for_people() && !args.json && outcome == "succeeded" {
                     tail.summary = Some(Summary {
                         rows: std::mem::take(&mut rows),
+                        since: std::mem::take(&mut since),
                         elapsed: started.elapsed(),
                         destination: (
                             manifest.configuration.destination_type.as_str().to_owned(),
@@ -946,6 +1005,7 @@ pub(super) fn extract(
                 }
             }
             Err(failure) => {
+                let cause = super::destination::cause(&loaded, failure.safe_code());
                 print_run_error_with_history(
                     console,
                     args.json,
@@ -953,7 +1013,8 @@ pub(super) fn extract(
                     display_idempotency_key,
                     failure.safe_code(),
                     clyote_core::execution::quality_failure(&loaded.plan)
-                        .filter(|_| failure.safe_code() == clyote_core::quality::CODE_CHECK_FAILED),
+                        .filter(|_| failure.safe_code() == clyote_core::quality::CODE_CHECK_FAILED)
+                        .or(cause),
                     failure.history_diagnostic(),
                     &run_ids,
                     source_message.as_deref(),
@@ -964,6 +1025,46 @@ pub(super) fn extract(
         break;
     }
     EXIT_SUCCESS
+}
+
+/// The full path of the database file the Pipeline writes, for a destination that is one.
+fn database_file(loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
+    let runtime = clyote_core::destinations::runtime(&loaded.destination_type)?;
+    let path = runtime
+        .control_database_path(loaded)
+        .filter(|_| runtime.reads_tables())?;
+    Some(
+        std::path::absolute(&path)
+            .unwrap_or(path)
+            .display()
+            .to_string(),
+    )
+}
+
+/// The first table a run wrote in a database that SQL can name as it is.
+fn loaded_table(manifest: &clyote_core::commit::RunManifest) -> Option<String> {
+    let runtime = clyote_core::destinations::runtime(&manifest.configuration.destination_type)?;
+    manifest
+        .external_outputs
+        .iter()
+        .filter(|_| runtime.reads_tables())
+        .map(|output| &output.target.table)
+        .find(|table| {
+            table.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
+                && table
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
+        .cloned()
+}
+
+/// The command that shows the first rows of `table` of the pipeline at `path`.
+pub(super) fn query_command(path: &std::path::Path, table: &str) -> String {
+    format!(
+        "{} query {} \"select * from {table} limit 10\"",
+        clyote_core::product::command::CLI,
+        status_argument(path)
+    )
 }
 
 /// The folder a person finds the tables in, for a local destination without a `path`: its
@@ -978,10 +1079,16 @@ fn tables_folder(_loaded: &clyote_core::ValidatedConfiguration) -> Option<String
     None
 }
 
+/// The rows of each stream, and where each incremental one began to read.
+type Streams<'a> = (
+    &'a BTreeMap<String, StreamCount>,
+    &'a BTreeMap<String, String>,
+);
+
 /// The end of a run as a person reads it: the rows of each stream, the time, the destination and
 /// the next command.
 fn summary_lines(
-    rows: &BTreeMap<String, StreamCount>,
+    (rows, since): Streams<'_>,
     elapsed: std::time::Duration,
     (kind, place): (&str, &str),
     next: Option<String>,
@@ -989,8 +1096,9 @@ fn summary_lines(
     let mut lines: Vec<String> = rows
         .iter()
         .map(|(stream, count)| {
+            let from = since.get(stream).map(String::as_str);
             let stream = clyote_runtime::table::clean(stream);
-            format!("  {stream}: {}", count.said("row"))
+            format!("  {stream}: {}", count.said_since("row", from))
         })
         .collect();
     let destination = if place.is_empty() {
@@ -1011,12 +1119,13 @@ fn summary_lines(
 
 /// [`summary_lines`] as finished steps at a terminal: one line a stream, the time and the
 /// destination, then the command to run next.
-fn summary_steps(rows: &BTreeMap<String, StreamCount>, lines: Vec<String>) -> Vec<String> {
+fn summary_steps((rows, since): Streams<'_>, lines: Vec<String>) -> Vec<String> {
     let mut steps: Vec<String> = rows
         .iter()
         .map(|(stream, count)| {
+            let from = since.get(stream).map(String::as_str);
             let stream = clyote_runtime::table::clean(stream);
-            view::step_line_out(&stream, &count.said("row"), "")
+            view::step_line_out(&stream, &count.said_since("row", from), "")
         })
         .collect();
     for line in lines.into_iter().skip(rows.len()) {
@@ -1106,10 +1215,23 @@ struct ResultNotes<'a> {
     warnings: &'a [String],
     /// What the run read of each stream, by stream key.
     read: &'a BTreeMap<String, u64>,
+    /// Where each incremental stream began to read, by stream label.
+    since: &'a BTreeMap<String, String>,
     /// The published version of the config the Pipeline came from.
     config: Option<&'a config_location::Stamp>,
     /// The message of the retry rule that ended the run.
     source_message: Option<&'a str>,
+    /// The database file that holds the tables.
+    database: Option<&'a str>,
+    /// This command made that file.
+    new_database: bool,
+}
+
+/// Add `new_database_file` when the command made the database file.
+fn mark_new_database(value: &mut serde_json::Value, made: bool) {
+    if made {
+        value["new_database_file"] = serde_json::json!(true);
+    }
 }
 
 /// Add `config`, the published version the run read: where, which number and its digest.
@@ -1162,6 +1284,17 @@ fn mark_progress(
     }
 }
 
+/// Add `read_since`, where each incremental stream of a run that succeeded began to read.
+fn mark_since(
+    value: &mut serde_json::Value,
+    manifest: &clyote_core::commit::RunManifest,
+    since: &BTreeMap<String, String>,
+) {
+    if manifest.status == clyote_core::commit::TerminalStatus::Succeeded && !since.is_empty() {
+        value["read_since"] = serde_json::json!(since);
+    }
+}
+
 /// Add `warnings`, in the words a person is told, when there is one.
 fn mark_warnings(value: &mut serde_json::Value, warnings: &[String]) {
     if !warnings.is_empty() {
@@ -1189,9 +1322,13 @@ fn print_run_result(
         merged_by_file,
         warnings,
         read,
+        since,
         config,
         source_message,
+        database,
+        new_database,
     } = notes;
+    let new_database = new_database && database.is_some();
     result::print_run_result_with(
         console,
         manifest,
@@ -1200,9 +1337,12 @@ fn print_run_result(
         idempotency_key,
         insecure,
         read,
+        since,
         |_| None,
         |manifest| {
             let mut lines = result::describe_outputs(manifest).lines;
+            let made = if new_database { " (new file)" } else { "" };
+            lines.extend(database.map(|path| format!("DuckDB file: {path}{made}")));
             lines.extend(schema_changes.iter().map(|change| {
                 format!(
                     "Schema change applied ({}): {}",
@@ -1228,8 +1368,10 @@ fn print_run_result(
             mark_progress(value, manifest, progress);
             mark_merged_by_file(value, merged_by_file);
             mark_warnings(value, warnings);
+            mark_since(value, manifest, since);
             mark_config(value, config);
             mark_source_message(value, manifest, source_message);
+            mark_new_database(value, new_database);
             if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
                 && !schema_changes.is_empty()
             {

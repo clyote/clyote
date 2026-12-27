@@ -125,7 +125,7 @@ A datetime cursor ends its window at the instant the run started, however long t
 
 `format` is how the cursor is written in a request, and `read_formats` how it is read from a record. When `format` is coarser than the records (a day, for records with a time), the next run asks for the last day again and gets the rows it already has. With `append` they are written again. Use `write_mode: append_deduped`, or `is_client_side_incremental: true`, which leaves out what is not newer than the saved cursor. `validate` and `run` warn about it.
 
-A date format a cursor does not take, such as `%.3f` or `%b`, is refused where it is written: the path names `format`, the entry of `read_formats` or the `format` of `start` or `end`, and the message lists the formats that exist. For a fraction of a second write `.%f`, or `.%_ms` to send three digits.
+A date format a cursor does not take, such as `%.3f` or `%b`, is refused where it is written: the path names `format`, the entry of `read_formats` or the `format` of `start` or `end`, and the message lists the formats that exist. For a fraction of a second write `.%f`, or `.%_ms` to send three digits. For a time as e-mail writes it (RFC 2822, `Fri, 13 Aug 2010 01:16:24 +0000`) write `%a, %d %b %Y %H:%M:%S %z`, in `format` or in `read_formats`.
 
 A record whose cursor is missing, null or in a form that `read_formats` does not name is delivered and does not move the cursor, and the run says how many there were. When a page holds two or more values in such a form and none that can be read, or the whole read of the stream finds none, the run stops with `CLY-EXECUTION-CURSOR-UNREADABLE`.
 
@@ -178,6 +178,11 @@ streams:
         param: survey_id
         inject_into: path
 ```
+
+Without `inject_into` the parent's value is added to every request as a query parameter named `param`, on a
+`POST` too, whether or not a template of the request already uses `stream_partition.<param>`. When the path,
+a header or the body takes the value through such a template, write `inject_into: path`: it adds nothing of
+its own.
 
 `oauth2_client_credentials`, `oauth2_refresh_token` and `oauth2_password` send the client ID and secret in the token request's form by default (`client_auth: body`). `client_auth: basic` sends them instead as an HTTP Basic `Authorization` header (RFC 6749 section 2.3.1), for token endpoints that accept the client only that way; `client_id` and `client_secret` must then each be one `config` reference. The client ID may be a plain config value; the secret stays a secret reference. `token_headers` adds non-secret headers (names and string values; `config` templates allowed) to the token request. An `Authorization` header in `token_headers` together with `client_auth: basic` is refused with `CLY-AUTH-OPTION-COLLISION`. Both keys are refused on any other `auth.type`.
 
@@ -398,11 +403,20 @@ A value of `add_fields` without a `value_type` takes the type it reads as: the t
 ### 9. Retry Rules and Backoff Strategies
 `retry` describes one handler: `max_attempts`, an ordered `backoff` list (the first strategy that yields a wait decides), and `rules`, which are matched in order against each response. An optional `max_total_wait_seconds` (1 to 3600) sets the run's budget for waiting between retries when the Pipeline's `limits.max_retry_delay_seconds` does not: the budget is the larger of that value and the engine's 30 seconds, and the run deadline still bounds every wait. Leave it out and the 30 seconds stand. Each backoff item has one key: `constant`, `exponential`, `from_header`, `until_header` or `from_response`. A rule `action` is `success`, `fail`, `retry`, `ignore`, `rate_limited`, `refresh_token_then_retry`, `reset_pagination`, `reduce_page_size` or `split_request_window`. `retry.handlers` replaces the four keys with a list of such handlers. The first rule that matches a response decides what happens to it, in the order the handlers and their rules are written, and the wait before a retry follows the `backoff` of that rule's handler alone. A response no rule matches, and a request that got no answer, follow the first handler without `rules`, or else the first handler. With several handlers, the `max_attempts` of the first one and the largest `max_total_wait_seconds` serve all of them.
 
+#### Starting the pages over
+
+`pagination.reset: {after_records: N}` and a rule with `action: reset_pagination` start the read over at
+the first page, for an API whose later pages stop being served. That is only safe before any record of the
+window is written: the records already read would come again. So a window with `N` records and another
+page after it fails with `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS`
+([details](delivery-guarantees.md)). It does not carry a read past a limit of the API: set `N` above what
+one window holds, or leave `reset` out and read in smaller windows with `incremental.step`.
+
 #### The message of a rule
 
-A rule may carry `error_message`, what to tell the person when the response it matched ends the run. It is plain text that may read fields of that response and its headers, such as `{{ response.error }}`, `{{ response.errors[0].message }}` or `{{ headers['retry-after'] }}`. Nothing else is rendered: no filter, no `config` and never `response` as a whole. The command shows the message under the error, on a line `Source message:`, and `--json` in `source_message`: at most 300 characters, control characters replaced by spaces and the secrets of the run masked. A response may hold a value that [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) covers, which no mask finds: when a selected stream of the Pipeline has `protect`, a message that reads the response or its headers is not shown, for any request of the run, and the error keeps its code. A message that is text alone is still shown. When a field is not there or is not a single value, or the text holds anything else, the error is shown without a message. It is not stored in the run record or sent to telemetry, so a stored outcome answered again for the same idempotency key has none.
+A rule may carry `error_message`, what to tell the person when the response it matched ends the run. It is plain text that may read fields of that response and its headers, such as `{{ response.error }}`, `{{ response.errors[0].message }}` or `{{ headers['retry-after'] }}`. Nothing else is rendered: no filter, no `config` and never `response` as a whole. The command shows the message under the error, on a line `Source message:`, and `--json` in `source_message`: at most 300 characters, control characters replaced by spaces and the secrets of the run masked. A response may hold a value that [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) covers, which no mask finds: when a selected stream of the Pipeline has `protect`, a message that reads the response or its headers is not shown, for any request of the run, and the error keeps its code. A message that is text alone is still shown. A refused token request or session login has no response of the stream to read: it shows the message of the first `fail` rule that names its status, when that message is text alone. When a field is not there or is not a single value, or the text holds anything else, the error is shown without a message. It is not stored in the run record or sent to telemetry, so a stored outcome answered again for the same idempotency key has none.
 
-`incremental.split_window.failure_message` is shown the same way when a window the source refuses cannot be split any further (`CLY-EXECUTION-REQUEST-WINDOW-SPLIT-NO-PROGRESS`). It is at most 256 bytes of text alone, with no braces and no line break, so a Pipeline that has `protect` shows it too, and the secrets of the run are masked in it. It takes the place of the message of the `split_request_window` rule.
+`incremental.split_window` cuts a window between two moments one `granularity` apart, so it takes a `granularity` of fixed length above zero, such as `PT1S` or `P1D`: `validate manifest` refuses `PT0S` and a granularity in months. `incremental.split_window.failure_message` is shown the same way when a window the source refuses cannot be split any further (`CLY-EXECUTION-REQUEST-WINDOW-SPLIT-NO-PROGRESS`). It is at most 256 bytes of text alone, with no braces and no line break, so a Pipeline that has `protect` shows it too, and the secrets of the run are masked in it. It takes the place of the message of the `split_request_window` rule.
 
 `timeout_seconds` (1 to 300) bounds one attempt of a request, from the first byte sent to the last byte read; `timeout` bounds it in three parts: `connect_seconds` (the connection, 10 by default), `read_seconds` (the wait for the server's next bytes, none by default, so only the total applies) and `total_seconds` (one whole attempt; 300 is the default and the ceiling, and an attempt never outlasts what remains of the run). Give one of the two keys, never both. Both are defaults at the top of the document, inherited by every stream and by the `create` and `poll` requests of a job, and a stream (or job request) that gives either key replaces the top-level one. A timed-out attempt counts as no response and is retried like any other. `timeout` does not apply to the download of a file a `files` block names, which has its own limits.
 ```yaml
@@ -506,6 +520,8 @@ streams:
     path: records
     method: GET
 ```
+
+`scopes` of an OAuth grant is sent in the token request as one field, `scope`, its values joined by spaces (RFC 6749, 3.3). A `scope` written in `refresh_request_body` takes its place.
 
 ### A signed JWT for an access token (`oauth2_jwt_bearer`)
 
@@ -978,6 +994,11 @@ the cursor state (older partitions are dropped and read again). `scope: stream` 
 `incremental`. Changing `scope` changes what the stored cursor means, which is refused as a change of
 `start_offset` is.
 
+A child with `resolve.incremental_dependency: true` lists its parent from the cursor the child last
+committed only with `scope: partition`. With `scope: stream` no parent cursor is kept: every run
+lists the parent from its own start date, which costs the parent's requests again, and then reads
+each child from the one cursor value.
+
 ```yaml
 partitions:
   resolve:
@@ -1417,6 +1438,18 @@ pagination:
   stop_condition: "{{ response.page >= response.page_count }}"
 ```
 
+A short page ends the read also when the condition is false. For an API whose pages may be short before the
+last one (a filter applied after the page is cut), and whose answer counts its pages, read them with a cursor
+instead:
+
+```yaml
+pagination:
+  type: cursor
+  expression: "{{ response.page + 1 }}"
+  param: page
+  stop_condition: "{{ response.page >= response.total_pages }}"
+```
+
 ### Pagination defaults and limits
 
 - `start_page` of a `page_number` pagination is `0` when it is left out. An API whose first page is
@@ -1426,6 +1459,11 @@ pagination:
   a bad response; build the token with an `expression` that writes the composite value as text.
   A token longer than 16 KiB stops the run with `CLY-RUN-BUDGET`, and a token seen twice in one
   read stops it with `CLY-EXECUTION-PAGE-TOKEN-REPEATED`.
+- `cursor_path` and `next_url_path` step into a list the way `records_path` does, by the position of
+  the item: `[data, boards, "0", items_page, cursor]`. A path that asks a list for a name
+  (`[data, boards, items_page, cursor]` where `boards` is a list) stops the run with
+  `CLY-EXECUTION-CURSOR-PATH-LIST`, so no read ends after its first page without a word. An empty
+  list there is the last page.
 - `start_cursor` is the cursor the first request sends, for an API that expects one from the
   start: `pagination: {type: cursor, cursor_path: [next], param: cursor, start_cursor: "*"}`. It is
   sent as written, goes where `param` goes, and needs `type: cursor`. An API that hands it back as

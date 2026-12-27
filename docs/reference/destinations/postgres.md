@@ -49,7 +49,7 @@ The `destination` block of the Pipeline holds the server, the target and what is
 | `statement_timeout_seconds` | no | 1 to 3600. Default 120. The publication transaction also bounds each statement by the time left of the run's publication budget. |
 | `table_prefix` | no | Letters, digits and underscores, at most 32 bytes. Default `clyote`. |
 | `write_mode` | no | `append`, `overwrite`, `append_deduped` or `overwrite_deduped`. Default `overwrite`. |
-| `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records, so an empty answer does not replace the table with nothing. Nothing of the run is written. Append modes are unchanged. Default `true`. Set `false` to allow an empty replacement. |
+| `reject_empty_overwrite` | no | `true` makes an `overwrite` or `overwrite_deduped` run fail with `empty_overwrite_rejected` when a selected stream produced no records, so an empty answer does not replace the table with nothing. A stream whose table does not exist or has no row is written empty instead. Nothing of a refused run is written. Append modes are unchanged. Default `true`. Set `false` to allow an empty replacement. |
 | `schema` | yes | The record schema; see [Types](#types). |
 
 ### TLS
@@ -61,6 +61,8 @@ or a loopback address; for any other host the document is invalid at `/ssl_mode`
 crosses a network in the clear.
 
 ## Tables
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
 
 All tables live in `target_schema`. Give Clyote a schema in which only its role can create objects. In PostgreSQL 14
 and older, and in a database upgraded from one of them, every account may create objects in `public`: set

@@ -202,6 +202,27 @@ fn a_list_of_pipelines_holds_only_the_listed_ones() {
     assert_eq!(shown(&server("listed", &files, &[])), given);
 }
 
+/// `update` names Pipelines and files that do not parse: with a list, only those on it.
+#[test]
+fn the_newer_versions_of_a_listed_server_name_only_the_listed_pipelines() {
+    let document = orders("streams:\n  - name: orders\n");
+    let files = [(ORDERS, document.as_str()), (OTHER, OTHER_PIPELINE)];
+    let given = json!({
+        "sources": [
+            {"pipeline": "orders", "path": ORDERS},
+            {"pipeline": "other", "path": OTHER},
+        ],
+        "unreadable": [OTHER, ORDERS],
+    });
+    let server = server("update", &files, &[ORDERS]);
+    let mut output = given.clone();
+    only_listed(&server, server.workdir.root(), &mut output);
+    assert_eq!(
+        output,
+        json!({"sources": [{"pipeline": "orders", "path": ORDERS}], "unreadable": [ORDERS]})
+    );
+}
+
 #[test]
 fn at_a_config_location_the_list_still_names_files_of_the_project() {
     let project = orders("streams:\n  - name: orders\n");

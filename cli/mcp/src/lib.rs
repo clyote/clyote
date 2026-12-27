@@ -262,10 +262,13 @@ const TOKEN_ENVIRONMENT: [&str; 7] = [
 fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
     let mut variables = Vec::new();
     let mut secrets = Vec::new();
-    for name in BASE_ENVIRONMENT
-        .into_iter()
-        .chain([clyote_core::product::env::CONFIG_DIR])
-    {
+    for name in BASE_ENVIRONMENT.into_iter().chain([
+        clyote_core::product::env::CONFIG_DIR,
+        // A mirror of the published manifests is where the server's commands read them too,
+        // and a server told not to download holds them to it.
+        clyote_core::product::env::SOURCES_URL,
+        clyote_core::product::env::SOURCES_DOWNLOAD,
+    ]) {
         if let Some(value) = std::env::var_os(name) {
             variables.push((OsString::from(name), value));
         }
@@ -330,6 +333,14 @@ fn environment(cli: &Cli) -> Result<(Vec<(OsString, OsString)>, Mask), String> {
         variables.push((
             OsString::from(product::env::SECRET_REFS),
             OsString::from(cli.server.secret_ref.join("\n")),
+        ));
+    }
+    // A command that loads a Pipeline writes a missing published manifest into the project, which
+    // is an effect: without them it says which file is missing.
+    if !cli.server.allow_effects {
+        variables.push((
+            OsString::from(product::env::SOURCES_DOWNLOAD),
+            OsString::from("off"),
         ));
     }
     // A name of a project's `.env` is taken only when it is listed, as a variable is. Last, so
@@ -503,6 +514,16 @@ fn address(text: String) -> Result<Address, String> {
     Ok(Address { text, location })
 }
 
+/// What `--allow-effects` without `--workdir` is told: with no audit log either, both are named
+/// at once.
+fn needs_workdir(has_audit_log: bool) -> &'static str {
+    if has_audit_log {
+        "--allow-effects needs --workdir DIR, so that you choose what the server may change."
+    } else {
+        "--allow-effects needs --workdir DIR, so that you choose what the server may change, and --audit-log FILE outside DIR, so that every call is recorded."
+    }
+}
+
 /// The working directory: `--workdir`, or the current directory for a server that only reads.
 fn open_workdir(cli: &Cli) -> Result<Workdir, String> {
     // Cursor's command-line agent starts the server in the project and leaves the name as it is.
@@ -514,7 +535,7 @@ fn open_workdir(cli: &Cli) -> Result<Workdir, String> {
         None if cli.server.allow_effects => {
             return Err(refusal(
                 WORKDIR_INVALID,
-                "--allow-effects needs --workdir DIR, so that you choose what the server may change.",
+                needs_workdir(cli.server.audit_log.is_some()),
             ));
         }
         None => (

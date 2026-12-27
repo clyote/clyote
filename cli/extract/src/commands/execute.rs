@@ -70,6 +70,9 @@ pub(crate) struct SampleArgs {
     /// With --all: the state an earlier full read printed, to read on from it.
     #[arg(long, value_name = "FILE", requires = "all")]
     pub(crate) state: Option<std::path::PathBuf>,
+    /// Read this one stream of the Pipeline alone: NAME or NAMESPACE/NAME.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["all", "stage"])]
+    stream: Option<String>,
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
     #[arg(long, value_name = "NAME", hide = true, conflicts_with_all = ["pages", "all", "record", "replay"])]
     pub(crate) stage: Option<String>,
@@ -102,6 +105,8 @@ struct Exercise<'a> {
     args: &'a ExecutionArgs,
     check: bool,
     pages: usize,
+    /// The one stream of `sample --stream`.
+    stream: Option<&'a str>,
 }
 
 /// A report, the records kept to be shown and the names of the streams by source index.
@@ -173,6 +178,7 @@ pub(crate) fn sample(args: SampleArgs, json: bool) -> ExitCode {
         args: &args.execution,
         check: false,
         pages: args.pages,
+        stream: args.stream.as_deref(),
     };
     finish(&exercise, args.show)
 }
@@ -183,6 +189,7 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
         args,
         check: true,
         pages: 1,
+        stream: None,
     };
     let _ = clyote_core::more_pages::take();
     let _ = clyote_core::sources::warnings::take();
@@ -401,6 +408,7 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
     let mut clock = SystemClock::default();
     let mut loaded = super::load_executable_source_pipeline_with_ports(
         args.pipeline.as_deref(),
+        exercise.stream,
         clyote_core::LoadScope::All,
         http,
         secrets,
@@ -563,7 +571,7 @@ fn format_check_report(
     if !recorded && !view::steps_on_stdout() {
         summary.push_str(" No data persisted.");
     }
-    if reader.details && !report.source_schema_observations.is_empty() {
+    if reader.verbose && !report.source_schema_observations.is_empty() {
         summary.push_str("\nSource schema observations by source index: ");
         summary.push_str(
             &serde_json::to_string(&report.source_schema_observations)
@@ -705,6 +713,7 @@ fn sample_summary(outcome: &Exercised) -> Vec<String> {
         summary.push(' ');
         summary.push_str(&schema);
     }
+    let dates = dates_lines(report, &outcome.streams);
     let closing = if outcome.recorded {
         "The destination was not written or checked."
     } else {
@@ -712,8 +721,35 @@ fn sample_summary(outcome: &Exercised) -> Vec<String> {
     };
     let mut lines = super::protected::stream_lines(&outcome.protected);
     lines.push(summary);
+    lines.extend(dates);
     lines.push(closing.to_owned());
     lines
+}
+
+/// Where a sample left date windows unread, the dates it did read: one line when every stream
+/// read the same ones.
+fn dates_lines(report: &ExecutionReport, streams: &BTreeMap<usize, String>) -> Vec<String> {
+    if !report.windows_remaining {
+        return Vec::new();
+    }
+    let sentence = |from: &str, to: &str| {
+        format!("Only {from} to {to} was read; later dates were not. `--pages N` reads more.")
+    };
+    let mut ranges = report.dates_read.values();
+    let Some(first) = ranges.next() else {
+        return Vec::new();
+    };
+    if ranges.all(|range| range == first) {
+        return vec![sentence(&first.from, &first.to)];
+    }
+    report
+        .dates_read
+        .iter()
+        .filter_map(|(index, range)| {
+            let name = table::clean(&stream_label(streams.get(index)?));
+            Some(format!("`{name}`: {}", sentence(&range.from, &range.to)))
+        })
+        .collect()
 }
 
 fn counted(count: usize, noun: &str) -> String {

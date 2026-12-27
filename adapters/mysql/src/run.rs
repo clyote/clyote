@@ -13,7 +13,7 @@ use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationRuntime,
     DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared, RepairCountRequest,
     RepairTableCounts, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
-    StoreRequest,
+    StoreRequest, note_empty_overwrite,
 };
 use clyote_core::execution::{
     CancellationPort, CommittedExecutionError, DestinationRunContext, DestinationSecretPin,
@@ -89,6 +89,7 @@ impl DestinationRuntime for MysqlRuntime {
     ) -> Result<(), &'static str> {
         Config::from_loaded(loaded)
             .ok_or("destination_invalid")?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
             .repair_columns_supported(dedup, cursor_field, primary_key)
     }
 
@@ -97,7 +98,9 @@ impl DestinationRuntime for MysqlRuntime {
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
     ) -> Option<clyote_core::destinations::RepairCursorColumn> {
-        Config::from_loaded(loaded)?.repair_cursor_column(cursor_field)
+        Config::from_loaded(loaded)?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
+            .repair_cursor_column(cursor_field)
     }
 
     fn repair_table_counts(
@@ -118,7 +121,7 @@ impl DestinationRuntime for MysqlRuntime {
             return Ok(Some(RepairTableCounts::default()));
         };
         let table = crate::sink::table_name(config, request.stream).ok_or("destination_invalid")?;
-        let kind = sql::columns(&config.schema)
+        let kind = sql::columns(&config.for_stream(request.stream).schema)
             .map_err(|_| "destination_invalid")?
             .into_iter()
             .find(|column| column.name == request.cursor_field)
@@ -284,14 +287,21 @@ fn run(invocation: RunInvocation<'_>) -> RunResult {
         expired,
         &mut history,
     )?;
-    let identity = config.identity()?;
-    commit::record_external_output_schema(
-        &mut store,
-        &loaded.pipeline_id,
-        &identity,
-        &config.schema,
-        IO,
-    )?;
+    // The schema document of each stream is recorded before any run writes under it.
+    let mut recorded = std::collections::BTreeSet::new();
+    for stream in loaded.plan.selected_stream_descriptors() {
+        let of_stream = config.for_stream(&stream.stream_key);
+        let identity = of_stream.identity()?;
+        if recorded.insert(identity.schema.clone()) {
+            commit::record_external_output_schema(
+                &mut store,
+                &loaded.pipeline_id,
+                &identity,
+                &of_stream.schema,
+                IO,
+            )?;
+        }
+    }
     commit::record_output_contract_version(
         &mut store,
         &loaded.pipeline_id,
@@ -311,6 +321,7 @@ fn run(invocation: RunInvocation<'_>) -> RunResult {
         let mut proofs = BTreeMap::new();
         if let Some(pointer) = commit::read_pointer_snapshot(&mut store, &loaded.pipeline_id, IO)? {
             for stream in loaded.plan.selected_stream_descriptors() {
+                let identity = config.for_stream(&stream.stream_key).identity()?;
                 if let Some(view) = pointer.external_streams.get(&stream.stream_key)
                     && view.identity != identity
                     && let Some(proof) = commit::external_evolution_proof(
@@ -509,7 +520,6 @@ fn publish(
         .cloned()
         .ok_or(Commit(CommitError::FencedOwner))?;
     let sink = context.destination_input;
-    let identity = config.identity().map_err(Commit)?;
     let mut outputs = Vec::new();
     let mut checkpoints = BTreeMap::new();
     // The column changes the schema drift policy approved, by stream index: a table that outlives
@@ -517,6 +527,7 @@ fn publish(
     let mut approved_changes = BTreeMap::new();
     for (index, stream) in &sink.streams {
         let stream_key = &stream.descriptor.stream_key;
+        let identity = stream.identity.clone();
         let target = ExternalTableRef {
             project: crate::DESTINATION_TYPE.into(),
             dataset: config.database.clone(),
@@ -585,8 +596,12 @@ fn publish(
     }
     // An empty answer must not replace a table when the destination was told to refuse that.
     // Nothing has been changed yet, so the refusal leaves everything as it was.
-    if overwrites(config.mode) && config.reject_empty && sink.has_empty_stream() {
+    if overwrites(config.mode)
+        && config.reject_empty
+        && let Some(stream) = sink.emptied_stream().map_err(Commit)?
+    {
         refusal::note("empty_overwrite_rejected");
+        note_empty_overwrite(stream, "its table", true);
         return Err(Execution(ExecutionError::EmptyOverwriteRejected));
     }
     sink.prepare_tables(&approved_changes, remaining().map_err(Commit)?)

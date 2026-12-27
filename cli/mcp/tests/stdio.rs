@@ -12,6 +12,9 @@
 mod needles;
 #[path = "../../extract/tests/audit_regression/source.rs"]
 mod source;
+// The registry of published manifests as a loopback server.
+#[path = "../../extract/tests/support/registry.rs"]
+mod registry;
 #[allow(dead_code)]
 #[path = "../../extract/tests/support/vocabulary.rs"]
 mod vocabulary;
@@ -30,6 +33,9 @@ mod secret_files;
 // What an agent reads of a failure, of a result that lost data and of what comes next.
 #[path = "findings/mod.rs"]
 mod findings;
+// Published sources: what may be downloaded, and from where.
+#[path = "published_sources/mod.rs"]
+mod published_sources;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};
@@ -334,6 +340,14 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     let refused = writer.call("create_pipeline", inline);
     assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"]);
     assert_no_child_ran(&refused);
+    // An address would be read with the secrets named beside it, so it is no source here.
+    for source in ["https://example.test/v1/orders", "openapi.yaml"] {
+        let mut located = base.clone();
+        located["source"] = json!(source);
+        let refused = writer.call("create_pipeline", located);
+        assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"], "{source}");
+        assert_no_child_ran(&refused);
+    }
     std::os::unix::fs::symlink(dir.join("outside"), work.join("pipelines")).unwrap();
     let refused = writer.call("create_pipeline", base.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
@@ -351,7 +365,8 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     assert_eq!(replaced["isError"], false, "{replaced}");
     writer.finish();
     let lines = audit_lines(&audit);
-    assert_eq!(lines.len(), 6);
+    // Every call is a line, those refused before a command ran too.
+    assert_eq!(lines.len(), 8);
     assert!(lines.iter().all(|line| line["tool"] == "create_pipeline"));
     assert_eq!(lines[1]["arguments"]["source_secret"], "[REDACTED]");
 }
@@ -433,6 +448,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "create_stage",
     "list_pipelines",
     "list_manifests",
+    "update",
     "list_destinations",
     "list_streams",
     "list_runs",
@@ -607,6 +623,9 @@ impl Session {
             .args(default_audit_log(dir, options))
             .env_clear()
             .env("CLYOTE_BIN", clyote_binary())
+            // A command that reads the registry reads the one of this machine, never the public
+            // one. `envs` may name another.
+            .env(registry::VARIABLE, registry::url())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&stderr).unwrap());
@@ -838,7 +857,7 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
             (
                 "create_manifest",
                 json!({"name": "orders-api"}),
-                "Give at least one of `url` or `from_openapi` or `from_registry`.",
+                "Give at least one of `url` or `from_openapi` or `from`.",
             ),
             (
                 "detect_pagination",
@@ -1286,7 +1305,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
     assert_eq!(not_openapi["isError"], true, "{not_openapi}");
     let unknown = session.call(
         "create_manifest",
-        json!({"name": "external", "from_openapi": "external.yaml", "from": "wsdl"}),
+        json!({"name": "external", "from_openapi": "external.yaml", "format": "wsdl"}),
     );
     assert_eq!(codes(&unknown), ["CLY-MCP-ARGUMENT-INVALID"]);
 
@@ -3065,11 +3084,15 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             "100",
             "--pass-env",
             "CLYOTE_ENRICH_MCP_PIPELINE_SHA256",
+            // `update` asks the server of this machine for the newest release.
+            "--pass-env",
+            "CLYOTE_TEST_RELEASE_URL",
         ],
         &[
             ("CLYOTE_TRANSFORM_BIN", transform.to_str().unwrap()),
             ("CLYOTE_ENRICH_BIN", enrich.to_str().unwrap()),
             ("CLYOTE_ENRICH_MCP_PIPELINE_SHA256", &approved),
+            ("CLYOTE_TEST_RELEASE_URL", &registry::release_url()),
         ],
     );
 
@@ -3261,6 +3284,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml"}),
         ),
         ("list_manifests", json!({"dir": "."})),
+        ("update", json!({"dir": "."})),
         ("list_destinations", json!({})),
         ("show_destination", json!({"name": "local"})),
         ("list_pipelines", json!({"dir": "."})),

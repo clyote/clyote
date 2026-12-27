@@ -850,6 +850,8 @@ impl Template {
                     | Expr::JsonField(..)
                     | Expr::Get(..)
                     | Expr::Conditional(_, _, _)
+                    // `x if record.a is defined else none`.
+                    | Expr::IsDefined(_)
                     // The run clock is fixed for the run, so a clock value is the
                     // same on every record of it.
                     | Expr::Today

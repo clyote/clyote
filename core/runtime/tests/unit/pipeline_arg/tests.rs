@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    Places, Selection, name_to_file, never_ran, required_message, select, shell_word, shown_in,
+    Places, Selection, looked_in, name_to_file, never_ran, required_message, run_elsewhere, select,
+    shell_word, shown_in,
 };
 
 struct Scratch(PathBuf);
@@ -220,4 +221,18 @@ fn a_pipeline_that_never_ran_has_one_sentence() {
     );
     assert_eq!(shell_word("a b"), "'a b'");
     assert_eq!(shell_word("it's"), "'it'\\''s'");
+}
+
+// A scheduler starts a command in another folder: the message of a name it does not find there
+// says which folder was searched.
+#[test]
+fn a_name_not_found_says_which_folders_were_searched() {
+    let said = looked_in();
+    let searched = std::env::current_dir().unwrap().join("pipelines");
+    assert!(said.contains(&searched.display().to_string()), "{said}");
+    assert!(
+        said.contains("or in the configuration directory ("),
+        "{said}"
+    );
+    assert!(run_elsewhere().starts_with("Run the command in the project's folder"));
 }

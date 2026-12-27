@@ -57,19 +57,24 @@ fn read_descriptor(
         ));
     }
     let unreadable = || refuse(codes.read, path, "The descriptor file could not be read.");
-    let canonical = std::fs::canonicalize(bundle.join(relative)).map_err(|_| unreadable())?;
-    if !canonical.starts_with(bundle) {
-        return Err(refuse(
-            codes.outside,
-            path,
-            "The descriptor file must stay inside the source manifest bundle.",
-        ));
-    }
     let limit = crate::streaming::grpc_settings::MAX_DESCRIPTOR_BYTES;
     let mut bytes = Vec::new();
-    std::fs::File::open(canonical)
-        .and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|_| unreadable())?;
+    // A descriptor downloaded with its manifest is held before it is written.
+    if let Some(held) = crate::candidate::held(&bundle.join(relative)) {
+        bytes = held;
+    } else {
+        let canonical = std::fs::canonicalize(bundle.join(relative)).map_err(|_| unreadable())?;
+        if !canonical.starts_with(bundle) {
+            return Err(refuse(
+                codes.outside,
+                path,
+                "The descriptor file must stay inside the source manifest bundle.",
+            ));
+        }
+        std::fs::File::open(canonical)
+            .and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes))
+            .map_err(|_| unreadable())?;
+    }
     if bytes.len() > limit {
         return Err(refuse(
             codes.too_large,

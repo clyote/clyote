@@ -259,7 +259,7 @@ fn outcome_of(status: ExitCode) -> &'static str {
 /// [`record_start_failure`] or `result::start_failed`. Nothing is exported without an endpoint.
 ///
 /// Wrap a command that has no span or counter of its own; a command that does (`run`, `serve`,
-/// `create manifest --from-registry`) is not wrapped, or it would be counted twice.
+/// a downloading `create manifest`) is not wrapped, or it would be counted twice.
 pub fn observed_command(
     name: &'static str,
     start_failure_class: &'static str,

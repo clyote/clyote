@@ -716,7 +716,7 @@ impl Stream {
                 return if existing_values == &injected_values {
                     Ok(())
                 } else {
-                    Err(ExecutionError::NextPageUrlRejected)
+                    Err(ExecutionError::NextPageUrlParameter(name))
                 };
             }
             if !occupied.insert((o.header, name.clone())) {

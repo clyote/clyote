@@ -1,6 +1,7 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::path::Path;
 
-use super::other_arguments;
+use super::{Chosen, one_pipeline, other_arguments};
 
 fn left(typed: &[&str]) -> Vec<String> {
     other_arguments(typed.iter().map(OsString::from))
@@ -31,4 +32,24 @@ fn each_child_gets_the_options_and_not_the_selection() {
         left(&["run", "--all", "--yes", "--json"]),
         ["run", "--json"]
     );
+}
+
+/// Each pipeline runs in a child, and the line about a newer version is the parent's alone.
+#[test]
+fn a_child_of_a_run_of_several_is_told_to_say_no_update_line() {
+    let chosen = Chosen {
+        name: "a".to_owned(),
+        path: "pipelines/a.yaml".into(),
+        parts: Vec::new(),
+    };
+    let command = one_pipeline(Path::new("/opt/clyote"), &[OsString::from("run")], &chosen);
+    let silent = command
+        .get_envs()
+        .find(|(name, _)| *name == OsStr::new("CLYOTE_NO_UPDATE_CHECK"));
+    assert_eq!(
+        silent,
+        Some((OsStr::new("CLYOTE_NO_UPDATE_CHECK"), Some(OsStr::new("1"))))
+    );
+    let words: Vec<&OsStr> = command.get_args().collect();
+    assert_eq!(words, ["run", "-s", "a"]);
 }

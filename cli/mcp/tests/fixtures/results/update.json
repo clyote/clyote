@@ -1,0 +1,32 @@
+{
+  "exit_code": 0,
+  "output": {
+    "schema_version": 1,
+    "changed": false,
+    "program": {
+      "version": "0.1.1",
+      "newest": "0.1.2",
+      "newer": true,
+      "installed_with": "unknown",
+      "command": null,
+      "guide": "https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#upgrade"
+    },
+    "project": "/work",
+    "sources": [
+      {
+        "pipeline": "pay",
+        "path": "pipelines/pay/pipeline.yaml",
+        "manifest": "official:stripe@0.1.0",
+        "id": "stripe",
+        "version": "0.1.0",
+        "origin": "official",
+        "newest": "0.2.0",
+        "newer": true,
+        "write": "manifest: official:stripe@0.2.0",
+        "needs_program": null
+      }
+    ],
+    "unreadable": [],
+    "unavailable": []
+  }
+}

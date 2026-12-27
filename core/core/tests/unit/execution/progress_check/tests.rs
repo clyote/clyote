@@ -230,3 +230,20 @@ fn a_child_of_a_stepped_parent_that_wrote_a_record_made_progress() {
     assert!(progress.progress);
     assert!(progress.streams.is_empty());
 }
+
+#[test]
+fn an_incremental_stream_says_from_where_it_read() {
+    let _ = crate::run_progress::take_since();
+    // The first read starts at the start: nothing to say.
+    assess_with(&plan(None, true), 1, None, Some(checkpoint("2026-09-19")));
+    assert!(crate::run_progress::take_since().is_empty());
+    let before = checkpoint("2026-09-19");
+    assess_with(&plan(None, true), 1, Some(&before), None);
+    assert_eq!(
+        crate::run_progress::take_since(),
+        BTreeMap::from([("items".to_owned(), "2026-09-19".to_owned())])
+    );
+    // A stream read in full reads everything, whatever a state holds.
+    assess_with(&plan(None, false), 1, Some(&before), None);
+    assert!(crate::run_progress::take_since().is_empty());
+}

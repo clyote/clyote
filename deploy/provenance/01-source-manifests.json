@@ -1,34 +1,12 @@
 {
-  "origin": "Written for Clyote in the kind: manifest format against the public documentation of each API: PokeAPI (https://pokeapi.co/docs/v2, resource lists and pagination) and the GitHub REST API (https://docs.github.com/en/rest, the pages the manifest's description lists). The PokeAPI file replaced, on 2026-11-30, an earlier file whose independent authorship the audit disputed. The GitHub file is, byte for byte, the one published in clyote/clyote-sources. The Google Ads, Google Analytics, HubSpot, Jira, Meta Ads, Notion, Salesforce, Shopify, Slack, Stripe and Zendesk files were written for Clyote against the public documentation of each API, the pages each manifest's description lists, and are, byte for byte, the ones published in clyote/clyote-sources.",
-  "license": "Listed in the image allowlist under the product license.",
+  "origin": "The GitHub and PokeAPI manifests held as test data, written for Clyote in the kind: manifest format against the public documentation of each API: the GitHub REST API (https://docs.github.com/en/rest, the pages the manifest's description lists) and PokeAPI (https://pokeapi.co/docs/v2, resource lists and pagination). The PokeAPI file replaced, on 2026-11-30, an earlier file whose independent authorship the audit disputed. Each is, byte for byte, the version 0.1.0 published in clyote/clyote-sources, where the manifests of APIs live: the program and the image hold none.",
+  "license": "Product license for project-authored files.",
   "patterns": [
-    "sources/github/0.1.0/manifest.yaml",
-    "sources/google-ads/0.1.0/manifest.yaml",
-    "sources/google-analytics/0.1.0/manifest.yaml",
-    "sources/hubspot/0.1.0/manifest.yaml",
-    "sources/jira/0.1.0/manifest.yaml",
-    "sources/meta-ads/0.1.0/manifest.yaml",
-    "sources/notion/0.1.0/manifest.yaml",
-    "sources/pokeapi/0.1.0/manifest.yaml",
-    "sources/salesforce/0.1.0/manifest.yaml",
-    "sources/shopify/0.1.0/manifest.yaml",
-    "sources/slack/0.1.0/manifest.yaml",
-    "sources/stripe/0.1.0/manifest.yaml",
-    "sources/zendesk/0.1.0/manifest.yaml"
+    "core/core/tests/fixtures/github/manifests/github/manifest.yaml",
+    "core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
   ],
   "files": [
-    "sources/github/0.1.0/manifest.yaml",
-    "sources/google-ads/0.1.0/manifest.yaml",
-    "sources/google-analytics/0.1.0/manifest.yaml",
-    "sources/hubspot/0.1.0/manifest.yaml",
-    "sources/jira/0.1.0/manifest.yaml",
-    "sources/meta-ads/0.1.0/manifest.yaml",
-    "sources/notion/0.1.0/manifest.yaml",
-    "sources/pokeapi/0.1.0/manifest.yaml",
-    "sources/salesforce/0.1.0/manifest.yaml",
-    "sources/shopify/0.1.0/manifest.yaml",
-    "sources/slack/0.1.0/manifest.yaml",
-    "sources/stripe/0.1.0/manifest.yaml",
-    "sources/zendesk/0.1.0/manifest.yaml"
+    "core/core/tests/fixtures/github/manifests/github/manifest.yaml",
+    "core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
   ]
 }

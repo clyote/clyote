@@ -74,6 +74,14 @@ impl HttpPort for GuardedHttp<'_> {
         self.inner.credential_obtained(value);
     }
 
+    fn may_pass_sample_window(&self, stream: &str) -> bool {
+        self.inner.may_pass_sample_window(stream)
+    }
+
+    fn sample_window_passed(&mut self, stream: &str) {
+        self.inner.sample_window_passed(stream);
+    }
+
     fn streams_bodies(&self) -> bool {
         self.inner.streams_bodies()
     }
@@ -157,6 +165,14 @@ impl HttpPort for GuardedFork {
 
     fn credential_obtained(&mut self, value: &str) {
         self.inner.credential_obtained(value);
+    }
+
+    fn may_pass_sample_window(&self, stream: &str) -> bool {
+        self.inner.may_pass_sample_window(stream)
+    }
+
+    fn sample_window_passed(&mut self, stream: &str) {
+        self.inner.sample_window_passed(stream);
     }
 
     fn streams_bodies(&self) -> bool {

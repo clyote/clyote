@@ -32,6 +32,11 @@ struct Api {
 
 impl Api {
     fn start(refusal: u16) -> Self {
+        Self::refusing(refusal, r#"{"error":"refused"}"#)
+    }
+
+    /// [`Api::start`] with what a refusal says.
+    fn refusing(refusal: u16, said: &'static str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let requests = Arc::new(AtomicUsize::new(0));
@@ -53,7 +58,7 @@ impl Api {
                         r#"{"data":{"items":[{"order_id":1,"status":"open","updated_at":"2026-02-01T00:00:00Z"}]}}"#,
                     )
                 } else {
-                    (refusal, r#"{"error":"refused"}"#)
+                    (refusal, said)
                 };
                 let response = format!(
                     "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -411,6 +416,22 @@ fn a_401_names_the_secrets_used_and_their_references() {
         assert!(text.contains("401"), "{arguments:?}: {text}");
         assert!(text.contains(&used), "{arguments:?}: {text}");
         no_key_in(&text);
+    }
+}
+
+#[test]
+fn a_401_and_a_403_say_what_the_source_answered() {
+    for refusal in [401, 403] {
+        let api = Api::refusing(refusal, r#"{"message":"the key was revoked yesterday"}"#);
+        let (project, _) = Project::new(&api, "bearer");
+        for arguments in [&["sample", "orders"][..], &["run", "orders", "--json"]] {
+            let text = failed(&project.run(arguments, &[(VARIABLE, WRONG_KEY)]));
+            assert!(
+                text.contains("the key was revoked yesterday"),
+                "{refusal} {arguments:?}: {text}"
+            );
+            no_key_in(&text);
+        }
     }
 }
 
@@ -878,4 +899,59 @@ fn a_hint_to_write_in_the_env_file_says_how_it_is_read_when_the_state_is_elsewhe
     assert!(text.contains(VARIABLE), "{text}");
     assert!(text.contains("`--dotenv`"), "{text}");
     assert_eq!(api.requests(), 0, "{text}");
+}
+
+/// A secret that `.env` holds, and that the run does not read because its state is elsewhere, is
+/// said to be there, with the command that reads it: at `create`, and at `run`.
+#[cfg(feature = "gcs")]
+#[test]
+fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    project.dot_env(&format!("{VARIABLE}={KEY}\n"));
+    // `create pipeline` writes no list of plain-HTTP hosts: it reads the manifest with `https`.
+    let manifest = project.0.join("manifests/orders-api/manifest.yaml");
+    let local = std::fs::read_to_string(&manifest).unwrap();
+    let https = local.replace(
+        &format!("http://127.0.0.1:{}/v1/", api.port),
+        "https://api.example.test/v1/",
+    );
+    std::fs::write(&manifest, https).unwrap();
+    let created = succeeded(&project.run(
+        &[
+            "create",
+            "pipeline",
+            "shared",
+            "--source",
+            "orders-api",
+            "--destination",
+            "gcs",
+            "--destination-value",
+            "bucket=made-up-bucket",
+            "--destination-value",
+            "format=jsonl",
+            "--yes",
+        ],
+        &[],
+    ));
+    assert!(
+        created.contains("clyote run shared --dotenv") && !created.contains(KEY),
+        "{created}"
+    );
+    std::fs::write(&manifest, local).unwrap();
+    edit_pipeline(&project, |document| {
+        document["extract"]["destination"] = json!({
+            "manifest": "gcs",
+            "config": {"bucket": "made-up-bucket", "format": "jsonl"},
+        });
+    });
+    let before = api.requests();
+    let text = failed(&project.run(&["run", "orders"], &[]));
+    let said = format!(
+        "{VARIABLE} is in `.env`, which is not read for this destination. Run: clyote run orders --dotenv"
+    );
+    assert!(text.contains(&said), "{text}");
+    assert!(!text.contains("Set it, then run"), "{text}");
+    no_key_in(&text);
+    assert_eq!(api.requests(), before, "{text}");
 }

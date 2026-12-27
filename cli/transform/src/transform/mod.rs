@@ -20,6 +20,7 @@ use clyote_core::Diagnostic;
 use clyote_transform::{LimitKind, Limits, TransformError};
 
 pub use clyote_runtime::derived::{convert, family, guard, shared, sink, spool};
+pub(crate) mod columns;
 pub mod run;
 pub use clyote_runtime::derived::target::TargetKind;
 use clyote_runtime::derived::target::{check_target, output_path, reserved_column, reserved_name};
@@ -270,6 +271,12 @@ fn refuse_nulls(
 
 fn check_output(table: &str, output: &Schema, target: &Schema) -> Result<(), Diagnostic> {
     let names: BTreeSet<&str> = output.fields().iter().map(|f| f.name().as_str()).collect();
+    // The diagnostic is fixed text: this line says which columns.
+    let differ = columns::differences(output, target)
+        .filter(|_| !output.fields().iter().any(|f| reserved_name(f.name())));
+    if let Some(differences) = differ {
+        emit_detail(format!("transform output {table}: {differences}"));
+    }
     if names.len() != output.fields().len() {
         return Err(mismatch(table, "the output names one column twice."));
     }

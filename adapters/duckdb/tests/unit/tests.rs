@@ -1373,7 +1373,12 @@ fn required_cursor_validation_preserves_explicit_nullable_and_optional_contracts
                 Some("updated_at".to_owned()),
             )])
             .unwrap()
-            .with_required_cursors(&schema);
+            .with_required_cursors(
+                &DestinationConfig::parse(&json!({
+                    "type": "duckdb", "path": "cursors.duckdb", "schema": schema,
+                }))
+                .unwrap(),
+            );
         for (row, accepts) in [
             (
                 json!({"id":1,"updated_at":"2026-10-29T11:00:00.123456+01:00"}),

@@ -11,6 +11,8 @@ use crate::documents::{authored_pointer, pointer_segment};
 /// The stream names of a Pipeline document, in the order of its `streams` list.
 pub(super) struct Written {
     streams: Vec<String>,
+    /// Their stream keys, which name the entries where two namespaces hold one name.
+    keys: Vec<String>,
     /// For a Pipeline with blocks: the names written under `destination.secrets`. `None` for the
     /// three-document form, where each document keeps the fields it was written with.
     destination_secrets: Option<Vec<String>>,
@@ -22,7 +24,7 @@ pub(super) struct Written {
 
 impl Written {
     pub(super) fn of(pipeline: &Value) -> Self {
-        let streams = pipeline
+        let (streams, keys) = pipeline
             .get("streams")
             .and_then(Value::as_array)
             .into_iter()
@@ -32,11 +34,14 @@ impl Written {
                     Value::String(name) => name.as_str(),
                     other => other.get("name").and_then(Value::as_str).unwrap_or(""),
                 };
-                pointer_segment(name)
+                let namespace = stream.get("namespace").and_then(Value::as_str);
+                let key = crate::commit::stream_key(namespace, name);
+                (pointer_segment(name), pointer_segment(&key))
             })
-            .collect();
+            .unzip();
         Self {
             streams,
+            keys,
             destination_secrets: None,
             under_extract: &[],
             stage: None,
@@ -168,7 +173,8 @@ impl Written {
             Some((name, below)) => (name, format!("/{below}")),
             None => (rest, String::new()),
         };
-        match self.streams.iter().position(|stream| stream == name) {
+        let position = |held: &[String]| held.iter().position(|stream| stream == name);
+        match position(&self.streams).or_else(|| position(&self.keys)) {
             Some(index) => format!("/streams/{index}{field}{below}"),
             None => "/streams".to_owned(),
         }

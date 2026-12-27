@@ -59,27 +59,9 @@ verify_gcs_outputs() {
     rm -f -- "$file"
 }
 
+# The manifest of an API is test data: the proofs that read it take the one copy under tests/.
 write_poke_manifest() {
-    cat <<'YAML'
-api_version: clyote/v1
-kind: manifest
-id: proof-poke
-version: 1.0.0
-base_url: https://pokeapi.co/api/v2/
-auth: {type: none}
-streams:
-  - name: pokemon
-    path: pokemon?limit=20
-    method: GET
-    records_path: [results]
-    primary_key: [name]
-    schema:
-      type: object
-      properties:
-        name: {type: string}
-        url: {type: string}
-      required: [name, url]
-YAML
+    cat -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../core/core/tests/fixtures/pokeapi/proof-poke/manifest.yaml"
 }
 
 write_fixture() {

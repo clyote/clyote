@@ -5,6 +5,8 @@ use super::{
     Action, CODE_FIELD_IN_USE, CODE_INVALID, CODE_KEY_INVALID, CODE_KEY_REQUIRED, FIELD, Field,
     KEY_FIELD, MAX_FIELDS, MAX_PATH_CHARS, schema,
 };
+use crate::commit::{stream_key, stream_label};
+use crate::destinations::{is_stream, stream_entry};
 use crate::documents::pointer_segment;
 use crate::{Diagnostic, StreamDescriptor, diagnostic, stream_descriptor};
 
@@ -26,6 +28,8 @@ pub(crate) struct Declared {
     pub(crate) text_objects: bool,
     /// The number of items of `streams`, protected or not.
     selections: usize,
+    /// The number of items of each name, which two namespaces may hold.
+    named: std::collections::BTreeMap<String, usize>,
 }
 
 impl Declared {
@@ -36,6 +40,9 @@ impl Declared {
         let selections = pipeline.get("streams").and_then(Value::as_array);
         for (position, selection) in selections.into_iter().flatten().enumerate() {
             declared.selections += 1;
+            if let Some(name) = selection.get("name").and_then(Value::as_str) {
+                *declared.named.entry(name.to_owned()).or_default() += 1;
+            }
             let Some(value) = selection.get(FIELD) else {
                 continue;
             };
@@ -91,12 +98,13 @@ impl Declared {
         self.streams.is_empty()
     }
 
-    /// The source's schema of the stream `name`, as its records are written.
-    pub(crate) fn rewrite_stream_schema(&self, name: &str, document: &mut Value) {
+    /// The source's schema of the stream of `key`, its name or its stream key, as its records
+    /// are written.
+    pub(crate) fn rewrite_stream_schema(&self, key: &str, document: &mut Value) {
         if let Some(stream) = self
             .streams
             .iter()
-            .find(|stream| stream.stream.name == name)
+            .find(|stream| is_stream(&stream.stream, key))
         {
             schema::rewrite(document, &stream.fields);
         }
@@ -115,17 +123,18 @@ impl Declared {
         let Some(shared) = destination.get("schema").filter(|_| !per_stream) else {
             return Vec::new();
         };
-        let has_own = |name: &str| {
+        let has_own = |key: &str| {
             destination
                 .get("stream_schemas")
-                .is_some_and(|schemas| schemas.get(name).is_some())
+                .and_then(Value::as_object)
+                .is_some_and(|schemas| stream_entry(schemas, key).is_some())
         };
         // Whether the stream does to the column what `action` does, so that nothing changes
         // for it.
-        let agrees = |name: &str, path: &[String], action: Action| {
+        let agrees = |key: &str, path: &[String], action: Action| {
             self.streams
                 .iter()
-                .filter(|stream| stream.stream.name == name)
+                .filter(|stream| is_stream(&stream.stream, key))
                 .flat_map(|stream| &stream.fields)
                 .any(|field| {
                     (field.action == Action::Drop && path.starts_with(&field.output))
@@ -135,7 +144,7 @@ impl Declared {
         let mut errors = Vec::new();
         for stream in &self.streams {
             let name = stream.stream.name.as_str();
-            if has_own(name) {
+            if has_own(&stream_key(stream.stream.namespace.as_deref(), name)) {
                 continue;
             }
             for field in &stream.fields {
@@ -159,6 +168,7 @@ impl Declared {
                 let Some((keeper, declared)) = keeper else {
                     continue;
                 };
+                let keeper = &stream_label(keeper);
                 let path = &field.path;
                 let message = match (field.action, declared) {
                     (Action::Hash, _) => format!(
@@ -203,11 +213,27 @@ impl Declared {
         let mut changed = false;
         for stream in &self.streams {
             let name = stream.stream.name.as_str();
-            if let Some(own) = destination
-                .get_mut("stream_schemas")
-                .and_then(|schemas| schemas.get_mut(name))
-            {
-                schema::rewrite(own, &stream.fields);
+            let key = stream_key(stream.stream.namespace.as_deref(), name);
+            // What one of two namespaces protects is written under its own key, so that the
+            // other keeps its columns.
+            let written_as = if self.alike_for_every(name) {
+                name
+            } else {
+                &key
+            };
+            let own = destination
+                .get("stream_schemas")
+                .and_then(Value::as_object)
+                .and_then(|schemas| stream_entry(schemas, &key))
+                .map(|(_, schema)| schema.clone());
+            if let Some(mut own) = own {
+                schema::rewrite(&mut own, &stream.fields);
+                if let Some(schemas) = destination
+                    .get_mut("stream_schemas")
+                    .and_then(Value::as_object_mut)
+                {
+                    schemas.insert(written_as.to_owned(), own);
+                }
             } else if let Some(shared) = &shared {
                 if per_stream && !uniform {
                     let mut own = shared.clone();
@@ -218,7 +244,7 @@ impl Declared {
                             .or_insert_with(|| json!({}))
                             .as_object_mut()
                     }) {
-                        schemas.insert(name.to_owned(), own);
+                        schemas.insert(written_as.to_owned(), own);
                     }
                 } else if let Some(document) = destination.get_mut("schema") {
                     schema::rewrite(document, &stream.fields);
@@ -229,6 +255,19 @@ impl Declared {
             changed = true;
         }
         changed
+    }
+
+    /// Whether every selected stream of `name` protects the same fields the same way.
+    fn alike_for_every(&self, name: &str) -> bool {
+        let protected: Vec<&DeclaredStream> = self
+            .streams
+            .iter()
+            .filter(|stream| stream.stream.name == name)
+            .collect();
+        self.named.get(name) == Some(&protected.len())
+            && protected
+                .windows(2)
+                .all(|pair| alike_fields(&pair[0].fields, &pair[1].fields))
     }
 }
 

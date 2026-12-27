@@ -1,7 +1,7 @@
 # Clyote Reference
 
 - [Glossary](glossary.md): one term for each concept; a review rule.
-- **Documents**: a Pipeline document (`kind: pipeline`) holds its `source` and `destination` blocks inline, and `source.manifest` names a manifest of the project (`manifests/<id>/manifest.yaml`). See [JSON Schemas](../../schemas/README.md), and [protect](../operations/personal-data.md#protect-a-field-before-it-is-written) for hashing or dropping a field.
+- **Documents**: a Pipeline document (`kind: pipeline`) holds its `source` and `destination` blocks inline, and `source.manifest` names a manifest of the project (`manifests/<id>/manifest.yaml`) or one version of a [published one](cli.md#published-manifests) (`official:<id>@<x.y.z>`). See [JSON Schemas](../../schemas/README.md), and [protect](../operations/personal-data.md#protect-a-field-before-it-is-written) for hashing or dropping a field.
 - [Manifest reference](clyote-manifest.md): `kind: manifest` (`api_version: clyote/v1`), a first manifest from flags with `clyote create manifest` ([guide](../operations/create-a-manifest.md)), and a draft from an OpenAPI 3 document with `clyote create manifest NAME --from-openapi FILE`.
 - [Native manifest coverage](native-manifest-coverage.md): what a `kind: manifest` document can express today, in part, only through a raw component, or not yet.
 - [How a record becomes columns](record-as.md): `record_as` of a destination (`json`, `fields` or `flat`), what `flat` opens, what is refused and a change on a table with data.
@@ -10,7 +10,6 @@
 - [CLI reference](cli.md) and [diagnostic codes](diagnostics.md).
 - [Write modes: one contract](delivery-guarantees.md#write-modes-one-contract): what `append`, `overwrite`, `append_deduped` and `overwrite_deduped` promise on any destination, the matrix of destination by write mode (supported, experimental, or refused with its code), and each divergence, checked against the manifests and the code by tests.
 - [Evidence per destination](evidence.md): which tests exist for a killed writer, a lost acknowledgement and a schema change on a later run, per destination type, checked against the code by a test.
-- [Source conformance](source-conformance.md): generated. For each shipped source, whether a recording of its HTTP exchanges exists and replays (`sample --replay`). Experimental.
 - [Data-quality checks](quality-checks.md): `quality` on a stream, with `min_records`, `not_null`, `freshness` and `valid_records`, evaluated before a commit for every destination. Experimental.
 - [Webhook streams](streaming-webhooks.md): `streaming.form: webhook`, experimental. Records arrive as signed requests to a listener under `clyote run` or `clyote serve`, and are answered after the micro-batch commits; delivery is at least once.
 - [Repair a stream's history](repair.md) and its [state contract](repair-state.md): `clyote repair`, stable on the object-store destinations (`gcs`, `local`, `s3`, `azure_blob`) and the table destinations `duckdb`, `postgres`, `mysql` and `mssql`, each with an end-to-end proof the Gate runs on every pull request ([evidence per destination](repair.md#evidence-per-destination)); experimental on `snowflake` and `redshift`; refused on the other destinations ([support by destination and operation](repair.md#support-by-destination-and-operation)).

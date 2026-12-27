@@ -194,6 +194,30 @@ impl Publisher<'_> {
         self.api.execute(sql, parameters, self.end, self.cancel)
     }
 
+    /// Whether a target table is there and has a row. Asked only for a stream that would leave
+    /// its table empty, before anything is created or written.
+    pub(crate) fn holds_rows(&mut self, name: &str) -> Result<bool, SqlError> {
+        let information =
+            planner::qualified(&[self.config.catalog.as_str(), "information_schema", "tables"])
+                .map_err(|_| SqlError::InvalidPlan)?;
+        let found = self.execute(
+            &format!(
+                "SELECT table_name FROM {information} WHERE table_schema = lower(:schema) AND table_name = lower(:name)"
+            ),
+            &[
+                Parameter::string("schema", &self.config.schema),
+                Parameter::string("name", name),
+            ],
+        )?;
+        if found.is_empty() {
+            return Ok(false);
+        }
+        let table = self.config.table(name).map_err(|_| SqlError::InvalidPlan)?;
+        Ok(!self
+            .execute(&format!("SELECT 1 FROM {table} LIMIT 1"), &[])?
+            .is_empty())
+    }
+
     /// Create the control row and every target table, add the record's new columns, and check
     /// each table. The data is not written here. `pointer` is the commit pointer the control store
     /// holds: a control row that does not belong with it is refused before a target table is
@@ -225,19 +249,14 @@ impl Publisher<'_> {
                 .table(&output.target.table)
                 .map_err(|_| SqlError::InvalidPlan)?;
             let owner = digest(&format!("{pipeline}\0{}", output.stream));
-            let ddl = planner::target_ddl(
-                &table,
-                &planner::table_columns(&self.config.columns),
-                &owner,
-                self.atomic_mode(),
-            )
-            .map_err(|_| SqlError::InvalidPlan)?;
+            let columns = planner::table_columns(&self.config.columns_of(&output.stream));
+            let ddl = planner::target_ddl(&table, &columns, &owner, self.atomic_mode())
+                .map_err(|_| SqlError::InvalidPlan)?;
             self.execute(&ddl, &[])?;
             self.verify_table(&table, &output.target.table, &owner)?;
             let existing = self.existing_columns(&table)?;
-            let additions =
-                planner::schema_additions(&planner::table_columns(&self.config.columns), &existing)
-                    .map_err(|_| SqlError::SchemaMismatch)?;
+            let additions = planner::schema_additions(&columns, &existing)
+                .map_err(|_| SqlError::SchemaMismatch)?;
             if !additions.is_empty() {
                 self.execute(
                     &format!("ALTER TABLE {table} ADD COLUMNS ({})", additions.join(", ")),
@@ -410,7 +429,7 @@ impl Publisher<'_> {
         let mut stages = Vec::with_capacity(intent.loads.len());
         let mut statements = Vec::with_capacity(intent.loads.len());
         for (output, load) in intent.receipt.outputs.iter().zip(&intent.loads) {
-            let stage = self.stage(data, load)?;
+            let stage = self.stage(data, &output.stream, load)?;
             statements.push(self.dml(output, load, &stage)?);
             stages.push(stage);
         }
@@ -581,7 +600,7 @@ impl Publisher<'_> {
                     (Some(generation), retry)
                 }
                 None => {
-                    let stage = self.stage(data, load)?;
+                    let stage = self.stage(data, &output.stream, load)?;
                     let version = self.history_version(&target)?;
                     let fresh = Journal {
                         tag: uuid::Uuid::new_v4().to_string(),
@@ -660,6 +679,7 @@ impl Publisher<'_> {
     fn stage(
         &mut self,
         data: &mut dyn CommitControlPort,
+        stream: &str,
         load: &StreamLoad,
     ) -> Result<String, SqlError> {
         data.verify_outputs(&load.files, remaining(self.end)?)
@@ -669,8 +689,8 @@ impl Publisher<'_> {
             .config
             .table(&name)
             .map_err(|_| SqlError::InvalidPlan)?;
-        let ddl = planner::stage_ddl(&stage, &planner::table_columns(&self.config.columns))
-            .map_err(|_| SqlError::InvalidPlan)?;
+        let columns = planner::table_columns(&self.config.columns_of(stream));
+        let ddl = planner::stage_ddl(&stage, &columns).map_err(|_| SqlError::InvalidPlan)?;
         self.execute(&ddl, &[])?;
         self.load_stage(&stage, load)?;
         Ok(stage)
@@ -717,7 +737,7 @@ impl Publisher<'_> {
         planner::publish_sql(
             &target,
             stage,
-            &planner::table_columns(&self.config.columns),
+            &planner::table_columns(&self.config.columns_of(&output.stream)),
             output.mode,
             &load.keys,
             load.cursor.as_deref(),

@@ -38,10 +38,14 @@
 - `user_secret` / `password_secret`: Secret references resolved through Clyote's secret port.
 - `use_json_type`: Map object/array fields to `JSON` (ClickHouse >= 24.8) instead of `String` (default: `false`).
 - `allow_insecure_loopback`: Allow plain HTTP only to `127.0.0.1`, `::1`, or `localhost` (default: `false`).
-- `reject_empty_overwrite`: Accepted only as `true`, which is also the default. An overwrite whose stream has no rows is always refused.
+- `reject_empty_overwrite`: Accepted only as `true`, which is also the default. An overwrite of a table with rows by a stream with none is always refused.
 - `require_strict_lease`: Refused (`true` is unsupported). A fenced lease needs a conditional write, which ClickHouse does not have; the run lease described below is best effort.
 
 Cluster deployments (`ON CLUSTER`, replicated tables) are out of scope for this version.
+
+## Columns
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
 
 ## Sync modes
 
@@ -61,7 +65,7 @@ The server offers no conditional write, so the cursor is not kept in a store of 
 
 Every stream is validated before the first data statement of any stream is sent.
 
-- **`overwrite`**: Loads every row into a staging `MergeTree` table created for this attempt, counts the staged rows, and only then swaps it with the target using `EXCHANGE TABLES <target> AND <staging>`. The previous table stays in place until the replacement is complete. A stream with no rows is refused with `empty_overwrite_rejected` and nothing is changed.
+- **`overwrite`**: Loads every row into a staging `MergeTree` table created for this attempt, counts the staged rows, and only then swaps it with the target using `EXCHANGE TABLES <target> AND <staging>`. The previous table stays in place until the replacement is complete. A stream with no rows whose table has rows is refused with `empty_overwrite_rejected` and nothing is changed; a table that does not exist or has no row is written empty.
 - **`overwrite_deduped`**: The same staged replacement, with a `ReplacingMergeTree(_clyote_version)` table ordered by the primary key. A key that is no longer in the origin is not in the new table. Until background merges complete, readers may observe two rows of one key that the same run delivered twice and should query with `SELECT ... FROM <target> FINAL`.
 - **`append`**: If the target exists, its column names, types and order are read from `system.columns` and compared with the layout of this run; a difference is refused with `append_layout_mismatch` before anything is written. The rows are staged, counted, and added with `INSERT INTO <target> SELECT ... FROM <staging>`.
 

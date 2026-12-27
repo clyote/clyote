@@ -984,3 +984,37 @@ fn a_secret_with_no_value_is_named_with_its_variable() {
     let problem = looked.report()[0]["problems"][0].to_string();
     assert!(problem.contains("env:CLYOTE_TEST_NO_SUCH_KEY"), "{problem}");
 }
+
+#[test]
+fn the_place_of_an_api_key_is_a_name() {
+    for name in [
+        "X-Api-Key",
+        "Authorization",
+        "Ocp-Apim-Subscription-Key",
+        "X-RapidAPI-Key",
+        "x-goog-api-key",
+        "PRIVATE-TOKEN",
+        "api_key",
+    ] {
+        assert!(names_a_header(name), "{name}");
+    }
+    for (flag, given) in [
+        ("--auth-header", "sk-made-up-1234567890abcdef"),
+        ("--auth-header", "a8f3kQ9zLm2PqRsTuVwX"),
+        ("--auth-header", "550e8400-e29b-41d4-a716-446655440000"),
+        ("--auth-param", "ghp_madeUpMadeUpMadeUp"),
+    ] {
+        let problems = refused(&[
+            "--stream",
+            "orders=orders",
+            "--auth",
+            "api_key",
+            flag,
+            given,
+        ]);
+        assert_eq!(problems[0].code, "CLY-MANIFEST-CREATE-AUTH-INVALID");
+        let text = problems[0].text();
+        assert!(text.contains("never the key itself"), "{text}");
+        assert!(!text.contains(given), "{text}");
+    }
+}

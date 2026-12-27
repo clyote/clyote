@@ -1,6 +1,7 @@
 //! The `transform` stage `create stage --kind transform` writes: what it reads, one output table for
 //! each stream of the source (`<stream>_clean`), or for the first table of a stage when it reads no
-//! stream, with a starter SQL file, the primary key, and the table's schema.
+//! stream, with a starter SQL file and the primary key; and the table's schema where the columns
+//! cannot be planned from the SQL.
 use super::{Built, Problem, StageTable, StreamInfo, key_example};
 use clyote_runtime::table::clean;
 use serde_json::{Map, Value, json};
@@ -18,6 +19,9 @@ pub(super) struct Flags {
     pub(super) keys: Vec<String>,
     /// The tables the stages of this file write.
     pub(super) stage_tables: Vec<StageTable>,
+    /// Each table needs its `schema`, as the columns cannot be planned from the SQL: an Iceberg
+    /// destination, or a source that is read as it is.
+    pub(super) declare: bool,
 }
 
 /// One input of the stage.
@@ -131,7 +135,7 @@ fn table_schema(stream_schema: &Value) -> (Value, Vec<String>) {
     (schema, texts)
 }
 
-fn starter_sql(input: &Input, columns: &[String], texts: &[String]) -> String {
+fn starter_sql(input: &Input, columns: &[String], texts: &[String], declare: bool) -> String {
     let relation = input.relation.as_str();
     let list: Vec<String> = columns
         .iter()
@@ -144,8 +148,13 @@ fn starter_sql(input: &Input, columns: &[String], texts: &[String]) -> String {
             .iter()
             .map(|name| format!("`{}`", clean(name)))
             .collect();
+        let declared = if declare {
+            ", and the schema declares them as strings"
+        } else {
+            ""
+        };
         format!(
-            "-- {}: arrays, objects and mixed types arrive as JSON text, and the schema declares them as strings.\n",
+            "-- {}: arrays, objects and mixed types arrive as JSON text{declared}.\n",
             names.join(", ")
         )
     };
@@ -329,6 +338,9 @@ pub(super) fn build(
             "the stage reads no stream of this Pipeline and no table of its stages, so no starter table can be written: add one with --stream",
         ));
     }
+    // Without `schema` a table has the columns its SQL gives, so an edit of the SQL is enough.
+    // The columns of a table of a stage, or of another Pipeline, are not known before a run.
+    let declare = flags.declare || inputs.iter().any(|input| !input.own());
     let mut keys = Map::new();
     for entry in &flags.keys {
         let (table, columns) = pair("--transform-key", entry)?;
@@ -409,11 +421,15 @@ pub(super) fn build(
         };
         let sql = format!("sql/{table}.sql");
         let (schema, texts) = table_schema(&schema);
-        outputs.insert(
-            table.clone(),
-            json!({"sql": sql, "primary_key": key, "schema": schema}),
-        );
-        files.push((PathBuf::from(sql), starter_sql(input, &columns, &texts)));
+        let mut output = json!({"sql": sql, "primary_key": key});
+        if declare {
+            output["schema"] = schema;
+        }
+        outputs.insert(table.clone(), output);
+        files.push((
+            PathBuf::from(sql),
+            starter_sql(input, &columns, &texts, declare),
+        ));
     }
     Ok(Built {
         id,

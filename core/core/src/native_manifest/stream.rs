@@ -220,6 +220,19 @@ pub(super) fn lower_stream(
                     ));
                 }
             }
+            // The two halves of a window end and begin one granularity apart, so a split needs
+            // one that is a span of time: with none, the first split would fail.
+            if incremental
+                .get("granularity")
+                .and_then(Value::as_str)
+                .and_then(|text| crate::time::parse_iso_duration(text).ok())
+                .is_some_and(|span| span.micros == 0)
+            {
+                return Err(invalid(
+                    format!("{path}/incremental/granularity"),
+                    "split_window cuts a window between two moments one granularity apart: give a granularity of fixed length above zero, such as PT1S or P1D.",
+                ));
+            }
             let mut node = json!({"type": "WindowSplit"});
             copy_fields(
                 split,

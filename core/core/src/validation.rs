@@ -633,6 +633,108 @@ pub(crate) fn validate_configs(
     pipeline: &Value,
     destination: &Value,
 ) -> Vec<Diagnostic> {
+    let mut errors = all_config_errors(source, pipeline, destination);
+    only_causes(source, pipeline, &mut errors);
+    errors
+}
+
+/// One mistake, one error: what another error of the same mistake explains is left out, and a
+/// name close to a known one says which.
+fn only_causes(source: &Value, pipeline: &Value, errors: &mut Vec<Diagnostic>) {
+    let selections = pipeline.get("streams").and_then(Value::as_array);
+    let declared = declared_streams(source);
+    let mut unknown_stream = false;
+    let mut with_unknown_field = BTreeSet::new();
+    for error in errors.iter_mut() {
+        match error.code {
+            "CLY-STREAM-UNDECLARED" => {
+                unknown_stream = true;
+                let name = error
+                    .path
+                    .strip_prefix("/streams/")
+                    .and_then(|index| selections?.get(index.parse::<usize>().ok()?))
+                    .and_then(|selection| selection.get("name")?.as_str());
+                if let Some(name) = name
+                    && let Some(near) =
+                        nearest(name, declared.iter().map(|stream| stream.name.as_str()))
+                {
+                    error.message = crate::dynamic_message(
+                        format!(
+                            "Stream `{name}` is not declared in the source manifest. Did you mean `{near}`?"
+                        ),
+                        "Selected stream is not declared in the source manifest.",
+                    );
+                }
+            }
+            "CLY-DOCUMENT-UNKNOWN-FIELD" => {
+                if let Some((_, index, field)) = selection_at(selections, &error.path) {
+                    with_unknown_field.insert(index.to_owned());
+                    if let Some(near) = nearest(field, ["name", "namespace", "sync_mode"]) {
+                        error.message = crate::dynamic_message(
+                            format!("`{field}` is not a field of a stream. Did you mean `{near}`?"),
+                            "Document contains an unknown field; remove it or use a supported field.",
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    errors.retain(|error| match error.code {
+        // A stream the manifest does not have brings no schema.
+        "CLY-DESTINATION-SCHEMA-REQUIRED" => !unknown_stream,
+        // Which a destination that checks its own document says as the document's fault.
+        code if code.ends_with("-DESTINATION-INVALID") => {
+            !(unknown_stream && error.path == "/schema")
+        }
+        // A misspelled `sync_mode` is why there is none.
+        "CLY-SYNC-MODE-INVALID" => {
+            selection_at(selections, &error.path).is_none_or(|(selection, index, _)| {
+                selection.get("sync_mode").is_some() || !with_unknown_field.contains(index)
+            })
+        }
+        _ => true,
+    });
+}
+
+/// The selection an error's path is in, with its position and the field named below it.
+fn selection_at<'a>(
+    selections: Option<&'a Vec<Value>>,
+    path: &'a str,
+) -> Option<(&'a Value, &'a str, &'a str)> {
+    let (index, field) = path.strip_prefix("/streams/")?.split_once('/')?;
+    Some((selections?.get(index.parse::<usize>().ok()?)?, index, field))
+}
+
+/// The name of `known` that `written` most likely misspells: at most two letters added, left out
+/// or changed, and fewer than half of the word.
+#[must_use]
+pub fn nearest<'a>(written: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    known
+        .into_iter()
+        .map(|name| (edits(written, name), name))
+        .filter(|(edits, name)| *edits <= 2 && *edits * 2 < name.len())
+        .min()
+        .map(|(_, name)| name)
+}
+
+/// The Levenshtein distance of two names.
+fn edits(left: &str, right: &str) -> usize {
+    let right: Vec<char> = right.chars().collect();
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (at, letter) in left.chars().enumerate() {
+        let mut before = row[0];
+        row[0] = at + 1;
+        for (column, other) in right.iter().enumerate() {
+            let changed = before + usize::from(letter != *other);
+            before = row[column + 1];
+            row[column + 1] = changed.min(row[column] + 1).min(before + 1);
+        }
+    }
+    row[right.len()]
+}
+
+fn all_config_errors(source: &Value, pipeline: &Value, destination: &Value) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     let destination_kind = destination.get("type").and_then(Value::as_str);
     // A destination this build does not compile in is reported once, with the
@@ -771,16 +873,26 @@ pub(crate) fn validate_configs(
         return errors;
     }
     if let Some(registration) = &registered_destination {
+        let keys = destinations::settings_keys(
+            &selections
+                .into_iter()
+                .flatten()
+                .map(stream_descriptor)
+                .collect::<Vec<_>>(),
+        );
         let streams = selections
             .into_iter()
             .flatten()
+            .zip(keys)
             .enumerate()
-            .map(|(index, selection)| destinations::StreamSelection {
+            .map(|(index, (selection, key))| destinations::StreamSelection {
                 index,
-                name: selection
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                name: key.or_else(|| {
+                    selection
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                }),
                 sync_mode: selection
                     .get("sync_mode")
                     .and_then(Value::as_str)

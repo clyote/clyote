@@ -5,13 +5,15 @@
 //! The manifest is drafted and read in a scratch folder (see `probe`), through the functions
 //! behind `create manifest`, `detect pagination` and `infer schema`, so a failure
 //! or an interrupt leaves no file in the bundle.
+use super::super::selection::Chosen;
 use super::super::{
     Problem,
     interactive::Prompter,
-    interactive::ask_with_attempts,
+    interactive::{ask_with_attempts, or_near},
     probe::{self, MAX_PROBED_STREAMS, Page, Scratch, Told, read_page},
 };
-use super::fill::{ToFill, ask_value, fallback, fill_secrets, put_answer};
+use super::credentials;
+use super::fill::{ToFill, ask_value, fallback, fill_secrets, named_to_fill, put_answer};
 use super::{
     Block, CreateArgs, check_block, leaves, missing_problem, read_flags, refused,
     with_schema_defaults,
@@ -19,6 +21,7 @@ use super::{
 use crate::commands::{
     manifest::{create as manifest_create, openapi, records::records_field},
     source::{self, SourceManifest},
+    source_index,
     values::{Role, values_of},
 };
 use clyote_core::product::command::CLI;
@@ -59,14 +62,16 @@ fn missing(path: &str, message: &str) -> Vec<Problem> {
 fn ask<T>(
     prompter: &mut dyn Prompter,
     question: &str,
+    help: &str,
     option: &str,
     check: impl FnMut(&str) -> Result<T, String>,
 ) -> Result<T, Vec<Problem>> {
     let eof = format!("input ended before the question was answered; give {option}");
-    ask_with_attempts(prompter, question, &eof, check).map_err(refused)
+    ask_with_attempts(prompter, question, help, &eof, check).map_err(refused)
 }
 
-fn confirm(prompter: &mut dyn Prompter, question: &str) -> bool {
+pub(super) fn confirm(prompter: &mut dyn Prompter, question: &str, help: &str) -> bool {
+    prompter.explain(help);
     prompter
         .ask(&format!("{question} [y/N]"))
         .is_some_and(|answer| matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
@@ -90,6 +95,7 @@ pub(super) fn name(
     let given = ask(
         prompter,
         "Name of the pipeline (its folder under pipelines/):",
+        "The folder pipelines/NAME holds the pipeline, and `run NAME` runs it. An example: orders.",
         "PIPELINE",
         |answer| {
             if clyote_core::valid_document_id(answer) {
@@ -112,7 +118,14 @@ pub(super) fn origin(
 ) -> Result<(Origin, bool), Vec<Problem>> {
     let mut asked = false;
     let origin = if let Some(source) = &args.source {
-        Origin::Manifest(source.clone())
+        // `--source` takes what the question takes.
+        if openapi::is_address(source) {
+            located(source.clone(), prompter, asking)
+        } else if names_a_document(source) {
+            Origin::OpenApi(source.clone())
+        } else {
+            Origin::Manifest(source.clone())
+        }
     } else if let Some(location) = &args.from_openapi {
         Origin::OpenApi(location.clone())
     } else if let Some(url) = &args.url {
@@ -140,13 +153,13 @@ pub(super) fn origin(
     if matches!(origin, Origin::Manifest(_)) {
         return Ok((origin, asked));
     }
-    if source::shipped(id).is_some() {
+    if source::ships(id) {
         return Err(vec![Problem::new(
             "CLY-MANIFEST-ID-AMBIGUOUS",
             "source",
             "/extract/source",
             format!(
-                "{id} is a manifest this binary ships: read it with --source {id}, or choose another name."
+                "{id} is a source type of this program: read it with --source {id}, or choose another name."
             ),
         )]);
     }
@@ -156,6 +169,7 @@ pub(super) fn origin(
             && confirm(
                 prompter,
                 &format!("{manifest} exists. Use it as the source?"),
+                "y reads the manifest already in the project; n stops, so you can choose another name.",
             )
         {
             return Ok((Origin::Manifest(id.to_owned()), true));
@@ -165,6 +179,32 @@ pub(super) fn origin(
         )));
     }
     Ok((origin, asked))
+}
+
+/// Whether `text` is a file that is there and no manifest id, which holds no `/` and ends in no
+/// extension of a document.
+fn names_a_document(text: &str) -> bool {
+    (text.contains(['/', '\\']) || looks_like_description(text)) && Path::new(text).is_file()
+}
+
+/// What an address is: a description of an API, or one list of it. A person says which where its
+/// name suggests a description.
+fn located(url: String, prompter: &mut dyn Prompter, asking: bool) -> Origin {
+    if !looks_like_description(&url) {
+        return Origin::Url(url);
+    }
+    if asking {
+        prompter.explain(
+            "An OpenAPI document describes every list of an API; answer n when the address answers records.",
+        );
+        let answer = prompter.ask("Is this an OpenAPI document? [Y/n]");
+        if answer
+            .is_some_and(|answer| matches!(answer.trim().to_ascii_lowercase().as_str(), "n" | "no"))
+        {
+            return Origin::Url(url);
+        }
+    }
+    Origin::OpenApi(url)
 }
 
 /// Whether an address or a file name looks like an API description and not like a list of the API.
@@ -181,41 +221,80 @@ fn looks_like_description(location: &str) -> bool {
         || path.contains("swagger")
 }
 
+/// The width a list of ids is laid out in: that of a narrow terminal.
+const LIST_WIDTH: usize = 80;
+
+/// `names` in columns, each read from top to bottom, as `ls` lists files.
+fn columns(names: &[String]) -> String {
+    let cell = names.iter().map(String::len).max().unwrap_or_default() + 2;
+    let per_row = ((LIST_WIDTH - 2) / cell).max(1);
+    let rows = names.len().div_ceil(per_row);
+    (0..rows)
+        .map(|row| {
+            let line: String = names
+                .iter()
+                .skip(row)
+                .step_by(rows)
+                .map(|name| format!("{name:cell$}"))
+                .collect();
+            format!("  {}", line.trim_end())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, Vec<Problem>> {
-    let manifests = source::collect(&args.dir).map_err(refused)?;
+    let mut manifests = source::collect(&args.dir).map_err(refused)?;
+    match source::published_index() {
+        Ok(index) => source::add_published(&mut manifests, &index),
+        Err(refusal) => prompter.tell(&format!(
+            "The published manifests are not listed. {}",
+            refusal.message
+        )),
+    }
     let named = source::named_with_stability(&manifests);
-    prompter.tell(&format!("Sources here: {}", named.join(", ")));
+    prompter.tell(&format!("Sources here:\n{}", columns(&named)));
+    if named.iter().any(|name| name.ends_with('*')) {
+        prompter.tell("* experimental");
+    }
     let known: Vec<String> = manifests.into_iter().map(|manifest| manifest.id).collect();
     let origin = ask(
         prompter,
         "Source: one of these ids, an OpenAPI document (file or URL), or the URL of one list of an API:",
+        "Where the rows come from: an id of the list above (a part of a name lists the ids that hold it), the OpenAPI document of your API, or the address that answers one list of it, such as https://api.example.com/v1/orders.",
         "--source, --from-openapi or --url",
         |answer| {
-            if known.iter().any(|id| id == answer) {
+            // `official:id@x.y.z` is one version of a published id.
+            let id = clyote_core::official::id_of(answer);
+            if known.iter().any(|known| known == id) {
                 Ok(Origin::Manifest(answer.to_owned()))
             } else if openapi::is_address(answer) {
                 Ok(Origin::Url(answer.to_owned()))
             } else if !answer.is_empty() && Path::new(answer).is_file() {
                 Ok(Origin::OpenApi(answer.to_owned()))
             } else {
-                Err("not an id of the list, a file that exists or a URL".to_owned())
+                let part = answer.to_ascii_lowercase();
+                let holding: Vec<&str> = known
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|known| part.len() > 1 && known.contains(&part))
+                    .collect();
+                Err(if holding.is_empty() {
+                    or_near(
+                        "not an id of the list, a file that exists or a URL",
+                        answer,
+                        known.iter().map(String::as_str),
+                    )
+                } else {
+                    format!("Ids with `{part}` in the name: {}.", holding.join(", "))
+                })
             }
         },
     )?;
-    match origin {
-        Origin::Url(url) if looks_like_description(&url) => {
-            let answer = prompter.ask("Is this an OpenAPI document? [Y/n]");
-            let no = answer.is_some_and(|answer| {
-                matches!(answer.trim().to_ascii_lowercase().as_str(), "n" | "no")
-            });
-            Ok(if no {
-                Origin::Url(url)
-            } else {
-                Origin::OpenApi(url)
-            })
-        }
-        other => Ok(other),
-    }
+    Ok(match origin {
+        Origin::Url(url) => located(url, prompter, true),
+        other => other,
+    })
 }
 
 /// The destination, asked on a terminal: a destination of this build, or none.
@@ -230,15 +309,59 @@ pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>,
     let default = available.iter().copied().find(|id| *id == "local");
     let shown = default.map_or_else(String::new, |id| format!(" [{id}]"));
     prompter.tell(&format!("Destinations: {}", available.join(", ")));
+    prompter.tell(
+        "To change the rows with SQL after they load (a transform stage), choose `local` or `gcs`: the other destinations have no stage yet.",
+    );
     ask(
         prompter,
         &format!("Destination, or none to add it later{shown}:"),
+        "Where the rows are written: `local` writes files in a folder, `duckdb` one database file. With `none` the pipeline only reads.",
         "--destination",
         |answer| match answer {
             "" => Ok(default.map(str::to_owned)),
             "none" => Ok(None),
             id if available.contains(&id) => Ok(Some(id.to_owned())),
-            _ => Err("not a destination of the list".to_owned()),
+            written => Err(or_near(
+                "not a destination of the list",
+                written,
+                available.iter().copied().chain(["none"]),
+            )),
+        },
+    )
+}
+
+/// Whether each run reads only what is new, asked where the streams at `can`, of those `chosen`,
+/// read either way.
+/// `others` says what becomes of the streams that cannot.
+pub(super) fn only_new(
+    prompter: &mut dyn Prompter,
+    chosen: &[Chosen],
+    can: &[usize],
+    others: &str,
+) -> Result<bool, Vec<Problem>> {
+    if can.len() < chosen.len() {
+        let names: Vec<&str> = can
+            .iter()
+            .map(|index| chosen[*index].stream.name.as_str())
+            .collect();
+        prompter.tell(&format!(
+            "These streams can read only what is new: {}. {others}",
+            names.join(", ")
+        ));
+    }
+    ask(
+        prompter,
+        "Each run: everything again, or only what is new? [everything again]",
+        "`everything` reads every record on each run. `new` keeps where the last run stopped and reads from there.",
+        "--mode",
+        |answer| match answer {
+            "" | "everything" | "everything again" => Ok(false),
+            "new" | "only what is new" => Ok(true),
+            written => Err(or_near(
+                "answer `everything` or `new`",
+                written,
+                ["everything", "new"],
+            )),
         },
     )
 }
@@ -292,11 +415,16 @@ pub(super) fn record_as(
     ask(
         prompter,
         "Record as [fields]:",
+        "`fields` writes a column for each field, `flat` opens objects into columns, `json` keeps the record whole beside its key.",
         "--record-as",
         |answer| match answer {
             "" => Ok("fields".to_owned()),
             word if offered.contains(&word) => Ok(word.to_owned()),
-            _ => Err(format!("one of {}", offered.join(", "))),
+            written => Err(or_near(
+                format!("one of {}", offered.join(", ")),
+                written,
+                offered.iter().copied(),
+            )),
         },
     )
     .map(Some)
@@ -352,11 +480,15 @@ pub(crate) fn stream_name_of(path: &str) -> String {
     }
 }
 
-/// The draft of an OpenAPI document, under the Pipeline's name.
+/// The draft of an OpenAPI document, under the Pipeline's name. Where the document names no
+/// `https` server, the address of the API is `--url`, or asked for.
 fn draft_from_openapi(
+    args: &mut CreateArgs,
     location: &str,
     id: &str,
     prompter: &mut dyn Prompter,
+    asking: bool,
+    asked: &mut bool,
 ) -> Result<Vec<u8>, Vec<Problem>> {
     let fetched = if openapi::is_address(location) {
         openapi::check_address(location).map_err(refused)?;
@@ -369,9 +501,13 @@ fn draft_from_openapi(
         .as_ref()
         .map_or_else(|| PathBuf::from(location), |found| found.file.clone());
     let address = fetched.as_ref().map(|_| location);
-    let openapi::Draft { bytes, gaps, .. } =
-        openapi::bootstrap_manifest(&file, Some(id), address, &Default::default()).map_err(
-            |refusal| match refusal {
+    let drafted = |url: Option<&str>| {
+        let flags = manifest_create::CreateArgs {
+            base_url: url.map(str::to_owned),
+            ..Default::default()
+        };
+        openapi::bootstrap_manifest(&file, Some(id), address, &flags).map_err(|refusal| {
+            match refusal {
                 openapi::Refusal::Document(message) => vec![Problem::new(
                     "CLY-MANIFEST-INVALID",
                     "source",
@@ -379,12 +515,47 @@ fn draft_from_openapi(
                     format!("{location}: {message}"),
                 )],
                 openapi::Refusal::Flags(problems) => problems,
+            }
+        })
+    };
+    let mut draft = drafted(args.url.as_deref())?;
+    if asking && draft.gaps.iter().any(|gap| gap.starts_with("url_base:")) {
+        prompter.tell("The OpenAPI document names no https server.");
+        let (url, found) = ask(
+            prompter,
+            "Base URL of the API, such as https://api.example.com/v1:",
+            "The address every path of the document starts from. The API's documentation says it.",
+            "--url",
+            |answer| {
+                drafted(Some(answer))
+                    .map(|found| (answer.to_owned(), found))
+                    .map_err(|problems| {
+                        problems
+                            .iter()
+                            .map(|problem| problem.message.clone())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
             },
         )?;
-    for gap in gaps {
-        prompter.tell(&format!("openapi gap: {gap}"));
+        args.url = Some(url);
+        draft = found;
+        *asked = true;
     }
-    Ok(bytes)
+    for gap in &draft.gaps {
+        // Pagination is looked for when the API is read, and a cursor is a choice of later.
+        if gap.starts_with("pagination:") || gap.starts_with("cursor_sync:") {
+            continue;
+        }
+        if gap.starts_with("url_base:") {
+            prompter.tell(&format!(
+                "The OpenAPI document names no https server, so `base_url` in manifests/{id}/manifest.yaml is a placeholder: put the address of the API there before a run."
+            ));
+        } else {
+            prompter.tell(&format!("From the OpenAPI document: {gap}"));
+        }
+    }
+    Ok(draft.bytes)
 }
 
 /// The draft of the address of one list, as `create manifest` writes it.
@@ -405,6 +576,7 @@ fn draft_from_url(
     };
     let (base_url, path) = match declared {
         Some((name, path)) => {
+            args.stream_path = args.stream.first().cloned();
             args.stream = vec![name];
             (url.to_owned(), path)
         }
@@ -427,6 +599,7 @@ fn draft_from_url(
         let name = ask(
             prompter,
             &format!("Name of the stream this URL lists [{usual}]:"),
+            "The records of the list are written to a table of this name, such as orders.",
             "--stream",
             |answer| {
                 Ok(if answer.is_empty() {
@@ -451,19 +624,37 @@ fn draft_from_url(
         let auth = ask(
             prompter,
             "How does the API authenticate a request: none, bearer, api_key or basic [none]:",
+            "How the API knows who asks. bearer: a token in the Authorization header. api_key: a key in a header or in the address. basic: a user and a password. none: the API is open.",
             "--auth",
             |answer| match answer {
                 "" => Ok("none".to_owned()),
                 "none" | "bearer" | "api_key" | "basic" => Ok(answer.to_owned()),
-                _ => Err("one of none, bearer, api_key, basic".to_owned()),
+                written => Err(or_near(
+                    "one of none, bearer, api_key, basic",
+                    written,
+                    ["none", "bearer", "api_key", "basic"],
+                )),
             },
         )?;
         if auth == "api_key" && args.auth_header.is_none() && args.auth_param.is_none() {
             let place = ask(
                 prompter,
                 "Header that carries the key, or ?name for a query parameter [X-Api-Key]:",
+                "The API's documentation says where the key goes: a header such as X-Api-Key, or a parameter of the address, written as ?api_key.",
                 "--auth-header or --auth-param",
-                |answer| Ok(answer.to_owned()),
+                |answer| {
+                    match answer.strip_prefix('?') {
+                    Some(param) if !manifest_create::names_a_parameter(param) => Err(
+                        "this takes the name of the query parameter that carries the key, written as ?api_key, never the key itself"
+                            .to_owned(),
+                    ),
+                    None if !answer.is_empty() && !manifest_create::names_a_header(answer) => Err(
+                        "this takes the name of the header that carries the key, such as X-Api-Key, never the key itself"
+                            .to_owned(),
+                    ),
+                    _ => Ok(answer.to_owned()),
+                }
+                },
             )?;
             match place.strip_prefix('?') {
                 Some(param) => args.auth_param = Some(param.to_owned()),
@@ -595,6 +786,7 @@ fn chosen_streams(
         let answer = ask(
             prompter,
             "Streams to read, separated by commas; empty for all:",
+            "Each stream is one list of the API, written to its own table.",
             "--stream",
             |answer| {
                 let names: Vec<String> = answer
@@ -604,7 +796,11 @@ fn chosen_streams(
                     .map(str::to_owned)
                     .collect();
                 match names.iter().find(|name| !declared.contains(name)) {
-                    Some(unknown) => Err(format!("{unknown} is not a stream of the list")),
+                    Some(unknown) => Err(or_near(
+                        format!("{unknown} is not a stream of the list"),
+                        unknown,
+                        declared.iter().map(String::as_str),
+                    )),
                     None => Ok(names),
                 }
             },
@@ -627,10 +823,40 @@ fn chosen_streams(
     Ok(if named.is_empty() { declared } else { named })
 }
 
+/// Asks which list of the response holds the records, and keeps the answer among the flags, so
+/// the command that says the same again has it.
+pub(super) fn which_list(
+    args: &mut CreateArgs,
+    fields: &[String],
+    prompter: &mut dyn Prompter,
+) -> Result<String, Vec<Problem>> {
+    let field = ask(
+        prompter,
+        &format!(
+            "Which field holds the records: {}? [{}]",
+            fields.join(", "),
+            fields[0]
+        ),
+        "The response has more than one list: name the one whose items are the records.",
+        "--records-path",
+        |answer| match answer {
+            "" => Ok(fields[0].clone()),
+            field if fields.iter().any(|known| known == field) => Ok(field.to_owned()),
+            written => Err(or_near(
+                "not a field of the list",
+                written,
+                fields.iter().map(String::as_str),
+            )),
+        },
+    )?;
+    args.records_path = Some(field.clone());
+    Ok(field)
+}
+
 /// Read the draft once, find where the records are, how the API pages and what a record holds, and
 /// show a sample. Each step says what it tried and found.
 fn look_at_the_api(
-    args: &CreateArgs,
+    args: &mut CreateArgs,
     scratch: &Scratch,
     block: &Block,
     streams: &[String],
@@ -653,20 +879,7 @@ fn look_at_the_api(
     if url_given && args.records_path.is_none() {
         let field = match records_field(&page.body) {
             Ok(field) => field,
-            Err(fields) if asking => Some(ask(
-                prompter,
-                &format!(
-                    "Which field holds the records: {}? [{}]",
-                    fields.join(", "),
-                    fields[0]
-                ),
-                "--records-path",
-                |answer| match answer {
-                    "" => Ok(fields[0].clone()),
-                    field if fields.iter().any(|known| known == field) => Ok(field.to_owned()),
-                    _ => Err("not a field of the list".to_owned()),
-                },
-            )?),
+            Err(fields) if asking => Some(which_list(args, &fields, prompter)?),
             Err(fields) => {
                 return Err(missing(
                     "/extract/streams",
@@ -752,7 +965,11 @@ fn show_sample(stream: &str, page: &Page, prompter: &mut dyn Prompter, asking: b
     }
     if asking
         && let Some(record) = page.records.first()
-        && confirm(prompter, "Show the first record?")
+        && confirm(
+            prompter,
+            "Show the first record?",
+            "y prints one record as the API sent it; it may hold personal data.",
+        )
     {
         prompter.tell(&serde_json::to_string_pretty(record).unwrap_or_default());
     }
@@ -768,7 +985,11 @@ fn without_sample(
     let message = format!("The sample of stream {stream} failed: {message}");
     if asking {
         prompter.tell(&message);
-        if confirm(prompter, "Write the files without a sample?") {
+        if confirm(
+            prompter,
+            "Write the files without a sample?",
+            "y writes the files although the API was not read; `sample` reads it later.",
+        ) {
             return Ok(());
         }
     }
@@ -790,10 +1011,14 @@ pub(super) fn draft(
 ) -> Result<Drafted, Vec<Problem>> {
     let mut asked = false;
     let bytes = match origin {
-        Origin::OpenApi(location) => draft_from_openapi(location, id, prompter)?,
+        Origin::OpenApi(location) => {
+            draft_from_openapi(args, location, id, prompter, asking, &mut asked)?
+        }
         Origin::Url(url) => draft_from_url(args, url, id, prompter, asking, &mut asked)?,
         Origin::Manifest(_) => return Err(refused("a manifest that exists is not drafted")),
     };
+    let none = Block::default();
+    prompter.keep(super::so_far(args, Some(origin), &none, &none));
     let scratch = Scratch::new(id, &bytes).map_err(refused)?;
     let document = scratch.document().map_err(refused)?;
     let mut to_fill = Vec::new();
@@ -806,19 +1031,44 @@ pub(super) fn draft(
         &mut asked,
         &mut to_fill,
     )?;
+    prompter.keep(super::so_far(args, Some(origin), &block, &none));
     block.config = read_with;
     let streams = chosen_streams(args, &document, prompter, asking, &mut asked)?;
     let url_given = matches!(origin, Origin::Url(_));
+    named_to_fill(Role::Source, &block, &mut to_fill);
     // With a reference nobody has given a value yet, there is nothing to read the API with.
-    let unset: Vec<&str> = to_fill
+    let mut unset: Vec<String> = Vec::new();
+    for value in to_fill
         .iter()
         .filter(|value| !EnvSecrets::is_set(&value.reference))
-        .map(ToFill::variable)
-        .collect();
+    {
+        // Two secrets may name one variable: it is asked once.
+        if !unset.iter().any(|held| held == value.variable()) {
+            unset.push(value.variable().to_owned());
+        }
+    }
+    if asking && !args.plan && !unset.is_empty() {
+        let wanted: Vec<&str> = unset.iter().map(String::as_str).collect();
+        let still: Vec<String> = credentials::ask(&args.dir, &wanted, prompter)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        // A key given now is not left to set.
+        to_fill.retain(|value| {
+            !wanted.contains(&value.variable()) || still.iter().any(|name| name == value.variable())
+        });
+        unset = still;
+    }
+    // Stepped back: the API is not read with answers that are taken back.
+    if prompter.abandoned() {
+        return Err(Vec::new());
+    }
     if unset.is_empty() {
+        let given = args.records_path.is_some();
         look_at_the_api(
             args, &scratch, &block, &streams, url_given, prompter, asking,
         )?;
+        asked |= !given && args.records_path.is_some();
     } else {
         prompter.tell(&format!(
             "The API was not read, as {} is not set. Once it is, check `records_path` in the manifest and run `{CLI} detect pagination {id}` and `{CLI} infer schema {id}`.",
@@ -832,6 +1082,7 @@ pub(super) fn draft(
             bytes,
             path: Some(format!("manifests/{id}/manifest.yaml")),
             shadows_shipped: false,
+            record: source_index::Index::default(),
         },
         asked,
         to_fill,

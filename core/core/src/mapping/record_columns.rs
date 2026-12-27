@@ -35,7 +35,7 @@ pub(crate) struct RecordColumns {
 
 impl RecordColumns {
     /// From the destination as it was before `record_as` and as it was written by it. `names` holds
-    /// the name of each stream of the source, by source index.
+    /// what the settings of each stream of the source are looked up by, by source index.
     pub(crate) fn new(
         word: &'static str,
         names: &[Option<String>],
@@ -49,7 +49,7 @@ impl RecordColumns {
                 let name = name.as_deref()?;
                 let schema = schema_of(written, name);
                 let columns = StreamColumns {
-                    name: name.to_owned(),
+                    name: crate::commit::stream_label(name),
                     columns: schema
                         .and_then(|schema| schema.get("properties")?.as_object())
                         .map_or(0, Map::len),
@@ -217,7 +217,9 @@ fn text_field() -> &'static str {
 fn schema_of<'a>(destination: &'a Value, stream: &str) -> Option<&'a Value> {
     destination
         .get("stream_schemas")
-        .and_then(|schemas| schemas.get(stream))
+        .and_then(Value::as_object)
+        .and_then(|schemas| crate::destinations::stream_entry(schemas, stream))
+        .map(|(_, schema)| schema)
         .or_else(|| destination.get("schema"))
 }
 

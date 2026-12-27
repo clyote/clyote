@@ -34,4 +34,5 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "write_mode",
     "schema",
     "reject_empty_overwrite",
+    "stream_schemas",
 ];

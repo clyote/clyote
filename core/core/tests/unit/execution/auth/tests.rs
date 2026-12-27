@@ -540,8 +540,7 @@ fn oauth_client_credentials_grant_sends_scopes_and_extras() {
             ("grant_type", "client_credentials"),
             ("app_id", "CANARY-client_id"),
             ("client_secret", "CANARY-client_secret"),
-            ("scopes", "read"),
-            ("scopes", "write"),
+            ("scope", "read write"),
             ("audience", "https://api.example.invalid"),
             ("limit", "5"),
         ]
@@ -550,6 +549,32 @@ fn oauth_client_credentials_grant_sends_scopes_and_extras() {
     assert_eq!(http.sent[0].headers["x-tenant"], "acme");
     assert_eq!(http.sent[0].headers["content-type"], FORM_CONTENT_TYPE);
     assert_eq!(http.authorization()[1], Some("Bearer CANARY-ACCESS-1"));
+}
+
+#[test]
+fn a_scope_written_in_the_request_body_takes_the_place_of_the_scopes_list() {
+    let auth = json!({
+        "type":"OAuth2Auth",
+        "grant_type":"client_credentials",
+        "client_id":"{{ config['client_id'] }}",
+        "client_secret":"{{ config['client_secret'] }}",
+        "token_refresh_endpoint":"https://auth.example.invalid/token",
+        "scopes":["read"],
+        "refresh_request_body":{"scope":"as the service wants it"}
+    });
+    let plan = plan(auth, &["client_id", "client_secret"]);
+    let clock = TestClock::default();
+    let mut http = Http::new(&clock, vec![token("CANARY-ACCESS-1", json!(60)), page(1)]);
+    run(&plan, &mut http, &clock, &Limits::default()).0.unwrap();
+    let scopes: Vec<_> = http
+        .form(0)
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("scope"))
+        .collect();
+    assert_eq!(
+        scopes,
+        [("scope".to_owned(), "as the service wants it".to_owned())]
+    );
 }
 
 #[test]

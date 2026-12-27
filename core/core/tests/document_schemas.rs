@@ -418,7 +418,7 @@ fn stage(tag: &str, source: &str, destination: &str, extra: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("manifests/pokeapi")).unwrap();
     std::fs::create_dir_all(dir.join("pipelines")).unwrap();
     std::fs::copy(
-        repo_root().join("sources/pokeapi/0.1.0/manifest.yaml"),
+        repo_root().join("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
         dir.join("manifests/pokeapi/manifest.yaml"),
     )
     .unwrap();
@@ -710,10 +710,16 @@ fn the_serve_schema_accepts_a_serve_project_and_rejects_what_the_reader_rejects(
         Path::new("serve_document"),
         &serve_document(),
     );
+    // One run at a time is what a project that sets no limit gets.
+    assert_valid(
+        &serve,
+        "serve",
+        Path::new("serve_document without limits"),
+        &without_field(serve_document(), "limits"),
+    );
     let rejected = [
         with_field(serve_document(), "kind", json!("pipeline")),
         with_field(serve_document(), "schedule", json!("* * * * *")),
-        without_field(serve_document(), "limits"),
         with_field(serve_document(), "pipelines", json!([])),
         with_field(
             serve_document(),

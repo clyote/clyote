@@ -7,11 +7,12 @@ use clyote_core::dedup::CursorType;
 use clyote_core::destinations::{
     CONTROL_FIELD, CONTROL_LOCATION_INVALID, CONTROL_SECRET_FIELD, ControlLocation,
     DestinationContract, DestinationFlags, DestinationRegistration, LoadedDestination,
-    RegistrationError, StreamSelection, specify_control,
+    RegistrationError, STREAM_SCHEMAS_FIELD, StreamSelection, specify_control,
 };
 use clyote_core::mapping::OutputIdentity;
 use serde_json::Value;
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 const DESTINATION_FIELDS: &[&str] = &[
@@ -21,6 +22,7 @@ const DESTINATION_FIELDS: &[&str] = &[
     "location",
     "table_prefix",
     "schema",
+    STREAM_SCHEMAS_FIELD,
     "write_mode",
     "staging_method",
     "reject_empty_overwrite",
@@ -31,8 +33,10 @@ const DESTINATION_FIELDS: &[&str] = &[
 /// What `CLY-BIGQUERY-DESTINATION-INVALID` says of the value at `path`.
 fn refusal(path: &str) -> &'static str {
     if path == "/schema" {
-        "BigQuery writes every stream with one `output.schema`: declare it, or select streams that share a schema."
-    } else if path.starts_with("/schema/properties/") {
+        "BigQuery needs a schema for every stream: declare `output.schema`, or the `schema` of each item of `streams` the manifest declares none for."
+    } else if path.starts_with("/schema/properties/")
+        || (path.starts_with("/stream_schemas/") && path.contains("/properties/"))
+    {
         "BigQuery cannot take this column: a name is letters, digits and _, and it has one type besides null."
     } else {
         "BigQuery destination configuration or schema is invalid or unsupported."
@@ -182,7 +186,8 @@ impl DestinationContract for BigQueryDestinationContract {
                     "write_mode": {"type":"string"},
                     "staging_method": {"type":"string", "enum":["insert_all", "load_job"], "default":"insert_all", "description":"load_job stages each stream with one BigQuery load job from an NDJSON object in the run's control bucket."},
                     "reject_empty_overwrite": {"type":"boolean", "default":true, "description":"Refuse overwrite or overwrite_deduped when any selected stream has zero output records; append modes are unchanged."},
-                    "schema": {"type":"object"}
+                    "schema": {"type":"object"},
+                    "stream_schemas": {"type":"object", "additionalProperties": {"type":"object"}, "description":"The schema of each stream that has one of its own, by stream name; the other streams are written with `schema`."}
                 }
             }
         });
@@ -238,6 +243,10 @@ impl DestinationContract for BigQueryDestinationContract {
             .is_some_and(|mode| matches!(mode, "append_deduped" | "overwrite_deduped"));
         for stream in streams {
             let index = stream.index;
+            let of_stream = stream
+                .name
+                .as_deref()
+                .map_or(Cow::Borrowed(&config), |name| config.for_stream(name));
             if let Some(sync_mode) = stream.sync_mode.as_deref()
                 && config.mode_for_source(sync_mode).is_err()
             {
@@ -252,14 +261,15 @@ impl DestinationContract for BigQueryDestinationContract {
             // stream's cursor must be typed by the same projected column the
             // planner ranks by.
             if dedup && let Some(cursor) = &stream.cursor {
-                let kind = config
-                    .cursor_column_type(&cursor.field)
-                    .ok()
-                    .map(|kind| match kind {
-                        "INT64" => CursorType::Integer,
-                        "DATE" => CursorType::Date,
-                        _ => CursorType::DateTime,
-                    });
+                let kind =
+                    of_stream
+                        .cursor_column_type(&cursor.field)
+                        .ok()
+                        .map(|kind| match kind {
+                            "INT64" => CursorType::Integer,
+                            "DATE" => CursorType::Date,
+                            _ => CursorType::DateTime,
+                        });
                 errors.extend(cursor.typing_diagnostic(kind));
             }
             let no_key = Ok(None);
@@ -288,7 +298,7 @@ impl DestinationContract for BigQueryDestinationContract {
                         .flatten()
                         .filter_map(|path| path.first().cloned())
                         .collect::<Vec<_>>();
-                    if config.table_definition(&names).is_err() {
+                    if of_stream.table_definition(&names).is_err() {
                         errors.push(diagnostic(
                             "CLY-BIGQUERY-PRIMARY-KEY-INVALID",
                             "destination",
@@ -334,6 +344,11 @@ struct LoadedBigQuery {
 impl LoadedDestination for LoadedBigQuery {
     fn output_identity(&self) -> OutputIdentity {
         self.identity.clone()
+    }
+
+    fn stream_output_identity(&self, stream_key: &str) -> Option<OutputIdentity> {
+        let (schema, format) = self.config.for_stream(stream_key).output_identity().ok()?;
+        Some(OutputIdentity { schema, format })
     }
 
     fn write_mode(&self, source_mode: SourceSyncMode) -> Result<WriteMode, Diagnostic> {

@@ -7,7 +7,7 @@ use super::jsonl_read::{decode_jsonl_records_with_progress, visit_jsonl_records}
 use super::retained::RetainedMeter;
 use apache_avro::types::Value as AvroValue;
 use arrow_array::{
-    BooleanArray, Date32Array, Decimal128Array, Float64Array, Int64Array, StringArray,
+    BooleanArray, Date32Array, Decimal128Array, Float64Array, Int64Array, RecordBatch, StringArray,
     Time64MicrosecondArray, TimestampMicrosecondArray,
 };
 use arrow_schema::DataType;
@@ -900,6 +900,23 @@ fn avro_value_to_json(value: AvroValue) -> Result<Value, ExecutionError> {
             .map(Value::Object),
         _ => Err(ExecutionError::Sink),
     }
+}
+
+/// Each row of `batch` as the record `export` reads from a Parquet part.
+pub fn batch_records(batch: &RecordBatch) -> Result<Vec<Value>, ExecutionError> {
+    let schema = batch.schema();
+    (0..batch.num_rows())
+        .map(|row| {
+            let mut record = serde_json::Map::new();
+            for (column, field) in batch.columns().iter().zip(schema.fields()) {
+                record.insert(
+                    field.name().clone(),
+                    parquet_cell(column.as_ref(), field.data_type(), row)?,
+                );
+            }
+            Ok(Value::Object(record))
+        })
+        .collect()
 }
 
 pub(super) fn parquet_cell(

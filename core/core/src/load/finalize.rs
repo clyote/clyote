@@ -162,6 +162,7 @@ pub(super) fn finalize_validated_configuration(
             .collect::<Result<Vec<_>, _>>()?;
         plan.set_destination_contract(output_identity.clone(), write_modes)
             .map_err(|_| ValidationFailure(vec![loaded.contract_mismatch()]))?;
+        plan.set_table_identities(|stream| loaded.stream_output_identity(stream));
     } else if let Some(config) = plan.destination() {
         let write_modes = plan
             .selected_stream_descriptors()
@@ -262,6 +263,7 @@ pub(super) fn finalize_validated_configuration(
         file_sha256: None,
         stage_home: None,
         table_home: None,
+        stage_inputs: Vec::new(),
         write_parallelism: 1,
     })
 }

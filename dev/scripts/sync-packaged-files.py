@@ -22,16 +22,6 @@ def repository(pattern):
     return found
 
 
-def allowlisted_manifests():
-    """The source manifests the binary ships (cli/extract/build.rs)."""
-    allowlist = ROOT / "sources/image-manifest-allowlist.sha256"
-    return [
-        line.split()[1]
-        for line in allowlist.read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
-
-
 def copies():
     """For each crate directory, the files of the repository it compiles in."""
     return {
@@ -43,9 +33,6 @@ def copies():
         ],
         # build.rs.
         "cli/extract": [
-            "sources/image-manifest-allowlist.sha256",
-            "sources/index.json",
-            *allowlisted_manifests(),
             *repository("schemas/*.schema.json"),
             # src/commands/source.rs: the manifest of each source type the binary reads.
             *[

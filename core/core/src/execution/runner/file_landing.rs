@@ -65,6 +65,14 @@ impl<H: HttpPort + ?Sized> HttpPort for LentHttp<'_, H> {
         self.0.credential_obtained(value);
     }
 
+    fn may_pass_sample_window(&self, stream: &str) -> bool {
+        self.0.may_pass_sample_window(stream)
+    }
+
+    fn sample_window_passed(&mut self, stream: &str) {
+        self.0.sample_window_passed(stream);
+    }
+
     fn send_streaming(
         &mut self,
         request: &HttpRequest,

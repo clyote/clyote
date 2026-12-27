@@ -41,7 +41,7 @@ The `destination` block of the Pipeline (`manifest: databricks`) holds the pipel
 | `client_id_secret`, `client_secret` | one pair | Secret references of an OAuth client (client-credentials grant). Give both, and not `pat_secret`. |
 | `publication` | no | `atomic` (default) or `separate`. See [What is atomic](#what-is-atomic). |
 | `nested_type` | no | `string` (default): objects and arrays are JSON text. `variant`: they are `VARIANT`. |
-| `reject_empty_overwrite` | no | `true` makes a run that produced no records fail, so an overwrite never empties a table. Default `true`. Set `false` to allow an empty replacement. |
+| `reject_empty_overwrite` | no | `true` makes an overwrite of a table with rows by a stream with none fail with `empty_overwrite_rejected`, so an overwrite never empties a table. A table that does not exist or has no row is written empty. Default `true`. Set `false` to allow an empty replacement. |
 
 
 Secrets are read through the secret port. Clyote never writes their values into a document, a log or a run record. A run records the version of each secret it used, so a recovery reads the same version.
@@ -75,6 +75,8 @@ Clyote creates a target table only if it does not exist, with the owner property
 The control table of a pipeline is `_clyote_control_<32 hex digits>` in the same schema. It holds one row: the holder, the version, the run key and whether the publication committed.
 
 ### Columns of a target table
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
 
 A target table has one column per declared property, then the payload column `_clyote_record_json` (`STRING`, the record's JSON text) and the control columns of the [output contract](../output-contract.md): `_clyote_raw_id` (`STRING`), `_clyote_extracted_at` (`TIMESTAMP`), `_clyote_loaded_at` (`TIMESTAMP`), `_clyote_generation_id` (`BIGINT`) and `_clyote_metadata_json` (`STRING`, JSON text). The staged Parquet files carry the payload and the control columns as text, derived from the same definition as every other destination, and the publication copies them into the table by name. A schema that declares a property whose name starts with `_clyote_` is refused. The format identity of a target includes the output contract version, so an append onto a table made for another format or contract version is refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` before any statement changes the table. An overwrite gets the missing columns added and then replaces the rows.
 

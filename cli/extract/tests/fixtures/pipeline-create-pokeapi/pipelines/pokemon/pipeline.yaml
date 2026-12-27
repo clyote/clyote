@@ -5,7 +5,7 @@ id: pokemon
 
 extract:
   source:
-    manifest: pokeapi
+    manifest: official:pokeapi@0.1.0
   destination:
     manifest: gcs
     config:

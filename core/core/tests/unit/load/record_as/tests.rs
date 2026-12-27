@@ -49,6 +49,7 @@ fn selection(streams: Vec<Stream>) -> Selection<'static> {
         source_type: "api",
         stage: false,
         per_stream: false,
+        split_if_needed: false,
         streams,
     }
 }
@@ -232,6 +233,41 @@ fn json_gives_each_stream_its_own_columns_where_the_destination_takes_them() {
     );
 }
 
+/// Two namespaces with a stream of one name: each is written with its own key columns, as a
+/// repair of one of them writes it, and key types that differ are no reason to refuse.
+#[test]
+fn json_tells_two_streams_of_one_name_apart_by_their_namespace() {
+    let numbered = object(json!({"id": {"type": "integer"}, "code": {"type": "string"}}));
+    let coded = object(json!({"id": {"type": "string"}, "code": {"type": "string"}}));
+    let ids = object(json!({"id": {"type": "integer"}}));
+    let codes = object(json!({"code": {"type": "string"}}));
+    let billing = r#"["billing","orders"]"#;
+    let retail = r#"["retail","orders"]"#;
+
+    let mut files = json!({"type": "gcs"});
+    let mut apart = selection(vec![
+        stream(billing, Some(numbered.clone()), &["id"]),
+        stream(retail, Some(coded.clone()), &["code"]),
+    ]);
+    apart.per_stream = true;
+    apply(&mut files, Some(json!("json")), &apart).unwrap();
+    assert_eq!(files["stream_schemas"][billing], ids);
+    assert_eq!(files["stream_schemas"][retail], codes);
+
+    let mut tables = json!({"type": "postgres"});
+    let mut unlike = selection(vec![
+        stream(billing, Some(numbered), &["id"]),
+        stream(retail, Some(coded), &["id"]),
+    ]);
+    unlike.split_if_needed = true;
+    apply(&mut tables, Some(json!("json")), &unlike).unwrap();
+    assert_eq!(tables["stream_schemas"][billing], ids);
+    assert_eq!(
+        tables["stream_schemas"][retail],
+        object(json!({"id": {"type": "string"}}))
+    );
+}
+
 #[test]
 fn json_refuses_key_types_one_column_cannot_hold() {
     let selection = selection(vec![
@@ -252,6 +288,36 @@ fn json_refuses_key_types_one_column_cannot_hold() {
     assert_eq!(
         failure.0[0].message,
         "The streams give key column id types one column cannot hold. Select them in separate pipelines."
+    );
+}
+
+/// A table destination gives `json` one schema of keys where one can hold them, so the tables of a
+/// Pipeline of 0.1.x keep their columns; only key types no column holds give each stream its own.
+#[test]
+fn json_splits_a_table_destination_only_for_keys_one_column_cannot_hold() {
+    let orders = object(json!({"id": {"type": "integer"}}));
+    let customers = object(json!({"email": {"type": "string"}}));
+    let mut one = json!({"type": "postgres"});
+    let mut held = selection(vec![
+        stream("orders", Some(orders.clone()), &["id"]),
+        stream("customers", Some(customers), &["email"]),
+    ]);
+    held.split_if_needed = true;
+    apply(&mut one, Some(json!("json")), &held).unwrap();
+    assert!(one.get("stream_schemas").is_none());
+
+    let slugs = object(json!({"id": {"type": "string"}}));
+    let mut split = json!({"type": "postgres"});
+    let mut unlike = selection(vec![
+        stream("orders", Some(orders.clone()), &["id"]),
+        stream("customers", Some(slugs.clone()), &["id"]),
+    ]);
+    unlike.split_if_needed = true;
+    apply(&mut split, Some(json!("json")), &unlike).unwrap();
+    assert_eq!(split["schema"], orders);
+    assert_eq!(
+        split["stream_schemas"],
+        json!({"orders": orders, "customers": slugs})
     );
 }
 

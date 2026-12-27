@@ -162,7 +162,10 @@ pub(super) fn bind(
     for (name, value) in &settings.streams {
         let position = selected
             .iter()
-            .position(|stream| stream.get("name").and_then(Value::as_str) == Some(name.as_str()))
+            .position(|stream| {
+                crate::stream_descriptor(stream)
+                    .is_some_and(|stream| crate::destinations::is_stream(&stream, name))
+            })
             .unwrap_or_default();
         check(
             value,
@@ -173,7 +176,11 @@ pub(super) fn bind(
         let policy = DriftPolicy::overlay(policies.pipeline, value)
             .map_err(|error| invalid(format!("/streams/{position}/schema_drift/{}", error.key)))?;
         for (index, stream) in stream_names.iter().enumerate() {
-            if stream.as_deref() == Some(name.as_str()) {
+            if stream
+                .as_deref()
+                .and_then(|stream| crate::destinations::stream_entry(&settings.streams, stream))
+                .is_some_and(|(held, _)| held == name)
+            {
                 policies.streams.insert(index, policy);
             }
         }
@@ -182,16 +189,15 @@ pub(super) fn bind(
     Ok(())
 }
 
-/// The name of each stream of a source document, by source index.
+/// What the settings of each stream of a source document are looked up by, by source index: its
+/// name, or its stream key when another has the name.
 pub(super) fn names_of(source: &Value) -> Vec<Option<String>> {
-    source
+    let streams: Vec<_> = source
         .get("streams")
         .and_then(Value::as_array)
-        .map(|streams| {
-            streams
-                .iter()
-                .map(|stream| crate::stream_descriptor(stream).map(|descriptor| descriptor.name))
-                .collect()
-        })
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .map(crate::stream_descriptor)
+        .collect();
+    crate::destinations::settings_keys(&streams)
 }

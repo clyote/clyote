@@ -12,7 +12,7 @@ fn first_line(blocks: &str) -> String {
     std::fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../sources/pokeapi/0.1.0/manifest.yaml"
+            "/../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
         ),
         root.join("manifests/pokeapi/manifest.yaml"),
     )
@@ -68,7 +68,7 @@ fn manifests_only(more: &str) -> std::path::PathBuf {
     std::fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../sources/pokeapi/0.1.0/manifest.yaml"
+            "/../../core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"
         ),
         root.join("manifests/pokeapi/manifest.yaml"),
     )
@@ -132,7 +132,8 @@ fn the_next_runs_of_a_schedule_are_said_in_its_time_zone() {
     assert_eq!(
         runs.line().unwrap(),
         "Next runs: 2026-12-28 09:00 (America/Sao_Paulo), 2026-12-29 09:00 (America/Sao_Paulo), \
-         2026-12-30 09:00 (America/Sao_Paulo)"
+         2026-12-30 09:00 (America/Sao_Paulo)\n\
+         These start only while `clyote serve --serve-project serve.yaml` runs."
     );
     assert_eq!(runs.warning(), None);
     assert_eq!(

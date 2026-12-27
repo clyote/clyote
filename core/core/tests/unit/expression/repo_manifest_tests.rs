@@ -40,12 +40,12 @@ fn assert_engine_sources(manifest: &str, expected: &[&str]) {
 fn repository_manifests_need_no_engine() {
     reset();
     crate::load_source_execution(
-        &repo_path("sources/pokeapi/0.1.0/manifest.yaml"),
+        &repo_path("core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml"),
         pipeline("core/core/tests/fixtures/kindless-pokeapi/pokeapi/pipeline.yaml"),
     )
     .unwrap_or_else(|error| panic!("the checked-in PokeAPI example must load: {error}"));
     assert_engine_sources(
-        "sources/pokeapi/0.1.0/manifest.yaml",
+        "core/core/tests/fixtures/pokeapi/manifests/pokeapi/manifest.yaml",
         POKEAPI_ENGINE_SOURCES,
     );
 

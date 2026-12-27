@@ -42,7 +42,7 @@ fn stage_bundle(name: &str, extra: &str) -> (Scratch, PathBuf) {
     std::fs::create_dir_all(pipeline_dir.join("sql")).unwrap();
     std::fs::create_dir_all(dir.join("manifests/pokeapi")).unwrap();
     std::fs::copy(
-        fixtures().join("pipeline-create-pokeapi/manifests/pokeapi/manifest.yaml"),
+        fixtures().join("pipeline-create-pokeapi/manifests/official/pokeapi/0.1.0/manifest.yaml"),
         dir.join("manifests/pokeapi/manifest.yaml"),
     )
     .unwrap();
