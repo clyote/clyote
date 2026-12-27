@@ -60,7 +60,7 @@ fn started(scratch: &Scratch) -> Writing {
     let writing = begin(&scratch.place(), &scratch.key()).unwrap();
     let bytes = serde_json::to_vec(&document(&writing.store())).unwrap();
     writing
-        .save_documents(&scratch.pipeline(), &bytes, &[])
+        .write_documents(&scratch.pipeline(), &bytes, &[])
         .unwrap();
     writing
 }

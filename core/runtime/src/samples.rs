@@ -258,7 +258,7 @@ impl Writing {
     ///
     /// # Errors
     /// A document beside the Pipeline is not below the folder, or the file cannot be written.
-    pub fn save_documents(
+    pub fn write_documents(
         &self,
         pipeline: &Path,
         document: &[u8],

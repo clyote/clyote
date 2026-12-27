@@ -938,7 +938,7 @@ fn into_a_sample(fixture: &Fixture, read_at: DateTime<Utc>) -> PathBuf {
             &writing.store().display().to_string(),
         );
     writing
-        .save_documents(&fixture.pipeline_path(), derived.as_bytes(), &[])
+        .write_documents(&fixture.pipeline_path(), derived.as_bytes(), &[])
         .unwrap();
     let folder = writing.folder().to_path_buf();
     let stream = |name: &str, rows| StreamCount {

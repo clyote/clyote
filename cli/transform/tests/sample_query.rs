@@ -33,7 +33,7 @@ fn a_query_reads_a_sample_and_says_that_it_is_one() {
     );
     let derived = std::fs::read(&pipeline).expect("the Pipeline of the sample");
     writing
-        .save_documents(&pipeline, &derived, &[])
+        .write_documents(&pipeline, &derived, &[])
         .expect("its documents");
     let folder = writing.folder().to_path_buf();
     let record = Record {
@@ -142,7 +142,7 @@ fn a_stage_of_a_sample_being_made_writes_into_the_sample() {
     let derived = std::fs::read(&pipeline).expect("the Pipeline of the sample");
     local_origin::write_stage(&dir, &origin, "reading-stage", &destination(&elsewhere));
     writing
-        .save_documents(&pipeline, &derived, &[])
+        .write_documents(&pipeline, &derived, &[])
         .expect("its documents");
     let folder = writing.folder().to_path_buf();
     let command = |arguments: &[&str]| -> Value {

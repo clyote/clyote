@@ -332,7 +332,7 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
         std::iter::once((found.pipeline.clone(), bytes.clone()))
             .chain(found.beside.iter().cloned()),
     );
-    if let Err(refusal) = writing.save_documents(&found.pipeline, &bytes, &found.beside) {
+    if let Err(refusal) = writing.write_documents(&found.pipeline, &bytes, &found.beside) {
         return refusal.exit(json);
     }
     args.pipeline = Some(found.pipeline.clone());

@@ -188,7 +188,7 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     if let Some(refusal) = in_place(&document, &path, &shown) {
         return refused(&refusal, json);
     }
-    if let Err(refusal) = writing.save_documents(&path, &bytes, &[]) {
+    if let Err(refusal) = writing.write_documents(&path, &bytes, &[]) {
         return refused(&refusal, json);
     }
     if args.with_enrich && derived.document.get("enrich").is_some() {
