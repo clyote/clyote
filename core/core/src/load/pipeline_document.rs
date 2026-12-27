@@ -6,6 +6,7 @@
 //! A source manifest id resolves to `<bundle>/manifests/<id>/manifest.yaml` only, where the bundle is
 //! the parent of the nearest directory named `pipelines` above the Pipeline file. A destination
 //! manifest id resolves to the catalog compiled into the binary only.
+mod needs_destination;
 mod one_stream;
 use super::*;
 use crate::destinations::{DynClock, DynHttp, DynSecrets};
@@ -15,6 +16,7 @@ use crate::documents::{
     merge_pipeline_blocks,
 };
 use crate::sources::SourceType;
+use needs_destination::require_destination;
 pub use one_stream::load_pipeline_stream_for_source;
 
 /// How much of the source a load compiles.
@@ -315,21 +317,6 @@ fn load_source_only(
         stage_inputs: Vec::new(),
         write_parallelism: 1,
     })
-}
-
-/// A Pipeline without a `destination` block is read, discovered, checked and sampled; a load
-/// that compiles what the destination writes needs the block.
-fn require_destination(merged: &Merged) -> Result<(), ValidationFailure> {
-    if merged.has_destination {
-        return Ok(());
-    }
-    let missing = ValidationFailure(vec![diagnostic(
-        "CLY-PIPELINE-DESTINATION-REQUIRED",
-        "pipeline",
-        "/destination",
-        "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with clyote create pipeline --destination; list streams, sample and check need none.",
-    )]);
-    Err(written::authored(missing, merged.under_extract))
 }
 
 /// One read of a Pipeline file.

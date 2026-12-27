@@ -1613,6 +1613,15 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
             "{args:?}: {combined}"
         );
     }
+    // A person gets the whole command, which works on a Pipeline that exists.
+    let output = run(&["run", "--pipeline", pipeline_arg]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains(
+            "create pipeline sample --source pokeapi --destination duckdb --yes --force`"
+        ),
+        "{said}"
+    );
 }
 
 /// A document of a built-in source kind (here `kind: postgres`) under `manifests/` is not an HTTP
