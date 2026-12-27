@@ -374,7 +374,8 @@ fn summarize(
         enrich,
     );
     // Data that was lost or changed, and what a new Pipeline still waits for, is said first.
-    let told = lost(name, status, &reply.body).or_else(|| waiting(name, status, &reply.body));
+    let told =
+        lost(name, status, &reply.body).or_else(|| waiting(name, status, arguments, &reply.body));
     let next = match told {
         Some(told) => Some(next.map_or_else(|| told.clone(), |next| format!("{told} {next}"))),
         None => next,
@@ -927,9 +928,18 @@ fn lost(name: &str, status: &str, body: &Value) -> Option<String> {
     (!said.is_empty()).then(|| format!("Tell the person first: {}.", said.join(", and ")))
 }
 
+/// What is said of a Pipeline written with no destination, and how one is set.
+const NO_DESTINATION: &str = "no destination is set, so `run` loads nothing: to load into local files, give `destination`: \"local\" to create_pipeline, with `force` when the Pipeline exists already, which writes its files again";
+
 /// What the Pipeline that `create_pipeline` wrote, or would write, still waits for, in one
-/// sentence: a secret in `references_to_fill`, and what `warnings` says about its write mode.
-fn waiting(name: &str, status: &str, body: &Value) -> Option<String> {
+/// sentence: no destination, a secret in `references_to_fill`, and what `warnings` says about its
+/// write mode.
+fn waiting(
+    name: &str,
+    status: &str,
+    arguments: &Map<String, Value>,
+    body: &Value,
+) -> Option<String> {
     if status != "ok" || name != "create_pipeline" {
         return None;
     }
@@ -942,6 +952,12 @@ fn waiting(name: &str, status: &str, body: &Value) -> Option<String> {
         .map(|reference| format!("`{}`", reference.trim_start_matches("env:")))
         .collect();
     let mut said = Vec::new();
+    if arguments
+        .get("destination")
+        .is_none_or(|given| given.is_null() || given == "none")
+    {
+        said.push(NO_DESTINATION.to_owned());
+    }
     if !references.is_empty() {
         said.push(format!(
             "before a run, {} must be set, as a variable or a `NAME=value` line of `.env` (`output.references_to_fill`)",
@@ -1703,7 +1719,10 @@ mod tests {
             "{planned}"
         );
         for (name, arguments) in [
-            ("create_pipeline", json!({"plan": true})),
+            (
+                "create_pipeline",
+                json!({"plan": true, "destination": "local"}),
+            ),
             (
                 "create_manifest",
                 json!({"plan": true, "from_registry": true}),
@@ -1729,15 +1748,23 @@ mod tests {
             "references_to_fill": [{"role": "source", "name": "password", "reference": "env:SHOP_DB_PASSWORD"}],
             "warnings": ["Stream `orders` is appended whole on every run."],
         }});
-        let created = summarized("create_pipeline", json!({}), body.clone(), false);
+        let local = json!({"destination": "local"});
+        let created = summarized("create_pipeline", local.clone(), body.clone(), false);
         let next = created["next"].as_str().unwrap();
         assert!(next.starts_with("Tell the person first: "), "{next}");
         assert!(next.contains("`SHOP_DB_PASSWORD` must be set"), "{next}");
         assert!(next.contains("`output.warnings`"), "{next}");
         assert!(next.ends_with(VALIDATE_THEN_SAMPLE), "{next}");
         let plain = json!({"exit_code": 0, "output": {"pipeline": "pipelines/shop/pipeline.yaml"}});
-        let plain = summarized("create_pipeline", json!({}), plain, false);
-        assert_eq!(plain["next"], VALIDATE_THEN_SAMPLE);
+        let loaded = summarized("create_pipeline", local, plain.clone(), false);
+        assert_eq!(loaded["next"], VALIDATE_THEN_SAMPLE);
+        for arguments in [json!({}), json!({"destination": "none"})] {
+            let none = summarized("create_pipeline", arguments, plain.clone(), false);
+            let next = none["next"].as_str().unwrap();
+            assert!(next.contains("no destination is set"), "{next}");
+            assert!(next.contains("`destination`: \"local\""), "{next}");
+            assert!(next.ends_with(VALIDATE_THEN_SAMPLE), "{next}");
+        }
     }
 
     #[test]

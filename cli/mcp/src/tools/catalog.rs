@@ -231,7 +231,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "destination",
                 Kind::Text,
-                "Destination id; `local` when none is given, `none` for a Pipeline that only reads.",
+                "Destination id; `local` writes files in the project. With none given, or `none`, the Pipeline has no destination: it can be validated and sampled, and `run` loads nothing.",
             ),
             DIR,
             optional(
