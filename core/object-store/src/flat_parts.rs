@@ -680,7 +680,29 @@ impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
         op: MarkerOp<'_>,
         timeout: Duration,
     ) -> Result<Option<Vec<u8>>, CommitError> {
-        claim::create_or_read(self, name, op, timeout)
+        // With the calls the control records are kept with: a claim comes before the source is
+        // read, and must not need the listing, which Cloud Storage answers over gRPC only.
+        let bucket = self.bucket().to_owned();
+        let client = self.client_mut();
+        let (bytes, expected) = match op {
+            MarkerOp::Read => {
+                let there = client.read_control(&bucket, name, timeout)?;
+                return Ok(there.map(|there| there.bytes));
+            }
+            MarkerOp::Create(bytes) => (bytes, None),
+            MarkerOp::Replace(bytes) => {
+                let there = client.read_control(&bucket, name, timeout)?;
+                (bytes, there.map(|there| there.generation))
+            }
+        };
+        match client.compare_exchange_control(&bucket, name, expected, bytes.to_vec(), timeout)? {
+            CasResult::Written { .. } => Ok(Some(bytes.to_vec())),
+            // Another run wrote first: what it wrote is the answer.
+            CasResult::Conflict => client
+                .read_control(&bucket, name, timeout)?
+                .map(|there| Some(there.bytes))
+                .ok_or(CommitError::StoreFailure),
+        }
     }
 }
 

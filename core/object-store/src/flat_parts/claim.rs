@@ -74,45 +74,6 @@ impl<D: PublishedObjectPort + ?Sized> MarkerPort for Published<'_, D> {
     }
 }
 
-/// The most bytes of one marker.
-const MARKER_BYTES: usize = 4096;
-
-/// [`PublishedObjectPort::marker`] over the other calls of the port.
-pub(super) fn create_or_read<D: PublishedObjectPort + ?Sized>(
-    data: &mut D,
-    name: &str,
-    op: MarkerOp<'_>,
-    timeout: Duration,
-) -> Result<Option<Vec<u8>>, CommitError> {
-    let there = |data: &mut D| -> Result<Option<u64>, CommitError> {
-        Ok(data
-            .list_published(name, 2, timeout)?
-            .into_iter()
-            .find(|object| object.path == name)
-            .map(|object| object.generation))
-    };
-    let read = |data: &mut D| -> Result<Option<Vec<u8>>, CommitError> {
-        match there(data)? {
-            Some(generation) => data.read_published(name, generation, MARKER_BYTES, timeout),
-            None => Ok(None),
-        }
-    };
-    let bytes = match op {
-        MarkerOp::Read => return read(data),
-        MarkerOp::Create(bytes) => bytes,
-        MarkerOp::Replace(bytes) => {
-            if let Some(generation) = there(data)? {
-                data.delete_published(name, generation, timeout)?;
-            }
-            bytes
-        }
-    };
-    let Err(error) = data.put_create_only(name, bytes.to_vec(), timeout) else {
-        return Ok(Some(bytes.to_vec()));
-    };
-    read(data)?.map(Some).ok_or(error)
-}
-
 /// The name of the marker beside the tables for the table `dir` of the folder `folder`. It is
 /// lower case, so that two folders which are one on macOS and Windows meet in one marker.
 #[must_use]
@@ -232,7 +193,9 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
     let unavailable = |_| RawFolderClaim::Unavailable;
     // `data/<step>/<name>/` may be the table `<name>` of a Pipeline called as the step, published
     // before steps had folders: nothing is put inside another's table.
-    if let Some((step, name)) = split_step(folder) {
+    if let Some((step, rest)) = split_step(folder) {
+        // The folder of a stage lies deeper: the table it would be in is its first segment.
+        let name = rest.split_once('/').map_or(rest, |(name, _)| name);
         let held_by = |marker: &[u8]| {
             owner_of(marker).map(|owner| RawFolderClaim::Owned {
                 folder: folder.to_owned(),
