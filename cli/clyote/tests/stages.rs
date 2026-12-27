@@ -3,6 +3,8 @@
 
 #[path = "../../enrich/tests/support/fake_vertex.rs"]
 pub(crate) mod fake_vertex;
+#[path = "../../extract/tests/support/object_doubles.rs"]
+mod object_doubles;
 #[path = "../../enrich/tests/support/responder.rs"]
 mod responder;
 #[path = "../../extract/tests/support/serve_port.rs"]
@@ -535,6 +537,91 @@ fn the_table_of_a_stage_is_published_beside_the_tables_of_its_pipeline() {
     assert!(
         !bundle.dir.join("data/species-stage--species").exists(),
         "{stderr}"
+    );
+}
+
+/// One bucket, three folders: the `path` of each destination is where its tables lie, as written,
+/// and each stage reads what the step before it committed.
+#[test]
+fn a_bucket_holds_the_streams_and_each_stage_under_paths_of_their_own() {
+    let bundle = Bundle::new("paths", "SELECT id, name FROM items", "string", "");
+    let bucket = object_doubles::FakeS3::start();
+    let destination = |indent: &str, path: &str| {
+        [
+            "destination:".to_owned(),
+            "  manifest: s3".to_owned(),
+            "  config:".to_owned(),
+            "    bucket: example-lake".to_owned(),
+            "    region: us-east-1".to_owned(),
+            format!("    endpoint: {}", bucket.endpoint()),
+            "    allow_insecure_loopback: true".to_owned(),
+            format!("    path: {path}"),
+            "    format: parquet".to_owned(),
+        ]
+        .map(|line| format!("{indent}{line}\n"))
+        .concat()
+    };
+    let file = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&file).expect("the Pipeline");
+    let local = format!(
+        "destination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+        bundle.dir.join("data").display()
+    );
+    assert!(text.contains(&local), "{text}");
+    let text = text
+        .replace(&local, &destination("", "bronze/shop"))
+        .replace(
+            "  species-stage:\n",
+            &format!("  species-stage:\n{}", destination("    ", "silver/shop")),
+        )
+        .replace(
+            "  species-notes:\n    input:",
+            &format!(
+                "  species-notes:\n{}    input:",
+                destination("    ", "gold/shop")
+            ),
+        );
+    std::fs::write(&file, text).expect("write");
+
+    let output = bundle
+        .command(&[
+            "run",
+            "--json",
+            "--idempotency-key",
+            "key-1",
+            "--with-enrich",
+            "--pipeline",
+            "pipelines/items/pipeline.yaml",
+        ])
+        .env("AWS_ACCESS_KEY_ID", "test")
+        .env("AWS_SECRET_ACCESS_KEY", "test")
+        .output()
+        .expect("the binary starts");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout} {stderr}");
+
+    let keys = bucket.keys();
+    for table in [
+        "example-lake/bronze/shop/items/",
+        "example-lake/silver/shop/species/",
+        "example-lake/gold/shop/species_notes/",
+    ] {
+        assert!(
+            keys.iter()
+                .any(|key| key.starts_with(table) && key.ends_with(".parquet")),
+            "{table}: {keys:?}"
+        );
+        assert!(stderr.contains(table), "{table}: {stderr}");
+    }
+    assert!(
+        !keys.iter().any(|key| key.starts_with("example-lake/data/")),
+        "{keys:?}"
+    );
+    assert!(
+        keys.iter()
+            .any(|key| key.starts_with("example-lake/_clyote/owners/silver/shop/")),
+        "{keys:?}"
     );
 }
 
