@@ -208,7 +208,7 @@ mod ports {
     }
 }
 
-#[cfg(any(feature = "gcs", feature = "localfs"))]
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 mod published {
     use super::Bounded;
     use clyote_core::commit::{CommitError, ObjectRef, StagedListing};

@@ -40,7 +40,7 @@ pub mod derived;
 #[cfg(feature = "events")]
 pub mod events;
 pub mod exit;
-#[cfg(any(feature = "gcs", feature = "localfs"))]
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 pub mod flat_parts;
 pub mod help;
 #[cfg(feature = "iceberg-rest")]

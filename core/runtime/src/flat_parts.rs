@@ -299,7 +299,24 @@ pub fn tables_folder(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
 
 /// The store the publication copies in: the destination's bucket, or the folders of a local
 /// destination.
-type Data = Box<dyn PublishedObjectPort>;
+pub type Data = Box<dyn PublishedObjectPort>;
+
+/// How the store of a destination that brings its own client is opened, from its document and the
+/// name of its bucket or container.
+pub type DataStoreOpener = fn(&[u8], &str) -> Result<Data, &'static str>;
+
+static DATA_STORES: std::sync::RwLock<Vec<(&'static str, DataStoreOpener)>> =
+    std::sync::RwLock::new(Vec::new());
+
+/// Say how the publication opens the store of `destination_type`. The first registration stays.
+pub fn register_data_store(destination_type: &'static str, open: DataStoreOpener) {
+    let mut stores = DATA_STORES
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if stores.iter().all(|(found, _)| *found != destination_type) {
+        stores.push((destination_type, open));
+    }
+}
 
 /// Opens the [`Data`] of `loaded` when called.
 fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'static str> + 'static {
@@ -311,6 +328,12 @@ fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'sta
         .unwrap_or_default();
     #[cfg(feature = "localfs")]
     let base = local_base(loaded);
+    let registered = DATA_STORES
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|(found, _)| *found == destination_type)
+        .map(|(_, open)| (*open, loaded.destination_bytes.clone()));
     move || match destination_type.as_str() {
         #[cfg(feature = "gcs")]
         clyote_gcs::GCS_DESTINATION_TYPE => crate::composition::gcs_client().map(|client| {
@@ -324,7 +347,10 @@ fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'sta
             })
             .map(|data| Box::new(data) as Data)
             .ok_or("storage_failed"),
-        _ => Err("configuration_invalid"),
+        _ => match &registered {
+            Some((open, document)) => open(document, &bucket),
+            None => Err("configuration_invalid"),
+        },
     }
 }
 

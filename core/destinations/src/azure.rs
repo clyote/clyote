@@ -311,6 +311,29 @@ fn resolve_secret(
         .map_err(|error| refused(COMPONENT, at, error.code()))
 }
 
+/// The store the publication of the data folders copies in: the destination's own container.
+pub(crate) fn data_store(
+    document: &[u8],
+    container: &str,
+) -> Result<clyote_runtime::flat_parts::Data, &'static str> {
+    let document: Value = serde_json::from_slice(document).map_err(|_| "configuration_invalid")?;
+    let config = AzureBlobConfig::parse(&document).map_err(|_| "configuration_invalid")?;
+    let secret = match config.secret_reference() {
+        None => None,
+        Some(reference) => Some(
+            clyote_runtime::composition::secrets()
+                .map_err(|_| "secret_unavailable")?
+                .access(reference, SECRET_TIMEOUT)
+                .map_err(|_| "secret_unavailable")?
+                .value,
+        ),
+    };
+    let client = config
+        .build_client(secret.as_deref(), clyote_http::current_egress_policy)
+        .map_err(|_| "storage_failed")?;
+    Ok(Box::new(ObjectStore::new(container.to_owned(), client)))
+}
+
 /// The URI of a run's manifest object in an Azure Blob Storage container. The URI is a plain
 /// projection, so `status` reports it without a client.
 fn object_manifest_uri(container: &str, pipeline: &str, run: &str) -> String {

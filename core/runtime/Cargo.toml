@@ -27,7 +27,7 @@ gcs = ["dep:clyote-formats", "dep:clyote-gcs", "dep:clyote-gcp-auth", "dep:clyot
 # The object run path and store for the local directory destination.
 localfs = ["dep:clyote-formats", "dep:clyote-local", "dep:clyote-object-store"]
 # The object run path alone, for a destination that brings its own client (Azure Blob Storage).
-object = ["dep:clyote-formats"]
+object = ["dep:clyote-formats", "dep:clyote-object-store"]
 # Iceberg table field IDs and snapshot publication through a generic REST catalog: no Google Cloud
 # crate. The object run path alone carries it, so a destination that brings its own client (Amazon
 # S3, Azure Blob Storage) publishes with this feature and nothing of Google's.

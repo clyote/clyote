@@ -260,6 +260,19 @@ fn client(
         .map_err(|error| refused(COMPONENT, at, error.code()))
 }
 
+/// The store the publication of the data folders copies in: the destination's own bucket.
+pub(crate) fn data_store(
+    document: &[u8],
+    bucket: &str,
+) -> Result<clyote_runtime::flat_parts::Data, &'static str> {
+    let document: Value = serde_json::from_slice(document).map_err(|_| "configuration_invalid")?;
+    let config = S3DestinationConfig::parse(&document).map_err(|_| "configuration_invalid")?;
+    let client = config
+        .build_client(bucket, clyote_http::current_egress_policy)
+        .map_err(|_| "storage_failed")?;
+    Ok(Box::new(ObjectStore::new(bucket.to_owned(), client)))
+}
+
 /// The URI of a run's manifest object in an S3 bucket. The URI is a plain projection, so `status`
 /// reports it without a client.
 fn object_manifest_uri(bucket: &str, pipeline: &str, run: &str) -> String {

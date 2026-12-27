@@ -49,6 +49,10 @@ impl DestinationContract for AzureBlobDestinationContract {
         true
     }
 
+    fn publishes_data_folders(&self) -> bool {
+        true
+    }
+
     /// The control records lie in the destination's container under its prefix, where the run
     /// writes them, reached through the same client settings, secret and egress rule as the run.
     fn open_control(

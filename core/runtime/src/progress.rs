@@ -146,7 +146,10 @@ impl<S> ProgressSink<S> {
         }
     }
 
-    #[cfg_attr(not(any(feature = "gcs", feature = "localfs")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(feature = "gcs", feature = "localfs", feature = "object")),
+        allow(dead_code)
+    )]
     pub(crate) fn with_checkpoint_publication(
         mut self,
         publish: Option<CheckpointPublication>,
