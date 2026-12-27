@@ -43,7 +43,7 @@ use clyote_core::commit::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The destination field that chooses where committed data is readable.
 pub const LAYOUT_FIELD: &str = "layout";
@@ -72,6 +72,12 @@ const STATE_SCHEMA_VERSION: u32 = 2;
 /// The schema version of the record of a stream under `data/`. A release that only knows `raw/`
 /// refuses it instead of publishing the stream a second time there.
 const DATA_STATE_SCHEMA_VERSION: u32 = 3;
+/// The versions of a record whose list may hold names that carry their run. A release that only
+/// knows `part-` names refuses them instead of mixing its files with these.
+const NAMED_STATE_SCHEMA_VERSION: u32 = 4;
+const NAMED_DATA_STATE_SCHEMA_VERSION: u32 = 5;
+/// The longest a publication copies without saving how far it got.
+const SAVE_EVERY: Duration = Duration::from_secs(30);
 /// View positions read and copied per batch, so a large view never sits in memory at once.
 const COPY_WINDOW: u64 = 1_000;
 /// The most objects one stream's published prefix may list when old names are retired.
@@ -202,9 +208,19 @@ impl Area {
 
     fn schema_version(self) -> u32 {
         match self {
-            Self::Raw => STATE_SCHEMA_VERSION,
-            Self::Data => DATA_STATE_SCHEMA_VERSION,
+            Self::Raw => NAMED_STATE_SCHEMA_VERSION,
+            Self::Data => NAMED_DATA_STATE_SCHEMA_VERSION,
         }
+    }
+
+    /// Whether a record of `version` is one this build reads for this area.
+    fn reads(self, version: u32) -> bool {
+        version == self.schema_version()
+            || version
+                == match self {
+                    Self::Raw => STATE_SCHEMA_VERSION,
+                    Self::Data => DATA_STATE_SCHEMA_VERSION,
+                }
     }
 }
 
@@ -402,12 +418,12 @@ pub fn published_name(stream_prefix: &str, name: &str) -> Option<PublishedName> 
 /// The hexadecimal or other characters of a run id that a file name carries.
 const RUN_ID_CHARS: usize = 8;
 
-/// The stamp of a run whose record holds no start: nothing is taken from a clock.
-const NO_START: &str = "00000000T000000Z";
+/// The length of the start of a run as a file name spells it, `20261227T130050Z`.
+const STAMP_CHARS: usize = 16;
 
 /// Whether `text` is the `<UTC start>-<run>` part of a file name.
 fn names_a_run(text: &str) -> bool {
-    let Some((stamp, run)) = text.split_at_checked(NO_START.len()) else {
+    let Some((stamp, run)) = text.split_at_checked(STAMP_CHARS) else {
         return false;
     };
     stamp
@@ -423,11 +439,10 @@ fn names_a_run(text: &str) -> bool {
             .is_some_and(|run| !run.is_empty() && run.chars().count() <= RUN_ID_CHARS)
 }
 
-/// `20261227T130050Z` from the time a run record holds (`2026-12-27T13:00:50.1Z`).
-fn stamp_of(record: &[u8]) -> Option<String> {
-    let record: Value = serde_json::from_slice(record).ok()?;
-    let started = record.get("created_at")?.as_str()?.get(..19)?;
+/// `20261227T130050Z` from a time (`2026-12-27T13:00:50.1Z`).
+fn stamp(started: &str) -> Option<String> {
     let stamp = started
+        .get(..19)?
         .chars()
         .filter(|character| !matches!(character, '-' | ':'))
         .chain(['Z'])
@@ -435,53 +450,106 @@ fn stamp_of(record: &[u8]) -> Option<String> {
     names_a_run(&format!("{stamp}-r")).then_some(stamp)
 }
 
-/// The `<UTC start>-<run>` of the files a publication writes, read from the run records once each.
-struct RunLabels<'a> {
-    pipeline_id: &'a str,
-    pointer: &'a CommitPointer,
-    stamps: BTreeMap<(String, String), String>,
+/// The run and attempt that staged the object at `path`.
+fn staged_by(pipeline_id: &str, path: &str) -> Option<(String, String)> {
+    let segments = path.split('/').collect::<Vec<_>>();
+    segments
+        .windows(4)
+        .find(|window| window[0] == "staging" && window[1] == pipeline_id)
+        .map(|window| (window[2].to_owned(), window[3].to_owned()))
 }
 
-impl RunLabels<'_> {
-    /// The label of the run that staged `staged`; for a path that names no run, and for no object
-    /// (the zero-row part), that of the newest commit that holds it.
-    fn of<C: CommitControlPort + ?Sized>(
-        &mut self,
-        control: &mut C,
-        staged: Option<&str>,
-        timeout: Duration,
-    ) -> Result<String, CommitError> {
-        let in_path = staged.and_then(|path| {
-            let segments = path.split('/').collect::<Vec<_>>();
-            segments
-                .windows(4)
-                .find(|window| window[0] == "staging" && window[1] == self.pipeline_id)
-                .map(|window| (window[2].to_owned(), window[3].to_owned()))
+/// When the run `run` started, as the pointer holds it while the run is active and as its records
+/// hold it after. Never the clock.
+fn started<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    pointer: &CommitPointer,
+    (run, attempt): &(String, String),
+    timeout: Duration,
+) -> Result<Option<String>, CommitError> {
+    let active = pointer
+        .active_run
+        .as_ref()
+        .filter(|active| active.run_id == *run && active.attempt_id == *attempt)
+        .and_then(|active| active.created_at)
+        .and_then(|created| stamp(&created.format("%Y-%m-%dT%H:%M:%S").to_string()));
+    if active.is_some() {
+        return Ok(active);
+    }
+    for area in ["commits", "outcomes", "maintenance"] {
+        let path = format!("{area}/{pipeline_id}/{run}/{attempt}.json");
+        let recorded = control.read(&path, timeout)?.and_then(|record| {
+            let record: Value = serde_json::from_slice(&record.bytes).ok()?;
+            stamp(record.get("created_at")?.as_str()?)
         });
-        let entry = || {
-            self.pointer.history.iter().rev().find(|entry| {
+        if recorded.is_some() {
+            return Ok(recorded);
+        }
+    }
+    Ok(None)
+}
+
+/// The key and the `<UTC start>-<run>` label of the files of the run that staged `staged`; for a
+/// path that names no run, and for no object (the zero-row part), of the newest commit that holds
+/// it. A label the record holds already is the one, so an object keeps its name.
+fn label_of<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    pointer: &CommitPointer,
+    labels: &BTreeMap<String, String>,
+    staged: Option<&str>,
+    timeout: Duration,
+) -> Result<(String, String), CommitError> {
+    let committed = || {
+        pointer
+            .history
+            .iter()
+            .rev()
+            .find(|entry| {
                 staged.is_none_or(|path| entry.objects.iter().any(|object| object.path == path))
             })
-        };
-        let (run, attempt) = in_path
-            .or_else(|| entry().map(|entry| (entry.run_id.clone(), entry.attempt_id.clone())))
-            .ok_or(CommitError::InvalidPointer)?;
-        let key = (run, attempt);
-        let stamp = match self.stamps.get(&key) {
-            Some(stamp) => stamp.clone(),
-            None => {
-                let path = format!("commits/{}/{}/{}.json", self.pipeline_id, key.0, key.1);
-                let stamp = control
-                    .read(&path, timeout)?
-                    .and_then(|record| stamp_of(&record.bytes))
-                    .unwrap_or_else(|| NO_START.to_owned());
-                self.stamps.insert(key.clone(), stamp.clone());
-                stamp
-            }
-        };
-        let short = key.0.chars().take(RUN_ID_CHARS).collect::<String>();
-        Ok(format!("{stamp}-{short}"))
+            .map(|entry| (entry.run_id.clone(), entry.attempt_id.clone()))
+    };
+    let run = staged
+        .and_then(|path| staged_by(pipeline_id, path))
+        .or_else(committed)
+        .ok_or(CommitError::InvalidPointer)?;
+    let key = format!("{}/{}", run.0, run.1);
+    if let Some(label) = labels.get(&key) {
+        return Ok((key, label.clone()));
     }
+    let mut stamp = started(control, pipeline_id, pointer, &run, timeout)?;
+    if stamp.is_none()
+        && let Some(committed) = committed().filter(|committed| *committed != run)
+    {
+        stamp = started(control, pipeline_id, pointer, &committed, timeout)?;
+    }
+    // With no record there is no start to name the file after: it stays pending.
+    let stamp = stamp.ok_or(CommitError::InvalidManifest)?;
+    let short = run.0.chars().take(RUN_ID_CHARS).collect::<String>();
+    Ok((key, format!("{stamp}-{short}")))
+}
+
+/// The files under `stream_prefix` that already hold a number this list has not finished copying,
+/// by folder and number, in either form of name.
+fn copied_already<D: PublishedObjectPort + ?Sized>(
+    data: &mut D,
+    stream_prefix: &str,
+    list: &FlatPartsState,
+    timeout: Duration,
+) -> Result<BTreeMap<(String, u64), String>, CommitError> {
+    Ok(data
+        .list_published(stream_prefix, MAX_LISTED_OBJECTS, timeout)?
+        .into_iter()
+        .filter_map(|object| {
+            let name = published_name(stream_prefix, &object.path)?;
+            let folder = name.folder();
+            (counter(&list.cursor, &folder) <= name.number
+                && name.number < counter(&list.next, &folder))
+            .then_some(((folder, name.number), object.path))
+        })
+        .collect())
 }
 
 /// The control path of a stream's publication record.
@@ -562,6 +630,11 @@ pub struct FlatPartsState {
     /// beside the tables of its Pipeline. It never changes. Only under `data/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
+    /// The `<UTC start>-<run>` label of each run (`<run>/<attempt>`) whose files are being
+    /// copied, written before the first copy, so that a later attempt names them the same. Empty
+    /// once the list is verified, and then absent from the record.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
 }
 
 impl FlatPartsState {
@@ -585,6 +658,7 @@ impl FlatPartsState {
             at_risk: BTreeMap::new(),
             area: Area::Raw,
             home: None,
+            labels: BTreeMap::new(),
         }
     }
 
@@ -1107,7 +1181,7 @@ pub(crate) fn read_state<C: CommitControlPort + ?Sized>(
             })
         });
     if earlier_numbering
-        || state.schema_version != state.area.schema_version()
+        || !state.area.reads(state.schema_version)
         || state.pipeline_id != pipeline_id
         || state.stream != stream.key
         || state.verified > state.count
@@ -1316,6 +1390,7 @@ where
             .checked_add(state.count)
             .ok_or(CommitError::InvalidManifest)?;
         next.verified = 0;
+        next.labels.clear();
         next.retire = state.count > 0 || state.retire;
         // What the replaced list had reserved and not copied is probed by name later, and what an
         // earlier replacement left to probe stays until it is.
@@ -1360,11 +1435,32 @@ where
     }
     let (mut copied, mut reused) = (0_u64, 0_u64);
     let mut created = Vec::new();
-    let mut labels = RunLabels {
-        pipeline_id: target.pipeline_id,
-        pointer: committed.pointer,
-        stamps: BTreeMap::new(),
+    // A list that an earlier attempt left unfinished may have files under names this one would not
+    // give them, such as the `part-` names of an earlier release: each is looked for by number.
+    let existing = if continues && state.verified < state.count {
+        copied_already(data, &stream_prefix, &next, timeout)?
+    } else {
+        BTreeMap::new()
     };
+    if next.verified < next.count {
+        next.schema_version = state.area.schema_version();
+    }
+    let mut saved = Instant::now();
+    let mut unsaved = 0_u64;
+    // Saves `next` over the record, and takes back this attempt's copies when a newer publication
+    // has the stream.
+    macro_rules! save {
+        () => {
+            match write_state(control, &path, expected, &next, timeout) {
+                Ok(generation) => expected = Some(generation),
+                Err(CommitError::ConcurrentModification) => {
+                    remove_if_superseded(control, data, target, stream, &next, &created, timeout);
+                    return Err(CommitError::ConcurrentModification.into());
+                }
+                Err(error) => return Err(error.into()),
+            }
+        };
+    }
     if publish_empty {
         if next.verified < next.count {
             let empty_spec = stream
@@ -1377,12 +1473,38 @@ where
                 ""
             };
             let number = *next.first.get(folder).ok_or(CommitError::InvalidManifest)?;
-            let run = labels.of(control, None, timeout)?;
-            let name = empty_part_name(&stream_prefix, empty_spec.partitioned, &run, number);
-            let (c, r) =
-                publish_empty_part_object(data, &name, &empty_spec.bytes, &mut created, timeout)?;
-            copied += c;
-            reused += r;
+            if let Some(name) = existing.get(&(folder.to_owned(), number))
+                && data.holds_exactly(
+                    name,
+                    empty_spec.bytes.len() as u64,
+                    &clyote_core::digest::sha256_hex(&empty_spec.bytes),
+                    timeout,
+                )?
+            {
+                reused += 1;
+            } else {
+                let (key, label) = label_of(
+                    control,
+                    target.pipeline_id,
+                    committed.pointer,
+                    &next.labels,
+                    None,
+                    timeout,
+                )?;
+                if next.labels.insert(key, label.clone()).is_none() {
+                    save!();
+                }
+                let name = empty_part_name(&stream_prefix, empty_spec.partitioned, &label, number);
+                let (c, r) = publish_empty_part_object(
+                    data,
+                    &name,
+                    &empty_spec.bytes,
+                    &mut created,
+                    timeout,
+                )?;
+                copied += c;
+                reused += r;
+            }
         }
     } else {
         // The counters the copy walks, from the record's resume point, must end at the list's end.
@@ -1390,21 +1512,64 @@ where
         let mut from = next.verified;
         while from < next.count {
             let to = from.saturating_add(COPY_WINDOW).min(next.count);
-            for object in read(control, from, to)? {
+            let window = read(control, from, to)?;
+            // The labels of the window's runs are in the record before its first copy.
+            let mut labelled = Vec::with_capacity(window.len());
+            let mut added = false;
+            for object in &window {
+                let (key, label) = label_of(
+                    control,
+                    target.pipeline_id,
+                    committed.pointer,
+                    &next.labels,
+                    Some(&object.path),
+                    timeout,
+                )?;
+                added |= next.labels.insert(key, label.clone()).is_none();
+                labelled.push(label);
+            }
+            if added {
+                save!();
+            }
+            for (position, (object, label)) in (from..).zip(window.iter().zip(labelled)) {
                 let folder = staged_folder(&object.path)?;
                 let number = take_number(&mut cursor, &folder)?;
-                let run = labels.of(control, Some(&object.path), timeout)?;
-                let name = part_name(&stream_prefix, &object.path, &run, number)?;
-                match data.copy_create_only(&object, &name, timeout)? {
-                    Some(generation) => {
-                        copied += 1;
-                        created.push((name, generation));
+                if let Some(name) = existing.get(&(folder, number)) {
+                    // Another file holds the number: never write beside it.
+                    if !data.holds_exactly(name, object.bytes, &object.sha256, timeout)? {
+                        return Err(Failure::NameTaken);
                     }
-                    None if data.holds_exactly(&name, object.bytes, &object.sha256, timeout)? => {
-                        reused += 1;
+                    reused += 1;
+                } else {
+                    let name = part_name(&stream_prefix, &object.path, &label, number)?;
+                    match data.copy_create_only(object, &name, timeout)? {
+                        Some(generation) => {
+                            copied += 1;
+                            created.push((name, generation));
+                        }
+                        None if data.holds_exactly(
+                            &name,
+                            object.bytes,
+                            &object.sha256,
+                            timeout,
+                        )? =>
+                        {
+                            reused += 1;
+                        }
+                        // Something else holds the name: never overwrite it.
+                        None => return Err(Failure::NameTaken),
                     }
-                    // Something else holds the name: never overwrite it.
-                    None => return Err(Failure::NameTaken),
+                }
+                unsaved += 1;
+                // How far the copy got is saved as it goes, so that each attempt gets further.
+                if (unsaved >= COPY_WINDOW || saved.elapsed() >= SAVE_EVERY)
+                    && position + 1 < next.count
+                {
+                    next.verified = position + 1;
+                    next.cursor.clone_from(&cursor);
+                    save!();
+                    unsaved = 0;
+                    saved = Instant::now();
                 }
             }
             from = to;
@@ -1417,14 +1582,8 @@ where
     }
     next.verified = next.count;
     next.cursor = next.next.clone();
-    match write_state(control, &path, expected, &next, timeout) {
-        Ok(generation) => expected = Some(generation),
-        Err(CommitError::ConcurrentModification) => {
-            remove_if_superseded(control, data, target, stream, &next, &created, timeout);
-            return Err(CommitError::ConcurrentModification.into());
-        }
-        Err(error) => return Err(error.into()),
-    }
+    next.labels.clear();
+    save!();
     // Cleanup comes after the record says the copies are verified, so a cleanup that fails or runs
     // out of time never keeps a list unverified: the stream is pending for it, and the next
     // publication repeats it.

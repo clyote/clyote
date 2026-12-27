@@ -108,6 +108,11 @@ fn stage_part(
 
 /// Commit `objects` as the stream's whole view (`replace`) or appended to it, as run `run`.
 fn commit(store: &mut LocalObjectStore, run: &str, objects: Vec<ObjectRef>, replace: bool) {
+    // The record a commit leaves of its run, which holds the run's start.
+    let record = br#"{"created_at":"2026-12-01T10:00:00Z"}"#.to_vec();
+    store
+        .compare_and_swap(&format!("commits/{PIPELINE}/{run}/a.json"), None, record, T)
+        .unwrap();
     let path = pointer_path(PIPELINE);
     let current = CommitControlPort::read(store, &path, T).unwrap();
     let mut pointer = current

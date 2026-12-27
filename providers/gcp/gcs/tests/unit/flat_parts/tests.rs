@@ -208,6 +208,20 @@ pub(crate) fn stage(store: &mut Store, run: &str, part: usize, day: Option<&str>
     }
 }
 
+/// The record a commit leaves of its run, which holds the run's start. One written by the test
+/// before is kept.
+pub(crate) fn record_run(store: &mut Store, pipeline: &str, run: &str) {
+    let record = serde_json::to_vec(&json!({"created_at": "2026-12-01T10:00:00Z"})).unwrap();
+    CommitControlPort::compare_and_swap(
+        store,
+        &format!("commits/{pipeline}/{run}/a.json"),
+        None,
+        record,
+        T,
+    )
+    .unwrap();
+}
+
 /// Commit `objects` as the stream's whole view (`replace`) or appended to it, as run `run`.
 pub(crate) fn commit(store: &mut Store, run: &str, objects: Vec<ObjectRef>, replace: bool) {
     commit_as(store, CONN, KEY, run, objects, replace);
@@ -222,6 +236,7 @@ pub(crate) fn commit_as(
     objects: Vec<ObjectRef>,
     replace: bool,
 ) {
+    record_run(store, pipeline, run);
     let path = pointer_path(pipeline);
     let current = CommitControlPort::read(store, &path, T).unwrap();
     let mut pointer = current
@@ -1348,7 +1363,7 @@ fn a_new_stream_is_published_under_data_and_its_record_says_so() {
     );
     let record = record(&mut store, "items");
     assert_eq!(record["area"], "data");
-    assert_eq!(record["schema_version"], 3);
+    assert_eq!(record["schema_version"], 5);
     assert_eq!(publish(&mut store), Ok(FlatPartsOutcome::AlreadyPublished));
 }
 
@@ -1364,7 +1379,7 @@ fn a_record_without_an_area_is_published_under_raw_and_stays_there() {
     );
     let record = record(&mut store, "items");
     assert_eq!(record.get("area"), None);
-    assert_eq!(record["schema_version"], 2);
+    assert_eq!(record["schema_version"], 4);
 }
 
 #[test]
