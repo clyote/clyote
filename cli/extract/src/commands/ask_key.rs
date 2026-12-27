@@ -27,9 +27,12 @@ pub(crate) fn allowed() -> bool {
         && view::person_attends()
         && !std::env::args_os()
             .take_while(|word| word != "--")
-            .any(|word| NO_QUESTION.iter().any(|no| word == *no))
+            .any(|word| {
+                word.to_str()
+                    .is_some_and(|word| NO_QUESTION.contains(&word))
+            })
         && !set("CI")
-        && std::env::var_os(env::QUIET).is_none_or(|value| value != "1")
+        && std::env::var_os(env::QUIET).is_none_or(|value| value.to_str() != Some("1"))
         && std::env::var_os(env::DOTENV_NAMES).is_none()
 }
 
