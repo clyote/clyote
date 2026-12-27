@@ -6,6 +6,12 @@ How to move a deployment to a newer Clyote and how to go back.
 
 Your Pipelines, your own manifests, the stored state and the tables keep working, with the columns they have. These are the changes you can meet without having changed anything.
 
+**New Pipelines get another default. Pipelines that exist do not change.**
+
+- A script that runs `create pipeline` with `--mode incremental` or `--stream NAME:incremental`, and no `--write-mode`, now writes `append_deduped` (one row for each key) for a stream that has a primary key, and with `--force` it rewrites a Pipeline that way. `--write-mode append` gives the old result.
+- With `--cursor NAME=COLUMN:datetime` or `:incrementing`, `create pipeline` now reads the database to learn the primary keys. When the database does not answer, the Pipeline says `append`, with a warning.
+- A manifest newly written from an OpenAPI document names a stream `orders`, not `listorders`. A script that then names it, as in `create pipeline --source shop --stream listorders`, writes `orders`.
+
 **Before the next run**
 
 - **A source that pages through a list may have rows missing.** If the `cursor_path` of a manifest of yours goes through a list by position (`[data, boards, "0", items_page, cursor]`), 0.1.1 read only the first page of each date window and still moved the cursor. 0.1.2 reads every page from there on, so the earlier gap stays. [`repair`](../reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.
@@ -26,6 +32,8 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 
 - Without `--verbose`, `run` and `check` print no `Peak memory estimate` and no `Source schema observations`. A script that reads them adds `--verbose`.
 - At a terminal, `serve` writes log lines, not JSON. `--log-format json` keeps JSON.
+- `clyote help --json` may list `registry` in `reaches`: the command reads the public index of published sources. A script that takes only the values it knows adds it.
+- `product.lock` holds every file of a published source, and the first download may create it. Commit it with the manifests.
 - A refused empty overwrite ends with `empty_overwrite_rejected` everywhere. DuckDB gave `execution_failed` and Databricks `empty_overwrite`.
 - A first load of a stream with no record writes an empty table and succeeds; before, it was refused.
 
@@ -84,6 +92,8 @@ A version that added something may have left it behind. Before you go back:
 
 - **Take new keys out of your documents.** A Clyote refuses a key of a Pipeline that it does not know (`CLY-DOCUMENT-UNKNOWN-FIELD`), and it refuses a manifest whose `min_clyote` is above its own version.
 - **A published source named `official:<id>@<version>` is new after 0.1.1.** An older Clyote refuses that text. To go back, copy `manifests/official/<id>/<version>/manifest.yaml` (and its `.pb` file, when it has one) to `manifests/<id>/` and write `manifest: <id>` in the Pipeline.
+- **Columns for each stream are new after 0.1.1.** 0.1.1 refuses a Pipeline whose streams have unlike columns and no `output.schema`: split it into one Pipeline for each stream.
+- **A published config version that holds a published source** is refused whole by 0.1.1 readers. Make an older version current with `publish config --version N`.
 - **`update_check` of `settings.yaml` is new after 0.1.1.** An older Clyote refuses a settings file with it: take the key out.
 - **A recording made by 0.1.2 whose `sample` went past empty date windows** is replayed by 0.1.2 and later only. Record it again with the older version.
 - **State of a newer form is refused, not guessed.** A Clyote that meets a commit pointer of a version it does not know stops and changes nothing ([commit pointer archive, Rollback](commit-pointer-archive.md#rollback)).
