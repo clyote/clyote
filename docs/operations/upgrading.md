@@ -19,6 +19,11 @@ be read:
 - **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
   files keep their names. A reader that matches `part-*` finds none of the new ones: match by extension.
 - **`s3` and `azure_blob` need more access**: read what was staged and write under `data/`.
+- **A `gcs` identity limited to folders needs two more**: `data/<source>/` and `_clyote/control/owners/<source>/`
+  (`<source>` or the `source.alias`). Without them a new Pipeline is refused (`raw_folder_claim_unavailable`), and
+  one that has committed keeps `data/<pipeline id>/` and says so.
+- **The publication of `gcs` copies over gRPC** (`RewriteObject`). Where only HTTP/1.1 reaches Cloud Storage, a run
+  still commits, waits for the publication up to its time limit and reports it as pending.
 - 0.1.3 and older refuse a Pipeline that writes `source.alias`.
 
 ## From 0.1.2 to 0.1.3

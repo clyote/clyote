@@ -418,8 +418,8 @@ fn place_refused(
 }
 
 /// Claim `data/<folder>/<table>/` for the run's streams before the source is read. A folder that
-/// is another Pipeline's refuses a run that has committed nothing; one that has goes on under its
-/// own id.
+/// is another Pipeline's, or whose marker is out of reach, refuses a run that has committed
+/// nothing; a Pipeline that has goes on under its own id.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 fn claim_data_folder(
     loaded: &clyote_core::ValidatedConfiguration,
@@ -485,10 +485,20 @@ fn claim_data_folder(
         .flatten()
         .and_then(|stored| clyote_core::commit::parse_pointer_object(&stored).ok())
         .is_some_and(|pointer| !pointer.history.is_empty());
-    if committed && !matches!(refusal, RawFolderClaim::Unavailable) {
+    if committed {
+        let (why, next) = if matches!(refusal, RawFolderClaim::Unavailable) {
+            (
+                "cannot be claimed (its marker under _clyote/control/owners/ is out of reach)",
+                "Give the identity that access for the new folder",
+            )
+        } else {
+            (
+                "belongs to another Pipeline",
+                "Set source.alias for a folder of its own",
+            )
+        };
         clyote_core::errln!(
-            "notice: data/{folder}/ belongs to another Pipeline: this one keeps its tables under \
-             data/{}/. Set source.alias for a folder of its own.",
+            "notice: data/{folder}/ {why}: this one keeps its tables under data/{}/. {next}.",
             loaded.raw_path()
         );
         return Ok(());
