@@ -4,10 +4,13 @@
 //! no command, so a registry that does not answer makes that at most [`WAIT`] slower.
 
 use std::path::Path;
+use std::process::ExitCode;
 
-use clyote_runtime::config_location;
+use clyote_core::product::command::CLI;
+use clyote_runtime::exit::EXIT_NOT_STARTED;
 use clyote_runtime::pipeline_arg::{PipelineName, Places, Selection, select};
 use clyote_runtime::source_names::{self, Known};
+use clyote_runtime::{config_location, view};
 
 use super::{official, source, source_index};
 
@@ -67,6 +70,19 @@ pub(crate) fn source_meant(name: &PipelineName, doing: &str, json: bool) -> Opti
         eprintln!("No pipeline is named `{word}`: {doing} the source `{word}`.");
     }
     Some(word.clone())
+}
+
+/// The answer to `sample` with no Pipeline to name, in a place that has none: how to sample a
+/// source instead. `None` where there is a Pipeline to name.
+pub(crate) fn nothing_to_sample() -> Option<ExitCode> {
+    if config_location::is_set() || !Places::of_process().pipelines().is_empty() {
+        return None;
+    }
+    let message = format!(
+        "CLY-CLI-PIPELINE-REQUIRED [pipeline] There is no pipeline to sample.\nSample a source with no pipeline, for example:\n  {CLI} sample --source pokeapi\n`{CLI} list manifests` shows the sources."
+    );
+    eprintln!("{}", view::refusal(&message));
+    Some(ExitCode::from(EXIT_NOT_STARTED))
 }
 
 #[cfg(feature = "http")]

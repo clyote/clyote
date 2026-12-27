@@ -1083,6 +1083,13 @@ fn dispatch(cli: Cli) -> ExitCode {
                     pipeline: args.execution.pipeline,
                     state: args.state,
                 }),
+                Ok(())
+                    if args.execution.pipeline.is_none()
+                        && !json
+                        && let Some(code) = commands::first_use::nothing_to_sample() =>
+                {
+                    code
+                }
                 Ok(()) => commands::execute::sample(args, json),
                 Err(code) => code,
             }
