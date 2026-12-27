@@ -388,9 +388,11 @@ fn a_busy_registry_leaves_the_version_the_project_holds() {
         let busy = Registry::empty();
         busy.put("/sources/index.json", status, "later");
         let made = create(&busy.url(), &project, &format!("q{status}"), "items");
+        // The warning is a line of the summary, not of the log.
         assert!(
-            err(&made).contains(&format!("took {OLD}, which this project holds.")),
-            "{status}: {}",
+            out(&made).contains(&format!("took {OLD}, which this project holds.")),
+            "{status}: {}{}",
+            out(&made),
             err(&made)
         );
     }
