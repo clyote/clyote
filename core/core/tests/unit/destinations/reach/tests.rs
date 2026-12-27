@@ -87,3 +87,26 @@ fn a_server_that_refuses_is_said_without_a_secret_value() {
             .contains("hunter2")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_of_the_tables_that_cannot_be_written_is_named() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = scratch("locked");
+    let data = folder.join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o555)).unwrap();
+    // A user who may write anywhere has nothing to be told.
+    let locked = std::fs::write(data.join("probe"), "").is_err();
+    let reason = destination_reason("local", &json!({"path": folder}), false);
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if locked {
+        assert_eq!(
+            reason,
+            Some(format!(
+                "Cannot write in the folder {}: no permission.",
+                data.display()
+            ))
+        );
+    }
+}

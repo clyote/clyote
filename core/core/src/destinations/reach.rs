@@ -186,7 +186,15 @@ pub fn destination_reason(
         return Some(reason);
     }
     if destination_type == "local" {
-        return folder_reason(Path::new(document.get("path")?.as_str()?));
+        let path = Path::new(document.get("path")?.as_str()?);
+        // The folders a run writes in below it, where they are there already.
+        return folder_reason(path).or_else(|| {
+            ["data", "raw", "control"]
+                .into_iter()
+                .map(|name| path.join(name))
+                .filter(|folder| folder.is_dir())
+                .find_map(|folder| folder_reason(&folder))
+        });
     }
     let (name, host, port) = server_of(destination_type, document)?;
     address_reason(&host, port)
