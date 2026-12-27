@@ -270,6 +270,14 @@ fn the_pin_names_the_file_as_it_is_written() {
 #[test]
 fn a_files_source_with_a_stage_has_no_sample() {
     let project = Project::new();
+    // A stream that stages read is loaded by its key.
+    project.write(
+        "manifests/inbox/manifest.yaml",
+        &format!(
+            "api_version: clyote/v1\nkind: files\nformat: jsonl\nstreams:\n  - name: orders\n    path: file://{}/\n    primary_key: [id]\n    columns:\n      - {{name: id, type: integer, nullable: false}}\n      - {{name: amount, type: integer}}\n",
+            project.0.join("inbox").display()
+        ),
+    );
     project.write(
         "pipelines/orders.yaml",
         &project.pipeline(
