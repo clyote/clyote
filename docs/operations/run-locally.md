@@ -1,7 +1,7 @@
 # Run locally without a cloud account
 
 A `type: local` destination writes on your machine, in your project: the rows of each table as files in
-`data/<source>/<table>/`, which any tool reads, and its own store (the commit pointer, the lease,
+`data/raw/<source>/<table>/`, which any tool reads, and its own store (the commit pointer, the lease,
 the run records, the history and the committed objects) in `control/<pipeline id>/`. The commit protocol
 is the one a GCS destination uses, so a laptop or a CI job gets the same guarantees with no
 bucket, no credentials and no network beyond the source API. A `transform` stage of the same Pipeline reads
@@ -89,7 +89,7 @@ it does, where it lies and how to delete it.
 The Pipeline above is the whole configuration of the raw run. Any manifest works in its place. The stream `issues` has a cursor, so step 1 selected it as `incremental` with `--stream issues:incremental`. The stream is written with the schema its manifest declares. This command contacts `api.github.com`, which without a token answers 60 requests an hour; this load takes 8:
 
 ```sh
-# 3. Read the issues of rust-lang/log and commit them: the files are in data/github/issues/.
+# 3. Read the issues of rust-lang/log and commit them: the files are in data/raw/github/issues/.
 clyote run github-issues --idempotency-key github-issues-1
 ```
 

@@ -13,7 +13,8 @@ be read:
   is not published twice.
 - **The store keeps its own copy of the rows** under `_clyote/` (or `control/` for `local`) for now, so the bucket
   holds them twice.
-- **A new table goes to `data/<source>/<table>/`**, or `data/<source.alias>/<table>/`. Tables already published
+- **A new table goes to `data/raw/<source>/<table>/`**, or `data/raw/<source.alias>/<table>/`, the tables of stages to `data/transformed/<source>/<table>/` and `data/enriched/<source>/<table>/`,
+  and the landed files of new tables to `data/raw/<source>/_files/<table>/`. Tables already published
   stay where they are. A Pipeline that has committed and finds the folder taken keeps `data/<pipeline id>/` and
   says so. A new Pipeline is refused before it reads the source: give one of the two a `source.alias`.
 - **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
@@ -22,7 +23,7 @@ be read:
   Without the key they go out as before, and the run warns when the tables wait.
 - **`s3` and `azure_blob` need more access**: read what was staged; read, write, list and delete under `data/`; list
   under `raw/`; read and create under `_clyote/owners/`.
-- **A `gcs` identity limited to folders needs two more**: `data/<source>/` and `<prefix>/_clyote/owners/<source>/`
+- **A `gcs` identity limited to folders needs two more**: `data/raw/<source>/` and `<prefix>/_clyote/owners/raw/<source>/`
   (`<source>` or the `source.alias`). Without them a new Pipeline is refused (`raw_folder_claim_unavailable`), and
   one that has committed keeps its publication pending and says so.
 - **The publication of `gcs` copies over gRPC** (`RewriteObject`). Where only HTTP/1.1 reaches Cloud Storage, a run

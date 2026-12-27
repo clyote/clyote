@@ -222,7 +222,7 @@ The same files can live outside a bucket. `CLYOTE_CONFIG_DIR` names the local ro
 |---|---|
 | `config/` | The project: `pipelines/` and `manifests/`. A bare name resolves here. |
 | `control/` | The control area of the root, with the child names of `_clyote/control/`, and the store of each `local` destination that names no `path`, in `control/<pipeline id>/`. |
-| `data/` | The tables of those destinations, `data/<source>/<table>/`, as files any tool reads. |
+| `data/` | The tables of those destinations, `data/raw/<source>/<table>/`, as files any tool reads. |
 
 ```sh
 clyote run orders         # ~/.clyote/config/pipelines/orders.yaml
@@ -233,7 +233,7 @@ A name is looked up in `pipelines/` of the current directory first, then in the 
 - Clyote creates a folder of the root only when a run writes there. `validate`, `sample` and `--plan` create nothing.
 - A folder it creates there is for its owner alone (mode 0700).
 - A symbolic link that takes a store out of the home folder, or out of `CLYOTE_CONFIG_DIR`, is refused.
-- For a Pipeline of `config/pipelines/` here, a `local` destination without `path` writes `control/<pipeline id>/` and `data/<source>/` of the root. A Pipeline in a `pipelines/` folder of a project uses the project as its root instead, unless `CLYOTE_CONFIG_DIR` is set; see [Where the files are](../reference/destinations/local.md#where-the-files-are). In a container the folders are lost when the container ends, so name a `path` on a volume, or use a bucket or a database.
+- For a Pipeline of `config/pipelines/` here, a `local` destination without `path` writes `control/<pipeline id>/` and `data/raw/<source>/` of the root. A Pipeline in a `pipelines/` folder of a project uses the project as its root instead, unless `CLYOTE_CONFIG_DIR` is set; see [Where the files are](../reference/destinations/local.md#where-the-files-are). In a container the folders are lost when the container ends, so name a `path` on a volume, or use a bucket or a database.
 - A run whose destination is a bucket or a database keeps its control records there, also when it starts on your machine. Clyote never moves them to a local store.
 - A Pipeline read from a bucket cannot name a `local` destination, with or without `path`.
 - A tool of `clyote mcp` that writes takes a `local` destination without `path` only when its root is inside `--workdir`.

@@ -15,13 +15,13 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 ### Added
 
-- An `s3` or `azure_blob` destination writes its committed tables as plain files under `<prefix>/data/<source>/<table>/`, as `gcs` does. The identity that runs it needs to read what it staged and to write under `data/`.
+- An `s3` or `azure_blob` destination writes its committed tables as plain files under `<prefix>/data/raw/<source>/<table>/`, as `gcs` does. The identity that runs it needs to read what it staged and to write under `data/`.
 
 ### Changed
 
 - A run of a `gcs`, `s3` or `azure_blob` destination names the address of each table folder it wrote, as a `local` one names the directory.
 
-- A table published for the first time goes to `data/<source>/<table>/`, such as `data/stripe/charges/`, and no longer to `data/<pipeline>/<table>/`. `source.alias` names another folder. Tables already published stay where they are, and a Pipeline with `raw_path` is not affected. Two Pipelines that would deliver the same table to one folder: the second is refused before it reads the source, unless it has committed before, when it keeps its own folder and says so.
+- A table published for the first time goes to `data/raw/<source>/<table>/`, such as `data/raw/stripe/charges/`, and no longer to `data/<pipeline>/<table>/`; the tables of `transform` stages to `data/transformed/<source>/<table>/`, of `enrich` stages to `data/enriched/<source>/<table>/`, and landed files of new tables to `data/raw/<source>/_files/<table>/`. `source.alias` names another folder. Tables already published stay where they are, and a Pipeline with `raw_path` is not affected. Two Pipelines that would deliver the same table to one folder: the second is refused before it reads the source, unless it has committed before, when it keeps its own folder and says so.
 
 - One published object keeps one name, however often its publication is cut and resumed, and the progress of a publication is saved as it goes. A run publishes within its own deadline; the next run finishes what is left.
 - Two Pipelines can no longer write one data folder: the folder is claimed beside the tables before the source is read, also when their control records are far apart.

@@ -46,15 +46,15 @@ Outside a project, the Pipeline files of any folder reach the same `control/<pip
 
 | What you write | Control state | Readable files |
 |---|---|---|
-| No `path` | `control/<pipeline id>/` | `data/<source>/<table>/` |
-| `path: data` | the directory `path` | `<path>/data/<source>/<table>/` |
+| No `path` | `control/<pipeline id>/` | `data/raw/<source>/<table>/` |
+| `path: data` | the directory `path` | `<path>/data/raw/<source>/<table>/` |
 
 `<source>` is the name of the source, without `official:` and the version, so a new version of it stays in the folder. `source.alias` in the Pipeline names another one, and it changes only where the files are:
 
 ```yaml
 source:
   manifest: official:stripe@0.1.0
-  alias: stripe_eu          # data/stripe_eu/charges/
+  alias: stripe_eu          # data/raw/stripe_eu/charges/
 ```
 
 A table published before 0.1.4 stays in `data/<pipeline id>/<table>/`. Two Pipelines cannot deliver one table to one folder: the second is refused before it reads the source (`raw_folder_owned`), unless it had already committed, when it keeps `data/<pipeline id>/` and says so.
@@ -73,7 +73,17 @@ About the readable folders:
 
 - `<table>` is the stream name, or its `raw_name`. `raw_path` of the Pipeline's `output` takes the place of `<source>`.
 - A file is named `<UTC start of the run that wrote the rows>-<first eight characters of its run id>-<number>.<ext>`. Files published before keep their `part-` names.
-- The table of a `transform` or `enrich` stage lies there too, `data/<source>/<table>/`. When a stream of the Pipeline or a table of another stage has that name, it lies in `data/<source>/<stage id>/<table>/` (and in `data/<stage id>--<table>/<table>/` when a stream or a table is also named as the stage). The first publication of the table decides, and the table stays there whatever you add later: a stream added with its name is refused until it has a `raw_name` of its own. A stage that writes `output.raw_path` publishes in `data/<raw_path>/<table>/`. The same holds in a bucket.
+- The table of a `transform` stage lies in `data/transformed/<source>/<table>/`, of an `enrich` stage in `data/enriched/<source>/<table>/`. When a stream of the Pipeline or a table of another stage has that name, it lies in the folder of its stage below that, `data/<step>/<source>/<stage id>/<table>/`. The first publication of the table decides, and the table stays there. A stage that writes `output.raw_path` publishes its tables there. The same holds in a bucket.
+- One layout everywhere, in a bucket, a project, the `path` of a `local` destination:
+
+```text
+data/raw/<source or alias>/<table>/           the streams
+data/raw/<source or alias>/_files/<table>/    landed files
+data/transformed/<source or alias>/<table>/   tables of transform stages
+data/enriched/<source or alias>/<table>/      tables of enrich stages
+```
+
+  A table published by an earlier release stays where it is (`data/<pipeline id>/<table>/`, `raw/...` in a bucket).
 - Files appear after each commit. `append` adds files. `overwrite` writes the new files and then removes the ones they replace, so a reader can see both for a moment. A file is complete once it has its name.
 - The commit pointer is what counts, not the folder. A run that stops after its commit leaves the folder behind, and the next run brings it up to date. A run says what it did: `table <folder>: files added 2, removed 1`.
 - To start a table over, use [`clyote reset state`](../cli.md). If you delete `control/<pipeline id>/` by hand and keep its folder of `data/`, Clyote publishes nothing into a folder that still holds its parts, and replaces no file there: the run says `published_name_taken`; move the folder away and run again, and the whole table is published.

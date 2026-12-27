@@ -21,7 +21,7 @@
 
 ## Tables as plain files
 
-After each commit the committed rows are also written to `[<prefix>/]data/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and reads, writes, lists and deletes under `data/`, lists under `raw/`, and reads and creates under `_clyote/owners/`. With `auth: sas` the signature needs to read and to create blobs; this was not run against the service. The store keeps its own copy of the rows under `_clyote/` for now. `clyote ops flat-parts` does not handle this destination: a run finishes what is pending.
+After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and reads, writes, lists and deletes under `data/`, lists under `raw/`, and reads and creates under `_clyote/owners/`. With `auth: sas` the signature needs to read and to create blobs; this was not run against the service. The store keeps its own copy of the rows under `_clyote/` for now. `clyote ops flat-parts` does not handle this destination: a run finishes what is pending.
 
 ## Size of a deduplicated table
 

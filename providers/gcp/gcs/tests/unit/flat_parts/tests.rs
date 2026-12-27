@@ -2575,3 +2575,42 @@ fn a_table_published_before_path_was_written_keeps_its_folder() {
     .unwrap();
     assert_eq!(placed[0].home, None);
 }
+
+#[test]
+fn the_folders_of_the_steps_never_meet_the_older_areas() {
+    use clyote_core::raw_names::RawFolderClaim;
+    // The `raw/` of the releases before 0.1.3 is at the root; the streams' step is under `data/`.
+    assert_eq!(
+        published_prefix("", Area::Raw, "shop", "items"),
+        "raw/shop/items/"
+    );
+    assert_eq!(
+        published_prefix("", Area::Data, "raw/shop", "items"),
+        "data/raw/shop/items/"
+    );
+    // A Pipeline called `raw` that published the table `shop` of 0.1.3 holds `data/raw/shop/`:
+    // nothing of the source `shop` goes inside it.
+    let (mut control, mut other) = (store(), store());
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), control.client().clone());
+    claim_as(&mut control, &mut bucket, "raw", "here", "raw", &["shop"]).unwrap();
+    assert!(matches!(
+        claim_as(
+            &mut other,
+            &mut bucket,
+            "new",
+            "there",
+            "raw/shop",
+            &["items"]
+        ),
+        Err(RawFolderClaim::Owned { .. })
+    ));
+    claim_as(
+        &mut other,
+        &mut bucket,
+        "new",
+        "there",
+        "raw/new",
+        &["items"],
+    )
+    .unwrap();
+}

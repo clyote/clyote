@@ -23,7 +23,7 @@ Writes committed objects to a Cloud Storage bucket and records the commit in a p
 
 ## Tables as plain files
 
-After each commit the committed rows are also written to `[<prefix>/]data/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and writes under `data/`. The store keeps its own copy of the rows under `_clyote/` for now.
+After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and writes under `data/`. The store keeps its own copy of the rows under `_clyote/` for now.
 
 ## Size of a deduplicated table
 
@@ -55,7 +55,7 @@ The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit pat
 - [Output contract](../output-contract.md)
 - [Iceberg](iceberg.md) (`table: iceberg` on this destination)
 - [Repair](../repair.md)
-- [Read the published tables with BigQuery](../../operations/bigquery-external-table.md) (under `data/<source>/<table>/`)
+- [Read the published tables with BigQuery](../../operations/bigquery-external-table.md) (under `data/raw/<source>/<table>/`)
 
 ## A path of your own for the tables
 

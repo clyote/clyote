@@ -520,16 +520,16 @@ fn the_table_of_a_stage_is_published_beside_the_tables_of_its_pipeline() {
     let (code, result, stderr) = bundle.run("key-1", &[]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(
-        parts(&bundle, "data/items-api/items"),
+        parts(&bundle, "data/raw/items-api/items"),
         ["part-00000000.parquet"]
     );
     assert_eq!(
-        parts(&bundle, "data/items-api/species"),
+        parts(&bundle, "data/transformed/items-api/species"),
         ["part-00000000.parquet"],
         "{stderr}"
     );
     assert!(
-        stderr.contains("data/items-api/species/: files added 1"),
+        stderr.contains("data/transformed/items-api/species/"),
         "{stderr}"
     );
     assert!(
@@ -545,12 +545,12 @@ fn a_stage_table_named_as_a_stream_is_published_in_the_folder_of_its_stage() {
     let (code, result, stderr) = bundle.run("key-1", &[]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(
-        parts(&bundle, "data/items-api/items"),
+        parts(&bundle, "data/raw/items-api/items"),
         ["part-00000000.parquet"],
         "{stderr}"
     );
     assert_eq!(
-        parts(&bundle, "data/items-api/species-stage/items"),
+        parts(&bundle, "data/transformed/items-api/species-stage/items"),
         ["part-00000000.parquet"],
         "{stderr}"
     );
@@ -558,7 +558,7 @@ fn a_stage_table_named_as_a_stream_is_published_in_the_folder_of_its_stage() {
     assert!(
         !bundle
             .dir
-            .join("data/items-api/items/species-stage")
+            .join("data/raw/items-api/items/species-stage")
             .exists()
     );
     assert!(!bundle.dir.join("data/species-stage--items").exists());
