@@ -70,7 +70,7 @@ const GLOBAL: &str = "Global options";
 const START: &str = "\
 Start here:
   clyote create pipeline <name>   say where the data comes from and where it goes
-  clyote sample <name>            read one page and write nothing
+  clyote sample <name>            read one page, writing no data
   clyote run <name>               load the data
 
 All commands: clyote --help

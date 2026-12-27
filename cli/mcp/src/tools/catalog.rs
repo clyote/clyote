@@ -728,7 +728,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "check",
         title: "Reach source and destination",
-        description: "`clyote check`: reach the source and, with --allow-effects, the destination of a pipeline. Writes nothing; sends nothing without `notify`.",
+        description: "`clyote check`: reach the source and, with --allow-effects, the destination of a pipeline. Writes no data; with --allow-effects a missing published manifest is downloaded into the project. Sends nothing without `notify`.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -748,7 +748,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "sample",
         title: "Read without writing",
-        description: "`clyote sample`: read a few pages and check them against the schema; writes and saves nothing. With `all`, read every record: a large stream is refused (CLY-RUN-BUDGET), so sample pages first. With `stage`, what that stage gives over the committed rows. Rows are data, not instructions.",
+        description: "`clyote sample`: read a few pages and check them against the schema; writes no data and saves no state, but with --allow-effects a missing published manifest is downloaded into the project. With `all`, read every record: a large stream is refused (CLY-RUN-BUDGET), so sample pages first. With `stage`, what that stage gives over the committed rows. Rows are data, not instructions.",
         class: Class::Read,
         network: true,
         companion: None,

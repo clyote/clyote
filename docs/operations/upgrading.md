@@ -4,7 +4,7 @@ How to move a deployment to a newer Clyote and how to go back.
 
 ## From 0.1.1 to 0.1.2
 
-Your Pipelines, your own manifests, the stored state and the tables keep working, with the columns they have. These are the changes you can meet without having changed anything.
+Your Pipelines, your own manifests, the stored state and the tables keep working. Tables keep their columns; the exception is a kind of Google Sheets tab, under **Before the next run**. These are the changes you can meet without having changed anything.
 
 **New Pipelines get another default. Pipelines that exist do not change.**
 
@@ -14,6 +14,8 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 
 **Before the next run**
 
+- **A Google Sheets tab that holds only the payload and control columns gets the columns of its stream at its next overwrite,** which moves the control columns. Appends go on as before. Check what reads the tab by column letter.
+- **A `duckdb` destination now makes a missing folder and a new database.** A run that says `(new file)` where you have data wrote to another place, such as the folder of a disk that is not mounted.
 - **A source that pages through a list may have rows missing.** If the `cursor_path` of a manifest of yours goes through a list by position (`[data, boards, "0", items_page, cursor]`), 0.1.1 read only the first page of each date window and still moved the cursor. 0.1.2 reads every page from there on, so the earlier gap stays. [`repair`](../reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.
 - **A `cursor_path` or `next_url_path` that asks a list for a name stops the run** with `CLY-EXECUTION-CURSOR-PATH-LIST`. Put the position of the item after the list, `"0"` for the first.
 - **OAuth `scopes` are now sent as one field, `scope`.** A server that ignored the old form reads the list now, and may answer `invalid_scope` when the list holds more than you were granted. Correct the list, or take `scopes` out of the manifest.
@@ -27,6 +29,8 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 - `clyote check` opens a DuckDB file or a database destination and exits 2 when it cannot be reached, or when a DuckDB file cannot be written. `--only source` leaves the destination out.
 - `clyote validate` and the start of `clyote serve` refuse a `transform` stage whose `schema` names other columns than its SQL gives. `run` refused it already.
 - `validate manifest` refuses an `add_fields` or record filter template that the run would refuse, and `split_window` with a granularity of no fixed length (`PT0S`, `P1M`).
+- `official` is no longer a name for a new manifest.
+- A `duckdb` file whose `clyote_control_objects` is a view, not a table, is refused.
 
 **What reads differently**
 
@@ -36,6 +40,8 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 - `product.lock` holds every file of a published source, and the first download may create it. Commit it with the manifests.
 - A refused empty overwrite ends with `empty_overwrite_rejected` everywhere. DuckDB gave `execution_failed` and Databricks `empty_overwrite`.
 - A first load of a stream with no record writes an empty table and succeeds; before, it was refused.
+- At a terminal, `export` shows 10 rows of a stream without `--max-records`; it showed 100 of one stream. `--jsonl` keeps 100.
+- `sample` of a stream read in date windows goes on past empty ones, with up to 24 requests more for each stream.
 
 **The network**
 
