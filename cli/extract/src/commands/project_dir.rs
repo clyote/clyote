@@ -34,6 +34,28 @@ pub(crate) fn is_own(dir: &Path) -> bool {
     own().is_some_and(|own| spelled(&own) == spelled(dir))
 }
 
+/// `--dir` as it is read: `~/.clyote` itself (or `CLYOTE_CONFIG_DIR`) is the home place, whose
+/// files are in `config/` below it.
+pub(crate) fn home_place(dir: PathBuf) -> PathBuf {
+    let spelled = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    match own() {
+        Some(own)
+            if own
+                .parent()
+                .is_some_and(|home| spelled(home) == spelled(&dir)) =>
+        {
+            own
+        }
+        _ => dir,
+    }
+}
+
+/// The parser of `--dir`, as [`home_place`] reads it.
+pub(crate) fn dir_parser() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
+    use clap::builder::TypedValueParser as _;
+    clap::builder::PathBufValueParser::new().map(home_place)
+}
+
 /// The folder of a command given no `--dir`: the project one is in or below, else the folder of
 /// one's own. With a config location it is the current folder, as the commands that write a
 /// project refuse one.

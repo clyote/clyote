@@ -58,7 +58,7 @@ enum RemoveCommand {
         #[command(flatten)]
         selector: Selector,
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
-        #[arg(long)]
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
         dir: Option<PathBuf>,
         #[command(flatten)]
         consent: Consent,
@@ -69,7 +69,7 @@ enum RemoveCommand {
         #[arg(id = "name", value_name = "MANIFEST")]
         id: String,
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
-        #[arg(long)]
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
         dir: Option<PathBuf>,
         #[command(flatten)]
         consent: Consent,
@@ -102,7 +102,7 @@ enum RemoveCommand {
         #[arg(long, conflicts_with_all = ["name", "select"])]
         all: bool,
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
-        #[arg(long)]
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
         dir: Option<PathBuf>,
         #[command(flatten)]
         consent: Consent,

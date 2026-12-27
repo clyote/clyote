@@ -27,7 +27,7 @@ const LIMIT: Duration = Duration::from_secs(30);
 pub(crate) struct UpdateArgs {
     /// The project: the directory that holds `pipelines/` and `manifests/`. Without it, the
     /// config location, else the current folder, else the configuration folder.
-    #[arg(long)]
+    #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
     dir: Option<PathBuf>,
 }
 

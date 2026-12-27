@@ -75,7 +75,7 @@ pub(crate) struct ManifestArgs {
     )]
     from: Option<String>,
     /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
-    #[arg(id = "dir", long = "dir", value_name = "DIR", conflicts_with = "out")]
+    #[arg(id = "dir", long = "dir", value_name = "DIR", conflicts_with = "out", value_parser = crate::commands::project_dir::dir_parser())]
     given_dir: Option<PathBuf>,
     /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]

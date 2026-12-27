@@ -35,7 +35,7 @@ pub(crate) enum ShowCommand {
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
         /// config location, else the current folder when it is a project, else your own folder,
         /// `~/.clyote`.
-        #[arg(long)]
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
         dir: Option<PathBuf>,
     },
     /// Show one destination: its write modes, formats and every value its config_schema asks for.

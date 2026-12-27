@@ -26,7 +26,7 @@ pub(crate) struct SubjectArgs {
     #[arg(long, hide = true, conflicts_with = "select")]
     pub(crate) pipeline: Option<PathBuf>,
     /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
-    #[arg(id = "dir", long = "dir", value_name = "DIR")]
+    #[arg(id = "dir", long = "dir", value_name = "DIR", value_parser = crate::commands::project_dir::dir_parser())]
     pub(crate) given_dir: Option<PathBuf>,
     /// A non-secret value of the source, NAME=VALUE. Repeatable.
     #[arg(

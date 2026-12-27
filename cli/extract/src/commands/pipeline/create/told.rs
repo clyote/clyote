@@ -38,10 +38,11 @@ pub(super) fn own_folder_line(done: &Done) -> String {
     } else {
         "Created"
     };
-    format!(
-        "{made} in {} (no project here). For a project in this folder, add --dir .",
-        project_dir::shown(folder)
-    )
+    let folder = project_dir::shown(folder);
+    if clyote_runtime::pipeline_arg::project_root().is_some() {
+        return format!("{made} in {folder}.");
+    }
+    format!("{made} in {folder} (no project here). For a project in this folder, add --dir .")
 }
 
 /// The first line of a creation in a project found above the folder one is in, when it is one.

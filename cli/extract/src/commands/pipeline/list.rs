@@ -11,7 +11,7 @@ pub(crate) struct ListArgs {
     /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
     /// config location, else the current folder when it is a project, else your own folder,
     /// `~/.clyote`.
-    #[arg(long)]
+    #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
     dir: Option<PathBuf>,
 }
 

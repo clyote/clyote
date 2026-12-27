@@ -144,7 +144,7 @@ pub(crate) struct CreateArgs {
     #[arg(long, value_parser = RECORD_AS)]
     record_as: Option<String>,
     /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`. No git command is run.
-    #[arg(id = "dir", long = "dir", value_name = "DIR")]
+    #[arg(id = "dir", long = "dir", value_name = "DIR", value_parser = crate::commands::project_dir::dir_parser())]
     given_dir: Option<PathBuf>,
     /// Where the files are written: `--dir`, else as [`project_dir::unsaid`] says.
     #[arg(skip)]
@@ -241,8 +241,9 @@ impl CreateArgs {
     /// Says where the files are written, when nothing has.
     fn settle_dir(&mut self) {
         if self.dir.as_os_str().is_empty() {
-            self.own = self.given_dir.is_none() && project_dir::is_own(&project_dir::unsaid());
+            // The home place is one, whether `--dir` named it or nothing did.
             self.dir = self.given_dir.clone().unwrap_or_else(project_dir::unsaid);
+            self.own = self.alone.is_none() && project_dir::is_own(&self.dir);
         }
     }
 }
