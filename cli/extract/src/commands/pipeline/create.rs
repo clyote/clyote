@@ -197,6 +197,8 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
+    /// For a Pipeline with no destination: the command that writes it again with one.
+    destination_command: Option<String>,
     /// The published manifest this command brought into the project: its id and version.
     published_manifest: Option<(String, String)>,
     /// The manifest of the source, relative to the project.
@@ -1400,7 +1402,20 @@ fn prepare(
                 .is_some()
         })
         && !destination_block.config.contains_key("control");
+    let destination_command = destination_side.is_none().then(|| {
+        let mut given = args.clone();
+        // A source drafted here is a manifest of the project now: it is named by its id.
+        given.source = given
+            .source
+            .filter(|_| drafted_from.is_none())
+            .or_else(|| Some(source_side.id.clone()));
+        given.stream_path = None;
+        given.destination = Some("local".to_owned());
+        given.force = true;
+        equivalent_command(&given, None, &source_block, &destination_block)
+    });
     let done = Done {
+        destination_command,
         database: told::database_file(
             destination_side.as_ref().map(|side| side.id.as_str()),
             &destination_block.config,

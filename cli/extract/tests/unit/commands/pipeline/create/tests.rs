@@ -669,6 +669,19 @@ fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {
     assert!(command.contains(&format!("--url {URL}")), "{command}");
     assert!(!command.contains("--source "), "{command}");
     assert!(!text.contains(" run shop"), "{text}");
+    // With the command that writes it again with a destination, over the manifest just written.
+    let load = text
+        .split("To load it, give it a destination:")
+        .nth(1)
+        .expect("the way to a destination is said");
+    for word in [
+        "create pipeline shop --source shop",
+        "--destination local",
+        "--force",
+    ] {
+        assert!(load.contains(word), "{load}");
+    }
+    assert!(!load.contains("--url"), "{load}");
 
     // With `--stream NAME=PATH` the URL is the base, as `create manifest` reads it.
     let bundle = Bundle::new();

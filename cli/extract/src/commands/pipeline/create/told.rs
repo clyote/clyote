@@ -234,6 +234,9 @@ fn also_wrote(done: &Done) -> Option<String> {
     })
 }
 
+/// Said before the command that gives a Pipeline with no destination one.
+const LOAD_IT: &str = "To load it, give it a destination:";
+
 /// Which file is which, and the commands that come next.
 pub(super) fn summary(done: &Done) -> String {
     let Done { name, source, .. } = done;
@@ -264,6 +267,9 @@ pub(super) fn summary(done: &Done) -> String {
     );
     if done.destination.is_some() {
         text.push_str(&format!("  {CLI} run {target}{flag}\n"));
+    }
+    if let Some(command) = &done.destination_command {
+        text.push_str(&format!("{LOAD_IT}\n  {command}\n"));
     }
     if done.needs_control_place {
         text.push_str(&format!("{}\n", control_place()));
@@ -321,6 +327,9 @@ pub(super) fn summary_steps(done: &Done) -> String {
     ));
     if done.destination.is_some() {
         text.push_str(&format!("    {CLI} run {target}{flag}\n"));
+    }
+    if let Some(command) = &done.destination_command {
+        text.push_str(&format!("    {LOAD_IT}\n      {command}\n"));
     }
     if done.needs_control_place {
         text.push_str(&format!("    {}\n", control_place()));
