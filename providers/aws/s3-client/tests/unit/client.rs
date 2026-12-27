@@ -1,5 +1,5 @@
-//! What the client puts on the wire: the URL carries the encoding the signature is over, and a
-//! listing has one deadline.
+//! What the client puts on the wire: the URL carries the encoding the signature is over, a listing
+//! has one deadline, and a conditional request that met a concurrent write is a failure.
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -207,6 +207,14 @@ fn missing() -> String {
     response("404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>")
 }
 
+fn concurrent_write() -> String {
+    response(
+        "409 Conflict",
+        "",
+        "<Error><Code>ConditionalRequestConflict</Code></Error>",
+    )
+}
+
 /// A store on a loopback port that answers each request head with what `answer` returns.
 fn serve(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Heads) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
@@ -285,6 +293,67 @@ fn a_copy_names_its_source_and_destination_in_the_same_encoding() {
         head_value(&heads[1], "x-amz-copy-source"),
         Some(format!("/bkt/{source}").as_str())
     );
+}
+
+#[test]
+fn a_concurrent_write_is_a_store_failure_and_never_a_success_or_a_taken_name() {
+    let generation = generation_of_etag(ETAG).expect("a generation");
+    let (endpoint, _) = serve(|head| {
+        let line = request_line(head);
+        if line.starts_with("HEAD") {
+            found()
+        } else if line.starts_with("GET") {
+            missing()
+        } else {
+            concurrent_write()
+        }
+    });
+    let mut client = S3StorageClient::loopback(&endpoint).expect("loopback S3 client");
+    assert_eq!(
+        client.copy_object_create_only("bkt", "raw", generation, "data", LONG),
+        Err(CommitError::StoreFailure)
+    );
+    assert_eq!(
+        client.delete_generation("bkt", "data", generation, LONG),
+        Err(CommitError::StoreFailure)
+    );
+    assert_eq!(
+        client.compare_exchange_control("bkt", "pointer", None, b"new".to_vec(), LONG),
+        Err(CommitError::StoreFailure)
+    );
+    assert_eq!(
+        client.put("bkt", "data", b"x".to_vec(), LONG),
+        Err(ExecutionError::Http)
+    );
+}
+
+#[test]
+fn a_concurrent_write_on_a_multipart_completion_aborts_the_upload_and_fails() {
+    let (endpoint, heads) = serve(|head| {
+        let line = request_line(head);
+        if line.starts_with("POST") && line.contains("?uploads=") {
+            response(
+                "200 OK",
+                "",
+                "<InitiateMultipartUploadResult><UploadId>id</UploadId></InitiateMultipartUploadResult>",
+            )
+        } else if line.starts_with("PUT") {
+            found()
+        } else if line.starts_with("DELETE") {
+            response("204 No Content", "", "")
+        } else {
+            concurrent_write()
+        }
+    });
+    let mut client = client_at(S3Config {
+        multipart_threshold_bytes: 1,
+        ..config(Some(&endpoint), true)
+    });
+    assert_eq!(
+        client.put("bkt", "data", b"xy".to_vec(), LONG),
+        Err(ExecutionError::Http)
+    );
+    assert!(lines(&heads)[3].starts_with("DELETE /bkt/data?uploadId=id"));
 }
 
 #[test]
