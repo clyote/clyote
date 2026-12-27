@@ -35,19 +35,31 @@ destination:
 Clyote then writes two folders in your project, the folder above `pipelines/`:
 
 ```text
-control/orders/                                     Clyote's own store: commit pointer, cursor, run records, committed objects
-data/shop-api/orders/20261227T130050Z-1d290a32-0000.parquet   the rows, for you and for other tools
-data/shop-api/order_lines/dt=2026-12-23/20261227T130050Z-1d290a32-0000.parquet
+_clyote/control/orders/                        Clyote's own store: commit pointer, cursor, run records, committed objects
+data/raw/shop-api/orders/20261227T130050Z-1d290a32-0000.parquet   the rows, for you and for other tools
+data/raw/shop-api/order_lines/dt=2026-12-23/20261227T130050Z-1d290a32-0000.parquet
 ```
 
-When `pipelines/` is a symbolic link, the folders stay in the project that holds the link, beside its `settings.yaml`. `CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline of your home config folder (`~/.clyote/config/pipelines/`) uses `~/.clyote`. `create pipeline` writes no `path` and adds `/control/` and `/data/` to `.gitignore`.
+The layout is the same everywhere, in a bucket, a project, the `path` of a `local` destination or the folder of a sample: what is Clyote's own lies in `_clyote/`, and the rows lie in `data/`:
 
-Outside a project, the Pipeline files of any folder reach the same `control/<pipeline id>/`. The first run keeps the folder of its Pipeline file there, and a Pipeline of the same id in another folder is refused (`CLY-DESTINATION-STORE-SHARED`): write `path` in it, with a directory of its own. A renamed or moved folder gets the same refusal; the message names the file to delete to go on with the same state.
+```text
+_clyote/                                      state, history, committed objects, claims
+data/raw/<source or alias>/<table>/           the streams
+data/raw/<source or alias>/_files/<table>/    landed files
+data/transformed/<source or alias>/<table>/   tables of transform stages
+data/enriched/<source or alias>/<table>/      tables of enrich stages
+```
+
+A project or a directory you already have keeps its store where it is (`control/<pipeline id>/`, or the top of its `path`), and a table already published stays where it is (`data/<pipeline id>/<table>/`, `raw/...` in a bucket). The folder of your own, `~/.clyote`, keeps `config/`, `control/` and `data/` beside each other.
+
+When `pipelines/` is a symbolic link, the folders stay in the project that holds the link, beside its `settings.yaml`. `CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline of your home config folder (`~/.clyote/config/pipelines/`) uses `~/.clyote`. `create pipeline` writes no `path` and adds `/_clyote/` and `/data/` to `.gitignore`.
+
+Outside a project, the Pipeline files of any folder reach the same `_clyote/control/<pipeline id>/`. The first run keeps the folder of its Pipeline file there, and a Pipeline of the same id in another folder is refused (`CLY-DESTINATION-STORE-SHARED`): write `path` in it, with a directory of its own. A renamed or moved folder gets the same refusal; the message names the file to delete to go on with the same state.
 
 | What you write | Control state | Readable files |
 |---|---|---|
-| No `path` | `control/<pipeline id>/` | `data/raw/<source>/<table>/` |
-| `path: data` | the directory `path` | `<path>/data/raw/<source>/<table>/` |
+| No `path` | `_clyote/control/<pipeline id>/` | `data/raw/<source>/<table>/` |
+| `path: data` | `<path>/_clyote/` | `<path>/data/raw/<source>/<table>/` |
 
 `<source>` is the name of the source, without `official:` and the version, so a new version of it stays in the folder. `source.alias` in the Pipeline names another one, and it changes only where the files are:
 
@@ -74,25 +86,15 @@ About the readable folders:
 - `<table>` is the stream name, or its `raw_name`. `raw_path` of the Pipeline's `output` takes the place of `<source>`.
 - A file is named `<UTC start of the run that wrote the rows>-<first eight characters of its run id>-<number>.<ext>`. Files published before keep their `part-` names.
 - The table of a `transform` stage lies in `data/transformed/<source>/<table>/`, of an `enrich` stage in `data/enriched/<source>/<table>/`. When a stream of the Pipeline or a table of another stage has that name, it lies in the folder of its stage below that, `data/<step>/<source>/<stage id>/<table>/`. The first publication of the table decides, and the table stays there. A stage that writes `output.raw_path` publishes its tables there. The same holds in a bucket.
-- One layout everywhere, in a bucket, a project, the `path` of a `local` destination:
-
-```text
-data/raw/<source or alias>/<table>/           the streams
-data/raw/<source or alias>/_files/<table>/    landed files
-data/transformed/<source or alias>/<table>/   tables of transform stages
-data/enriched/<source or alias>/<table>/      tables of enrich stages
-```
-
-  A table published by an earlier release stays where it is (`data/<pipeline id>/<table>/`, `raw/...` in a bucket).
 - Files appear after each commit. `append` adds files. `overwrite` writes the new files and then removes the ones they replace, so a reader can see both for a moment. A file is complete once it has its name.
 - The commit pointer is what counts, not the folder. A run that stops after its commit leaves the folder behind, and the next run brings it up to date. A run says what it did: `table <folder>: files added 2, removed 1`.
-- To start a table over, use [`clyote reset state`](../cli.md). If you delete `control/<pipeline id>/` by hand and keep its folder of `data/`, Clyote publishes nothing into a folder that still holds its parts, and replaces no file there: the run says `published_name_taken`; move the folder away and run again, and the whole table is published.
+- To start a table over, use [`clyote reset state`](../cli.md). If you delete `_clyote/control/<pipeline id>/` (or the `control/<pipeline id>/` of an earlier release) by hand and keep its folder of `data/`, Clyote publishes nothing into a folder that still holds its parts, and replaces no file there: the run says `published_name_taken`; move the folder away and run again, and the whole table is published.
 - Clyote removes only files it wrote there. A file you add stays. With `append`, a file you delete does not come back; [`clyote export --out DIR`](../cli.md) writes every row. With `overwrite`, it is written again when the table changes.
 - A name with characters other than letters, digits, `_`, `-`, `.` and `%` is written with `~XX` in their place, so that no name leaves its folder. Two tables whose folders differ only in letter case are refused, because macOS and Windows hold them as one folder.
-- Landed files are not moved: they are under `data/<pipeline id>/_files/<table>/` without `path`, and under `<path>/raw/<pipeline id>/_files/<table>/` with it.
+- Landed files of a new table lie in `data/raw/<source>/_files/<table>/`. Those of a table published before are not moved: `data/<pipeline id>/_files/<table>/` without `path`, `<path>/raw/<pipeline id>/_files/<table>/` with it.
 - In a container the folders are lost when the container ends: write a `path` on a volume, or use a bucket or a database.
 
-**Keep `path` in a Pipeline that has run.** Without it the store is `control/<pipeline id>/`, another directory, and the next run starts from the beginning.
+**Keep `path` in a Pipeline that has run.** Without it the store is another directory, and the next run starts from the beginning.
 
 
 ## Size of a deduplicated table

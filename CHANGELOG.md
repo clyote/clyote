@@ -31,6 +31,7 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `path` in a `gcs`, `s3` or `azure_blob` destination puts the tables in `<bucket>/<path>/<table>/`.
 - `run --json` names the folder of each table in `table_folders`.
 - Domain events wait for the tables only where the document writes `layout: flat_parts`.
+- What Clyote keeps for itself lies in `_clyote/` and the rows in `data/`, also on this machine: a new `local` store is `_clyote/control/<pipeline id>/` in a project and `<path>/_clyote/` for a `path`, and a sample holds `_clyote/` and `data/`. A store already made stays where it is, and a sample of 0.1.3 is read until it expires.
 - A `gcs` or `local` destination writes its committed tables as plain files in data folders without being asked: `layout` can be left out, and `staging` is read and no longer changes anything. A table with `table: iceberg` is not published twice. The store keeps its own copy of the rows under `_clyote/` for now.
 - A published file is named after the run that wrote its rows: `<UTC start of the run>-<first eight characters of the run id>-<number>.<ext>`, such as `20261227T130050Z-1d290a32-0000.parquet`. Files already published under `part-` names keep them.
 

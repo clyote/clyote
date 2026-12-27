@@ -800,7 +800,7 @@ that is too old, the command exits 2 with `CLY-SAMPLE-NOT-FOUND` and names the `
 - With no project folder, for `--source` and for a Pipeline read from a bucket or PostgreSQL: `samples/` in
   `~/.clyote`, or in `CLYOTE_CONFIG_DIR`.
 
-The folders are for your account alone, and hold a `.gitignore` of `*`. There is one sample for each Pipeline
+A sample is laid out as a destination is: its records in `_clyote/`, its rows in `data/raw/<source>/<table>/`, and the tables of its stages in `data/transformed/` and `data/enriched/`. The folders are for your account alone, and hold a `.gitignore` of `*`. There is one sample for each Pipeline
 and for each source (two addresses that differ only in their query are two sources), and a new one replaces it. After 7 days it is not read any more, but **it stays on disk until a `run` deletes
 it**: any `run` of the project, or, in your own folder, the next `run --sample` that keeps a sample there.
 `query` and `export` delete nothing. [`sample` of `settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml)

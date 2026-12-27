@@ -2,7 +2,7 @@
 
 A `type: local` destination writes on your machine, in your project: the rows of each table as files in
 `data/raw/<source>/<table>/`, which any tool reads, and its own store (the commit pointer, the lease,
-the run records, the history and the committed objects) in `control/<pipeline id>/`. The commit protocol
+the run records, the history and the committed objects) in `_clyote/control/<pipeline id>/` (a project of an earlier release keeps its `control/`). The commit protocol
 is the one a GCS destination uses, so a laptop or a CI job gets the same guarantees with no
 bucket, no credentials and no network beyond the source API. A `transform` stage of the same Pipeline reads
 what is committed and writes its own output tables to the same destination ([Derived](#derived-a-transform-stage-reads-that-directory-and-writes-more-tables)).

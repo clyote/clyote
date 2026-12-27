@@ -17,6 +17,9 @@ be read:
   and the landed files of new tables to `data/raw/<source>/_files/<table>/`. Tables already published
   stay where they are. A Pipeline that has committed and finds the folder taken keeps `data/<pipeline id>/` and
   says so. A new Pipeline is refused before it reads the source: give one of the two a `source.alias`.
+- **A new local store lies in `_clyote/`**, beside `data/`: `_clyote/control/<pipeline id>/` in a project, `<path>/_clyote/`
+  for a `path`. A project or a directory you already have keeps its `control/` folder, or the store at the top of its
+  `path`, and goes on from its cursor. 0.1.3 does not read a store that 0.1.4 made.
 - **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
   files keep their names. A reader that matches `part-*` finds none of the new ones: match by extension.
 - **Domain events** of a Pipeline that writes `layout: flat_parts` still go out after its rows are in `data/`.
