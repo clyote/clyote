@@ -9,6 +9,7 @@ use clyote_core::transform::{Tool, stages};
 use clyote_runtime::companion::{self, TRANSFORM, forward};
 use clyote_runtime::exit::EXIT_NOT_STARTED;
 use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, shell_word};
+use clyote_runtime::suggest;
 use serde_json::Value;
 
 #[derive(clap::Args)]
