@@ -501,7 +501,11 @@ fn current_at(place: &Place, key: &Key, now: DateTime<Utc>) -> Result<Option<Fou
     let Some(mut record) = read_record(&folder)? else {
         return Ok(None);
     };
-    mark_changed(&mut record);
+    let named = match key {
+        Key::Pipeline(path) => Some(path.as_path()),
+        _ => None,
+    };
+    mark_changed(&mut record, named);
     let expired = is_expired(&record, place.keep_days, now);
     Ok(Some(Found {
         folder: candidate::resolved(&folder),
@@ -569,7 +573,7 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
         .map_err(|_| unsafe_at(&folder, "holds a Pipeline that cannot be read"))?;
     only_writes_in(&document, &folder.join(STORE))?;
     let record = record.map(|mut record| {
-        mark_changed(&mut record);
+        mark_changed(&mut record, pipeline);
         record
     });
     Ok(Opened {
@@ -996,7 +1000,8 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Refusal> {
 #[cfg(unix)]
 fn open_file(path: &Path) -> io::Result<File> {
     use rustix::fs::{Mode, OFlags};
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    // A pipe opens at once, to be refused, instead of waiting for a writer.
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
     Ok(File::from(rustix::fs::open(path, flags, Mode::empty())?))
 }
 
@@ -1015,6 +1020,9 @@ fn read_file(path: &Path, max: u64) -> Result<Option<Vec<u8>>, Refusal> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(cannot(path, "be opened", &error)),
     };
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Err(unsafe_at(path, "is not a file"));
+    }
     let mut bytes = Vec::new();
     file.take(max + 1)
         .read_to_end(&mut bytes)
@@ -1054,11 +1062,17 @@ fn read_current(key_folder: &Path) -> Result<Option<String>, Refusal> {
         .ok_or_else(|| unsafe_at(&path, "does not name a sample"))
 }
 
-fn mark_changed(record: &mut Record) {
-    if let Some(sampled) = &record.pipeline {
+/// Says whether the Pipeline the command was given, `named`, differs from the one sampled. Only
+/// that one is read: an agent can write `sample.json`, so a path in it names nothing to open.
+fn mark_changed(record: &mut Record, named: Option<&Path>) {
+    if let (Some(sampled), Some(named)) = (&record.pipeline, named) {
+        let named = candidate::resolved(named);
         // The file itself: the derived document may be held at its path.
-        record.pipeline_changed =
-            fs::read(&sampled.path).is_ok_and(|bytes| sha256_hex(&bytes) != sampled.sha256);
+        record.pipeline_changed = named == sampled.path
+            && matches!(
+                read_file(&named, MAX_DOCUMENTS_BYTES),
+                Ok(Some(bytes)) if sha256_hex(&bytes) != sampled.sha256
+            );
     }
 }
 

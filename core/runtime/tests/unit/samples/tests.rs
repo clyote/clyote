@@ -387,6 +387,40 @@ fn remove_deletes_the_sample_of_one_key_or_all() {
 }
 
 #[test]
+fn a_path_written_in_sample_json_is_never_read() {
+    let scratch = Scratch::new();
+    let elsewhere = scratch.0.join("elsewhere");
+    fs::write(&elsewhere, "a file of the user").unwrap();
+    let writing = started(&scratch);
+    let folder = writing.folder().to_path_buf();
+    let mut sampled = record(1);
+    sampled.pipeline = Some(PipelineFile {
+        path: elsewhere,
+        sha256: "0".to_owned(),
+    });
+    writing.finish(sampled).unwrap();
+    assert!(!in_use(&scratch).unwrap().record.pipeline_changed);
+    let opened = open(&folder, Some(&scratch.pipeline())).unwrap();
+    assert!(!opened.record.unwrap().pipeline_changed);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_the_area_is_refused_and_not_waited_for() {
+    let scratch = Scratch::new();
+    let folder = finished(&scratch, 1);
+    let record = folder.join(RECORD);
+    fs::remove_file(&record).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&record)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let refusal = current(&scratch.place(), &scratch.key()).unwrap_err();
+    assert_eq!(refusal.code, UNSAFE, "{}", refusal.message);
+}
+
+#[test]
 fn a_changed_pipeline_file_is_said() {
     let scratch = Scratch::new();
     let file = scratch.pipeline();
