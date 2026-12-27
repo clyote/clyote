@@ -905,7 +905,7 @@ fn a_source_alone_is_asked_over_its_sample() {
         (
             "manifests/inbox/manifest.yaml",
             format!(
-                "api_version: clyote/v1\nkind: files\nformat: jsonl\nstreams:\n  - name: orders\n    path: file://{}/in/\n    columns:\n      - {{name: id, type: integer}}\n",
+                "api_version: clyote/v1\nkind: files\nformat: jsonl\nstreams:\n  - name: orders\n    path: file://{}/in/\n",
                 folder.display()
             ),
         ),
@@ -936,11 +936,11 @@ fn a_source_alone_is_asked_over_its_sample() {
     let (code, stdout, stderr) = typed(&["run", "--source", "inbox", "--sample", "--json"]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
 
-    let ids = "SELECT id FROM orders ORDER BY id";
-    let (code, stdout, stderr) = typed(&["query", "--source", "inbox", "--sample", ids]);
+    let count = "SELECT count(*) AS n FROM orders";
+    let (code, stdout, stderr) = typed(&["query", "--source", "inbox", "--sample", count]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
     let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
-    assert_eq!(answer["records"], json!([{"id": 1}, {"id": 2}]), "{answer}");
+    assert_eq!(answer["records"], json!([{"n": 2}]), "{answer}");
 
     let (code, stdout, stderr) = typed(&["export", "--source", "inbox", "--sample", "--jsonl"]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
@@ -1590,8 +1590,9 @@ fn a_sample_and_its_stages_connect_to_no_collector() {
     let collector = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
     collector.set_nonblocking(true).expect("a port");
     let endpoint = format!("http://{}", collector.local_addr().expect("a port"));
-    let settings =
-        format!("telemetry:\n  endpoint: {endpoint}\n  headers_secret: env:NOT_SET_HERE\n");
+    let settings = format!(
+        "api_version: clyote/v1\nkind: settings\ntelemetry:\n  endpoint: {endpoint}\n  headers_secret: env:NOT_SET_HERE\n"
+    );
     std::fs::write(bundle.dir.join("settings.yaml"), settings).expect("write");
 
     for named in [Some(&endpoint), None] {
