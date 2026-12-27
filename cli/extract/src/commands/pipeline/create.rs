@@ -344,7 +344,7 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
     }
 }
 
-const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores. With a destination that keeps the state of its runs elsewhere (a database or a bucket), `.env` is read only when asked: `clyote run <id> --dotenv`.\n";
+const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores.\n";
 
 /// The refusal of a source type this build lacks; `message` names its Cargo feature.
 fn type_not_compiled(message: String) -> Vec<Problem> {
@@ -424,7 +424,14 @@ fn prepare(
     }
     args.name = Some(id.clone());
     // The look at the API reads the `.env` of the project written to, never that of a scratch one.
-    clyote_core::secrets::dotenv::pin(&args.dir);
+    // A source with no Pipeline reads that of the current folder, and with no project there, also
+    // that of the folder of one's own.
+    match std::env::current_dir().ok().filter(|_| alone.is_some()) {
+        Some(here) => {
+            clyote_core::secrets::dotenv::pin_for_source(&here, !project_dir::is_project(&here))
+        }
+        None => clyote_core::secrets::dotenv::pin(&args.dir),
+    }
     // Refused before any question, as the installation would refuse it at the end.
     if alone.is_none() && args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(

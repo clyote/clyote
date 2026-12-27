@@ -7,6 +7,11 @@ How to move a deployment to a newer Clyote and how to go back.
 - **A script that creates a project in an empty directory adds `--dir .`.** Without it, outside a project,
   `create pipeline` and `create manifest` now write into your own folder, `~/.clyote`
   ([where `create` writes](../reference/cli.md#where-create-writes)). In a project nothing changes.
+- **A `.env` in the project is now read also when the destination is remote.** A test key left there is used by a
+  run that writes to a shared destination and moves its cursors, where 0.1.3 stopped and asked for `--dotenv`.
+  Look at the `.env` of each folder that runs jobs, and of each image built with `COPY .`. The log of a run that
+  takes a value from the file has the line `From .env: NAME (file)`, or the `clyote_dotenv_used` event. A variable
+  that is set still wins, and `CLYOTE_DOTENV=off` keeps a job from reading the file.
 
 ## From 0.1.2 to 0.1.3
 

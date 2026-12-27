@@ -142,6 +142,7 @@ const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),
     ("clyote_notify_not_delivered", "core/core/src/product.rs"),
     ("clyote_secret_expiring", "core/core/src/product.rs"),
+    ("clyote_dotenv_used", "core/core/src/product.rs"),
     ("clyote_source_downloaded", "core/core/src/product.rs"),
     (
         "clyote_telemetry_settings_secret_unavailable",
@@ -223,6 +224,10 @@ const EVENT_KEYS_WITHOUT_LITERAL: &[(&str, &str)] = &[
     (
         "cli/extract/src/commands/official.rs",
         "the constant `SOURCE_DOWNLOADED`, which HELPER_EVENTS lists",
+    ),
+    (
+        "core/runtime/src/dotenv_note.rs",
+        "the constant `DOTENV_USED`, which HELPER_EVENTS lists",
     ),
 ];
 

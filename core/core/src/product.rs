@@ -192,6 +192,8 @@ pub mod event {
     pub const NOTIFY_NOT_DELIVERED: &str = "clyote_notify_not_delivered";
     /// A secret of a Pipeline expires within 14 days, or its date has passed.
     pub const SECRET_EXPIRING: &str = "clyote_secret_expiring";
+    /// A command took the value of a variable the process did not have from a `.env`.
+    pub const DOTENV_USED: &str = "clyote_dotenv_used";
     /// A command downloaded a published manifest the project did not hold.
     pub const SOURCE_DOWNLOADED: &str = "clyote_source_downloaded";
     /// The headers of the collector of `settings.yaml` could not be read.

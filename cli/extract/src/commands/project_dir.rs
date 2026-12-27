@@ -12,7 +12,7 @@ use super::source_index::MANIFEST_FILE;
 
 /// Whether `folder` is a project: it holds what `run` reads of the folder one is in, `pipelines/`
 /// or a manifest under `manifests/`.
-fn is_project(folder: &Path) -> bool {
+pub(crate) fn is_project(folder: &Path) -> bool {
     let manifests = folder.join(MANIFESTS);
     folder.join(PIPELINES).is_dir()
         || manifests.join(clyote_core::official::FOLDER).is_dir()

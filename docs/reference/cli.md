@@ -935,14 +935,16 @@ directory for a Pipeline kept there, such as `~/.clyote/.env`.
   Nothing is expanded. A line of another shape is ignored, with a warning that gives its number.
 - Only the names the Pipeline references are taken. Nothing enters the environment, and a variable that is
   set wins, even when it is empty. A value of only spaces or line breaks counts as missing.
-- The file is read while the run's state is on this machine: a `local`, `duckdb` or `devnull` destination,
-  none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it: a command
-  that misses a variable the file holds says so and prints that `run`, and `create pipeline` prints its next
-  commands with `--dotenv`.
-- `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it, and set to
-  `always` does what `--dotenv` does, also for `clyote enrich` and `clyote ops`, which have no such
-  option. `0`, `false`, `no` and `never` also mean `off`, in any letter case. Any other word is warned
-  about, and the file is not read.
+- The file is read whatever the destination and wherever the run's state is kept. A source tried with no
+  Pipeline (`--source`) takes the `.env` of the current folder and, where that folder is no project, the one of
+  the configuration directory for the names the first does not hold.
+- When a value was taken from the file, one line on standard error names the variables and the file, never a
+  value: `From .env: STRIPE_API_KEY (/home/you/shop/.env)`. With `--json` or JSON logs it is the
+  `clyote_dotenv_used` event. `--quiet` leaves it out. A `.env` that a scheduled job or a container finds in its
+  folder shows in its log this way.
+- `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it; `0`, `false`, `no`
+  and `never` mean the same, in any letter case. `--dotenv` and `CLYOTE_DOTENV=always` are accepted and change
+  nothing. Any other word is warned about, and the file is not read.
 - Only a regular file of text, at most 1 MiB, is read; a pipe, a directory or a file the command cannot
   open is warned about. A file that other users can read is warned about too.
 - A command started by `clyote mcp` takes only the names the server was given with `--secret-env`, from `.env` as from the environment.

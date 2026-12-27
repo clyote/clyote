@@ -37,6 +37,7 @@ pub mod config_location;
 pub mod consent;
 #[cfg(feature = "derived")]
 pub mod derived;
+pub mod dotenv_note;
 #[cfg(feature = "events")]
 pub mod events;
 pub mod exit;

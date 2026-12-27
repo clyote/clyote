@@ -59,8 +59,8 @@ pub const CONFIG_SNAPSHOT: &str = "CLYOTE_CONFIG_SNAPSHOT";
 pub const PIPELINE_FILE: &str = "CLYOTE_PIPELINE_FILE";
 /// A file of local secrets, for a run on a developer's machine.
 pub const LOCAL_SECRETS_FILE: &str = "CLYOTE_LOCAL_SECRETS_FILE";
-/// `off` to never read the project's `.env`, `always` to read it even when the run's state is not
-/// on this machine; a server and `--dotenv` set it for the children they start.
+/// `off` to never read the project's `.env`; a server sets it for the children it starts. `always`
+/// is accepted and changes nothing.
 pub const DOTENV: &str = "CLYOTE_DOTENV";
 /// The only names a process may take from a `.env`, separated by commas; set and empty, none.
 /// `clyote mcp` sets it for the children it starts, from its `--secret-env`.

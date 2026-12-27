@@ -884,11 +884,10 @@ fn a_value_too_short_for_the_mcp_server_is_said_to_be_so() {
     assert_eq!(api.requests(), 0, "{text}");
 }
 
-/// With the state elsewhere `.env` is read only when asked, and the way to write the key there
-/// says so.
+/// With the state elsewhere `.env` is read all the same, so a missing key is said as anywhere.
 #[cfg(feature = "gcs")]
 #[test]
-fn a_hint_to_write_in_the_env_file_says_how_it_is_read_when_the_state_is_elsewhere() {
+fn a_missing_key_names_the_env_file_also_when_the_state_is_elsewhere() {
     let api = Api::start(401);
     let (project, _) = Project::new(&api, "bearer");
     edit_pipeline(&project, |document| {
@@ -899,15 +898,16 @@ fn a_hint_to_write_in_the_env_file_says_how_it_is_read_when_the_state_is_elsewhe
     });
     let text = failed(&project.run(&["run", "orders"], &[]));
     assert!(text.contains(VARIABLE), "{text}");
-    assert!(text.contains("`--dotenv`"), "{text}");
+    assert!(text.contains("in the project's `.env`"), "{text}");
+    assert!(!text.contains("--dotenv"), "{text}");
     assert_eq!(api.requests(), 0, "{text}");
 }
 
-/// A secret that `.env` holds, and that the run does not read because its state is elsewhere, is
-/// said to be there, with the command that reads it: at `create`, and at `run`.
+/// A secret that `.env` holds is read whatever the destination, and the command says which names it
+/// took from the file, never their values.
 #[cfg(feature = "gcs")]
 #[test]
-fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
+fn a_secret_of_the_env_file_is_read_for_a_remote_destination_and_said() {
     let api = Api::start(401);
     let (project, _) = Project::new(&api, "bearer");
     project.dot_env(&format!("{VARIABLE}={KEY}\n"));
@@ -937,7 +937,9 @@ fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
         &[],
     ));
     assert!(
-        created.contains("clyote run shared --dotenv") && !created.contains(KEY),
+        created.contains("clyote run shared")
+            && !created.contains("--dotenv")
+            && !created.contains(KEY),
         "{created}"
     );
     std::fs::write(&manifest, local).unwrap();
@@ -947,13 +949,18 @@ fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
             "config": {"bucket": "made-up-bucket", "format": "jsonl"},
         });
     });
+    // `sample` reads the source alone: the destination is not reached.
     let before = api.requests();
-    let text = failed(&project.run(&["run", "orders"], &[]));
-    let said = format!(
-        "{VARIABLE} is in `.env`, which is not read for this destination. Run: clyote run orders --dotenv"
-    );
-    assert!(text.contains(&said), "{text}");
-    assert!(!text.contains("Set it, then run"), "{text}");
+    let text = failed(&project.run(&["sample", "orders"], &[]));
+    assert!(text.contains(&format!("From .env: {VARIABLE} (")), "{text}");
     no_key_in(&text);
-    assert_eq!(api.requests(), before, "{text}");
+    assert!(api.requests() > before, "{text}");
+    // Nothing of the file is said when the level leaves it out, or the variable is set.
+    for (arguments, environment) in [
+        (&["sample", "orders", "--quiet"][..], &[][..]),
+        (&["sample", "orders"][..], &[(VARIABLE, KEY)][..]),
+    ] {
+        let text = failed(&project.run(arguments, environment));
+        assert!(!text.contains("From .env"), "{arguments:?}: {text}");
+    }
 }

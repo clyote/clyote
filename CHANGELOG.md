@@ -16,10 +16,12 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `clyote query NAME` with no `SELECT` names the tables there are and gives an example.
 - `create pipeline` with no `--destination` prints the command that gives the Pipeline one.
 - `clyote list sources` lists what `clyote list manifests` lists.
+- A command that takes a value from a `.env` says so in one line on standard error, with the names and the file and never a value; with `--json` or JSON logs it is the `clyote_dotenv_used` event. `--quiet` leaves it out.
 
 ### Changed
 
 - `create pipeline` and `create manifest` without `--dir`, outside a project, write into your own folder, `~/.clyote` (or `CLYOTE_CONFIG_DIR`), and say so. They wrote into the current directory before. In a project, and with `--dir`, nothing changes. To start a project in an empty directory, give `--dir .` ([where `create` writes](docs/reference/cli.md#where-create-writes)).
+- The `.env` of the project is always read, whatever the destination and wherever the run's state is kept; it was read only with `--dotenv` when the state was not on this machine. `--dotenv` and `CLYOTE_DOTENV=always` are accepted and change nothing. `serve` still never reads it, and `CLYOTE_DOTENV=off` still keeps every command from it ([secrets from `.env`](docs/reference/cli.md#secrets-from-env)).
 
 ### Fixed
 

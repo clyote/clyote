@@ -135,9 +135,10 @@ pub(crate) struct Cli {
     /// Print hashes and memory estimates in the lines for people too.
     #[arg(long, global = true, help_heading = GLOBAL)]
     verbose: bool,
-    /// Read the project's `.env` also when the run's state is not on this machine. `serve` never
+    /// Accepted, and changes nothing: the project's `.env` is read without it. `serve` never
     /// reads it.
     #[arg(long, global = true, help_heading = GLOBAL)]
+    #[allow(dead_code, reason = "scripts that pass it keep working")]
     dotenv: bool,
     /// Read pipelines and manifests from a folder, or from the version published at a `gs://`,
     /// `s3://`, `az://` or `postgres://` address. Overrides `CLYOTE_CONFIG_LOCATION`.
@@ -922,9 +923,6 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     let _copy = config_location::Cleanup;
     config_location::set_flag(cli.config_location.clone());
     config_location::set_quiet(cli.quiet || view::program_asked());
-    if cli.dotenv {
-        clyote_core::secrets::dotenv::ask();
-    }
     // The exporters start once per process: through the wrapper for a command it observes, through
     // a downloading `create manifest` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
@@ -935,6 +933,8 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             clyote_core::product::binary::CLI,
             env!("CARGO_PKG_VERSION"),
         );
+        // Said before the exporters of the guard above end.
+        let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
         return clyote_runtime::cli::run_observed(telemetry, || dispatch(cli));
     }
     // A sample sends no telemetry: not even the log export is started for one.
@@ -945,6 +945,8 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             env!("CARGO_PKG_VERSION"),
         )
     });
+    // Said before the log export above ends.
+    let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
     dispatch(cli)
 }
 

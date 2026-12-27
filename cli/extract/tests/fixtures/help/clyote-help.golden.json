@@ -52,7 +52,7 @@
       "value_type": "boolean",
       "required": false,
       "repeatable": false,
-      "help": "Read the project's `.env` also when the run's state is not on this machine. `serve` never reads it"
+      "help": "Accepted, and changes nothing: the project's `.env` is read without it. `serve` never reads it"
     },
     {
       "long": "--config-location",

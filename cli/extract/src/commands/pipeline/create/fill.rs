@@ -414,12 +414,6 @@ pub(super) fn to_fill_lines(done: &Done) -> String {
     } else {
         format!("`.env` in {}", done.dir.display())
     };
-    let connector = done.destination.as_deref().unwrap_or_default();
-    let place = if clyote_core::secrets::dotenv::withheld_for(connector) {
-        format!("{file} is read only with --dotenv here, as the run's state is not on this machine")
-    } else {
-        format!("or as NAME=value lines of {file}")
-    };
     let values: String = done
         .to_fill
         .iter()
@@ -432,5 +426,7 @@ pub(super) fn to_fill_lines(done: &Done) -> String {
             )
         })
         .collect();
-    format!("\nSet before running, as environment variables ({place}):\n{values}")
+    format!(
+        "\nSet before running, as environment variables (or as NAME=value lines of {file}):\n{values}"
+    )
 }
