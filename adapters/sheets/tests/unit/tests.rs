@@ -123,7 +123,7 @@ fn drive(plan: &Value, responses: Vec<HttpResponse>) -> Run {
             deadline: Duration::from_secs(3600),
             token: FakeToken,
         };
-        read_selected(&mut reader, plan, &[0])
+        read_selected(&mut reader, plan, &[0], None)
     };
     Run {
         result,
@@ -385,7 +385,7 @@ fn drive_grid(batch: u64, rows: u64, filled: &[u64], most_values: usize) -> Grid
             deadline: Duration::from_secs(3600),
             token: FakeToken,
         };
-        read_selected(&mut reader, &compiled("Orders", &["id"], batch), &[0])
+        read_selected(&mut reader, &compiled("Orders", &["id"], batch), &[0], None)
     };
     (result, http.requests, sink.pages)
 }
@@ -565,4 +565,53 @@ fn column_letters_extend_past_z() {
     assert_eq!(column_letter(27), "AA");
     assert_eq!(column_letter(702), "ZZ");
     assert_eq!(column_letter(703), "AAA");
+}
+
+/// [`drive_grid`] with a sample that may take `sample_rows` rows.
+fn sample_grid(batch: u64, rows: u64, filled: &[u64], sample_rows: usize) -> GridRun {
+    let mut http = GridHttp {
+        rows,
+        cells: filled.iter().map(|row| (*row, row.to_string())).collect(),
+        most_values: usize::MAX,
+        requests: 0,
+    };
+    let mut clock = FakeClock { slept: Vec::new() };
+    let mut sink = FakeSink::default();
+    let result = {
+        let mut reader = Reader {
+            http: &mut http,
+            clock: &mut clock,
+            sink: clyote_core::protect::SourceSink::new(
+                &mut sink,
+                &clyote_core::protect::UNPROTECTED,
+            ),
+            lease: None,
+            cancellation: None,
+            deadline: Duration::from_secs(3600),
+            token: FakeToken,
+        };
+        let plan = compiled("Orders", &["id"], batch);
+        read_selected(&mut reader, &plan, &[0], Some(sample_rows))
+    };
+    (result, http.requests, sink.pages)
+}
+
+#[test]
+fn a_sample_takes_its_rows_of_a_tab_and_says_that_it_was_cut() {
+    let filled: Vec<u64> = (2..=101).collect();
+    let (result, requests, pages) = sample_grid(10, 101, &filled, 15);
+    let report = result.unwrap().report;
+    assert_eq!(ids(&pages), (2..=16).collect::<Vec<_>>());
+    assert!(report.incomplete_streams.contains(&0));
+    // The tabs, the header and the two batches that fill the sample.
+    assert_eq!(requests, 4);
+}
+
+#[test]
+fn a_tab_that_ends_within_the_sample_is_read_whole() {
+    let (result, _, pages) = sample_grid(10, 1000, &[2, 3, 4], 3);
+    let report = result.unwrap().report;
+    assert_eq!(ids(&pages), [2, 3, 4]);
+    // The empty rows of the grid are not rows left unread.
+    assert!(report.incomplete_streams.is_empty());
 }

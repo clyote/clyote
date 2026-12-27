@@ -2112,3 +2112,34 @@ fn an_xlsx_integer_is_read_digit_by_digit() {
     // One past the last integer of 64 bits is a rounded number, not the last integer.
     assert_ne!(column(&["9223372036854775808"]), [json!(i64::MAX)]);
 }
+
+#[test]
+fn a_sample_stops_after_its_rows_and_says_that_the_stream_was_cut() {
+    let store = MemStore::default();
+    let object = |from: u32| {
+        (from..from + 400)
+            .map(|id| format!("{{\"id\":{id}}}\n"))
+            .collect::<String>()
+            .into_bytes()
+    };
+    for (name, from) in [("a", 0), ("b", 400), ("c", 800)] {
+        store.put(&format!("landing/{name}.jsonl"), object(from));
+    }
+    let document = json!({
+        "api_version": "clyote/v1",
+        "kind": "files",
+        "format": "jsonl",
+        "streams": [{"name": "orders", "path": "gs://bucket/landing/"}],
+    });
+
+    let (sink, outcome) =
+        execute_mem(&document, &store, Mode::Sample { pages: 1 }).expect("a sample");
+    assert_eq!(sink.records[&0].len(), 512);
+    assert_eq!(outcome.report.records, 512);
+    assert!(outcome.report.incomplete_streams.contains(&0));
+
+    let (sink, outcome) =
+        execute_mem(&document, &store, Mode::Sample { pages: 3 }).expect("a sample");
+    assert_eq!(sink.records[&0].len(), 1200);
+    assert!(outcome.report.incomplete_streams.is_empty());
+}

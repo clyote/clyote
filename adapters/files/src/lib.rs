@@ -45,7 +45,7 @@ use clyote_core::execution::{
 };
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceObjectStore, SourceRunContext, SourceStreamDefinition,
+    SourceObjectStore, SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use serde_json::{Map, Value, json};
 
@@ -780,7 +780,13 @@ fn execute_steps(
         let mut short_rows = 0_usize;
         let mut short_files = 0_usize;
         let mut first_short = None;
+        // The rows a sample may still take of the stream; a run takes them all.
+        let mut room = TableSample::of(mode, limits).rows();
         for object in pending {
+            if room == Some(0) {
+                outcome.report.note_incomplete_sample(index);
+                break;
+            }
             if cancellation.is_some_and(|cancellation| cancellation.is_cancelled()) {
                 return Err(ExecutionError::Cancelled);
             }
@@ -874,10 +880,18 @@ fn execute_steps(
                 let _ = sink.typed_page(index, &RecordBatch::new_empty(object_schema.clone()))?;
             }
             for batch in &batches {
+                let taken = room.map_or(batch.num_rows(), |room| room.min(batch.num_rows()));
+                if taken < batch.num_rows() {
+                    outcome.report.note_incomplete_sample(index);
+                    if taken == 0 {
+                        break;
+                    }
+                }
+                room = room.map(|room| room - taken);
                 total_emitted = emit_batch(
                     (&mut sink, &mut outcome.report),
                     index,
-                    (batch, &json, &mut replaced),
+                    (&batch.slice(0, taken), &json, &mut replaced),
                     limits.records,
                     total_emitted,
                 )?;
