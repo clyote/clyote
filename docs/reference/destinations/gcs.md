@@ -63,7 +63,9 @@ With `path` in the destination, the tables go to `<bucket>/<path>/<table>/`, exa
 
 ```yaml
 destination:
-  type: gcs
-  bucket: my-bucket
-  path: warehouse/shop
+  manifest: gcs
+  config:
+    bucket: my-bucket
+    path: warehouse/shop
+    format: parquet
 ```

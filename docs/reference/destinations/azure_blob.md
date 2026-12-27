@@ -197,11 +197,15 @@ behavior of a real account.
 
 ## A path of your own for the tables
 
-With `path` in the destination, the tables go to `<bucket>/<path>/<table>/`, exactly as written: no `data/` is added. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
+With `path` in the destination, the tables go to `<container>/<path>/<table>/`, exactly as written: no `data/` is added. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
 
 ```yaml
 destination:
-  type: azure_blob
-  container: my-bucket
-  path: warehouse/shop
+  manifest: azure_blob
+  config:
+    account: examplestorage
+    container: my-container
+    auth: workload_identity
+    path: warehouse/shop
+    format: parquet
 ```

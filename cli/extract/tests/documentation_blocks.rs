@@ -42,8 +42,25 @@ fn pages() -> Vec<PathBuf> {
     found
 }
 
-/// The Pipeline documents of a page, each with the line of its fence.
-fn pipelines(text: &str) -> Vec<(usize, Value)> {
+/// The pages of the destinations that write files: a `destination` block shown alone there is a
+/// complete one.
+const DESTINATION_PAGES: &[&str] = &["azure_blob.md", "gcs.md", "local.md", "s3.md"];
+
+/// A Pipeline around a `destination` block that a page shows alone.
+fn around(destination: &Value) -> Value {
+    json!({
+        "api_version": "clyote/v1",
+        "kind": "pipeline",
+        "id": "destination-example",
+        "source": {"manifest": "shop", "network": {"allow_hosts": ["stub.example.com"]}},
+        "streams": [{"name": "orders"}],
+        "destination": destination,
+    })
+}
+
+/// The Pipeline documents of a page, each with the line of its fence; with `destinations`, also
+/// its `destination` blocks, each in a Pipeline.
+fn pipelines(text: &str, destinations: bool) -> Vec<(usize, Value)> {
     let mut found = Vec::new();
     let mut open: Option<(usize, String)> = None;
     for (index, line) in text.lines().enumerate() {
@@ -51,7 +68,11 @@ fn pipelines(text: &str) -> Vec<(usize, Value)> {
             None if line.trim_end() == "```yaml" => open = Some((index + 1, String::new())),
             Some(_) if line.trim_end() == "```" => {
                 let (line, body) = open.take().unwrap();
-                if body.contains("kind: pipeline\n") {
+                if destinations && body.starts_with("destination:\n") {
+                    let document: Value = serde_saphyr::from_str(&body)
+                        .unwrap_or_else(|error| panic!("line {line} does not parse: {error}"));
+                    found.push((line, around(&document["destination"])));
+                } else if body.contains("kind: pipeline\n") {
                     let document: Value = serde_saphyr::from_str(&body)
                         .unwrap_or_else(|error| panic!("line {line} does not parse: {error}"));
                     if document.get("kind") == Some(&json!("pipeline")) {
@@ -236,7 +257,9 @@ fn every_pipeline_the_pages_show_validates_offline() {
     for page in pages() {
         let text = fs::read_to_string(&page).unwrap();
         let name = page.strip_prefix(&root).unwrap().display().to_string();
-        for (line, pipeline) in pipelines(&text) {
+        let destinations = name.contains("reference/destinations/")
+            && DESTINATION_PAGES.iter().any(|page| name.ends_with(page));
+        for (line, pipeline) in pipelines(&text, destinations) {
             check(&name, line, &pipeline, &mut outcome);
         }
     }
