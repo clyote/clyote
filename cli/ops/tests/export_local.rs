@@ -1018,6 +1018,23 @@ fn a_sample_is_exported_as_loaded_rows_are_and_says_that_it_is_one() {
     );
     assert_eq!(note["sample"]["rows"], 3);
 
+    // A reader that leaves before the rows, as `head` does: the program is told all the same.
+    let mut left = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
+        .arg("export")
+        .arg("--pipeline")
+        .arg(fixture.pipeline_path())
+        .args(["--sample-folder", folder, "--jsonl", "--json"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run clyote export");
+    drop(left.stdout.take());
+    let left = left.wait_with_output().expect("clyote export ends");
+    let stderr = String::from_utf8_lossy(&left.stderr);
+    assert_eq!(left.status.code(), Some(0), "{stderr}");
+    let note: Value = serde_json::from_str(stderr.trim()).expect("one line about the sample");
+    assert_eq!(note["sample"]["rows"], 3, "{stderr}");
+
     let out = fixture.out_dir("out-sample");
     let written = sample(&["--out", out.to_str().unwrap(), "--json"]);
     let report: Value = serde_json::from_slice(&written.stdout).unwrap();

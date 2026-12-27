@@ -1288,7 +1288,7 @@ fn export_to_jsonl<S: CommitControlPort>(
                     break;
                 }
                 // A reader that closed the pipe asked for no more rows: the export ends.
-                Err(_) if reader_gone => return Ok(ExitCode::from(EXIT_SUCCESS)),
+                Err(_) if reader_gone => return reader_left(args, json),
                 Err(_) if write_failed => {
                     return Err(emit_error(
                         args,
@@ -1314,6 +1314,21 @@ fn export_to_jsonl<S: CommitControlPort>(
     finish_rows(stdout, &streams, args, json)
 }
 
+/// Ends an export whose reader closed the pipe before the last row. A program is still told that
+/// the rows are of a sample; standard error may be gone with the pipe, which is nothing to report.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn reader_left(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
+    if json && let Some(sample) = &args.sample {
+        let note = serde_json::json!({
+            "severity": "INFO",
+            "message": sample.line(),
+            "sample": sample.to_json(),
+        });
+        let _ = writeln!(io::stderr(), "{note}");
+    }
+    Ok(ExitCode::from(EXIT_SUCCESS))
+}
+
 /// Draws the table when one was asked for, ends the output and says what was left.
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn finish_rows(
@@ -1332,7 +1347,7 @@ fn finish_rows(
     match drawn.and_then(|()| stdout.flush()) {
         Ok(()) => {}
         Err(error) if clyote_runtime::result::reader_closed(&error) => {
-            return Ok(ExitCode::from(EXIT_SUCCESS));
+            return reader_left(args, json);
         }
         Err(_) => {
             return Err(emit_error(
