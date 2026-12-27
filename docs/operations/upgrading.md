@@ -31,6 +31,8 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 - `validate manifest` refuses an `add_fields` or record filter template that the run would refuse, and `split_window` with a granularity of no fixed length (`PT0S`, `P1M`).
 - `official` is no longer a name for a new manifest.
 - A `duckdb` file whose `clyote_control_objects` is a view, not a table, is refused.
+- `validate` refuses a Pipeline of a DuckDB source that keeps one row for each key and does not declare its cursor column in `output.schema` as an integer, date or timestamp, and `serve` does not start while its project holds one. Such a run failed before, except into SQL Server: declare the column there.
+- With `record_as: json` on `local`, `gcs`, `s3` or Azure Blob Storage, an appending Pipeline whose source has two streams of one name with different keys can be refused at its next run, before a row is written, as each stream now has a schema of its own. Give the Pipeline a new destination path, where it reads from the start.
 
 **What reads differently**
 
