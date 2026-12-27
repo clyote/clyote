@@ -933,7 +933,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         );
         return clyote_runtime::cli::run_observed(telemetry, || dispatch(cli));
     }
-    let _logs = (!own).then(|| {
+    // A sample sends no telemetry: not even the log export is started for one.
+    let sample = matches!(&cli.command, Command::Run { args, .. } if args.of_a_sample());
+    let _logs = (!own && !sample).then(|| {
         clyote_runtime::telemetry::LogExport::from_environment(
             clyote_core::product::binary::CLI,
             env!("CARGO_PKG_VERSION"),

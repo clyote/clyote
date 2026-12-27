@@ -297,6 +297,11 @@ pub(crate) fn hosted_run_args(
 pub(super) const YES_ALONE: &str = "`--yes` goes with `--all` or with `--source`.";
 
 impl RunArgs {
+    /// Whether this is a sample, which starts no exporter.
+    pub(crate) fn of_a_sample(&self) -> bool {
+        self.sample
+    }
+
     /// Why these options do not go together, when they do not.
     pub(super) fn usage_refusal(&self) -> Option<&'static str> {
         let extracts = self.parts.is_empty() || self.parts.contains(&Part::Extract);

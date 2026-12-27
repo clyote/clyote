@@ -34,6 +34,7 @@ pub fn take_settings_collector(pipeline: &Path) -> bool {
     // A command that `clyote mcp` started takes its collector from the server's environment only:
     // an agent can write the file, and a collector is sent the headers the file names.
     if crate::cli::started_by_mcp()
+        || switched_off(std::env::var("OTEL_SDK_DISABLED").ok().as_deref())
         || COLLECTOR.get().is_some()
         || ENDPOINT_VARIABLES.iter().any(|name| set(name))
     {
@@ -67,6 +68,12 @@ pub fn take_settings_collector(pipeline: &Path) -> bool {
             headers,
         })
         .is_ok()
+}
+
+/// Whether `OTEL_SDK_DISABLED` switches the telemetry off: the headers of a collector that
+/// takes nothing are not read.
+fn switched_off(value: Option<&str>) -> bool {
+    value.is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
 }
 
 /// The `key=value` pairs of a value written as `OTEL_EXPORTER_OTLP_HEADERS` is.

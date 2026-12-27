@@ -405,17 +405,29 @@ pub fn validate_saying(tool: &Tool, args: &[OsString]) -> (ToolValidation, Strin
     if let Err(message) = verify(tool, &located) {
         return (ToolValidation::Failed(message), String::new());
     }
-    run_validate(&located, args)
+    run_validate(&located, args, &[])
 }
 
-/// Run `<surface> validate <args>...` with stdout/stderr captured and bounded.
-pub fn validate_program(located: &Located, args: &[OsString]) -> ToolValidation {
-    run_validate(located, args).0
+/// Run `<surface> validate <args>...` with stdout/stderr captured and bounded, and `variables`
+/// added to its environment.
+pub fn validate_program(
+    located: &Located,
+    args: &[OsString],
+    variables: &[(&str, &str)],
+) -> ToolValidation {
+    run_validate(located, args, variables).0
 }
 
-fn run_validate(located: &Located, args: &[OsString]) -> (ToolValidation, String) {
+fn run_validate(
+    located: &Located,
+    args: &[OsString],
+    variables: &[(&str, &str)],
+) -> (ToolValidation, String) {
     let mut command = located.command();
-    command.arg("validate").args(args);
+    command
+        .arg("validate")
+        .args(args)
+        .envs(variables.iter().copied());
     match output_with_candidate(&mut command) {
         Ok(output) if output.status.success() => {
             let said = bounded(String::from_utf8_lossy(&output.stdout).into_owned());

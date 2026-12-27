@@ -1581,3 +1581,42 @@ fn validate_names_the_columns_that_the_sql_and_the_schema_do_not_share() {
     );
     assert!(bundle.source.seen().is_empty(), "{said}");
 }
+
+/// A sample sends no telemetry: no process of it connects to a collector, whether the
+/// environment names one or `settings.yaml` does, and no header of one is looked for.
+#[test]
+fn a_sample_and_its_stages_connect_to_no_collector() {
+    let bundle = Bundle::new("sample-quiet", "SELECT id, name FROM items", "string", "");
+    let collector = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    collector.set_nonblocking(true).expect("a port");
+    let endpoint = format!("http://{}", collector.local_addr().expect("a port"));
+    let settings =
+        format!("telemetry:\n  endpoint: {endpoint}\n  headers_secret: env:NOT_SET_HERE\n");
+    std::fs::write(bundle.dir.join("settings.yaml"), settings).expect("write");
+
+    for named in [Some(&endpoint), None] {
+        let mut command = bundle.command(&[
+            "run",
+            "--sample",
+            "--pipeline",
+            "pipelines/items/pipeline.yaml",
+        ]);
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("OTEL_") {
+                command.env_remove(name);
+            }
+        }
+        command
+            .env("HOME", bundle.dir.join("home"))
+            .env("NO_PROXY", "127.0.0.1");
+        if let Some(endpoint) = named {
+            command.env("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
+        }
+        let output = command.output().expect("the binary starts");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        assert!(!stderr.contains("clyote_telemetry_"), "{stderr}");
+        let connected = collector.accept().map(|(_, from)| from);
+        assert!(connected.is_err(), "{connected:?} {stderr}");
+    }
+}

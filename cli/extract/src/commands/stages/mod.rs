@@ -118,7 +118,8 @@ pub(crate) fn check_served(pipeline: &Path, listed: &[String]) -> Result<Vec<Str
                 tool,
                 after: Vec::new(),
             };
-            check(&step, pipeline).map_err(|(code, message)| format!("{message}\n{code}"))?;
+            check(&step, pipeline, false)
+                .map_err(|(code, message)| format!("{message}\n{code}"))?;
         }
     }
     Ok(left)
@@ -297,8 +298,12 @@ fn name(step: &Step) -> String {
     format!("Stage {} ({})", step.id, step.tool.key())
 }
 
-/// Finds the tool of `step` and has it check the stage offline.
-fn check(step: &Step, pipeline: &Path) -> Result<Located, (&'static str, String)> {
+/// What the process of a stage of a sample is given: no exporter starts in it, and none reads
+/// the headers of a collector.
+const NO_TELEMETRY: (&str, &str) = ("OTEL_SDK_DISABLED", "true");
+
+/// Finds the tool of `step` and has it check the stage offline; `sample` when the run is one.
+fn check(step: &Step, pipeline: &Path, sample: bool) -> Result<Located, (&'static str, String)> {
     let located = verbs::surface(step)?;
     let arguments = [
         OsString::from("--pipeline"),
@@ -306,7 +311,8 @@ fn check(step: &Step, pipeline: &Path) -> Result<Located, (&'static str, String)
         OsString::from("--stage"),
         OsString::from(&step.id),
     ];
-    match companion::validate_program(&located, &arguments) {
+    let variables: &[_] = if sample { &[NO_TELEMETRY] } else { &[] };
+    match companion::validate_program(&located, &arguments, variables) {
         companion::ToolValidation::Passed => Ok(located),
         companion::ToolValidation::Skipped(why) => Err((
             companion::START_FAILED,
@@ -395,7 +401,7 @@ pub(crate) fn run(
     // Every tool this run needs is found and accepts its stage before anything is sent.
     let mut programs = Vec::new();
     for step in stages.listed(args).filter(|step| stages.runs(step, args)) {
-        match check(step, pipeline) {
+        match check(step, pipeline, args.sample) {
             Ok(located) => programs.push((step.id.clone(), located)),
             Err((code, message)) => {
                 console.err(&message);
@@ -1055,7 +1061,7 @@ fn execute(
         command
             .arg(clyote_runtime::samples::OPTION)
             .arg(folder)
-            .env("OTEL_SDK_DISABLED", "true");
+            .env(NO_TELEMETRY.0, NO_TELEMETRY.1);
     }
     if args.max_runs != 1 {
         command.arg("--max-runs").arg(args.max_runs.to_string());
