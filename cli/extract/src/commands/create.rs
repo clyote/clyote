@@ -1,11 +1,11 @@
 //! `clyote create`: a pipeline, a manifest or a stage.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Subcommand;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 
-use super::{manifest, pipeline, source, source_index};
+use super::{manifest, pipeline, project_dir, source, source_index};
 use clyote_core::official::{self, SourceName};
 
 /// The two examples `create pipeline --help` ends with.
@@ -74,9 +74,9 @@ pub(crate) struct ManifestArgs {
         ]
     )]
     from: Option<String>,
-    /// The project: the directory that holds `manifests/` and `pipelines/`.
-    #[arg(long, default_value = ".", conflicts_with = "out")]
-    dir: PathBuf,
+    /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
+    #[arg(id = "dir", long = "dir", value_name = "DIR", conflicts_with = "out")]
+    given_dir: Option<PathBuf>,
     /// Say what would be written, and write nothing. The manifest goes to standard output.
     #[arg(long)]
     plan: bool,
@@ -130,12 +130,47 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     }
 }
 
+/// The project `create manifest` writes: `--dir`, else as [`project_dir::unsaid`] says, then
+/// said before anything, with the folder made. `--out` names its own file, so nothing changes for
+/// it.
+fn manifest_dir(args: &ManifestArgs, json: bool) -> Result<PathBuf, String> {
+    if let Some(dir) = &args.given_dir {
+        return Ok(dir.clone());
+    }
+    if args.flags.out.is_some() {
+        return Ok(PathBuf::from("."));
+    }
+    let dir = project_dir::unsaid();
+    if project_dir::is_own(&dir) && !args.plan {
+        if !json {
+            eprintln!(
+                "No project here: the files go to {}. For a project in this folder, add --dir .",
+                project_dir::shown(&dir)
+            );
+        }
+        project_dir::make_own().map_err(|_| format!("{} cannot be made.", dir.display()))?;
+    }
+    Ok(dir)
+}
+
 fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
+    // A refusal of the words comes first, so that nothing is made or said for it.
+    let writes = args.published().is_some()
+        || args.from.is_some()
+        || args.name_alone().is_none() && (args.flags.id.is_some() || args.from_openapi.is_some());
+    let dir = if writes {
+        match manifest_dir(&args, json) {
+            Ok(dir) => dir,
+            Err(message) => return refused(&message),
+        }
+    } else {
+        project_dir::unsaid()
+    };
     if let Some(argument) = args.published() {
-        return source::pull_command(argument, None, &args.dir, args.flags.force, args.plan, json);
+        return source::pull_command(argument, None, &dir, args.flags.force, args.plan, json);
     }
     if let Some(reference) = args.from.as_deref() {
-        return copy_published(reference, &args, json);
+        return copy_published(reference, &args, &dir, json);
     }
     let nothing = args
         .name_alone()
@@ -145,7 +180,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         from_openapi,
         from_registry: _,
         from: _,
-        dir,
+        given_dir: _,
         plan,
         offline,
         source_value,
@@ -233,7 +268,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
 
 /// `create manifest [MANIFEST] --from official:ID[@VERSION]`: what `--from-registry ID` does, and
 /// under another name when one is given.
-fn copy_published(reference: &str, args: &ManifestArgs, json: bool) -> ExitCode {
+fn copy_published(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) -> ExitCode {
     let refuse = |message: &str| {
         if json {
             refused(&manifest::refusal_as_json(message))
@@ -267,7 +302,7 @@ fn copy_published(reference: &str, args: &ManifestArgs, json: bool) -> ExitCode 
             return refuse(&lines.join("\n"));
         }
     }
-    source::pull_command(&asked, name, &args.dir, args.flags.force, args.plan, json)
+    source::pull_command(&asked, name, dir, args.flags.force, args.plan, json)
 }
 
 /// The refusal of a name with nothing to write a manifest from, with the way to a published

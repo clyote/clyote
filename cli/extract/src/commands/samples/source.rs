@@ -23,6 +23,7 @@ use crate::commands::manifest::openapi;
 use crate::commands::parallel::usage;
 use crate::commands::pipeline::create::{Alone, SourceAlone, SourceRequest, source_alone};
 use crate::commands::pipeline::print_problems;
+use crate::commands::project_dir;
 use crate::commands::run::RunArgs;
 use crate::commands::source;
 use crate::commands::stages::quoted_text;
@@ -156,7 +157,7 @@ pub(crate) fn remembered(asked: &str, project: &Path) -> Option<(String, Remembe
 /// at. `Err` is the exit code of the refusal, already said.
 pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), ExitCode> {
     check_address(asked, json)?;
-    let project = current_folder(json)?;
+    let project = project_dir::of_source(asked, current_folder(json)?);
     let place = area::place_of(None).map_err(|refusal| refusal.exit(json))?;
     let found =
         area::current(&place, &key_of(asked, &project)).map_err(|refusal| refusal.exit(json))?;
@@ -261,7 +262,7 @@ pub(crate) fn look(name: &PipelineName, mut args: SampleArgs, json: bool) -> Exi
         return code;
     }
     let project = match current_folder(json) {
-        Ok(project) => project,
+        Ok(project) => project_dir::of_source(&asked, project),
         Err(code) => return code,
     };
     // A folder that is never made: the files are held in memory at its paths.
@@ -297,7 +298,7 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
         return code;
     }
     let project = match current_folder(json) {
-        Ok(project) => project,
+        Ok(project) => project_dir::of_source(&asked, project),
         Err(code) => return code,
     };
     let place = match area::place_of(None) {

@@ -24,6 +24,8 @@ impl Project {
             let (code, said) = project.run(&[
                 "create",
                 "pipeline",
+                "--dir",
+                ".",
                 name,
                 "--source",
                 "pokeapi",

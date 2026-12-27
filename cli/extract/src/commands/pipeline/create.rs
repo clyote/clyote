@@ -40,6 +40,7 @@ pub(crate) use said::quote;
 use said::{equivalent_command, leaves, so_far};
 use told::{plan_summary, summary, summary_steps};
 
+use crate::commands::project_dir;
 use crate::commands::{
     assets,
     source::{self, SourceManifest},
@@ -138,9 +139,15 @@ pub(crate) struct CreateArgs {
     /// How a record becomes the columns of its table. Default fields: one for each field, objects as JSON.
     #[arg(long, value_parser = RECORD_AS)]
     record_as: Option<String>,
-    /// The project: the directory that holds `manifests/` and `pipelines/`. No git command is run.
-    #[arg(long, default_value = ".")]
+    /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`. No git command is run.
+    #[arg(id = "dir", long = "dir", value_name = "DIR")]
+    given_dir: Option<PathBuf>,
+    /// Where the files are written: `--dir`, else as [`project_dir::unsaid`] says.
+    #[arg(skip)]
     dir: PathBuf,
+    /// Whether they go to the folder of one's own because nobody said where.
+    #[arg(skip)]
+    own: bool,
     /// Replace existing generated files.
     #[arg(long)]
     force: bool,
@@ -167,6 +174,8 @@ struct Done {
     source: String,
     destination: Option<String>,
     dir: PathBuf,
+    /// The files are in the folder of one's own, as `--dir` was not given and this is no project.
+    own: bool,
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
@@ -222,7 +231,18 @@ struct Prepared {
     plan: bool,
 }
 
+impl CreateArgs {
+    /// Says where the files are written, when nothing has.
+    fn settle_dir(&mut self) {
+        if self.dir.as_os_str().is_empty() {
+            self.own = self.given_dir.is_none() && project_dir::is_own(&project_dir::unsaid());
+            self.dir = self.given_dir.clone().unwrap_or_else(project_dir::unsaid);
+        }
+    }
+}
+
 pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
+    args.settle_dir();
     let terminal = std::io::stdin().is_terminal();
     // Offered to a person alone: without one, the same flags write the same files.
     if terminal
@@ -253,6 +273,9 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
                 });
                 if let Some(database) = &done.database {
                     report["database"] = json!(database);
+                }
+                if done.own {
+                    report["dir"] = json!(done.dir);
                 }
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
@@ -292,6 +315,10 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
                     serde_json::to_string_pretty(&report).expect("a creation result serializes")
                 );
             } else {
+                // Where, before anything else: nobody said it.
+                if done.own {
+                    clyote_runtime::outln!("{}", told::own_folder_line(&done));
+                }
                 if let Some(command) = &done.equivalent {
                     clyote_runtime::outln!("The same without questions:\n  {command}");
                 }
@@ -378,6 +405,7 @@ fn prepare(
             "--interactive needs a terminal on stdin.",
         )]);
     }
+    args.settle_dir();
     let asking = !args.yes && terminal;
     let alone = args.alone.clone();
     let from_sample = args.from_sample.clone().filter(|_| asking);
@@ -1207,12 +1235,15 @@ fn prepare(
     {
         wanted.extend(["/control/".to_owned(), "/data/".to_owned()]);
     }
-    let ignored = install::with_lines(
-        &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
-        &wanted,
-    );
-    files.insert(PathBuf::from(".gitignore"), ignored);
-    if !install::has_files_of_its_own(&args.dir) {
+    // The folder of one's own is no repository: it gets what the load reads and nothing else.
+    if !args.own {
+        let ignored = install::with_lines(
+            &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
+            &wanted,
+        );
+        files.insert(PathBuf::from(".gitignore"), ignored);
+    }
+    if !args.own && !install::has_files_of_its_own(&args.dir) {
         for (name, text) in [
             (".gitattributes", "* text=auto eol=lf\n"),
             ("README.md", README),
@@ -1380,6 +1411,7 @@ fn prepare(
         source: source_id,
         destination: args.destination,
         dir: args.dir,
+        own: args.own,
         pipeline: pipeline_relative,
         files: Vec::new(),
         equivalent,
@@ -1444,6 +1476,10 @@ fn write(prepared: Prepared, prompter: &mut dyn Prompter) -> Result<Done, Vec<Pr
         // Stepped back: this run of the questions writes nothing.
         return Err(Vec::new());
     } else {
+        if done.own {
+            project_dir::make_own()
+                .map_err(|_| refused(format!("{} cannot be made.", done.dir.display())))?;
+        }
         // The lock is read again with the project held, so that what another command pinned
         // meanwhile stays.
         let _project = crate::commands::official::lock_project(&done.dir);

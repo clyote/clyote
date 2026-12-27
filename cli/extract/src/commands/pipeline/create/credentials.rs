@@ -4,6 +4,7 @@ use super::super::{
     Files, install,
     interactive::{Prompter, ask_with_attempts},
 };
+use crate::commands::project_dir;
 use clyote_core::secrets::{EnvSecrets, dotenv};
 use std::io::Write;
 use std::path::Path;
@@ -165,6 +166,10 @@ fn keep(root: &Path, variable: &str, key: &str) -> Result<Option<String>, String
             file.display()
         ));
     };
+    let own = project_dir::is_own(root);
+    if own {
+        project_dir::make_own().map_err(failed)?;
+    }
     std::fs::create_dir_all(root).map_err(failed)?;
     if let Some(folder) = file
         .parent()
@@ -180,7 +185,8 @@ fn keep(root: &Path, variable: &str, key: &str) -> Result<Option<String>, String
         Err(_) => return Err(format!("{} cannot be read.", ignore.display())),
     };
     let lines = install::with_lines(&held, &[dotenv::FILE.to_owned()]);
-    if lines != held {
+    // The folder of one's own is no repository: nothing there is ignored by Git.
+    if lines != held && !own {
         install::publish(
             ignore.parent().unwrap_or(root),
             &Files::from([(".gitignore".into(), lines)]),

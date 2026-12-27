@@ -70,8 +70,8 @@ says how, never what. Every command takes the global `--json`.
 | `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
 | `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing but `update.json` in your cache folder ([the daily line](../operations/upgrading.md#the-daily-line)) |
 
-The project is the directory `--dir` names, default the current directory, with `manifests/` and
-`pipelines/` as its children.
+The project is the directory `--dir` names, with `manifests/` and `pipelines/` as its children. Without
+`--dir` it is the current directory when that is a project, else your own folder ([where `create` writes](#where-create-writes)).
 
 A command that loads a Pipeline naming a [published manifest](#published-manifests) the project
 lacks (`validate`, `check`, `sample`, `run`, `show pipeline` and the others) downloads it first into
@@ -266,6 +266,23 @@ With an OpenTelemetry endpoint set, every command above except `help`, `completi
 `outcome` and, for a failure, `code`, and one `clyote_command_finished` event; `run`, `serve` and the download of a published manifest
 keep their own, and `export` reports as `clyote ops`. `sample`, `check` and `list streams` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
 
+## Where create writes
+
+`create pipeline` and `create manifest` write a project:
+
+1. The one `--dir` names.
+2. Without `--dir`, the current directory when it is a project: it holds `pipelines/`, or a manifest under
+   `manifests/`. As `run` does, this looks at the current directory only, not at the ones above it.
+3. Without `--dir` and outside a project, your own folder: `config/` of `~/.clyote`, or of `CLYOTE_CONFIG_DIR`.
+   `run`, `status` and every other command that takes a name look there from any directory, so
+   `clyote run orders` then works where you are. The data goes to `~/.clyote/data`, and a key the command asks
+   for goes to `~/.clyote/.env`. No `README.md`, `.gitattributes` or `.gitignore` is written there. The command
+   says so first: `Created in ~/.clyote (no project here). For a project in this folder, add --dir .`
+
+To start a project in an empty directory, give `--dir .`. `list`, `show`, `remove`, `detect pagination` and
+`infer schema` choose the folder by the same rule. `create stage` writes beside the Pipeline it changes.
+With a [config location](#config-location), `create` is refused as before.
+
 ## clyote create pipeline
 
 A Pipeline connects a source to a destination. At a terminal, this is the whole path:
@@ -372,7 +389,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
 | `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default: an incremental stream with a primary key is `append_deduped`, one row for each key, where the destination has it (beside other streams it says so on its own item of `streams` for `local`, `gcs`, `s3` and `azure_blob`; a database or DuckDB takes one write mode, so there every selected stream must be one); `overwrite` when every stream is a full refresh and the destination has it; else `append`. With `--mode incremental`, or `new` at the question, a stream that can only be read in full is not appended: it is written `overwrite` where each stream has its own write mode, and else is left out of the Pipeline, with the command that makes a Pipeline of those left out. The output says which, and warns when a stream with a key is appended. When that `append` comes with streams read in full, whose rows every run would add again, a warning names them and says what to change; with `--json` and over MCP it is in `warnings`. |
 | `--record-as json\|fields\|flat` | [`destination.record_as`](record-as.md): the columns of the table. Default `fields`, which writes no key. It needs `--destination`. At a terminal it is asked after the destination question, or with `--interactive`, for a destination that offers more than one value. `json` writes no schema for a manifest source. |
-| `--dir PATH` | The project directory; defaults to the current directory. No git command is run. |
+| `--dir PATH` | The project directory ([where `create` writes](#where-create-writes) without it). No git command is run. |
 | `--force` | Replace generated files that already exist. A path that holds a link is always refused. |
 | `--interactive` | Ask for every value the flags did not give, optional ones too. Needs a terminal on stdin. Excludes `--yes`. |
 | `--yes` | Never ask. A missing required value is an error. |
@@ -606,7 +623,7 @@ The same look also tells you once a day, after another command, when something n
 ## Manifest helpers
 
 - `clyote create manifest NAME --url https://<host>/ --stream NAME=PATH` writes a native manifest
-  to `manifests/NAME/manifest.yaml` of the project (`--dir`, default the current directory), and reads
+  to `manifests/NAME/manifest.yaml` of the project (`--dir`; [without it](#where-create-writes), as `create pipeline`), and reads
   the API to complete it, as said below. `--stream` is repeatable. Without it, `--url` is the address of
   one list: `--url https://<host>/v1/orders` writes the stream `orders` over the base URL `https://<host>/v1`,
   and says so. A URL with no path is refused then. With neither `--url` nor `--from-openapi` the command

@@ -33,7 +33,8 @@ pub(crate) enum ShowCommand {
         #[arg(id = "name", value_name = "MANIFEST")]
         target: String,
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
-        /// config location, else the current folder.
+        /// config location, else the current folder when it is a project, else your own folder,
+        /// `~/.clyote`.
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -97,7 +98,7 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
             if is_file(&target) {
                 inspect::file(Path::new(&target), json)
             } else {
-                match super::bundle_dir(dir, json) {
+                match super::project_dir::read(dir, json) {
                     Ok(dir) => source::describe_command(&target, &dir, json),
                     Err(code) => code,
                 }

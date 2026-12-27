@@ -1,4 +1,5 @@
 //! `clyote pipeline list`: the Pipeline files of one bundle, read without contacting anything.
+use crate::commands::project_dir;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::flat_pipelines;
 use clyote_runtime::table;
@@ -8,7 +9,8 @@ use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 #[derive(clap::Args)]
 pub(crate) struct ListArgs {
     /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
-    /// config location, else the current folder.
+    /// config location, else the current folder when it is a project, else your own folder,
+    /// `~/.clyote`.
     #[arg(long)]
     dir: Option<PathBuf>,
 }
@@ -119,7 +121,7 @@ fn read(dir: &std::path::Path, id: &str, relative: &str) -> Option<Listed> {
 }
 
 pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
-    let dir = match super::super::bundle_dir(args.dir.clone(), json) {
+    let dir = match project_dir::read(args.dir.clone(), json) {
         Ok(dir) => dir,
         Err(code) => return code,
     };
@@ -141,6 +143,12 @@ pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
                 .expect("a pipeline list serializes"),
         );
         return ExitCode::from(EXIT_SUCCESS);
+    }
+    if args.dir.is_none() && project_dir::is_own(&dir) && !listed.is_empty() {
+        eprintln!(
+            "Pipelines of {} (no project here):",
+            project_dir::shown(&dir)
+        );
     }
     let rows = listed
         .iter()

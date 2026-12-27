@@ -408,6 +408,9 @@ pub(super) fn to_fill_lines(done: &Done) -> String {
     }
     let file = if done.dir == Path::new(".") {
         "`.env`".to_owned()
+    } else if done.own {
+        let env = clyote_core::secrets::dotenv::file_of(&done.dir);
+        format!("`{}`", crate::commands::project_dir::shown(&env))
     } else {
         format!("`.env` in {}", done.dir.display())
     };

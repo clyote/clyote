@@ -1,6 +1,7 @@
 //! What `create pipeline` says of what it did: the files, what it chose by itself and the commands
 //! that come next.
 use super::{Done, fill::to_fill_lines};
+use crate::commands::project_dir;
 use clyote_core::product::binary::CLI;
 use clyote_core::product::env;
 use clyote_runtime::config_location::{self, Location};
@@ -27,6 +28,30 @@ pub(super) fn database_file(
         std::path::absolute(folder.join(path))
             .map_or_else(|_| path.to_owned(), |path| path.display().to_string()),
     )
+}
+
+/// The first line of a creation in the folder of one's own, which nobody named.
+pub(super) fn own_folder_line(done: &Done) -> String {
+    let folder = done.dir.parent().unwrap_or(&done.dir);
+    let made = if done.planned.is_some() {
+        "Would be created"
+    } else {
+        "Created"
+    };
+    format!(
+        "{made} in {} (no project here). For a project in this folder, add --dir .",
+        project_dir::shown(folder)
+    )
+}
+
+/// `file`, relative to the project, as a person can open it from where they are: whole when the
+/// project is the folder of one's own.
+fn openable(done: &Done, file: &str) -> String {
+    if done.own {
+        project_dir::shown(&done.dir.join(file))
+    } else {
+        file.to_owned()
+    }
 }
 
 /// The files `--plan` would write, and the Pipeline among them.
@@ -61,9 +86,12 @@ fn chosen_lines(done: &Done) -> String {
         };
         lines.push_str(&format!(
             "{brought} the published manifest {id} {version} into {}/\n",
-            done.manifest
-                .rsplit_once('/')
-                .map_or("", |(folder, _)| folder)
+            openable(
+                done,
+                done.manifest
+                    .rsplit_once('/')
+                    .map_or("", |(folder, _)| folder)
+            )
         ));
     }
     if let Some(database) = &done.database {
@@ -196,6 +224,7 @@ fn also_wrote(done: &Done) -> Option<String> {
         })
         .collect();
     others.dedup();
+    let others: Vec<String> = others.iter().map(|file| openable(done, file)).collect();
     (!others.is_empty()).then(|| {
         view::painted(
             &format!("Also wrote: {}", others.join(", ")),
@@ -207,26 +236,22 @@ fn also_wrote(done: &Done) -> Option<String> {
 
 /// Which file is which, and the commands that come next.
 pub(super) fn summary(done: &Done) -> String {
-    let Done {
-        name,
-        source,
-        pipeline,
-        ..
-    } = done;
-    let manifest = &done.manifest;
+    let Done { name, source, .. } = done;
+    let manifest = &openable(done, &done.manifest);
+    let pipeline = &openable(done, &done.pipeline);
     let width = manifest.len().max(pipeline.len());
     let joins = match &done.destination {
         Some(destination) => format!("connects {source} to {destination}"),
         None => format!("reads {source}; it has no destination yet"),
     };
-    let place = if done.dir == Path::new(".") {
+    let place = if done.dir == Path::new(".") || done.own {
         String::new()
     } else {
         format!(" in {}", done.dir.display())
     };
     let chosen = chosen_lines(done);
     let setting = config_location::setting();
-    let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
+    let (target, why) = called(setting.as_deref(), &done.dir, name, &done.pipeline);
     let flag = dotenv_flag(done);
     let also = also_wrote(done).map_or_else(String::new, |line| format!("{line}\n"));
     // A key that is still to set comes before the commands that need it.
@@ -271,10 +296,10 @@ pub(super) fn summary_steps(done: &Done) -> String {
             } else {
                 "Uses"
             },
-            manifest,
+            &openable(done, manifest),
             "(the source)"
         ),
-        view::step_line_out("Wrote", pipeline, &format!("({joins})"))
+        view::step_line_out("Wrote", &openable(done, pipeline), &format!("({joins})"))
     );
     if let Some(line) = also_wrote(done) {
         text.push_str(&format!("    {line}\n"));
@@ -282,7 +307,7 @@ pub(super) fn summary_steps(done: &Done) -> String {
     for line in chosen_lines(done).lines() {
         text.push_str(&format!("    {line}\n"));
     }
-    let place = if done.dir == Path::new(".") {
+    let place = if done.dir == Path::new(".") || done.own {
         String::new()
     } else {
         format!(" in {}", done.dir.display())

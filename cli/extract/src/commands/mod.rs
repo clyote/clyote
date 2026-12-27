@@ -32,6 +32,7 @@ pub(crate) mod official;
 pub(crate) mod open;
 mod parallel;
 pub(crate) mod pipeline;
+pub(crate) mod project_dir;
 mod protected;
 pub(crate) mod publish;
 pub(crate) mod reset;

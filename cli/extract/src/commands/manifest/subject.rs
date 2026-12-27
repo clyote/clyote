@@ -6,6 +6,7 @@
 //! manifest a Pipeline reads gets nothing of it: a secret goes to the host the manifest names.
 //! `-s` names the Pipeline instead.
 use crate::commands::pipeline::{Problem, source_values_of_flags};
+use crate::commands::project_dir;
 use crate::commands::stages::quoted_text as quoted;
 use clyote_core::read_document_value;
 use serde_json::{Value, json};
@@ -24,9 +25,9 @@ pub(crate) struct SubjectArgs {
     /// How one command passes its Pipeline to another.
     #[arg(long, hide = true, conflicts_with = "select")]
     pub(crate) pipeline: Option<PathBuf>,
-    /// The project: the directory that holds `manifests/` and `pipelines/`.
-    #[arg(long, default_value = ".")]
-    pub(crate) dir: PathBuf,
+    /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
+    #[arg(id = "dir", long = "dir", value_name = "DIR")]
+    pub(crate) given_dir: Option<PathBuf>,
     /// A non-secret value of the source, NAME=VALUE. Repeatable.
     #[arg(
         long = "source-value",
@@ -55,11 +56,16 @@ impl SubjectArgs {
         let Some(typed) = self.pipeline.as_deref().and_then(Path::to_str) else {
             return Ok(());
         };
-        if let Some(in_bundle) = pipelines_in(&self.dir.join(PIPELINES)).remove(typed) {
+        if let Some(in_bundle) = pipelines_in(&self.dir().join(PIPELINES)).remove(typed) {
             self.pipeline = Some(in_bundle);
             return Ok(());
         }
         resolve_flag(&mut self.pipeline, command, json)
+    }
+
+    /// The project: `--dir`, else as [`project_dir::unsaid`] says.
+    pub(crate) fn dir(&self) -> PathBuf {
+        self.given_dir.clone().unwrap_or_else(project_dir::unsaid)
     }
 
     /// The manifest of a Pipeline, as that Pipeline reads it.
@@ -68,7 +74,7 @@ impl SubjectArgs {
             name: None,
             select: None,
             pipeline: Some(pipeline),
-            dir: PathBuf::from("."),
+            given_dir: Some(PathBuf::from(".")),
             source_value: Vec::new(),
             source_secret: Vec::new(),
         }
@@ -176,7 +182,7 @@ fn position_words(here: &Path, pipeline: &Path) -> Option<String> {
         return None;
     }
     let mut words = quoted(name);
-    if bundle != here {
+    if bundle != here && !project_dir::is_unsaid(bundle) {
         let shown = bundle.strip_prefix(here).unwrap_or(bundle);
         words.push_str(&format!(" --dir {}", quoted(&shown.display().to_string())));
     }
@@ -223,7 +229,7 @@ pub(crate) fn open(args: &SubjectArgs, quiet: bool) -> Result<Subject, String> {
     if let Some(pipeline) = &args.pipeline {
         let (manifest, merged) = super::pipeline_manifest(pipeline)?;
         if let Some(name) = &args.name
-            && manifest_file(name, &args.dir)?.canonicalize().ok() != manifest.canonicalize().ok()
+            && manifest_file(name, &args.dir())?.canonicalize().ok() != manifest.canonicalize().ok()
         {
             return Err(not_found(format!(
                 "The Pipeline {} does not read the manifest {name}.",
@@ -240,14 +246,14 @@ pub(crate) fn open(args: &SubjectArgs, quiet: bool) -> Result<Subject, String> {
         .name
         .as_deref()
         .ok_or_else(|| not_found("Give the manifest's id or its file.".to_owned()))?;
-    let manifest = manifest_file(name, &args.dir)?;
+    let manifest = manifest_file(name, &args.dir())?;
     // The secrets of the flags are looked for before anything is loaded: the `.env` is this one's.
     clyote_core::secrets::dotenv::manifest_at(&manifest);
     let document =
         read_document_value(&manifest, "source").map_err(|failure| failure.to_string())?;
     let id = document["id"].as_str().unwrap_or(name).to_owned();
     if args.source_value.is_empty() && args.source_secret.is_empty() {
-        let readers = readers(&args.dir, &id);
+        let readers = readers(&args.dir(), &id);
         if let [only] = readers.as_slice() {
             let (read, mut merged) = super::pipeline_manifest(only)?;
             if same_file(&read, &manifest) {

@@ -16,7 +16,7 @@ use clyote_runtime::source_names::{self, Known};
 use clyote_runtime::{config_location, view};
 
 use super::kinds::past_options;
-use super::{official, source, source_index};
+use super::{official, project_dir, source, source_index};
 
 /// How long a refusal waits for the published index.
 #[cfg(feature = "http")]
@@ -34,12 +34,16 @@ pub(crate) fn find(name: &str, project: &Path) -> Known {
         return Known::Not;
     }
     let cache = clyote_core::home::own_folder().map(|own| own.join("cache"));
-    if source::ships(name)
-        || project
+    let holds = |folder: &Path| {
+        folder
             .join("manifests")
             .join(name)
             .join("manifest.yaml")
             .is_file()
+    };
+    if source::ships(name)
+        || holds(project)
+        || project_dir::own().is_some_and(|own| holds(&own))
         || source::newest_held(project, name).is_some()
         || cache.is_some_and(|cache| source::newest_held(&cache, name).is_some())
         || source::is_published(name, true)

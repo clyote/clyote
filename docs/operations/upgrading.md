@@ -2,6 +2,12 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.3 to 0.1.4
+
+- **A script that creates a project in an empty directory adds `--dir .`.** Without it, outside a project,
+  `create pipeline` and `create manifest` now write into your own folder, `~/.clyote`
+  ([where `create` writes](../reference/cli.md#where-create-writes)). In a project nothing changes.
+
 ## From 0.1.2 to 0.1.3
 
 Your Pipelines, manifests, stored state and tables keep working. What a load does is the same: what is new takes

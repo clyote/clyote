@@ -21,7 +21,8 @@ pub(crate) enum ListCommand {
     /// List the source types, the published manifests and the ones under the project's manifests folder.
     Manifests {
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
-        /// config location, else the current folder.
+        /// config location, else the current folder when it is a project, else your own folder,
+        /// `~/.clyote`.
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -62,7 +63,7 @@ pub(crate) enum ListCommand {
 pub(crate) fn run(command: ListCommand, json: bool) -> ExitCode {
     match command {
         ListCommand::Pipelines(args) => pipeline::list::run(&args, json),
-        ListCommand::Manifests { dir } => match super::bundle_dir(dir, json) {
+        ListCommand::Manifests { dir } => match super::project_dir::read(dir, json) {
             Ok(dir) => source::list_command(&dir, json),
             Err(code) => code,
         },

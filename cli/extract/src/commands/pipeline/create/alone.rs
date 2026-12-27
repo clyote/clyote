@@ -87,7 +87,9 @@ impl CreateArgs {
             cursor: Vec::new(),
             write_mode: None,
             record_as: None,
-            dir: alone.project.clone(),
+            given_dir: Some(alone.project.clone()),
+            dir: PathBuf::new(),
+            own: false,
             // Nothing of the project is replaced, as nothing is written to it.
             force: true,
             interactive: false,
