@@ -679,15 +679,18 @@ pub fn select(places: &Places, argument: Option<&str>) -> Selection {
         let path = PathBuf::from(argument);
         // A file here is this file: a bare `--pipeline` word is also looked up in the
         // configuration directory, and `./` keeps the two apart.
-        return Selection::Named(
-            if path.components().count() == 1
-                && (places.project.join(&path).is_file() || path.is_file())
-            {
+        return Selection::Named(if path.is_file() {
+            if path.components().count() == 1 {
                 Path::new(".").join(path)
             } else {
                 path
-            },
-        );
+            }
+        } else if places.project.join(&path).is_file() {
+            // A file of the project above, named from a folder below it.
+            places.project.join(path)
+        } else {
+            path
+        });
     }
     let mut found = places.pipelines();
     match found.remove(argument) {
@@ -724,7 +727,20 @@ fn holds_a_manifest(folder: &Path) -> bool {
             .into_iter()
             .flatten()
             .flatten()
-            .any(|entry| entry.path().join("manifest.yaml").is_file())
+            .any(|entry| is_manifest(&entry.path().join("manifest.yaml")))
+}
+
+/// Whether `path` is a manifest of this program, by its `api_version`: many tools keep a
+/// `manifests/` folder of their own.
+fn is_manifest(path: &Path) -> bool {
+    let version = clyote_core::product::document::API_VERSION;
+    std::fs::read_to_string(path).is_ok_and(|text| {
+        text.lines().any(|line| {
+            line.split(" #")
+                .next()
+                .is_some_and(|code| code.contains("api_version") && code.contains(version))
+        })
+    })
 }
 
 /// The project a command is in: the folder one is in when it is one, as an empty path, else the
@@ -739,7 +755,10 @@ pub fn project_root() -> Option<PathBuf> {
         return None;
     }
     let here = std::env::current_dir().ok()?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    // The current folder is spelled without links, and so is what it is compared with.
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .map(|home| std::fs::canonicalize(&home).unwrap_or(home));
     project_above(&here, home.as_deref())
 }
 
@@ -783,6 +802,15 @@ fn file_system_of(_folder: &Path) -> Option<u64> {
 #[cfg(not(unix))]
 fn of_the_person(_folder: &Path) -> bool {
     true
+}
+
+/// Before something is removed or reset: name the project when it is not the current folder.
+pub fn say_project_above() {
+    if let Some(project) = project_root()
+        && !project.as_os_str().is_empty()
+    {
+        clyote_core::errln!("notice: acting on the project at {}.", project.display());
+    }
 }
 
 pub use clyote_core::secrets::dotenv::config_root;

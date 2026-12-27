@@ -57,6 +57,13 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 - The record of a publication keeps a label only for the runs it still copies, so a long history does not outgrow it.
 - A `local` run that is refused a table folder writes no claim, and a claim left by a Pipeline that committed nothing is taken over.
 - When a `local` store is found both in `_clyote/` and where an earlier release put it, the one in `_clyote/` is used and both are named.
+- A claim is taken over only when the run that made it is over, so that two Pipelines that start at once do not both take a folder. A `path` that spells out another Pipeline's prefix and folders is refused too.
+- A landed file is named on a `path` of one folder; every file of such a stream was skipped.
+- Nothing is asked when `CI` is set, with `--json` or `--quiet`, or when standard error is not a terminal; `run --all --yes` asks nothing in any pipeline.
+- A key is written to `.env` only once only its owner can read the file, and never through a link.
+- `list`, `show` and `remove` of manifests reach those 0.1.3 wrote at the top of `~/.clyote`.
+- A folder is a project by its `manifests/` only when one of them is a Clyote manifest. `remove`, `reset state`, `repair` and `ops clean` name the project when it is not the current folder.
+- A file of a project can be named from a folder below it.
 
 
 ## [0.1.3] - 2026-12-27

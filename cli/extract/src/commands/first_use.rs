@@ -104,7 +104,7 @@ pub(crate) fn not_a_command(args: &[OsString]) -> Option<ExitCode> {
         if format_cli_error(&command, args, &error).2.contains("tip: ") {
             return None;
         }
-        let claim = match find(typed, Path::new("")) {
+        let claim = match find(typed, &crate::commands::project_dir::here()) {
             Known::Source => format!("`{typed}` is a source."),
             Known::Unsure => format!("If `{typed}` is a source:"),
             Known::Not => return None,

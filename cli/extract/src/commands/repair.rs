@@ -126,6 +126,7 @@ pub(crate) fn list(args: ListArgs) -> ExitCode {
 /// telemetry once (`COMMAND_TELEMETRY`); nothing here starts it again, or a repair would be counted
 /// twice.
 pub(crate) fn repair(args: RepairArgs) -> ExitCode {
+    clyote_runtime::pipeline_arg::say_project_above();
     let RepairArgs {
         name,
         mut target,

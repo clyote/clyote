@@ -28,6 +28,9 @@ be read:
 - **The first run asks the bucket whose each folder is.** It is several requests for each table, once: later runs
   read what was decided.
 - **Landed files of a Pipeline that has committed stay where they are.**
+- **What is not detected.** An identity limited to its prefix cannot read markers elsewhere in the bucket. Then a
+  `path` that spells out another Pipeline's prefix and folders is not refused; a table folder nested across two
+  prefixes is not refused with any identity. Give such Pipelines paths that do not overlap.
 - **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
   files keep their names. A reader that matches `part-*` finds none of the new ones: match by extension.
 - **Domain events** of a Pipeline that writes `layout: flat_parts` still go out after its rows are in `data/`.

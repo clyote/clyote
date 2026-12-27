@@ -247,7 +247,7 @@ fn source_answer(kind: &str, typed: &[String]) -> Option<String> {
     if kind != "manifest" || TABLE.iter().any(verb) || config_location::is_set() {
         return None;
     }
-    let claim = match first_use::find(name, Path::new("")) {
+    let claim = match first_use::find(name, &crate::commands::project_dir::here()) {
         Known::Source => format!("`{name}` is a source."),
         Known::Unsure => format!("If `{name}` is a source:"),
         Known::Not => return None,
