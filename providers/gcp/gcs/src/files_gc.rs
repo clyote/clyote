@@ -95,12 +95,21 @@ pub fn files_min_age(min_age: Duration) -> Duration {
     min_age.max(FILES_MIN_AGE_FLOOR)
 }
 
+/// The folder of the landed files of `raw_path`: below `raw/`, or for a `path` of the bucket,
+/// which starts with `/`, below it.
+fn files_folder(raw_path: &str) -> String {
+    match raw_path.strip_prefix('/') {
+        Some(path) => format!("{path}/{FILES_DIRECTORY}/"),
+        None => format!(
+            "{RAW_DIRECTORY}/{}/{FILES_DIRECTORY}/",
+            raw_path.trim_matches('/')
+        ),
+    }
+}
+
 fn files_prefix(target: FilesTarget<'_>, dir: &str) -> String {
     let prefix = target.prefix.trim_matches('/');
-    let folder = format!(
-        "{RAW_DIRECTORY}/{}/{FILES_DIRECTORY}/{dir}/",
-        target.raw_path
-    );
+    let folder = format!("{}{dir}/", files_folder(target.raw_path));
     if prefix.is_empty() {
         folder
     } else {
@@ -111,10 +120,7 @@ fn files_prefix(target: FilesTarget<'_>, dir: &str) -> String {
 /// What follows the files folder of `raw_path` in an object name or a `gs://` URI: the part that
 /// stays the same when the objects are copied to another bucket or prefix.
 fn below_files<'a>(path: &'a str, raw_path: &str) -> Option<&'a str> {
-    let marker = format!(
-        "{RAW_DIRECTORY}/{}/{FILES_DIRECTORY}/",
-        raw_path.trim_matches('/')
-    );
+    let marker = files_folder(raw_path);
     let at = path.rfind(&marker)?;
     (at == 0 || path[..at].ends_with('/')).then(|| &path[at + marker.len()..])
 }

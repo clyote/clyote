@@ -214,6 +214,26 @@ pub fn raw_path_of(destination: &Value, pipeline_id: &str) -> String {
         .to_owned()
 }
 
+/// The destination field of a bucket that says where the tables lie: `<path>/<table>/`, as
+/// written.
+pub const TABLES_PATH_FIELD: &str = "path";
+
+/// The longest `path`.
+const MAX_TABLES_PATH: usize = 1024;
+
+/// Whether `path` can be taken exactly as written: relative, with no empty, `.` or `..` segment,
+/// every segment a folder name as it is, and none of them the hidden area.
+#[must_use]
+pub fn valid_tables_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= MAX_TABLES_PATH
+        && path.split('/').all(|segment| {
+            !matches!(segment, "" | "." | "..")
+                && !segment.eq_ignore_ascii_case(crate::commit::hidden_area::HIDDEN_AREA)
+                && folder_name(segment) == segment
+        })
+}
+
 /// The Pipeline's `source` field that names the folder of its tables.
 pub const SOURCE_ALIAS_FIELD: &str = "alias";
 
@@ -261,7 +281,10 @@ pub fn stream_entry<'a>(
 /// The control path of the owner marker of one folder, `<raw_path>/<raw_name>/` under `data/` or
 /// `raw/`: the first pipeline and stream that publish there.
 pub fn owner_marker_path(raw_path: &str, raw_name: &str) -> String {
-    format!("owners/{raw_path}/{raw_name}.json")
+    format!(
+        "owners/{}/{raw_name}.json",
+        raw_path.trim_start_matches('/')
+    )
 }
 
 /// Why a run may not publish to a raw folder: another pipeline or stream owns it.

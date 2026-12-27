@@ -29,6 +29,8 @@ pub(in crate::commands::serve) struct GcsMaintenance {
     destination: Vec<u8>,
     destination_type: String,
     raw_path: String,
+    /// Where the landed files lie: the destination's `path`, else `raw_path`.
+    files_base: String,
     /// The published streams, when the destination declares `layout: flat_parts`.
     flat_streams: Option<Vec<FlatStream>>,
     /// The streams that land files, and every selected stream key; `None` without a `files` block.
@@ -74,6 +76,7 @@ impl GcsMaintenance {
             destination: loaded.destination_bytes.clone(),
             destination_type: loaded.destination_type.clone(),
             raw_path: loaded.raw_path(),
+            files_base: loaded.files_base(),
             flat_streams,
             file_streams: (!file_streams.is_empty()).then(|| {
                 (
@@ -162,7 +165,7 @@ impl MaintenancePass for GcsMaintenance {
                     target: FilesTarget {
                         pipeline_id: &self.pipeline_id,
                         prefix: &self.prefix,
-                        raw_path: &self.raw_path,
+                        raw_path: &self.files_base,
                         file_streams,
                         selected_keys,
                     },

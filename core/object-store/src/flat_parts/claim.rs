@@ -117,6 +117,7 @@ pub(super) fn create_or_read<D: PublishedObjectPort + ?Sized>(
 pub fn delivery_marker(prefix: &str, folder: &str, dir: &str) -> String {
     let folder = folder
         .split('/')
+        .filter(|segment| !segment.is_empty())
         .map(clyote_core::raw_names::folder_name)
         .collect::<Vec<_>>()
         .join("/");
@@ -321,6 +322,10 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
 #[must_use]
 pub fn candidates(folder: &str, raw_path: &str, pipeline_id: &str) -> Vec<String> {
     let mut found = vec![folder.to_owned()];
+    // A `path` was chosen by hand: it is that folder or none.
+    if folder.starts_with('/') {
+        return found;
+    }
     for next in [raw_path.to_owned(), format!("{folder}_{pipeline_id}")] {
         if !found.contains(&next) {
             found.push(next);

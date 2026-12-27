@@ -134,7 +134,9 @@ pub(super) fn attach_file_landing(
             }
         }
     }
-    let landing = if in_data_folders {
+    let landing = if let Some(path) = raw_path.strip_prefix('/') {
+        execution::FileLanding::below_path(path, streams)
+    } else if in_data_folders {
         execution::FileLanding::in_data_folders(&crate::raw_names::folder_name(raw_path), streams)
     } else {
         execution::FileLanding::new(raw_path, streams)

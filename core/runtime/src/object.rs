@@ -480,10 +480,26 @@ fn claim_tables(
         &streams,
         TIMEOUT,
     );
-    let primary = match loaded.new_data_folder() {
-        Some(folder) if !former => folder.to_owned(),
-        _ => raw_path.clone(),
+    let chosen = loaded.new_data_folder();
+    let recorded = clyote_object_store::flat_parts::published_home(
+        control,
+        &loaded.pipeline_id,
+        &streams,
+        TIMEOUT,
+    );
+    let primary = match (&recorded, chosen) {
+        _ if former => raw_path.clone(),
+        (Some(home), _) => home.clone(),
+        (None, Some(folder)) => folder.to_owned(),
+        (None, None) => raw_path.clone(),
     };
+    if let Some(path) = chosen.and_then(|folder| folder.strip_prefix('/'))
+        && primary.strip_prefix('/') != Some(path)
+    {
+        clyote_core::errln!(
+            "notice: tables already published stay where they are; the destination's path {path} is for new tables."
+        );
+    }
     let committed = control
         .read(
             &clyote_core::commit::pointer_path(&loaded.pipeline_id),

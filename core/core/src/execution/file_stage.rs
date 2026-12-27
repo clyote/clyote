@@ -201,6 +201,14 @@ impl FileLanding {
         }
     }
 
+    /// As [`Self::new`], landing below `<path>/_files/`, a folder of the bucket itself.
+    pub(crate) fn below_path(path: &str, streams: BTreeMap<usize, StreamFiles>) -> Self {
+        Self {
+            area: "",
+            ..Self::new(path, streams)
+        }
+    }
+
     /// The source indices of the streams that land files.
     pub(crate) fn indices(&self) -> Vec<usize> {
         self.streams.keys().copied().collect()
@@ -276,10 +284,13 @@ impl FileLanding {
         now: chrono::DateTime<chrono::Utc>,
     ) -> Option<String> {
         let rendered = render_text(&stream.name_template, config, record, now)?;
-        let name = format!(
-            "{}/{}/{FILES_DIRECTORY}/{}/{rendered}",
-            self.area, self.raw_path, stream.stream_name
+        let mut name = format!(
+            "{}/{FILES_DIRECTORY}/{}/{rendered}",
+            self.raw_path, stream.stream_name
         );
+        if !self.area.is_empty() {
+            name = format!("{}/{name}", self.area);
+        }
         valid_object_name(&name).then_some(name)
     }
 }

@@ -412,8 +412,7 @@ impl<C: StorageClient> ObjectPort for ObjectStore<C> {
         crate::flat_parts::claim::MarkerPort::marker(
             &mut crate::flat_parts::claim::Published(self),
             path,
-            data,
-            replace,
+            op,
             timeout,
         )
         .map_err(|_| ExecutionError::Sink)

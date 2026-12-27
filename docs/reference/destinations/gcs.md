@@ -56,3 +56,14 @@ The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit pat
 - [Iceberg](iceberg.md) (`table: iceberg` on this destination)
 - [Repair](../repair.md)
 - [Read the published tables with BigQuery](../../operations/bigquery-external-table.md) (under `data/<source>/<table>/`)
+
+## A path of your own for the tables
+
+With `path` in the destination, the tables go to `<bucket>/<path>/<table>/`, exactly as written: no `data/` is added. Landed files go to `<path>/_files/<table>/`. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
+
+```yaml
+destination:
+  type: gcs
+  bucket: my-bucket
+  path: warehouse/shop
+```

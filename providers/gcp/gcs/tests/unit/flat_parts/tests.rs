@@ -2501,3 +2501,73 @@ fn a_folder_of_another_pipeline_is_not_written_even_when_its_table_is_empty() {
     );
     assert!(data_keys(&store).is_empty());
 }
+
+#[test]
+fn the_tables_of_a_path_lie_in_it_as_written() {
+    assert_eq!(
+        published_prefix("", Area::Data, "/warehouse/shop", "items"),
+        "warehouse/shop/items/"
+    );
+    assert_eq!(
+        claim::delivery_marker("", "/warehouse/shop", "items"),
+        "_clyote/owners/warehouse/shop/items.json"
+    );
+    let (mut first, mut second) = (store(), store());
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), first.client().clone());
+    claim_as(
+        &mut first,
+        &mut bucket,
+        "a",
+        "here",
+        "/warehouse",
+        &["items"],
+    )
+    .unwrap();
+    claim_as(
+        &mut second,
+        &mut bucket,
+        "b",
+        "there",
+        "/warehouse",
+        &["items"],
+    )
+    .unwrap_err();
+    assert_eq!(claim::candidates("/warehouse", "b", "b"), ["/warehouse"]);
+}
+
+#[test]
+fn a_path_is_refused_beside_the_other_places_and_outside_folder_names() {
+    let base = json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"path":"warehouse/shop"});
+    assert!(codes(&base).is_empty());
+    for (field, value) in [
+        ("prefix", json!("pre")),
+        ("raw_path", json!("shop")),
+        ("path", json!("/warehouse")),
+        ("path", json!("warehouse//shop")),
+        ("path", json!("warehouse/../shop")),
+        ("path", json!("warehouse/_clyote")),
+    ] {
+        let mut wrong = base.clone();
+        wrong[field] = value;
+        assert_eq!(codes(&wrong), ["CLY-DESTINATION-PATH-INVALID"], "{wrong}");
+    }
+}
+
+#[test]
+fn a_table_published_before_path_was_written_keeps_its_folder() {
+    let mut store = store();
+    three_committed(&mut store);
+    publish(&mut store).unwrap();
+    let streams = streams();
+    let mut data = GcsObjectStore::new(BUCKET.to_owned(), store.client().clone());
+    let placed = place_in_data_folder(
+        &mut store,
+        &mut data,
+        target(&streams),
+        "/warehouse",
+        &mut |_, _, _| Ok(()),
+        T,
+    )
+    .unwrap();
+    assert_eq!(placed[0].home, None);
+}

@@ -67,11 +67,11 @@ pub fn load_pipeline_stream(
     let identity = Identity::of(&merged);
     let written = written_of(&merged);
     narrow_to_stream(&mut merged, stream)?;
-    let data_folder = merged.data_folder.clone();
+    let data_folder = (merged.data_folder.clone(), merged.aliased);
     load_merged(merged, selected_only, ports)
         .map(|loaded| identity.apply(loaded))
         .map(|mut loaded| {
-            loaded.data_folder = data_folder;
+            place_folder(&mut loaded, data_folder.clone());
             loaded
         })
         .map_err(|failure| written.locate(failure))
@@ -140,7 +140,7 @@ pub fn load_pipeline_for_source(
     let merged = read_pipeline(path, None)?;
     let identity = Identity::of(&merged);
     let written = written_of(&merged);
-    let data_folder = merged.data_folder.clone();
+    let data_folder = (merged.data_folder.clone(), merged.aliased);
     let loaded = if merged.has_destination {
         load_merged(merged, selected_only, ports)
     } else {
@@ -149,7 +149,7 @@ pub fn load_pipeline_for_source(
     loaded
         .map(|loaded| identity.apply(loaded))
         .map(|mut loaded| {
-            loaded.data_folder = data_folder;
+            place_folder(&mut loaded, data_folder.clone());
             loaded
         })
         .map_err(|failure| written.locate(failure))
@@ -176,14 +176,30 @@ fn load_read(
     require_destination(&merged)?;
     let identity = Identity::of(&merged);
     let written = written_of(&merged);
-    let data_folder = merged.data_folder.clone();
+    let data_folder = (merged.data_folder.clone(), merged.aliased);
     load_merged(merged, selected_only, ports)
         .map(|loaded| identity.apply(loaded))
         .map(|mut loaded| {
-            loaded.data_folder = data_folder;
+            place_folder(&mut loaded, data_folder.clone());
             loaded
         })
         .map_err(|failure| written.locate(failure))
+}
+
+/// Say where the new tables of `loaded` go: the `path` of its destination, else `folder`, the
+/// name the file gives (`aliased`: with `source.alias`).
+fn place_folder(loaded: &mut ValidatedConfiguration, (folder, aliased): (Option<String>, bool)) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let path = crate::destinations::destination_document(&loaded.destination_bytes)
+        .and_then(|destination| crate::destinations::tables_path(&destination));
+    if path.is_some() && aliased {
+        SAID.call_once(|| {
+            crate::errln!(
+                "notice: the tables go to the destination's path: source.alias is not applied to them."
+            );
+        });
+    }
+    loaded.data_folder = path.or(folder);
 }
 
 /// Where the diagnostics of the merged values belong in the file.
@@ -350,6 +366,8 @@ struct PipelineFile {
 struct Merged {
     /// The folder below `data/` the file gives its tables.
     data_folder: Option<String>,
+    /// Whether that folder is one `source.alias` names.
+    aliased: bool,
     source_type: String,
     /// Whether the Pipeline has a `destination` block. Without one the destination values below
     /// are empty and only the source side is read.
@@ -537,6 +555,11 @@ fn read_pipeline_from(
             .map(|mut merged| {
                 merged.under_extract = keys;
                 merged.data_folder = crate::raw_names::data_folder_of(&written);
+                merged.aliased = ["/extract/source", "/source"].iter().any(|source| {
+                    written.pointer(source).is_some_and(|source| {
+                        source.get(crate::raw_names::SOURCE_ALIAS_FIELD).is_some()
+                    })
+                });
                 merged.stage_destination.clone_from(&stage);
                 merged
             })
@@ -689,6 +712,7 @@ fn merged_from_blocks(
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
     Ok(Merged {
         data_folder: None,
+        aliased: false,
         source_type,
         has_destination,
         destination_type,
@@ -829,21 +853,8 @@ pub fn load_stage(
         &[]
     };
     let destination_path = extraction.destination_path.clone();
+    let source_folder = extraction.data_folder.clone();
     let loaded = load_read(extraction, LoadScope::All, None)?;
-    let home = stage_home(
-        &raw,
-        tool,
-        &id,
-        loaded
-            .new_data_folder()
-            .map_or_else(|| loaded.raw_path(), str::to_owned),
-        loaded.raw_names().into_values().collect(),
-    )
-    .of_pipeline(crate::raw_names::ParentTables {
-        pipeline_id: loaded.pipeline_id.clone(),
-        raw_path: loaded.raw_path(),
-        streams: loaded.raw_names(),
-    });
     let mut merged: Value = serde_json::from_slice(&loaded.pipeline_bytes)
         .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     for tool in crate::transform::Tool::ALL {
@@ -876,6 +887,30 @@ pub fn load_stage(
         .transpose()?;
     let read_from = written_to.as_ref().unwrap_or(&destination);
     let target = own.as_ref().unwrap_or(&destination);
+    // The tables of a stage lie in the `path` of what it writes to; without one, beside the
+    // Pipeline's own, in the folder of the source or the raw path the Pipeline writes.
+    let written_raw_path = crate::destinations::destination_document(&loaded.destination_bytes)
+        .is_some_and(|destination| destination.get(crate::raw_names::RAW_PATH_FIELD).is_some());
+    let target_path = crate::destinations::tables_path(target);
+    let folder = target_path
+        .clone()
+        .or_else(|| source_folder.filter(|_| !written_raw_path))
+        .unwrap_or_else(|| loaded.raw_path());
+    let mut home = stage_home(
+        &raw,
+        tool,
+        &id,
+        folder,
+        loaded.raw_names().into_values().collect(),
+    );
+    // A stage with a path of its own does not follow where the Pipeline's tables are.
+    if own.is_none() || target_path.is_none() {
+        home = home.of_pipeline(crate::raw_names::ParentTables {
+            pipeline_id: loaded.pipeline_id.clone(),
+            raw_path: loaded.raw_path(),
+            streams: loaded.raw_names(),
+        });
+    }
     let replacement = (tool == crate::transform::Tool::Transform
         && crate::transform::replaces_tables(entry.value))
     .then(|| crate::transform::Replacement {

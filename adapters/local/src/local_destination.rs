@@ -168,6 +168,10 @@ impl DestinationContract for LocalDestinationContract {
         true
     }
 
+    fn path_is_namespace(&self) -> bool {
+        true
+    }
+
     fn publishes_data_folders(&self) -> bool {
         true
     }
@@ -258,7 +262,7 @@ impl DestinationContract for LocalDestinationContract {
                 OBJECT_FIELDS
                     .iter()
                     .copied()
-                    .filter(|field| !NOT_LOCAL.contains(field))
+                    .filter(|field| !NOT_LOCAL.contains(field) && *field != PATH_FIELD)
                     .chain([PATH_FIELD, LAYOUT_FIELD])
                     .collect()
             })

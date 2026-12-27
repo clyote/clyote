@@ -21,6 +21,14 @@ impl ValidatedConfiguration {
         self.data_folder.as_deref().filter(|_| !written)
     }
 
+    /// The folder the landed files of this Pipeline lie beside: the `path` of its destination,
+    /// else [`Self::raw_path`].
+    pub fn files_base(&self) -> String {
+        crate::destinations::destination_document(&self.destination_bytes)
+            .and_then(|destination| crate::destinations::tables_path(&destination))
+            .unwrap_or_else(|| self.raw_path())
+    }
+
     /// Each selected stream's raw name, by stream key.
     pub fn raw_names(&self) -> BTreeMap<String, String> {
         self.raw_names_where(|_| true)

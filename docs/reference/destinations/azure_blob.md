@@ -194,3 +194,14 @@ Do not put an age-based lifecycle management rule on `_clyote/staging/`. Committ
 
 The unit and emulator tests were not run against Microsoft's service, and no test shows the
 behavior of a real account.
+
+## A path of your own for the tables
+
+With `path` in the destination, the tables go to `<bucket>/<path>/<table>/`, exactly as written: no `data/` is added. Landed files go to `<path>/_files/<table>/`. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
+
+```yaml
+destination:
+  type: azure_blob
+  container: my-bucket
+  path: warehouse/shop
+```

@@ -25,6 +25,7 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 - One published object keeps one name, however often its publication is cut and resumed, and the progress of a publication is saved as it goes. A run publishes within its own deadline; the next run finishes what is left.
 - Two Pipelines can no longer write one data folder: the folder is claimed beside the tables before the source is read, also when their control records are far apart.
+- `path` in a `gcs`, `s3` or `azure_blob` destination puts the tables in `<bucket>/<path>/<table>/`.
 - `run --json` names the folder of each table in `table_folders`.
 - Domain events wait for the tables only where the document writes `layout: flat_parts`.
 - A `gcs` or `local` destination writes its committed tables as plain files in data folders without being asked: `layout` can be left out, and `staging` is read and no longer changes anything. A table with `table: iceberg` is not published twice. The store keeps its own copy of the rows under `_clyote/` for now.

@@ -40,7 +40,7 @@ use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, ObjectRef, StagedListing, StreamView,
     parse_pointer_object, pointer_path, view_len, view_objects_range,
 };
-use clyote_core::raw_names::RawFolderClaim;
+use clyote_core::raw_names::{MarkerOp, RawFolderClaim};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -250,13 +250,20 @@ pub fn published_prefix(prefix: &str, area: Area, raw_path: &str, dir: &str) -> 
     match area {
         Area::Raw => raw_stream_prefix(prefix, raw_path, dir),
         Area::Data => {
+            // A folder written with a leading `/` is one of the bucket itself (`path`).
+            let data = if raw_path.starts_with('/') {
+                ""
+            } else {
+                DATA_AREA
+            };
             let raw_path = raw_path
                 .split('/')
+                .filter(|segment| !segment.is_empty())
                 .map(clyote_core::raw_names::folder_name)
                 .collect::<Vec<_>>()
                 .join("/");
             let dir = clyote_core::raw_names::folder_name(dir);
-            [prefix.trim_matches('/'), DATA_AREA, &raw_path, &dir]
+            [prefix.trim_matches('/'), data, &raw_path, &dir]
                 .into_iter()
                 .filter(|segment| !segment.is_empty())
                 .collect::<Vec<_>>()
@@ -1064,6 +1071,21 @@ pub fn has_record<C: CommitControlPort + ?Sized>(
         read_state(control, pipeline_id, stream, timeout),
         Ok((_, Some(_)))
     )
+}
+
+/// The folder of its own that the record of one of `streams` names.
+pub fn published_home<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    streams: &[FlatStream],
+    timeout: Duration,
+) -> Option<String> {
+    streams.iter().find_map(|stream| {
+        read_state(control, pipeline_id, stream, timeout)
+            .ok()?
+            .0
+            .home
+    })
 }
 
 /// Whether a stream was published before tables had a folder of their own: its record names no

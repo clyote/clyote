@@ -365,7 +365,7 @@ fn collect_files(
         return Err("files_not_configured");
     }
     let selected = loaded.raw_names().into_keys().collect::<Vec<_>>();
-    let raw_path = loaded.raw_path();
+    let raw_path = loaded.files_base();
     let options = clyote_gcs::files_gc::FilesGcOptions {
         min_age: Duration::from_secs(args.min_age_hours * 3600),
         delete: args.delete && removes_files(args.pipeline.as_deref()),
