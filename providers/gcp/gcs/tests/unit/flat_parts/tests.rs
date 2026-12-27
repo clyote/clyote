@@ -2416,3 +2416,88 @@ fn a_publication_that_is_cut_again_and_again_ends() {
 
     assert_eq!(data_keys(&store).len(), 2_500);
 }
+
+fn claim_as(
+    control: &mut Store,
+    data: &mut Store,
+    pipeline_id: &str,
+    control_place: &str,
+    folder: &str,
+    tables: &[&str],
+) -> Result<(), clyote_core::raw_names::RawFolderClaim> {
+    let names = tables
+        .iter()
+        .map(|table| ((*table).to_owned(), (*table).to_owned()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    claim::claim_folder(
+        control,
+        &mut claim::Published(data),
+        claim::Claimant {
+            pipeline_id,
+            prefix: PREFIX,
+            control_place,
+        },
+        folder,
+        &names,
+        &mut |control, owner| claim::owns_nothing(control, owner, T),
+        T,
+    )
+}
+
+#[test]
+fn a_folder_is_one_pipelines_however_far_apart_the_control_records_are() {
+    use clyote_core::raw_names::RawFolderClaim;
+    let (mut first, mut second) = (store(), store());
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), first.client().clone());
+    claim_as(&mut first, &mut bucket, "a", "here", "shop", &["orders"]).unwrap();
+    assert!(matches!(
+        claim_as(&mut second, &mut bucket, "b", "there", "shop", &["orders"]),
+        Err(RawFolderClaim::Owned { .. })
+    ));
+    assert!(matches!(
+        claim_as(&mut second, &mut bucket, "b", "there", "Shop", &["orders"]),
+        Err(RawFolderClaim::LetterCase { .. })
+    ));
+    // The same control place in another bucket refuses nothing.
+    let mut other = GcsObjectStore::new(BUCKET.to_owned(), Shared::default());
+    claim_as(&mut first, &mut other, "b", "here", "shop", &["orders"]).unwrap();
+}
+
+#[test]
+fn a_refused_claim_of_two_tables_takes_neither() {
+    let mut control = store();
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), control.client().clone());
+    claim_as(&mut control, &mut bucket, "a", "there", "shop", &["orders"]).unwrap();
+    claim_as(
+        &mut control,
+        &mut bucket,
+        "b",
+        "here",
+        "shop",
+        &["charges", "orders"],
+    )
+    .unwrap_err();
+    claim_as(&mut control, &mut bucket, "c", "here", "shop", &["charges"]).unwrap();
+}
+
+#[test]
+fn a_claim_whose_owner_committed_nothing_in_the_same_place_is_taken_over() {
+    let mut control = store();
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), control.client().clone());
+    claim_as(&mut control, &mut bucket, "a", "here", "shop", &["orders"]).unwrap();
+    claim_as(&mut control, &mut bucket, "b", "here", "shop", &["orders"]).unwrap();
+    claim_as(&mut control, &mut bucket, "a", "there", "shop", &["orders"]).unwrap_err();
+}
+
+#[test]
+fn a_folder_of_another_pipeline_is_not_written_even_when_its_table_is_empty() {
+    let mut store = store();
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), store.client().clone());
+    claim_as(&mut store, &mut bucket, "other", "there", CONN, &["items"]).unwrap();
+    three_committed(&mut store);
+    assert_eq!(
+        publish(&mut store),
+        Err(clyote_core::raw_names::RAW_FOLDER_OWNED)
+    );
+    assert!(data_keys(&store).is_empty());
+}
