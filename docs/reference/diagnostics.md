@@ -1366,13 +1366,6 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `record_context_missing` | Records arrived for a stream the run had not prepared. | Run again; report it if it repeats. |
 | `staging_invalid` | The temporary rows of the run do not fit what it recorded. | Run again. |
 
-## schedule
-
-| Code | Meaning | Action |
-| --- | --- | --- |
-| `CLY-SCHEDULE-INVALID` | An optional schedule must be a five-field numeric Unix-cron expression (minute hour day-of-month month day-of-week). | Write schedule as five numeric Unix-cron fields: minute hour day-of-month month day-of-week. |
-| `CLY-SCHEDULE-TIME-ZONE-INVALID` | schedule_time_zone is not an IANA name, has no schedule to be read in, or stands beside interval_seconds. | Write an IANA name such as America/Sao_Paulo beside schedule, and without interval_seconds, or remove schedule_time_zone. |
-
 ## sample
 
 | Code | Meaning | Action |
@@ -1381,6 +1374,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SAMPLE-NOT-FOUND` | There is no sample to read, or the last one is older than the days kept. | Make one with clyote run NAME --sample. |
 | `CLY-SAMPLE-REPLACED` | Another sample took the place of this one while it was being read. | Run the command again. |
 | `CLY-SAMPLE-UNSAFE` | The folder of samples is open to other users or holds a link, or a sample would read or write outside itself. | Delete the folder the message names, or close it to other users (chmod 700), and make the sample again. |
+
+## schedule
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-SCHEDULE-INVALID` | An optional schedule must be a five-field numeric Unix-cron expression (minute hour day-of-month month day-of-week). | Write schedule as five numeric Unix-cron fields: minute hour day-of-month month day-of-week. |
+| `CLY-SCHEDULE-TIME-ZONE-INVALID` | schedule_time_zone is not an IANA name, has no schedule to be read in, or stands beside interval_seconds. | Write an IANA name such as America/Sao_Paulo beside schedule, and without interval_seconds, or remove schedule_time_zone. |
 
 ## schema
 
