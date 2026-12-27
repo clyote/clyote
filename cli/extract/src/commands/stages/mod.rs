@@ -564,6 +564,7 @@ fn finish(
             .shown_pipeline
             .as_deref()
             .or(args.pipeline.as_deref())
+            .filter(|_| !args.sample)
             .map(|path| outcome.next_command(path, summary.readable(), tail.query.as_deref()));
     }
     tail.print(console, next);
@@ -663,7 +664,14 @@ fn apply<'a>(
             .map(String::as_str)
             .filter(|id| unfinished.contains(id))
             .collect();
-        let command = |plan| stage_command(&shown, step, plan);
+        // In a sample there is no stage to run alone: the sample is run again.
+        let command = |plan| {
+            if args.sample {
+                format!("{CLI} run {shown} --sample")
+            } else {
+                stage_command(&shown, step, plan)
+            }
+        };
         let Some((_, program)) = programs.iter().find(|(id, _)| *id == step.id) else {
             // Asked only where a stage of this run reads it.
             if stages
@@ -843,13 +851,15 @@ fn apply<'a>(
             (Some(code), None) => format!(" ({code})"),
             (None, _) => String::new(),
         };
-        let extraction = if stages.extracts(args) {
+        let extraction = if stages.extracts(args) && !args.sample {
             " The extraction committed and is not undone."
         } else {
             ""
         };
         // A repeat is offered only where it can end differently.
-        let next = if stopped || held || answer["retryable"] != false {
+        let next = if args.sample {
+            "Run the sample again:".to_owned()
+        } else if stopped || held || answer["retryable"] != false {
             "Run this stage again alone:".to_owned()
         } else {
             let explain = failure
@@ -1039,6 +1049,13 @@ fn execute(
         .arg("--json");
     if !args.backfill.is_empty() {
         command.arg("--backfill").arg(args.backfill.join(","));
+    }
+    // The child reads the derived Pipeline from the folder, and sends no telemetry of it.
+    if let Some(folder) = &args.sample_folder {
+        command
+            .arg(clyote_runtime::samples::OPTION)
+            .arg(folder)
+            .env("OTEL_SDK_DISABLED", "true");
     }
     if args.max_runs != 1 {
         command.arg("--max-runs").arg(args.max_runs.to_string());

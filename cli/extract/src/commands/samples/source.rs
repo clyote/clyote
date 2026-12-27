@@ -1,0 +1,374 @@
+//! `--source`: a source read with no Pipeline. `sample` looks at it, `run --sample` keeps its rows
+//! in a sample of the user's own folder, and `query` and `export` are asked over that sample.
+//!
+//! The files are those `create pipeline` would have written, held in memory
+//! ([`source_alone`]). One sample is kept for each source, and it is found again from the same text
+//! with no network.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clyote_core::candidate;
+use clyote_core::product::command::CLI;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::PipelineName;
+use clyote_runtime::result::Process;
+use clyote_runtime::samples::{self as area, Key, Place, Refusal, Remembered};
+
+use super::{Making, take};
+use crate::commands::execute::SampleArgs;
+use crate::commands::manifest::openapi;
+use crate::commands::parallel::usage;
+use crate::commands::pipeline::create::{Alone, SourceAlone, SourceRequest, source_alone};
+use crate::commands::pipeline::print_problems;
+use crate::commands::run::RunArgs;
+use crate::commands::source;
+use crate::commands::stages::quoted_text;
+use crate::commands::telemetry::Telemetry;
+
+/// The options of `sample` and `run` that read a source with no Pipeline.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub(crate) struct SourceArgs {
+    /// Read a source with no Pipeline: a manifest id, `official:id@x.y.z`, an OpenAPI document or the URL of one list of an API.
+    #[arg(long, value_name = "SOURCE")]
+    pub(crate) source: Option<String>,
+    /// With --source: a non-secret value of it, NAME=VALUE. Repeatable.
+    #[arg(long = "source-value", value_name = "NAME=VALUE", requires = "source")]
+    source_value: Vec<String>,
+    /// With --source: a secret of it, given as a reference: NAME=env:VARIABLE. Repeatable.
+    #[arg(
+        long = "source-secret",
+        value_name = "NAME=REFERENCE",
+        requires = "source"
+    )]
+    source_secret: Vec<String>,
+}
+
+/// The name of the Pipeline a source is read by: its id, or one made of an address or a file.
+pub(crate) fn name_of(asked: &str) -> String {
+    let id = clyote_core::official::id_of(asked);
+    let is_id = !asked.contains("://") && !id.contains(['/', '\\', '.']);
+    let text = if is_id {
+        id
+    } else {
+        let path = asked
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(['/', '\\']);
+        let last = path.rsplit(['/', '\\']).next().unwrap_or_default();
+        last.split('.').next().unwrap_or_default()
+    };
+    let name: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .take(40)
+        .collect();
+    // A manifest drafted from an address may not take the id of a source type.
+    let starts = name.starts_with(|c: char| c.is_ascii_lowercase());
+    if starts && (is_id || !source::ships(&name)) {
+        name
+    } else {
+        format!("source-{name}")
+    }
+}
+
+/// What the sample of `asked` is kept under, decided as `run` reads the source, with no network.
+fn key_of(asked: &str, project: &Path) -> Key {
+    if openapi::is_address(asked) {
+        return Key::Url(bare_address(asked));
+    }
+    let file = project.join(asked);
+    let path_like = asked.contains(['/', '\\'])
+        || [".json", ".yaml", ".yml"]
+            .iter()
+            .any(|end| asked.ends_with(end));
+    if path_like && file.is_file() {
+        return Key::Url(candidate::resolved(&file).to_string_lossy().into_owned());
+    }
+    let id = clyote_core::official::id_of(asked);
+    // A plain id the project holds means the project's file.
+    let mine = project.join("manifests").join(id);
+    if asked == id && source::source_type(id).is_none() && mine.join("manifest.yaml").is_file() {
+        return Key::Manifest(candidate::resolved(&mine));
+    }
+    Key::Official(id.to_owned())
+}
+
+/// The place and the key of the sample of the source `asked`, of the project at `project`.
+pub(crate) fn of_source(asked: &str, project: &Path) -> Result<(Place, Key), Refusal> {
+    Ok((area::place_of(None)?, key_of(asked, project)))
+}
+
+/// An address without its user, password and query.
+fn bare_address(address: &str) -> String {
+    let address = address.split(['?', '#']).next().unwrap_or_default();
+    let Some((scheme, rest)) = address.split_once("://") else {
+        return address.to_owned();
+    };
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    format!("{scheme}://{host}{path}")
+}
+
+/// The refusal of a command with `--source` that has no sample to work on.
+pub(crate) fn needs_pipeline(asked: &str, json: bool) -> ExitCode {
+    let name = name_of(asked);
+    let asked = quoted_text(asked);
+    Refusal::new(
+        area::SOURCE_NEEDS_PIPELINE,
+        format!(
+            "A source alone has no Pipeline to run or to read what was loaded. Make one: `{CLI} create pipeline {name} --source {asked}`, or add `--sample` to try the source."
+        ),
+    )
+    .exit(json)
+}
+
+/// What the sample of the source `asked`, of the project at `project`, was given, and the day it
+/// was read: what `create pipeline` offers.
+pub(crate) fn remembered(asked: &str, project: &Path) -> Option<(String, Remembered)> {
+    let place = area::place_of(None).ok()?;
+    let found = area::current(&place, &key_of(asked, project)).ok()??;
+    if found.expired {
+        return None;
+    }
+    let day = found.record.read_at.format("%Y-%m-%d").to_string();
+    Some((day, found.record.source?))
+}
+
+/// The sample of `asked` for `query` and `export`: its folder and the path its Pipeline is held
+/// at. `Err` is the exit code of the refusal, already said.
+pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), ExitCode> {
+    let project = current_folder(json)?;
+    let place = area::place_of(None).map_err(|refusal| refusal.exit(json))?;
+    let found =
+        area::current(&place, &key_of(asked, &project)).map_err(|refusal| refusal.exit(json))?;
+    // A sample of another version is not the one asked for.
+    let wanted = asked
+        .split_once('@')
+        .filter(|_| !asked.contains("://"))
+        .map(|(_, version)| version);
+    let found = found.filter(|found| {
+        wanted.is_none()
+            || found
+                .record
+                .source
+                .as_ref()
+                .and_then(|source| source.version.as_deref())
+                == wanted
+    });
+    let old = match found {
+        Some(found) if !found.expired => {
+            let pipeline = found
+                .folder
+                .join("project/pipelines")
+                .join(name_of(asked))
+                .join("pipeline.yaml");
+            return Ok((found.folder, pipeline));
+        }
+        found => found.map(|found| found.record.read_at),
+    };
+    let named = quoted_text(asked);
+    let make = format!("Make one: `{CLI} run --source {named} --sample`.");
+    let message = match old {
+        Some(read_at) => format!(
+            "{named} has no sample to read: the last one, of {}, is too old. {make}",
+            read_at.format("%Y-%m-%d")
+        ),
+        None => format!("{named} has no sample. {make}"),
+    };
+    Err(Refusal::new(area::NOT_FOUND, message).exit(json))
+}
+
+fn current_folder(json: bool) -> Result<PathBuf, ExitCode> {
+    std::env::current_dir()
+        .map_err(|_| Refusal::new(area::UNSAFE, "The current folder cannot be read.").exit(json))
+}
+
+/// A credential in the address would be written down with the sample.
+fn check_address(asked: &str, json: bool) -> Result<(), ExitCode> {
+    if openapi::is_address(asked) && clyote_core::authoring::address_holds_credential(asked) {
+        return Err(Refusal::new(
+            "CLY-VALUE-INVALID",
+            "The address of --source holds a credential, which a sample would write down: take it out and give it with --source-secret.",
+        )
+        .exit(json));
+    }
+    Ok(())
+}
+
+/// The files of the source, or its refusal, already said.
+fn read(
+    asked: &str,
+    from: &SourceArgs,
+    streams: &[String],
+    yes: bool,
+    root: PathBuf,
+    project: PathBuf,
+    json: bool,
+) -> Result<SourceAlone, ExitCode> {
+    let request = SourceRequest {
+        asked,
+        values: &from.source_value,
+        secrets: &from.source_secret,
+        streams,
+        yes,
+    };
+    let alone = Alone {
+        project,
+        cache: clyote_core::home::own_folder().map(|folder| folder.join("cache")),
+        root,
+    };
+    let found = source_alone(&request, alone).map_err(|problems| {
+        print_problems(&problems, json);
+        ExitCode::from(EXIT_NOT_STARTED)
+    })?;
+    for warning in &found.warnings {
+        eprintln!("{warning}");
+    }
+    Ok(found)
+}
+
+/// `sample --source`: the look of `sample` at a source. Nothing is written.
+pub(crate) fn look(name: &PipelineName, mut args: SampleArgs, json: bool) -> ExitCode {
+    let asked = args.from.source.clone().unwrap_or_default();
+    if names_a_pipeline(name, args.execution.pipeline.as_deref()) {
+        return usage(&mut Process, json, NO_NAME);
+    }
+    if args.all || args.stage.is_some() || args.input.is_some() {
+        return usage(
+            &mut Process,
+            json,
+            "`--source` reads one source with no Pipeline: it takes no `--all`, `--stage` or `--input`.",
+        );
+    }
+    if let Err(code) = check_address(&asked, json) {
+        return code;
+    }
+    let project = match current_folder(json) {
+        Ok(project) => project,
+        Err(code) => return code,
+    };
+    // A folder that is never made: the files are held in memory at its paths.
+    let root = clyote_core::home::own_folder()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("look-{}", std::process::id()));
+    let streams: Vec<String> = args.stream.iter().cloned().collect();
+    let found = match read(&asked, &args.from, &streams, args.yes, root, project, json) {
+        Ok(found) => found,
+        Err(code) => return code,
+    };
+    let _held = candidate::hold(
+        std::iter::once((found.pipeline.clone(), found.bytes.clone())).chain(found.beside),
+    );
+    args.execution.pipeline = Some(found.pipeline);
+    crate::commands::execute::sample(args, json)
+}
+
+/// `run --source`: a sample of the source, or what to do instead.
+pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry) -> ExitCode {
+    let json = args.json;
+    let asked = args.from.source.clone().unwrap_or_default();
+    if names_a_pipeline(name, args.pipeline.as_deref()) {
+        return usage(&mut Process, json, NO_NAME);
+    }
+    if let Some(message) = args.usage_refusal() {
+        return usage(&mut Process, json, message);
+    }
+    if !args.sample {
+        return needs_pipeline(&asked, json);
+    }
+    if let Err(code) = check_address(&asked, json) {
+        return code;
+    }
+    let project = match current_folder(json) {
+        Ok(project) => project,
+        Err(code) => return code,
+    };
+    let place = match area::place_of(None) {
+        Ok(place) => place,
+        Err(refusal) => return refusal.exit(json),
+    };
+    area::sweep(&place);
+    let writing = match area::begin(&place, &key_of(&asked, &project)) {
+        Ok(writing) => writing,
+        Err(refusal) => return refusal.exit(json),
+    };
+    let store = writing.store();
+    let root = writing.folder().join("project");
+    let found = match read(
+        &asked,
+        &args.from,
+        &args.stream,
+        args.yes,
+        root,
+        project,
+        json,
+    ) {
+        Ok(found) => found,
+        Err(code) => return code,
+    };
+    let derived = match super::derive::derive(&found.document, &store, false) {
+        Ok(derived) => derived,
+        Err(message) => return Refusal::new(area::UNSAFE, message).exit(json),
+    };
+    if let Err(refusal) = area::only_writes_in(&derived.document, &store) {
+        return refusal.exit(json);
+    }
+    let Ok(bytes) = serde_json::to_vec_pretty(&derived.document) else {
+        return Refusal::new(
+            area::UNSAFE,
+            "The Pipeline of the sample cannot be written.",
+        )
+        .exit(json);
+    };
+    let _held = candidate::hold(
+        std::iter::once((found.pipeline.clone(), bytes.clone()))
+            .chain(found.beside.iter().cloned()),
+    );
+    if let Err(refusal) = writing.save_documents(&found.pipeline, &bytes, &found.beside) {
+        return refusal.exit(json);
+    }
+    args.pipeline = Some(found.pipeline.clone());
+    let named = format!("--source {}", quoted_text(&asked));
+    let making = Making {
+        writing,
+        place,
+        left_out: derived.left_out,
+        pipeline: None,
+        source: Some(Remembered {
+            asked,
+            id: found.id,
+            version: found.version,
+            values: found.values,
+            secrets: found.secrets,
+            streams: found.streams,
+        }),
+        pin: None,
+        named,
+        untouched: "No destination was written to.",
+    };
+    let code = take(args, telemetry, making);
+    if code == EXIT_SUCCESS {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(code)
+    }
+}
+
+const NO_NAME: &str = "`--source` reads no Pipeline: leave the name out.";
+
+/// Whether the command also names a Pipeline, which `--source` does not go with.
+pub(crate) fn names_a_pipeline(name: &PipelineName, pipeline: Option<&Path>) -> bool {
+    name.name.is_some() || !name.selector.select.is_empty() || pipeline.is_some()
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/samples/source/tests.rs"]
+mod tests;

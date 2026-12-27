@@ -101,6 +101,7 @@ pub mod telemetry {
     pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
     pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";
     pub const REMOVE_STAGE: &str = "clyote.remove.stage";
+    pub const REMOVE_SAMPLE: &str = "clyote.remove.sample";
     /// The span of one download of a published manifest.
     pub const SOURCE_PULL: &str = "clyote.source.pull";
     /// The span of `clyote update`, the look for newer versions.

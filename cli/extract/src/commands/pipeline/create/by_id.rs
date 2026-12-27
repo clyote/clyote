@@ -1,6 +1,6 @@
 //! The source `create pipeline` is given by id: the manifest of the project, or a published
 //! version, written as `official:<id>@<version>` to `manifests/official/<id>/<version>/`.
-use super::{Problem, refused};
+use super::{Alone, Problem, refused};
 use crate::commands::{
     pipeline::interactive::Prompter,
     source::{self, SourceManifest},
@@ -8,7 +8,7 @@ use crate::commands::{
     source_record,
 };
 use clyote_core::official::{self, Official};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(super) struct Named {
     /// The id alone.
@@ -20,6 +20,9 @@ pub(super) struct Named {
     /// The version of the registry downloaded, to be written with the pipeline.
     pub(super) downloaded: Option<Published>,
     pub(super) warning: Option<String>,
+    /// The folder the manifest was read from: the project or the cache; `None` for one that is
+    /// no file.
+    pub(super) from: Option<PathBuf>,
 }
 
 /// What the Pipeline names as its source manifest, as `--json` reports it.
@@ -49,11 +52,13 @@ pub(super) fn reported(
 }
 
 /// The manifests `--source` reads; `asked` is `id`, `id@x.y.z` or either after `official:`.
-/// `terminal` is the person to ask, when there is one.
+/// `terminal` is the person to ask, when there is one. A source read with no Pipeline (`alone`)
+/// has the user's cache after the project, and keeps to `CLYOTE_SOURCES_DOWNLOAD=off`.
 pub(super) fn manifests_of(
     dir: &Path,
     asked: &str,
     terminal: Option<&mut dyn Prompter>,
+    alone: Option<&Alone>,
 ) -> Result<Named, Vec<Problem>> {
     let explicit = asked.strip_prefix(official::PREFIX);
     let text = explicit.unwrap_or(asked);
@@ -93,38 +98,57 @@ pub(super) fn manifests_of(
             ));
         }
     }
+    let from = manifests
+        .iter()
+        .any(|manifest| manifest.id == id && manifest.path.is_some())
+        .then(|| dir.to_path_buf());
     let named = Named {
         id: id.to_owned(),
         official: None,
         manifests,
         downloaded: None,
         warning,
+        from,
     };
     if takes_published {
-        published(dir, named, wanted)
+        published(dir, named, wanted, alone)
     } else {
         Ok(named)
     }
 }
 
 /// `named` with the published version of its id in place of what the project has under it: the
-/// version `wanted`, else the newest this program supports. A version the project holds is read
-/// there, and nothing is downloaded.
-fn published(dir: &Path, mut named: Named, wanted: Option<&str>) -> Result<Named, Vec<Problem>> {
+/// version `wanted`, else the newest this program supports. A version the project or the cache
+/// holds is read there, and nothing is downloaded.
+fn published(
+    dir: &Path,
+    mut named: Named,
+    wanted: Option<&str>,
+    alone: Option<&Alone>,
+) -> Result<Named, Vec<Problem>> {
     let id = named.id.clone();
     let mut fetched = None;
+    let cache = alone.and_then(|alone| alone.cache.as_deref());
+    let off = alone.is_some() && crate::commands::official::switched_off();
+    // The project first, then the cache.
+    let newest_held = || {
+        source::newest_held(dir, &id)
+            .map(|held| (held.version, "this project"))
+            .or_else(|| source::newest_held(cache?, &id).map(|held| (held.version, "the cache")))
+    };
     let version = match wanted {
         Some(version) => version.to_owned(),
+        None if off => newest_held().ok_or_else(|| switched_off(&id))?.0,
         None => match source::published(&id) {
             Ok(published) => {
                 let version = published.version.clone();
                 fetched = Some(published);
                 version
             }
-            Err(refusal) => match source::newest_held(dir, &id).map(|held| held.version) {
-                Some(version) if refusal.unanswered => {
+            Err(refusal) => match newest_held() {
+                Some((version, holder)) if refusal.unanswered => {
                     named.warning = Some(format!(
-                        "The registry of manifests could not be reached: took {}{id}@{version}, which this project holds.",
+                        "The registry of manifests could not be reached: took {}{id}@{version}, which {holder} holds.",
                         official::PREFIX
                     ));
                     version
@@ -137,12 +161,19 @@ fn published(dir: &Path, mut named: Named, wanted: Option<&str>) -> Result<Named
         id: id.clone(),
         version,
     };
-    let manifest = if official::held(dir, &taken) {
-        official::verify(dir, &taken).map_err(|diagnostic| vec![Problem::of(&diagnostic)])?;
-        let bytes = clyote_core::candidate::read(&dir.join(taken.manifest()))
+    let holder = [Some(dir), cache]
+        .into_iter()
+        .flatten()
+        .find(|folder| official::held(folder, &taken));
+    named.from = holder.map(Path::to_path_buf);
+    let manifest = if let Some(folder) = holder {
+        official::verify(folder, &taken).map_err(|diagnostic| vec![Problem::of(&diagnostic)])?;
+        let bytes = clyote_core::candidate::read(&folder.join(taken.manifest()))
             .map_err(|_| refused("the manifest of the source could not be read"))?;
-        let record = source_record::of(Some(&dir.join(taken.folder())), &id);
+        let record = source_record::of(Some(&folder.join(taken.folder())), &id);
         SourceManifest::held(&id, bytes, taken.manifest(), record)
+    } else if off {
+        return Err(switched_off(&id));
     } else {
         let published = match fetched {
             Some(published) => published,
@@ -157,6 +188,19 @@ fn published(dir: &Path, mut named: Named, wanted: Option<&str>) -> Result<Named
     named.manifests.push(manifest);
     named.official = Some(taken);
     Ok(named)
+}
+
+/// The refusal of a source that only a download would give, when downloads are off.
+fn switched_off(id: &str) -> Vec<Problem> {
+    vec![Problem::new(
+        "CLY-SOURCE-PULL-OFFLINE",
+        "source",
+        "/extract/source",
+        format!(
+            "{id} is not in this project or in the cache, and {}=off forbids the download.",
+            clyote_core::product::env::SOURCES_DOWNLOAD
+        ),
+    )]
 }
 
 /// Refuses a download that the project says is not the published version: another digest than

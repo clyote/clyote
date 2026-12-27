@@ -362,8 +362,26 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
     match found(args, path, &loaded, &document, &sql) {
         Ok(found) => print(args, &sql, found, record, console),
         Err(Failure::Load(failure)) => not_loaded(console, args.json, failure),
-        Err(Failure::Refused(refusal)) => refuse(console, args.json, refusal),
+        Err(Failure::Refused(mut refusal)) => {
+            if refusal.code == "CLY-QUERY-TABLE-NOT-COMMITTED"
+                && args.sample_folder.is_none()
+                && has_sample(path)
+            {
+                refusal
+                    .message
+                    .push_str(" There is a sample: add `--sample`.");
+            }
+            refuse(console, args.json, refusal)
+        }
     }
+}
+
+/// Whether `query --sample` of the Pipeline at `path` would find rows.
+fn has_sample(path: &Path) -> bool {
+    let key = samples::Key::Pipeline(clyote_core::candidate::resolved(path));
+    samples::place_of(Some(path))
+        .and_then(|place| samples::current(&place, &key))
+        .is_ok_and(|found| found.is_some_and(|found| !found.expired))
 }
 
 /// Why the tables could not be queried.

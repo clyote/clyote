@@ -1368,6 +1368,10 @@ mod tests {
             "It removes files of the person's project, which the person does or confirms.",
         ),
         (
+            "clyote remove sample",
+            "It erases rows the person sampled, which the person does or confirms.",
+        ),
+        (
             "clyote validate pipeline",
             "The `validate` tool does this with `pipeline`.",
         ),

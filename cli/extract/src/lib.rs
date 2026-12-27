@@ -376,6 +376,14 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
+            path: &["remove", "sample"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::Deletes,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
             path: &["list", "pipelines"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
@@ -703,6 +711,10 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (
         &["remove", "stage"],
         observed(clyote_core::product::telemetry::REMOVE_STAGE),
+    ),
+    (
+        &["remove", "sample"],
+        observed(clyote_core::product::telemetry::REMOVE_SAMPLE),
     ),
     (&["list", "pipelines"], observed("clyote.list.pipelines")),
     (&["list", "manifests"], observed("clyote.list.manifests")),
@@ -1055,6 +1067,9 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Command::Sample { name, mut args } => {
             let json = args.execution.json || cli.json;
+            if args.from.source.is_some() {
+                return commands::samples::source::look(&name, args, json);
+            }
             let taken = Takes::Stage(&mut args.stage);
             match name.apply_to(&mut args.execution.pipeline, taken, "sample", json) {
                 Ok(()) if let Some(message) = args.stage_refusal() => {
@@ -1082,16 +1097,18 @@ fn dispatch(cli: Cli) -> ExitCode {
             }
         }
         Command::Export { name, mut args } => {
+            let globals = commands::export::Globals {
+                json: cli.json,
+                log_level: cli.log_level.as_deref(),
+                quiet: cli.quiet,
+            };
+            // A source read alone names no Pipeline, so none is looked for.
+            if args.source.is_some() {
+                return commands::export::run_source(&name, args, &globals);
+            }
             let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream);
             match name.apply_to(&mut args.pipeline, taken, "export", cli.json) {
-                Ok(()) => commands::export::run(
-                    args,
-                    &commands::export::Globals {
-                        json: cli.json,
-                        log_level: cli.log_level.as_deref(),
-                        quiet: cli.quiet,
-                    },
-                ),
+                Ok(()) => commands::export::run(args, &globals),
                 Err(code) => code,
             }
         }
