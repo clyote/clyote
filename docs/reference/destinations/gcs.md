@@ -21,6 +21,10 @@ Writes committed objects to a Cloud Storage bucket and records the commit in a p
 | Required settings | `bucket`, `format` |
 | Against a live service | A live proof ran through an operator-run smoke script. No scheduled live test runs in this repository. |
 
+## Tables as plain files
+
+After each commit the committed rows are also written to `[<prefix>/]data/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and writes under `data/`. The store keeps its own copy of the rows under `_clyote/` for now.
+
 ## Size of a deduplicated table
 
 `limits.max_records` and `limits.max_total_bytes` bound what one run with `append_deduped` brings, not the table. A table that does not fit them together with the run's rows is merged one committed file at a time: files that hold a changed key are written again, and the others stay. Each such run reads the whole table, so its time grows with the table. A run that merges refuses such a table with `CLY-RUN-BUDGET` when it holds a key more than once, as after a load with `append`; a run between two compactions (`compact_every_runs` above 1) only adds its rows. A table with `date_partitioning` is still bound by those limits. See [Large deduplicated tables](../delivery-guarantees.md#large-deduplicated-tables).
@@ -51,4 +55,4 @@ The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit pat
 - [Output contract](../output-contract.md)
 - [Iceberg](iceberg.md) (`table: iceberg` on this destination)
 - [Repair](../repair.md)
-- [Read the published tables with BigQuery](../../operations/bigquery-external-table.md) (`layout: flat_parts`, under `data/<pipeline id>/<table>/`)
+- [Read the published tables with BigQuery](../../operations/bigquery-external-table.md) (under `data/<source>/<table>/`)

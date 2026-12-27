@@ -7,6 +7,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-013-to-014) first.
+
 ### Fixed
 
 - A copy inside an `azure_blob` container with `auth: sas` carries the signature on the source too. This was checked by a unit test, not against the service.

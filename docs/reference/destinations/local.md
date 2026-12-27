@@ -18,7 +18,7 @@ Writes the same objects and commit pointer as `gcs` to a directory on the machin
 | `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against a directory. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
 | Operations | `status`: yes. `reset state`: yes. `ops clean`: yes. `repartition` (`clyote ops repartition`): no. |
-| Required settings | `format`. `path` and `layout` are optional: see [Where the files are](#where-the-files-are). |
+| Required settings | `format`. `path` is optional: see [Where the files are](#where-the-files-are). |
 | Against a live service | Runs on the local file system only. No cloud account is involved. |
 
 ## Where the files are
@@ -36,8 +36,8 @@ Clyote then writes two folders in your project, the folder above `pipelines/`:
 
 ```text
 control/orders/                                     Clyote's own store: commit pointer, cursor, run records, committed objects
-data/orders/orders/part-00000000.parquet            the rows, for you and for other tools
-data/orders/order_lines/dt=2026-12-23/part-00000000.parquet
+data/shop-api/orders/20261227T130050Z-1d290a32-0000.parquet   the rows, for you and for other tools
+data/shop-api/order_lines/dt=2026-12-23/20261227T130050Z-1d290a32-0000.parquet
 ```
 
 When `pipelines/` is a symbolic link, the folders stay in the project that holds the link, beside its `settings.yaml`. `CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline of your home config folder (`~/.clyote/config/pipelines/`) uses `~/.clyote`. `create pipeline` writes no `path` and adds `/control/` and `/data/` to `.gitignore`.
@@ -46,10 +46,18 @@ Outside a project, the Pipeline files of any folder reach the same `control/<pip
 
 | What you write | Control state | Readable files |
 |---|---|---|
-| No `path` | `control/<pipeline id>/` | `data/<pipeline id>/<table>/` |
-| `path: data` | the directory `path` | none; the objects in `path` are Clyote's own store |
-| `path: data` and `layout: flat_parts` | the directory `path` | `<path>/data/<pipeline id>/<table>/` |
-| `layout: staging`, no `path` | `control/<pipeline id>/` | none |
+| No `path` | `control/<pipeline id>/` | `data/<source>/<table>/` |
+| `path: data` | the directory `path` | `<path>/data/<source>/<table>/` |
+
+`<source>` is the name of the source, without `official:` and the version, so a new version of it stays in the folder. `source.alias` in the Pipeline names another one, and it changes only where the files are:
+
+```yaml
+source:
+  manifest: official:stripe@0.1.0
+  alias: stripe_eu          # data/stripe_eu/charges/
+```
+
+A table published before 0.1.4 stays in `data/<pipeline id>/<table>/`. Two Pipelines cannot deliver one table to one folder: the second is refused before it reads the source (`raw_folder_owned`), unless it had already committed, when it keeps `data/<pipeline id>/` and says so.
 
 With a `path`, on a volume for example, and the readable folders:
 
@@ -59,24 +67,23 @@ destination:
   config:
     format: parquet
     path: /var/lib/clyote/orders
-    layout: flat_parts
 ```
 
 About the readable folders:
 
-- `<table>` is the stream name, or its `raw_name`. `raw_path` of the Pipeline's `output` takes the place of `<pipeline id>`.
-- The table of a `transform` or `enrich` stage lies there too, `data/<pipeline id>/<table>/`. When a stream of the Pipeline or a table of another stage has that name, it lies in `data/<pipeline id>/<stage id>/<table>/` (and in `data/<stage id>--<table>/<table>/` when a stream or a table is also named as the stage). The first publication of the table decides, and the table stays there whatever you add later: a stream added with its name is refused until it has a `raw_name` of its own. A stage that writes `output.raw_path` publishes in `data/<raw_path>/<table>/`. The same holds in a bucket with `layout: flat_parts`.
+- `<table>` is the stream name, or its `raw_name`. `raw_path` of the Pipeline's `output` takes the place of `<source>`.
+- A file is named `<UTC start of the run that wrote the rows>-<first eight characters of its run id>-<number>.<ext>`. Files published before keep their `part-` names.
+- The table of a `transform` or `enrich` stage lies there too, `data/<source>/<table>/`. When a stream of the Pipeline or a table of another stage has that name, it lies in `data/<source>/<stage id>/<table>/` (and in `data/<stage id>--<table>/<table>/` when a stream or a table is also named as the stage). The first publication of the table decides, and the table stays there whatever you add later: a stream added with its name is refused until it has a `raw_name` of its own. A stage that writes `output.raw_path` publishes in `data/<raw_path>/<table>/`. The same holds in a bucket.
 - Files appear after each commit. `append` adds files. `overwrite` writes the new files and then removes the ones they replace, so a reader can see both for a moment. A file is complete once it has its name.
 - The commit pointer is what counts, not the folder. A run that stops after its commit leaves the folder behind, and the next run brings it up to date. A run says what it did: `table <folder>: files added 2, removed 1`.
 - To start a table over, use [`clyote reset state`](../cli.md). If you delete `control/<pipeline id>/` by hand and keep its folder of `data/`, Clyote publishes nothing into a folder that still holds its parts, and replaces no file there: the run says `published_name_taken`; move the folder away and run again, and the whole table is published.
 - Clyote removes only files it wrote there. A file you add stays. With `append`, a file you delete does not come back; [`clyote export --out DIR`](../cli.md) writes every row. With `overwrite`, it is written again when the table changes.
 - A name with characters other than letters, digits, `_`, `-`, `.` and `%` is written with `~XX` in their place, so that no name leaves its folder. Two tables whose folders differ only in letter case are refused, because macOS and Windows hold them as one folder.
-- Landed files are under `data/<pipeline id>/_files/<table>/` without `path`, and under `<path>/raw/<pipeline id>/_files/<table>/` with it.
+- Landed files are not moved: they are under `data/<pipeline id>/_files/<table>/` without `path`, and under `<path>/raw/<pipeline id>/_files/<table>/` with it.
 - In a container the folders are lost when the container ends: write a `path` on a volume, or use a bucket or a database.
 
 **Keep `path` in a Pipeline that has run.** Without it the store is `control/<pipeline id>/`, another directory, and the next run starts from the beginning.
 
-Adding `layout: flat_parts` to a Pipeline written with `path` writes `<path>/data/` from the next run, from the rows already committed; nothing in the store is copied or moved.
 
 ## Size of a deduplicated table
 

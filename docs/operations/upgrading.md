@@ -2,6 +2,25 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.3 to 0.1.4
+
+Your Pipelines keep their state and their cursors, and no Pipeline starts over. What changes is where the rows can
+be read:
+
+- **The committed tables are plain files without being asked**, in `gcs`, `local`, `s3` and `azure_blob`
+  destinations. The first run after the upgrade writes what is committed to `data/`. `layout` can be removed from a
+  document: `flat_parts` says what now happens anyway, and `staging` is read and changes nothing. `table: iceberg`
+  is not published twice.
+- **The store keeps its own copy of the rows** under `_clyote/` (or `control/` for `local`) for now, so the bucket
+  holds them twice.
+- **A new table goes to `data/<source>/<table>/`**, or `data/<source.alias>/<table>/`. Tables already published
+  stay where they are. A Pipeline that has committed and finds the folder taken keeps `data/<pipeline id>/` and
+  says so. A new Pipeline is refused before it reads the source: give one of the two a `source.alias`.
+- **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
+  files keep their names. A reader that matches `part-*` finds none of the new ones: match by extension.
+- **`s3` and `azure_blob` need more access**: read what was staged and write under `data/`.
+- 0.1.3 and older refuse a Pipeline that writes `source.alias`.
+
 ## From 0.1.2 to 0.1.3
 
 Your Pipelines, manifests, stored state and tables keep working. What a load does is the same: what is new takes

@@ -1,14 +1,14 @@
 # Read the tables of a `gcs` destination with BigQuery
 
-A `gcs` destination with `layout: flat_parts` copies each committed view to a stable prefix, `<prefix>/data/<pipeline id>/<table>/`, so a BigQuery external table can read it without Iceberg. This page records the setup. The design and the live proof of 2026-11-20 are in the [architecture note](../architecture/bigquery-readable-raw-layout-2026-11-20.md).
+A `gcs` destination writes each committed table to a stable prefix, `<prefix>/data/<source>/<table>/`, so a BigQuery external table can read it without Iceberg. This page records the setup. The design and the live proof of 2026-11-20 are in the [architecture note](../architecture/bigquery-readable-raw-layout-2026-11-20.md).
 
-## What the layout gives a reader
+## What a reader gets
 
-- After the commit pointer moves, Clyote copies the committed objects to `<prefix>/data/<raw_path>/<raw_name>/part-NNNNNNNN.<ext>`. With `date_partitioning` the parts sit under `dt=YYYY-MM-DD/`.
-- `raw_path` is a field of the Pipeline's `output` and defaults to the pipeline ID. `raw_name` is a field of the stream entry and defaults to the stream name.
-- The table of a `transform` or `enrich` stage is in `<prefix>/data/<pipeline id>/<table>/` too; [Where the files are](../reference/destinations/local.md#where-the-files-are) says when it is in `<stage id>/` below it.
+- After the commit pointer moves, Clyote copies the committed objects to `<prefix>/data/<raw_path>/<raw_name>/<UTC start of the run>-<run id>-<number>.<ext>`. With `date_partitioning` the files sit under `dt=YYYY-MM-DD/`.
+- `raw_path` is a field of the Pipeline's `output` and defaults to `source.alias`, or the name of the source; a table published before 0.1.4 keeps the pipeline ID. `raw_name` is a field of the stream entry and defaults to the stream name.
+- The table of a `transform` or `enrich` stage is in `<prefix>/data/<source>/<table>/` too; [Where the files are](../reference/destinations/local.md#where-the-files-are) says when it is in `<stage id>/` below it.
 - With `empty_part: true` and `format: parquet`, a stream that commits an empty view still has one zero-row Parquet part, so an external table always matches a file.
-- `flat_parts` exists on `gcs` and `local`. It is refused together with `table: iceberg` (`CLY-DESTINATION-LAYOUT-WITH-ICEBERG`). `s3` and `azure_blob` have no such layout, so a plain external table over their output is not possible; use the [Iceberg destination](../compatibility/iceberg-destination.md) there.
+- A destination with `table: iceberg` writes no such files; see the [Iceberg destination](../compatibility/iceberg-destination.md).
 
 ## The table
 

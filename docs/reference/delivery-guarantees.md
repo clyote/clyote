@@ -778,9 +778,10 @@ writer clears the marker. Test
 
 ## GCS raw files and events
 
-With `layout: flat_parts`, Clyote copies the committed view to
-`<prefix>/data/<raw_path>/<raw_name>/` after the pointer commit. `raw_path` is a
-field of the destination and defaults to the pipeline ID. `raw_name` is a
+Clyote copies the committed view to `<prefix>/data/<raw_path>/<raw_name>/`
+after the pointer commit, for `gcs`, `local`, `s3` and `azure_blob`
+destinations without `table: iceberg`. `raw_path` is a field of the destination
+and defaults to the name of the source, or `source.alias`. `raw_name` is a
 field of the pipeline's stream entry and defaults to the stream name. The
 pointer stays the authority: the `data/` prefix trails it.
 
