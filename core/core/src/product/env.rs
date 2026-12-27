@@ -184,10 +184,11 @@ pub fn crash_point(_variable: &str) -> Option<String> {
     None
 }
 
-/// Every variable above, for tests of the whole table.
 /// The user's own folder, for a process that is given no `HOME`: where samples and the cache of
 /// sources are.
 pub const OWN_FOLDER: &str = "CLYOTE_OWN_FOLDER";
+
+/// Every variable above, for tests of the whole table.
 pub const ALL: &[&str] = &[
     BIN,
     OPS_BIN,
