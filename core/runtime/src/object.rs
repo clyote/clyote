@@ -488,7 +488,7 @@ fn claim_data_folder(
     if committed {
         let (why, next) = if matches!(refusal, RawFolderClaim::Unavailable) {
             (
-                "cannot be claimed (its marker under _clyote/control/owners/ is out of reach)",
+                "cannot be claimed (its owner marker in the control store is out of reach)",
                 "Give the identity that access for the new folder",
             )
         } else {
