@@ -1108,19 +1108,36 @@ fn usual_next(
         ("ok", "create_manifest") if copies() => {
             "The copy gets no new versions. Call create_pipeline with `source` as the `id` of the copy, or write `manifest:` with it in the Pipeline."
         }
+        // Without `write` the answer only holds the text: that is said first.
+        ("ok", "create_manifest")
+            if arguments.contains_key("from_openapi")
+                && manifest_holds(body, PLACEHOLDER_HOST)
+                && effects_allowed =>
+        {
+            "Nothing was written. `base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API, and `write: true`."
+        }
         ("ok", "create_manifest")
             if arguments.contains_key("from_openapi") && manifest_holds(body, PLACEHOLDER_HOST) =>
         {
-            "`base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API."
+            "Nothing was written. `base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API."
+        }
+        ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) && effects_allowed => {
+            "Nothing was written: the call had no `write: true`. `base_url` in `manifest` is a placeholder: call create_manifest again with `url`, the base URL of the API, and `write: true`."
         }
         ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) => {
-            "`base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
+            "Nothing was written, and this server writes no file. `base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
+        }
+        ("ok", "create_manifest") if manifest_holds(body, "# GAP:") && effects_allowed => {
+            "Nothing was written: the call had no `write: true`. Read the `# GAP:` lines of `manifest`, call create_manifest again with `write: true`, and complete what the API needs in manifests/<name>/manifest.yaml before create_pipeline."
         }
         ("ok", "create_manifest") if manifest_holds(body, "# GAP:") => {
-            "Read the `# GAP:` lines of `manifest` and complete what the API needs, save it as manifests/<name>/manifest.yaml, then call create_pipeline."
+            "Nothing was written, and this server writes no file. Read the `# GAP:` lines of `manifest`, complete what the API needs, save it as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
+        }
+        ("ok", "create_manifest") if effects_allowed => {
+            "Nothing was written: the call had no `write: true`. Call create_manifest again with `write: true` to write manifests/<name>/manifest.yaml, then call create_pipeline."
         }
         ("ok", "create_manifest") => {
-            "Save `manifest` as manifests/<name>/manifest.yaml, then call create_pipeline."
+            "Nothing was written, and this server writes no file: save `manifest` as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
         }
         ("ok", "detect_pagination")
             if manifest_holds(body, "# GAP: pagination for stream '")
@@ -1795,9 +1812,15 @@ mod tests {
         };
         let draft =
             "# GAP: url_base: replace placeholder\nbase_url: https://api.example.invalid/\n";
-        assert!(next("create_manifest", draft).starts_with("`base_url`"));
-        assert!(next("create_manifest", "# GAP: auth\n").starts_with("Read the `# GAP:`"));
-        assert!(next("create_manifest", "id: a\n").starts_with("Save"));
+        for manifest in [draft, "# GAP: auth\n", "id: a\n"] {
+            let said = next("create_manifest", manifest);
+            assert!(
+                said.starts_with("Nothing was written: the call had no `write: true`."),
+                "{said}"
+            );
+        }
+        assert!(next("create_manifest", draft).contains("`base_url`"));
+        assert!(next("create_manifest", "# GAP: auth\n").contains("`# GAP:`"));
         let missed = "# GAP: pagination for stream 'a' was not detected\n";
         assert!(next("detect_pagination", missed).starts_with("No pagination was added"));
         assert!(next("detect_pagination", "id: a\n").starts_with("Save"));
@@ -1813,7 +1836,25 @@ mod tests {
         let result = summarized("create_manifest", json!({"name": "shop"}), body, false);
         assert_eq!(
             result["next"],
-            "Save `manifest` as manifests/shop/manifest.yaml, then call create_pipeline."
+            "Nothing was written: the call had no `write: true`. Call create_manifest again with `write: true` to write manifests/shop/manifest.yaml, then call create_pipeline."
+        );
+        // A server that writes no file does not ask for `write`.
+        let mut reply = Reply {
+            body: json!({"exit_code": 0, "manifest": "id: a\n"}),
+            is_error: false,
+        };
+        let arguments = json!({"name": "shop"});
+        summarize(
+            "create_manifest",
+            true,
+            false,
+            arguments.as_object().unwrap(),
+            &EnrichStages::default(),
+            &mut reply,
+        );
+        assert_eq!(
+            reply.body["next"],
+            "Nothing was written, and this server writes no file: save `manifest` as manifests/shop/manifest.yaml yourself, then call create_pipeline."
         );
     }
 
