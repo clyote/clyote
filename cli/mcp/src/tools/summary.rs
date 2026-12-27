@@ -1385,6 +1385,23 @@ mod tests {
     }
 
     #[test]
+    fn a_used_up_limit_is_the_cause_and_its_advice_the_fix() {
+        let body = json!({"exit_code": 3, "output": {
+            "code": "execution_failed",
+            "credentials": "The limit of requests is used up until 06:46 UTC. Run again then.",
+            "http_error": {"action": "RATE_LIMITED", "attempts": 1, "category": "config_error",
+                           "retry_exhausted": true, "status": 403},
+        }});
+        let cause = summarized("run", json!({}), body, true)["cause"].clone();
+        let message = cause["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("The limit of requests is used up until 06:46 UTC.\n"),
+            "{cause}"
+        );
+        assert_eq!(cause["fix"], "Run again then.", "{cause}");
+    }
+
+    #[test]
     fn a_failed_run_says_why_and_what_to_do() {
         let note = "Secrets the source used: `api_token` (env:ORDERS_TOKEN).";
         let body = json!({"exit_code": 3, "output": {
