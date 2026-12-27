@@ -676,13 +676,20 @@ fn a_sample_reads_a_parent_for_its_child_beside_the_parents_own_page() {
             .unwrap()
             .report;
         assert_eq!(http.requests.len(), 3, "{order:?}");
-        assert_eq!(
-            report.records, 2,
-            "{order:?}: the parent's rows and the child's"
-        );
         let [first, second] = plan.selected[..] else {
             panic!("two streams")
         };
+        let mut written: Vec<(usize, usize)> = sink
+            .pages
+            .iter()
+            .map(|(index, rows)| (*index, rows.len()))
+            .collect();
+        written.sort_unstable();
+        assert_eq!(
+            written,
+            [(first.min(second), 1), (first.max(second), 1)],
+            "{order:?}: the parent's row and the child's"
+        );
         let (parent, child) = if order[0] == "c1" {
             (second, first)
         } else {

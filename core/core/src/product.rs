@@ -70,6 +70,9 @@ pub const CONFIG_DIRECTORY_NAME: &str = "clyote";
 /// project's `.gitignore` names.
 pub const PROJECT_DIRECTORY: &str = ".clyote";
 
+/// The file that marks a folder as one of samples: nothing is deleted from a folder without it.
+pub const SAMPLE_AREA_MARK: &str = ".clyote-sample-area";
+
 /// The directory under a person's home folder that the product keeps their configuration and local
 /// runs in ([`crate::home`]).
 pub const HOME_DIRECTORY: &str = ".clyote";

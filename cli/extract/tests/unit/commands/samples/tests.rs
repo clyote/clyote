@@ -89,6 +89,12 @@ destination:
     format: parquet
 streams:
   - name: orders
+output:
+  write_mode: append
+  schema:
+    type: object
+    properties:
+      id: {type: integer}
 ";
     let pipeline = scratch.write("copy/_clyote/config/pipelines/orders.yaml", written);
     scratch.write(

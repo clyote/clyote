@@ -22,7 +22,7 @@ use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use clyote_core::candidate;
 use clyote_core::digest::sha256_hex;
 use clyote_core::home::{Folders, own_folder};
-use clyote_core::product::{HOME_DIRECTORY, env};
+use clyote_core::product::{HOME_DIRECTORY, SAMPLE_AREA_MARK as MARK, env};
 use clyote_core::settings::Settings;
 use clyote_core::transform::{Tool, stages};
 use clyote_core::{Diagnostic, ValidationFailure};
@@ -45,7 +45,6 @@ const DEFAULT_KEEP_DAYS: u16 = 7;
 /// The area below a project's own folder, or the user's.
 const AREA: &str = "samples";
 const IGNORE: &str = ".gitignore";
-const MARK: &str = ".clyote-sample-area";
 const CURRENT: &str = "current";
 const LOCK: &str = "lock";
 const DOCUMENTS: &str = "documents.json";
