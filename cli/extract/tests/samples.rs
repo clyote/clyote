@@ -402,3 +402,25 @@ fn remove_pipeline_deletes_its_sample_and_says_so() {
     let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
     assert!(left.is_empty(), "{:?}", left.keys());
 }
+
+#[test]
+fn a_pipeline_of_a_config_location_that_is_a_folder_keeps_its_sample_beside_it() {
+    let project = Project::new();
+    let elsewhere = project.0.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let output = project
+        .command(&["run", "orders", "--sample"])
+        .current_dir(&elsewhere)
+        .env("CLYOTE_CONFIG_LOCATION", &project.0)
+        .output()
+        .expect("clyote starts");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let kept = files_below(&project.samples(), &|_| true);
+    assert!(
+        kept.keys().any(|path| path.ends_with("current")),
+        "{:?}",
+        kept.keys()
+    );
+    assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
+    assert!(!project.0.join("data").exists(), "{}", said(&output));
+}
