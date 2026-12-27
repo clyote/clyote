@@ -317,10 +317,16 @@ impl Writing {
         let beside = self.key_folder.join(format!(".{CURRENT}-{}", random()));
         write_new(&beside, name.as_bytes())?;
         let current = self.key_folder.join(CURRENT);
+        // So that no sweep that saw no sample before this one deletes the name.
+        let switching = key_lock(&self.key_folder);
+        if let Some(folder) = &switching {
+            let _ = folder.lock();
+        }
         fs::rename(&beside, &current).map_err(|error| {
             let _ = fs::remove_file(&beside);
             cannot(&current, "be written", &error)
         })?;
+        drop(switching);
         self.finished = true;
         self.lock = None;
         sweep(&self.place);
@@ -782,6 +788,15 @@ fn sweep_at(place: &Place, now: DateTime<Utc>) {
         if !is_named(&key_folder, is_key_name) || !matches!(check_folder(&key_folder), Ok(true)) {
             continue;
         }
+        // Held over the listing and the removal; a key that is being switched waits for the
+        // next sweep.
+        let switching = key_lock(&key_folder);
+        if switching
+            .as_ref()
+            .is_some_and(|folder| folder.try_lock().is_err())
+        {
+            continue;
+        }
         let mut left = false;
         for folder in folders_in(&key_folder) {
             if is_named(&folder, is_sample_name) {
@@ -795,6 +810,12 @@ fn sweep_at(place: &Place, now: DateTime<Utc>) {
             let _ = fs::remove_dir(&key_folder);
         }
     }
+}
+
+/// The folder of a key, opened to be locked while `current` is switched or dropped. `None` where
+/// the system opens no folder.
+fn key_lock(key_folder: &Path) -> Option<File> {
+    File::open(key_folder).ok()
 }
 
 /// Whether the sample in `folder` was deleted.
@@ -1107,7 +1128,11 @@ fn make_folder_closed(
     if check_folder(folder)? {
         return Ok(());
     }
-    match fs::create_dir(folder) {
+    // Closed from the start: another command may look at it at once.
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(folder) {
         Ok(()) => {
             close(folder, 0o700).map_err(|error| cannot(folder, "be closed", &error))?;
             // Some file systems show every folder as open to all, whatever is asked: said now,

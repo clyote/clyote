@@ -748,3 +748,36 @@ fn a_sample_without_its_record_is_read_only_while_it_is_made() {
     let refused = open(&folder, None).err().map(|refusal| refusal.code);
     assert_eq!(refused, Some(NOT_FOUND));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_is_closed_from_the_start_and_a_key_being_switched_is_not_swept() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = Scratch::new();
+    let folder = scratch.0.join("new");
+    make_folder_closed(&folder, |path, _| {
+        // Before anything closes it.
+        assert_eq!(fs::metadata(path)?.permissions().mode() & 0o077, 0);
+        Ok(())
+    })
+    .unwrap();
+
+    let sample = finished(&scratch, 1);
+    let key_folder = sample.parent().unwrap();
+    let later = Utc::now() + TimeDelta::days(30);
+    let switching = key_lock(key_folder).unwrap();
+    switching.lock().unwrap();
+    sweep_at(&scratch.place(), later);
+    assert!(sample.is_dir() && key_folder.join(CURRENT).is_file());
+
+    // And the sample that finishes waits for it.
+    let writing = started(&scratch);
+    let next = writing.folder().to_path_buf();
+    let finishing = std::thread::spawn(move || writing.finish(record(2)));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!finishing.is_finished());
+    drop(switching);
+    finishing.join().unwrap().unwrap();
+    assert_eq!(in_use(&scratch).unwrap().folder, next);
+}
