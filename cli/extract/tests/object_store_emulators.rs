@@ -711,6 +711,17 @@ fn run_full_proof<S, F>(
         ]
     );
 
+    // The committed rows of both runs are plain files in the table's data folder.
+    let table = format!("fr-append/data/{label}-fr-append/items/");
+    let files = store.list(&table, 100, TIMEOUT).expect("list the table");
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert!(
+        files.iter().all(
+            |file| file.path.ends_with("-0000.parquet") || file.path.ends_with("-0001.parquet")
+        ),
+        "{files:?}"
+    );
+
     // -------------------------------------------------------------------------
     // 2. Full refresh + overwrite
     // -------------------------------------------------------------------------

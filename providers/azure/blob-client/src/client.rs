@@ -847,7 +847,13 @@ impl<H: HttpPort + Send> StorageClient for AzureBlobClient<H> {
         }
         let deadline = Instant::now() + timeout;
         let source_path = self.endpoint.resource_path(bucket, Some(source));
-        let source_url = self.endpoint.url(&source_path);
+        // The service authorizes the source by its own URL: a shared access signature signs the
+        // request, not the source it names, so the source carries the signature too.
+        let signature = match &self.credential {
+            BlobCredential::SharedAccessSignature(signature) => Some(signature.as_str()),
+            _ => None,
+        };
+        let source_url = rest::url(&self.endpoint, &source_path, &[], signature);
         let mut headers = BTreeMap::new();
         headers.insert("x-ms-copy-source".to_owned(), source_url);
         headers.insert(

@@ -7,6 +7,14 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Fixed
+
+- A copy inside an `azure_blob` container with `auth: sas` carries the signature on the source too. This was checked by a unit test, not against the service.
+
+### Added
+
+- An `s3` or `azure_blob` destination writes its committed tables as plain files under `<prefix>/data/<pipeline>/<table>/`, as `gcs` does. The identity that runs it needs to read what it staged and to write under `data/`.
+
 ### Changed
 
 - A `gcs` or `local` destination writes its committed tables as plain files in data folders without being asked: `layout` can be left out, and `staging` is read and no longer changes anything. A table with `table: iceberg` is not published twice. The store keeps its own copy of the rows under `_clyote/` for now.

@@ -254,6 +254,27 @@ fn a_synchronous_copy_returns_the_destination_generation() {
 }
 
 #[test]
+fn a_copy_with_a_shared_access_signature_authorizes_its_source_too() {
+    let signature = "sv=2023-11-03&sig=example";
+    let mut client = AzureBlobClient::with_http(
+        Scripted::new(vec![answer(
+            202,
+            &[("x-ms-copy-status", "success"), ("etag", ETAG_42)],
+            "",
+        )]),
+        BlobEndpoint::public(ACCOUNT).unwrap(),
+        BlobCredential::SharedAccessSignature(signature.to_owned()),
+    );
+    let copied = client.copy_object_create_only(CONTAINER, "source", 31, "destination", LONG);
+    assert!(matches!(copied, Ok(Some(_))), "{copied:?}");
+    let sent = &client.http.sent[0];
+    assert_eq!(
+        header(sent, "x-ms-copy-source"),
+        Some("https://exampleacct.blob.core.windows.net/cont/source?sv=2023-11-03&sig=example")
+    );
+}
+
+#[test]
 fn a_copy_refused_by_an_existing_destination_is_none_while_the_source_matches() {
     let mut client = fake_client(vec![
         answer(412, &[], CONDITION_NOT_MET),
