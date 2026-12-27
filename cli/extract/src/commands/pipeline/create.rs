@@ -18,6 +18,7 @@ mod fill;
 mod flags;
 mod guided;
 mod keys;
+mod offered;
 mod one_schema;
 mod only_new;
 mod product_lock;
@@ -31,7 +32,9 @@ use fill::{
     read_expiries, suggestion, unmatched_expiries, written_secrets,
 };
 use flags::{Block, check_block, choices, missing_problem, plain, read_flags, typed};
+pub(crate) use flags::{source_flags, source_values_of_flags};
 pub(crate) use guided::{split_url, stream_name_of};
+use offered::{named_streams, offered_streams};
 use reading::with_schema_defaults;
 pub(crate) use said::quote;
 use said::{equivalent_command, leaves, so_far};
@@ -48,7 +51,7 @@ use clyote_core::{official::Official, valid_document_id};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::flat_pipelines;
 use clyote_runtime::view;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::{
     io::IsTerminal,
     path::{Path, PathBuf},
@@ -1459,122 +1462,6 @@ fn write(prepared: Prepared, prompter: &mut dyn Prompter) -> Result<Done, Vec<Pr
         None
     };
     Ok(done)
-}
-
-/// The `config` and `secrets` of a source block.
-pub(crate) type SourceValues = (Map<String, Value>, Map<String, Value>);
-
-/// The `config` and `secrets` a manifest alone is read with, from `--source-value` and
-/// `--source-secret`: checked against its schema as a Pipeline's would be.
-pub(crate) fn source_values_of_flags(
-    manifest_id: &str,
-    document: &Value,
-    values: &[String],
-    secrets: &[String],
-) -> Result<SourceValues, Vec<Problem>> {
-    let (given, lacking) = source_flags(manifest_id, document, values, secrets)?;
-    if lacking.is_empty() {
-        Ok(given)
-    } else {
-        Err(lacking
-            .iter()
-            .map(|value| missing_problem(manifest_id, value))
-            .collect())
-    }
-}
-
-/// What the flags give of a manifest's source values, and the values it still asks for. `Err` says
-/// what is wrong with what was given, and then also names what is missing.
-pub(crate) fn source_flags(
-    manifest_id: &str,
-    document: &Value,
-    values: &[String],
-    secrets: &[String],
-) -> Result<(SourceValues, Vec<ValueDescription>), Vec<Problem>> {
-    let schema = source::schema_of(document).map_err(refused)?;
-    let descriptions = values_of(&schema, Role::Source);
-    let mut problems = Vec::new();
-    let block = read_flags(
-        Role::Source,
-        manifest_id,
-        &descriptions,
-        values,
-        secrets,
-        &mut problems,
-    );
-    if !problems.is_empty() {
-        return Err(problems);
-    }
-    let (mut problems, lacking) =
-        check_block(Role::Source, manifest_id, &schema, &descriptions, &block);
-    if !problems.is_empty() {
-        problems.extend(
-            lacking
-                .iter()
-                .map(|value| missing_problem(manifest_id, value)),
-        );
-        return Err(problems);
-    }
-    let config = with_schema_defaults(&schema, &descriptions, &block.config);
-    Ok(((config, block.secrets), lacking))
-}
-
-/// The streams a built-in source kind offers: the ones named, each able to run in either mode.
-fn named_streams(requests: &[String]) -> Result<Vec<Offered>, Vec<Problem>> {
-    if requests.is_empty() {
-        return Err(vec![Problem::new(
-            "CLY-PIPELINE-STREAM-INVALID",
-            "pipeline",
-            "/extract/streams",
-            "This source type lists its streams only by reading the source: name each one with --stream.",
-        )]);
-    }
-    Ok(requests
-        .iter()
-        .map(|request| {
-            let name = match request.rsplit_once(':') {
-                Some((name, "full_refresh" | "incremental")) => name,
-                _ => request.as_str(),
-            };
-            let (namespace, bare) = match name.split_once('/') {
-                Some((namespace, bare)) => (Some(namespace.to_owned()), bare),
-                None => (None, name),
-            };
-            Offered {
-                name: bare.to_owned(),
-                namespace,
-                modes: vec!["full_refresh".to_owned(), "incremental".to_owned()],
-            }
-        })
-        .collect())
-}
-
-fn offered_streams(
-    streams: &[clyote_core::execution::DiscoveredStream],
-) -> Result<Vec<Offered>, String> {
-    let value = serde_json::to_value(streams).map_err(|_| "could not read static streams")?;
-    let streams = value.as_array().expect("streams serialize as a list");
-    if streams.is_empty() {
-        return Err("the manifest declares no static streams".into());
-    }
-    streams
-        .iter()
-        .map(|stream| {
-            Ok(Offered {
-                name: stream["name"]
-                    .as_str()
-                    .ok_or("stream has no name")?
-                    .to_owned(),
-                namespace: stream["namespace"].as_str().map(str::to_owned),
-                modes: stream["supported_sync_modes"]
-                    .as_array()
-                    .ok_or("stream has no modes")?
-                    .iter()
-                    .filter_map(|mode| mode.as_str().map(str::to_owned))
-                    .collect(),
-            })
-        })
-        .collect()
 }
 
 /// One YAML document a person can edit: the editor modeline for the Pipeline schema, the version
