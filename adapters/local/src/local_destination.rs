@@ -12,7 +12,7 @@
 //! objects share one store, as a Cloud Storage destination keeps both in its bucket.
 //!
 //! `path` may be left out. The store is then `control/<pipeline id>` of the Pipeline's root
-//! ([`Folders::local_root`]) and, unless `layout: staging` says otherwise, each committed table is
+//! ([`Folders::local_root`]) and, each committed table is
 //! also written as files to `data/<pipeline id>/<table>/` of that root ([`crate::LocalPublished`]).
 //!
 //! When that root is not the project of the document (`CLYOTE_CONFIG_DIR`, or a document in no
@@ -168,6 +168,10 @@ impl DestinationContract for LocalDestinationContract {
         true
     }
 
+    fn publishes_data_folders(&self) -> bool {
+        true
+    }
+
     /// The directory the destination names holds the control records beside the objects. A
     /// directory that does not exist has no run in it, and nothing is created unless the caller
     /// asked to create on write.
@@ -235,7 +239,7 @@ impl DestinationContract for LocalDestinationContract {
         });
         properties[LAYOUT_FIELD] = json!({
             "type": "string", "enum": [STAGING_LAYOUT, FLAT_PARTS_LAYOUT],
-            "description": "flat_parts: after each commit, the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; the default when path is left out. staging: only the destination's own store; the default when path is written."
+            "description": "Leave it out. After each commit the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything."
         });
         // Left out, `path` is derived from the Pipeline's place.
         if let Some(required) = spec["connection_specification"]["required"].as_array_mut() {

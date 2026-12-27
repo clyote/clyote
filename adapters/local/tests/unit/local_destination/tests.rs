@@ -192,6 +192,7 @@ fn a_destination_without_a_path_keeps_control_and_data_in_the_project() {
     LocalDestinationContract.default_settings("orders", Some(&document), &mut written);
     assert_eq!(written, json!({"type": "local", "path": "data"}));
     assert!(!LocalDestinationContract.files_in_data_folders(&written));
+    assert!(LocalDestinationContract.publishes_data_folders());
     std::fs::remove_dir_all(project).unwrap();
 }
 

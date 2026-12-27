@@ -109,6 +109,9 @@ impl DestinationContract for GcsDestinationContract {
     fn takes_control_block(&self) -> bool {
         true
     }
+    fn publishes_data_folders(&self) -> bool {
+        true
+    }
     fn storage_requirements(&self) -> StorageRequirements {
         OBJECT.storage_requirements()
     }
@@ -142,8 +145,8 @@ impl DestinationContract for GcsDestinationContract {
         });
         spec["connection_specification"]["properties"][crate::flat_parts::LAYOUT_FIELD] = serde_json::json!({
             "type":"string", "enum":[crate::flat_parts::STAGING_LAYOUT, crate::flat_parts::FLAT_PARTS_LAYOUT],
-            "default":crate::flat_parts::STAGING_LAYOUT,
-            "description":"staging: committed objects stay where they were staged and only the commit pointer names them. flat_parts: after each commit, the committed objects are also copied to <prefix>/data/<pipeline>/<stream>/[dt=YYYY-MM-DD/]part-<number>.<ext> (the number counts within its dt= folder), which a plain external table can read. A stream already published under raw/ stays there. Not combined with table: iceberg."
+            "default":crate::flat_parts::FLAT_PARTS_LAYOUT,
+            "description":"Leave it out. After each commit the committed rows are also written as plain files to <prefix>/data/<pipeline>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything. A table already published under raw/ stays there. Not done for table: iceberg."
         });
         spec["connection_specification"]["properties"][crate::flat_parts::EMPTY_PART_FIELD] = serde_json::json!({
             "type":"boolean",

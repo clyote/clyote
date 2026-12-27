@@ -641,10 +641,10 @@ fn refuse_other_data(
     Ok(())
 }
 
-/// Whether a destination document declares `layout: flat_parts`.
+/// Whether the committed tables of a destination document are published as files.
 fn publishes_folders(destination: &[u8]) -> bool {
     clyote_core::destinations::destination_document(destination)
-        .is_some_and(|document| document["layout"] == "flat_parts")
+        .is_some_and(|document| clyote_core::destinations::declares_data_folders(&document))
 }
 
 /// One stage of the Pipeline document, as a start over looks for its records.

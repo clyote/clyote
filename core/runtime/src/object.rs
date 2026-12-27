@@ -360,7 +360,13 @@ fn claim_raw_folders(
     control: &mut impl clyote_core::commit::CommitControlPort,
 ) -> Result<(), clyote_core::commit::RunFailure> {
     #[cfg(any(feature = "gcs", feature = "localfs"))]
-    let flat_parts = crate::flat_parts::declares(loaded);
+    let flat_parts = {
+        crate::flat_parts::notice_of_staging(loaded);
+        // The claim in the control store is of a layout the document spells: a folder published
+        // by default is claimed where the files are, and a Pipeline that never wrote `layout`
+        // is not refused for a name it was never asked about.
+        crate::flat_parts::spells_flat_parts(loaded)
+    };
     #[cfg(not(any(feature = "gcs", feature = "localfs")))]
     let flat_parts = false;
     // The folder of a stage's table is decided and claimed at its first publication: claimed here

@@ -999,9 +999,15 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
 }
 
 #[test]
-fn the_layout_is_off_by_default_validated_and_refused_with_iceberg() {
+fn the_tables_are_published_unless_iceberg_holds_them() {
+    crate::register_gcs().unwrap();
     let base = json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"}});
-    assert!(!declares_flat_parts(&base));
+    assert!(declares_flat_parts(&base));
+    let mut table = base.clone();
+    table["table"] = json!("iceberg");
+    assert!(!declares_flat_parts(&table));
+    table["layout"] = json!("staging");
+    assert!(!declares_flat_parts(&table));
     assert!(validate_layout(&base).is_empty());
     let codes = |document: &Value| {
         validate_layout(document)
@@ -1015,7 +1021,7 @@ fn the_layout_is_off_by_default_validated_and_refused_with_iceberg() {
     assert!(codes(&flat).is_empty());
     let mut staging = base.clone();
     staging["layout"] = json!("staging");
-    assert!(!declares_flat_parts(&staging));
+    assert!(declares_flat_parts(&staging));
     assert!(codes(&staging).is_empty());
     for value in [json!("flat"), json!(true), json!(null)] {
         let mut wrong = base.clone();
@@ -1053,8 +1059,7 @@ fn the_layout_is_off_by_default_validated_and_refused_with_iceberg() {
     assert!(!declares_empty_part(&empty_false));
     assert!(codes(&empty_false).is_empty());
     for invalid in [
-        json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"empty_part":true}),
-        json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"layout":"staging","empty_part":true}),
+        json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"table":"iceberg","empty_part":true}),
         json!({"type":"gcs","bucket":"example-bucket","format":"avro","write_mode":"append","schema":{"type":"object"},"layout":"flat_parts","empty_part":true}),
         json!({"type":"gcs","bucket":"example-bucket","format":"csv","write_mode":"append","schema":{"type":"object"},"layout":"flat_parts","empty_part":true}),
         json!({"type":"gcs","bucket":"example-bucket","format":"orc","write_mode":"append","schema":{"type":"object"},"layout":"flat_parts","empty_part":true}),

@@ -196,8 +196,8 @@ config_schema:
       description: "append_deduped: merge by key while keeping committed objects whose keys did not change by reference instead of rewriting the whole view. Applies to unpartitioned incremental streams with compact_every_runs 1."
       type: boolean
     layout:
-      default: staging
-      description: "staging: committed objects stay where they were staged and only the commit pointer names them. flat_parts: after each commit, the committed objects are also copied to <prefix>/data/<pipeline>/<stream>/[dt=YYYY-MM-DD/]part-<number>.<ext> (the number counts within its dt= folder), which a plain external table can read. A stream already published under raw/ stays there. Not combined with table: iceberg."
+      default: flat_parts
+      description: "Leave it out. After each commit the committed rows are also written as plain files to <prefix>/data/<pipeline>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything. A table already published under raw/ stays there. Not done for table: iceberg."
       enum:
         - staging
         - flat_parts

@@ -193,9 +193,6 @@ fn local_reason(document: &Value) -> Option<String> {
 /// Pipeline.
 fn tables_reason(document: &Value, store: &Path) -> Option<String> {
     let text = |field: &str| document.get(field).and_then(Value::as_str);
-    if text("layout") == Some("staging") {
-        return None;
-    }
     let tables = Path::new(text("data_root")?)
         .join(text("prefix").unwrap_or_default())
         .join("data")

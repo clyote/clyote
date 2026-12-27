@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Changed
+
+- A `gcs` or `local` destination writes its committed tables as plain files in data folders without being asked: `layout` can be left out, and `staging` is read and no longer changes anything. A table with `table: iceberg` is not published twice. The store keeps its own copy of the rows under `_clyote/` for now.
+
 ## [0.1.3] - 2026-12-27
 
 Coming from 0.1.2? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-012-to-013) first.

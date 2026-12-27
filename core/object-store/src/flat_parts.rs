@@ -47,10 +47,10 @@ use std::time::Duration;
 
 /// The destination field that chooses where committed data is readable.
 pub const LAYOUT_FIELD: &str = "layout";
-/// The default layout: committed objects stay where they were staged, and only the commit
-/// pointer names them.
+/// The layout of an earlier release, which kept the committed objects where they were staged. It
+/// is read, and a destination that publishes data folders writes them all the same.
 pub const STAGING_LAYOUT: &str = "staging";
-/// The opt-in layout this module publishes.
+/// The layout this module publishes.
 pub const FLAT_PARTS_LAYOUT: &str = "flat_parts";
 /// The destination field that publishes a zero-row Parquet part when a stream commits an empty view.
 pub const EMPTY_PART_FIELD: &str = "empty_part";
@@ -93,9 +93,10 @@ fn refusal(code: &'static str, path: &str, message: &'static str) -> Diagnostic 
     }
 }
 
-/// Whether the destination asks for flat parts.
+/// Whether the committed tables of the destination are published as plain files
+/// ([`clyote_core::destinations::declares_data_folders`]).
 pub fn declares_flat_parts(destination: &Value) -> bool {
-    destination.get(LAYOUT_FIELD).and_then(Value::as_str) == Some(FLAT_PARTS_LAYOUT)
+    clyote_core::destinations::declares_data_folders(destination)
 }
 
 /// Whether the destination asks for a zero-row Parquet part when a stream commits an empty view.
@@ -133,7 +134,7 @@ pub fn validate_layout(destination: &Value) -> Vec<Diagnostic> {
                 errors.push(refusal(
                     EMPTY_PART_INVALID,
                     EMPTY_PART_POINTER,
-                    "empty_part requires layout flat_parts and format parquet.",
+                    "empty_part requires format parquet and a table that is not iceberg.",
                 ));
             }
         }

@@ -161,6 +161,28 @@ pub fn declares(loaded: &ValidatedConfiguration) -> bool {
         .is_some_and(|destination| declares_flat_parts(&destination))
 }
 
+/// Whether the destination document itself says `layout: flat_parts`.
+pub fn spells_flat_parts(loaded: &ValidatedConfiguration) -> bool {
+    clyote_core::destinations::destination_document(&loaded.destination_bytes)
+        .is_some_and(|destination| destination["layout"] == "flat_parts")
+}
+
+/// Say once in a process that `layout: staging` no longer keeps the tables out of the data folders.
+pub fn notice_of_staging(loaded: &ValidatedConfiguration) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let staging = declares(loaded)
+        && clyote_core::destinations::destination_document(&loaded.destination_bytes)
+            .is_some_and(|destination| destination["layout"] == "staging");
+    if staging {
+        SAID.call_once(|| {
+            clyote_core::errln!(
+                "notice: layout: staging is no longer applied: the committed tables are also written \
+                 to data/. Remove the key."
+            );
+        });
+    }
+}
+
 /// The selected streams of the run, each with its key, raw name and optional zero-row Parquet part.
 pub fn selected_streams(
     loaded: &ValidatedConfiguration,
