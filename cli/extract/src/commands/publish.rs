@@ -404,7 +404,7 @@ fn first_published_source(files: &Files, current: Option<(u64, &Files)>) -> Opti
         format!(" `publish config --version {number}` goes back.")
     });
     Some(format!(
-        "this is the first version here with a published source. A Clyote before 0.1.2 refuses the whole version, every pipeline of it: update everything that reads this location first.{back}"
+        "this is the first version here with a published source. A release before 0.1.2 refuses the whole version, every pipeline of it: update everything that reads this location first.{back}"
     ))
 }
 

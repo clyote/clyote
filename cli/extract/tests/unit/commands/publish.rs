@@ -196,7 +196,7 @@ fn the_first_version_with_a_published_source_says_who_to_update_first() {
     assert_eq!(
         first_published_source(&published, Some((3, &plain))).as_deref(),
         Some(
-            "this is the first version here with a published source. A Clyote before 0.1.2 refuses the whole version, every pipeline of it: update everything that reads this location first. `publish config --version 3` goes back."
+            "this is the first version here with a published source. A release before 0.1.2 refuses the whole version, every pipeline of it: update everything that reads this location first. `publish config --version 3` goes back."
         )
     );
     // Nothing was published before: there is no version to go back to.
