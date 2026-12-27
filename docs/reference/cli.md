@@ -531,7 +531,9 @@ your own from an API ([manifest helpers](#manifest-helpers)), also under the nam
   GitHub (or your mirror), read over HTTPS: the index is not signed, so whoever can change that
   repository decides what a version not yet taken holds. After that, `product.lock`: it keeps the
   digest of every file, and neither the index nor the project's own copy is believed against it.
-  Commit it. A project with no `product.lock` gets one with its first published source.
+  Commit it. A project with no `product.lock` gets one with its first published source. One that is
+  there and cannot be read as a lock file stops what reads it (`CLY-SOURCE-LOCK-INVALID`), and nothing is
+  written: restore it from version control.
 - **What is kept beside it.** `registry.json`, in the folder of the version, holds what the index said of
   that id: the digests of the files, and whether the source is experimental. Commit the whole folder and
   `product.lock`. A digest of a version never changes: an index that gives another one for a version

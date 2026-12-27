@@ -158,7 +158,7 @@ fn a_published_version_is_taken_whole_and_with_the_lock() {
     let version = "manifests/official/items/0.1.0";
     let project = Project::new(&[
         ("pipelines/orders/pipeline.yaml", "a"),
-        ("product.lock", "{}"),
+        ("product.lock", r#"{"manifests":{}}"#),
     ]);
     assert_eq!(
         taken(&collect(&project.0).unwrap()),

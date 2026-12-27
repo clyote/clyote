@@ -260,7 +260,6 @@ mod download {
     use clyote_core::Diagnostic;
     use clyote_core::official::{self, LOCK_FILE};
     use clyote_runtime::telemetry::record_start_failure;
-    use serde_json::Value;
     use std::sync::PoisonError;
 
     /// The download under the span `clyote.source.pull`: a failure ends it with the code, counts
@@ -277,7 +276,7 @@ mod download {
         let done = fetch(bundle, official, &request);
         let failed = match &done {
             Ok(()) => None,
-            Err(Failure::Edited(diagnostic)) => Some(diagnostic.code),
+            Err(Failure::Project(diagnostic)) => Some(diagnostic.code),
             Err(Failure::Refused(refusal)) => Some(refusal.code),
         };
         match &done {
@@ -289,7 +288,7 @@ mod download {
             .unwrap_or_else(PoisonError::into_inner)
             .push(Pull { started, failed });
         done.map_err(|failure| match failure {
-            Failure::Edited(diagnostic) => diagnostic,
+            Failure::Project(diagnostic) => diagnostic,
             Failure::Refused(refused) => {
                 clyote_runtime::log::emit(&source_pull::failure_event(Some(&request), &refused));
                 record_start_failure(refused.class());
@@ -299,8 +298,9 @@ mod download {
     }
 
     enum Failure {
-        /// The project holds another file under the name of a published one.
-        Edited(Diagnostic),
+        /// The project says no: another file under the name of a published one, or a
+        /// `product.lock` that cannot be read.
+        Project(Diagnostic),
         Refused(Refusal),
     }
 
@@ -327,10 +327,11 @@ mod download {
         })?;
         // From here to the lock file, one command at a time.
         let _project = lock_project(bundle);
-        let differs = published
-            .files
-            .iter()
-            .any(|file| official::differs_from_lock(bundle, official, &file.name, &file.sha256));
+        let mut differs = false;
+        for file in &published.files {
+            differs |= official::differs_from_lock(bundle, official, &file.name, &file.sha256)
+                .map_err(Failure::Project)?;
+        }
         if differs {
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-HASH-MISMATCH",
@@ -355,7 +356,7 @@ mod download {
             let path = format!("{folder}/{}", file.name);
             match std::fs::read(bundle.join(&path)) {
                 Ok(held) if held == file.bytes => {}
-                Ok(_) => return Err(Failure::Edited(official::edited(official, &path))),
+                Ok(_) => return Err(Failure::Project(official::edited(official, &path))),
                 Err(_) => wanted.push((&file.name, &file.bytes)),
             }
         }
@@ -364,18 +365,13 @@ mod download {
         Ok(())
     }
 
-    /// Adds the digests to `product.lock`, which is made when the project has none. A lock that
-    /// is not readable is left as it is.
-    fn keep(bundle: &Path, official: &Official, published: &Published) -> Result<(), Refusal> {
-        let mut lock = match std::fs::read(bundle.join(LOCK_FILE)) {
-            Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(lock) if lock["manifests"].is_object() => lock,
-                _ => return Ok(()),
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => new_lock(),
-            Err(_) => return Ok(()),
-        };
+    /// Adds the digests to `product.lock`, which is made when the project has none.
+    fn keep(bundle: &Path, official: &Official, published: &Published) -> Result<(), Failure> {
+        let mut lock = official::lock(bundle)
+            .map_err(Failure::Project)?
+            .unwrap_or_else(new_lock);
         pin(&mut lock, official, &digests(published));
-        source_pull::install(bundle, &[(LOCK_FILE, text_of(&lock).as_bytes())])
+        source_pull::install(bundle, &[(LOCK_FILE, text_of(&lock).as_bytes())])?;
+        Ok(())
     }
 }
