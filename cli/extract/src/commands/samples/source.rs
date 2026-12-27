@@ -13,7 +13,7 @@ use clyote_core::product::command::CLI;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::result::Process;
-use clyote_runtime::samples::{self as area, Key, Refusal, Remembered};
+use clyote_runtime::samples::{self as area, Key, Place, Refusal, Remembered};
 
 use super::{Making, take};
 use crate::commands::execute::SampleArgs;
@@ -99,6 +99,11 @@ fn key_of(asked: &str, project: &Path) -> Key {
         return Key::Manifest(candidate::resolved(&mine));
     }
     Key::Official(id.to_owned())
+}
+
+/// The place and the key of the sample of the source `asked`, of the project at `project`.
+pub(crate) fn of_source(asked: &str, project: &Path) -> Result<(Place, Key), Refusal> {
+    Ok((area::place_of(None)?, key_of(asked, project)))
 }
 
 /// An address without its user, password and query.

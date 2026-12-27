@@ -376,6 +376,14 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
+            path: &["remove", "sample"],
+            takes_documents: &["pipeline:reads"],
+            effect: Effect::Deletes,
+            effect_flags: &[],
+            reaches: &[],
+            unavailable_feature: None,
+        },
+        Ann {
             path: &["list", "pipelines"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
@@ -703,6 +711,10 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (
         &["remove", "stage"],
         observed(clyote_core::product::telemetry::REMOVE_STAGE),
+    ),
+    (
+        &["remove", "sample"],
+        observed(clyote_core::product::telemetry::REMOVE_SAMPLE),
     ),
     (&["list", "pipelines"], observed("clyote.list.pipelines")),
     (&["list", "manifests"], observed("clyote.list.manifests")),

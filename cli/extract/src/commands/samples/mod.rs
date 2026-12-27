@@ -61,6 +61,15 @@ pub(super) fn of_pipeline(path: &Path) -> Result<(Place, Key), Refusal> {
     ))
 }
 
+/// The sweep an ordinary run does in a project that has samples: silent, and never a failure.
+pub(super) fn sweep_project(pipeline: &Path) {
+    if let Ok(place) = area::place_of(Some(pipeline))
+        && place.root.is_dir()
+    {
+        area::sweep(&place);
+    }
+}
+
 /// The folder of the sample of the Pipeline at `path`, for a command that reads it. `Err` is the
 /// exit code of the refusal, already said: there is no sample, or it is too old.
 pub(super) fn folder_of(path: &Path, json: bool) -> Result<PathBuf, ExitCode> {

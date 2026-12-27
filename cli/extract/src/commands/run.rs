@@ -197,6 +197,13 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         telemetry.shutdown();
         return ExitCode::from(code);
     }
+    // A Pipeline of a config location has its samples in the user's own folder, not beside it.
+    if !args.plan
+        && args.shown_pipeline.is_none()
+        && let Ok(path) = super::selected_pipeline(args.pipeline.as_deref())
+    {
+        super::samples::sweep_project(&path);
+    }
     let settings_logs = Telemetry::take_settings(args.pipeline.as_deref());
     let telemetry = if settings_logs.is_some() {
         Telemetry::from_environment()

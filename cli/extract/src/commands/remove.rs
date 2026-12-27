@@ -1,7 +1,8 @@
-//! `clyote remove`: a pipeline, a manifest or a stage, as `create` writes them.
+//! `clyote remove`: a pipeline, a manifest or a stage, as `create` writes them, and the samples of
+//! `run --sample`.
 //!
-//! Only documents are removed: no data and no state at a destination is read or touched. `--plan`
-//! says what would go and what stays; otherwise the person is asked, or `--yes` given.
+//! No data and no state at a destination is read or touched. `--plan` says what would go and what
+//! stays; otherwise the person is asked, or `--yes` given.
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
@@ -16,12 +17,13 @@ use clyote_core::{
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{self, PipelineOption, Places, Refused, Selection, Selector};
+use clyote_runtime::samples::{self as area, Key, Place};
 use serde_json::{Value, json};
 
 use super::{
     official::{held_files, lock_project},
     pipeline::quote,
-    source,
+    samples, source,
     source_index::{MANIFEST_FILE, RECORD_FILE, Version},
     source_record,
 };
@@ -73,6 +75,29 @@ enum RemoveCommand {
         #[command(flatten)]
         consent: Consent,
     },
+    /// Remove the sample of a pipeline or of a source, or every sample.
+    Sample {
+        /// The pipeline, by name or file.
+        #[arg(
+            id = "name",
+            value_name = "PIPELINE",
+            required_unless_present_any = ["select", "source", "all"]
+        )]
+        target: Option<String>,
+        #[command(flatten)]
+        selector: Selector,
+        /// The source a sample was read from with --source.
+        #[arg(long, value_name = "SOURCE", conflicts_with_all = ["name", "select", "all"])]
+        source: Option<String>,
+        /// Every sample of the project and of your own folder.
+        #[arg(long, conflicts_with_all = ["name", "select"])]
+        all: bool,
+        /// The project: the directory that holds `manifests/` and `pipelines/`.
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        #[command(flatten)]
+        consent: Consent,
+    },
 }
 
 #[derive(clap::Args, Clone, Copy)]
@@ -100,8 +125,57 @@ struct Removal {
     folders: Vec<PathBuf>,
     /// The files beside them that stay.
     kept: Vec<PathBuf>,
+    /// The samples that go.
+    samples: Vec<Sampled>,
     /// What else the person should know.
     notes: Vec<String>,
+}
+
+/// A sample that goes, or an area with all of its samples.
+#[derive(Debug)]
+enum Sampled {
+    One {
+        place: Place,
+        key: Key,
+        folder: PathBuf,
+    },
+    Every(Place),
+}
+
+impl Sampled {
+    /// The sample of `key` in `place`, when there is one.
+    fn of(place: Place, key: Key) -> Result<Option<Self>, area::Refusal> {
+        Ok(area::current(&place, &key)?.map(|found| {
+            // The folder of the key holds every sample of it, and all of them go.
+            let folder = found
+                .folder
+                .parent()
+                .map_or_else(|| found.folder.clone(), Path::to_path_buf);
+            Self::One { place, key, folder }
+        }))
+    }
+
+    fn folder(&self) -> &Path {
+        match self {
+            Self::One { folder, .. } => folder,
+            Self::Every(place) => &place.root,
+        }
+    }
+
+    fn shown(&self) -> String {
+        let folder = self.folder().display();
+        match self {
+            Self::One { .. } => format!("the sample in {folder}"),
+            Self::Every(_) => format!("every sample in {folder}"),
+        }
+    }
+
+    fn remove(&self) -> std::io::Result<()> {
+        match self {
+            Self::One { place, key, .. } => area::remove(place, key).map(drop),
+            Self::Every(place) => area::remove_all(place).map(drop),
+        }
+    }
 }
 
 /// The entry `key` of the lock at `path`. The file is read again when it is written, with the
@@ -140,7 +214,7 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
                     return Refused::Said(message).print(json);
                 }
             };
-            if let Some(refused) = not_a_pipeline(&dir, &target) {
+            if let Some(refused) = not_a_pipeline(&dir, &target, "remove pipeline") {
                 return refused.print(json);
             }
             (plan_pipeline(&dir, &target), consent)
@@ -161,13 +235,55 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
             };
             (plan_stage(&path, &id), consent)
         }
+        RemoveCommand::Sample {
+            target,
+            selector,
+            source,
+            all,
+            dir,
+            consent,
+        } => {
+            let target = match (target, selector.select.as_slice()) {
+                (Some(target), _) => Some(target),
+                (None, [one]) => Some(one.clone()),
+                (None, _) => None,
+            };
+            let planned = match (target, source) {
+                (Some(target), _) => {
+                    if let Some(refused) = not_a_pipeline(&dir, &target, "remove sample") {
+                        return refused.print(json);
+                    }
+                    sample_of_pipeline(&dir, &target)
+                }
+                (None, Some(source)) => sample_of_source(&dir, &source),
+                (None, None) if all => every_sample(&dir),
+                (None, None) => {
+                    let cli = clyote_core::product::command::CLI;
+                    let message = format!(
+                        "`{cli} remove sample` removes the samples of one pipeline: name one."
+                    );
+                    return Refused::Said(message).print(json);
+                }
+            };
+            match planned {
+                Ok(removal) => (Ok(removal), consent),
+                Err(NoPlan::Sample(refusal)) => return refusal.exit(json),
+                Err(NoPlan::Said(Refusal(message))) => return fail(&message, json),
+            }
+        }
     };
     let removal = match planned {
         Ok(removal) => removal,
         Err(Refusal(message)) => return fail(&message, json),
     };
-    if consent.plan {
-        report(&removal, true, json);
+    // `--all` with no sample anywhere: nothing to ask about.
+    let nothing = removal.delete.is_empty()
+        && removal.rewrite.is_empty()
+        && removal.unpin.is_none()
+        && removal.folders.is_empty()
+        && removal.samples.is_empty();
+    if consent.plan || nothing {
+        report(&removal, consent.plan, json);
         return ExitCode::from(EXIT_SUCCESS);
     }
     let question = format!("{}Remove it?", summary(&removal, true));
@@ -213,6 +329,7 @@ fn summary(removal: &Removal, would: bool) -> String {
     };
     let mut gone: Vec<String> = shown(&removal.delete);
     gone.extend(removal.lines.iter().cloned());
+    gone.extend(removal.samples.iter().map(Sampled::shown));
     list(if would { "Would remove:" } else { "Removed:" }, gone);
     list(
         if would { "Would stay:" } else { "Stays:" },
@@ -238,7 +355,12 @@ fn report(removal: &Removal, plan: bool, json: bool) {
             serde_json::to_string_pretty(&json!({
                 "schema_version": 1,
                 "plan": plan,
-                "removed": removal.delete,
+                "removed": removal
+                    .delete
+                    .iter()
+                    .map(PathBuf::as_path)
+                    .chain(removal.samples.iter().map(Sampled::folder))
+                    .collect::<Vec<_>>(),
                 "changed": changed,
                 "kept": removal.kept,
                 "notes": removal.notes,
@@ -263,6 +385,13 @@ fn carry_out(removal: &Removal) -> Result<(), Refusal> {
         Some(Unpin { path, key }) => without_pin(path, key)?.map(|text| (path, text)),
         None => None,
     };
+    // Before the files: a sample is found by the path of its Pipeline as it is while it exists.
+    for sample in &removal.samples {
+        sample.remove().map_err(|error| {
+            let folder = sample.folder().display();
+            refused(format!("cannot remove {folder}: {error}"))
+        })?;
+    }
     for (path, text) in &removal.rewrite {
         replace(path, text)
             .map_err(|error| refused(format!("cannot write {}: {error}", path.display())))?;
@@ -429,14 +558,14 @@ fn places_of(dir: &Path) -> Places {
 
 /// The usage error of a target that names no whole pipeline: a part of one, or a name that no
 /// pipeline has.
-fn not_a_pipeline(dir: &Path, target: &str) -> Option<Refused> {
+fn not_a_pipeline(dir: &Path, target: &str, command: &str) -> Option<Refused> {
     let places = places_of(dir);
     if pipeline_arg::split(&places, &places.pipelines(), target)
         .1
         .is_some()
     {
         return Some(Refused::Said(format!(
-            "`{} remove pipeline` works on a whole pipeline: `{target}` names a part of it.",
+            "`{} {command}` works on a whole pipeline: `{target}` names a part of it.",
             clyote_core::product::command::CLI
         )));
     }
@@ -521,6 +650,14 @@ fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
         removal.kept = others(folder, &removal.delete);
         removal.folders.push(folder.to_path_buf());
     }
+    match samples::of_pipeline(&path).and_then(|(place, key)| Sampled::of(place, key)) {
+        Ok(sample) => removal.samples.extend(sample),
+        // A sample that cannot be looked for does not keep the pipeline.
+        Err(refusal) => removal.notes.push(format!(
+            "Its sample was not looked for: {}",
+            refusal.message
+        )),
+    }
     if let Some(note) = manifest_note(dir, &document, &path) {
         removal.notes.push(note);
     }
@@ -528,6 +665,79 @@ fn plan_pipeline(dir: &Path, target: &str) -> Result<Removal, Refusal> {
         "Data and state at the destination are untouched: a new pipeline with the id {id} would \
          continue from that state."
     ));
+    Ok(removal)
+}
+
+/// Why there is no plan to remove a sample.
+enum NoPlan {
+    /// The sample area refused.
+    Sample(area::Refusal),
+    Said(Refusal),
+}
+
+impl From<area::Refusal> for NoPlan {
+    fn from(refusal: area::Refusal) -> Self {
+        Self::Sample(refusal)
+    }
+}
+
+fn one_sample(sample: Option<Sampled>, of: &str) -> Result<Removal, NoPlan> {
+    let Some(sample) = sample else {
+        return Err(NoPlan::Said(refused(format!(
+            "there is no sample of {of}."
+        ))));
+    };
+    Ok(Removal {
+        samples: vec![sample],
+        ..Removal::default()
+    })
+}
+
+fn sample_of_pipeline(dir: &Path, target: &str) -> Result<Removal, NoPlan> {
+    let Selection::Named(path) = pipeline_arg::select(&places_of(dir), Some(target)) else {
+        return Err(NoPlan::Said(refused(format!(
+            "no pipeline named `{target}`."
+        ))));
+    };
+    let (place, key) = samples::of_pipeline(&path)?;
+    one_sample(Sampled::of(place, key)?, target)
+}
+
+/// The project of `dir`, for what is asked of a source: `run --source` takes the current folder.
+fn project_of(dir: &Path) -> PathBuf {
+    std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
+}
+
+fn sample_of_source(dir: &Path, source: &str) -> Result<Removal, NoPlan> {
+    let (place, key) = samples::source::of_source(source, &project_of(dir))?;
+    one_sample(Sampled::of(place, key)?, source)
+}
+
+/// Every sample of the user's own folder and of the project at `dir`.
+fn every_sample(dir: &Path) -> Result<Removal, NoPlan> {
+    // The settings of a project are those of each Pipeline below its `pipelines/`, there or not.
+    let any_pipeline = project_of(dir).join("pipelines/any/pipeline.yaml");
+    let mut removal = Removal::default();
+    for place in [area::place_of(None)?, area::place_of(Some(&any_pipeline))?] {
+        let listed = removal
+            .samples
+            .iter()
+            .any(|sample| sample.folder() == place.root);
+        // Each sample is in a folder; an area without one holds none.
+        let holds_one = std::fs::read_dir(&place.root).is_ok_and(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .any(|entry| entry.path().is_dir())
+        });
+        if !listed && holds_one {
+            removal.samples.push(Sampled::Every(place));
+        }
+    }
+    if removal.samples.is_empty() {
+        removal
+            .notes
+            .push("There is no sample to remove.".to_owned());
+    }
     Ok(removal)
 }
 

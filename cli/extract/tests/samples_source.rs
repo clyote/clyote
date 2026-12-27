@@ -253,6 +253,10 @@ fn a_published_source_is_sampled_from_a_folder_that_stays_empty() {
     command.env("CLYOTE_SOURCES_URL", registry.url());
     refused(command, 2, "CLY-SAMPLE-NOT-FOUND");
     assert_eq!(registry.requests().len(), asked);
+
+    done(world.command(&["remove", "sample", "--source", "items", "--yes"]));
+    let command = world.command(&["query", "--source", "items", "--sample", "SELECT 1"]);
+    refused(command, 2, "CLY-SAMPLE-NOT-FOUND");
 }
 
 #[test]

@@ -282,3 +282,123 @@ fn a_files_source_with_a_stage_has_no_sample() {
     );
     assert!(files_below(&project.samples(), &|path| !path.ends_with(".gitignore")).is_empty());
 }
+
+#[test]
+fn an_ordinary_run_deletes_a_sample_older_than_the_days_kept() {
+    let project = Project::new();
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let records = || {
+        files_below(&project.samples(), &|_| true)
+            .into_iter()
+            .filter(|(path, _)| path.ends_with("sample.json"))
+            .collect::<Vec<_>>()
+    };
+    let (path, bytes) = records().pop().expect("a sample.json");
+
+    // One that is not old stays.
+    let output = project.run(&["run", "orders"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(records().len(), 1);
+
+    let mut record: Value = serde_json::from_slice(&bytes).unwrap();
+    record["read_at"] = "2000-01-01T00:00:00Z".into();
+    std::fs::write(&path, record.to_string()).unwrap();
+    let output = project.run(&["run", "orders"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(records().is_empty(), "{:?}", records());
+    assert!(!said(&output).contains("sample"), "{}", said(&output));
+}
+
+#[test]
+fn remove_sample_says_what_it_would_delete_and_asks() {
+    let project = Project::new();
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let kept = files_below(&project.samples(), &|_| true);
+
+    for arguments in [
+        &["remove", "sample", "orders", "--plan"][..],
+        &["remove", "sample", "-s", "orders", "--plan"],
+        &["remove", "sample", "--all", "--plan"],
+    ] {
+        let output = project.run(arguments);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        assert!(said(&output).contains("sample in "), "{}", said(&output));
+        assert!(
+            said(&output).contains("Nothing was written."),
+            "{}",
+            said(&output)
+        );
+    }
+    // There is no terminal to ask at.
+    let output = project.run(&["remove", "sample", "orders"]);
+    assert_eq!(output.status.code(), Some(64), "{}", said(&output));
+    assert!(files_below(&project.samples(), &|_| true) == kept);
+
+    let output = project.run(&["remove", "sample", "orders", "--yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(said(&output).contains("Removed:"), "{}", said(&output));
+    assert!(project.0.join("pipelines/orders.yaml").is_file());
+    let output = project.run(&["query", "orders", "--sample", "SELECT 1"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("CLY-SAMPLE-NOT-FOUND"),
+        "{}",
+        said(&output)
+    );
+    let output = project.run(&["remove", "sample", "orders", "--yes"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("there is no sample of orders."),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn remove_sample_all_deletes_every_sample_and_has_nothing_to_ask_after() {
+    let project = Project::new();
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let output = project.run(&["remove", "sample", "--all", "--yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
+    assert!(left.is_empty(), "{:?}", left.keys());
+    // With nothing left there is nothing to ask about.
+    let output = project.run(&["remove", "sample", "--all"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        said(&output).contains("There is no sample to remove."),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn remove_pipeline_deletes_its_sample_and_says_so() {
+    let project = Project::new();
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let kept = files_below(&project.samples(), &|_| true);
+
+    let output = project.run(&["remove", "pipeline", "orders", "--plan"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        said(&output).contains("the sample in "),
+        "{}",
+        said(&output)
+    );
+    assert!(files_below(&project.samples(), &|_| true) == kept);
+
+    let output = project.run(&["remove", "pipeline", "orders", "--yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        said(&output).contains("the sample in "),
+        "{}",
+        said(&output)
+    );
+    assert!(!project.0.join("pipelines/orders.yaml").exists());
+    let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
+    assert!(left.is_empty(), "{:?}", left.keys());
+}
