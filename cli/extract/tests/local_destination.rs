@@ -584,7 +584,11 @@ struct Api {
 
 impl Api {
     fn start(rows: Vec<Value>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        Self::listen("127.0.0.1:0", rows)
+    }
+
+    fn listen(address: &str, rows: Vec<Value>) -> Self {
+        let listener = TcpListener::bind(address).unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
         let rows = Arc::new(Mutex::new(rows));
@@ -744,6 +748,53 @@ fn transform_run(workspace: &Workspace, binary: &Path, key: &str) -> Output {
 }
 
 /// The JSON result printed on stdout, after asserting the run succeeded.
+/// A store that 0.1.2 wrote: `tests/golden/store-012`, captured from the published release at this
+/// folder and this address, which its records name.
+#[cfg(unix)]
+#[test]
+fn a_pipeline_of_0_1_2_goes_on_from_its_cursor_in_the_store_it_has() {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let project = Path::new("/tmp/clyote-golden-012/project");
+    let _ = std::fs::remove_dir_all(project);
+    copy(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/store-012"),
+        project,
+    );
+    let api = Api::listen(
+        "127.0.0.1:18412",
+        vec![
+            row(1, "a", "2026-01-02T00:00:00Z"),
+            row(2, "b", "2026-01-03T00:00:00Z"),
+            row(3, "c", "2026-01-04T00:00:00Z"),
+        ],
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["run", "--json", "--pipeline"])
+        .arg(project.join("pipelines/golden.yaml"))
+        .output()
+        .unwrap();
+    succeeded(&output);
+    // It asked for what follows the cursor 0.1.2 saved: it did not start over.
+    let requests = api.requests.lock().unwrap().clone();
+    assert!(requests[0].contains("since=2026-01-03"), "{requests:?}");
+    // The store is where it was, and the whole table is now plain files inside it.
+    let table = project.join("pipelines/store/data/items-api/items");
+    let files = table_files(&table);
+    assert!(!files.is_empty(), "{files:?}");
+    let _ = std::fs::remove_dir_all("/tmp/clyote-golden-012");
+}
+
 fn succeeded(output: &Output) -> Value {
     assert_eq!(output.status.code(), Some(0), "{}", rendered(output));
     let stdout = String::from_utf8_lossy(&output.stdout);
