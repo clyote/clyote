@@ -258,6 +258,26 @@ fn publish(
     )
 }
 
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 /// Every published part of `pipeline`, in name order, with its generation and its records'
 /// ids, read back through the client.
 fn published(emulator: &Emulator, bucket: &str, pipeline: &str) -> Vec<(String, u64, Vec<i64>)> {
@@ -352,7 +372,7 @@ fn a_complete_run_commits_its_parts_and_a_repeat_changes_nothing() {
     );
     for (number, part) in parts.iter().enumerate() {
         assert_eq!(
-            part.0,
+            by_number(&part.0),
             format!(
                 "{PREFIX}/data/{pipeline}/published-items/dt=2026-11-20/part-{number:08}.parquet"
             )
@@ -502,11 +522,15 @@ fn of_two_runs_claiming_one_pointer_generation_exactly_one_commits() {
         }
 
         // The committed view is the seed's parts and the winner's, each once.
-        let ids: Vec<i64> = published(&emulator, &bucket.name, &pipeline)
+        let mut ids: Vec<i64> = published(&emulator, &bucket.name, &pipeline)
             .into_iter()
             .flat_map(|part| part.2)
             .collect();
-        assert_eq!(ids, vec![1, 2, 3, *winning_id], "round {round}");
+        // The files of two runs sort by the start and the id their names carry.
+        ids.sort_unstable();
+        let mut expected = vec![1, 2, 3, *winning_id];
+        expected.sort_unstable();
+        assert_eq!(ids, expected, "round {round}");
         let (generation, committed) = pointer(&emulator, &bucket.name, &pipeline);
         assert!(generation > seed_generation, "round {round}");
         assert_eq!(
