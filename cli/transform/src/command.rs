@@ -41,7 +41,7 @@ use clyote_runtime::result::{
     resources_invalid, run_resources_event, start_failed, take_merged_by_file,
 };
 pub use clyote_runtime::result::{Collect, Console, Process};
-use clyote_runtime::{load, log, panic_hook};
+use clyote_runtime::{load, log, panic_hook, samples};
 
 use crate::runner::{
     Invocation, ProductionPublication, PublicationDriver, run_transform_pipeline_with,
@@ -95,6 +95,10 @@ pub struct RunArgs {
     /// what it read. Each run has its own deadline and limits.
     #[arg(long, default_value_t = 1)]
     pub max_runs: u32,
+    /// The folder of the sample the command works in, made by its parent: see
+    /// `clyote_runtime::samples`.
+    #[arg(long, hide = true, value_name = "PATH")]
+    pub sample_folder: Option<PathBuf>,
 }
 
 impl Default for RunArgs {
@@ -106,6 +110,7 @@ impl Default for RunArgs {
             json: false,
             resources: ResourceArgs::default(),
             max_runs: 1,
+            sample_folder: None,
         }
     }
 }
@@ -368,6 +373,9 @@ where
     D: PublicationDriver + Clone + 'static,
 {
     let json = args.json;
+    if args.sample_folder.is_some() {
+        return start_failed(console, json, None, None, samples::NOT_FOUND, None);
+    }
     // The pipeline's limits are read first: loading may already read the origin, within them.
     let limits = limits::run_limits(&table_limits(clyote_core::read_stage_limits(
         args.pipeline.as_deref(),
