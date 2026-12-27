@@ -15,7 +15,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::result::Process;
 use clyote_runtime::samples::{self as area, Key, Place, Refusal, Remembered};
-use clyote_runtime::{source_names, view};
+use clyote_runtime::{suggest, view};
 
 use super::{Making, take};
 use crate::commands::execute::SampleArgs;
@@ -127,7 +127,7 @@ pub(crate) fn needs_pipeline(asked: &str, json: bool) -> ExitCode {
         area::SOURCE_NEEDS_PIPELINE,
         format!(
             "With --source there is no Pipeline, so nothing is loaded.\n{}",
-            source_names::steps(&name_of(asked), asked)
+            suggest::source_steps(&name_of(asked), asked)
         ),
     );
     if json {

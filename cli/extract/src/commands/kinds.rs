@@ -10,12 +10,12 @@ use super::first_use;
 
 use clap::CommandFactory;
 use clyote_runtime::companion::{forward, installed};
-use clyote_runtime::config_location;
 use clyote_runtime::exit::{EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::help::{HelpTree, build_tree, merge_surface};
 use clyote_runtime::pipeline_arg::shell_word;
 use clyote_runtime::renamed::KINDS;
-use clyote_runtime::source_names::{self, Known};
+use clyote_runtime::source_names::Known;
+use clyote_runtime::{config_location, suggest};
 
 const CLI: &str = clyote_core::product::command::CLI;
 
@@ -253,8 +253,9 @@ fn source_answer(kind: &str, typed: &[String]) -> Option<String> {
         Known::Not => return None,
     };
     Some(format!(
-        "`{kind} {name}` is no command. {claim}\nSee what it asks for:\n  {CLI} show manifest {name}\n{}",
-        source_names::steps(name, name)
+        "`{kind} {name}` is no command. {claim}\nSee what it asks for:\n  {}\n{}",
+        suggest::show_source(name),
+        suggest::source_steps(name, name)
     ))
 }
 

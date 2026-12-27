@@ -15,6 +15,7 @@ use std::process::ExitCode;
 use crate::config_location;
 use crate::exit::EXIT_USAGE;
 use crate::source_names::{self, Known};
+use crate::suggest;
 
 mod selector;
 pub use selector::{Chosen, Part, Refused, Selector, Takes, choose, part, split};
@@ -352,7 +353,7 @@ fn unknown_message(name: &str, names: &[String], source: Option<Known>) -> Strin
     } else {
         format!(" Pipelines found: {}.", names.join(", "))
     };
-    let steps = || source_names::steps(name, name);
+    let steps = || suggest::source_steps(name, name);
     if source == Some(Known::Source) {
         return format!(
             "no pipeline named `{name}`.{found}\n`{name}` is a source.\n{}",

@@ -1111,8 +1111,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                 Err(code) => code,
             }
         }
-        Command::Export { mut name, mut args } => {
-            args.mean_a_source(&mut name, cli.json);
+        Command::Export { name, mut args } => {
             let globals = commands::export::Globals {
                 json: cli.json,
                 log_level: cli.log_level.as_deref(),

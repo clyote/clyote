@@ -9,11 +9,10 @@ use std::process::ExitCode;
 
 use clap::CommandFactory;
 use clap::error::{ContextKind, ContextValue};
-use clyote_core::product::command::CLI;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_USAGE, format_cli_error};
-use clyote_runtime::pipeline_arg::{PipelineName, Places, Selection, select, shell_word};
+use clyote_runtime::pipeline_arg::Places;
 use clyote_runtime::source_names::{self, Known};
-use clyote_runtime::{config_location, view};
+use clyote_runtime::{config_location, suggest, view};
 
 use super::kinds::past_options;
 use super::{official, project_dir, source, source_index};
@@ -56,30 +55,6 @@ pub(crate) fn find(name: &str, project: &Path) -> Known {
     listed(name)
 }
 
-/// The source a command with `--sample` means by `name`: the word itself, when no Pipeline has it
-/// and a source does. Says so in one line, which begins what the command is `doing`. A Pipeline of
-/// that name always wins.
-pub(crate) fn source_meant(name: &PipelineName, doing: &str, json: bool) -> Option<String> {
-    let word = match (&name.name, name.selector.select.as_slice()) {
-        (Some(word), []) | (None, [word]) => word,
-        _ => return None,
-    };
-    if config_location::is_set() {
-        return None;
-    }
-    let unknown = matches!(
-        select(&Places::of_process(), Some(word)),
-        Selection::Unknown { .. }
-    );
-    if !unknown || find(word, Path::new("")) != Known::Source {
-        return None;
-    }
-    if !json {
-        eprintln!("No pipeline is named `{word}`: {doing} the source `{word}`.");
-    }
-    Some(word.clone())
-}
-
 /// The answer to `sample` with no Pipeline to name, in a place that has none: how to sample a
 /// source instead. `None` where there is a Pipeline to name.
 pub(crate) fn nothing_to_sample() -> Option<ExitCode> {
@@ -87,7 +62,9 @@ pub(crate) fn nothing_to_sample() -> Option<ExitCode> {
         return None;
     }
     let message = format!(
-        "CLY-CLI-PIPELINE-REQUIRED [pipeline] There is no pipeline to sample.\nSample a source with no pipeline, for example:\n  {CLI} sample --source pokeapi\n`{CLI} list manifests` shows the sources."
+        "CLY-CLI-PIPELINE-REQUIRED [pipeline] There is no pipeline to sample.\nSample a source with no pipeline, for example:\n  {}\n`{}` shows the sources.",
+        suggest::sample_source("pokeapi"),
+        suggest::list_sources()
     );
     eprintln!("{}", view::refusal(&message));
     Some(ExitCode::from(EXIT_NOT_STARTED))
@@ -114,10 +91,9 @@ pub(crate) fn not_a_command(args: &[OsString]) -> Option<ExitCode> {
         return None;
     }
     let sample = words.iter().any(|word| word == "--sample");
-    let word = shell_word(typed);
     let what = if Places::of_process().pipelines().contains_key(typed) {
-        let flag = if sample { " --sample" } else { "" };
-        format!("`{typed}` is a pipeline:\n  {CLI} run {word}{flag}")
+        let run = suggest::run_pipeline(typed, sample);
+        format!("`{typed}` is a pipeline:\n  {run}")
     } else {
         // A word close to a command is a mistyped command: no list of sources is read for it.
         if format_cli_error(&command, args, &error).2.contains("tip: ") {
@@ -128,11 +104,7 @@ pub(crate) fn not_a_command(args: &[OsString]) -> Option<ExitCode> {
             Known::Unsure => format!("If `{typed}` is a source:"),
             Known::Not => return None,
         };
-        if sample {
-            format!("{claim}\n  {CLI} run {word} --sample")
-        } else {
-            format!("{claim}\n{}", source_names::steps(typed, typed))
-        }
+        format!("{claim}\n{}", suggest::source_steps(typed, typed))
     };
     let message = format!("unrecognized subcommand '{typed}'\n{what}");
     if words.iter().any(|word| word == "--json") {
@@ -142,7 +114,7 @@ pub(crate) fn not_a_command(args: &[OsString]) -> Option<ExitCode> {
                 "error": "usage",
                 "message": message,
                 "help": [],
-                "help_command": format!("{CLI} help"),
+                "help_command": suggest::help(),
             })
         );
     } else {

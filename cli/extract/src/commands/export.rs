@@ -39,23 +39,6 @@ pub(crate) struct ExportArgs {
     pub(crate) source: Option<String>,
 }
 
-impl ExportArgs {
-    /// `export NAME --sample` of a source that no Pipeline is named for exports the source's
-    /// sample.
-    pub(crate) fn mean_a_source(&mut self, name: &mut pipeline_arg::PipelineName, json: bool) {
-        if self.sample
-            && self.source.is_none()
-            && self.pipeline.is_none()
-            && self.stage.is_none()
-            && let Some(source) =
-                super::first_use::source_meant(name, "reading the sample of", json)
-        {
-            self.source = Some(source);
-            *name = pipeline_arg::PipelineName::default();
-        }
-    }
-}
-
 /// The global options the operator surface takes too.
 pub(crate) struct Globals<'a> {
     pub(crate) json: bool,

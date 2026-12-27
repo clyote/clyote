@@ -5,7 +5,6 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clyote_core::product::command::CLI;
 use clyote_core::transform::{Tool, stages};
 use clyote_runtime::companion::{self, TRANSFORM, forward};
 use clyote_runtime::exit::EXIT_NOT_STARTED;
@@ -125,9 +124,8 @@ fn tables_of(pipeline: &Value) -> Vec<&str> {
 fn select_needed(name: &str, asked: &str, tables: &[&str]) -> String {
     let mut message = "`query` needs one SELECT, after the pipeline or in `--file`.".to_owned();
     let Some(first) = tables.first() else {
-        return format!(
-            "{message}\nFor example:\n  {CLI} query {asked} \"SELECT * FROM a_table LIMIT 10\""
-        );
+        let example = suggest::query(asked, "\"SELECT * FROM a_table LIMIT 10\"");
+        return format!("{message}\nFor example:\n  {example}");
     };
     let listed = tables[..tables.len().min(MOST_TABLES)].join(", ");
     let more = tables.len().saturating_sub(MOST_TABLES);
@@ -148,8 +146,9 @@ fn select_needed(name: &str, asked: &str, tables: &[&str]) -> String {
             first.replace('"', "\"\"")
         ))
     };
+    let example = suggest::query(asked, &select);
     message.push_str(&format!(
-        "\nTables of `{name}`: {listed}{more}.\nFor example:\n  {CLI} query {asked} {select}"
+        "\nTables of `{name}`: {listed}{more}.\nFor example:\n  {example}"
     ));
     message
 }
@@ -157,21 +156,6 @@ fn select_needed(name: &str, asked: &str, tables: &[&str]) -> String {
 pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
     if let Err(message) = after_select(&mut args) {
         return Refused::Said(message.to_owned()).print(globals.json);
-    }
-    // `query NAME --sample` of a source that no Pipeline is named for asks the source's sample.
-    if args.sample && args.source.is_none() {
-        let given = PipelineName {
-            name: args.name.clone(),
-            selector: Selector {
-                select: args.select.clone().into_iter().collect(),
-            },
-        };
-        let doing = "reading the sample of";
-        if let Some(source) = super::first_use::source_meant(&given, doing, globals.json) {
-            args.source = Some(source);
-            args.name = None;
-            args.select = None;
-        }
     }
     if let Some(asked) = args.source.clone() {
         return run_source(&asked, &args, globals);

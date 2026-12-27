@@ -60,6 +60,7 @@ pub mod resources;
 pub mod result;
 pub mod samples;
 pub mod source_names;
+pub mod suggest;
 pub mod table;
 pub mod telemetry;
 pub mod view;
