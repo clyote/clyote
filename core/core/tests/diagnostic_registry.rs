@@ -980,7 +980,6 @@ fn the_bare_codes_of_repair_have_their_rows() {
 fn a_pull_of_an_unknown_manifest_says_where_they_are_published() {
     for code in [
         "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-        "CLY-SOURCE-PULL-ID-UNKNOWN",
         "CLY-SOURCE-PULL-VERSION-UNKNOWN",
     ] {
         let action = &lookup(code).unwrap().action;
@@ -989,6 +988,9 @@ fn a_pull_of_an_unknown_manifest_says_where_they_are_published() {
             "{code}: {action}"
         );
     }
+    // An unknown id is answered with the command that lists the ids, not with a web page.
+    let action = &lookup("CLY-SOURCE-PULL-ID-UNKNOWN").unwrap().action;
+    assert!(action.contains(" list manifests`"), "{action}");
 }
 
 /// New Pipelines keep one row for each key, so a record that has no key or cursor stops a run

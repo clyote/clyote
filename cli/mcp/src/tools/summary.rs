@@ -1726,13 +1726,13 @@ mod tests {
 
         // A line of the log is still the cause when the command says no more.
         let body = json!({"exit_code": 4, "diagnostics": [{
-            "code": "CLY-SOURCE-PULL-FAILED",
+            "code": "CLY-SOURCE-PULL-OFFLINE",
             "event": "clyote_source_pull_failed",
-            "message": "[ERROR] clyote_source_pull_failed code=CLY-SOURCE-PULL-FAILED",
+            "message": "[ERROR] clyote_source_pull_failed code=CLY-SOURCE-PULL-OFFLINE",
         }]});
         let result = summarized("create_pipeline", json!({}), body, true);
         assert_eq!(
-            result["cause"]["code"], "CLY-SOURCE-PULL-FAILED",
+            result["cause"]["code"], "CLY-SOURCE-PULL-OFFLINE",
             "{result}"
         );
     }
