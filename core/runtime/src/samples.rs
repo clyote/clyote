@@ -1,13 +1,30 @@
 //! The sample area: where the rows of `run --sample` are kept, on this machine alone, and how the
 //! other commands read them.
+//!
+//! ```text
+//! samples/.gitignore
+//! samples/orders-3f9c1b2a4d5e6f70/   one folder for each key
+//!   current                          the name of the sample in use
+//!   20261227T140311-8f2c/            one sample, never changed once finished
+//!     lock  documents.json  sample.json  store/
+//! ```
+//!
+//! The folders are the user's alone, nothing is opened through a link, and a sample that would
+//! write anywhere but into itself is refused: an agent can write the files of a project.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, Read, Write};
+use std::path::{Component, Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use clyote_core::candidate;
+use clyote_core::home::{Folders, own_folder};
+use clyote_core::settings::Settings;
+use clyote_core::transform::Tool;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 /// Why a sample could not be made or read.
 pub use crate::config_location::Refusal;
@@ -20,6 +37,23 @@ pub const SOURCE_NEEDS_PIPELINE: &str = "CLY-SOURCE-NEEDS-PIPELINE";
 
 /// The hidden option of the commands that write or read a sample for their parent.
 pub const OPTION: &str = "--sample-folder";
+
+const DEFAULT_KEEP_DAYS: u16 = 7;
+/// The area below a project or the user's own folder.
+const AREA: &str = "samples";
+const PROJECT_FOLDER: &str = ".clyote";
+const IGNORE: &str = ".gitignore";
+const CURRENT: &str = "current";
+const LOCK: &str = "lock";
+const DOCUMENTS: &str = "documents.json";
+const RECORD: &str = "sample.json";
+const STORE: &str = "store";
+/// A folder being made, before it has the name of a sample.
+const NEW: &str = ".new-";
+/// The longest name before the digest of a key's folder.
+const NAME_CHARS: usize = 40;
+const MAX_DOCUMENTS_BYTES: u64 = 16 << 20;
+const MAX_RECORD_BYTES: u64 = 1 << 20;
 
 /// What one sample is of. There is one sample for each key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,10 +127,33 @@ pub struct Record {
     pub pipeline_changed: bool,
 }
 
+/// `documents.json`: the derived Pipeline, and what is held beside it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Documents {
+    pipeline: (PathBuf, Vec<u8>),
+    #[serde(default)]
+    beside: Vec<(PathBuf, Vec<u8>)>,
+}
+
+impl Documents {
+    fn paths(&self) -> Vec<PathBuf> {
+        std::iter::once(&self.pipeline)
+            .chain(&self.beside)
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+}
+
 /// A sample being made. Dropped before [`Writing::finish`], its folder is deleted.
 #[derive(Debug)]
 pub struct Writing {
+    place: Place,
+    key_folder: PathBuf,
     folder: PathBuf,
+    /// Held while the sample is written; the system drops it with the process.
+    lock: Option<File>,
+    finished: bool,
 }
 
 /// The sample in use for a key.
@@ -113,19 +170,58 @@ pub struct Opened {
     /// `None` while the sample is being made.
     pub record: Option<Record>,
     pub held: candidate::Held,
+    /// Shared with other readers, so that no sweep deletes the sample meanwhile.
+    _lock: Option<File>,
 }
 
-fn not_built() -> Refusal {
-    Refusal::new(NOT_FOUND, "Samples are not built yet.")
+impl Key {
+    /// What the digest of the folder's name is of. An id or an address is never a path.
+    fn text(&self) -> String {
+        match self {
+            Self::Pipeline(path) => format!("pipeline:{}", candidate::resolved(path).display()),
+            Self::Config { location, id } => format!("config:{location}:{id}"),
+            Self::Official(id) => format!("official:{id}"),
+            Self::Manifest(folder) => {
+                format!("manifest:{}", candidate::resolved(folder).display())
+            }
+            Self::Url(address) => format!("url:{}", bare_address(address)),
+        }
+    }
+
+    /// The readable start of the folder's name.
+    fn name(&self) -> String {
+        let last = |path: &Path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let named = match self {
+            // `pipelines/<name>/pipeline.yaml` is called by its folder.
+            Self::Pipeline(path) if path.file_stem().is_some_and(|stem| stem == "pipeline") => {
+                last(path.parent().unwrap_or(path))
+            }
+            Self::Pipeline(path) => path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            Self::Config { id, .. } | Self::Official(id) => id.clone(),
+            Self::Manifest(folder) => last(folder),
+            Self::Url(_) => "source".to_owned(),
+        };
+        cleaned(&named)
+    }
+
+    fn folder_name(&self) -> String {
+        format!("{}-{}", self.name(), &digest(self.text().as_bytes())[..16])
+    }
 }
 
 impl PipelineFile {
     #[must_use]
     pub fn of(path: &Path, bytes: &[u8]) -> Self {
-        use sha2::{Digest, Sha256};
         Self {
             path: candidate::resolved(path),
-            sha256: hex::encode(Sha256::digest(bytes)),
+            sha256: digest(bytes),
         }
     }
 }
@@ -139,29 +235,76 @@ impl Writing {
     /// Where the sample's rows are written.
     #[must_use]
     pub fn store(&self) -> PathBuf {
-        self.folder.join("store")
+        self.folder.join(STORE)
     }
 
     /// Writes `documents.json`: the derived Pipeline at the path it is held at, and the documents
     /// held beside it, which are all below [`Self::folder`].
     ///
     /// # Errors
-    /// The file cannot be written.
+    /// A document beside the Pipeline is not below the folder, or the file cannot be written.
     pub fn save_documents(
         &self,
-        _pipeline: &Path,
-        _document: &[u8],
-        _beside: &[(PathBuf, Vec<u8>)],
+        pipeline: &Path,
+        document: &[u8],
+        beside: &[(PathBuf, Vec<u8>)],
     ) -> Result<(), Refusal> {
-        Err(not_built())
+        let documents = Documents {
+            pipeline: (candidate::resolved(pipeline), document.to_vec()),
+            beside: beside
+                .iter()
+                .map(|(path, bytes)| (candidate::resolved(path), bytes.clone()))
+                .collect(),
+        };
+        if let Some((path, _)) = documents
+            .beside
+            .iter()
+            .find(|(path, _)| !is_below(path, &self.folder))
+        {
+            return Err(unsafe_at(path, "is not inside the sample"));
+        }
+        let path = self.folder.join(DOCUMENTS);
+        write_new(&path, &serde_json::to_vec(&documents).unwrap_or_default())
     }
 
     /// Writes `sample.json` and makes this sample the one in use.
     ///
     /// # Errors
-    /// The files cannot be written.
-    pub fn finish(self, _record: Record) -> Result<(), Refusal> {
-        Err(not_built())
+    /// The files cannot be written. The sample is deleted and the former one stays.
+    pub fn finish(mut self, mut record: Record) -> Result<(), Refusal> {
+        record.documents = read_documents(&self.folder)?.map_or_else(Vec::new, |held| held.paths());
+        let store = self.store();
+        tighten(&store).map_err(|error| cannot(&store, "be closed to other users", &error))?;
+        let bytes = serde_json::to_vec_pretty(&record).unwrap_or_default();
+        write_new(&self.folder.join(RECORD), &bytes)?;
+        let name = self
+            .folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // Written beside and renamed, so that nobody reads half a name.
+        let beside = self.key_folder.join(format!(".{CURRENT}-{}", random()));
+        write_new(&beside, name.as_bytes())?;
+        let current = self.key_folder.join(CURRENT);
+        fs::rename(&beside, &current).map_err(|error| {
+            let _ = fs::remove_file(&beside);
+            cannot(&current, "be written", &error)
+        })?;
+        self.finished = true;
+        self.lock = None;
+        sweep(&self.place);
+        Ok(())
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        let _ = fs::remove_dir_all(&self.folder);
+        // Only when it holds nothing else.
+        let _ = fs::remove_dir(&self.key_folder);
     }
 }
 
@@ -170,24 +313,184 @@ impl Writing {
 ///
 /// # Errors
 /// The settings are wrong, or there is no folder to keep samples in.
-pub fn place_of(_pipeline: Option<&Path>) -> Result<Place, Refusal> {
-    Err(not_built())
+pub fn place_of(pipeline: Option<&Path>) -> Result<Place, Refusal> {
+    // A Pipeline of a config location is a temporary copy: what is beside it is not this
+    // machine's to choose.
+    let pipeline = pipeline
+        .filter(|path| crate::config_location::stamp_of(path).is_none())
+        .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+    let settings = match &pipeline {
+        Some(path) => clyote_core::settings::of_pipeline(path).map_err(|failure| {
+            failure.0.first().map_or_else(
+                || Refusal::new(UNSAFE, "settings.yaml cannot be used."),
+                |found| Refusal::new(found.code, format!("settings.yaml: {}", found.message)),
+            )
+        })?,
+        None => own_folder().and_then(|own| clyote_core::settings::of_folder(&own).ok().flatten()),
+    };
+    place_in(
+        pipeline.as_deref(),
+        settings.as_ref(),
+        &Folders::of_process(),
+        own_folder().as_deref(),
+        crate::cli::started_by_mcp(),
+    )
+}
+
+fn place_in(
+    pipeline: Option<&Path>,
+    settings: Option<&Settings>,
+    folders: &Folders,
+    own: Option<&Path>,
+    of_a_server: bool,
+) -> Result<Place, Refusal> {
+    let keep_days = settings
+        .and_then(Settings::sample_keep_days)
+        .unwrap_or(DEFAULT_KEEP_DAYS);
+    let own_area = || {
+        own.map(|own| own.join(AREA)).ok_or_else(|| {
+            Refusal::new(
+                UNSAFE,
+                "there is no folder to keep samples in: set HOME or CLYOTE_CONFIG_DIR.",
+            )
+        })
+    };
+    let Some(pipeline) = pipeline else {
+        return Ok(Place {
+            root: own_area()?,
+            keep_days,
+        });
+    };
+    let written = settings.and_then(|settings| Some((settings.sample_path()?, settings.path())));
+    let root = match written {
+        // An agent can write the file, so a server's command takes no folder outside of it.
+        Some((path, _)) if path.is_absolute() && of_a_server => {
+            return Err(Refusal::new(
+                UNSAFE,
+                "sample.path of settings.yaml is absolute, which a command of the MCP server does not take: write it relative to the folder of that file.",
+            ));
+        }
+        Some((path, file)) => {
+            let folder = file.parent().unwrap_or(Path::new(""));
+            std::path::absolute(folder.join(path)).unwrap_or_else(|_| folder.join(path))
+        }
+        None => match folders.local_root(pipeline) {
+            // The folder every document shares (`CLYOTE_CONFIG_DIR` or `~/.clyote`) is no project.
+            Some(project)
+                if !folders.shares_local_root(&project)
+                    && own.is_none_or(|own| {
+                        candidate::resolved(own) != candidate::resolved(&project)
+                    }) =>
+            {
+                project.join(PROJECT_FOLDER).join(AREA)
+            }
+            _ => own_area()?,
+        },
+    };
+    Ok(Place { root, keep_days })
 }
 
 /// A new folder for a sample of `key`, locked while it is written.
 ///
 /// # Errors
 /// The area cannot be used safely.
-pub fn begin(_place: &Place, _key: &Key) -> Result<Writing, Refusal> {
-    Err(not_built())
+pub fn begin(place: &Place, key: &Key) -> Result<Writing, Refusal> {
+    if let Some(parent) = place.root.parent() {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .create(parent)
+            .map_err(|error| cannot(parent, "be made", &error))?;
+    }
+    make_folder(&place.root)?;
+    let ignore = place.root.join(IGNORE);
+    match new_file(&ignore) {
+        Ok(mut file) => file
+            .write_all(b"*\n")
+            .map_err(|error| cannot(&ignore, "be written", &error))?,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(cannot(&ignore, "be written", &error)),
+    }
+    let key_folder = place.root.join(key.folder_name());
+    // A sweep may delete the key's folder while it is still empty.
+    let mut tries = 0;
+    loop {
+        match new_sample(&key_folder) {
+            Ok((folder, lock)) => {
+                let writing = Writing {
+                    place: place.clone(),
+                    key_folder,
+                    folder: candidate::resolved(&folder),
+                    lock: Some(lock),
+                    finished: false,
+                };
+                make_folder(&writing.store())?;
+                return Ok(writing);
+            }
+            Err(refusal) if tries == 3 => return Err(refusal),
+            Err(_) => tries += 1,
+        }
+    }
+}
+
+/// A locked sample folder below `key_folder`. It gets the name of a sample only once it is
+/// locked, so that a sweep never takes it for one that was left.
+fn new_sample(key_folder: &Path) -> Result<(PathBuf, File), Refusal> {
+    make_folder(key_folder)?;
+    let random = random();
+    let new = key_folder.join(format!("{NEW}{random}"));
+    make_folder(&new)?;
+    let lock_path = new.join(LOCK);
+    let lock = new_file(&lock_path).map_err(|error| cannot(&lock_path, "be made", &error))?;
+    lock.lock()
+        .map_err(|error| cannot(&lock_path, "be locked", &error))?;
+    let folder = key_folder.join(format!(
+        "{}-{}",
+        Utc::now().format("%Y%m%dT%H%M%S"),
+        &random[..4]
+    ));
+    fs::rename(&new, &folder).map_err(|error| {
+        let _ = fs::remove_dir_all(&new);
+        cannot(&folder, "be made", &error)
+    })?;
+    Ok((folder, lock))
 }
 
 /// The sample in use for `key`, if there is one.
 ///
 /// # Errors
 /// The area cannot be used safely.
-pub fn current(_place: &Place, _key: &Key) -> Result<Option<Found>, Refusal> {
-    Err(not_built())
+pub fn current(place: &Place, key: &Key) -> Result<Option<Found>, Refusal> {
+    current_at(place, key, Utc::now())
+}
+
+fn current_at(place: &Place, key: &Key, now: DateTime<Utc>) -> Result<Option<Found>, Refusal> {
+    if !check_folder(&place.root)? {
+        return Ok(None);
+    }
+    let key_folder = place.root.join(key.folder_name());
+    if !check_folder(&key_folder)? {
+        return Ok(None);
+    }
+    let Some(name) = read_current(&key_folder)? else {
+        return Ok(None);
+    };
+    let folder = key_folder.join(name);
+    if !check_folder(&folder)? {
+        return Ok(None);
+    }
+    let Some(mut record) = read_record(&folder)? else {
+        return Ok(None);
+    };
+    mark_changed(&mut record);
+    let expired = is_expired(&record, place.keep_days, now);
+    Ok(Some(Found {
+        folder: candidate::resolved(&folder),
+        record,
+        expired,
+    }))
 }
 
 /// Checks the sample in `folder` and holds its documents. `pipeline` is the path the command was
@@ -195,39 +498,570 @@ pub fn current(_place: &Place, _key: &Key) -> Result<Option<Found>, Refusal> {
 ///
 /// # Errors
 /// The folder is gone, is not safe, or would read or write outside itself.
-pub fn open(_folder: &Path, _pipeline: Option<&Path>) -> Result<Opened, Refusal> {
-    Err(not_built())
+pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
+    let written = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+    if !is_named(&written, is_sample_name) {
+        return Err(unsafe_at(&written, "is not the folder of a sample"));
+    }
+    // The sample, its key's folder and the area: none of them through a link.
+    for level in written.ancestors().take(3) {
+        if !check_folder(level)? {
+            return Err(replaced());
+        }
+    }
+    let folder = candidate::resolved(&written);
+    let record = read_record(&folder)?;
+    let lock_path = folder.join(LOCK);
+    let lock = open_file(&lock_path).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => replaced(),
+        _ => cannot(&lock_path, "be opened", &error),
+    })?;
+    let lock = match lock.try_lock_shared() {
+        Ok(()) => Some(lock),
+        // Its maker holds it: the stages of `run --sample` read what is being made.
+        Err(TryLockError::WouldBlock) if record.is_none() => None,
+        Err(TryLockError::WouldBlock) => return Err(replaced()),
+        Err(TryLockError::Error(error)) => return Err(cannot(&lock_path, "be locked", &error)),
+    };
+    let documents = read_documents(&folder)?.ok_or_else(replaced)?;
+    if let Some(record) = &record
+        && record.documents != documents.paths()
+    {
+        return Err(unsafe_at(
+            &folder,
+            "holds documents that its sample.json does not name",
+        ));
+    }
+    if let Some((path, _)) = documents
+        .beside
+        .iter()
+        .find(|(path, _)| !is_below(path, &folder))
+    {
+        return Err(unsafe_at(path, "is not inside the sample"));
+    }
+    let at = pipeline.map_or_else(|| documents.pipeline.0.clone(), candidate::resolved);
+    let held = candidate::hold(
+        std::iter::once((at.clone(), documents.pipeline.1)).chain(documents.beside),
+    );
+    let document = clyote_core::read_document_value(&at, "pipeline")
+        .map_err(|_| unsafe_at(&folder, "holds a Pipeline that cannot be read"))?;
+    only_writes_in(&document, &folder.join(STORE))?;
+    let record = record.map(|mut record| {
+        mark_changed(&mut record);
+        record
+    });
+    Ok(Opened {
+        record,
+        held,
+        _lock: lock,
+    })
 }
 
 /// Refuses a Pipeline document that writes anywhere but `store`.
 ///
 /// # Errors
 /// Its destination, or a part of a stage, leads elsewhere.
-pub fn only_writes_in(_document: &Value, _store: &Path) -> Result<(), Refusal> {
-    Err(not_built())
+pub fn only_writes_in(document: &Value, store: &Path) -> Result<(), Refusal> {
+    let refused = |what: &str| {
+        Refusal::new(
+            UNSAFE,
+            format!("the Pipeline of the sample would write outside it: {what}."),
+        )
+    };
+    let mut document = document.clone();
+    clyote_core::documents::lift_extract(&mut document)
+        .map_err(|_| refused("its extract block cannot be read"))?;
+    let only = |value: &Value, keys: &[&str]| {
+        value
+            .as_object()
+            .is_some_and(|map| map.keys().all(|key| keys.contains(&key.as_str())))
+    };
+    let destination = &document["destination"];
+    if destination["manifest"] != "local"
+        || !only(destination, &["manifest", "config", "record_as"])
+    {
+        return Err(refused("destination is not a plain local one"));
+    }
+    let config = &destination["config"];
+    if !only(config, &["path", "format", "reject_empty_overwrite"]) {
+        return Err(refused("destination.config holds more than a folder"));
+    }
+    let writes_there = config["path"].as_str().map(Path::new).is_some_and(|path| {
+        path.is_absolute() && candidate::resolved(path) == candidate::resolved(store)
+    });
+    if !writes_there {
+        return Err(refused(
+            "destination.config.path is not the sample's folder",
+        ));
+    }
+    for key in ["control", "notify"] {
+        if document.get(key).is_some() {
+            return Err(refused(key));
+        }
+    }
+    // What an `output` block may name outside the destination.
+    let leads_out = |block: &Value| {
+        ["events", "prefix", "table_prefix", "raw_path", "iceberg"]
+            .into_iter()
+            .find(|key| block["output"].get(key).is_some())
+    };
+    if let Some(key) = leads_out(&document) {
+        return Err(refused(&format!("output.{key}")));
+    }
+    for tool in Tool::ALL {
+        let Some(block) = document.get(tool.key()) else {
+            continue;
+        };
+        let stages = block
+            .as_object()
+            .ok_or_else(|| refused("a block of stages cannot be read"))?;
+        for (id, stage) in stages {
+            if !stage.is_object() {
+                return Err(refused(&format!("stage {id} cannot be read")));
+            }
+            if let Some(key) = ["destination", "events", "control"]
+                .into_iter()
+                .find(|key| stage.get(key).is_some())
+            {
+                return Err(refused(&format!("stage {id} has `{key}`")));
+            }
+            if let Some(key) = leads_out(stage) {
+                return Err(refused(&format!("stage {id} has `output.{key}`")));
+            }
+        }
+    }
+    Ok(())
 }
 
-/// Deletes the samples of the area that are old or no longer in use. Silent.
-pub fn sweep(_place: &Place) {}
+/// Deletes the samples of the area that are older than the days kept, and those no longer in use.
+/// Silent: nothing here fails a command.
+pub fn sweep(place: &Place) {
+    sweep_at(place, Utc::now());
+}
+
+fn sweep_at(place: &Place, now: DateTime<Utc>) {
+    if !matches!(check_folder(&place.root), Ok(true)) {
+        return;
+    }
+    for key_folder in folders_in(&place.root) {
+        if !is_named(&key_folder, is_key_name) || !matches!(check_folder(&key_folder), Ok(true)) {
+            continue;
+        }
+        let mut left = false;
+        for folder in folders_in(&key_folder) {
+            if is_named(&folder, is_sample_name) {
+                left |= !sweep_sample(&key_folder, &folder, place.keep_days, now);
+            } else if is_named(&folder, |name| name.starts_with(NEW)) {
+                left |= !sweep_unnamed(&folder, now);
+            }
+        }
+        if !left {
+            let _ = fs::remove_file(key_folder.join(CURRENT));
+            let _ = fs::remove_dir(&key_folder);
+        }
+    }
+}
+
+/// Whether the sample in `folder` was deleted.
+fn sweep_sample(key_folder: &Path, folder: &Path, keep_days: u16, now: DateTime<Utc>) -> bool {
+    let expired = matches!(
+        read_record(folder),
+        Ok(Some(record)) if is_expired(&record, keep_days, now)
+    );
+    let in_use = || match read_current(key_folder) {
+        Ok(name) => name.is_some_and(|name| is_named(folder, |own| own == name)),
+        // A `current` that cannot be read says nothing about which one to delete.
+        Err(_) => true,
+    };
+    if !expired && in_use() {
+        return false;
+    }
+    let lock = match open_file(&folder.join(LOCK)) {
+        Ok(lock) if lock.try_lock().is_err() => return false,
+        Ok(lock) => Some(lock),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => return false,
+    };
+    // Its maker switches `current` before it lets the lock go: ask again now that it is ours.
+    if !expired && in_use() {
+        return false;
+    }
+    let removed = fs::remove_dir_all(folder).is_ok();
+    drop(lock);
+    removed
+}
+
+/// Whether a folder left half made, older than a day, was deleted.
+fn sweep_unnamed(folder: &Path, now: DateTime<Utc>) -> bool {
+    let old = fs::symlink_metadata(folder)
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| now - DateTime::<Utc>::from(modified) > TimeDelta::days(1));
+    let free = match open_file(&folder.join(LOCK)) {
+        Ok(lock) => lock.try_lock().is_ok(),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    };
+    old && free && fs::remove_dir_all(folder).is_ok()
+}
 
 /// Deletes the sample of `key`; whether there was one.
 ///
 /// # Errors
 /// It cannot be deleted.
-pub fn remove(_place: &Place, _key: &Key) -> std::io::Result<bool> {
-    Err(std::io::Error::other(not_built().message))
+pub fn remove(place: &Place, key: &Key) -> io::Result<bool> {
+    let checked =
+        |folder: &Path| check_folder(folder).map_err(|refusal| io::Error::other(refusal.message));
+    if !checked(&place.root)? {
+        return Ok(false);
+    }
+    let key_folder = place.root.join(key.folder_name());
+    if !checked(&key_folder)? {
+        return Ok(false);
+    }
+    let had = folders_in(&key_folder)
+        .iter()
+        .any(|folder| is_named(folder, is_sample_name));
+    fs::remove_dir_all(&key_folder)?;
+    Ok(had)
+}
+
+/// Deletes every sample of the area; how many keys had one.
+///
+/// # Errors
+/// One cannot be deleted.
+pub fn remove_all(place: &Place) -> io::Result<usize> {
+    if !check_folder(&place.root).map_err(|refusal| io::Error::other(refusal.message))? {
+        return Ok(0);
+    }
+    let mut removed = 0;
+    for key_folder in folders_in(&place.root) {
+        if is_named(&key_folder, is_key_name) {
+            fs::remove_dir_all(&key_folder)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 impl Record {
     /// The line a person reads before the rows.
     #[must_use]
     pub fn line(&self) -> String {
-        String::new()
+        let counts: Vec<String> = self
+            .streams
+            .iter()
+            .enumerate()
+            .map(|(position, stream)| {
+                let name = crate::table::clean(&stream.name);
+                match (position, stream.rows) {
+                    (0, 1) => format!("1 row of {name}"),
+                    (0, rows) => format!("{rows} rows of {name}"),
+                    (_, rows) => format!("{rows} of {name}"),
+                }
+            })
+            .collect();
+        let counts = if counts.is_empty() {
+            "no rows".to_owned()
+        } else {
+            counts.join(", ")
+        };
+        let pages = match self.pages {
+            1 => "1 page".to_owned(),
+            pages => format!("{pages} pages"),
+        };
+        let changed = if self.pipeline_changed {
+            " The Pipeline changed since: run the sample again."
+        } else {
+            ""
+        };
+        format!(
+            "Sample, not all the data: {counts}, read {} ({pages} of each).{changed}",
+            self.read_at.format("%Y-%m-%d %H:%M")
+        )
     }
 
     /// The key `sample` a program reads.
     #[must_use]
     pub fn to_json(&self) -> Value {
-        Value::Null
+        let streams: Vec<Value> = self
+            .streams
+            .iter()
+            .map(|stream| {
+                json!({"name": stream.name, "rows": stream.rows, "complete": stream.complete})
+            })
+            .collect();
+        json!({
+            "rows": self.streams.iter().map(|stream| stream.rows).sum::<u64>(),
+            "read_at": self.read_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+            "pages": self.pages,
+            "complete": self.streams.iter().all(|stream| stream.complete),
+            "streams": streams,
+            "left_out": self.left_out,
+            "pipeline_changed": self.pipeline_changed,
+        })
     }
 }
+
+fn digest(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// 32 random hex digits.
+fn random() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// At most [`NAME_CHARS`] of `a-z 0-9 -`, never empty.
+fn cleaned(text: &str) -> String {
+    let mut name = String::new();
+    for character in text.chars().map(|character| character.to_ascii_lowercase()) {
+        if name.len() == NAME_CHARS {
+            break;
+        }
+        if character.is_ascii_alphanumeric() {
+            name.push(character);
+        } else if !name.is_empty() && !name.ends_with('-') {
+            name.push('-');
+        }
+    }
+    let name = name.trim_end_matches('-');
+    if name.is_empty() { "sample" } else { name }.to_owned()
+}
+
+/// `address` without its user, password, query and fragment.
+fn bare_address(address: &str) -> String {
+    let end = address.find(['?', '#']).unwrap_or(address.len());
+    let address = &address[..end];
+    let Some((scheme, rest)) = address.split_once("://") else {
+        return address.to_owned();
+    };
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    format!("{scheme}://{host}{path}")
+}
+
+fn is_hex(text: &str) -> bool {
+    text.bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn is_key_name(name: &str) -> bool {
+    name.rsplit_once('-').is_some_and(|(name, digest)| {
+        !name.is_empty()
+            && name.len() <= NAME_CHARS
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+            && digest.len() == 16
+            && is_hex(digest)
+    })
+}
+
+/// `20261227T140311-8f2c`.
+fn is_sample_name(name: &str) -> bool {
+    name.len() == 20
+        && name.bytes().enumerate().all(|(at, byte)| match at {
+            8 => byte == b'T',
+            15 => byte == b'-',
+            16.. => byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte),
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+fn is_named(path: &Path, matches: impl Fn(&str) -> bool) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(matches)
+}
+
+/// Whether `path`, resolved, is inside `folder` with no `..` on the way.
+fn is_below(path: &Path, folder: &Path) -> bool {
+    path.is_absolute()
+        && path.starts_with(folder)
+        && path
+            .components()
+            .all(|part| !matches!(part, Component::ParentDir))
+}
+
+fn unsafe_at(path: &Path, why: &str) -> Refusal {
+    Refusal::new(UNSAFE, format!("{} {why}.", path.display()))
+}
+
+fn cannot(path: &Path, what: &str, error: &io::Error) -> Refusal {
+    unsafe_at(path, &format!("cannot {what} ({error})"))
+}
+
+fn replaced() -> Refusal {
+    Refusal::new(
+        REPLACED,
+        "another sample took the place of this one while it was being read: run the command again.",
+    )
+}
+
+/// Whether `folder` is there; refused when it is a link, or not this user's alone.
+fn check_folder(folder: &Path) -> Result<bool, Refusal> {
+    let metadata = match fs::symlink_metadata(folder) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(cannot(folder, "be read", &error)),
+    };
+    if !metadata.is_dir() {
+        return Err(unsafe_at(folder, "is a link or not a folder"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.uid() != rustix::process::getuid().as_raw() {
+            return Err(unsafe_at(folder, "belongs to another user"));
+        }
+        if metadata.mode() & 0o077 != 0 {
+            return Err(unsafe_at(folder, "is open to other users"));
+        }
+    }
+    Ok(true)
+}
+
+/// Makes `folder` for this user alone. One that is there is checked, never repaired.
+fn make_folder(folder: &Path) -> Result<(), Refusal> {
+    if check_folder(folder)? {
+        return Ok(());
+    }
+    match fs::create_dir(folder) {
+        Ok(()) => set_mode(folder, 0o700).map_err(|error| cannot(folder, "be closed", &error)),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            check_folder(folder).map(|_| ())
+        }
+        Err(error) => Err(cannot(folder, "be made", &error)),
+    }
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn set_mode(_path: &Path, _mode: u32) -> io::Result<()> {
+    Ok(())
+}
+
+/// Closes to other users what the destination wrote below `folder`. Links are left alone.
+fn tighten(folder: &Path) -> io::Result<()> {
+    set_mode(folder, 0o700)?;
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            tighten(&entry.path())?;
+        } else if kind.is_file() {
+            set_mode(&entry.path(), 0o600)?;
+        }
+    }
+    Ok(())
+}
+
+/// The folders in `folder`; a link is none.
+fn folders_in(folder: &Path) -> Vec<PathBuf> {
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// A file that was not there, for this user alone.
+fn new_file(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Refusal> {
+    new_file(path)
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(|error| cannot(path, "be written", &error))
+}
+
+/// Opens `path` to read it, never through a link.
+#[cfg(unix)]
+fn open_file(path: &Path) -> io::Result<File> {
+    use rustix::fs::{Mode, OFlags};
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(File::from(rustix::fs::open(path, flags, Mode::empty())?))
+}
+
+#[cfg(not(unix))]
+fn open_file(path: &Path) -> io::Result<File> {
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(io::Error::other("it is a link"));
+    }
+    File::open(path)
+}
+
+/// The file at `path`, `None` when there is none.
+fn read_file(path: &Path, max: u64) -> Result<Option<Vec<u8>>, Refusal> {
+    let file = match open_file(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(cannot(path, "be opened", &error)),
+    };
+    let mut bytes = Vec::new();
+    file.take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| cannot(path, "be read", &error))?;
+    if bytes.len() as u64 > max {
+        return Err(unsafe_at(path, "is too large"));
+    }
+    Ok(Some(bytes))
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path, max: u64) -> Result<Option<T>, Refusal> {
+    read_file(path, max)?
+        .map(|bytes| {
+            serde_json::from_slice(&bytes).map_err(|_| unsafe_at(path, "cannot be understood"))
+        })
+        .transpose()
+}
+
+fn read_record(folder: &Path) -> Result<Option<Record>, Refusal> {
+    read_json(&folder.join(RECORD), MAX_RECORD_BYTES)
+}
+
+fn read_documents(folder: &Path) -> Result<Option<Documents>, Refusal> {
+    read_json(&folder.join(DOCUMENTS), MAX_DOCUMENTS_BYTES)
+}
+
+/// The name of the sample in use, which is a plain name of a sample.
+fn read_current(key_folder: &Path) -> Result<Option<String>, Refusal> {
+    let path = key_folder.join(CURRENT);
+    let Some(bytes) = read_file(&path, 64)? else {
+        return Ok(None);
+    };
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|name| is_sample_name(name))
+        .map(Some)
+        .ok_or_else(|| unsafe_at(&path, "does not name a sample"))
+}
+
+fn mark_changed(record: &mut Record) {
+    if let Some(sampled) = &record.pipeline {
+        // The file itself: the derived document may be held at its path.
+        record.pipeline_changed =
+            fs::read(&sampled.path).is_ok_and(|bytes| digest(&bytes) != sampled.sha256);
+    }
+}
+
+fn is_expired(record: &Record, keep_days: u16, now: DateTime<Utc>) -> bool {
+    now.signed_duration_since(record.read_at) > TimeDelta::days(i64::from(keep_days))
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/samples/tests.rs"]
+mod tests;
