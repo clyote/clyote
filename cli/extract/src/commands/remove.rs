@@ -14,6 +14,7 @@ use clyote_core::{
     official::{self, Official, SourceName},
     transform::{Tool, own_store, stages},
 };
+use clyote_runtime::config_location;
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{self, PipelineOption, Places, Refused, Selection, Selector};
@@ -33,6 +34,13 @@ use super::{
 pub(crate) struct RemoveArgs {
     #[command(subcommand)]
     command: RemoveCommand,
+}
+
+impl RemoveArgs {
+    /// `remove sample` writes no file of a project.
+    pub(crate) fn removes_a_sample(&self) -> bool {
+        matches!(self.command, RemoveCommand::Sample { .. })
+    }
 }
 
 #[derive(Subcommand)]
@@ -143,16 +151,10 @@ enum Sampled {
 }
 
 impl Sampled {
-    /// The sample of `key` in `place`, when there is one.
+    /// The sample of `key` in `place`, when there is one. The folder of the key holds every
+    /// sample of it, and all of them go.
     fn of(place: Place, key: Key) -> Result<Option<Self>, area::Refusal> {
-        Ok(area::current(&place, &key)?.map(|found| {
-            // The folder of the key holds every sample of it, and all of them go.
-            let folder = found
-                .folder
-                .parent()
-                .map_or_else(|| found.folder.clone(), Path::to_path_buf);
-            Self::One { place, key, folder }
-        }))
+        Ok(area::held(&place, &key)?.map(|folder| Self::One { place, key, folder }))
     }
 
     fn folder(&self) -> &Path {
@@ -214,7 +216,7 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
                     return Refused::Said(message).print(json);
                 }
             };
-            if let Some(refused) = not_a_pipeline(&dir, &target, "remove pipeline") {
+            if let Some(refused) = not_a_pipeline(&places_of(&dir), &target, "remove pipeline") {
                 return refused.print(json);
             }
             (plan_pipeline(&dir, &target), consent)
@@ -250,10 +252,14 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
             };
             let planned = match (target, source) {
                 (Some(target), _) => {
-                    if let Some(refused) = not_a_pipeline(&dir, &target, "remove sample") {
+                    let places = match sample_places(&dir, &target, json) {
+                        Ok(places) => places,
+                        Err(code) => return code,
+                    };
+                    if let Some(refused) = not_a_pipeline(&places, &target, "remove sample") {
                         return refused.print(json);
                     }
-                    sample_of_pipeline(&dir, &target)
+                    sample_of_pipeline(&places, &target)
                 }
                 (None, Some(source)) => {
                     if let Err(code) = samples::source::check_address(&source, json) {
@@ -561,11 +567,20 @@ fn places_of(dir: &Path) -> Places {
     }
 }
 
+/// Where `remove sample` looks `target` up: as `run`, which made the sample, does, unless a
+/// project is named.
+fn sample_places(dir: &Path, target: &str, json: bool) -> Result<Places, ExitCode> {
+    if dir == Path::new(".") && config_location::is_set() {
+        Places::of_values(&[target.to_owned()], json)
+    } else {
+        Ok(places_of(dir))
+    }
+}
+
 /// The usage error of a target that names no whole pipeline: a part of one, or a name that no
 /// pipeline has.
-fn not_a_pipeline(dir: &Path, target: &str, command: &str) -> Option<Refused> {
-    let places = places_of(dir);
-    if pipeline_arg::split(&places, &places.pipelines(), target)
+fn not_a_pipeline(places: &Places, target: &str, command: &str) -> Option<Refused> {
+    if pipeline_arg::split(places, &places.pipelines(), target)
         .1
         .is_some()
     {
@@ -574,7 +589,7 @@ fn not_a_pipeline(dir: &Path, target: &str, command: &str) -> Option<Refused> {
             clyote_core::product::command::CLI
         )));
     }
-    match pipeline_arg::select(&places, Some(target)) {
+    match pipeline_arg::select(places, Some(target)) {
         Selection::Unknown { name, names } => Some(Refused::Unknown { name, names }),
         _ => None,
     }
@@ -698,8 +713,8 @@ fn one_sample(sample: Option<Sampled>, of: &str) -> Result<Removal, NoPlan> {
     })
 }
 
-fn sample_of_pipeline(dir: &Path, target: &str) -> Result<Removal, NoPlan> {
-    let Selection::Named(path) = pipeline_arg::select(&places_of(dir), Some(target)) else {
+fn sample_of_pipeline(places: &Places, target: &str) -> Result<Removal, NoPlan> {
+    let Selection::Named(path) = pipeline_arg::select(places, Some(target)) else {
         return Err(NoPlan::Said(refused(format!(
             "no pipeline named `{target}`."
         ))));

@@ -729,6 +729,25 @@ fn sweep_unnamed(folder: &Path, now: DateTime<Utc>) -> bool {
     old && free && fs::remove_dir_all(folder).is_ok()
 }
 
+/// The folder of `key`, when a sample is in it, in use or not: a first run that was killed
+/// leaves rows and no `current`, and [`remove`] deletes the folder whole.
+///
+/// # Errors
+/// The area cannot be used safely.
+pub fn held(place: &Place, key: &Key) -> Result<Option<PathBuf>, Refusal> {
+    if !check_folder(&place.root)? {
+        return Ok(None);
+    }
+    let key_folder = place.root.join(key.folder_name());
+    if !check_folder(&key_folder)? {
+        return Ok(None);
+    }
+    let any = folders_in(&key_folder)
+        .iter()
+        .any(|folder| is_named(folder, |name| is_sample_name(name) || name.starts_with(NEW)));
+    Ok(any.then_some(key_folder))
+}
+
 /// Deletes the sample of `key`; whether there was one.
 ///
 /// # Errors

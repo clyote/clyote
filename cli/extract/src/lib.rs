@@ -967,11 +967,11 @@ pub fn install_config_location() {
 }
 
 /// The commands that write the files of a project: a config location is where published files are
-/// read, so none applies to them.
+/// read, so none applies to them. `remove sample` writes none, and looks a name up as `run` does.
 fn writes_project_files(command: &Command) -> Option<&'static str> {
     match command {
         Command::Create(_) => Some("create"),
-        Command::Remove(_) => Some("remove"),
+        Command::Remove(args) if !args.removes_a_sample() => Some("remove"),
         Command::Detect(_) => Some("detect"),
         Command::Infer(_) => Some("infer"),
         _ => None,

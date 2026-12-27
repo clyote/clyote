@@ -424,3 +424,43 @@ fn a_pipeline_of_a_config_location_that_is_a_folder_keeps_its_sample_beside_it()
     assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
     assert!(!project.0.join("data").exists(), "{}", said(&output));
 }
+
+#[test]
+fn remove_sample_deletes_the_rows_of_a_run_that_was_killed_before_it_ended() {
+    let project = Project::new();
+    for command in ["sample", "pipeline"] {
+        let output = project.run(&["run", "orders", "--sample"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        // What a killed first run leaves: its folder, and no `current`.
+        for path in files_below(&project.samples(), &|_| true).keys() {
+            if path.ends_with("current") {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        let output = project.run(&["remove", command, "orders", "--yes"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
+        assert!(left.is_empty(), "{:?}", left.keys());
+    }
+}
+
+#[test]
+fn remove_sample_looks_a_name_up_where_run_does() {
+    let project = Project::new();
+    let elsewhere = project.0.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    for arguments in [
+        &["run", "orders", "--sample"][..],
+        &["remove", "sample", "orders", "--yes"],
+    ] {
+        let output = project
+            .command(arguments)
+            .current_dir(&elsewhere)
+            .env("CLYOTE_CONFIG_LOCATION", &project.0)
+            .output()
+            .expect("clyote starts");
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    }
+    let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
+    assert!(left.is_empty(), "{:?}", left.keys());
+}
