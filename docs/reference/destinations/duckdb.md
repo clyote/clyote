@@ -25,8 +25,8 @@ Writes tables into one DuckDB database file. The release archives and images hav
 
 `destination.config.path` names the file. A relative path is read from the folder of the Pipeline file, as the
 directory of a [`local` destination](../../operations/run-locally.md) is, so a command writes the same database from
-whatever folder it runs. An absolute path is used as written, and so is one that starts with `~`, which DuckDB reads
-from the home directory. A run makes the folder the file is in when it is missing.
+whatever folder it runs. An absolute path is used as written. `~` alone or before `/` (`\` on Windows) is the home
+directory; `~data.duckdb` is a file of that name in the Pipeline's folder. A run makes the folder the file is in when it is missing.
 
 When no file is at the path beside the Pipeline and
 one is at the same path of the current folder, every command that loads the Pipeline stops with

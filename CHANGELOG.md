@@ -58,7 +58,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 ### Fixed
 
 - The table `clyote_control_objects` of a `duckdb` file has to be a table: a view under its name is refused.
-- A `duckdb` `path` that starts with `~` is the same file for every command: `status`, `list runs`, `show`, `repair`, `reset` and `check` looked for a file literally named so and found no earlier run.
+- A `duckdb` `path` that starts with `~/` is the same file for every command: `status`, `list runs`, `show`, `repair`, `reset` and `check` looked for a file literally named so and found no earlier run.
 - A `duckdb` destination makes the missing folder of its file. A run that makes the database file says `(new file)` (`new_database_file` with `--json`), so that the folder of a disk that is not mounted is seen: the state of earlier runs is in the file that is not there.
 - `validate manifest <id>` and `validate manifest official:<id>@<version>` refuse a published file that was changed, and for a version the project lacks say which command brings it.
 - `detect pagination` and `infer schema` over a published manifest refuse before they read the API, not after.
