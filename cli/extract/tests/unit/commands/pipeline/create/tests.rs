@@ -186,6 +186,52 @@ fn a_secret_answer_must_be_a_reference_and_is_asked_again_until_it_is_one() {
     assert!(!text.contains("sk-live-1234567890"), "{text}");
 }
 
+/// A pasted secret in capitals is not the name of a variable: it is asked again, and repeated
+/// nowhere.
+#[cfg(feature = "localfs")]
+#[test]
+fn a_pasted_secret_in_capitals_is_not_taken_for_a_variable() {
+    let bundle = Bundle::new();
+    let pasted = ["SK_LIVE_ABCDEF1234", "PAT_9F8E7D6C"];
+    let mut script = Script::new(&[
+        ("api_key", &[pasted[0], pasted[1], "TICKETS_API_KEY"]),
+        ("start_date", &["2026-01-01"]),
+    ]);
+    let done = create(bundle.args(&[]), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let said = format!(
+        "{}{}{:?}",
+        written(&bundle),
+        done.equivalent.unwrap(),
+        script.told
+    );
+    assert!(said.contains("env:TICKETS_API_KEY"), "{said}");
+    assert!(pasted.iter().all(|text| !said.contains(text)), "{said}");
+    assert!(
+        script.told.iter().any(|line| line.trim() == "this takes the name of the variable that holds the secret, never the secret itself: write env:NAME"),
+        "{:?}",
+        script.told
+    );
+}
+
+/// A variable that is set is named by its own name, whatever it is called.
+#[cfg(feature = "localfs")]
+#[test]
+fn a_variable_that_is_set_is_taken_by_its_bare_name() {
+    let bundle = Bundle::new();
+    // Set in every test process, and no name of a credential.
+    let mut script = Script::new(&[
+        ("api_key", &["CARGO_MANIFEST_DIR"]),
+        ("start_date", &["2026-01-01"]),
+    ]);
+    create(bundle.args(&["--plan"]), &mut script, true)
+        .map(drop)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert_eq!(script.asked.len(), 2, "{:?}", script.asked);
+}
+
 #[cfg(feature = "localfs")]
 #[test]
 fn a_required_secret_nobody_gave_is_written_as_a_reference_named_after_its_field() {

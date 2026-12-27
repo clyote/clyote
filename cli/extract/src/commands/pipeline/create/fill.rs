@@ -4,7 +4,7 @@ use super::super::interactive::{Prompter, ask_with_attempts, or_near};
 use super::{Block, Done, Problem, check_block, choices, plain, typed};
 use crate::commands::values::{Role, ValueDescription};
 use clyote_core::execution::valid_secret_reference;
-use clyote_core::secrets::expiry;
+use clyote_core::secrets::{EnvSecrets, expiry};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -171,15 +171,45 @@ fn told_of(value: &ValueDescription, offered: bool) -> Vec<String> {
     lines
 }
 
-/// Whether `text` reads as the name of an environment variable and not as a secret: capitals,
-/// digits and `_`, with a `_` wherever there is a digit.
+/// How the name of a variable that holds a credential, or what goes with one, ends.
+const NAME_ENDINGS: [&str; 16] = [
+    "KEY",
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASS",
+    "PWD",
+    "PAT",
+    "ID",
+    "DSN",
+    "URL",
+    "URI",
+    "USER",
+    "USERNAME",
+    "CREDENTIALS",
+    "AUTH",
+    "HOST",
+];
+
+/// Whether `text` is taken for the name of an environment variable and not for a secret: the
+/// variable is set, or the text is capitals, digits and `_` that end as such a name does, with no
+/// run of digits. Any other text may be a pasted secret, which is written nowhere.
 fn names_a_variable(text: &str) -> bool {
-    text.starts_with(|c: char| c.is_ascii_uppercase())
-        && text.len() <= 80
-        && text
-            .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        && (text.contains('_') || !text.chars().any(|c| c.is_ascii_digit()))
+    let starts = |c: char| c.is_ascii_alphabetic() || c == '_';
+    if text.len() > 80
+        || !text.starts_with(starts)
+        || !text.chars().all(|c| starts(c) || c.is_ascii_digit())
+    {
+        return false;
+    }
+    let digit_run = text
+        .as_bytes()
+        .windows(2)
+        .any(|pair| pair.iter().all(u8::is_ascii_digit));
+    EnvSecrets::is_set(&format!("env:{text}"))
+        || !digit_run
+            && !text.chars().any(|c| c.is_ascii_lowercase())
+            && NAME_ENDINGS.iter().any(|end| text.ends_with(end))
 }
 
 /// A list written as `a, b` for a value that is one.
@@ -257,7 +287,7 @@ pub(super) fn ask_value(
                 Ok(Some(Value::String(format!("env:{answer}"))))
             } else {
                 Err(
-                    "this takes the name of the variable that holds the secret, such as STRIPE_API_KEY, never the secret itself"
+                    "this takes the name of the variable that holds the secret, never the secret itself: write env:NAME"
                         .to_owned(),
                 )
             };
