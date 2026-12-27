@@ -172,33 +172,10 @@ From the repository root:
 # 1. Build the cloud-free binary (features: http, duckdb, localfs).
 cargo build --release --locked -p clyote --no-default-features --features local
 
-# 2. Make the project, which brings the published GitHub manifest, and write the Pipeline document.
-./target/release/clyote create pipeline github-issues-duckdb --source github --stream issues --yes \
+# 2. Make the project, which brings the published GitHub manifest, and a Pipeline into DuckDB.
+./target/release/clyote create pipeline github-issues-duckdb --source github --stream issues:incremental \
+  --destination duckdb --yes \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' --dir target/quickstart
-
-cat > target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml <<'EOF'
-api_version: clyote/v1
-kind: pipeline
-id: github-issues-duckdb
-
-extract:
-  source:
-    manifest: official:github@0.1.0
-    config:
-      owner: rust-lang
-      repositories:
-        - log
-  destination:
-    manifest: duckdb
-    config:
-      path: github.duckdb
-  streams:
-    - name: issues
-      sync_mode: incremental
-  output:
-    write_mode: append_deduped
-    table_prefix: clyote
-EOF
 
 # 3. Validate the Pipeline and the manifest offline.
 ./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
@@ -206,11 +183,15 @@ EOF
 # 4. Read a few sample pages and check them against the schema. Writes nothing.
 ./target/release/clyote sample target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
-# 5. Load the issues of rust-lang/log into github.duckdb, beside the Pipeline.
+# 5. Load the issues of rust-lang/log into github-issues-duckdb.duckdb, beside the Pipeline.
 ./target/release/clyote run target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 ```
 
-Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). Count the rows with `duckdb -readonly target/quickstart/pipelines/github-issues-duckdb/github.duckdb "SELECT count(*) FROM clyote_issues"`.
+Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). A released `clyote` counts the rows with [`clyote query`](../reference/cli.md#clyote-query), and the build of step 1 does too once `transform` is added to its `--features`:
+
+```sh
+clyote query target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml "SELECT count(*) AS n FROM issues"
+```
 
 `source.manifest: official:github@0.1.0` is one version of the published manifest, at `manifests/official/github/0.1.0/manifest.yaml` inside the project (the folder above `pipelines/`); a plain id, as `my-api`, is `manifests/my-api/manifest.yaml`. A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](https://github.com/clyote/clyote-sources/tree/main/github) is published in `clyote/clyote-sources` and written from GitHub's public documentation.
 

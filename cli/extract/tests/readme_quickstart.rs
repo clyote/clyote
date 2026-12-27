@@ -55,7 +55,8 @@ fn quickstart() -> String {
 const FIRST_NETWORK_STEP: &str = "\n# 4. ";
 
 /// The database step 5 writes, beside the Pipeline.
-const DATABASE: &str = "target/quickstart/pipelines/github-issues-duckdb/github.duckdb";
+const DATABASE: &str =
+    "target/quickstart/pipelines/github-issues-duckdb/github-issues-duckdb.duckdb";
 
 struct Scratch(PathBuf);
 
@@ -163,7 +164,7 @@ fn the_quickstart_has_the_commands_the_tests_run() {
     assert_eq!(
         commands,
         [
-            "./target/release/clyote create pipeline github-issues-duckdb --source github --stream issues --yes \\",
+            "./target/release/clyote create pipeline github-issues-duckdb --source github --stream issues:incremental \\",
             "./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
             "./target/release/clyote sample target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
             "./target/release/clyote run target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
