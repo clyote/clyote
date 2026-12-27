@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clyote_core::candidate;
 use clyote_runtime::samples::Key;
 
-use super::{bare_address, key_of, name_of};
+use super::{key_of, name_of};
 
 /// A project with one manifest of its own, removed when dropped.
 struct Project(PathBuf);
@@ -54,26 +54,12 @@ fn a_source_is_kept_under_what_it_names_whatever_way_it_is_written() {
     );
     assert_eq!(key("api.yaml"), document);
     assert_eq!(key("./api.yaml"), document);
-    assert_eq!(
-        key("https://api.example.com/v1/orders?status=open#top"),
-        Key::Url("https://api.example.com/v1/orders".to_owned())
-    );
-}
-
-#[test]
-fn an_address_is_kept_without_its_user_password_and_query() {
-    assert_eq!(
-        bare_address("https://someone:hunter2@api.example.com/v1/orders?key=1"),
-        "https://api.example.com/v1/orders"
-    );
-    assert_eq!(
-        bare_address("https://api.example.com"),
-        "https://api.example.com"
-    );
-    // An `@` of the path is no user.
-    assert_eq!(
-        bare_address("https://api.example.com/users/a@b"),
-        "https://api.example.com/users/a@b"
+    // Another query is another list, with a sample of its own.
+    let open = "https://api.example.com/v1/orders?status=open";
+    assert_eq!(key(open), Key::Url(open.to_owned()));
+    assert_ne!(
+        key(open),
+        key("https://api.example.com/v1/orders?status=closed")
     );
 }
 

@@ -82,7 +82,7 @@ pub(crate) fn name_of(asked: &str) -> String {
 /// What the sample of `asked` is kept under, decided as `run` reads the source, with no network.
 fn key_of(asked: &str, project: &Path) -> Key {
     if openapi::is_address(asked) {
-        return Key::Url(bare_address(asked));
+        return Key::Url(asked.to_owned());
     }
     let file = project.join(asked);
     let path_like = asked.contains(['/', '\\'])
@@ -104,17 +104,6 @@ fn key_of(asked: &str, project: &Path) -> Key {
 /// The place and the key of the sample of the source `asked`, of the project at `project`.
 pub(crate) fn of_source(asked: &str, project: &Path) -> Result<(Place, Key), Refusal> {
     Ok((area::place_of(None)?, key_of(asked, project)))
-}
-
-/// An address without its user, password and query.
-fn bare_address(address: &str) -> String {
-    let address = address.split(['?', '#']).next().unwrap_or_default();
-    let Some((scheme, rest)) = address.split_once("://") else {
-        return address.to_owned();
-    };
-    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    let host = authority.rsplit('@').next().unwrap_or_default();
-    format!("{scheme}://{host}{path}")
 }
 
 /// The refusal of a command with `--source` that has no sample to work on.

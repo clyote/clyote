@@ -360,13 +360,13 @@ fn an_id_never_leads_out_of_the_area() {
 }
 
 #[test]
-fn an_address_is_the_same_key_without_its_user_password_and_query() {
-    let text = |address: &str| Key::Url(address.to_owned()).text();
-    assert_eq!(
-        text("https://ana:secret@api.invalid/v1/orders?token=abc#top"),
-        "url:https://api.invalid/v1/orders"
-    );
-    assert_eq!(text("https://api.invalid"), "url:https://api.invalid");
+fn each_query_of_an_address_is_a_list_of_its_own_and_no_part_of_it_names_a_folder() {
+    let folder = |address: &str| Key::Url(address.to_owned()).folder_name();
+    let open = folder("https://api.invalid/v1/orders?status=open");
+    assert_ne!(open, folder("https://api.invalid/v1/orders?status=closed"));
+    assert_ne!(open, folder("https://api.invalid/v1/orders"));
+    assert!(open.starts_with("source-"), "{open}");
+    assert!(is_key_name(&open), "{open}");
 }
 
 #[test]

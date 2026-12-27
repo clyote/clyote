@@ -199,7 +199,8 @@ impl Key {
             Self::Manifest(folder) => {
                 format!("manifest:{}", candidate::resolved(folder).display())
             }
-            Self::Url(address) => format!("url:{}", bare_address(address)),
+            // Whole: another query is another list. Only its digest names the folder.
+            Self::Url(address) => format!("url:{address}"),
         }
     }
 
@@ -842,20 +843,6 @@ fn cleaned(text: &str) -> String {
     }
     let name = name.trim_end_matches('-');
     if name.is_empty() { "sample" } else { name }.to_owned()
-}
-
-/// `address` without its user, password, query and fragment.
-fn bare_address(address: &str) -> String {
-    let end = address.find(['?', '#']).unwrap_or(address.len());
-    let address = &address[..end];
-    let Some((scheme, rest)) = address.split_once("://") else {
-        return address.to_owned();
-    };
-    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    format!("{scheme}://{host}{path}")
 }
 
 fn is_hex(text: &str) -> bool {
