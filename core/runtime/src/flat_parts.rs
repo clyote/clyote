@@ -305,6 +305,17 @@ pub fn tables_folder(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
     }
 }
 
+/// What the address of a published folder starts with: `gs://bucket/` and the like.
+fn uri_root(loaded: &ValidatedConfiguration) -> String {
+    loaded
+        .plan
+        .destination()
+        .and_then(|destination| {
+            clyote_core::destinations::object_uri(&loaded.destination_type, &destination.bucket, "")
+        })
+        .unwrap_or_default()
+}
+
 /// The store the publication copies in: the destination's bucket, or the folders of a local
 /// destination.
 pub type Data = Box<dyn PublishedObjectPort>;
@@ -366,7 +377,7 @@ fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'sta
 pub(crate) const IN_THE_WAY: &str =
     "the folder of the stream holds files that no record covers; move it away and run again";
 
-/// The line a stream's outcome prints for a local destination, naming the folder of its files.
+/// The line a stream's outcome prints, naming the folder of its files.
 /// Nothing is said when nothing changed.
 fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> {
     match &publication.outcome {
@@ -387,30 +398,6 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
     }
 }
 
-/// The line a stream's outcome prints.
-pub fn outcome_line(publication: &StreamPublication) -> String {
-    let stream = &publication.stream;
-    match &publication.outcome {
-        Ok(FlatPartsOutcome::Published {
-            copied,
-            reused,
-            retired,
-        }) => format!(
-            "flat parts {stream}: published ({copied} copied, {reused} already there, {retired} retired)"
-        ),
-        Ok(FlatPartsOutcome::AlreadyPublished) => format!("flat parts {stream}: already published"),
-        Ok(FlatPartsOutcome::Stale) => {
-            format!("flat parts {stream}: a newer publication owns the view")
-        }
-        Err(reason) if *reason == NAME_TAKEN => {
-            format!("flat parts {stream}: publication pending ({reason}): {IN_THE_WAY}")
-        }
-        Err(reason) => format!(
-            "flat parts {stream}: publication pending ({reason}); the next run of the pipeline finishes it"
-        ),
-    }
-}
-
 /// Opens a flat-parts publisher for a checkpointed object run. Reuse the data client across
 /// checkpoints, and use the run's control store so split control/data buckets keep their scope.
 pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
@@ -427,6 +414,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
     let pipeline_id = loaded.pipeline_id.clone();
     let home = loaded.table_home.clone();
     let folder = loaded.new_data_folder().map(str::to_owned);
+    let uri_root = uri_root(loaded);
     let run_id = run_id.to_owned();
     let streams = selected_streams(loaded);
     #[cfg(feature = "localfs")]
@@ -464,6 +452,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
             home.as_ref(),
             folder.as_deref(),
             base.as_deref(),
+            &uri_root,
             &run_id,
         )
         .emit_pending_events();
@@ -595,6 +584,7 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
         loaded.table_home.as_ref(),
         loaded.new_data_folder(),
         base.as_deref(),
+        &uri_root(loaded),
         run_id,
     )
 }
@@ -651,6 +641,7 @@ fn publish_view(
     home: Option<&StageHome>,
     folder: Option<&str>,
     base: Option<&std::path::Path>,
+    uri_root: &str,
     run_id: &str,
 ) -> AfterCommit {
     let placed = match folder.filter(|_| home.is_none()) {
@@ -669,20 +660,18 @@ fn publish_view(
     match publish_flat_parts(control, data, target, TIMEOUT) {
         Ok(publications) => {
             for (publication, stream) in publications.iter().zip(target.streams) {
-                match base {
-                    None => eprintln!("{}", outcome_line(publication)),
-                    Some(base) => {
-                        let folder = base.join(published_prefix(
-                            target.prefix,
-                            Area::Data,
-                            stream.home.as_deref().unwrap_or(target.raw_path),
-                            &stream.dir,
-                        ));
-                        if let Some(line) = folder_line(publication, &folder.display().to_string())
-                        {
-                            clyote_core::errln!("{line}");
-                        }
-                    }
+                let below = published_prefix(
+                    target.prefix,
+                    Area::Data,
+                    stream.home.as_deref().unwrap_or(target.raw_path),
+                    &stream.dir,
+                );
+                let folder = match base {
+                    Some(base) => base.join(&below).display().to_string(),
+                    None => format!("{uri_root}{below}"),
+                };
+                if let Some(line) = folder_line(publication, &folder) {
+                    clyote_core::errln!("{line}");
                 }
             }
             AfterCommit {

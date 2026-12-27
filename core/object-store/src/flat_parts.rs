@@ -952,8 +952,8 @@ pub fn published_without_home<C: CommitControlPort + ?Sized>(
     })
 }
 
-/// Give the streams of `target` that have no record yet the folder `folder` below `data/`, when
-/// the run claimed it for all of them (see `clyote_core::raw_names::claim_raw_folders`). A pipeline
+/// The folder of each stream of `target`: the one its record names, and for the streams that have
+/// no record yet the folder `folder` below `data/`, when the run claimed it for all of them (see `clyote_core::raw_names::claim_raw_folders`). A pipeline
 /// already published under its own id, or under `raw/`, stays where it is.
 ///
 /// # Errors
@@ -970,16 +970,14 @@ where
     D: PublishedObjectPort + ?Sized,
 {
     let mut streams = target.streams.to_vec();
-    if published_without_home(control, target.pipeline_id, target.streams, timeout) {
-        return Ok(streams);
-    }
     let mut new = Vec::new();
     for (position, stream) in target.streams.iter().enumerate() {
-        if stream.home.is_some()
-            || read_state(control, target.pipeline_id, stream, timeout)?
-                .1
-                .is_some()
-        {
+        if stream.home.is_some() {
+            continue;
+        }
+        let (state, recorded) = read_state(control, target.pipeline_id, stream, timeout)?;
+        if recorded.is_some() {
+            streams[position].home = state.home;
             continue;
         }
         let owned = clyote_core::raw_names::owns_raw_folder(
@@ -995,7 +993,10 @@ where
         }
         new.push(position);
     }
-    if !new.is_empty() && unrecorded_area(control, data, target, timeout)? == Area::Data {
+    if !new.is_empty()
+        && !published_without_home(control, target.pipeline_id, target.streams, timeout)
+        && unrecorded_area(control, data, target, timeout)? == Area::Data
+    {
         for position in new {
             streams[position].home = Some(folder.to_owned());
         }
