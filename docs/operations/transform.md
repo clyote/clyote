@@ -282,8 +282,10 @@ checks every stage, with the tool's own offline check as a child for each when t
 `clyote create stage -s FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
 stage's lines, keeps every other byte, writes one starter SQL file for each table, and writes nothing when a check
 fails. The table of a stream is `<stream>_clean`, unless `--transform-table` names it. A column of an output table is a boolean, an integer, a number or a string (with `date`, `time`, `date-time`
-or `decimal` formats): a stream's arrays and objects reach the SQL as JSON text, and the written schema declares them
-as strings. `clyote validate` refuses any other type with `CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED`, naming the column. In a serve project, an entry with `stage: <stage id>` runs that stage.
+or `decimal` formats): a stream's arrays and objects reach the SQL as JSON text. The stage is written without
+`schema`, so its tables have the columns the SQL gives; `schema` is written where those cannot be planned before a
+run (an input that is a table of a stage or another Pipeline's stream, a `view` or `files` source, an Iceberg
+destination). `clyote validate` refuses any other type with `CLY-TRANSFORM-COLUMN-TYPE-UNSUPPORTED`, naming the column. In a serve project, an entry with `stage: <stage id>` runs that stage.
 
 A Pipeline whose source is a `view` or a `files` source (the sections above) holds its stage the same way; the stage
 then reads the source as it is, and its id may be the Pipeline's `id`. Its `inputs` name streams of that source, which

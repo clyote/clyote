@@ -105,7 +105,7 @@ A `transform` stage is held by the same Pipeline, under its `transform` key. `cl
 clyote create stage -s github-issues --kind transform
 ```
 
-The lines it adds to `pipeline.yaml` begin with these; `properties` goes on with every column of the stream:
+These are the first lines it adds to `pipeline.yaml`. The table has the columns the SQL gives, so editing the query is enough:
 
 ```yaml
 transform:
@@ -119,13 +119,6 @@ transform:
         sql: sql/issues_clean.sql
         primary_key:
           - id
-        schema:
-          type: object
-          properties:
-            assignees:
-              type:
-                - string
-                - "null"
 ```
 
 and `pipelines/github-issues/sql/issues_clean.sql` holds a query to edit: rename, cast and filter the columns of the relation `issues`, which is the raw rows.
@@ -133,7 +126,7 @@ and `pipelines/github-issues/sql/issues_clean.sql` holds a query to edit: rename
 ```sql
 -- Starter SQL of a transform stage for stream `issues`. Edit freely: rename, cast and filter columns.
 -- `issues` is the raw relation: the rows the raw pipeline committed.
--- `assignees`, `labels`, `milestone`, `pull_request`, `user`: arrays, objects and mixed types arrive as JSON text, and the schema declares them as strings.
+-- `assignees`, `labels`, `milestone`, `pull_request`, `user`: arrays, objects and mixed types arrive as JSON text.
 SELECT
   "assignees",
   "author_association",

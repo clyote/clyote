@@ -1,5 +1,32 @@
 use super::*;
 
+fn declaring() -> Flags {
+    Flags {
+        declare: true,
+        ..Flags::default()
+    }
+}
+
+/// `schema` is optional, and with it written the first edit of the SQL's columns is refused.
+#[test]
+fn a_table_of_the_sources_own_streams_is_written_without_a_schema() {
+    let stream = StreamInfo {
+        name: "orders".to_owned(),
+        schema: Some(json!({
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "lines": {"type": "array"}},
+        })),
+        primary_key: vec![vec!["id".to_owned()]],
+    };
+    let built = build("shop", &[stream], &["orders".to_owned()], &Flags::default())
+        .unwrap_or_else(|problem| panic!("{}", problem.message));
+    assert_eq!(
+        built.fields[1].1["orders_clean"],
+        json!({"sql": "sql/orders_clean.sql", "primary_key": ["id"]})
+    );
+    assert!(!built.files[0].1.contains("the schema declares"));
+}
+
 /// The stage `create stage` writes must run: a table column holds one scalar type, so a column the
 /// raw relation keeps as JSON text is declared as that text.
 #[test]
@@ -20,13 +47,8 @@ fn an_array_or_object_column_is_declared_as_the_text_it_arrives_as() {
         primary_key: vec![vec!["id".to_owned()]],
     };
 
-    let built = build(
-        "shows",
-        &[stream],
-        &["characters".to_owned()],
-        &Flags::default(),
-    )
-    .unwrap_or_else(|problem| panic!("{}", problem.message));
+    let built = build("shows", &[stream], &["characters".to_owned()], &declaring())
+        .unwrap_or_else(|problem| panic!("{}", problem.message));
 
     let outputs = &built.fields[1].1;
     let schema = &outputs["characters_clean"]["schema"];
@@ -75,6 +97,7 @@ fn a_name_with_a_line_break_or_a_quote_stays_a_name() {
         &odd,
         std::slice::from_ref(&name),
         std::slice::from_ref(&name),
+        true,
     );
     let comments: Vec<&str> = sql.lines().take_while(|line| *line != "SELECT").collect();
     assert_eq!(comments.len(), 3, "{sql}");
@@ -114,13 +137,8 @@ fn the_key_refusal_names_the_id_and_the_table_schema_is_only_about_the_table() {
         problem.message
     );
 
-    let built = build(
-        "chars",
-        &[stream(json!(["id"]))],
-        &selected,
-        &Flags::default(),
-    )
-    .unwrap_or_else(|problem| panic!("{}", problem.message));
+    let built = build("chars", &[stream(json!(["id"]))], &selected, &declaring())
+        .unwrap_or_else(|problem| panic!("{}", problem.message));
     let schema = &built.fields[1].1["character_clean"]["schema"];
     assert!(schema.get("$schema").is_none(), "{schema}");
     assert!(schema.get("additionalProperties").is_none(), "{schema}");
