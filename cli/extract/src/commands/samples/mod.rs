@@ -6,6 +6,7 @@
 //! manifests, SQL files, `.env` and `settings.yaml` are those of the project.
 
 mod derive;
+pub(crate) mod source;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -23,7 +24,7 @@ use clyote_runtime::config_location;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{self, Console, Process};
 use clyote_runtime::samples::{
-    self as area, Key, PipelineFile, Place, Record, Refusal, StreamCount,
+    self as area, Key, PipelineFile, Place, Record, Refusal, Remembered, StreamCount,
 };
 use clyote_runtime::view;
 use serde_json::Value;
@@ -182,11 +183,56 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
             "A sample keeps its own answers of the model: the rows paid for here are paid for again by the run."
         );
     }
+    let a_file_that_stays =
+        args.shown_pipeline.is_none() && config_location::stamp_of(&path).is_none();
+    let making = Making {
+        writing,
+        place,
+        left_out: derived.left_out,
+        pipeline: a_file_that_stays.then(|| PipelineFile::of(&path, &original)),
+        source: None,
+        pin: pin.map(|_| clyote_core::digest::sha256_hex(&bytes)),
+        named: super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&shown)),
+        untouched: "The destination of the Pipeline was not written to.",
+    };
+    take(args, telemetry, making)
+}
+
+/// A sample whose documents are saved, ready for the run that fills it.
+struct Making {
+    writing: area::Writing,
+    place: Place,
+    left_out: Vec<derive::LeftOut>,
+    /// The Pipeline file sampled, when it is one that stays.
+    pipeline: Option<PipelineFile>,
+    /// What was given with `--source`.
+    source: Option<Remembered>,
+    pin: Option<String>,
+    /// What `query` is given to ask this sample.
+    named: String,
+    /// What the run left alone.
+    untouched: &'static str,
+}
+
+/// Runs the Pipeline of `args` into the sample and, only when all of it succeeds, finishes it.
+fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
+    let Making {
+        writing,
+        place,
+        left_out,
+        pipeline,
+        source,
+        pin,
+        named,
+        untouched,
+    } = making;
+    let json = args.json;
+    let store = writing.store();
     args.sample_folder = Some(writing.folder().to_path_buf());
     let host = RunHost {
         cancellation: &SignalCancellation,
         telemetry,
-        pipeline_pin: pin.map(|_| clyote_core::digest::sha256_hex(&bytes)),
+        pipeline_pin: pin,
         runs_sharing: 1,
         request_observer: None,
         process_context: true,
@@ -209,8 +255,6 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     let cut = clyote_core::run_progress::take_cut();
     let noted = take_noted();
     let pages = args.pages.unwrap_or(1);
-    let a_file_that_stays =
-        args.shown_pipeline.is_none() && config_location::stamp_of(&path).is_none();
     let record = Record {
         read_at: Utc::now(),
         pages,
@@ -222,12 +266,9 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
                 complete: !cut.contains(&stream.key),
             })
             .collect(),
-        left_out: derived
-            .left_out
-            .iter()
-            .map(derive::LeftOut::sentence)
-            .collect(),
-        pipeline: a_file_that_stays.then(|| PipelineFile::of(&path, &original)),
+        left_out: left_out.iter().map(derive::LeftOut::sentence).collect(),
+        pipeline,
+        source,
         ..Record::default()
     };
     let line = record.line();
@@ -254,12 +295,12 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
         Process.out("Incremental streams were read from their start, not from the saved position.");
     }
     Process.out(&format!(
-        "The rows are in {}, until {}. The destination of the Pipeline was not written to.",
+        "The rows are in {}, until {}. {untouched}",
         store.display(),
         until.format("%Y-%m-%d")
     ));
     if let Some(table) = table {
-        let next = query_command(&shown, &table);
+        let next = query_command(&named, &table);
         if view::steps_on_stdout() {
             Process.out(&view::next_block(&next));
         } else {
@@ -269,20 +310,19 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     EXIT_SUCCESS
 }
 
-/// The command that asks the sample of the Pipeline at `pipeline` for the first rows of the
-/// stream `label`: the table has the name of the stream.
-fn query_command(pipeline: &Path, label: &str) -> String {
+/// The command that asks the sample of `named` for the first rows of the stream `label`: the
+/// table has the name of the stream.
+fn query_command(named: &str, label: &str) -> String {
     let table = label.rsplit('/').next().unwrap_or(label);
-    let pipeline = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(pipeline));
     let plain = table.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
         && table
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
     if plain {
-        format!("{CLI} query {pipeline} --sample \"SELECT * FROM {table} LIMIT 10\"")
+        format!("{CLI} query {named} --sample \"SELECT * FROM {table} LIMIT 10\"")
     } else {
         let table = table.replace('"', "\"\"").replace('\'', "'\\''");
-        format!("{CLI} query {pipeline} --sample 'SELECT * FROM \"{table}\" LIMIT 10'")
+        format!("{CLI} query {named} --sample 'SELECT * FROM \"{table}\" LIMIT 10'")
     }
 }
 

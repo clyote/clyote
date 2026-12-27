@@ -10,6 +10,7 @@ use super::install;
 use super::interactive::{Prompter, Stepping, Terminal};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
+mod alone;
 mod by_id;
 mod credentials;
 mod database;
@@ -24,6 +25,7 @@ mod reading;
 mod repeats;
 mod said;
 mod told;
+pub(crate) use alone::{Alone, SourceAlone, SourceRequest, source_alone};
 use fill::{
     ToFill, ask_value, database_file, fallback, fill_secrets, named_to_fill, put_answer,
     read_expiries, suggestion, unmatched_expiries, written_secrets,
@@ -148,6 +150,12 @@ pub(crate) struct CreateArgs {
     /// Say what would be written, and write nothing.
     #[arg(long)]
     plan: bool,
+    /// Set for `--source` with no Pipeline, which is [`prepare`] alone.
+    #[arg(skip)]
+    alone: Option<Alone>,
+    /// What a sample of the same source was given, when a person is there to be offered it.
+    #[arg(skip)]
+    from_sample: Option<alone::FromSample>,
 }
 
 /// What a successful run reports.
@@ -211,8 +219,17 @@ struct Prepared {
     plan: bool,
 }
 
-pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
+pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
     let terminal = std::io::stdin().is_terminal();
+    // Offered to a person alone: without one, the same flags write the same files.
+    if terminal
+        && !args.yes
+        && !json
+        && let Some(asked) = &args.source
+    {
+        args.from_sample = crate::commands::samples::source::remembered(asked, &args.dir)
+            .map(|(day, given)| alone::FromSample { day, given });
+    }
     let mut at_terminal = Terminal;
     let mut stepping = Stepping::new(&mut at_terminal);
     // Once more for each step back: nothing is written before the last question is answered.
@@ -359,6 +376,9 @@ fn prepare(
         )]);
     }
     let asking = !args.yes && terminal;
+    let alone = args.alone.clone();
+    let from_sample = args.from_sample.clone().filter(|_| asking);
+    let mut said_from_sample = false;
     let (id, mut asked) = guided::name(&args, prompter, asking)?;
     let named_at_terminal = asked;
     if !valid_document_id(&id) {
@@ -373,7 +393,7 @@ fn prepare(
     // The look at the API reads the `.env` of the project written to, never that of a scratch one.
     clyote_core::secrets::dotenv::pin(&args.dir);
     // Refused before any question, as the installation would refuse it at the end.
-    if args.dir.join("pipelines").join(&id).exists() && !args.force {
+    if alone.is_none() && args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(
             "pipeline {id} already exists; use --force to replace it"
         )));
@@ -404,13 +424,19 @@ fn prepare(
     // The version of the registry this command downloaded, to be written with the pipeline.
     let mut downloaded = None;
     let (mut official, mut source_warning) = (None, None);
+    // The folder the manifest was read from, when it is a file.
+    let mut from = None;
     let (source_id, manifests) = match &origin {
         guided::Origin::Manifest(asked_source) => {
-            let at_terminal: Option<&mut dyn Prompter> =
-                if asking { Some(&mut *prompter) } else { None };
-            let named = by_id::manifests_of(&args.dir, asked_source, at_terminal)?;
-            (downloaded, official, source_warning) =
-                (named.downloaded, named.official, named.warning);
+            // A source read alone takes what the project has, with no question of which.
+            let at_terminal: Option<&mut dyn Prompter> = if asking && alone.is_none() {
+                Some(&mut *prompter)
+            } else {
+                None
+            };
+            let named = by_id::manifests_of(&args.dir, asked_source, at_terminal, alone.as_ref())?;
+            (downloaded, official, source_warning, from) =
+                (named.downloaded, named.official, named.warning, named.from);
             (named.id, named.manifests)
         }
         drafted => {
@@ -635,6 +661,7 @@ fn prepare(
             Role::Destination => &mut destination_block,
         };
         let (_, missing) = check_block(role, &side.id, &side.schema, &side.descriptions, block);
+        let sampled = from_sample.as_ref().filter(|_| role == Role::Source);
         let wanted: Vec<&ValueDescription> = side
             .descriptions
             .iter()
@@ -642,11 +669,22 @@ fn prepare(
             .filter(|value| {
                 missing.iter().any(|lacking| lacking.name == value.name)
                     || (args.interactive && value.default.is_none())
+                    || sampled.is_some_and(|sample| sample.of(value).is_some())
             })
+            // A source read alone asks for the secret itself, below, never for a reference.
+            .filter(|value| alone.is_none() || !value.secret)
             .collect();
-        if asking && (!wanted.is_empty()) && (args.interactive || !missing.is_empty()) {
+        let offers =
+            sampled.is_some_and(|sample| wanted.iter().any(|value| sample.of(value).is_some()));
+        if asking && (!wanted.is_empty()) && (args.interactive || offers || !missing.is_empty()) {
             for value in wanted {
-                let fallback = fallback(role, &side.id, value, &missing)
+                let remembered = sampled.and_then(|sample| {
+                    let remembered = sample.of(value)?;
+                    sample.say(prompter, &mut said_from_sample);
+                    Some(remembered)
+                });
+                let fallback = remembered
+                    .or_else(|| fallback(role, &side.id, value, &missing))
                     .or_else(|| database_file(role, &side.id, value, &id));
                 if let Some(given) =
                     ask_value(prompter, role, value, fallback.as_ref()).map_err(refused)?
@@ -718,9 +756,18 @@ fn prepare(
     if !problems.is_empty() {
         return Err(problems);
     }
+    if let Some(alone) = &alone {
+        // Before the source is read: a database's tables need the secret.
+        if asking {
+            alone::ask_secrets(&to_fill, prompter);
+        }
+        alone::from_current_folder(kind, &alone.project, &mut source_block);
+        alone::check_addresses(&source_block)?;
+    }
     // Whole tables, new or updated rows, or changes: asked where no flag chose.
     let mut ask_columns = false;
     if asking
+        && alone.is_none()
         && !source_block.config.contains_key("replication_method")
         && args.cursor.is_empty()
         && database::reads_tables(kind)
@@ -751,16 +798,35 @@ fn prepare(
 
     // The manifest, the Pipeline and the files a first Pipeline brings are checked while they are
     // held at their paths: nothing is written before `publish`, and `--plan` writes nothing.
-    install::check_path(&args.dir, Path::new("")).map_err(refused)?;
+    if alone.is_none() {
+        install::check_path(&args.dir, Path::new("")).map_err(refused)?;
+    }
+    // Where the files are held: the project, or the folder of a source read alone.
+    let root = alone
+        .as_ref()
+        .map_or_else(|| args.dir.clone(), |alone| alone.root.clone());
     let manifest_relative = PathBuf::from(official.as_ref().map_or_else(
         || format!("manifests/{}/manifest.yaml", source_side.id),
         Official::manifest,
     ));
-    let manifest_path = args.dir.join(&manifest_relative);
+    let manifest_path = root.join(&manifest_relative);
+    // What the manifest keeps beside it, which the folder of a source read alone does not have.
+    let mut copied = Files::new();
+    if alone.is_some()
+        && let (Some(from), Some(folder)) = (&from, manifest_relative.parent())
+    {
+        alone::files_beside(&from.join(folder), folder, &mut copied);
+        copied.remove(&manifest_relative);
+    }
     let beside = downloaded
         .iter()
         .flat_map(|published| published.files.iter().skip(1))
-        .map(|file| (manifest_path.with_file_name(&file.name), file.bytes.clone()));
+        .map(|file| (manifest_path.with_file_name(&file.name), file.bytes.clone()))
+        .chain(
+            copied
+                .iter()
+                .map(|(relative, bytes)| (root.join(relative), bytes.clone())),
+        );
     let held_manifest = clyote_core::candidate::hold(
         std::iter::once((manifest_path.clone(), manifest.bytes.clone())).chain(beside),
     );
@@ -809,7 +875,16 @@ fn prepare(
         for request in &mut args.stream {
             *request = database::with_namespace(kind, request);
         }
-        if args.stream.is_empty() && declared.is_empty() && asking {
+        if args.stream.is_empty()
+            && declared.is_empty()
+            && let Some(sample) = &from_sample
+            && !sample.given.streams.is_empty()
+            && sample.streams_wanted(prompter, &mut said_from_sample)
+        {
+            args.stream = sample.given.streams.clone();
+            asked = true;
+        }
+        if args.stream.is_empty() && declared.is_empty() && asking && alone.is_none() {
             args.stream =
                 database::ask_tables(prompter, &source_side.id, &manifest.bytes, &source_block)?;
             asked = true;
@@ -827,6 +902,17 @@ fn prepare(
         };
         (Vec::new(), offered)
     };
+    // The sample of an API may have read fewer streams than it has.
+    if !built_in
+        && args.stream.is_empty()
+        && let Some(sample) = &from_sample
+        && !sample.given.streams.is_empty()
+        && sample.given.streams.len() < offered.len()
+        && sample.streams_wanted(prompter, &mut said_from_sample)
+    {
+        args.stream = sample.given.streams.clone();
+        asked = true;
+    }
     let default_mode = args
         .mode
         .as_deref()
@@ -1064,6 +1150,7 @@ fn prepare(
             published.record.clone(),
         );
     }
+    files.extend(copied);
     for (name, bytes) in assets::SCHEMAS {
         files.insert(PathBuf::from(format!("schemas/{name}")), bytes.to_vec());
     }
@@ -1071,13 +1158,18 @@ fn prepare(
         || manifest_relative.to_string_lossy().into_owned(),
         Official::key,
     );
+    // A source read alone keeps the pins of where its manifest came from.
+    let pinned_in = match (&alone, &from) {
+        (Some(_), Some(from)) => from,
+        _ => &root,
+    };
     let (lock, upgraded) =
-        product_lock::with_manifest(&args.dir, args.force, &lock_key, &manifest.bytes)?;
+        product_lock::with_manifest(pinned_in, args.force, &lock_key, &manifest.bytes)?;
     files.insert(
         PathBuf::from("product.lock"),
         crate::commands::official::lock_with_pins(
             lock,
-            &args.dir,
+            pinned_in,
             official.as_ref(),
             downloaded.as_ref(),
         ),
@@ -1125,6 +1217,12 @@ fn prepare(
             files.insert(PathBuf::from(name), text.as_bytes().to_vec());
         }
     }
+    // A source read alone holds what the load reads, and nothing a project keeps for a person.
+    if alone.is_some() {
+        files.retain(|relative, _| {
+            relative.starts_with("manifests") || relative == Path::new("product.lock")
+        });
+    }
     // Every file, with the Pipeline in which the streams at `keyed` keep one row for each key, and
     // the same files loaded as `validate` loads them.
     let with_pipeline = |keyed: &[usize]| {
@@ -1138,10 +1236,10 @@ fn prepare(
     let loaded = |all: &Files| {
         let held = clyote_core::candidate::hold(
             all.iter()
-                .map(|(relative, bytes)| (args.dir.join(relative), bytes.clone())),
+                .map(|(relative, bytes)| (root.join(relative), bytes.clone())),
         );
         let outcome =
-            crate::commands::load_pipeline_for_source(Some(&args.dir.join(&pipeline_relative)));
+            crate::commands::load_pipeline_for_source(Some(&root.join(&pipeline_relative)));
         (held, outcome.map(drop))
     };
     let shown_names = |indexes: &[usize]| -> Vec<String> {
@@ -1202,7 +1300,10 @@ fn prepare(
     }
     let files = with_pipeline(&keyed);
     let every = !keyed.is_empty() && keyed.len() == chosen.len();
-    install::preflight(&args.dir, &files, &[id.as_str()], args.force, upgraded).map_err(refused)?;
+    if alone.is_none() {
+        install::preflight(&args.dir, &files, &[id.as_str()], args.force, upgraded)
+            .map_err(refused)?;
+    }
     let (held, outcome) = loaded(&files);
     outcome.map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
     drop((held, held_manifest));
@@ -1220,7 +1321,9 @@ fn prepare(
         source_record::experimental_notice(&manifest.record, &manifest.id, &manifest.bytes);
     let source_manifest = by_id::reported(&source_side.id, manifest, official.as_ref());
     // Only of a mode this command chose: one given with `--write-mode` is what was asked for.
-    let warnings = destination_side
+    // For a sample, only what is said of the source holds.
+    let of_source = alone.as_ref().and_then(|_| source_warning.clone());
+    let warnings: Vec<String> = destination_side
         .as_ref()
         .filter(|_| args.write_mode.is_none() && replaces_rows && write_mode == "append")
         .filter(|_| replaced.is_empty())
@@ -1235,6 +1338,11 @@ fn prepare(
         .chain((may_dedup && read_plan.unread).then(|| keys::UNREAD.to_owned()))
         .chain(source_warning)
         .collect();
+    let warnings = if alone.is_some() {
+        of_source.into_iter().collect()
+    } else {
+        warnings
+    };
     let write_mode = if every {
         "append_deduped".to_owned()
     } else {

@@ -890,6 +890,68 @@ fn a_sample_is_asked_like_loaded_rows() {
     assert_eq!(bundle.source.seen().len(), 1, "a question reads no source");
 }
 
+/// A source with no Pipeline is asked over its sample, from the folder it was sampled in.
+#[test]
+fn a_source_alone_is_asked_over_its_sample() {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!(
+        "clyote-source-asked-{}-{}",
+        std::process::id(),
+        MADE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&folder);
+    for (relative, contents) in [
+        ("in/orders.jsonl", "{\"id\":1}\n{\"id\":2}\n".to_owned()),
+        (
+            "manifests/inbox/manifest.yaml",
+            format!(
+                "api_version: clyote/v1\nkind: files\nformat: jsonl\nstreams:\n  - name: orders\n    path: file://{}/in/\n",
+                folder.display()
+            ),
+        ),
+    ] {
+        let path = folder.join(relative);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+        std::fs::write(path, contents).expect("written");
+    }
+    let typed = |args: &[&str]| {
+        let mut command = Command::new(BINARY);
+        command.args(args).current_dir(&folder).stdin(Stdio::null());
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("CLYOTE_") {
+                command.env_remove(name);
+            }
+        }
+        let output = command
+            .env("CLYOTE_OWN_FOLDER", folder.join("own"))
+            .output()
+            .expect("the binary starts");
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+
+    let (code, stdout, stderr) = typed(&["run", "--source", "inbox", "--sample", "--json"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+
+    let ids = "SELECT id FROM orders ORDER BY id";
+    let (code, stdout, stderr) = typed(&["query", "--source", "inbox", "--sample", ids]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(answer["records"], json!([{"id": 1}, {"id": 2}]), "{answer}");
+
+    let (code, stdout, stderr) = typed(&["export", "--source", "inbox", "--sample", "--jsonl"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+
+    // No Pipeline and no rows were written beside the source.
+    assert!(!folder.join("pipelines").exists());
+    assert!(!folder.join("data").exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// A destination that is a database is not opened by a sample, which is asked all the same.
 #[test]
 fn a_sample_of_a_database_destination_makes_no_database() {

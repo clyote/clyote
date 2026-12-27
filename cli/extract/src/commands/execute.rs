@@ -61,6 +61,11 @@ pub(crate) struct SampleArgs {
         value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
     )]
     pages: usize,
+    #[command(flatten)]
+    pub(crate) from: super::samples::source::SourceArgs,
+    /// With --source: never ask for a value.
+    #[arg(long, requires = "source")]
+    pub(crate) yes: bool,
     /// Print the first N records read. Records can hold personal data.
     #[arg(long, value_name = "N")]
     show: Option<usize>,
@@ -72,13 +77,13 @@ pub(crate) struct SampleArgs {
     pub(crate) state: Option<std::path::PathBuf>,
     /// Read this one stream of the Pipeline alone: NAME or NAMESPACE/NAME.
     #[arg(long, value_name = "NAME", conflicts_with_all = ["all", "stage"])]
-    stream: Option<String>,
+    pub(crate) stream: Option<String>,
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
     #[arg(long, value_name = "NAME", hide = true, conflicts_with_all = ["pages", "all", "record", "replay"])]
     pub(crate) stage: Option<String>,
     /// For a stage, run its SQL over this local file instead of the committed rows.
     #[arg(long, value_name = "FILE")]
-    input: Option<std::path::PathBuf>,
+    pub(crate) input: Option<std::path::PathBuf>,
 }
 
 impl SampleArgs {

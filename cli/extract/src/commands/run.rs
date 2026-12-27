@@ -83,18 +83,21 @@ pub(crate) struct RunArgs {
     /// The folder of the sample being made, which the stages' children are given.
     #[arg(skip)]
     pub(super) sample_folder: Option<PathBuf>,
+    #[command(flatten)]
+    pub(super) from: super::samples::source::SourceArgs,
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
-    /// Refused with what to do instead: `sample` reads one stream, `run` does not.
-    #[arg(long, value_name = "NAME", hide = true)]
-    stream: Vec<String>,
+    /// With --source: a stream to read, or a table of a database. Repeatable. A Pipeline's run
+    /// reads every stream it selects.
+    #[arg(long, value_name = "NAME")]
+    pub(super) stream: Vec<String>,
     /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
     #[arg(long, conflicts_with_all = ["name", "select", "pipeline"])]
     pub(super) all: bool,
-    /// With --all: run without asking.
-    #[arg(long, requires = "all")]
+    /// With --all: run without asking. With --source: never ask for a value.
+    #[arg(long)]
     pub(super) yes: bool,
     /// The parts `-s` or `--stage` named; none is the whole pipeline.
     #[arg(skip)]
@@ -126,7 +129,7 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     // its own on at once) cancels it instead of killing it.
     cancellation::reset();
     // A sample sends no telemetry: the counts of the Pipeline are of its runs.
-    let telemetry = if args.sample {
+    let telemetry = if args.sample || args.from.source.is_some() {
         Telemetry::disabled()
     } else {
         Telemetry::from_environment()
@@ -143,6 +146,12 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         );
         telemetry.shutdown();
         return ExitCode::from(code);
+    }
+    // A source read alone names no Pipeline, so none is looked for.
+    if args.from.source.is_some() {
+        let code = super::samples::source::run(&name, args, &telemetry);
+        telemetry.shutdown();
+        return code;
     }
     if let Err(code) = super::run_select::settle(&name, &mut args) {
         telemetry.shutdown();
@@ -253,6 +262,7 @@ pub(crate) fn hosted_run_args(
         sample: false,
         pages: None,
         sample_folder: None,
+        from: super::samples::source::SourceArgs::default(),
         stage: None,
         stream: Vec::new(),
         all: false,
@@ -269,13 +279,20 @@ pub(crate) fn hosted_run_args(
 
 impl RunArgs {
     /// Why these options do not go together, when they do not.
-    fn usage_refusal(&self) -> Option<&'static str> {
+    pub(super) fn usage_refusal(&self) -> Option<&'static str> {
         let extracts = self.parts.is_empty() || self.parts.contains(&Part::Extract);
         let enriches = !self
             .parts
             .iter()
             .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)));
-        if !self.stream.is_empty() {
+        let from_source = self.from.source.is_some();
+        if from_source && (self.all || self.stage.is_some() || self.with_enrich) {
+            Some(
+                "`--source` reads one source with no Pipeline: it takes no `--all`, `--stage` or `--with-enrich`.",
+            )
+        } else if self.yes && !self.all && !from_source {
+            Some("`--yes` goes with `--all` or with `--source`.")
+        } else if !self.stream.is_empty() && !from_source {
             Some(
                 "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one, and `run --source ID --sample --stream NAME` keeps one of a source.",
             )

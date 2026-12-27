@@ -13,6 +13,7 @@ fn the_sql_is_one_word_of_the_surface_whatever_it_starts_with() {
         file: None,
         show: Some(5),
         sample: false,
+        source: None,
     };
     let globals = Globals {
         json: true,
@@ -44,6 +45,7 @@ fn with_select_the_word_without_an_option_is_the_sql() {
         file: None,
         show: None,
         sample: false,
+        source: None,
     };
     assert_eq!(after_select(&mut args), Ok(()));
     assert_eq!(args.sql.as_deref(), Some("select 1"));

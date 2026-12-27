@@ -12,7 +12,7 @@ use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector};
 #[derive(clap::Args)]
 pub(crate) struct QueryArgs {
     /// Its name or its file.
-    #[arg(value_name = "PIPELINE", required_unless_present = "select")]
+    #[arg(value_name = "PIPELINE", required_unless_present_any = ["select", "source"])]
     name: Option<String>,
     /// The pipeline, as the position does; one value, so that the SQL after it stays the SQL.
     #[arg(short = 's', long = "select", value_name = "PIPELINE[.PART]")]
@@ -20,7 +20,7 @@ pub(crate) struct QueryArgs {
     /// One SELECT over the committed tables.
     #[arg(
         value_name = "SQL",
-        required_unless_present_any = ["file", "select"],
+        required_unless_present_any = ["file", "select", "source"],
         conflicts_with = "file"
     )]
     sql: Option<String>,
@@ -33,6 +33,9 @@ pub(crate) struct QueryArgs {
     /// Ask the rows `run --sample` kept of the pipeline, not what its runs committed.
     #[arg(long)]
     sample: bool,
+    /// With --sample: ask the sample of a source read with no Pipeline, as `run --source` named it.
+    #[arg(long, value_name = "SOURCE")]
+    source: Option<String>,
 }
 
 /// The global options the transform surface takes too.
@@ -68,17 +71,24 @@ fn words(args: &QueryArgs, pipeline: PathBuf, globals: &Globals<'_>) -> Vec<OsSt
     words
 }
 
-/// With `-s`, the one word without an option is the SQL: clap reads it in the place of the
-/// pipeline.
+/// With `-s` or `--source`, the one word without an option is the SQL: clap reads it in the
+/// place of the pipeline.
 fn after_select(args: &mut QueryArgs) -> Result<(), &'static str> {
-    if args.select.is_none() {
+    if args.select.is_none() && args.source.is_none() {
         return Ok(());
+    }
+    if args.select.is_some() && args.source.is_some() {
+        return Err("`--source` and `-s` both say what to ask: give one.");
     }
     if args.sql.is_none() && args.file.is_none() {
         args.sql = args.name.take();
     }
     if args.name.is_some() {
-        return Err("`-s` and the position both name the pipeline: give one.");
+        return Err(if args.source.is_some() {
+            "`--source` reads no Pipeline: leave the name out."
+        } else {
+            "`-s` and the position both name the pipeline: give one."
+        });
     }
     if args.sql.is_none() && args.file.is_none() {
         return Err("`query` needs one SELECT, after the pipeline or in `--file`.");
@@ -89,6 +99,9 @@ fn after_select(args: &mut QueryArgs) -> Result<(), &'static str> {
 pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
     if let Err(message) = after_select(&mut args) {
         return Refused::Said(message.to_owned()).print(globals.json);
+    }
+    if let Some(asked) = args.source.clone() {
+        return run_source(&asked, &args, globals);
     }
     let mut pipeline = None;
     let name = PipelineName {
@@ -104,6 +117,29 @@ pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
         Ok(path) => path,
         Err(code) => return code,
     };
+    forward_to_transform(&args, pipeline, None, globals)
+}
+
+/// `query --source`: over the sample of a source, which no Pipeline names.
+fn run_source(asked: &str, args: &QueryArgs, globals: &Globals<'_>) -> ExitCode {
+    use super::samples::source;
+    if !args.sample {
+        return source::needs_pipeline(asked, globals.json);
+    }
+    match source::folder_of(asked, globals.json) {
+        Ok((folder, pipeline)) => forward_to_transform(args, pipeline, Some(folder), globals),
+        Err(code) => code,
+    }
+}
+
+/// Starts the transform surface over the Pipeline at `pipeline`. `of_source` is the sample
+/// already found for `--source`.
+fn forward_to_transform(
+    args: &QueryArgs,
+    pipeline: PathBuf,
+    of_source: Option<PathBuf>,
+    globals: &Globals<'_>,
+) -> ExitCode {
     let located = match companion::installed(&TRANSFORM)
         .and_then(|located| companion::verify(&TRANSFORM, &located).map(|_| located))
     {
@@ -113,15 +149,16 @@ pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    let sample = args
-        .sample
-        .then(|| super::samples::folder_of(&pipeline, globals.json));
-    let sample = match sample.transpose() {
-        Ok(folder) => folder,
-        Err(code) => return code,
+    let sample = match of_source {
+        Some(folder) => Some(folder),
+        None if args.sample => match super::samples::folder_of(&pipeline, globals.json) {
+            Ok(folder) => Some(folder),
+            Err(code) => return code,
+        },
+        None => None,
     };
     let mut command = located.command();
-    command.args(words(&args, pipeline, globals));
+    command.args(words(args, pipeline, globals));
     if let Some(folder) = sample {
         command.arg(clyote_runtime::samples::OPTION).arg(folder);
     }

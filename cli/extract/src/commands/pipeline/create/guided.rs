@@ -722,11 +722,24 @@ fn source_values(
     }
     if asking {
         let (_, lacking) = check_block(Role::Source, id, &schema, &descriptions, &block);
+        let mut said_from_sample = false;
         for value in &descriptions {
+            let remembered = args
+                .from_sample
+                .as_ref()
+                .filter(|_| !block.holds(value))
+                .and_then(|sample| {
+                    let remembered = sample.of(value)?;
+                    sample.say(prompter, &mut said_from_sample);
+                    Some(remembered)
+                });
             let wanted = lacking.iter().any(|lacking| lacking.name == value.name)
-                || (args.interactive && value.default.is_none());
-            let fallback = fallback(Role::Source, id, value, &lacking);
+                || (args.interactive && value.default.is_none())
+                || remembered.is_some();
+            let fallback = remembered.or_else(|| fallback(Role::Source, id, value, &lacking));
+            // A source read alone asks for the secret itself, never for a reference.
             if wanted
+                && !(args.alone.is_some() && value.secret)
                 && !block.holds(value)
                 && let Some(given) =
                     ask_value(prompter, Role::Source, value, fallback.as_ref()).map_err(refused)?
@@ -1049,10 +1062,12 @@ pub(super) fn draft(
     }
     if asking && !args.plan && !unset.is_empty() {
         let wanted: Vec<&str> = unset.iter().map(String::as_str).collect();
-        let still: Vec<String> = credentials::ask(&args.dir, &wanted, prompter)
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let still = if args.alone.is_some() {
+            credentials::ask_in_memory(&wanted, prompter)
+        } else {
+            credentials::ask(&args.dir, &wanted, prompter)
+        };
+        let still: Vec<String> = still.into_iter().map(str::to_owned).collect();
         // A key given now is not left to set.
         to_fill.retain(|value| {
             !wanted.contains(&value.variable()) || still.iter().any(|name| name == value.variable())
