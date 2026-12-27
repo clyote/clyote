@@ -23,7 +23,7 @@ use reqwest::blocking::{Client, Response};
 use reqwest::header::HeaderMap;
 use sha2::{Digest, Sha256};
 
-use crate::credentials::{CredentialsProvider, StaticCredentials};
+use crate::credentials::{CredentialsProvider, S3Credentials, StaticCredentials};
 use crate::generation::{generation_of_etag, quoted_etag};
 use crate::sigv4::{SigV4Input, sha256_hex, sign_request, uri_encode};
 use crate::xml::{extract_tag, parse_error_code, parse_initiate_multipart, parse_list_objects_v2};
@@ -65,6 +65,12 @@ impl Default for S3Config {
             multipart_part_size_bytes: DEFAULT_MULTIPART_PART_SIZE_BYTES,
         }
     }
+}
+
+/// A request as it goes out: the URL, and every signed header with the authorization.
+struct Prepared {
+    url: String,
+    headers: BTreeMap<String, String>,
 }
 
 /// Amazon S3 and S3-compatible client implementing [`StorageClient`].
@@ -118,11 +124,14 @@ impl S3StorageClient {
         )
     }
 
+    /// The URL, the `host` header and the path to sign of a request. The path to sign is the text
+    /// before encoding, which the signer encodes once; the URL carries that same encoding, so the
+    /// service decodes what it receives back to the bucket and key named, whatever the key holds.
     fn endpoint_for(&self, bucket: &str, key: Option<&str>) -> (String, String, String) {
         let key_path = key
             .map(|k| format!("/{}", k.trim_start_matches('/')))
             .unwrap_or_default();
-        if let Some(ep) = &self.config.endpoint {
+        let (origin, host, path) = if let Some(ep) = &self.config.endpoint {
             // `new` parsed the endpoint, so it parses again here.
             let parsed = url::Url::parse(ep).expect("endpoint validated in new");
             let host = match parsed.port() {
@@ -130,31 +139,74 @@ impl S3StorageClient {
                 None => parsed.host_str().unwrap_or_default().to_owned(),
             };
             if self.config.path_style {
-                let uri = if key_path.is_empty() {
-                    format!("/{bucket}")
-                } else {
-                    format!("/{bucket}{key_path}")
-                };
-                (format!("{ep}{uri}"), host, uri)
+                let path = format!("/{bucket}{key_path}");
+                (ep.trim_end_matches('/').to_owned(), host, path)
             } else {
                 let vhost = format!("{bucket}.{host}");
-                let uri = if key_path.is_empty() {
-                    "/".to_owned()
-                } else {
-                    key_path
-                };
-                let url = format!("{}://{vhost}{uri}", parsed.scheme());
-                (url, vhost, uri)
+                (format!("{}://{vhost}", parsed.scheme()), vhost, key_path)
             }
         } else {
             let host = format!("{bucket}.s3.{}.amazonaws.com", self.config.region);
-            let uri = if key_path.is_empty() {
-                "/".to_owned()
-            } else {
-                key_path
-            };
-            (format!("https://{host}{uri}"), host, uri)
+            (format!("https://{host}"), host, key_path)
+        };
+        let path = if path.is_empty() {
+            "/".to_owned()
+        } else {
+            path
+        };
+        let url = format!("{origin}{}", uri_encode(&path, false));
+        (url, host, path)
+    }
+
+    /// The URL and the signed headers of one request, at the time `amz_date`.
+    #[allow(clippy::too_many_arguments)]
+    fn prepare(
+        &self,
+        method: &str,
+        bucket: &str,
+        key: Option<&str>,
+        query: &[(String, String)],
+        extra_headers: &[(&str, &str)],
+        payload_hash: &str,
+        amz_date: &str,
+        creds: &S3Credentials,
+    ) -> Prepared {
+        let (mut url, host, path) = self.endpoint_for(bucket, key);
+
+        let mut headers = BTreeMap::new();
+        headers.insert("host".to_owned(), host);
+        headers.insert("x-amz-content-sha256".to_owned(), payload_hash.to_owned());
+        headers.insert("x-amz-date".to_owned(), amz_date.to_owned());
+        if let Some(tok) = &creds.session_token {
+            headers.insert("x-amz-security-token".to_owned(), tok.clone());
         }
+        for (k, v) in extra_headers {
+            headers.insert(k.to_ascii_lowercase(), (*v).to_owned());
+        }
+
+        let auth = sign_request(&SigV4Input {
+            method,
+            canonical_uri: &path,
+            query_params: query,
+            headers: &headers,
+            payload_hash,
+            amz_date,
+            region: &self.config.region,
+            service: "s3",
+            access_key_id: &creds.access_key_id,
+            secret_access_key: &creds.secret_access_key,
+        });
+        headers.insert("authorization".to_owned(), auth);
+
+        if !query.is_empty() {
+            let qs: Vec<String> = query
+                .iter()
+                .map(|(k, v)| format!("{}={}", uri_encode(k, true), uri_encode(v, true)))
+                .collect();
+            url.push('?');
+            url.push_str(&qs.join("&"));
+        }
+        Prepared { url, headers }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -172,51 +224,24 @@ impl S3StorageClient {
             .credentials
             .credentials()
             .map_err(|_| CommitError::StoreFailure)?;
-        let (base_url, host, canonical_uri) = self.endpoint_for(bucket, key);
-        let payload_hash = sha256_hex(&body);
         let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+        let prepared = self.prepare(
+            method.as_str(),
+            bucket,
+            key,
+            query,
+            extra_headers,
+            &sha256_hex(&body),
+            &amz_date,
+            &creds,
+        );
 
-        let mut headers = BTreeMap::new();
-        headers.insert("host".to_owned(), host);
-        headers.insert("x-amz-content-sha256".to_owned(), payload_hash.clone());
-        headers.insert("x-amz-date".to_owned(), amz_date.clone());
-        if let Some(tok) = &creds.session_token {
-            headers.insert("x-amz-security-token".to_owned(), tok.clone());
-        }
-        for (k, v) in extra_headers {
-            headers.insert(k.to_ascii_lowercase(), (*v).to_owned());
-        }
-
-        let auth = sign_request(&SigV4Input {
-            method: method.as_str(),
-            canonical_uri: &canonical_uri,
-            query_params: query,
-            headers: &headers,
-            payload_hash: &payload_hash,
-            amz_date: &amz_date,
-            region: &self.config.region,
-            service: "s3",
-            access_key_id: &creds.access_key_id,
-            secret_access_key: &creds.secret_access_key,
-        });
-
-        let mut full_url = base_url;
-        if !query.is_empty() {
-            let qs: Vec<String> = query
-                .iter()
-                .map(|(k, v)| format!("{}={}", uri_encode(k, true), uri_encode(v, true)))
-                .collect();
-            full_url.push('?');
-            full_url.push_str(&qs.join("&"));
-        }
-
-        let mut req = self.http.request(method, full_url).timeout(timeout);
-        for (k, v) in &headers {
+        let mut req = self.http.request(method, prepared.url).timeout(timeout);
+        for (k, v) in &prepared.headers {
             if k != "host" {
                 req = req.header(k.as_str(), v.as_str());
             }
         }
-        req = req.header("Authorization", auth);
         if !body.is_empty() {
             req = req.body(body);
         }
@@ -1049,6 +1074,10 @@ impl StorageClient for S3StorageClient {
         Ok((digest == sha256).then_some(generation))
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/client.rs"]
+mod wire_tests;
 
 #[cfg(test)]
 mod tests {
