@@ -49,6 +49,7 @@ pub(crate) mod remove;
 pub(crate) mod repair;
 pub(crate) mod run;
 mod run_select;
+pub(crate) mod samples;
 pub(crate) mod schema_validation;
 pub(crate) mod serve;
 pub(crate) mod serve_token_digest;
