@@ -154,15 +154,18 @@ pub(super) fn source_alone(
 
 /// Where the sample of the Pipeline at `path` is kept and what it is of, as the command finds it.
 /// Refused when that is outside the working directory and not the user's own folder: an agent can
-/// write the `settings.yaml` that says where. `None` where there is nothing to judge here: a
-/// published version, whose sample is in the user's own folder, and settings the command refuses.
+/// write the `settings.yaml` that says where. `None` where there is nothing to judge here:
+/// settings the command refuses.
 pub(super) fn sample_place(
     server: &Server,
     path: &Path,
     argument: &str,
 ) -> Result<Option<(Place, Key)>, Refusal> {
-    if crate::location::version_copy().is_some_and(|copy| path.starts_with(copy)) {
-        return Ok(None);
+    // A published version keeps its sample in the user's own folder.
+    if let Some(location) = crate::location::published_at(path) {
+        return Ok(samples::place_of(None)
+            .ok()
+            .map(|place| (place, Key::of_version(location, path))));
     }
     let Ok(place) = samples::place_of(Some(path)) else {
         return Ok(None);
@@ -230,8 +233,12 @@ pub(super) fn sample_asked(
         return Ok(());
     };
     let at = source.is_none().then_some(pipeline.as_path());
+    // Said as the server says a link. Rows that are a link are the command's to refuse.
+    let store = found.folder.join("store");
+    if !store.is_symlink() {
+        no_link_in(&store, &argument)?;
+    }
     let held = samples::open(&found.folder, at).map_err(refused)?;
-    no_link_in(&found.folder.join("store"), &argument)?;
     if source.is_none() {
         server.workdir.pipeline(&pipeline, &argument, Use::Sample)?;
         // Compared again just before the child starts, where a pin reaches.

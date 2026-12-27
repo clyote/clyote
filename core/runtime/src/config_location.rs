@@ -344,6 +344,12 @@ impl Reading {
         &self.loaded.root
     }
 
+    /// The version that was read, when the location keeps versions.
+    #[must_use]
+    pub fn stamp(&self) -> Option<&Stamp> {
+        self.loaded.stamp.as_ref()
+    }
+
     /// The folder this reading made and removes, when the location keeps versions.
     #[must_use]
     pub fn temporary(&self) -> Option<&Path> {

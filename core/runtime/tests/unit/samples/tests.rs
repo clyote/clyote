@@ -633,3 +633,73 @@ fn the_area_is_the_project_s_or_the_user_s() {
         UNSAFE
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_rows_or_on_the_way_to_the_area_is_refused() {
+    use std::os::unix::fs::symlink;
+
+    let scratch = Scratch::new();
+    let folder = finished(&scratch, 1);
+    let outside = scratch.0.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let store = folder.join("store");
+    fs::create_dir_all(store.join("orders")).unwrap();
+    for link in [store.join("objects"), store.join("orders/part.parquet")] {
+        symlink(&outside, &link).unwrap();
+        let refused = open(&folder, None).err().map(|refusal| refusal.code);
+        assert_eq!(refused, Some(UNSAFE), "{}", link.display());
+        fs::remove_file(&link).unwrap();
+    }
+    assert!(open(&folder, None).is_ok());
+
+    let project = scratch.0.join("linked");
+    let pipeline = project.join("pipelines/orders.yaml");
+    fs::create_dir_all(pipeline.parent().unwrap()).unwrap();
+    let folders = Folders {
+        config_dir: None,
+        home: Some(scratch.0.join("home").into_os_string()),
+        xdg_config_home: None,
+    };
+    let place = |settings: Option<&Settings>| {
+        place_in(Some(&pipeline), settings, &folders, None, false)
+            .map(drop)
+            .map_err(|refusal| refusal.code)
+    };
+    assert_eq!(place(None), Ok(()));
+    symlink(&outside, project.join(HOME_DIRECTORY)).unwrap();
+    assert_eq!(place(None), Err(UNSAFE));
+
+    fs::write(
+        project.join("settings.yaml"),
+        "api_version: clyote/v1\nkind: settings\nsample:\n  path: kept/rows\n",
+    )
+    .unwrap();
+    let settings = clyote_core::settings::of_pipeline(&pipeline).unwrap();
+    assert_eq!(place(settings.as_ref()), Ok(()));
+    symlink(&outside, project.join("kept")).unwrap();
+    assert_eq!(place(settings.as_ref()), Err(UNSAFE));
+}
+
+#[test]
+fn a_published_version_is_kept_by_its_location_and_id() {
+    let scratch = Scratch::new();
+    let copy = |name: &str| {
+        let path = scratch.0.join(name).join("pipelines/orders.yaml");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "api_version: clyote/v1\nkind: pipeline\nid: orders\n",
+        )
+        .unwrap();
+        Key::of_version("gs://bucket".to_owned(), &path)
+    };
+    assert_eq!(copy("one"), copy("two"));
+    assert_eq!(
+        copy("one"),
+        Key::Config {
+            location: "gs://bucket".to_owned(),
+            id: "orders".to_owned()
+        }
+    );
+}

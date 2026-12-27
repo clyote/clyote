@@ -48,12 +48,7 @@ pub(super) fn of_pipeline(path: &Path) -> Result<(Place, Key), Refusal> {
     }
     // A version of a config location is a temporary folder, new in each process.
     if let Some(stamp) = config_location::stamp_of(path) {
-        let document = clyote_core::read_document_value(path, "pipeline").unwrap_or_default();
-        let key = Key::Config {
-            location: stamp.location,
-            id: document["id"].as_str().unwrap_or_default().to_owned(),
-        };
-        return Ok((area::place_of(None)?, key));
+        return Ok((area::place_of(None)?, Key::of_version(stamp.location, path)));
     }
     Ok((
         area::place_of(Some(path))?,

@@ -193,6 +193,17 @@ pub fn not_started(refusal: Refusal) -> ValidationFailure {
 }
 
 impl Key {
+    /// The key of the Pipeline at `path`, a file of the temporary copy of a version published at
+    /// `location`: the copy is new in each process, the location and the id are not.
+    #[must_use]
+    pub fn of_version(location: String, path: &Path) -> Self {
+        let document = clyote_core::read_document_value(path, "pipeline").unwrap_or_default();
+        Self::Config {
+            location,
+            id: document["id"].as_str().unwrap_or_default().to_owned(),
+        }
+    }
+
     /// What the digest of the folder's name is of. An id or an address is never a path.
     fn text(&self) -> String {
         match self {
@@ -377,13 +388,14 @@ fn place_in(
         })
     };
     let Some(pipeline) = pipeline else {
-        return Ok(Place {
-            root: own_area()?,
-            keep_days,
-        });
+        let root = own_area()?;
+        no_link_down(own.unwrap_or(&root), &root)?;
+        return Ok(Place { root, keep_days });
     };
     let written = settings.and_then(|settings| Some((settings.sample_path()?, settings.path())));
-    let root = match written {
+    // `from` is the folder the area is named in: the project's, that of the settings or the user's.
+    // An absolute `sample.path` is judged as it is.
+    let (from, root) = match written {
         // An agent can write the file, so a server's command takes no folder outside of it.
         Some((path, _)) if path.is_absolute() && of_a_server => {
             return Err(Refusal::new(
@@ -393,7 +405,13 @@ fn place_in(
         }
         Some((path, file)) => {
             let folder = file.parent().unwrap_or(Path::new(""));
-            std::path::absolute(folder.join(path)).unwrap_or_else(|_| folder.join(path))
+            let root = std::path::absolute(folder.join(path)).unwrap_or_else(|_| folder.join(path));
+            let from = if path.is_absolute() {
+                root.clone()
+            } else {
+                std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf())
+            };
+            (from, root)
         }
         None => match folders.local_root(pipeline) {
             // The folder every document shares (`CLYOTE_CONFIG_DIR` or `~/.clyote`) is no project.
@@ -403,12 +421,32 @@ fn place_in(
                         candidate::resolved(own) != candidate::resolved(&project)
                     }) =>
             {
-                project.join(HOME_DIRECTORY).join(AREA)
+                let root = project.join(HOME_DIRECTORY).join(AREA);
+                (project, root)
             }
-            _ => own_area()?,
+            _ => {
+                let root = own_area()?;
+                (own.map_or_else(|| root.clone(), Path::to_path_buf), root)
+            }
         },
     };
+    no_link_down(&from, &root)?;
     Ok(Place { root, keep_days })
+}
+
+/// Refuses a link on the way from `from` down to `root`: the rows would go where it leads.
+fn no_link_down(from: &Path, root: &Path) -> Result<(), Refusal> {
+    let Ok(below) = root.strip_prefix(from) else {
+        return Ok(());
+    };
+    let mut folder = from.to_path_buf();
+    for part in below.components() {
+        folder.push(part);
+        if fs::symlink_metadata(&folder).is_ok_and(|metadata| metadata.is_symlink()) {
+            return Err(unsafe_at(&folder, "is a link"));
+        }
+    }
+    Ok(())
 }
 
 /// A new folder for a sample of `key`, locked while it is written.
@@ -572,6 +610,7 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
     if fs::symlink_metadata(&store).is_ok_and(|store| !store.is_dir()) {
         return Err(unsafe_at(&store, "is a link or not a folder"));
     }
+    only_files_in(&store)?;
     let record = read_record(&folder)?;
     let lock_path = folder.join(LOCK);
     let lock = open_file(&lock_path).map_err(|error| match error.kind() {
@@ -617,6 +656,29 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
         held,
         _lock: lock,
     })
+}
+
+/// Refuses anything below `folder` that is no file or folder of its own. A folder that is not
+/// there holds nothing.
+fn only_files_in(folder: &Path) -> Result<(), Refusal> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(cannot(folder, "be read", &error)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|error| cannot(folder, "be read", &error))?;
+        let path = entry.path();
+        let kind = entry
+            .file_type()
+            .map_err(|error| cannot(&path, "be read", &error))?;
+        if kind.is_dir() {
+            only_files_in(&path)?;
+        } else if !kind.is_file() {
+            return Err(unsafe_at(&path, "is a link or not a file"));
+        }
+    }
+    Ok(())
 }
 
 /// Refuses a Pipeline document that writes anywhere but `store`.
