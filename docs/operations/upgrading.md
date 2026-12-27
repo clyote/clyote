@@ -40,6 +40,7 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 - `product.lock` holds every file of a published source, and the first download may create it. Commit it with the manifests.
 - A refused empty overwrite ends with `empty_overwrite_rejected` everywhere. DuckDB gave `execution_failed` and Databricks `empty_overwrite`.
 - A first load of a stream with no record writes an empty table and succeeds; before, it was refused.
+- With `record_as: json`, two streams of one name in two namespaces no longer hold each other's key columns.
 - At a terminal, `export` shows 10 rows of a stream without `--max-records`; it showed 100 of one stream. `--jsonl` keeps 100.
 - `sample` of a stream read in date windows goes on past empty ones, with up to 24 requests more for each stream.
 
