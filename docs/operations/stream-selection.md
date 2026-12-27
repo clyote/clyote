@@ -55,8 +55,10 @@ clyote create pipeline selected --source shop \
 clyote validate pipeline ./pipelines-repo/pipelines/selected/pipeline.yaml
 ```
 
-The second Pipeline gets write mode `append`, so `customers` and `products`, which are read in full, would have
-all their rows added again on every run. The command warns, names them and says what to change.
+In the second Pipeline `customers` and `products` can only be read in full, so they are written with
+`write_mode: overwrite`: each run replaces their rows, and the other streams are appended. A destination with
+one write mode for a whole Pipeline, such as a database or DuckDB, takes only the streams that can read
+only what is new, and the command prints the one that makes a Pipeline of the others.
 
 An unknown name or unsupported mode is refused before any files are installed.
 `--source-value` and `--destination-value` accept non-secret `NAME=VALUE` pairs. A secret is

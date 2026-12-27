@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- `create pipeline`: "only what is new" (`--mode incremental`) no longer appends a stream that can only be read in full, which added its rows again on every run. Its rows are replaced, or, where the destination has one write mode for a whole Pipeline, the stream is left out and the command for a Pipeline of it is printed.
 - Hardens the question for the header of a key.
 - `create pipeline`: a space around a number in `--source-value` or `--destination-value` (`min_magnitude= -1`, `source_value` over MCP) is taken away, in place of a refusal.
 - MCP: `create_manifest` without `write: true` says first that nothing was written and names the argument, in place of `Save manifest as ...`, after which an agent could use a manifest that was not there.

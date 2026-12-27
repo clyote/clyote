@@ -897,10 +897,10 @@ fn a_project_with_a_lower_version_in_its_lock_takes_another_pipeline() {
     assert_eq!(std::fs::read(&lock_path).unwrap(), written);
 }
 
-/// `--all --mode incremental` writes `append`; a stream without a cursor is read in full, so its
-/// rows are added again on every run. The command names those streams and what to change.
+/// `--all --mode incremental` appends the streams that have a cursor. A stream without one is read
+/// in full, and its rows are replaced, so no run adds them again.
 #[test]
-fn streams_read_in_full_beside_appended_ones_are_named() {
+fn streams_read_in_full_beside_appended_ones_replace_their_rows() {
     let workspace = Workspace::new();
     let data = format!("path={}", workspace.0.join("data").display());
     let github = |name: &str, more: &[&str]| {
@@ -926,15 +926,25 @@ fn streams_read_in_full_beside_appended_ones_are_named() {
         success(&output);
         String::from_utf8(output.stdout).unwrap()
     };
-    let warning = "Warning: these streams are read in full, so every run adds all their rows again: repositories, commits, releases. To replace their rows instead, set `write_mode: overwrite` on each of them under `streams` in pipelines/chosen/pipeline.yaml.";
-    assert!(github("chosen", &[]).contains(warning));
-    let report: Value = serde_json::from_str(&github("program", &["--json"])).unwrap();
-    assert_eq!(
-        report["warnings"],
-        serde_json::json!([warning.replace("chosen", "program")])
+    let pipeline = |name: &str| {
+        let file = workspace.0.join(format!("pipelines/{name}/pipeline.yaml"));
+        std::fs::read_to_string(file).unwrap()
+    };
+    let said = github("chosen", &[]);
+    assert!(
+        said.contains("Write mode overwrite for repositories, commits, releases: read in full"),
+        "{said}"
     );
-    // A write mode that was asked for is written as asked, without the warning.
-    assert!(!github("asked", &["--write-mode", "append"]).contains("Warning:"));
+    assert!(!said.contains("Warning:"), "{said}");
+    let written = pipeline("chosen");
+    assert_eq!(
+        written.matches("write_mode: overwrite\n").count(),
+        3,
+        "{written}"
+    );
+    // A write mode that was asked for is written as asked.
+    github("asked", &["--write-mode", "append"]);
+    assert!(!pipeline("asked").contains("overwrite"));
 }
 
 #[test]

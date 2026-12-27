@@ -18,6 +18,7 @@ mod flags;
 mod guided;
 mod keys;
 mod one_schema;
+mod only_new;
 mod product_lock;
 mod reading;
 mod repeats;
@@ -162,6 +163,10 @@ struct Done {
     write_mode: Option<String>,
     /// The streams written `append_deduped` on their own, where `write_mode` is not that.
     keyed: Vec<String>,
+    /// The streams written `overwrite` on their own, as they are read in full beside others.
+    replaced: Vec<String>,
+    /// Whether a stream is left that takes `write_mode`.
+    rest: bool,
     /// The full path of the database file that will hold the rows, for a destination that is one.
     database: Option<String>,
     /// The values taken from what the destination suggests, without a question.
@@ -823,7 +828,18 @@ fn create(
         args.mode.as_deref(),
         &mut chosen,
     );
+    // Whether each stream of the Pipeline may say a write mode of its own.
+    let per_stream = destination_side
+        .as_ref()
+        .and_then(|side| clyote_core::destinations::registered(&side.id))
+        .is_some_and(|registered| {
+            registered
+                .contract
+                .allowed_fields()
+                .contains(&"stream_overrides")
+        });
     // Asked of a person who answers the questions and chose no mode; a database has its own.
+    let mut answered_new = false;
     let walking = asking
         && (named_at_terminal || chosen_at_terminal || destination_asked || args.interactive);
     if walking
@@ -838,17 +854,24 @@ fn create(
                     && modes.iter().any(|mode| mode == "incremental")
             })
             .collect();
-        if !can.is_empty() && guided::only_new(prompter, &chosen, &can)? {
+        let others = if args.write_mode.is_some() {
+            "The others are read in full on each run."
+        } else if per_stream && replaces_rows {
+            "The others are read in full on each run, and their rows replaced."
+        } else {
+            "With `new`, this pipeline takes only these; the command for the others is printed at the end."
+        };
+        if !can.is_empty() && guided::only_new(prompter, &chosen, &can, others)? {
             for index in &can {
                 chosen[*index].mode = "incremental".to_owned();
-                // The command that says the same without questions.
-                if let Some(request) = args.stream.get_mut(*index) {
-                    request.push_str(":incremental");
-                }
             }
-            if args.stream.is_empty() {
-                args.mode = Some("incremental".to_owned());
+            // The command that says the same without questions.
+            for (request, item) in args.stream.iter_mut().zip(&chosen) {
+                request.push(':');
+                request.push_str(&item.mode);
             }
+            args.mode = Some("incremental".to_owned());
+            answered_new = true;
             asked = true;
             prompter.keep(so_far(
                 &args,
@@ -870,13 +893,28 @@ fn create(
         keys_wanted: args.write_mode.is_none() && dedupes && !changes,
         ask_columns,
     };
-    let read_plan = database::plan_reads(
+    let mut read_plan = database::plan_reads(
         &reads,
         &mut chosen,
         &mut args.cursor,
         || database::read_catalog(&source_side.id, &manifest.bytes, &source_block),
         prompter,
     )?;
+    let deduped = reads.deduped;
+    // Only what is new never appends a stream that is read in full.
+    let (replaced, left_out) = if changes {
+        (Vec::new(), None)
+    } else {
+        only_new::settle(
+            &mut args,
+            &id,
+            &mut chosen,
+            &mut read_plan.tables,
+            per_stream && replaces_rows,
+            answered_new,
+            |other| equivalent_command(other, Some(&origin), &source_block, &destination_block),
+        )
+    };
     // A full refresh reads everything again: appending it would add every row once more each run.
     let write_mode = args.write_mode.clone().unwrap_or_else(|| {
         let full_refresh = chosen.iter().all(|item| item.mode == "full_refresh");
@@ -936,10 +974,13 @@ fn create(
                         if !every {
                             stream["write_mode"] = json!("append_deduped");
                         }
-                    } else if reads.deduped {
+                    } else if deduped {
                         read.write(&mut stream);
                     } else {
                         read.without_key().write(&mut stream);
+                    }
+                    if replaced.contains(&index) {
+                        stream["write_mode"] = json!("overwrite");
                     }
                     stream
                 },
@@ -1111,15 +1152,6 @@ fn create(
         .copied()
         .filter(|index| key_of(*index) == keys::Key::Unusable)
         .collect();
-    let per_stream = destination_side
-        .as_ref()
-        .and_then(|side| clyote_core::destinations::registered(&side.id))
-        .is_some_and(|registered| {
-            registered
-                .contract
-                .allowed_fields()
-                .contains(&"stream_overrides")
-        });
     let mut held_back = None;
     if !per_stream && !keyed.is_empty() && keyed.len() != chosen.len() {
         let others: Vec<usize> = (0..chosen.len())
@@ -1199,11 +1231,13 @@ fn create(
     let warnings = destination_side
         .as_ref()
         .filter(|_| args.write_mode.is_none() && replaces_rows && write_mode == "append")
+        .filter(|_| replaced.is_empty())
         .and_then(|side| {
             let file = (!built_in).then_some(pipeline_relative.as_str());
             repeats::warning(&side.id, &chosen, file)
         })
         .into_iter()
+        .chain(left_out)
         .chain(held_back)
         .chain((!unkept.is_empty()).then(|| keys::refused(&shown_names(&unkept))))
         .chain((may_dedup && read_plan.unread).then(|| keys::UNREAD.to_owned()))
@@ -1219,6 +1253,9 @@ fn create(
     } else {
         shown_names(&keyed)
     };
+    // Whether a stream takes the write mode of the whole Pipeline.
+    let rest = keyed_alone.len() + replaced.len() < chosen.len();
+    let replaced = shown_names(&replaced);
     let needs_control_place = destination_side
         .as_ref()
         .and_then(|side| clyote_core::destinations::registered(&side.id))
@@ -1245,6 +1282,8 @@ fn create(
         equivalent,
         write_mode: destination_side.as_ref().map(|_| write_mode),
         keyed: keyed_alone,
+        replaced,
+        rest,
         suggested,
         changes,
         by_column: !args.cursor.is_empty(),

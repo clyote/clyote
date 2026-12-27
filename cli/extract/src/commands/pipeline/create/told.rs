@@ -78,7 +78,14 @@ fn chosen_lines(done: &Done) -> String {
         ));
         others = " for the other streams";
     }
-    if let Some(mode) = &done.write_mode {
+    if !done.replaced.is_empty() {
+        lines.push_str(&format!(
+            "Write mode overwrite for {}: read in full, so each run replaces the rows\n",
+            done.replaced.join(", ")
+        ));
+        others = " for the other streams";
+    }
+    if let Some(mode) = done.write_mode.as_ref().filter(|_| done.rest) {
         let effect = match mode.as_str() {
             "overwrite" => ": each run replaces the rows",
             "append" if done.changes => ": each change is a row",

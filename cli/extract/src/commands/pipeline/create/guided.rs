@@ -332,10 +332,12 @@ pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>,
 
 /// Whether each run reads only what is new, asked where the streams at `can`, of those `chosen`,
 /// read either way.
+/// `others` says what becomes of the streams that cannot.
 pub(super) fn only_new(
     prompter: &mut dyn Prompter,
     chosen: &[Chosen],
     can: &[usize],
+    others: &str,
 ) -> Result<bool, Vec<Problem>> {
     if can.len() < chosen.len() {
         let names: Vec<&str> = can
@@ -343,7 +345,7 @@ pub(super) fn only_new(
             .map(|index| chosen[*index].stream.name.as_str())
             .collect();
         prompter.tell(&format!(
-            "These streams can read only what is new: {}. The others are read in full on each run.",
+            "These streams can read only what is new: {}. {others}",
             names.join(", ")
         ));
     }

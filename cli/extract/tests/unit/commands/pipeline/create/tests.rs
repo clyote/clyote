@@ -1892,3 +1892,50 @@ fn the_question_for_the_header_of_a_key_takes_a_name() {
     assert!(!script.told.iter().any(|line| line.contains(GIVEN)));
     assert!(!bundle.0.join("manifests").exists());
 }
+
+#[cfg(feature = "localfs")]
+#[test]
+fn only_what_is_new_replaces_the_rows_of_a_stream_read_in_full() {
+    let (pipeline, said) = keyed_into("local", ZULU, &["--mode", "incremental"]);
+    assert!(
+        pipeline.contains("      sync_mode: full_refresh\n      write_mode: overwrite\n"),
+        "{pipeline}"
+    );
+    assert!(said.contains("Write mode overwrite for zones"), "{said}");
+    assert!(!said.contains("each run adds rows"), "{said}");
+    assert!(!said.contains("Warning"), "{said}");
+}
+
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
+#[test]
+fn only_what_is_new_takes_the_streams_that_can_where_one_write_mode_is_for_all() {
+    let (pipeline, said) = keyed_into("duckdb", ZULU, &["--mode", "incremental"]);
+    assert!(!pipeline.contains("zones"), "{pipeline}");
+    assert!(
+        pipeline.contains("write_mode: append_deduped\n"),
+        "{pipeline}"
+    );
+    for part in [
+        "Warning: left out, so that no run adds their rows again: zones.",
+        " create pipeline support-full --source tickets --destination duckdb ",
+        " --stream zones",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert!(!said.contains("--mode"), "{said}");
+    // A stream named to be read in full stays.
+    let (pipeline, said) = keyed_into(
+        "duckdb",
+        ZULU,
+        &[
+            "--mode",
+            "incremental",
+            "--stream",
+            "quakes",
+            "--stream",
+            "zones:full_refresh",
+        ],
+    );
+    assert!(pipeline.contains("zones"), "{pipeline}");
+    assert!(!said.contains("left out"), "{said}");
+}
