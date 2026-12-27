@@ -7,7 +7,9 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
-Coming from 0.1.1? Read [what you can meet](docs/operations/upgrading.md#from-011-to-012) first.
+## [0.1.2] - 2026-12-27
+
+Coming from 0.1.1? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-011-to-012) first.
 
 The manifests of APIs are no longer part of the program. They are published in [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and a project holds the ones it uses.
 
