@@ -892,8 +892,51 @@ pub fn publish_after_run_within<C: CommitControlPort>(
     events_before: EventsBefore,
     budget: AfterRunBudget,
 ) {
+    after_run(
+        control,
+        loaded,
+        manifest,
+        run_id,
+        events_before,
+        budget,
+        budget,
+    );
+}
+
+/// [`publish_after_run`] whose tables end by `tables`, the run's own deadline: what is left of
+/// them goes to the next run, with what was copied kept.
+pub fn publish_after_run_by<C: CommitControlPort>(
+    control: &mut C,
+    loaded: &clyote_core::ValidatedConfiguration,
+    manifest: &mut RunManifest,
+    run_id: &str,
+    events_before: EventsBefore,
+    tables: AfterRunBudget,
+) {
+    after_run(
+        control,
+        loaded,
+        manifest,
+        run_id,
+        events_before,
+        tables,
+        AfterRunBudget::unbounded(),
+    );
+}
+
+/// The publications after a run: the flat parts within `tables`, the snapshot and the events
+/// within `budget`.
+fn after_run<C: CommitControlPort>(
+    control: &mut C,
+    loaded: &clyote_core::ValidatedConfiguration,
+    manifest: &mut RunManifest,
+    run_id: &str,
+    events_before: EventsBefore,
+    tables: AfterRunBudget,
+    budget: AfterRunBudget,
+) {
     // Without the publications that draw on it, the budget has nothing to bound.
-    let _ = &budget;
+    let _ = (&budget, &tables);
     // Events that ran out of budget are pending: the run says so, as it does for the raw files.
     #[cfg(feature = "events")]
     let events_ran_out = std::cell::Cell::new(false);
@@ -905,7 +948,7 @@ pub fn publish_after_run_within<C: CommitControlPort>(
         events_before,
         #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
         |control, loaded, manifest, run_id| {
-            crate::flat_parts::publish_after_run_within(control, loaded, manifest, run_id, budget)
+            crate::flat_parts::publish_after_run_within(control, loaded, manifest, run_id, tables)
         },
         #[cfg(feature = "iceberg-rest")]
         |control, loaded, manifest, run_id| {

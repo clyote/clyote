@@ -14,7 +14,7 @@ use clyote_core::destinations::{
 use clyote_local::{LocalObjectStore, local_run_manifest_uri, valid_local_path};
 use serde_json::Value;
 
-use clyote_runtime::object::{events_prepare_run, publish_after_run, run_with_ports};
+use clyote_runtime::object::{events_prepare_run, publish_after_run_by, run_with_ports};
 
 use crate::failure::{
     component::LOCAL as COMPONENT, noted, noted_code, noted_commit, refused, step,
@@ -75,6 +75,9 @@ impl DestinationRuntime for LocalRuntime {
         let events_before =
             events_prepare_run(&mut control, &loaded.pipeline_id, &loaded.destination_bytes)
                 .map_err(RunFailure::Execution)?;
+        let tables = clyote_runtime::budget::AfterRunBudget::within(
+            std::time::Duration::from_secs(deadline_seconds),
+        );
         let mut manifest = run_with_ports(
             loaded,
             run_id,
@@ -91,7 +94,14 @@ impl DestinationRuntime for LocalRuntime {
                 .map_err(noted_commit(COMPONENT, step::LEASE_POLICY))?,
         )
         .map_err(noted(COMPONENT, step::RUN))?;
-        publish_after_run(&mut control, loaded, &mut manifest.0, run_id, events_before);
+        publish_after_run_by(
+            &mut control,
+            loaded,
+            &mut manifest.0,
+            run_id,
+            events_before,
+            tables,
+        );
         Ok(manifest)
     }
 

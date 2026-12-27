@@ -13,7 +13,7 @@ use clyote_core::destinations::{
     declared_record_location,
 };
 use clyote_runtime::object::{
-    events_prepare_run, publish_after_run, publish_after_run_with_objects, run_with_ports,
+    events_prepare_run, publish_after_run_by, publish_after_run_with_objects, run_with_ports,
 };
 use clyote_s3::{
     ObjectStore, S3DestinationConfig, S3StorageClient, destination_prefix_of,
@@ -98,6 +98,9 @@ impl DestinationRuntime for S3Runtime {
         let events_before =
             events_prepare_run(&mut control, &loaded.pipeline_id, &loaded.destination_bytes)
                 .map_err(|code| refused(COMPONENT, step::EVENTS_PREPARE, code))?;
+        let tables = clyote_runtime::budget::AfterRunBudget::within(
+            std::time::Duration::from_secs(deadline_seconds),
+        );
         let mut manifest = run_with_ports(
             loaded,
             run_id,
@@ -123,7 +126,14 @@ impl DestinationRuntime for S3Runtime {
                 events_before,
                 store,
             ),
-            None => publish_after_run(&mut control, loaded, &mut manifest.0, run_id, events_before),
+            None => publish_after_run_by(
+                &mut control,
+                loaded,
+                &mut manifest.0,
+                run_id,
+                events_before,
+                tables,
+            ),
         }
         Ok(manifest)
     }
