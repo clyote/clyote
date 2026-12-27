@@ -239,7 +239,11 @@ pub(super) fn sample_asked(
         no_link_in(&store, &argument)?;
     }
     let held = samples::open(&found.folder, at).map_err(refused)?;
-    if source.is_none() {
+    if source.is_some() {
+        server
+            .workdir
+            .stages_of_a_source_sample(&held.pipeline, &argument)?;
+    } else {
         server.workdir.pipeline(&pipeline, &argument, Use::Sample)?;
         // Compared again just before the child starts, where a pin reaches.
         for file in [

@@ -173,6 +173,8 @@ pub struct Found {
 pub struct Opened {
     /// `None` only while the sample is being made.
     pub record: Option<Record>,
+    /// Where the derived Pipeline is held.
+    pub pipeline: PathBuf,
     pub held: candidate::Held,
     /// Shared with other readers, so that no sweep deletes the sample meanwhile.
     _lock: Option<File>,
@@ -677,6 +679,7 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
     });
     Ok(Opened {
         record,
+        pipeline: at,
         held,
         _lock: lock,
     })

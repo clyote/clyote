@@ -406,6 +406,26 @@ impl Workdir {
     ///
     /// A document that does not parse is left to `clyote`, which reads it with the same parser
     /// and reports the diagnostic.
+    /// The files that stages of the document at `pipeline` name, for a sample with no Pipeline
+    /// of the working directory to judge: that of a `--source`, which has no stage unless one was
+    /// written into it. Its source and destination are in the sample's own folder.
+    pub(crate) fn stages_of_a_source_sample(
+        &self,
+        pipeline: &Path,
+        argument: &str,
+    ) -> Result<(), Refusal> {
+        let mut document = clyote_core::read_document_value(pipeline, "pipeline")
+            .map_err(|_| unreadable(argument, "pipeline"))?;
+        if !holds_stages(&document) {
+            return Ok(());
+        }
+        if let Some(map) = document.as_object_mut() {
+            map.remove("destination");
+        }
+        let directory = pipeline.parent().unwrap_or(&self.root);
+        self.files(&document, directory, argument, false)
+    }
+
     pub(crate) fn pipeline(
         &self,
         pipeline: &Path,
@@ -789,6 +809,23 @@ mod tests {
 
     fn code(result: Result<impl std::fmt::Debug, Refusal>) -> &'static str {
         result.unwrap_err().code
+    }
+
+    #[test]
+    fn a_stage_written_into_a_source_sample_names_no_file_outside() {
+        let (dir, workdir) = sandbox("source-sample");
+        let pipeline = dir.join("work/nested/pipeline.yaml");
+        let written = |sql: &str| {
+            let text = format!(
+                "id: a\ndestination: {{manifest: local}}\ntransform:\n  t:\n    outputs:\n      o:\n        sql: {sql}\n"
+            );
+            std::fs::write(&pipeline, text).unwrap();
+            workdir.stages_of_a_source_sample(&pipeline, "/source")
+        };
+        let outside = dir.join("outside/secret.sql");
+        std::fs::write(&outside, "SELECT 1").unwrap();
+        assert_eq!(code(written(&outside.display().to_string())), PATH_OUTSIDE);
+        assert!(written("rows.sql").is_ok());
     }
 
     #[test]
