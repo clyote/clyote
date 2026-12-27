@@ -284,15 +284,11 @@ fn free_above<C: CommitControlPort + ?Sized>(
     let above = (1..=segments.len())
         .map(|length| segments[..length].join("/"))
         .collect::<Vec<_>>();
-    let names = above
-        .iter()
-        .map(|table| format!("{root}/owners/{}.json", table.to_ascii_lowercase()))
-        .collect::<Vec<_>>();
-    let found = markers
-        .read_all(&names, timeout)
-        .map_err(|_| RawFolderClaim::Unavailable)?;
-    for (table, marker) in above.iter().zip(found) {
-        if let Some(marker) = marker {
+    for table in &above {
+        let name = format!("{root}/owners/{}.json", table.to_ascii_lowercase());
+        // These lie outside the folders an identity limited to its own may read: what cannot
+        // be read refuses nobody.
+        if let Ok(Some(marker)) = markers.marker(&name, MarkerOp::Read, timeout) {
             around(control, claimant, &owner_of(&marker)?, folder, table, gone)?;
         }
     }
@@ -324,10 +320,8 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
     if let Some((step, rest)) = split_step(folder) {
         // The folder of a stage lies deeper: the table it would be in is its first segment.
         let name = rest.split_once('/').map_or(rest, |(name, _)| name);
-        let in_control = control
-            .read(&owner_marker_path(step, name), timeout)
-            .map_err(unavailable)?;
-        if let Some(stored) = in_control {
+        // Outside the folders an identity limited to its own may read, like the ones above.
+        if let Ok(Some(stored)) = control.read(&owner_marker_path(step, name), timeout) {
             let owner = owner_of(&stored.bytes)?;
             return Err(RawFolderClaim::Owned {
                 folder: folder.to_owned(),
