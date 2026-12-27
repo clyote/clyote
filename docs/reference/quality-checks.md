@@ -88,6 +88,9 @@ A stream read as a stream (a `streaming` block, see [Streaming HTTP sources](../
 
 Only a committed extraction runs under the checks. The commands that read without committing (`clyote sample --all`, `clyote list streams`, `clyote sample` and `clyote check`) do not evaluate them.
 
+A [sample](cli.md#samples) (`run --sample`) evaluates them and reports the results, and a failed check never stops
+it: a few pages of old rows fail `min_records` and `freshness` by nature.
+
 ## Memory
 
 A check keeps counters, never records. Per checked stream the state is a record count, one null count per `not_null` field, the newest timestamp and a count of unreadable values: its size does not depend on the number of records. A page is counted and passed on unchanged. A source that offers columnar pages to the destination is asked to send records for a checked stream, so that every row is counted; the rows are the same. The results of a run are capped at 200 entries: past that, passing results are counted in `truncated`, and every warning and failure is kept.

@@ -71,6 +71,16 @@ pub(crate) fn enter(policy: &Policy, tool: &str) -> Result<Option<Scope>, Refusa
     Ok(Some(Scope))
 }
 
+/// The temporary folder of the call, when it reads a published version of a location.
+pub(crate) fn version_copy() -> Option<PathBuf> {
+    READING.with(|reading| {
+        reading
+            .borrow()
+            .as_ref()
+            .and_then(|reading| reading.temporary().map(Path::to_path_buf))
+    })
+}
+
 /// The folder the call reads, when the server has a location.
 pub(crate) fn root() -> Option<PathBuf> {
     READING.with(|reading| {

@@ -29,15 +29,15 @@ const ORDERS: &str = "manifests/orders-api/manifest.yaml";
 
 /// A TLS API on loopback: a list of three orders in two pages, the second named by the body of the
 /// first. A request without the bearer token is refused.
-struct Api {
-    base_url: String,
-    certificate: String,
+pub(super) struct Api {
+    pub(super) base_url: String,
+    pub(super) certificate: String,
     requests: Arc<AtomicUsize>,
 }
 
 impl Api {
     /// The certificate goes into `dir`, which is not the working directory of a server.
-    fn start(dir: &Path) -> Self {
+    pub(super) fn start(dir: &Path) -> Self {
         let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let pem = dir.join("ca.pem");
         std::fs::write(&pem, certificate.cert.pem()).unwrap();

@@ -41,13 +41,18 @@ pub(super) fn export(
 /// The words of the `clyote export` that answers a call.
 fn command(arguments: &Arguments<'_>, pipeline: &OsStr) -> Vec<OsString> {
     let mut argv = words(&["export", "--jsonl", "--json"]);
+    arguments.flag("sample", "--sample", &mut argv);
+    arguments.flag("source", "--source", &mut argv);
     // `--stream` names one table of the stage that the position names.
     arguments.flag("stream", "--stream", &mut argv);
     let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
     argv.push(OsString::from(format!("--max-records={rows}")));
-    argv.push("--".into());
-    let mut named = part_words(arguments, Path::new(pipeline), &["stage"]);
-    argv.push(named.pop().unwrap_or_else(|| pipeline.into()));
+    // A source is exported with no Pipeline.
+    if !pipeline.is_empty() {
+        argv.push("--".into());
+        let mut named = part_words(arguments, Path::new(pipeline), &["stage"]);
+        argv.push(named.pop().unwrap_or_else(|| pipeline.into()));
+    }
     argv
 }
 
@@ -61,9 +66,12 @@ fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
-    let (total, not_reached) = take_counts(body);
+    let (total, not_reached, sample) = take_counts(body);
     if failed {
         return;
+    }
+    if let Some(sample) = sample {
+        body.insert("sample".to_owned(), sample);
     }
     if let Some(not_reached) = not_reached {
         body.insert(NOT_REACHED.to_owned(), not_reached);
@@ -100,23 +108,24 @@ fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
 }
 
 /// Take the line of the command that counts the rows out of the log events, and return its
-/// total and the streams it names as not reached.
-fn take_counts(body: &mut Map<String, Value>) -> (Option<u64>, Option<Value>) {
+/// total, the streams it names as not reached and, of a sample, what it says of it.
+fn take_counts(body: &mut Map<String, Value>) -> (Option<u64>, Option<Value>, Option<Value>) {
     let Some(events) = body.get_mut("events").and_then(Value::as_array_mut) else {
-        return (None, None);
+        return (None, None, None);
     };
     let Some(at) = events
         .iter()
         .position(|event| event["printed"].is_u64() && event["total"].is_u64())
     else {
-        return (None, None);
+        return (None, None, None);
     };
     let mut counted = events.remove(at);
     if events.is_empty() {
         body.remove("events");
     }
     let not_reached = counted.get_mut(NOT_REACHED).map(Value::take);
-    (counted["total"].as_u64(), not_reached)
+    let sample = counted.get_mut("sample").map(Value::take);
+    (counted["total"].as_u64(), not_reached, sample)
 }
 
 /// Leave the columns the writer adds out of a row, as the command's tables do.
@@ -208,6 +217,30 @@ mod tests {
                 "pipeline.yaml.transform.facts",
             ])
         );
+    }
+
+    #[test]
+    fn a_sample_is_exported_by_its_flags_and_said_in_the_answer() {
+        let given = json!({"sample": true, "source": "orders-api"});
+        let arguments = Arguments(given.as_object().unwrap());
+        assert_eq!(
+            command(&arguments, OsStr::new("")),
+            words(&[
+                "export",
+                "--jsonl",
+                "--json",
+                "--sample",
+                "--source=orders-api",
+                "--max-records=20",
+            ])
+        );
+        // The command writes the line of a sample also when it printed every row.
+        let said = json!([{"severity": "INFO", "printed": 1, "total": 1, "message": "m",
+                           "sample": {"rows": 1, "complete": false}}]);
+        let mut result = reply(&[line(1)], said);
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert_eq!(result.body["sample"], json!({"rows": 1, "complete": false}));
+        assert!(result.body.get("events").is_none(), "{}", result.body);
     }
 
     #[test]

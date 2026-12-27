@@ -71,6 +71,19 @@ says what each form writes.
 
 A local destination has no `bucket` and no `table: iceberg`, and its Pipeline has no `output.events` block; each is refused as an unknown field. The control records are in the store, so `CLYOTE_CONTROL_BUCKET` does not apply. A run record URI is a `file://` URI that names an object of the store.
 
+## See rows before you load: a sample
+
+`--sample` runs a Pipeline over one page of each stream and keeps the rows in a private folder, without
+opening the destination. For a Pipeline `orders`:
+
+```sh
+clyote run orders --sample
+clyote query orders --sample "SELECT * FROM orders LIMIT 10"
+```
+
+A sample is not all the data, and the folder holds raw rows. [Samples](../reference/cli.md#samples) says what
+it does, where it lies and how to delete it.
+
 ## Raw: Clyote writes a directory
 
 The Pipeline above is the whole configuration of the raw run. Any manifest works in its place. The stream `issues` has a cursor, so step 1 selected it as `incremental` with `--stream issues:incremental`. The stream is written with the schema its manifest declares. This command contacts `api.github.com`, which without a token answers 60 requests an hour; this load takes 8:

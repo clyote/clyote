@@ -2,6 +2,29 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.2 to 0.1.3
+
+Your Pipelines, manifests, stored state and tables keep working. No default changes: what is new takes a new
+option, a new key or a new argument. It is the [sample](../reference/cli.md#samples): a few rows to look at,
+before or without a load.
+
+```sh
+clyote run orders --sample
+clyote query orders --sample "SELECT * FROM orders LIMIT 10"
+```
+
+To know:
+
+- **A sample puts raw rows on your disk**, in `.clyote/samples` of the project. A backup of the project or an
+  image built with `COPY .` takes them along: [leave the folder out](personal-data.md#samples).
+- **A `settings.yaml` with a `sample` block is refused by 0.1.2 and older.** Update every install that reads
+  the folder, or the config location, before you write the block.
+- `clyote run --stream` is still refused for a Pipeline. Its message now names `run --source ID --sample`.
+- `clyote query NAME` that finds nothing committed may add that there is a sample. The code and the exit code
+  are the same.
+- In the MCP tool list, `run`, `sample`, `query` and `export` take `pipeline` or `source`, so their schemas no
+  longer mark `pipeline` as required. A server without `--allow-effects` still requires it for `run`.
+
 ## From 0.1.1 to 0.1.2
 
 Your Pipelines, your own manifests, the stored state and the tables keep working. Tables keep their columns; the exception is a kind of Google Sheets tab, under **Before the next run**. These are the changes you can meet without having changed anything.

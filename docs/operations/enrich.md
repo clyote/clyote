@@ -175,6 +175,13 @@ limits, budgets and breaker across batches, and releases the working rows after 
 to Arrow. The destination publishes the output through the existing window commit. Local output
 parts hold up to 512 rows.
 
+## What a sample costs
+
+[`clyote run NAME --sample`](../reference/cli.md#samples) leaves the `enrich` stages out. With `--with-enrich` it
+runs them over the sampled rows, and it spends real money: the calls count in the token ledger and under the
+limits of the stage. The sample has a result cache of its own, so **the rows paid for in a sample are paid for
+again** by the run. Batch stages are left out of a sample.
+
 ## The result cache
 
 Paid results are kept create-only (at most 1 MiB each). On GCS they live at
