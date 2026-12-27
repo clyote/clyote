@@ -84,3 +84,8 @@ path = "tests/object_publication.rs"
 [[test]]
 name = "repartition_committed"
 path = "tests/repartition_committed.rs"
+
+# standalone: reads CLYOTE_DATE_PARTITION_EVIDENCE_DIR through `date_partitioning/support.rs`
+[[test]]
+name = "sample_commit"
+path = "tests/sample_commit.rs"

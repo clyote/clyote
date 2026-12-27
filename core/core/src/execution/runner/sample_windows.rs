@@ -65,6 +65,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         };
         if dated && (left || !read) {
             self.report.windows_remaining = true;
+            self.report.incomplete_streams.insert(index);
         }
     }
 

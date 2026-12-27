@@ -758,7 +758,7 @@ fn read_tracked_streams(
             let rows = session.rows(&sql, None)?;
             for row in rows {
                 if sample.full() {
-                    outcome.report.incomplete_sampling = true;
+                    outcome.report.note_incomplete_sample(selected.source_index);
                     break;
                 }
                 if records_used >= context.limits.records {

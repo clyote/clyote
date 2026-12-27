@@ -6,7 +6,7 @@
 //! it sees the records as the destination receives them and counts them into the checks' counters.
 //! A commit unit ends at a checkpoint and at the end of the run; the wrapper evaluates the unit
 //! before the checkpoint is taken, so a failed check stops that unit's commit.
-use super::{DestinationBufferMetrics, ExecutionError, RecordSink, Result};
+use super::{DestinationBufferMetrics, ExecutionError, Mode, RecordSink, Result};
 use crate::mapping::{RecordColumns, RecordContext, StreamColumns};
 use crate::quality::{QualityPlan, QualityRun};
 use crate::sources::SourceRunContext;
@@ -451,7 +451,9 @@ pub(crate) fn execute_checked<T>(
             if !plan.is_empty() {
                 plan.finish(report);
             }
-            if failed {
+            // A few old rows fail `min_records` and `freshness` by nature: a sample reports a
+            // check that failed and goes on.
+            if failed && !matches!(mode, Mode::Sample { .. }) {
                 Err(ExecutionError::QualityCheckFailed)
             } else {
                 Ok(outcome)
