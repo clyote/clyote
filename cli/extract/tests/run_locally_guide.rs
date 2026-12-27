@@ -386,7 +386,7 @@ fn the_raw_run_commits_to_the_directory_the_guide_names() {
             .any(|line| line.starts_with("Run ") && line.ends_with(": succeeded")),
         "{stdout}"
     );
-    for folder in ["control/github-issues", "data/github-issues/issues"] {
+    for folder in ["control/github-issues", "data/github/issues"] {
         assert!(scratch.bundle().join(folder).is_dir(), "{folder}");
     }
 }

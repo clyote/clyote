@@ -301,7 +301,7 @@ fn a_destination_without_a_path_writes_control_and_data_in_the_project() {
         .unwrap();
     assert!(project.join("control/local-test/objects").is_dir());
     assert_eq!(
-        table_files(&project.join("data/local-test/items")),
+        table_files(&project.join("data/source/items")),
         ["part-00000000.parquet"],
         "{}",
         rendered(&output)
@@ -315,7 +315,7 @@ fn a_table_folder_that_cannot_be_written_is_named_by_check_and_by_the_run() {
     use std::os::unix::fs::PermissionsExt;
     let workspace = Workspace::new("locked");
     let root = workspace.0.join("root");
-    let table = root.join("data/local-test/items");
+    let table = root.join("data/source/items");
     let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
     let configured = |command: &mut Command| {
         command.env("CLYOTE_CONFIG_DIR", &root);
@@ -344,7 +344,7 @@ fn a_table_folder_that_cannot_be_written_is_named_by_check_and_by_the_run() {
     let ran = run_documents(&documents, configured);
     mode(0o755);
     if locked {
-        let named = "data/local-test/items: no permission.";
+        let named = "data/source/items: no permission.";
         for output in [&checked, &ran] {
             assert!(!output.status.success(), "{}", rendered(output));
             assert!(rendered(output).contains(named), "{}", rendered(output));
@@ -359,7 +359,7 @@ fn a_table_folder_that_cannot_be_written_is_named_by_check_and_by_the_run() {
 fn a_table_follows_the_commit_and_the_next_run_repairs_it() {
     let workspace = Workspace::new("crash");
     let root = workspace.0.join("root");
-    let table = root.join("data/local-test/items");
+    let table = root.join("data/source/items");
     let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
     let configured = |command: &mut Command| {
         command.env("CLYOTE_CONFIG_DIR", &root);
@@ -423,7 +423,7 @@ fn the_folders_of_the_configuration_root_are_for_their_owner_alone() {
         ".clyote",
         ".clyote/control/local-test",
         ".clyote/data",
-        ".clyote/data/local-test/items",
+        ".clyote/data/source/items",
     ] {
         let mode = std::fs::metadata(home.join(folder))
             .unwrap_or_else(|error| panic!("{folder}: {error}: {}", rendered(&output)))
@@ -1557,7 +1557,7 @@ mod over_the_limits {
 
         /// The rows of the files in the folder a person reads.
         fn folder_rows(&self) -> Vec<(i64, String)> {
-            let folder = self.root().join("data").join(PIPELINE).join("items");
+            let folder = self.root().join("data").join("source").join("items");
             let rows: Vec<Value> = table_files(&folder)
                 .iter()
                 .flat_map(|name| {
