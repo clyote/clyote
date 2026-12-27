@@ -22,7 +22,7 @@ const TAKEN: [&str; 9] = [
 const MAX_DEPTH: usize = 16;
 /// The folder of the published versions a project holds. Every file there is taken, whatever its
 /// extension: the record of the version lists it.
-const PUBLISHED: &str = "manifests/official/";
+pub(super) const PUBLISHED: &str = "manifests/official/";
 /// The folders where a local destination keeps rows and state.
 const STATE_FOLDERS: [&str; 2] = ["control", "data"];
 

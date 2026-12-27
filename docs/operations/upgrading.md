@@ -12,6 +12,10 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 - **A `cursor_path` or `next_url_path` that asks a list for a name stops the run** with `CLY-EXECUTION-CURSOR-PATH-LIST`. Put the position of the item after the list, `"0"` for the first.
 - **OAuth `scopes` are now sent as one field, `scope`.** A server that ignored the old form reads the list now, and may answer `invalid_scope` when the list holds more than you were granted. Correct the list, or take `scopes` out of the manifest.
 
+**A published project, read by more than one install**
+
+- **Update everything that reads a config location before you publish a published source to it.** A Clyote 0.1.1 refuses a whole version that holds one (`CLY-CONFIG-VERSION-DAMAGED`), so every Pipeline of it stops, not only those that name `official:`. `publish config --version N` makes the version before current again.
+
 **Commands that can now fail**
 
 - `clyote check` opens a DuckDB file or a database destination and exits 2 when it cannot be reached, or when a DuckDB file cannot be written. `--only source` leaves the destination out.

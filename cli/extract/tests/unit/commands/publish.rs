@@ -185,3 +185,26 @@ fn a_changed_file_of_a_published_version_is_not_published() {
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn the_first_version_with_a_published_source_says_who_to_update_first() {
+    let plain = files(&[("pipelines/orders.yaml", "a")]);
+    let published = files(&[
+        ("pipelines/orders.yaml", "a"),
+        ("manifests/official/pokeapi/0.1.0/manifest.yaml", "b"),
+    ]);
+    assert_eq!(
+        first_published_source(&published, Some((3, &plain))).as_deref(),
+        Some(
+            "this is the first version here with a published source. A Clyote before 0.1.2 refuses the whole version, every pipeline of it: update everything that reads this location first. `publish config --version 3` goes back."
+        )
+    );
+    // Nothing was published before: there is no version to go back to.
+    let said = first_published_source(&published, None).expect("a first version");
+    assert!(said.ends_with("reads this location first."), "{said}");
+    assert_eq!(
+        first_published_source(&published, Some((4, &published))),
+        None
+    );
+    assert_eq!(first_published_source(&plain, Some((3, &published))), None);
+}

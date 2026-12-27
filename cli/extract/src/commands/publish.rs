@@ -355,6 +355,12 @@ fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
         report.status = "unchanged";
         return Ok(report);
     }
+    report.notes.extend(first_published_source(
+        &collected.files,
+        current
+            .as_ref()
+            .map(|current| (current.version.number, &current.files)),
+    ));
     report.notes.extend(
         store
             .also_named(&collected.files)
@@ -384,6 +390,22 @@ fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
         Err(error) => return Err(store_refused(&error, &location, json)),
     }
     Ok(report)
+}
+
+/// What the first version with a published source asks of those that read the location: a release
+/// before 0.1.2 refuses the whole version, every Pipeline of it. `None` when `files` hold no
+/// published source, or the current version held one already.
+fn first_published_source(files: &Files, current: Option<(u64, &Files)>) -> Option<String> {
+    let published = |files: &Files| files.keys().any(|path| path.starts_with(files::PUBLISHED));
+    if !published(files) || current.is_some_and(|(_, before)| published(before)) {
+        return None;
+    }
+    let back = current.map_or_else(String::new, |(number, _)| {
+        format!(" `publish config --version {number}` goes back.")
+    });
+    Some(format!(
+        "this is the first version here with a published source. A Clyote before 0.1.2 refuses the whole version, every pipeline of it: update everything that reads this location first.{back}"
+    ))
 }
 
 /// `--version N`: an older version is made current, with the rule of a publication.

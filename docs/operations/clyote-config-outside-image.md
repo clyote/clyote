@@ -79,6 +79,8 @@ clyote publish config --version 3
 
 `--version N` makes an older version the current one again. Old versions are kept: Clyote removes none.
 
+**Before the first version with a published source** (`manifest: official:...`), update everything that reads the location: every `serve` process, job and image. A Clyote before 0.1.2 refuses such a version whole (`CLY-CONFIG-VERSION-DAMAGED`), so every Pipeline of it stops, also those that name no published source. To go back, make the version before it current with `publish config --version N`. `publish config` says so in a note, also with `--plan`.
+
 ### What a run reads
 
 A run reads one version, all of it, when it starts, and keeps it to the end: a publication in the middle changes nothing for it. Its `--json` result has `config`, with the `location`, the `version` and the `digest`. `serve` reads the version that is current when it starts; restart it to take another. The MCP server reads for each call.
