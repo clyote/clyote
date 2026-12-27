@@ -1889,6 +1889,9 @@ impl AtTheKey {
             keyboard: std::fs::File::from(terminal.master),
             terminal: terminal.slave,
         };
+        // The variable that holds the key is asked first: the one offered is taken.
+        at.read_until("[env:SHOP_API_TOKEN]: ");
+        std::io::Write::write_all(&mut at.keyboard, b"\n").unwrap();
         at.read_until("not shown as you type");
         at
     }
