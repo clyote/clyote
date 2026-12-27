@@ -362,8 +362,11 @@ pub enum MarkerOp<'a> {
     Read,
     /// Write these bytes only when nothing is there.
     Create(&'a [u8]),
-    /// Write these bytes over what is there.
-    Replace(&'a [u8]),
+    /// Write `bytes` over `was`, only while that is still what is there.
+    Replace {
+        was: &'a [u8],
+        bytes: &'a [u8],
+    },
     /// The markers below the name, which ends in `/`, as one JSON array; `None` when there are
     /// none, and when they cannot be listed.
     Below,

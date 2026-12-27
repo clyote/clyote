@@ -718,6 +718,36 @@ fn a_refused_disk_claim_writes_nothing_and_a_left_marker_is_taken_over() {
     let records = folder.0.join("_clyote/control/failed");
     crate::LocalObjectStore::new(records.clone()).unwrap();
     claim("failed", "shop", &[(KEY, "stripe")], Some(&records)).unwrap();
+    // Two that start at once: the first has no commit pointer yet, and keeps its claim.
+    claim("next", "shop", &[(KEY, "stripe")], None).unwrap_err();
+    let pointer = serde_json::to_vec(&CommitPointer {
+        schema_version: POINTER_SCHEMA_VERSION,
+        ..CommitPointer::default()
+    })
+    .unwrap();
+    crate::LocalObjectStore::new(records.clone())
+        .unwrap()
+        .compare_and_swap(&pointer_path("failed"), None, pointer, T)
+        .unwrap();
     claim("next", "shop", &[(KEY, "stripe")], None).unwrap();
     assert!(folder.0.join("_clyote/.gitignore").is_file());
+}
+
+/// A stage whose table has the name of a stream, in the folder of a step: its own folder's
+/// marker does not refuse it.
+#[test]
+fn a_stage_claims_the_table_inside_its_own_folder() {
+    let folder = Folder::new("stage-step");
+    let claim = |pipeline: &str, path: &str, tables: &[(&str, &str)]| {
+        claim_data_folders(&folder.0, "", pipeline, path, &names(tables), None)
+    };
+    let of_stage = [(clyote_core::raw_names::STAGE_TABLES, "stage")];
+    claim("stage", "transformed/shop", &of_stage).unwrap();
+    claim("shop--orders", "transformed/shop/stage", &[(KEY, "orders")]).unwrap();
+    assert!(
+        folder
+            .0
+            .join("data/transformed/shop/stage/orders/.owner.json")
+            .is_file()
+    );
 }

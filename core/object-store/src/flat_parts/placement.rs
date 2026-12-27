@@ -179,6 +179,7 @@ where
         pipeline_id: target.pipeline_id,
         prefix: target.prefix,
         control_place: "",
+        seen: 0,
         keeps_case: false,
     };
     for position in new {

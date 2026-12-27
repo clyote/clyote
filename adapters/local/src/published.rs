@@ -21,10 +21,12 @@ use crate::durable::{
 };
 use crate::file_sink::{TEMPORARY_PREFIX, link, open_temporary, stage};
 use chrono::{DateTime, Utc};
-use clyote_core::commit::{CommitError, MAX_OBJECT_BYTES, ObjectRef, StagedListing};
+use clyote_core::commit::{
+    CommitControlPort, CommitError, MAX_OBJECT_BYTES, ObjectRef, StagedListing, pointer_path,
+};
 use clyote_core::file_download::FileSinkError;
 use clyote_core::raw_names::{RawFolderClaim, STAGE_TABLES};
-use clyote_object_store::flat_parts::claim::owns_nothing;
+use clyote_object_store::flat_parts::claim::{marked_at, owns_nothing};
 use clyote_object_store::flat_parts::{Area, PublishedObjectPort, published_prefix};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -313,6 +315,7 @@ pub fn claim_data_folders(
     let control = control
         .map(|root| crate::store_dir(root).display().to_string())
         .unwrap_or_default();
+    let seen = generation_of(&control, pipeline_id);
     let mut new = Vec::new();
     for (stream, raw_name) in names {
         let claimed = published_prefix(prefix, Area::Data, raw_path, raw_name);
@@ -371,7 +374,13 @@ pub fn claim_data_folders(
     }
     let mut written = Vec::with_capacity(new.len());
     for (marker, stream) in new {
-        let mine = json!({"pipeline_id": pipeline_id, "stream": stream, "control": control});
+        let mine = json!({
+            "pipeline_id": pipeline_id,
+            "stream": stream,
+            "control": control,
+            "at": marked_at(),
+            "seen": seen,
+        });
         let bytes = serde_json::to_vec(&mine).map_err(|_| RawFolderClaim::Unavailable)?;
         // A marker that was left is replaced.
         match fs::remove_file(&marker) {
@@ -399,6 +408,23 @@ pub fn claim_data_folders(
     Ok(written)
 }
 
+/// The generation of the commit pointer of `pipeline_id` in the records of `control`; zero
+/// with none.
+fn generation_of(control: &str, pipeline_id: &str) -> u64 {
+    if control.is_empty() {
+        return 0;
+    }
+    LocalObjectStore::open_existing(PathBuf::from(control))
+        .ok()
+        .and_then(|mut store| {
+            store
+                .read(&pointer_path(pipeline_id), Duration::from_secs(30))
+                .ok()
+                .flatten()
+        })
+        .map_or(0, |stored| stored.generation)
+}
+
 /// Remove the markers [`claim_data_folders`] has just written.
 pub fn give_back(markers: &[PathBuf]) {
     for marker in markers {
@@ -412,6 +438,8 @@ struct Owner {
     stream: String,
     /// The directory of its Pipeline's control records; empty when the marker does not say.
     control: String,
+    /// The marker as it was read.
+    marker: Value,
 }
 
 impl Owner {
@@ -428,7 +456,7 @@ impl Owner {
         !self.control.is_empty()
             && directory.is_dir()
             && LocalObjectStore::open_existing(directory.to_path_buf()).is_ok_and(|mut store| {
-                owns_nothing(&mut store, &self.pipeline, Duration::from_secs(30))
+                owns_nothing(&mut store, &self.marker, Duration::from_secs(30))
             })
     }
 
@@ -467,6 +495,7 @@ fn owner_in(folder: &Path) -> Result<Option<Owner>, RawFolderClaim> {
         pipeline: text("pipeline_id", "?"),
         stream: text("stream", "?"),
         control: text("control", ""),
+        marker: owner.clone(),
     }))
 }
 

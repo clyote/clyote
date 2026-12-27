@@ -691,9 +691,12 @@ impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
             }
             MarkerOp::Below => return markers_below(client, &bucket, name, timeout),
             MarkerOp::Create(bytes) => (bytes, None),
-            MarkerOp::Replace(bytes) => {
-                let there = client.read_control(&bucket, name, timeout)?;
-                (bytes, there.map(|there| there.generation))
+            MarkerOp::Replace { was, bytes } => {
+                match client.read_control(&bucket, name, timeout)? {
+                    Some(there) if there.bytes == was => (bytes, Some(there.generation)),
+                    Some(there) => return Ok(Some(there.bytes)),
+                    None => (bytes, None),
+                }
             }
         };
         match client.compare_exchange_control(&bucket, name, expected, bytes.to_vec(), timeout)? {
@@ -989,6 +992,7 @@ where
             pipeline_id: target.pipeline_id,
             prefix: target.prefix,
             control_place: "",
+            seen: 0,
             keeps_case: expected.is_some(),
         },
         state.home.as_deref().unwrap_or(target.raw_path),

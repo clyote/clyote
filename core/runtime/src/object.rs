@@ -539,13 +539,15 @@ fn claim_tables(
             files_stay: record.files_stay,
         }));
     }
-    let committed = control
+    let pointer = control
         .read(
             &clyote_core::commit::pointer_path(&loaded.pipeline_id),
             TIMEOUT,
         )
         .ok()
-        .flatten()
+        .flatten();
+    let seen = pointer.as_ref().map_or(0, |stored| stored.generation);
+    let committed = pointer
         .and_then(|stored| clyote_core::commit::parse_pointer_object(&stored).ok())
         .is_some_and(|pointer| !pointer.history.is_empty());
     let candidates = if committed && primary != raw_path {
@@ -558,6 +560,7 @@ fn claim_tables(
         pipeline_id: &loaded.pipeline_id,
         prefix: &destination.prefix,
         control_place: &place,
+        seen,
         keeps_case: committed && !on_machine,
     };
     // A Pipeline that committed before there was a record keeps its landed files where they are.

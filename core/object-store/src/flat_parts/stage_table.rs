@@ -169,6 +169,7 @@ fn take<C: CommitControlPort + ?Sized, D: PublishedObjectPort + ?Sized>(
                 pipeline_id,
                 prefix,
                 control_place: "",
+                seen: 0,
                 keeps_case: false,
             },
             raw_path,

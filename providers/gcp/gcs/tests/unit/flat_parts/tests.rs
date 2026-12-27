@@ -2439,6 +2439,7 @@ fn claim_as(
             pipeline_id,
             prefix: PREFIX,
             control_place,
+            seen: 0,
             keeps_case: false,
         },
         folder,
@@ -2489,6 +2490,16 @@ fn a_claim_whose_owner_committed_nothing_in_the_same_place_is_taken_over() {
     let mut control = store();
     let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), control.client().clone());
     claim_as(&mut control, &mut bucket, "a", "here", "shop", &["orders"]).unwrap();
+    // Two that start at once: the first has no commit pointer yet, and keeps its claim.
+    claim_as(&mut control, &mut bucket, "b", "here", "shop", &["orders"]).unwrap_err();
+    // A run of the first has come and gone with nothing committed.
+    let pointer = serde_json::to_vec(&CommitPointer {
+        schema_version: POINTER_SCHEMA_VERSION,
+        ..CommitPointer::default()
+    })
+    .unwrap();
+    CommitControlPort::compare_and_swap(&mut control, &pointer_path("a"), None, pointer, T)
+        .unwrap();
     claim_as(&mut control, &mut bucket, "b", "here", "shop", &["orders"]).unwrap();
     claim_as(&mut control, &mut bucket, "a", "there", "shop", &["orders"]).unwrap_err();
 }
@@ -2650,9 +2661,15 @@ impl claim::MarkerPort for Markers {
                     Some(bytes.to_vec())
                 }
             },
-            MarkerOp::Replace(bytes) => {
-                self.0.insert(name.to_owned(), bytes.to_vec());
-                Some(bytes.to_vec())
+            MarkerOp::Replace { was, bytes } => {
+                let there = self
+                    .0
+                    .entry(name.to_owned())
+                    .or_insert_with(|| was.to_vec());
+                if there.as_slice() == was {
+                    *there = bytes.to_vec();
+                }
+                Some(there.clone())
             }
             MarkerOp::Below => {
                 let below = self
@@ -2685,6 +2702,7 @@ fn claim_in(
             pipeline_id,
             prefix: "",
             control_place: "",
+            seen: 0,
             keeps_case,
         },
         folder,
@@ -2771,4 +2789,18 @@ fn the_record_of_a_long_publication_holds_the_labels_of_one_window() {
 
     publish(&mut store).unwrap();
     assert_eq!(data_keys(&store).len(), 2_500);
+}
+
+#[test]
+fn a_takeover_that_lost_the_race_leaves_the_other_pipeline_its_folder() {
+    use clyote_core::raw_names::MarkerOp;
+    let mut markers = Markers::default();
+    let old = br#"{"pipeline_id":"c","stream":"orders","table":"shop/orders","control":"here"}"#;
+    markers.0.insert("m".to_owned(), old.to_vec());
+    let replace = |markers: &mut Markers, bytes: &[u8]| {
+        claim::MarkerPort::marker(markers, "m", MarkerOp::Replace { was: old, bytes }, T)
+    };
+    assert_eq!(replace(&mut markers, b"a").unwrap(), Some(b"a".to_vec()));
+    // The second read the same old marker: it writes nothing over what is there now.
+    assert_eq!(replace(&mut markers, b"b").unwrap(), Some(b"a".to_vec()));
 }

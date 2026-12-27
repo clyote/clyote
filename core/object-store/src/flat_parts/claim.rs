@@ -13,7 +13,7 @@ use clyote_core::raw_names::{
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The markers beside the tables.
 pub trait MarkerPort {
@@ -152,26 +152,52 @@ pub struct Claimant<'a> {
     /// Where the control records of the Pipeline are, as the marker beside the tables keeps it.
     /// Empty when that is not known: its claim is then never taken over.
     pub control_place: &'a str,
+    /// The generation of the Pipeline's commit pointer as this run found it, zero with none. A
+    /// later one says that a run of the Pipeline has come and gone since.
+    pub seen: u64,
     /// The Pipeline has published these tables before: two of its streams that differ only in
     /// letter case keep the folders they have.
     pub keeps_case: bool,
 }
 
-/// Whether the Pipeline `owner` has committed nothing and is not running, by the records in the
-/// place `control` reads. `false` when that cannot be read.
+/// How long after it was written a marker is taken to belong to a run that is about to start:
+/// the claim comes before the run holds its Pipeline.
+const STARTING: Duration = Duration::from_secs(15 * 60);
+
+/// The time as a marker records it.
+#[must_use]
+pub fn marked_at() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// Whether the Pipeline of `marker` has committed nothing and is not running, by the records in
+/// the place `control` reads, and the run that wrote the marker is over: a run of that Pipeline
+/// has come and gone since, or the marker is old. `false` when that cannot be read.
 pub fn owns_nothing<C: CommitControlPort + ?Sized>(
     control: &mut C,
-    owner: &str,
+    marker: &Value,
     timeout: Duration,
 ) -> bool {
-    match control.read(&pointer_path(owner), timeout) {
-        Ok(None) => true,
-        Ok(Some(stored)) => parse_pointer_object(&stored).is_ok_and(|pointer| {
-            pointer.history.is_empty() && pointer.streams.is_empty() && pointer.active_run.is_none()
-        }),
+    let number = |key: &str| marker.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let old = marked_at().saturating_sub(number("at")) > STARTING.as_secs();
+    match control.read(&pointer_path(text(marker, "pipeline_id")), timeout) {
+        Ok(None) => old,
+        Ok(Some(stored)) => {
+            let idle = parse_pointer_object(&stored).is_ok_and(|pointer| {
+                pointer.history.is_empty()
+                    && pointer.streams.is_empty()
+                    && pointer.active_run.is_none()
+            });
+            idle && (old || stored.generation != number("seen"))
+        }
         Err(_) => false,
     }
 }
+
+/// Whether the owner of a marker has left the folder: asked of the records of this place.
+pub type Gone<'a, C> = dyn FnMut(&mut C, &Value) -> bool + 'a;
 
 fn owner_of(marker: &[u8]) -> Result<Value, RawFolderClaim> {
     serde_json::from_slice(marker).map_err(|_| RawFolderClaim::Unavailable)
@@ -194,7 +220,7 @@ fn held<C: CommitControlPort + ?Sized>(
     marker: &[u8],
     stream: &str,
     table: &str,
-    gone: &mut dyn FnMut(&mut C, &str) -> bool,
+    gone: &mut Gone<'_, C>,
 ) -> Result<Held, RawFolderClaim> {
     let owner = owner_of(marker)?;
     let other = text(&owner, "pipeline_id");
@@ -217,7 +243,7 @@ fn held<C: CommitControlPort + ?Sized>(
     }
     let same_place =
         !claimant.control_place.is_empty() && text(&owner, "control") == claimant.control_place;
-    if same_place && gone(control, other) {
+    if same_place && gone(control, &owner) {
         return Ok(Held::Left);
     }
     let there = text(&owner, "table");
@@ -241,7 +267,7 @@ fn around<C: CommitControlPort + ?Sized>(
     owner: &Value,
     folder: &str,
     other: &str,
-    gone: &mut dyn FnMut(&mut C, &str) -> bool,
+    gone: &mut Gone<'_, C>,
 ) -> Result<(), RawFolderClaim> {
     let pipeline = text(owner, "pipeline_id");
     // The folder of a stage holds its own tables, of whatever Pipeline writes them.
@@ -250,7 +276,7 @@ fn around<C: CommitControlPort + ?Sized>(
     }
     let same_place =
         !claimant.control_place.is_empty() && text(owner, "control") == claimant.control_place;
-    if same_place && gone(control, pipeline) {
+    if same_place && gone(control, owner) {
         return Ok(());
     }
     Err(RawFolderClaim::Nested {
@@ -272,7 +298,7 @@ fn free_above<C: CommitControlPort + ?Sized>(
     markers: &mut dyn MarkerPort,
     claimant: Claimant<'_>,
     folder: &str,
-    gone: &mut dyn FnMut(&mut C, &str) -> bool,
+    gone: &mut Gone<'_, C>,
     timeout: Duration,
 ) -> Result<(), RawFolderClaim> {
     let below = published_prefix("", Area::Data, folder, "");
@@ -295,6 +321,25 @@ fn free_above<C: CommitControlPort + ?Sized>(
     Ok(())
 }
 
+/// The names a marker of the same table has when its folder was chosen the other way: a `path`
+/// that spells out a prefix has its marker at the root of the bucket, and a prefix keeps its own
+/// below it.
+fn other_roots(prefix: &str, folder: &str, dir: &str) -> Vec<String> {
+    let table = published_prefix(prefix, Area::Data, folder, dir).to_ascii_lowercase();
+    let table = table.trim_end_matches('/');
+    let hidden = clyote_core::commit::hidden_area::hidden_root("");
+    if !prefix.trim_matches('/').is_empty() {
+        return vec![format!("{hidden}/owners/{table}.json")];
+    }
+    table
+        .match_indices("/data/")
+        .map(|(at, _)| {
+            let root = clyote_core::commit::hidden_area::hidden_root(&table[..at]);
+            format!("{root}/owners/{}.json", &table[at + 1..])
+        })
+        .collect()
+}
+
 /// Claim the folder `folder` for every `(stream key, table)` of `names`. Nothing is written
 /// unless all of them are free.
 ///
@@ -311,7 +356,7 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
     claimant: Claimant<'_>,
     folder: &str,
     names: &BTreeMap<String, String>,
-    gone: &mut dyn FnMut(&mut C, &str) -> bool,
+    gone: &mut Gone<'_, C>,
     timeout: Duration,
 ) -> Result<(), RawFolderClaim> {
     let unavailable = |_| RawFolderClaim::Unavailable;
@@ -340,7 +385,7 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
             let owner = owner_of(&stored.bytes)?;
             mine = owner == json!({"pipeline_id": claimant.pipeline_id, "stream": stream});
             let other = text(&owner, "pipeline_id");
-            if !mine && (other == claimant.pipeline_id || !gone(control, other)) {
+            if !mine && (other == claimant.pipeline_id || !gone(control, &owner)) {
                 return Err(RawFolderClaim::Owned {
                     folder: format!("{folder}/{dir}"),
                     owner_pipeline: other.to_owned(),
@@ -361,7 +406,10 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
     for (((stream, dir), name), there) in names.iter().zip(marker_names).zip(there) {
         let table = format!("{folder}/{dir}");
         let found = match &there {
-            Some(there) => Some(held(control, claimant, there, stream, &table, gone)?),
+            Some(there) => Some((
+                held(control, claimant, there, stream, &table, gone)?,
+                there.clone(),
+            )),
             None => None,
         };
         // A table that is new here may not hold the tables of another. The folder of a stage
@@ -377,11 +425,30 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
                 }
             }
         }
+        if found.is_none() {
+            for elsewhere in other_roots(claimant.prefix, folder, dir) {
+                // Read only, and passed over where the identity may not read there.
+                let Ok(Some(marker)) = markers.marker(&elsewhere, MarkerOp::Read, timeout) else {
+                    continue;
+                };
+                let owner = owner_of(&marker)?;
+                if text(&owner, "pipeline_id") != claimant.pipeline_id {
+                    return Err(RawFolderClaim::Owned {
+                        folder: table,
+                        owner_pipeline: text(&owner, "pipeline_id").to_owned(),
+                        owner_stream: text(&owner, "stream").to_owned(),
+                    });
+                }
+            }
+        }
         beside.push((name, table, found));
     }
     let mut kept = false;
     for ((stream, _), (name, table, found)) in names.iter().zip(beside) {
-        if matches!(found, Some(Held::Mine)) {
+        // A marker of a Pipeline that has published stays as it is; a claim made before the
+        // source is read, by one that has not, writes it again so that it speaks of this run.
+        let stays = claimant.keeps_case || claimant.control_place.is_empty();
+        if matches!(found, Some((Held::Mine, _))) && stays {
             kept = true;
             continue;
         }
@@ -390,17 +457,44 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
             "stream": stream,
             "table": table,
             "control": claimant.control_place,
+            "at": marked_at(),
+            "seen": claimant.seen,
         }))
         .map_err(|_| RawFolderClaim::Unavailable)?;
-        let op = if found.is_some() {
-            MarkerOp::Replace(&marker)
-        } else {
-            MarkerOp::Create(&marker)
-        };
-        if let Some(there) = markers.marker(&name, op, timeout).map_err(unavailable)? {
-            // Another run may have written first.
-            held(control, claimant, &there, stream, &table, gone)?;
+        let mut was = found.map(|(_, was)| was);
+        let mut lost = 0;
+        loop {
+            let op = match &was {
+                Some(was) => MarkerOp::Replace {
+                    was,
+                    bytes: &marker,
+                },
+                None => MarkerOp::Create(&marker),
+            };
+            let Some(there) = markers.marker(&name, op, timeout).map_err(unavailable)? else {
+                break;
+            };
             kept = true;
+            if there == marker {
+                break;
+            }
+            // Another run wrote first: what it wrote is read once more, and its owner is not
+            // overwritten while it is there.
+            match held(control, claimant, &there, stream, &table, gone)? {
+                Held::Mine => break,
+                Held::Left if lost == 0 => {
+                    lost += 1;
+                    was = Some(there);
+                }
+                Held::Left => {
+                    let owner = owner_of(&there)?;
+                    return Err(RawFolderClaim::Owned {
+                        folder: table,
+                        owner_pipeline: text(&owner, "pipeline_id").to_owned(),
+                        owner_stream: text(&owner, "stream").to_owned(),
+                    });
+                }
+            }
         }
     }
     if kept {
