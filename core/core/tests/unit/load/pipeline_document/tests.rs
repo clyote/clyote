@@ -465,3 +465,27 @@ fn two_streams_of_one_name_keep_their_own_schema_and_drift_policy() {
         json!({sales: {"additive": "refuse"}})
     );
 }
+
+/// A published source named by its bare id in a file written by hand.
+#[test]
+fn a_bare_name_of_a_held_published_source_says_how_to_name_it() {
+    let bundle = std::env::temp_dir().join(format!("clyote-held-name-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&bundle);
+    for version in ["0.9.0", "0.10.0"] {
+        let folder = bundle.join("manifests/official/quakes").join(version);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("manifest.yaml"), "").unwrap();
+    }
+    let looked = |id: &str| {
+        let path = bundle.join("manifests").join(id).join("manifest.yaml");
+        super::existing_source_manifest(Some(path))
+            .unwrap_err()
+            .message
+    };
+    assert_eq!(
+        looked("quakes"),
+        "No manifest has this id: the project holds the published `quakes`, which a Pipeline names as `official:quakes@0.10.0`."
+    );
+    assert!(looked("other").contains("expected manifests/<id>/manifest.yaml"));
+    let _ = std::fs::remove_dir_all(&bundle);
+}

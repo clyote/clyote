@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- A Pipeline that names a published source by its bare id is told the `official:<id>@<version>` to write, when the project holds it.
 - A wrong `write_mode` of a DuckDB or PostgreSQL destination names the values it takes, a refused `ssl_mode: disable` says why, and a misspelled stream is one error, not two.
 - `create pipeline` ends with "Set before running" for a variable you named too, while it is not set, not only for the name it suggests.
 - `create pipeline --yes` (and `create_pipeline` over MCP) takes what the questions offer for the DuckDB file (`<pipeline>.duckdb`) and for the format of `gcs`, `s3` and `azure_blob` (`parquet`), in place of refusing.

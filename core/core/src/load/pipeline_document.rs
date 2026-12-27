@@ -1316,14 +1316,51 @@ fn existing_source_manifest(resolved: Option<PathBuf>) -> Result<PathBuf, Diagno
         || std::fs::metadata(&manifest).is_ok_and(|metadata| metadata.is_file())
             && std::fs::File::open(&manifest).is_ok();
     if !readable {
+        let expected = "No manifest has this id: expected manifests/<id>/manifest.yaml beside the pipelines folder.";
+        let message = held_published(&manifest).map_or(expected, |official| {
+            crate::dynamic_message(
+                format!(
+                    "No manifest has this id: the project holds the published `{}`, which a Pipeline names as `{}`.",
+                    official.id,
+                    official.key()
+                ),
+                expected,
+            )
+        });
         return Err(diagnostic(
             "CLY-MANIFEST-NOT-FOUND",
             "pipeline",
             "/source/manifest",
-            "No manifest has this id: expected manifests/<id>/manifest.yaml beside the pipelines folder.",
+            message,
         ));
     }
     Ok(manifest)
+}
+
+/// The newest published version the project holds of the id that `manifest`, the path
+/// `<bundle>/manifests/<id>/manifest.yaml`, was looked for under.
+fn held_published(manifest: &Path) -> Option<crate::official::Official> {
+    let folder = manifest.parent()?;
+    let id = folder.file_name()?.to_str()?;
+    let versions = folder.parent()?.join(crate::official::FOLDER).join(id);
+    std::fs::read_dir(versions)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().join("manifest.yaml").is_file())
+        .filter_map(|entry| {
+            let version = entry.file_name().into_string().ok()?;
+            let numbers: Vec<u64> = version
+                .split('.')
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .ok()?;
+            Some((numbers, version))
+        })
+        .max()
+        .map(|(_, version)| crate::official::Official {
+            id: id.to_owned(),
+            version,
+        })
 }
 
 /// The destination manifest compiled into this binary under `id`, with the destination type it
