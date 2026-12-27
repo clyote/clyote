@@ -919,6 +919,85 @@ fn run_checkpointed(
     .0
 }
 
+/// A checkpoint publication that stops after its first file is finished after the run under the
+/// same start: the one the pointer held while the run was active is the one its record holds.
+#[test]
+fn a_checkpoint_publication_cut_after_one_copy_is_finished_with_one_name_per_row() {
+    const PUBLISHED_DAY: &str = "base/data/flat-parts-run/published-items/dt=2026-11-20/";
+
+    struct Cut {
+        bucket: Bucket,
+        read: usize,
+    }
+
+    impl HttpPort for Cut {
+        fn send(
+            &mut self,
+            _: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            // The first window's file is copied; every later copy of the run is refused.
+            if self.read == 1 {
+                self.bucket.refuse_copies.store(true, Ordering::Relaxed);
+            }
+            self.read += 1;
+            let status = if self.read == 3 { 400 } else { 200 };
+            let body = json!({"items": [{
+                "id": self.read,
+                "updated_at": format!("2026-11-20T{:02}:15:00Z", self.read + 6)
+            }]});
+            Ok(HttpResponse {
+                status,
+                headers: BTreeMap::new(),
+                body: serde_json::to_vec(&body).unwrap(),
+            })
+        }
+    }
+
+    let loaded = loaded_with_checkpoints(true);
+    let bucket = Bucket::default();
+    let mut source = Cut {
+        bucket: bucket.clone(),
+        read: 0,
+    };
+    let data = bucket.clone();
+    let publisher =
+        clyote_runtime::flat_parts::checkpoint_publication(&loaded, "interrupted", move || {
+            Ok(data.clone())
+        });
+    let manifest = run_checkpointed(
+        &bucket,
+        &loaded,
+        "interrupted",
+        "2026-11-20T09:59:59Z",
+        &mut source,
+        publisher,
+    );
+    assert_eq!(manifest.status, TerminalStatus::Failed);
+
+    bucket.refuse_copies.store(false, Ordering::Relaxed);
+    publish(&bucket, &loaded, &manifest);
+
+    // The full names, not their numbers: one file per window, both of the run's own start.
+    let names = bucket
+        .objects
+        .lock()
+        .unwrap()
+        .0
+        .keys()
+        .filter(|path| path.starts_with("base/data/"))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            format!("{PUBLISHED_DAY}20261120T095959Z-interrup-0000.parquet"),
+            format!("{PUBLISHED_DAY}20261120T095959Z-interrup-0001.parquet"),
+        ]
+    );
+}
+
 #[test]
 fn checkpoint_parquet_parts_are_visible_before_the_next_window_and_survive_failure() {
     const PUBLISHED_DAY: &str = "base/data/flat-parts-run/published-items/dt=2026-11-20/";

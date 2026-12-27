@@ -2279,3 +2279,140 @@ impl PublishedObjectPort for Unlisted<'_> {
         self.inner.delete_published(name, generation, timeout)
     }
 }
+
+// One object, one name for ever.
+
+/// The keys under `data/`, as they are.
+fn data_keys(store: &Store) -> Vec<String> {
+    let under = format!("{BUCKET}/{PREFIX}/data/{CONN}/items/");
+    let fake = store.client().fake();
+    fake.output
+        .keys()
+        .filter_map(|key| key.strip_prefix(&under).map(str::to_owned))
+        .collect()
+}
+
+fn rename(store: &Store, from: &str, to: &str) {
+    let under = format!("{BUCKET}/{PREFIX}/data/{CONN}/items/");
+    let mut fake = store.client().fake();
+    let object = fake.output.remove(&format!("{under}{from}")).unwrap();
+    fake.output.insert(format!("{under}{to}"), object);
+}
+
+fn three_committed(store: &mut Store) {
+    let objects = (0..3).map(|part| stage(store, "r1", part, None)).collect();
+    commit(store, "r1", objects, false);
+}
+
+#[test]
+fn a_cut_publication_is_finished_under_the_label_its_record_holds() {
+    let mut store = store();
+    three_committed(&mut store);
+    let _ = publish_cut(&mut store, 2);
+    assert_eq!(data_keys(&store), ["20261201T100000Z-r1-0000.parquet"]);
+    assert_eq!(
+        record(&mut store, "items")["labels"]["r1/a"],
+        "20261201T100000Z-r1"
+    );
+    // The record of the run says another start now: the name is the one recorded.
+    let path = format!("commits/{CONN}/r1/a.json");
+    let generation = CommitControlPort::read(&mut store, &path, T)
+        .unwrap()
+        .unwrap()
+        .generation;
+    let other = serde_json::to_vec(&json!({"created_at": "2027-01-01T00:00:00Z"})).unwrap();
+    CommitControlPort::compare_and_swap(&mut store, &path, Some(generation), other, T).unwrap();
+
+    publish(&mut store).unwrap();
+
+    assert_eq!(
+        data_keys(&store),
+        [
+            "20261201T100000Z-r1-0000.parquet",
+            "20261201T100000Z-r1-0001.parquet",
+            "20261201T100000Z-r1-0002.parquet",
+        ]
+    );
+    assert_eq!(record(&mut store, "items").get("labels"), None);
+}
+
+#[test]
+fn a_half_done_publication_of_an_earlier_release_is_finished_without_a_second_copy() {
+    let mut store = store();
+    three_committed(&mut store);
+    // Cut after two copies, then spelled as 0.1.3 would have left it: `part-` names, no label,
+    // its record version.
+    let _ = publish_cut(&mut store, 3);
+    rename(
+        &store,
+        "20261201T100000Z-r1-0000.parquet",
+        "part-00000000.parquet",
+    );
+    rename(
+        &store,
+        "20261201T100000Z-r1-0001.parquet",
+        "part-00000001.parquet",
+    );
+    let path = state_path(CONN, "items");
+    let stored = CommitControlPort::read(&mut store, &path, T)
+        .unwrap()
+        .unwrap();
+    let mut earlier: Value = serde_json::from_slice(&stored.bytes).unwrap();
+    earlier.as_object_mut().unwrap().remove("labels");
+    earlier["schema_version"] = json!(3);
+    assert_eq!(earlier["verified"], 0);
+    CommitControlPort::compare_and_swap(
+        &mut store,
+        &path,
+        Some(stored.generation),
+        serde_json::to_vec(&earlier).unwrap(),
+        T,
+    )
+    .unwrap();
+
+    publish(&mut store).unwrap();
+
+    assert_eq!(
+        data_keys(&store),
+        [
+            "20261201T100000Z-r1-0002.parquet",
+            "part-00000000.parquet",
+            "part-00000001.parquet",
+        ]
+    );
+    assert_eq!(record(&mut store, "items")["schema_version"], 5);
+}
+
+#[test]
+fn a_run_with_no_record_of_its_start_stays_pending() {
+    let mut store = store();
+    three_committed(&mut store);
+    let path = format!("commits/{CONN}/r1/a.json");
+    let generation = CommitControlPort::read(&mut store, &path, T)
+        .unwrap()
+        .unwrap()
+        .generation;
+    CommitControlPort::compare_and_swap(&mut store, &path, Some(generation), b"{}".to_vec(), T)
+        .unwrap();
+
+    assert!(publish(&mut store).is_err());
+    assert_eq!(data_keys(&store), Vec::<String>::new());
+}
+
+/// A publication that is cut after one window and a little more gets further at each attempt.
+#[test]
+fn a_publication_that_is_cut_again_and_again_ends() {
+    let mut store = store();
+    let objects = (0..2_500)
+        .map(|part| stage(&mut store, "r1", part, None))
+        .collect();
+    commit(&mut store, "r1", objects, false);
+
+    let mut attempts = 1;
+    while publish_cut(&mut store, 1_100).is_err() {
+        attempts += 1;
+        assert!(attempts <= 4, "no progress");
+    }
+
+    assert_eq!(data_keys(&store).len(), 2_500);
+}
