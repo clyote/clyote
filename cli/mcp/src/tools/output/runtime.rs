@@ -802,6 +802,10 @@ fn run() -> Value {
                     json!({"type": "object", "additionalProperties": string(), "description": "Where each incremental stream began to read; a stream read from the start is not listed."}),
                 ),
                 (
+                    "new_database_file",
+                    json!({"type": "boolean", "description": "This run made the database file: no earlier run is in it."}),
+                ),
+                (
                     "merged_by_file",
                     json!({"type": "array", "items": {"type": "object"}}),
                 ),
