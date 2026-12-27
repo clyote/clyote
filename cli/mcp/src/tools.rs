@@ -315,10 +315,14 @@ fn input_schema(tool: &Tool, effects: bool) -> Value {
             }
             Kind::Choice(choices) => json!({"type": "string", "enum": choices}),
         };
-        // The `plan` of a tool that only writes with `write` does nothing where that is not offered.
+        // The `plan` of a tool that only writes with `write` does nothing where that is not offered,
+        // and neither do the arguments of `run` that no plan takes.
         let idle = !effects
-            && property.name == "plan"
-            && matches!(tool.name, "detect_pagination" | "infer_schema");
+            && match property.name {
+                "plan" => matches!(tool.name, "detect_pagination" | "infer_schema"),
+                "confirm" | "max_runs" | "idempotency_key" => tool.name == "run",
+                _ => false,
+            };
         schema["description"] = Value::from(if idle {
             "No effect."
         } else {
