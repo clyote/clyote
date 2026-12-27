@@ -1021,12 +1021,31 @@ pub(super) fn draft(
     block.config = read_with;
     let streams = chosen_streams(args, &document, prompter, asking, &mut asked)?;
     let url_given = matches!(origin, Origin::Url(_));
+    // A variable somebody named, at a question or with a flag, is one to fill as much as the
+    // default.
+    for (name, reference) in &block.secrets {
+        if let Some(reference) = reference.as_str().filter(|held| held.starts_with("env:"))
+            && !to_fill.iter().any(|value| value.name == *name)
+            && !EnvSecrets::is_set(reference)
+        {
+            to_fill.push(ToFill {
+                role: Role::Source,
+                name: name.clone(),
+                reference: reference.to_owned(),
+            });
+        }
+    }
     // With a reference nobody has given a value yet, there is nothing to read the API with.
-    let mut unset: Vec<String> = to_fill
+    let mut unset: Vec<String> = Vec::new();
+    for value in to_fill
         .iter()
         .filter(|value| !EnvSecrets::is_set(&value.reference))
-        .map(|value| value.variable().to_owned())
-        .collect();
+    {
+        // Two secrets may name one variable: it is asked once.
+        if !unset.iter().any(|held| held == value.variable()) {
+            unset.push(value.variable().to_owned());
+        }
+    }
     if asking && !args.plan && !unset.is_empty() {
         let wanted: Vec<&str> = unset.iter().map(String::as_str).collect();
         let still: Vec<String> = credentials::ask(&args.dir, &wanted, prompter)

@@ -18,7 +18,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - A datetime cursor takes RFC 2822 times, `%a, %d %b %Y %H:%M:%S %z`.
 - `schema` of a transform output is optional: left out, the table has the columns its SQL gives.
 - The guided questions of `create pipeline` ask, for a stream that can read either way, `Each run: everything again, or only what is new?`; everything again stays the default.
-- `create pipeline` of your own API that takes a key does it in one run at a terminal: it asks for the key without showing it and writes it to `.env` (added to `.gitignore`), or waits while you put it there, and then reads the API. A `.env` or `.gitignore` that is a link or cannot be read gets no key, and a `.env` that others could read is closed to them (mode 600).
+- `create pipeline` of your own API that takes a key does it in one run at a terminal: it asks for the key without showing it and writes it to `.env` (added to `.gitignore`), or waits while you put it there, and then reads the API. A `.env` or `.gitignore` that is a link or cannot be read gets no key, and a `.env` that others could read is closed to them (mode 600). A variable you name instead of the one offered, at the question or with `--source-secret`, is asked for in the same way.
 - `create pipeline --from-openapi` of a document that names no `https` server asks for the base URL of the API, or takes it from `--url`, where it wrote a placeholder before.
 - `create pipeline --source` takes the file of an OpenAPI document or the URL of an API, as its question does; it answered that no manifest had that id. The MCP tool `create_pipeline` takes an id only.
 - `create manifest --url http://...` says that the address starts with `http://`, and how to allow one host.

@@ -647,6 +647,51 @@ fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {
     assert!(manifest.contains("path: open/orders"), "{manifest}");
 }
 
+#[cfg(all(feature = "http", feature = "localfs"))]
+#[test]
+fn a_variable_somebody_named_is_asked_for_and_listed_while_it_is_not_set() {
+    // Nothing listens on port 1, and with no key the address is not read at all.
+    const URL: &str = "https://127.0.0.1:1/v1/orders";
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[
+        ("(or type skip)", &["skip"]),
+        ("Write the files without a sample?", &["y"]),
+        ("Destination, or none", &["none"]),
+    ]);
+    let arguments = [
+        "shop",
+        "--url",
+        URL,
+        "--stream",
+        "orders",
+        "--auth",
+        "bearer",
+        "--source-secret",
+        "api_token=env:UNSET_SHOP_KEY",
+    ];
+    let done = create(bare(&bundle, &arguments), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert!(
+        script
+            .asked
+            .iter()
+            .any(|question| question.starts_with("Put UNSET_SHOP_KEY=... in ")),
+        "{:?}",
+        script.asked
+    );
+    let told = script.told.join("\n");
+    assert!(
+        told.contains("The API was not read, as UNSET_SHOP_KEY is not set."),
+        "{told}"
+    );
+    let lines = fill::to_fill_lines(&done);
+    assert!(
+        lines.contains("\n  UNSET_SHOP_KEY  (source api_token)\n"),
+        "{lines}"
+    );
+}
+
 /// The command printed after the questions, run in another folder, writes the same manifest.
 #[cfg(all(feature = "http", feature = "localfs"))]
 #[test]
