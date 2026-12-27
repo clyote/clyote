@@ -56,6 +56,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `create stage` and the guided questions say at once that a transform stage needs a `local` or `gcs` destination.
 - `clyote validate` compares the columns a transform's SQL gives with the columns of its `schema` and names the ones that differ; such a stage, which `run` refused, is no longer reported as valid.
 - MCP: a path that starts with `~` is refused; write it in full.
+- MCP (experimental): `mcp install --keep-agent-files` replaces the entry with `--force` and keeps the agent files you edited; the printed command that lets the agent write uses it in a project.
 - `help --json` lists `registry` in the `reaches` of the commands that can read the published sources; their help and the MCP hints of `validate` and `show_pipeline` say so, and the instructions of the MCP server and the agent skill say to use a published source before writing a manifest.
 
 ### Fixed

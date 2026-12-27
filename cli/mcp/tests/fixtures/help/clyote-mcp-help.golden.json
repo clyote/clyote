@@ -175,6 +175,13 @@
           "help": "Replace or remove an entry or an agent file that differs from what this command writes"
         },
         {
+          "long": "--keep-agent-files",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --force: replace the entry, and keep an agent file that differs from this version"
+        },
+        {
           "long": "--workdir",
           "value_name": "DIR",
           "value_type": "path",

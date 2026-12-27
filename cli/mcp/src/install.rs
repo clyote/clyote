@@ -82,6 +82,9 @@ pub(crate) struct Install {
     client: Option<Client>,
     #[command(flatten)]
     at: Where,
+    /// With --force: replace the entry, and keep an agent file that differs from this version.
+    #[arg(long = "keep-agent-files")]
+    keep_agent_files: bool,
     #[command(flatten)]
     server: ServerOptions,
 }
@@ -893,6 +896,9 @@ fn install(host: &Host, command: &Install) -> Result<Outcome, Failure> {
             files::read(&target).map_err(|message| Failure::new(CONFIG_UNEDITABLE, message))?;
         match existing {
             Some(existing) if existing == *text => {}
+            Some(_) if command.keep_agent_files => {
+                lines.push(format!("Kept {path}, which differs from this version."));
+            }
             Some(_) if !at.force => {
                 lines.push(format!(
                     "Kept {path}, which differs from this version. Add --force to replace it."
@@ -981,6 +987,10 @@ fn let_it_write(host: &Host, client: Client, command: &Install, entry: &Entry) -
     }
     // The entry that is there now differs from the new one.
     args.push("--force".to_owned());
+    // What a person wrote into the agent files of the project stays.
+    if command.at.scope() == Scope::Project {
+        args.push("--keep-agent-files".to_owned());
+    }
     [
         "Your agent can read and check. To let it write and load:".to_owned(),
         format!(
@@ -1145,7 +1155,13 @@ fn notes(client: Client, scope: Scope, entry: &Entry, config: &Config) -> Vec<St
     };
     let mut notes: Vec<String> = scoped.map(str::to_owned).into_iter().collect();
     if !entry.args.iter().any(|arg| arg == "--secret-env") {
-        notes.push("A key, from a variable or a project's `.env`, is used only for a name listed with `--secret-env NAME`: install again with it and --force.".to_owned());
+        let again = match scope {
+            Scope::Project => "--force and --keep-agent-files",
+            Scope::User => "--force",
+        };
+        notes.push(format!(
+            "A key, from a variable or a project's `.env`, is used only for a name listed with `--secret-env NAME`: install again with it and {again}."
+        ));
     }
     if spec.variables_by_hand && !entry.env_names.is_empty() {
         notes.push(format!(
