@@ -12,7 +12,7 @@ use clyote_core::commit::{
     CasResult, CommitError, ListedObject, MAX_POINTER_BYTES, ObjectRef, StagedListing,
     VersionedObject,
 };
-use clyote_core::digest::sha256_hex;
+use clyote_core::digest::{BodyDigest, sha256_hex};
 use clyote_core::execution::{
     ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpTransportOptions,
 };
@@ -21,6 +21,7 @@ use clyote_core::object_failure::{class_of_status, cleanup_failed};
 use clyote_http::{ClientSettings, HttpsClient};
 use clyote_object_store::{ListingFailure, StorageClient, log_unreadable_etag};
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 /// Objects above this size are uploaded as blocks and committed with one Put Block List.
@@ -182,6 +183,13 @@ impl<H: HttpPort + Send> AzureBlobClient<H> {
         max_bytes: usize,
         timeout: Duration,
     ) -> Result<Reply, ExecutionError> {
+        let request = self.signed(call, timeout)?;
+        let response = self.http.send(&request, max_bytes, timeout)?;
+        Ok(rest::reply(response))
+    }
+
+    /// The HTTP request of one call, dated, versioned and carrying the credential.
+    fn signed(&mut self, call: Call, timeout: Duration) -> Result<HttpRequest, ExecutionError> {
         let Call {
             method,
             path,
@@ -215,7 +223,7 @@ impl<H: HttpPort + Send> AzureBlobClient<H> {
                 headers.insert("authorization".to_owned(), format!("Bearer {token}"));
             }
         }
-        let request = HttpRequest {
+        Ok(HttpRequest {
             url: rest::url(
                 &self.endpoint,
                 &path,
@@ -227,9 +235,7 @@ impl<H: HttpPort + Send> AzureBlobClient<H> {
             body,
             json_rpc_id: None,
             transport: HttpTransportOptions::default(),
-        };
-        let response = self.http.send(&request, max_bytes, timeout)?;
-        Ok(rest::reply(response))
+        })
     }
 
     /// Get Blob, with an optional precondition. The reply's body is at most `max_bytes`.
@@ -908,8 +914,8 @@ impl<H: HttpPort + Send> StorageClient for AzureBlobClient<H> {
         }
     }
 
-    /// The generation and size of the object at `object` when it holds exactly `bytes` bytes with
-    /// this SHA-256; `None` when it is absent or differs.
+    /// The generation of the object at `object` when it holds exactly `bytes` bytes with this
+    /// SHA-256; `None` when it is absent or differs. The body is hashed as it arrives, never held.
     fn existing_object(
         &mut self,
         bucket: &str,
@@ -921,20 +927,54 @@ impl<H: HttpPort + Send> StorageClient for AzureBlobClient<H> {
         if timeout.is_zero() {
             return Err(CommitError::StoreFailure);
         }
-        let max_bytes =
-            usize::try_from(bytes.saturating_add(1)).map_err(|_| CommitError::StoreFailure)?;
-        match self.get_blob(bucket, object, Condition::None, max_bytes, timeout) {
-            Ok(reply) if reply.status == 200 => {
-                let generation = generation_of_reply(&reply).ok_or(CommitError::StoreFailure)?;
-                Ok(
-                    (reply.body.len() as u64 == bytes && sha256_hex(&reply.body) == sha256)
-                        .then_some(generation),
-                )
+        // Room for an error reply too, so that a small object does not turn one into "differs".
+        let max_bytes = usize::try_from(bytes.saturating_add(1))
+            .map_err(|_| CommitError::StoreFailure)?
+            .max(SMALL_REPLY_BYTES);
+        let path = self.endpoint.resource_path(bucket, Some(object));
+        let request = self
+            .signed(
+                Call {
+                    method: HttpMethod::Get,
+                    path,
+                    query: Vec::new(),
+                    headers: BTreeMap::new(),
+                    body: None,
+                },
+                timeout,
+            )
+            .map_err(|_| CommitError::StoreFailure)?;
+        let mut response = match self.http.send_streaming(&request, max_bytes, timeout) {
+            Ok(response) if response.status == 200 => response,
+            Ok(response) if response.status == 404 => return Ok(None),
+            // The declared length is already more than the object looked for.
+            Err(ExecutionError::HttpResponseBudget { status: 200 }) => return Ok(None),
+            _ => return Err(CommitError::StoreFailure),
+        };
+        let generation = response
+            .headers
+            .get("etag")
+            .map(String::as_str)
+            .and_then(generation_of_etag)
+            .ok_or(CommitError::StoreFailure)?;
+        let mut digest = BodyDigest::new();
+        let mut size = 0_u64;
+        let mut chunk = [0_u8; 64 * 1024];
+        loop {
+            let read = response
+                .body
+                .read(&mut chunk)
+                .map_err(|_| CommitError::StoreFailure)?;
+            if read == 0 {
+                break;
             }
-            Ok(reply) if reply.kind() == Kind::Missing => Ok(None),
-            Err(ExecutionError::HttpResponseBudget { .. }) => Ok(None),
-            _ => Err(CommitError::StoreFailure),
+            size = size.saturating_add(read as u64);
+            if size > bytes {
+                return Ok(None);
+            }
+            digest.update(&chunk[..read]);
         }
+        Ok((size == bytes && digest.finalize_hex() == sha256).then_some(generation))
     }
 
     /// The bytes of exactly `generation`, or `None` when that ETag is no longer the blob's.

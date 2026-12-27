@@ -1,5 +1,5 @@
 use super::*;
-use clyote_core::execution::HttpResponse;
+use clyote_core::execution::{HttpResponse, HttpStreamResponse};
 use std::collections::VecDeque;
 
 const ACCOUNT: &str = "exampleacct";
@@ -582,4 +582,66 @@ fn a_generation_read_returns_the_bytes_of_that_generation_only() {
 #[test]
 fn messages_name_the_client_by_its_location_scheme() {
     assert_eq!(fake_client(vec![]).location_scheme(), "azure-blob://");
+}
+
+/// A port whose reads of a body are only streams: `length` zero bytes, and `send` fails.
+struct Streaming {
+    length: u64,
+}
+
+impl HttpPort for Streaming {
+    fn send(
+        &mut self,
+        _request: &HttpRequest,
+        _max_bytes: usize,
+        _timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        Err(ExecutionError::Http)
+    }
+
+    fn send_streaming(
+        &mut self,
+        _request: &HttpRequest,
+        _max_bytes: usize,
+        _timeout: Duration,
+    ) -> Result<HttpStreamResponse, ExecutionError> {
+        Ok(HttpStreamResponse {
+            status: 200,
+            headers: BTreeMap::from([("etag".to_owned(), ETAG_42.to_owned())]),
+            body: Box::new(std::io::repeat(0).take(self.length)),
+        })
+    }
+}
+
+#[test]
+fn an_existing_object_is_hashed_as_it_arrives_and_never_held_whole() {
+    let length = 4 * 1024 * 1024;
+    let digest = sha256_hex(&vec![0; 4 * 1024 * 1024]);
+    let mut client = AzureBlobClient::with_http(
+        Streaming { length },
+        BlobEndpoint::public(ACCOUNT).unwrap(),
+        BlobCredential::shared_key(ACCOUNT, KEY).unwrap(),
+    );
+    let mut found =
+        |bytes, sha256: &str| client.existing_object(CONTAINER, "object", bytes, sha256, LONG);
+    assert_eq!(found(length, &digest), Ok(Some(42)));
+    assert_eq!(found(length, &sha256_hex(b"abc")), Ok(None));
+    assert_eq!(found(length - 1, &digest), Ok(None));
+    assert_eq!(found(length + 1, &digest), Ok(None));
+}
+
+#[test]
+fn an_error_answer_is_not_read_as_an_object_that_differs() {
+    let sha256 = sha256_hex(b"abc");
+    let mut client = fake_client(vec![
+        answer(404, &[], BLOB_NOT_FOUND),
+        answer(503, &[], "<Error><Code>ServerBusy</Code></Error>"),
+        Err(ExecutionError::HttpResponseBudget { status: 503 }),
+        Err(ExecutionError::HttpResponseBudget { status: 200 }),
+    ]);
+    let mut found = || client.existing_object(CONTAINER, "object", 3, &sha256, LONG);
+    assert_eq!(found(), Ok(None));
+    assert_eq!(found(), Err(CommitError::StoreFailure));
+    assert_eq!(found(), Err(CommitError::StoreFailure));
+    assert_eq!(found(), Ok(None));
 }
