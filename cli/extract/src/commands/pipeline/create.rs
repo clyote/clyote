@@ -113,6 +113,10 @@ pub(crate) struct CreateArgs {
     /// where the list is under it.
     #[arg(long = "stream", value_name = "NAME[:MODE]")]
     stream: Vec<String>,
+    /// The `NAME=PATH` given with --url, of which `stream` keeps the name: the command that says
+    /// the same again needs both.
+    #[arg(skip)]
+    stream_path: Option<String>,
     /// Select every static stream (also the default).
     #[arg(long, conflicts_with = "stream")]
     all: bool,

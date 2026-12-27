@@ -574,6 +574,7 @@ fn draft_from_url(
     };
     let (base_url, path) = match declared {
         Some((name, path)) => {
+            args.stream_path = args.stream.first().cloned();
             args.stream = vec![name];
             (url.to_owned(), path)
         }
@@ -808,10 +809,40 @@ fn chosen_streams(
     Ok(if named.is_empty() { declared } else { named })
 }
 
+/// Asks which list of the response holds the records, and keeps the answer among the flags, so
+/// the command that says the same again has it.
+pub(super) fn which_list(
+    args: &mut CreateArgs,
+    fields: &[String],
+    prompter: &mut dyn Prompter,
+) -> Result<String, Vec<Problem>> {
+    let field = ask(
+        prompter,
+        &format!(
+            "Which field holds the records: {}? [{}]",
+            fields.join(", "),
+            fields[0]
+        ),
+        "The response has more than one list: name the one whose items are the records.",
+        "--records-path",
+        |answer| match answer {
+            "" => Ok(fields[0].clone()),
+            field if fields.iter().any(|known| known == field) => Ok(field.to_owned()),
+            written => Err(or_near(
+                "not a field of the list",
+                written,
+                fields.iter().map(String::as_str),
+            )),
+        },
+    )?;
+    args.records_path = Some(field.clone());
+    Ok(field)
+}
+
 /// Read the draft once, find where the records are, how the API pages and what a record holds, and
 /// show a sample. Each step says what it tried and found.
 fn look_at_the_api(
-    args: &CreateArgs,
+    args: &mut CreateArgs,
     scratch: &Scratch,
     block: &Block,
     streams: &[String],
@@ -834,25 +865,7 @@ fn look_at_the_api(
     if url_given && args.records_path.is_none() {
         let field = match records_field(&page.body) {
             Ok(field) => field,
-            Err(fields) if asking => Some(ask(
-                prompter,
-                &format!(
-                    "Which field holds the records: {}? [{}]",
-                    fields.join(", "),
-                    fields[0]
-                ),
-                "The response has more than one list: name the one whose items are the records.",
-                "--records-path",
-                |answer| match answer {
-                    "" => Ok(fields[0].clone()),
-                    field if fields.iter().any(|known| known == field) => Ok(field.to_owned()),
-                    written => Err(or_near(
-                        "not a field of the list",
-                        written,
-                        fields.iter().map(String::as_str),
-                    )),
-                },
-            )?),
+            Err(fields) if asking => Some(which_list(args, &fields, prompter)?),
             Err(fields) => {
                 return Err(missing(
                     "/extract/streams",
@@ -1027,9 +1040,11 @@ pub(super) fn draft(
         unset = still;
     }
     if unset.is_empty() {
+        let given = args.records_path.is_some();
         look_at_the_api(
             args, &scratch, &block, &streams, url_given, prompter, asking,
         )?;
+        asked |= !given && args.records_path.is_some();
     } else {
         prompter.tell(&format!(
             "The API was not read, as {} is not set. Once it is, check `records_path` in the manifest and run `{CLI} detect pagination {id}` and `{CLI} infer schema {id}`.",

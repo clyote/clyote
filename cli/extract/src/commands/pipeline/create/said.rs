@@ -16,6 +16,23 @@ pub(crate) fn quote(text: &str) -> String {
     }
 }
 
+/// `NAME=VALUE` of a header as it may be printed: a value that is a credential is left to fill in.
+fn shown_header(header: &str) -> String {
+    let Some((name, value)) = header.split_once('=') else {
+        return "NAME=VALUE".to_owned();
+    };
+    let scheme = value.split_whitespace().next().unwrap_or_default();
+    if clyote_core::authoring::credential_name(name)
+        || ["bearer", "basic"]
+            .iter()
+            .any(|known| scheme.eq_ignore_ascii_case(known))
+    {
+        format!("{name}=VALUE")
+    } else {
+        header.to_owned()
+    }
+}
+
 /// The dotted leaves of a config map, as `name=value` flag texts.
 pub(super) fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
     for (key, value) in map {
@@ -75,6 +92,9 @@ pub(super) fn so_far(
                     parts.push(format!("{flag} {}", quote(given)));
                 }
             }
+            for header in &args.header {
+                parts.push(format!("--header {}", quote(&shown_header(header))));
+            }
         }
         Some(guided::Origin::OpenApi(location)) => {
             parts.push(format!("--from-openapi {}", shown(location)));
@@ -122,7 +142,12 @@ pub(super) fn so_far(
         }
     }
     for stream in &args.stream {
-        parts.push(format!("--stream {}", quote(stream)));
+        let with_path = args.stream_path.as_deref().filter(|given| {
+            given
+                .split_once('=')
+                .is_some_and(|(name, _)| name == stream)
+        });
+        parts.push(format!("--stream {}", quote(with_path.unwrap_or(stream))));
     }
     if let Some(mode) = &args.mode {
         parts.push(format!("--mode {mode}"));

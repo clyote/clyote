@@ -601,6 +601,91 @@ fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {
     assert!(manifest.contains("path: open/orders"), "{manifest}");
 }
 
+/// The command printed after the questions, run in another folder, writes the same manifest.
+#[cfg(all(feature = "http", feature = "localfs"))]
+#[test]
+fn the_command_that_says_the_same_reads_the_same_address() {
+    let script = || {
+        Script::new(&[
+            ("Write the files without a sample?", &["y"]),
+            ("Destination, or none", &["none"]),
+        ])
+    };
+    let first = Bundle::new();
+    let given = [
+        "shop",
+        "--url",
+        "https://127.0.0.1:1/v1",
+        "--stream",
+        "orders=/orders",
+        "--header",
+        "Accept=application/json",
+    ];
+    let done = create(bare(&first, &given), &mut script(), true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let command = done.equivalent.expect("the equivalent command is printed");
+    assert!(
+        command.contains(" --stream orders=/orders ")
+            && command.contains(" --header Accept=application/json "),
+        "{command}"
+    );
+
+    let second = Bundle::new();
+    let argv = command
+        .strip_prefix("clyote create pipeline ")
+        .expect("the command of this program")
+        .replace(
+            &first.0.display().to_string(),
+            &second.0.display().to_string(),
+        );
+    // Without `--yes` the one question left, the sample that cannot be read, is asked again.
+    let args = Wrapper::parse_from(
+        std::iter::once("create").chain(argv.split(' ').filter(|word| *word != "--yes")),
+    )
+    .args;
+    create(args, &mut script(), true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let manifest = |bundle: &Bundle| {
+        std::fs::read_to_string(bundle.0.join("manifests/shop/manifest.yaml")).unwrap()
+    };
+    assert_eq!(manifest(&first), manifest(&second));
+}
+
+/// The list chosen at the question is in the command, and a credential of a header is not.
+#[test]
+fn the_command_holds_the_list_chosen_and_no_credential_of_a_header() {
+    let bundle = Bundle::new();
+    let mut args = bare(
+        &bundle,
+        &[
+            "shop",
+            "--url",
+            "https://api.example.test/v1/orders",
+            "--header",
+            "X-Api-Key=made-up-value",
+            "--header",
+            "X-Trace=Bearer made-up-token",
+        ],
+    );
+    let mut script = Script::new(&[("Which field holds the records", &["items"])]);
+    let fields = ["data".to_owned(), "items".to_owned()];
+    let chosen = guided::which_list(&mut args, &fields, &mut script)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert_eq!(chosen, "items");
+    let origin = guided::Origin::Url("https://api.example.test/v1/orders".to_owned());
+    let none = Block::default();
+    let command = said::so_far(&args, Some(&origin), &none, &none);
+    assert!(command.contains(" --records-path items "), "{command}");
+    assert!(
+        command.contains("--header X-Api-Key=VALUE --header X-Trace=VALUE"),
+        "{command}"
+    );
+    assert!(!command.contains("made-up"), "{command}");
+}
+
 #[test]
 fn a_url_splits_into_its_base_and_the_path_of_its_list() {
     for (url, base, path) in [
