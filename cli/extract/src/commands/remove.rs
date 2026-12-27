@@ -254,13 +254,15 @@ fn report(removal: &Removal, plan: bool, json: bool) {
 }
 
 fn carry_out(removal: &Removal) -> Result<(), Refusal> {
-    if let Some(Unpin { path, key }) = &removal.unpin {
-        let _project = lock_project(path.parent().unwrap_or_else(|| Path::new(".")));
-        if let Some(text) = without_pin(path, key)? {
-            replace(path, &text)
-                .map_err(|error| refused(format!("cannot write {}: {error}", path.display())))?;
-        }
-    }
+    // Held from the first file to the pin, and the lock read before any file goes.
+    let _project = removal
+        .unpin
+        .as_ref()
+        .and_then(|unpin| lock_project(unpin.path.parent()?));
+    let unpinned = match &removal.unpin {
+        Some(Unpin { path, key }) => without_pin(path, key)?.map(|text| (path, text)),
+        None => None,
+    };
     for (path, text) in &removal.rewrite {
         replace(path, text)
             .map_err(|error| refused(format!("cannot write {}: {error}", path.display())))?;
@@ -272,6 +274,11 @@ fn carry_out(removal: &Removal) -> Result<(), Refusal> {
     for folder in &removal.folders {
         // Fails when something is left in it, which is what is wanted.
         let _ = std::fs::remove_dir(folder);
+    }
+    // The pin goes last: a removal that stops midway leaves it, and a download is still held to it.
+    if let Some((path, text)) = unpinned {
+        replace(path, &text)
+            .map_err(|error| refused(format!("cannot write {}: {error}", path.display())))?;
     }
     Ok(())
 }
@@ -784,26 +791,16 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
 /// The lock file without the entry `key`, when it has one. A lock that is there and cannot be
 /// read refuses: its pin would stay without a word.
 fn without_pin(lock_path: &Path, key: &str) -> Result<Option<String>, Refusal> {
-    let unreadable = || {
-        refused(format!(
-            "{} cannot be read, so the pin of {key} cannot be removed: fix or delete the lock \
-             first.",
-            lock_path.display()
-        ))
+    let base = lock_path.parent().unwrap_or_else(|| Path::new(""));
+    let held = official::lock(base).map_err(|unread| refused(unread.message.to_owned()))?;
+    let Some(mut lock) = held else {
+        return Ok(None);
     };
-    let bytes = match std::fs::read(lock_path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(unreadable()),
-    };
-    let mut lock: Value = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
     let mut found = false;
     for section in ["manifests", "files"] {
-        let Some(entries) = lock.get_mut(section) else {
-            continue;
-        };
-        let entries = entries.as_object_mut().ok_or_else(unreadable)?;
-        found |= entries.remove(key).is_some();
+        if let Some(entries) = lock.get_mut(section).and_then(Value::as_object_mut) {
+            found |= entries.remove(key).is_some();
+        }
     }
     if !found {
         return Ok(None);

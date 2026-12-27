@@ -110,6 +110,44 @@ fn text_of(lock: &Value) -> String {
     )
 }
 
+/// Adds the line `product.lock` lacks for a version the project at `bundle` holds and that was
+/// just verified, as a download does: a lock left out of a commit, or a command that stopped
+/// between the files and the lock. The answer says what was done. A published config is left as
+/// it was published, and with downloads off the line is only named.
+pub(crate) fn pin_held(bundle: &Path, official: &Official) -> Option<String> {
+    if official::never_downloads() || published_config(bundle) {
+        return None;
+    }
+    let _project = lock_project(bundle);
+    let held = official::lock(bundle).ok()?;
+    let key = official.key();
+    if held
+        .as_ref()
+        .is_some_and(|lock| lock["files"][key.as_str()].is_object())
+    {
+        return None;
+    }
+    let file = official::LOCK_FILE;
+    if switched_off() {
+        return Some(format!(
+            "{file} keeps no line for {key}, and nothing is written with {}=off.",
+            env::SOURCES_DOWNLOAD
+        ));
+    }
+    let files = held_files(bundle, official)?;
+    let mut lock = held.unwrap_or_else(new_lock);
+    pin(&mut lock, official, &files);
+    let beside = bundle.join(format!(".{file}.{}", std::process::id()));
+    let written = std::fs::write(&beside, text_of(&lock))
+        .and_then(|()| std::fs::rename(&beside, bundle.join(file)));
+    Some(if written.is_ok() {
+        format!("{file} had no line for {key}: added it. Commit the file.")
+    } else {
+        let _ = std::fs::remove_file(&beside);
+        format!("{file} keeps no line for {key} and could not be written.")
+    })
+}
+
 /// Gives the loader the way to the registry. Every surface calls it once, before it loads a
 /// Pipeline.
 pub(crate) fn install() {
@@ -204,6 +242,15 @@ fn bring(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
     }
 }
 
+/// The version of `official` brought into `bundle`, a copy that is looked at and thrown away:
+/// nothing is said of it.
+pub(crate) fn bring_into_copy(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
+    if switched_off() {
+        return Err(official::missing(official));
+    }
+    download::bring(bundle, official)
+}
+
 /// The refusal of a download that failed: the file that is missing, and why.
 fn refusal(official: &Official, code: &'static str, why: &str) -> Diagnostic {
     let (manifest, key) = (official.manifest(), official.key());
@@ -251,7 +298,6 @@ mod download {
     use clyote_core::Diagnostic;
     use clyote_core::official::{self, LOCK_FILE};
     use clyote_runtime::telemetry::record_start_failure;
-    use serde_json::Value;
     use std::sync::PoisonError;
 
     /// The download under the span `clyote.source.pull`: a failure ends it with the code, counts
@@ -268,7 +314,7 @@ mod download {
         let done = fetch(bundle, official, &request);
         let failed = match &done {
             Ok(()) => None,
-            Err(Failure::Edited(diagnostic)) => Some(diagnostic.code),
+            Err(Failure::Project(diagnostic)) => Some(diagnostic.code),
             Err(Failure::Refused(refusal)) => Some(refusal.code),
         };
         match &done {
@@ -280,7 +326,7 @@ mod download {
             .unwrap_or_else(PoisonError::into_inner)
             .push(Pull { started, failed });
         done.map_err(|failure| match failure {
-            Failure::Edited(diagnostic) => diagnostic,
+            Failure::Project(diagnostic) => diagnostic,
             Failure::Refused(refused) => {
                 clyote_runtime::log::emit(&source_pull::failure_event(Some(&request), &refused));
                 record_start_failure(refused.class());
@@ -290,8 +336,9 @@ mod download {
     }
 
     enum Failure {
-        /// The project holds another file under the name of a published one.
-        Edited(Diagnostic),
+        /// The project says no: another file under the name of a published one, or a
+        /// `product.lock` that cannot be read.
+        Project(Diagnostic),
         Refused(Refusal),
     }
 
@@ -318,10 +365,11 @@ mod download {
         })?;
         // From here to the lock file, one command at a time.
         let _project = lock_project(bundle);
-        let differs = published
-            .files
-            .iter()
-            .any(|file| official::differs_from_lock(bundle, official, &file.name, &file.sha256));
+        let mut differs = false;
+        for file in &published.files {
+            differs |= official::differs_from_lock(bundle, official, &file.name, &file.sha256)
+                .map_err(Failure::Project)?;
+        }
         if differs {
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-HASH-MISMATCH",
@@ -346,7 +394,7 @@ mod download {
             let path = format!("{folder}/{}", file.name);
             match std::fs::read(bundle.join(&path)) {
                 Ok(held) if held == file.bytes => {}
-                Ok(_) => return Err(Failure::Edited(official::edited(official, &path))),
+                Ok(_) => return Err(Failure::Project(official::edited(official, &path))),
                 Err(_) => wanted.push((&file.name, &file.bytes)),
             }
         }
@@ -355,18 +403,13 @@ mod download {
         Ok(())
     }
 
-    /// Adds the digests to `product.lock`, which is made when the project has none. A lock that
-    /// is not readable is left as it is.
-    fn keep(bundle: &Path, official: &Official, published: &Published) -> Result<(), Refusal> {
-        let mut lock = match std::fs::read(bundle.join(LOCK_FILE)) {
-            Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(lock) if lock["manifests"].is_object() => lock,
-                _ => return Ok(()),
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => new_lock(),
-            Err(_) => return Ok(()),
-        };
+    /// Adds the digests to `product.lock`, which is made when the project has none.
+    fn keep(bundle: &Path, official: &Official, published: &Published) -> Result<(), Failure> {
+        let mut lock = official::lock(bundle)
+            .map_err(Failure::Project)?
+            .unwrap_or_else(new_lock);
         pin(&mut lock, official, &digests(published));
-        source_pull::install(bundle, &[(LOCK_FILE, text_of(&lock).as_bytes())])
+        source_pull::install(bundle, &[(LOCK_FILE, text_of(&lock).as_bytes())])?;
+        Ok(())
     }
 }

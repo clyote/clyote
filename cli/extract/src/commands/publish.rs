@@ -9,7 +9,7 @@ use std::process::{Command, ExitCode};
 
 use clap::Subcommand;
 use clyote_core::config_versions::{ConfigStore, Files, Outcome, StoreError, Version, digest};
-use clyote_core::official::{self, SourceName};
+use clyote_core::official::{self, Official, SourceName};
 use clyote_core::product::env;
 use clyote_runtime::config_location::{
     self, LOCATION_INVALID, Location, Refusal, refusal_of, short,
@@ -315,7 +315,7 @@ fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
         location,
         mut store,
     } = open(args.to.as_deref(), PUBLISH_OPTIONS).map_err(|refusal| refusal.exit(json))?;
-    bring_sources(&args.dir).map_err(|refused| {
+    let not_published = |refused: clyote_core::Diagnostic| {
         super::validate::refuse(&clyote_core::ValidationFailure(vec![refused]), json);
         Refusal::new(
             PUBLISH_INVALID,
@@ -323,9 +323,30 @@ fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
                 .to_owned(),
         )
         .exit(json)
-    })?;
-    let collected = files::collect(&args.dir)
-        .map_err(|message| Refusal::new(FILE_REFUSED, message).exit(json))?;
+    };
+    let refused_file = |message: String| Refusal::new(FILE_REFUSED, message).exit(json);
+    let mut would_bring = Vec::new();
+    let collected = if args.plan {
+        let lacking = lacking_sources(&args.dir).map_err(not_published)?;
+        let mut collected = files::collect(&args.dir).map_err(refused_file)?;
+        if !lacking.is_empty() {
+            collected.files = with_sources(
+                &args.dir,
+                &collected.files,
+                &lacking,
+                super::official::bring_into_copy,
+            )
+            .map_err(|failure| match failure {
+                Unbrought::Source(refused) => not_published(*refused),
+                Unbrought::File(message) => refused_file(message),
+            })?;
+            would_bring = lacking;
+        }
+        collected
+    } else {
+        bring_sources(&args.dir).map_err(not_published)?;
+        files::collect(&args.dir).map_err(refused_file)?
+    };
     validate(&collected.files, json)?;
     let current = match store.read(None) {
         Ok(publication) => Some(publication),
@@ -348,6 +369,13 @@ fn publish(args: &ConfigArgs, json: bool) -> Result<Report, ExitCode> {
         left_out: collected.left_out,
         notes: local_destinations(&collected.files),
     };
+    report.notes.extend(would_bring.iter().map(|official| {
+        format!(
+            "{} is not in the project: a publication downloads it into {}/ first.",
+            official.key(),
+            official.folder()
+        )
+    }));
     if current
         .as_ref()
         .is_some_and(|current| current.version.digest == report.digest)
@@ -454,15 +482,15 @@ fn roll_back(args: &ConfigArgs, number: u64, json: bool) -> Result<Report, ExitC
     Ok(report)
 }
 
-/// Every published version the pipelines of the project name, brought when it is missing and
-/// checked against `product.lock`, so that what is published holds it and a run reads no other.
-fn bring_sources(folder: &Path) -> Result<(), clyote_core::Diagnostic> {
+/// The published versions the Pipelines of the project at `folder` name, each once.
+fn named_sources(folder: &Path) -> Vec<Official> {
     let pipelines = folder.join(PIPELINES);
     let in_folders = std::fs::read_dir(&pipelines)
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.path().join("pipeline.yaml"));
+    let mut found: Vec<Official> = Vec::new();
     for file in in_folders.chain(flat_pipelines(&pipelines).into_values()) {
         let Ok(mut document) = clyote_core::read_document_value(&file, "pipeline") else {
             continue;
@@ -473,11 +501,72 @@ fn bring_sources(folder: &Path) -> Result<(), clyote_core::Diagnostic> {
         let named = document["source"]["manifest"]
             .as_str()
             .map(official::source_name);
-        if let Some(SourceName::Official(official)) = named {
-            official::ensure(folder, &official)?;
+        if let Some(SourceName::Official(official)) = named
+            && !found.contains(&official)
+        {
+            found.push(official);
         }
     }
+    found
+}
+
+/// Every published version the pipelines of the project name, brought when it is missing and
+/// checked against `product.lock`, so that what is published holds it and a run reads no other.
+fn bring_sources(folder: &Path) -> Result<(), clyote_core::Diagnostic> {
+    for official in named_sources(folder) {
+        official::ensure(folder, &official)?;
+    }
     Ok(())
+}
+
+/// The versions `--plan` finds missing; the ones the project holds are checked.
+fn lacking_sources(folder: &Path) -> Result<Vec<Official>, clyote_core::Diagnostic> {
+    let mut lacking = Vec::new();
+    for official in named_sources(folder) {
+        if official::held(folder, &official) {
+            official::verify(folder, &official)?;
+        } else {
+            lacking.push(official);
+        }
+    }
+    Ok(lacking)
+}
+
+/// Why `--plan` cannot say what a publication would hold.
+enum Unbrought {
+    Source(Box<clyote_core::Diagnostic>),
+    File(String),
+}
+
+/// The files a publication of `folder` would hold once the `lacking` versions are in it. They are
+/// brought into a copy of `files`, which goes with this call: `--plan` writes nothing.
+fn with_sources(
+    folder: &Path,
+    files: &Files,
+    lacking: &[Official],
+    bring: impl Fn(&Path, &Official) -> Result<(), clyote_core::Diagnostic>,
+) -> Result<Files, Unbrought> {
+    let unwritable = |_| Unbrought::File("the plan needs a temporary folder.".to_owned());
+    let copy = Scratch::with(files).map_err(unwritable)?;
+    // The lock of the project holds the download to what it keeps.
+    match std::fs::read(folder.join(official::LOCK_FILE)) {
+        Ok(lock) => std::fs::write(copy.0.join(official::LOCK_FILE), lock).map_err(unwritable)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => {
+            return Err(Unbrought::File(format!(
+                "{} cannot be read.",
+                official::LOCK_FILE
+            )));
+        }
+    }
+    for official in lacking {
+        bring(&copy.0, official)
+            .and_then(|()| official::verify(&copy.0, official))
+            .map_err(|refused| Unbrought::Source(Box::new(refused)))?;
+    }
+    files::collect(&copy.0)
+        .map(|collected| collected.files)
+        .map_err(Unbrought::File)
 }
 
 /// A note for each pipeline that a run would refuse to take from a published version.

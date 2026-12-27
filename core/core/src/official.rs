@@ -23,6 +23,8 @@ pub const EDITED: &str = "CLY-SOURCE-OFFICIAL-EDITED";
 pub const MISSING: &str = "CLY-SOURCE-OFFICIAL-MISSING";
 /// The code of `official:<id>` with no version in a Pipeline.
 pub const UNVERSIONED: &str = "CLY-SOURCE-OFFICIAL-UNVERSIONED";
+/// The code of a `product.lock` that is there and cannot be read as one.
+pub const LOCK_INVALID: &str = "CLY-SOURCE-LOCK-INVALID";
 
 /// One version of a published source.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -209,40 +211,91 @@ pub fn held(bundle: &Path, official: &Official) -> bool {
     })
 }
 
-/// The SHA-256 `product.lock` keeps of each file of the version, by name; `None` for a lock of
-/// an earlier form, which keeps the manifest alone.
-#[must_use]
-pub fn locked_files(
-    bundle: &Path,
-    official: &Official,
-) -> Option<std::collections::BTreeMap<String, String>> {
-    let bytes = crate::candidate::read(&bundle.join(LOCK_FILE)).ok()?;
-    let lock: Value = serde_json::from_slice(&bytes).ok()?;
-    let files = lock["files"][official.key().as_str()].as_object()?;
-    Some(
-        files
-            .iter()
-            .map(|(name, digest)| (name.clone(), digest.as_str().unwrap_or_default().to_owned()))
-            .collect(),
+/// What `product.lock` of the project at `bundle` keeps; `None` when the project has none, which
+/// is a first use.
+///
+/// # Errors
+/// The file is there, and cannot be read or is not a lock.
+pub fn lock(bundle: &Path) -> Result<Option<Value>, Diagnostic> {
+    let path = bundle.join(LOCK_FILE);
+    match crate::candidate::read(&path) {
+        Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .filter(is_lock)
+            .map(Some)
+            .ok_or_else(|| lock_invalid(&path)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(lock_invalid(&path)),
+    }
+}
+
+/// `manifests` maps a name to a digest, and `files`, which an earlier form lacks, a version to the
+/// digests of its files.
+fn is_lock(lock: &Value) -> bool {
+    let digests = |value: &Value| {
+        value
+            .as_object()
+            .is_some_and(|map| map.values().all(Value::is_string))
+    };
+    digests(&lock["manifests"])
+        && lock.get("files").is_none_or(|files| {
+            files
+                .as_object()
+                .is_some_and(|map| map.values().all(digests))
+        })
+}
+
+fn lock_invalid(path: &Path) -> Diagnostic {
+    diagnostic(
+        LOCK_INVALID,
+        "pipeline",
+        "/source/manifest",
+        dynamic_message(
+            format!(
+                "{} is there but cannot be read as a lock file: restore it from version control.",
+                path.display()
+            ),
+            "product.lock is there but cannot be read as a lock file: restore it from version control.",
+        ),
     )
+}
+
+/// The SHA-256 `lock` keeps of each file of the version, by name; `None` for a lock of an earlier
+/// form, which keeps the manifest alone.
+fn kept_files<'a>(
+    lock: &'a Value,
+    official: &Official,
+) -> Option<&'a serde_json::Map<String, Value>> {
+    lock["files"][official.key().as_str()].as_object()
+}
+
+/// Whether `lock` keeps another digest than `digest` for the file `name` of the version, or keeps
+/// the files of the version and not this one.
+fn differs(lock: &Value, official: &Official, name: &str, digest: &str) -> bool {
+    let other = |kept: &Value| kept.as_str() != Some(digest);
+    let manifest = &lock["manifests"][official.key().as_str()];
+    name == "manifest.yaml" && !manifest.is_null() && other(manifest)
+        || kept_files(lock, official).is_some_and(|files| files.get(name).is_none_or(other))
 }
 
 /// Whether `product.lock` keeps another digest than `digest` for the file `name` of the version,
 /// or keeps the files of the version and not this one.
-#[must_use]
-pub fn differs_from_lock(bundle: &Path, official: &Official, name: &str, digest: &str) -> bool {
-    let kept = |kept: Option<String>| kept.is_some_and(|kept| kept != digest);
-    name == "manifest.yaml" && kept(locked(bundle, official))
-        || locked_files(bundle, official)
-            .is_some_and(|files| files.get(name).is_none_or(|kept| kept != digest))
+///
+/// # Errors
+/// `product.lock` is there and cannot be read.
+pub fn differs_from_lock(
+    bundle: &Path,
+    official: &Official,
+    name: &str,
+    digest: &str,
+) -> Result<bool, Diagnostic> {
+    Ok(lock(bundle)?.is_some_and(|lock| differs(&lock, official, name, digest)))
 }
 
 /// The SHA-256 `product.lock` keeps of the manifest of the version.
 #[must_use]
 pub fn locked(bundle: &Path, official: &Official) -> Option<String> {
-    let bytes = crate::candidate::read(&bundle.join(LOCK_FILE)).ok()?;
-    let lock: Value = serde_json::from_slice(&bytes).ok()?;
-    lock["manifests"][official.key().as_str()]
+    lock(bundle).ok()??["manifests"][official.key().as_str()]
         .as_str()
         .map(str::to_owned)
 }
@@ -251,23 +304,24 @@ pub fn locked(bundle: &Path, official: &Official) -> Option<String> {
 /// record beside them, and the ones `product.lock` keeps.
 ///
 /// # Errors
-/// A file was changed; the message names it and says what to do.
+/// A file was changed, or `product.lock` cannot be read; the message says what to do.
 pub fn verify(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
     let Some(files) = recorded(bundle, official) else {
         return Err(missing(official));
     };
+    let kept = lock(bundle)?.unwrap_or_default();
     let folder = official.folder();
     for (name, digest) in &files {
         let path = format!("{folder}/{name}");
         let bytes = crate::candidate::read(&bundle.join(&path)).map_err(|_| missing(official))?;
         let found = crate::digest::sha256_hex(&bytes);
-        if found != *digest || differs_from_lock(bundle, official, name, &found) {
+        if found != *digest || differs(&kept, official, name, &found) {
             return Err(edited(official, &path));
         }
     }
     // A record that no longer lists a file the lock keeps was changed too.
     let listed = |name: &String| files.iter().any(|(known, _)| known == name);
-    if locked_files(bundle, official).is_some_and(|kept| !kept.keys().all(listed)) {
+    if kept_files(&kept, official).is_some_and(|kept| !kept.keys().all(listed)) {
         return Err(edited(official, &format!("{folder}/{RECORD_FILE}")));
     }
     Ok(())
@@ -278,6 +332,8 @@ pub fn verify(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
 /// # Errors
 /// They cannot be had, or one was changed.
 pub fn ensure(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
+    // A lock that cannot be read stops before anything is downloaded.
+    lock(bundle)?;
     if !held(bundle, official) {
         match REGISTRY.get() {
             Some(registry) => (registry.bring)(bundle, official)?,

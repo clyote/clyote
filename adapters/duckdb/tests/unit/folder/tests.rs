@@ -60,13 +60,20 @@ fn a_relative_path_is_read_from_the_pipelines_folder() {
 fn a_path_from_the_home_directory_is_written_out() {
     assert_eq!(in_home(Some("/srv/a"), "~/x.duckdb"), "/srv/a/x.duckdb");
     assert_eq!(in_home(Some("/srv/a"), "~"), "/srv/a");
-    // As DuckDB reads it: the text after the `~` follows the home directory.
-    assert_eq!(in_home(Some("/srv/a"), "~x.duckdb"), "/srv/ax.duckdb");
+    // Only `~` alone or before a separator is the home directory.
+    for name in ["~x.duckdb", "~bob/x.duckdb"] {
+        assert_eq!(in_home(Some("/srv/a"), name), name);
+    }
     assert_eq!(in_home(Some("/srv/a"), "data/~x"), "data/~x");
     assert_eq!(in_home(None, "~/x.duckdb"), "~/x.duckdb");
     assert_eq!(in_home(Some(""), "~/x.duckdb"), "~/x.duckdb");
 
     let folders = Folders::new("home");
+    // Bound to the Pipeline's folder, so that DuckDB is not given a path it would expand.
+    assert_eq!(
+        folders.bound("~x.duckdb"),
+        Ok(folders.expected("~x.duckdb"))
+    );
     let written = from_home("~/shop.duckdb").into_owned();
     assert!(!written.starts_with('~'), "{written}");
     assert_eq!(folders.bound("~/shop.duckdb"), Ok(Some(written.clone())));

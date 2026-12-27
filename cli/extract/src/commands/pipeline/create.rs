@@ -1177,7 +1177,8 @@ fn create(
                 downloaded.as_ref(),
             ),
         );
-        install::publish(&args.dir, &files).map_err(refused)?;
+        let version = downloaded.as_ref().and(manifest_relative.parent());
+        install::publish_with_version(&args.dir, &files, version).map_err(refused)?;
         None
     };
     // A source written from an address or a document is said with it: its id means nothing in

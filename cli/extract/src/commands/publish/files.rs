@@ -96,13 +96,19 @@ pub(super) fn collect(folder: &Path) -> Result<Collected, String> {
     // Only beside published manifests, which it pins: a project with none publishes what an
     // earlier release reads.
     let lock = project.root.join(LOCK_FILE);
-    if found.files.keys().any(|path| path.starts_with(PUBLISHED))
-        && let Ok(metadata) = lock.symlink_metadata()
-    {
-        if metadata.is_symlink() {
-            project.inside(&lock, LOCK_FILE)?;
+    if found.files.keys().any(|path| path.starts_with(PUBLISHED)) {
+        match lock.symlink_metadata() {
+            Ok(metadata) => {
+                if metadata.is_symlink() {
+                    project.inside(&lock, LOCK_FILE)?;
+                }
+                clyote_core::official::lock(&project.root)
+                    .map_err(|refused| refused.message.to_owned())?;
+                found.take(&lock, LOCK_FILE)?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(format!("{LOCK_FILE} cannot be read.")),
         }
-        found.take(&lock, LOCK_FILE)?;
     }
     Ok(found)
 }

@@ -125,3 +125,47 @@ fn product_lock_holds_every_file_of_a_version() {
     verify(&project, &version).unwrap();
     let _ = std::fs::remove_dir_all(&project);
 }
+
+/// A project with no lock is a first use. A lock that is there and is not one stops whatever
+/// reads it, in one sentence that names the file.
+#[test]
+fn a_lock_that_cannot_be_read_stops_and_a_missing_one_does_not() {
+    let (project, version, manifest, _) = held_project();
+    assert!(lock(&project).unwrap().is_none());
+    verify(&project, &version).unwrap();
+
+    let path = project.join(LOCK_FILE);
+    let sentence = format!(
+        "{} is there but cannot be read as a lock file: restore it from version control.",
+        path.display()
+    );
+    let stops = |text: &str| {
+        for refused in [
+            verify(&project, &version),
+            ensure(&project, &version),
+            differs_from_lock(&project, &version, "manifest.yaml", &manifest).map(drop),
+        ] {
+            let refused = refused.unwrap_err();
+            assert_eq!(
+                (refused.code, refused.message),
+                (LOCK_INVALID, sentence.as_str()),
+                "{text}"
+            );
+        }
+    };
+    for text in [
+        "",
+        "{not json",
+        "[]",
+        "{}",
+        r#"{"manifests":[]}"#,
+        r#"{"manifests":{},"files":{"official:items@0.1.0":1}}"#,
+    ] {
+        std::fs::write(&path, text).unwrap();
+        stops(text);
+    }
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    stops("a folder");
+    let _ = std::fs::remove_dir_all(&project);
+}

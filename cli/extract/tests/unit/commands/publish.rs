@@ -208,3 +208,45 @@ fn the_first_version_with_a_published_source_says_who_to_update_first() {
     );
     assert_eq!(first_published_source(&plain, Some((3, &published))), None);
 }
+
+/// `--plan` writes nothing: a version the project lacks goes into a copy, and the plan lists it.
+#[test]
+fn a_plan_brings_a_missing_version_into_a_copy() {
+    let folder = std::env::temp_dir().join(format!("clyote-publish-{}", uuid::Uuid::new_v4()));
+    let pipeline = folder.join("pipelines/p/pipeline.yaml");
+    std::fs::create_dir_all(pipeline.parent().unwrap()).unwrap();
+    std::fs::write(
+        &pipeline,
+        "kind: pipeline\nsource:\n  manifest: official:items@0.1.0\n",
+    )
+    .unwrap();
+
+    let lacking = lacking_sources(&folder).unwrap();
+    assert_eq!(lacking.len(), 1);
+    let collected = files::collect(&folder).unwrap();
+    let manifest = "id: items\n";
+    let brought = with_sources(&folder, &collected.files, &lacking, |copy, official| {
+        let version = copy.join(official.folder());
+        std::fs::create_dir_all(&version).unwrap();
+        std::fs::write(version.join("manifest.yaml"), manifest).unwrap();
+        let record = serde_json::json!({"schema_version": 1, "sources": {"items": {"versions": [{
+            "version": "0.1.0",
+            "files": [{
+                "path": "items/0.1.0/manifest.yaml",
+                "sha256": clyote_core::digest::sha256_hex(manifest.as_bytes()),
+            }],
+        }]}}});
+        std::fs::write(version.join("registry.json"), record.to_string()).unwrap();
+        Ok(())
+    });
+    let Ok(files) = brought else {
+        panic!("the copy is collected");
+    };
+    assert!(files.contains_key("manifests/official/items/0.1.0/manifest.yaml"));
+    assert!(
+        !folder.join("manifests").exists(),
+        "the project is not written"
+    );
+    assert!(!folder.join("product.lock").exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -588,6 +588,11 @@ fn load(
                 .map(|document| clyote_core::settings::written_beside(path, document))
         })
         .unwrap_or_default();
+    if checked.is_ok()
+        && let Some(line) = path.as_deref().and_then(|path| pinned(path, &document))
+    {
+        eprintln!("{line}");
+    }
     let settings = path.as_deref().and_then(sources::of);
     let kept = kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id));
     let notify = clyote_core::notify::described(&document);
@@ -602,6 +607,18 @@ fn load(
         settings,
         runs,
     })
+}
+
+/// [`super::official::pin_held`] of the published source of the Pipeline at `pipeline`.
+fn pinned(pipeline: &Path, document: &serde_json::Value) -> Option<String> {
+    let text = document["source"]["manifest"].as_str()?;
+    let clyote_core::official::SourceName::Official(official) =
+        clyote_core::official::source_name(text)
+    else {
+        return None;
+    };
+    let manifest = clyote_core::resolve_pipeline_blocks(pipeline, document)?.source_manifest_path?;
+    super::official::pin_held(manifest.ancestors().nth(5)?, &official)
 }
 
 impl Checked {

@@ -285,22 +285,36 @@ fn keys_of(streams: &[&Stream]) -> BTreeSet<String> {
 }
 
 /// `json`: each schema keeps the columns of the keys and cursors. A destination that takes one
-/// schema for all streams gets the columns of all of them.
+/// schema for all streams gets the columns of all of them; one that takes a schema for each gives
+/// each stream its own, also where two namespaces hold a stream of the name.
 fn keys_only_schemas(
     destination: &mut Value,
     selection: &Selection<'_>,
 ) -> Result<(), ValidationFailure> {
-    let kept: Vec<Value> = selection
-        .streams
-        .iter()
-        .map(|stream| {
-            let written = own_schema(destination, stream)
-                .or_else(|| destination.get("schema"))
-                .or(stream.declared.as_ref());
-            let name = crate::destinations::name_of(&stream.name);
-            keys_only(written, &keys_of(&named(selection, &name)))
-        })
-        .collect();
+    let kept_with = |apart: bool| -> Vec<Value> {
+        selection
+            .streams
+            .iter()
+            .map(|stream| {
+                let written = own_schema(destination, stream)
+                    .or_else(|| destination.get("schema"))
+                    .or(stream.declared.as_ref());
+                if apart {
+                    keys_only(written, &stream.keys)
+                } else {
+                    let name = crate::destinations::name_of(&stream.name);
+                    keys_only(written, &keys_of(&named(selection, &name)))
+                }
+            })
+            .collect()
+    };
+    let mut kept = kept_with(selection.per_stream);
+    let split = selection.split_if_needed
+        && shared_output_schema(&kept.iter().map(Some).collect::<Vec<_>>()).is_err();
+    if split {
+        kept = kept_with(true);
+    }
+    let per_stream = split || selection.per_stream;
     let entries: Vec<Option<String>> = selection
         .streams
         .iter()
@@ -309,16 +323,6 @@ fn keys_only_schemas(
     let (Some(first), Some(object)) = (kept.first(), destination.as_object_mut()) else {
         return Ok(());
     };
-    let names: BTreeSet<String> = selection
-        .streams
-        .iter()
-        .map(|stream| crate::destinations::name_of(&stream.name))
-        .collect();
-    let unique = names.len() == selection.streams.len();
-    let split = selection.split_if_needed
-        && unique
-        && shared_output_schema(&kept.iter().map(Some).collect::<Vec<_>>()).is_err();
-    let per_stream = split || (selection.per_stream && unique);
     let apiece = per_stream
         && (object.contains_key("stream_schemas") || kept.iter().any(|schema| schema != first));
     if apiece {

@@ -12,8 +12,16 @@ pub(crate) const ELSEWHERE: &str = "CLY-DUCKDB-PATH-ELSEWHERE";
 /// The registry's summary of [`ELSEWHERE`], for when no more messages with paths are kept.
 const ELSEWHERE_SUMMARY: &str = "A relative DuckDB path is read from the Pipeline's folder. No file is there, and one is at that path of the current folder.";
 
-/// `path` with a leading `~` written as the home directory, as DuckDB reads it. Everything that
-/// looks at the file, not only DuckDB, then sees the one DuckDB writes.
+/// Whether `path` starts at the home directory: `~` alone, or before a separator. `~data` is a
+/// name in the folder, as any other.
+fn starts_at_home(path: &str) -> bool {
+    path.strip_prefix('~').is_some_and(|rest| {
+        rest.is_empty() || rest.starts_with('/') || (cfg!(windows) && rest.starts_with('\\'))
+    })
+}
+
+/// `path` with a leading `~` or `~/` written as the home directory, as DuckDB reads it. Everything
+/// that looks at the file, not only DuckDB, then sees the one DuckDB writes.
 pub(crate) fn from_home(path: &str) -> Cow<'_, str> {
     let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     in_home(std::env::var(variable).ok().as_deref(), path)
@@ -22,7 +30,9 @@ pub(crate) fn from_home(path: &str) -> Cow<'_, str> {
 /// [`from_home`] with the home directory named.
 fn in_home<'a>(home: Option<&str>, path: &'a str) -> Cow<'a, str> {
     match (path.strip_prefix('~'), home) {
-        (Some(rest), Some(home)) if !home.is_empty() => Cow::Owned(format!("{home}{rest}")),
+        (Some(rest), Some(home)) if !home.is_empty() && starts_at_home(path) => {
+            Cow::Owned(format!("{home}{rest}"))
+        }
         _ => Cow::Borrowed(path),
     }
 }
@@ -41,7 +51,7 @@ fn from_folders(folder: &Path, current: &Path, path: &str) -> Result<Option<Stri
     if !valid_local_database_path(path) {
         return Ok(None);
     }
-    if path.starts_with('~') {
+    if starts_at_home(path) {
         return Ok(match from_home(path) {
             Cow::Owned(path) => Some(path),
             Cow::Borrowed(_) => None,

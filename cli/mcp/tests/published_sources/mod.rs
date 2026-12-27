@@ -142,3 +142,36 @@ fn update_of_a_listed_server_names_only_the_listed_pipeline() {
     );
     session.finish();
 }
+
+/// What a config location holds is what was published: no tool adds a source to it or to the copy
+/// it reads, also on a server that may have effects.
+#[test]
+fn a_call_that_reads_a_config_location_downloads_nothing_into_it() {
+    let dir = scenario_dir("published-location");
+    let location = dir.join("location");
+    write(
+        &location,
+        "pipelines/p/pipeline.yaml",
+        &format!(
+            "api_version: clyote/v1\nkind: pipeline\nid: p\nsource:\n  manifest: official:{ID}@0.1.0\ndestination:\n  manifest: local\n  config:\n    path: data\n    format: parquet\nstreams:\n  - name: pokemon\n"
+        ),
+    );
+    let mirror = mirror();
+    let url = mirror.url();
+    let at = location.display().to_string();
+    let mut session = Session::start(
+        &dir,
+        &["--allow-effects", "--config-location", &at],
+        &[(registry::VARIABLE, &url)],
+    );
+    let validated = session.call("validate", json!({"pipeline": "p"}));
+    assert_eq!(
+        codes(&validated),
+        ["CLY-SOURCE-OFFICIAL-MISSING"],
+        "{validated}"
+    );
+    session.call("show_pipeline", json!({"pipeline": "p"}));
+    assert_eq!(mirror.requests(), Vec::<String>::new());
+    assert!(!location.join("manifests").exists());
+    session.finish();
+}

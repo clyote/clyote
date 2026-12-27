@@ -4,7 +4,7 @@
 use super::super::install;
 use super::{Problem, refused};
 use clyote_core::digest::sha256_hex;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::path::Path;
 
 /// The file with the digest of `manifest` under `key` added to what the project holds, and
@@ -16,14 +16,10 @@ pub(super) fn with_manifest(
     manifest: &[u8],
 ) -> Result<(Vec<u8>, bool), Vec<Problem>> {
     let mut lock = crate::commands::official::new_lock();
-    let lock_path = dir.join(clyote_core::official::LOCK_FILE);
     let mut upgraded = false;
     install::check_path(dir, Path::new(clyote_core::official::LOCK_FILE)).map_err(refused)?;
-    if lock_path.exists() {
-        let bytes =
-            std::fs::read(&lock_path).map_err(|_| refused("product.lock could not be read"))?;
-        let existing: Value =
-            serde_json::from_slice(&bytes).map_err(|_| refused("product.lock is invalid"))?;
+    let held = clyote_core::official::lock(dir).map_err(|unread| refused(unread.message))?;
+    if let Some(existing) = held {
         upgraded = install::from_an_earlier_release(&existing, &lock);
         if !force
             && !upgraded
@@ -35,11 +31,7 @@ pub(super) fn with_manifest(
                 "product.lock differs from this binary; use --force to replace generated files",
             ));
         }
-        lock["manifests"] = existing
-            .get("manifests")
-            .filter(|value| value.is_object())
-            .cloned()
-            .ok_or_else(|| refused("product.lock has no manifests map"))?;
+        lock["manifests"] = existing["manifests"].clone();
         // The digests of the files of each published version.
         if let Some(files) = existing.get("files") {
             lock["files"] = files.clone();

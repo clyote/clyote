@@ -233,6 +233,41 @@ fn json_gives_each_stream_its_own_columns_where_the_destination_takes_them() {
     );
 }
 
+/// Two namespaces with a stream of one name: each is written with its own key columns, as a
+/// repair of one of them writes it, and key types that differ are no reason to refuse.
+#[test]
+fn json_tells_two_streams_of_one_name_apart_by_their_namespace() {
+    let numbered = object(json!({"id": {"type": "integer"}, "code": {"type": "string"}}));
+    let coded = object(json!({"id": {"type": "string"}, "code": {"type": "string"}}));
+    let ids = object(json!({"id": {"type": "integer"}}));
+    let codes = object(json!({"code": {"type": "string"}}));
+    let billing = r#"["billing","orders"]"#;
+    let retail = r#"["retail","orders"]"#;
+
+    let mut files = json!({"type": "gcs"});
+    let mut apart = selection(vec![
+        stream(billing, Some(numbered.clone()), &["id"]),
+        stream(retail, Some(coded.clone()), &["code"]),
+    ]);
+    apart.per_stream = true;
+    apply(&mut files, Some(json!("json")), &apart).unwrap();
+    assert_eq!(files["stream_schemas"][billing], ids);
+    assert_eq!(files["stream_schemas"][retail], codes);
+
+    let mut tables = json!({"type": "postgres"});
+    let mut unlike = selection(vec![
+        stream(billing, Some(numbered), &["id"]),
+        stream(retail, Some(coded), &["id"]),
+    ]);
+    unlike.split_if_needed = true;
+    apply(&mut tables, Some(json!("json")), &unlike).unwrap();
+    assert_eq!(tables["stream_schemas"][billing], ids);
+    assert_eq!(
+        tables["stream_schemas"][retail],
+        object(json!({"id": {"type": "string"}}))
+    );
+}
+
 #[test]
 fn json_refuses_key_types_one_column_cannot_hold() {
     let selection = selection(vec![

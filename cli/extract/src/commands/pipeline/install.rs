@@ -253,6 +253,55 @@ pub(super) fn publish(root: &Path, files: &Files) -> Result<(), String> {
     result
 }
 
+/// [`publish`] for a project that takes a published version: the files under `version` are put in
+/// place first and whole, as a command that downloads one by itself does, so that no project holds
+/// part of a version. A failure of the rest takes a folder made here back.
+pub(super) fn publish_with_version(
+    root: &Path,
+    files: &Files,
+    version: Option<&Path>,
+) -> Result<(), String> {
+    #[cfg(feature = "http")]
+    if let Some(version) = version {
+        let mut whole: Vec<(&str, &[u8])> = Vec::new();
+        let mut rest = Files::new();
+        for (relative, bytes) in files {
+            match relative.strip_prefix(version).ok().and_then(Path::to_str) {
+                Some(name) => {
+                    check_path(root, relative)?;
+                    whole.push((name, bytes));
+                }
+                None => {
+                    rest.insert(relative.clone(), bytes.clone());
+                }
+            }
+        }
+        // The manifest last, as a download writes it.
+        whole.sort_by_key(|(name, _)| *name == "manifest.yaml");
+        let folder = root.join(version);
+        // The folder and those above it that are not there yet, the deepest first.
+        let made: Vec<&Path> = folder
+            .ancestors()
+            .take_while(|path| {
+                !path.as_os_str().is_empty() && matches!(path.try_exists(), Ok(false))
+            })
+            .collect();
+        crate::commands::source_pull::install_version(&folder, &whole)
+            .map_err(|refusal| refusal.message)?;
+        return publish(root, &rest).inspect_err(|_| {
+            if let Some((folder, above)) = made.split_first() {
+                let _ = fs::remove_dir_all(folder);
+                for parent in above {
+                    let _ = fs::remove_dir(parent);
+                }
+            }
+        });
+    }
+    #[cfg(not(feature = "http"))]
+    let _ = version;
+    publish(root, files)
+}
+
 #[cfg(test)]
 #[path = "../../../tests/unit/commands/pipeline/install/tests.rs"]
 mod tests;

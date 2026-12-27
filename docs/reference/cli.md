@@ -61,7 +61,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote sample [pipeline]` | Reads a few pages and checks them against the schema, going on past empty date windows to the first records and saying which dates it read; `--all` reads every record and prints it; `--stream NAME` reads that stream alone. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` (in its `schedule_time_zone`) or `interval_seconds` of each pipeline the file lists and starts the runs itself ([schedules and time zones](../operations/cloud-run-scheduling.md#schedules-and-time-zones)). `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. `--bind`, `--port` and `--max-active-runs` may come from `serve` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml). | the destination |
-| `clyote publish config [--to LOCATION] [--dir DIR] [--version N] [--plan] [--yes]` | Publishes the project as one new version, after validating every document; `--version N` makes an older version current again ([Publish a version](../operations/clyote-config-outside-image.md#publish-a-version), experimental). It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. The last line of a publication is the command that runs it. With `--json`, `version` is the number published and `compared_with` the number of the version compared with. | the config location |
+| `clyote publish config [--to LOCATION] [--dir DIR] [--version N] [--plan] [--yes]` | Publishes the project as one new version, after validating every document; `--version N` makes an older version current again ([Publish a version](../operations/clyote-config-outside-image.md#publish-a-version), experimental). It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing, also not a published manifest the project lacks: it names the version a publication would download. The last line of a publication is the command that runs it. With `--json`, `version` is the number published and `compared_with` the number of the version compared with. | the config location |
 | `clyote status [pipeline]` | The last run of a pipeline. | nothing |
 | `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
@@ -534,7 +534,10 @@ your own from an API ([manifest helpers](#manifest-helpers)), also under the nam
   GitHub (or your mirror), read over HTTPS: the index is not signed, so whoever can change that
   repository decides what a version not yet taken holds. After that, `product.lock`: it keeps the
   digest of every file, and neither the index nor the project's own copy is believed against it.
-  Commit it. A project with no `product.lock` gets one with its first published source.
+  Commit it. A project with no `product.lock` gets one with its first published source. One that is
+  there and cannot be read as a lock file stops what reads it (`CLY-SOURCE-LOCK-INVALID`), and nothing is
+  written: restore it from version control. A version the project holds with no line in the lock gets
+  one from the next `validate`, which says so; with `CLYOTE_SOURCES_DOWNLOAD=off` it only names it.
 - **What is kept beside it.** `registry.json`, in the folder of the version, holds what the index said of
   that id: the digests of the files, and whether the source is experimental. Commit the whole folder and
   `product.lock`. A digest of a version never changes: an index that gives another one for a version

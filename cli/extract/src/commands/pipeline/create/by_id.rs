@@ -162,10 +162,11 @@ fn published(dir: &Path, mut named: Named, wanted: Option<&str>) -> Result<Named
 /// Refuses a download that the project says is not the published version: another digest than
 /// `product.lock` keeps, or another file already under one of its names.
 fn check_files(dir: &Path, taken: &Official, published: &Published) -> Result<(), Vec<Problem>> {
-    let differs = published
-        .files
-        .iter()
-        .any(|file| official::differs_from_lock(dir, taken, &file.name, &file.sha256));
+    let mut differs = false;
+    for file in &published.files {
+        differs |= official::differs_from_lock(dir, taken, &file.name, &file.sha256)
+            .map_err(|diagnostic| vec![Problem::of(&diagnostic)])?;
+    }
     if differs {
         return Err(vec![Problem::new(
             "CLY-SOURCE-PULL-HASH-MISMATCH",
