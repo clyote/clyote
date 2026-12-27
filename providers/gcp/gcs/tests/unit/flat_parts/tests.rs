@@ -965,8 +965,11 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
     );
     let staged =
         "pre/_clyote/staging/conn/r/a/stream=items/partition_date=2026-11-20/part-00003.avro";
-    let name = part_name(&prefix, staged, 12).unwrap();
-    assert_eq!(name, "pre/raw/conn/items/dt=2026-11-20/part-00000012.avro");
+    let name = part_name(&prefix, staged, "20261227T130050Z-1d290a32", 12).unwrap();
+    assert_eq!(
+        name,
+        "pre/raw/conn/items/dt=2026-11-20/20261227T130050Z-1d290a32-0012.avro"
+    );
     assert_eq!(published_sequence(&prefix, &name), Some(12));
     assert_eq!(
         published_sequence(&prefix, "pre/raw/conn/items/part-123456789.parquet"),
@@ -981,6 +984,8 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
         "pre/raw/conn/items/part-3f9a2c1d-00000002.parquet",
         "pre/raw/conn/items/part-00000009-00000002.parquet",
         "pre/raw/conn/items/part-1.parquet",
+        "pre/raw/conn/items/20261227T130050Z-1d290a32-1.parquet",
+        "pre/raw/conn/items/2026-12-27-1d290a32-0001.parquet",
         "pre/raw/conn/items/part-00000001.json",
         "pre/raw/conn/items/x/part-00000001.parquet",
         "pre/raw/conn/other/part-00000001.parquet",
@@ -992,7 +997,7 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
         "pre/_clyote/staging/conn/r/a/stream=items/partition_date=26-11-20/part-00000.avro",
     ] {
         assert_eq!(
-            part_name(&prefix, refused, 0),
+            part_name(&prefix, refused, "r", 0),
             Err(CommitError::InvalidPointer)
         );
     }

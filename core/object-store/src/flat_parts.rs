@@ -63,7 +63,9 @@ pub const DAY_KEY: &str = "dt";
 /// The deterministic hive partition day for a date-partitioned stream's zero-row empty part.
 pub const EMPTY_PARTITION_DAY: &str = "1970-01-01";
 /// Digits of a published part number. A larger number is written in full, so it stays unique.
-const SEQUENCE_DIGITS: usize = 8;
+/// The least digits of the number in a file name, and of the `part-` names of an earlier release.
+const SEQUENCE_DIGITS: usize = 4;
+const EARLIER_SEQUENCE_DIGITS: usize = 8;
 /// The schema version of the publication record of a stream under `raw/`: per-folder numbers and
 /// their counters.
 const STATE_SCHEMA_VERSION: u32 = 2;
@@ -248,18 +250,23 @@ pub fn published_prefix(prefix: &str, area: Area, raw_path: &str, dir: &str) -> 
 
 /// The published name of a zero-row Parquet part at `number`: under the stream prefix, and
 /// under `dt=1970-01-01/` when the stream is date-partitioned so Hive-partitioned readers match it.
-pub fn empty_part_name(stream_prefix: &str, partitioned: bool, number: u64) -> String {
+pub fn empty_part_name(stream_prefix: &str, partitioned: bool, run: &str, number: u64) -> String {
     let day = if partitioned {
         format!("{DAY_KEY}={EMPTY_PARTITION_DAY}/")
     } else {
         String::new()
     };
-    format!("{stream_prefix}{day}part-{number:0SEQUENCE_DIGITS$}.parquet")
+    format!("{stream_prefix}{day}{run}-{number:0SEQUENCE_DIGITS$}.parquet")
 }
 
 /// The published name of a committed object at `number` within its folder: under the stream prefix,
 /// its day directory when it was staged under one, and its own extension.
-pub fn part_name(stream_prefix: &str, staged: &str, number: u64) -> Result<String, CommitError> {
+pub fn part_name(
+    stream_prefix: &str,
+    staged: &str,
+    run: &str,
+    number: u64,
+) -> Result<String, CommitError> {
     let folder = staged_folder(staged)?;
     let extension = staged_extension(staged)?;
     let day = if folder.is_empty() {
@@ -268,7 +275,7 @@ pub fn part_name(stream_prefix: &str, staged: &str, number: u64) -> Result<Strin
         format!("{DAY_KEY}={folder}/")
     };
     Ok(format!(
-        "{stream_prefix}{day}part-{number:0SEQUENCE_DIGITS$}.{extension}"
+        "{stream_prefix}{day}{run}-{number:0SEQUENCE_DIGITS$}.{extension}"
     ))
 }
 
@@ -368,20 +375,113 @@ pub fn published_name(stream_prefix: &str, name: &str) -> Option<PublishedName> 
         ),
         None => (None, rest),
     };
-    let (stem, extension) = file.strip_prefix("part-")?.rsplit_once('.')?;
+    let (stem, extension) = file.rsplit_once('.')?;
     if !matches!(extension, "avro" | "parquet" | "csv" | "orc" | "jsonl") {
         return None;
     }
-    let sequence = |digits: &str| {
-        (digits.len() >= SEQUENCE_DIGITS && digits.bytes().all(|byte| byte.is_ascii_digit()))
+    let sequence = |digits: &str, least: usize| {
+        (digits.len() >= least && digits.bytes().all(|byte| byte.is_ascii_digit()))
             .then(|| digits.parse::<u64>().ok())
             .flatten()
     };
+    let number = match stem.strip_prefix("part-") {
+        Some(digits) => sequence(digits, EARLIER_SEQUENCE_DIGITS)?,
+        None => {
+            let (run, digits) = stem.rsplit_once('-')?;
+            names_a_run(run).then_some(())?;
+            sequence(digits, SEQUENCE_DIGITS)?
+        }
+    };
     Some(PublishedName {
         day,
-        number: sequence(stem)?,
+        number,
         extension: extension.to_owned(),
     })
+}
+
+/// The hexadecimal or other characters of a run id that a file name carries.
+const RUN_ID_CHARS: usize = 8;
+
+/// The stamp of a run whose record holds no start: nothing is taken from a clock.
+const NO_START: &str = "00000000T000000Z";
+
+/// Whether `text` is the `<UTC start>-<run>` part of a file name.
+fn names_a_run(text: &str) -> bool {
+    let Some((stamp, run)) = text.split_at_checked(NO_START.len()) else {
+        return false;
+    };
+    stamp
+        .bytes()
+        .enumerate()
+        .all(|(position, byte)| match position {
+            8 => byte == b'T',
+            15 => byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+        && run
+            .strip_prefix('-')
+            .is_some_and(|run| !run.is_empty() && run.chars().count() <= RUN_ID_CHARS)
+}
+
+/// `20261227T130050Z` from the time a run record holds (`2026-12-27T13:00:50.1Z`).
+fn stamp_of(record: &[u8]) -> Option<String> {
+    let record: Value = serde_json::from_slice(record).ok()?;
+    let started = record.get("created_at")?.as_str()?.get(..19)?;
+    let stamp = started
+        .chars()
+        .filter(|character| !matches!(character, '-' | ':'))
+        .chain(['Z'])
+        .collect::<String>();
+    names_a_run(&format!("{stamp}-r")).then_some(stamp)
+}
+
+/// The `<UTC start>-<run>` of the files a publication writes, read from the run records once each.
+struct RunLabels<'a> {
+    pipeline_id: &'a str,
+    pointer: &'a CommitPointer,
+    stamps: BTreeMap<(String, String), String>,
+}
+
+impl RunLabels<'_> {
+    /// The label of the run that staged `staged`; for a path that names no run, and for no object
+    /// (the zero-row part), that of the newest commit that holds it.
+    fn of<C: CommitControlPort + ?Sized>(
+        &mut self,
+        control: &mut C,
+        staged: Option<&str>,
+        timeout: Duration,
+    ) -> Result<String, CommitError> {
+        let in_path = staged.and_then(|path| {
+            let segments = path.split('/').collect::<Vec<_>>();
+            segments
+                .windows(4)
+                .find(|window| window[0] == "staging" && window[1] == self.pipeline_id)
+                .map(|window| (window[2].to_owned(), window[3].to_owned()))
+        });
+        let entry = || {
+            self.pointer.history.iter().rev().find(|entry| {
+                staged.is_none_or(|path| entry.objects.iter().any(|object| object.path == path))
+            })
+        };
+        let (run, attempt) = in_path
+            .or_else(|| entry().map(|entry| (entry.run_id.clone(), entry.attempt_id.clone())))
+            .ok_or(CommitError::InvalidPointer)?;
+        let key = (run, attempt);
+        let stamp = match self.stamps.get(&key) {
+            Some(stamp) => stamp.clone(),
+            None => {
+                let path = format!("commits/{}/{}/{}.json", self.pipeline_id, key.0, key.1);
+                let stamp = control
+                    .read(&path, timeout)?
+                    .and_then(|record| stamp_of(&record.bytes))
+                    .unwrap_or_else(|| NO_START.to_owned());
+                self.stamps.insert(key.clone(), stamp.clone());
+                stamp
+            }
+        };
+        let short = key.0.chars().take(RUN_ID_CHARS).collect::<String>();
+        Ok(format!("{stamp}-{short}"))
+    }
 }
 
 /// The control path of a stream's publication record.
@@ -1192,6 +1292,11 @@ where
     }
     let (mut copied, mut reused) = (0_u64, 0_u64);
     let mut created = Vec::new();
+    let mut labels = RunLabels {
+        pipeline_id: target.pipeline_id,
+        pointer: committed.pointer,
+        stamps: BTreeMap::new(),
+    };
     if publish_empty {
         if next.verified < next.count {
             let empty_spec = stream
@@ -1204,7 +1309,8 @@ where
                 ""
             };
             let number = *next.first.get(folder).ok_or(CommitError::InvalidManifest)?;
-            let name = empty_part_name(&stream_prefix, empty_spec.partitioned, number);
+            let run = labels.of(control, None, timeout)?;
+            let name = empty_part_name(&stream_prefix, empty_spec.partitioned, &run, number);
             let (c, r) =
                 publish_empty_part_object(data, &name, &empty_spec.bytes, &mut created, timeout)?;
             copied += c;
@@ -1219,7 +1325,8 @@ where
             for object in read(control, from, to)? {
                 let folder = staged_folder(&object.path)?;
                 let number = take_number(&mut cursor, &folder)?;
-                let name = part_name(&stream_prefix, &object.path, number)?;
+                let run = labels.of(control, Some(&object.path), timeout)?;
+                let name = part_name(&stream_prefix, &object.path, &run, number)?;
                 match data.copy_create_only(&object, &name, timeout)? {
                     Some(generation) => {
                         copied += 1;
@@ -1263,13 +1370,10 @@ where
                 compaction::retire_outputs(control, data, target.pipeline_id, stream, timeout)?;
             next.retire = false;
         }
-        let mut keep = fresh_at_risk;
         if !owed.is_empty() {
-            let (deleted, left) = sweep_at_risk(data, &stream_prefix, &next, &owed, timeout)?;
-            retired += deleted;
-            keep = merge_ranges(&keep, &left);
+            retired += sweep_at_risk(data, &stream_prefix, &next, &owed, timeout)?;
         }
-        next.at_risk = keep;
+        next.at_risk = fresh_at_risk;
         write_state(control, &path, expected, &next, timeout)?;
     }
     Ok(FlatPartsOutcome::Published {
