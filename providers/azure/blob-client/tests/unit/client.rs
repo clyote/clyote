@@ -909,7 +909,7 @@ impl HttpPort for Streaming {
 #[test]
 fn an_existing_object_is_hashed_as_it_arrives_and_never_held_whole() {
     let length = 4 * 1024 * 1024;
-    let digest = sha256_hex(&vec![0; 4 * 1024 * 1024]);
+    let digest = sha256_hex(vec![0; 4 * 1024 * 1024]);
     let mut client = AzureBlobClient::with_http(
         Streaming { length },
         BlobEndpoint::public(ACCOUNT).unwrap(),
