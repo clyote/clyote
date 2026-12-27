@@ -780,13 +780,15 @@ fn execute_steps(
         let mut short_rows = 0_usize;
         let mut short_files = 0_usize;
         let mut first_short = None;
-        // The rows a sample may still take of the stream; a run takes them all.
-        let mut room = TableSample::of(mode, limits).rows();
+        // The rows and the objects a sample may still take of the stream; a run takes them all.
+        let sample = TableSample::of(mode, limits);
+        let (mut room, mut objects) = (sample.rows(), sample.objects());
         for object in pending {
-            if room == Some(0) {
+            if room == Some(0) || objects == Some(0) {
                 outcome.report.note_incomplete_sample(index);
                 break;
             }
+            objects = objects.map(|left| left - 1);
             if cancellation.is_some_and(|cancellation| cancellation.is_cancelled()) {
                 return Err(ExecutionError::Cancelled);
             }

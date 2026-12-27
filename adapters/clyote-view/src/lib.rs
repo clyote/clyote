@@ -41,7 +41,7 @@ use clyote_core::execution::{
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition,
+    SourceRunContext, SourceStreamDefinition, TableSample,
 };
 use serde_json::{Map, Value, json};
 
@@ -597,6 +597,7 @@ fn execute_steps(
         sink,
         clock,
         lease_supervisor,
+        mode,
         ..
     } = context;
     let plan = origin_plan(adapter_plan.ok_or(ExecutionError::Configuration)?)?;
@@ -640,12 +641,23 @@ fn execute_steps(
         // Whether the sink takes typed pages. Asked once, with the stream's empty batch, when the
         // first object is read.
         let typed: Cell<Option<bool>> = Cell::new(None);
+        // The rows and the objects a sample may still take of the stream; a run takes them all.
+        // A sample takes rows one by one, never typed pages, to stop within an object.
+        let sample = TableSample::of(mode, limits);
+        let room = Cell::new(sample.rows());
+        let objects = Cell::new(sample.objects());
+        let cut = Cell::new(false);
         let next = read_new_records(
             store.as_mut(),
             origin_pipeline,
             stream,
             cursor.as_ref(),
             |store, identity, object| {
+                if room.get() == Some(0) || objects.get() == Some(0) {
+                    cut.set(true);
+                    return Ok(Decoded::Passed);
+                }
+                objects.set(objects.get().map(|left| left - 1));
                 // Before each origin object: the read takes the run's time, and a view of many
                 // objects can take longer than one lease.
                 at.set(step::LEASE);
@@ -655,7 +667,7 @@ fn execute_steps(
                 let known = schema.borrow();
                 let (document, _) = known.as_ref().ok_or(ExecutionError::Configuration)?;
                 let budget = DecodeBudget::for_object(limits, memory_limit);
-                if typed.get().is_none() {
+                if room.get().is_none() && typed.get().is_none() {
                     at.set(step::ROWS_EMIT);
                     if !announced.replace(true) {
                         sink.borrow_mut()
@@ -710,7 +722,12 @@ fn execute_steps(
                     sink.borrow_mut()
                         .origin_schema(index, document, identity, plan.format);
                 }
-                sink.borrow_mut().page(index, rows)
+                let taken = room.get().map_or(rows.len(), |room| room.min(rows.len()));
+                if taken < rows.len() {
+                    cut.set(true);
+                }
+                room.set(room.get().map(|room| room - taken));
+                sink.borrow_mut().page(index, &rows[..taken])
             },
             |store, identity| {
                 // A stream with nothing new has no page. A sink that types an empty relation for it
@@ -732,6 +749,9 @@ fn execute_steps(
                 Ok(())
             },
         )?;
+        if cut.get() {
+            outcome.report.note_incomplete_sample(index);
+        }
         at.set(step::CURSOR);
         if let Some(cursor) = next {
             outcome.set_cursor_candidate(
@@ -783,6 +803,8 @@ pub enum Decoded {
     Rows(Vec<Value>),
     /// The rows were handed on while the object was decoded; this is how many.
     Delivered(u64),
+    /// The object was not read: a sample has what it takes.
+    Passed,
 }
 
 impl From<Vec<Value>> for Decoded {
@@ -834,6 +856,7 @@ where
                 let count = match &decoded {
                     Decoded::Rows(rows) => rows.len() as u64,
                     Decoded::Delivered(count) => *count,
+                    Decoded::Passed => continue,
                 };
                 if count != object.records {
                     clyote_core::sources::failure::note_code(

@@ -2143,3 +2143,25 @@ fn a_sample_stops_after_its_rows_and_says_that_the_stream_was_cut() {
     assert_eq!(sink.records[&0].len(), 1200);
     assert!(outcome.report.incomplete_streams.is_empty());
 }
+
+#[test]
+fn a_sample_reads_a_bounded_number_of_objects() {
+    let store = MemStore::default();
+    for id in 0..70 {
+        store.put(
+            &format!("landing/{id:03}.jsonl"),
+            format!("{{\"id\":{id}}}\n").into_bytes(),
+        );
+    }
+    let document = json!({
+        "api_version": "clyote/v1",
+        "kind": "files",
+        "format": "jsonl",
+        "streams": [{"name": "orders", "path": "gs://bucket/landing/"}],
+    });
+
+    let (sink, outcome) =
+        execute_mem(&document, &store, Mode::Sample { pages: 1 }).expect("a sample");
+    assert_eq!(sink.records[&0].len(), 64);
+    assert!(outcome.report.incomplete_streams.contains(&0));
+}

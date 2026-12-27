@@ -505,3 +505,36 @@ fn each_event_of_a_sample_says_that_it_is_one() {
         }
     }
 }
+
+#[cfg(feature = "view")]
+#[test]
+fn a_sample_of_a_view_stops_after_its_pages() {
+    let project = Project::new();
+    let rows: String = (0..600)
+        .map(|id| format!("{{\"id\":{id},\"amount\":1}}\n"))
+        .collect();
+    project.write("inbox/orders.jsonl", &rows);
+    let output = project.run(&["run", "orders"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    project.write(
+        "manifests/view/manifest.yaml",
+        &format!(
+            "api_version: clyote/v1\nkind: clyote-view\norigin:\n  pipeline_id: orders\n  path: {}\n  format: parquet\nstreams:\n  - name: orders\n",
+            project.0.join("data").display()
+        ),
+    );
+    project.write(
+        "pipelines/copy.yaml",
+        &format!(
+            "api_version: clyote/v1\nkind: pipeline\nid: copy\nsource:\n  manifest: view\ndestination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\nstreams:\n  - name: orders\n    sync_mode: incremental\noutput:\n  write_mode: append_deduped\n  schema:\n    type: object\n    properties:\n      id: {{type: integer}}\n      amount: {{type: integer}}\n",
+            project.0.join("copied").display()
+        ),
+    );
+
+    let output = project.run(&["run", "copy", "--sample", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let sample = &result(&output)["sample"];
+    assert_eq!(sample["streams"][0]["rows"], 512, "{sample}");
+    assert_eq!(sample["complete"], false, "{sample}");
+    assert!(!project.0.join("copied").exists());
+}

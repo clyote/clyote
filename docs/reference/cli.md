@@ -753,7 +753,8 @@ clyote remove sample orders
 - **Cursors, state and history are not read or written.** An incremental stream is read from its start. Change
   capture reads the table as it is: no slot is created or moved.
 - **It reads `--pages N` pages of each stream, default 1.** A page is what one request or one read gives: often
-  100 rows of an API; 512 rows of a database, of files or of a spreadsheet. The rows
+  100 rows of an API; 512 rows of a database, of files, of another Pipeline's view or of a spreadsheet. Of files
+  and views it reads at most 64 stored files for each page, so a place of many small ones is not read whole. The rows
   of a parent stream that give a child its partitions are read apart, as many pages again, and a child of a parent
   that was not read to its end is not complete.
 - A streaming or webhook source gives one bounded batch, and no port is opened.
