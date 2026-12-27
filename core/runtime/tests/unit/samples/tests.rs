@@ -256,6 +256,7 @@ fn a_link_at_each_level_is_refused() {
         folder.join(RECORD),
         folder.join(DOCUMENTS),
         folder.join(LOCK),
+        folder.join(STORE),
     ];
     let elsewhere = scratch.0.join("elsewhere");
     for level in levels {

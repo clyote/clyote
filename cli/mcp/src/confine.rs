@@ -70,6 +70,9 @@ pub(crate) enum Use {
     /// Runs `clyote-transform` or `clyote enrich`: reads a source of a type they read here, writes to a destination of a
     /// type they write here, and reads the local files the document names.
     Companion,
+    /// Works on the sample of the Pipeline, which has a folder of its own: the files the document
+    /// names are read, and neither its source nor its destination is opened.
+    Sample,
 }
 
 /// The keys whose string value names a file a companion tool reads: a `path` (the list of a
@@ -412,14 +415,19 @@ impl Workdir {
         let document = match clyote_core::read_document_value(pipeline, "pipeline") {
             Ok(document) => document,
             // A companion reads the document itself, so a document this check cannot read is refused.
-            Err(_) if usage == Use::Companion => return Err(unreadable(argument, "pipeline")),
+            Err(_) if matches!(usage, Use::Companion | Use::Sample) => {
+                return Err(unreadable(argument, "pipeline"));
+            }
             Err(_) => return Ok(()),
         };
         let directory = pipeline.parent().unwrap_or(&self.root);
         // `clyote validate`, `clyote run` and `clyote status` load each stage of the document, so
         // what a stage reads is judged for them too.
-        let staged =
-            matches!(usage, Use::Validate | Use::Write | Use::Status) && holds_stages(&document);
+        let staged = matches!(
+            usage,
+            Use::Validate | Use::Write | Use::Status | Use::Sample
+        ) && holds_stages(&document);
+        let companion = matches!(usage, Use::Companion | Use::Sample);
         if usage == Use::Companion || staged {
             self.files(&document, directory, argument, false)?;
         }
@@ -472,7 +480,7 @@ impl Workdir {
                             }
                             _ => {}
                         }
-                        if usage == Use::Companion || in_place {
+                        if companion || in_place {
                             let manifest_base = checked.parent().unwrap_or(&self.root);
                             // Only a `files` or a `view` manifest names files a companion reads.
                             // The `path` of an `api` stream is a URL path of the API, which a
@@ -492,7 +500,7 @@ impl Workdir {
                                 self.local_store(&root, argument)?;
                             }
                         }
-                    } else if usage == Use::Companion {
+                    } else if companion {
                         return Err(unreadable(argument, "manifest"));
                     }
                 }
@@ -537,7 +545,7 @@ impl Workdir {
         let allowed: Option<&[&str]> = match usage {
             Use::Companion => Some(&COMPANION_DESTINATIONS),
             Use::Status => Some(&STATUS_DESTINATIONS),
-            Use::Validate | Use::Read | Use::Write | Use::Destination => None,
+            Use::Validate | Use::Read | Use::Write | Use::Destination | Use::Sample => None,
         };
         if let Some(types) = allowed
             && !types.contains(&destination_type)
@@ -717,6 +725,18 @@ impl Workdir {
         }
         Ok(())
     }
+}
+
+/// Refuses the rows of a sample that hold a link: a reader of them would follow it anywhere.
+pub(crate) fn no_link_in(store: &Path, argument: &str) -> Result<(), Refusal> {
+    if holds_link(store) {
+        return Err(Refusal::new(
+            PATH_OUTSIDE,
+            argument,
+            "The store of the sample holds a link or cannot be read.",
+        ));
+    }
+    Ok(())
 }
 
 /// Whether `folder` is, or holds, a symbolic link, or cannot be read. A folder that is not there

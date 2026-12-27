@@ -526,6 +526,11 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
         }
     }
     let folder = candidate::resolved(&written);
+    // Nor the rows: `only_writes_in` follows a link on both sides, so one would pass it.
+    let store = folder.join(STORE);
+    if fs::symlink_metadata(&store).is_ok_and(|store| !store.is_dir()) {
+        return Err(unsafe_at(&store, "is a link or not a folder"));
+    }
     let record = read_record(&folder)?;
     let lock_path = folder.join(LOCK);
     let lock = open_file(&lock_path).map_err(|error| match error.kind() {
