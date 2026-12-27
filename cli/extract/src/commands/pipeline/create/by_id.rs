@@ -197,6 +197,18 @@ fn published_too(dir: &Path, id: &str, terminal: bool) -> bool {
         || source::is_published(id, !terminal)
 }
 
+/// The refusal of a destination id the catalog does not have, with the one it likely misspells.
+pub(super) fn no_such_destination(written: &str) -> Vec<Problem> {
+    let near = clyote_core::nearest_name(written, clyote_core::destinations::catalog_ids())
+        .map_or_else(String::new, |near| format!(" Did you mean {near}?"));
+    vec![Problem::new(
+        "CLY-MANIFEST-NOT-FOUND",
+        "destination",
+        "/extract/destination",
+        format!("No destination has this id: run `clyote list destinations` to see the ids.{near}"),
+    )]
+}
+
 /// The refusal of an id that names no manifest; `near` asks about the published ids like it.
 pub(super) fn no_such_manifest(near: &str) -> Vec<Problem> {
     vec![Problem::new(

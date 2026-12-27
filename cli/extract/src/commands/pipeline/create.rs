@@ -473,14 +473,8 @@ fn create(
     let destination_side = match &args.destination {
         None => None,
         Some(id) => {
-            let entry = clyote_core::destinations::catalog_entry(id).ok_or_else(|| {
-                vec![Problem::new(
-                    "CLY-MANIFEST-NOT-FOUND",
-                    "destination",
-                    "/extract/destination",
-                    "No destination has this id: run `clyote list destinations` to see the ids.",
-                )]
-            })?;
+            let entry = clyote_core::destinations::catalog_entry(id)
+                .ok_or_else(|| by_id::no_such_destination(id))?;
             if !crate::commands::destination::availability(&entry.connector).0 {
                 let message = clyote_core::destinations::not_compiled(&entry.connector)
                     .map_or_else(

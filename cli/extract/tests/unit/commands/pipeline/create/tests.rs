@@ -2043,3 +2043,18 @@ fn a_wrong_stream_or_write_mode_of_a_database_is_one_error_that_names_it() {
         "{mode:?}"
     );
 }
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_destination_typed_wrong_names_the_one_it_is_near() {
+    let bundle = Bundle::new();
+    let arguments = ["support", "--source", "tickets", "--destination", "duckbd"];
+    assert_eq!(
+        refusal(create(
+            bare(&bundle, &arguments),
+            &mut Script::new(&[]),
+            false
+        )),
+        "CLY-MANIFEST-NOT-FOUND [destination] No destination has this id: run `clyote list destinations` to see the ids. Did you mean duckdb? at /extract/destination"
+    );
+}

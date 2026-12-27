@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- A destination id typed wrong names the id it is near.
 - A load of a Pipeline without a destination names the whole command that gives it one.
 - `create pipeline` says what to set before running above the commands that come next.
 - A source whose limit of requests is used up says so, with the time of the next try when the source gives it and the choice that signs in when the manifest has one. It no longer asks about a key or a secret.
