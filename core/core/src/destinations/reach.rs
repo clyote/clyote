@@ -225,7 +225,7 @@ fn tables_reason(document: &Value, store: &Path) -> Option<String> {
         found.sort();
         found.dedup();
         folders = found
-            .iter()
+            .into_iter()
             .filter(|table| {
                 std::fs::read(table.join(".owner.json"))
                     .ok()

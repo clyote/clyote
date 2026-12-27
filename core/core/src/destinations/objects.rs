@@ -206,7 +206,7 @@ impl DestinationContract for ObjectDestinationContract {
         if self.namespace_field != crate::raw_names::TABLES_PATH_FIELD
             && let Some(value) = destination.get(crate::raw_names::TABLES_PATH_FIELD)
         {
-            let refused = |message: &str| {
+            let refused = |message: &'static str| {
                 diagnostic(
                     "CLY-DESTINATION-PATH-INVALID",
                     "destination",

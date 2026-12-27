@@ -620,11 +620,11 @@ pub fn registered(destination_type: &str) -> Option<Arc<DestinationRegistration>
 /// folder of the bucket itself, where every other folder lies below `data/`.
 #[must_use]
 pub fn tables_path(destination: &Value) -> Option<String> {
-    let contract = destination
+    let found = destination
         .get("type")
         .and_then(Value::as_str)
-        .and_then(registered)?
-        .contract;
+        .and_then(registered)?;
+    let contract = &found.contract;
     if !contract.publishes_data_folders() || contract.path_is_namespace() {
         return None;
     }
