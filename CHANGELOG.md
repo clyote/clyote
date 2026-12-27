@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- `create pipeline --yes` (and `create_pipeline` over MCP) takes what the questions offer for the DuckDB file (`<pipeline>.duckdb`) and for the format of `gcs`, `s3` and `azure_blob` (`parquet`), in place of refusing.
 - `create stage --kind transform` writes no `schema` where the columns of the SQL are known before a run, so the first edit of the columns no longer fails with `CLY-TRANSFORM-SCHEMA-MISMATCH`.
 - `run` and `check`: a `data/` folder of a `local` destination that cannot be written is named, with the reason, in place of advice to check that the destination is reachable (`check` said that it was).
 - `create pipeline`: "only what is new" (`--mode incremental`) no longer appends a stream that can only be read in full, which added its rows again on every run. Its rows are replaced, or, where the destination has one write mode for a whole Pipeline, the stream is left out and the command for a Pipeline of it is printed.

@@ -650,14 +650,18 @@ fn create(
                 Role::Destination => &mut destination_block,
             };
             for value in wanted {
-                if let Some(found) = suggestion(role, value) {
-                    block.put(value, found.clone());
+                // What the question would offer: the database file is named after the Pipeline.
+                let offered = suggestion(role, value).cloned().or_else(|| {
+                    database_file(role, &side.id, value, &id).filter(|_| value.required)
+                });
+                if let Some(found) = offered {
                     suggested.push(format!(
                         "{} {} = {}",
                         role.as_str(),
                         value.name,
-                        plain(found)
+                        plain(&found)
                     ));
+                    block.put(value, found);
                 }
             }
         }

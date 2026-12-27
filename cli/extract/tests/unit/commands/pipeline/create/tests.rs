@@ -1939,3 +1939,38 @@ fn only_what_is_new_takes_the_streams_that_can_where_one_write_mode_is_for_all()
     assert!(pipeline.contains("zones"), "{pipeline}");
     assert!(!said.contains("left out"), "{said}");
 }
+
+/// `--yes` takes what a question would offer.
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
+#[test]
+fn without_a_terminal_the_database_file_is_named_after_the_pipeline() {
+    let bundle = Bundle::new();
+    let argv = [
+        "support",
+        "--source",
+        "tickets",
+        "--destination",
+        "duckdb",
+        "--source-secret",
+        "api_key=env:TICKETS_API_KEY",
+        "--source-value",
+        "start_date=2026-01-01",
+        "--yes",
+    ];
+    let done = create(bare(&bundle, &argv), &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert!(written(&bundle).contains("path: support.duckdb\n"));
+    assert!(summary(&done).contains("destination path = support.duckdb"));
+}
+
+#[test]
+fn every_destination_of_files_suggests_a_format() {
+    for id in ["local", "gcs", "s3", "azure_blob"] {
+        let entry = clyote_core::destinations::catalog_entry(id).unwrap();
+        assert_eq!(
+            entry.manifest["config_schema"]["properties"]["format"]["examples"][0], "parquet",
+            "{id}"
+        );
+    }
+}
