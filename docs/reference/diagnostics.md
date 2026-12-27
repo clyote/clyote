@@ -354,11 +354,11 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-DEDUP-CURSOR-FORMAT-INCOMPATIBLE` | The cursor's source datetime formats cannot fill its typed destination column in a deduplicated mode. | Use source formats that match the column: %Y-%m-%d for date, zoned RFC 3339 for date-time, %s for integer. |
-| `CLY-DEDUP-CURSOR-INVALID` | A record's required cursor value is absent, null, or incompatible with its typed destination column. | Give each record a non-null cursor value that matches its typed destination column. |
+| `CLY-DEDUP-CURSOR-INVALID` | A record's required cursor value is absent, null, or incompatible with its typed destination column. | Give each record a cursor value of the column's type. If the source cannot, set write_mode: append for the stream (overwrite for a full load). |
 | `CLY-DEDUP-CURSOR-SCHEMA-MISMATCH` | A deduplicated stream's cursor_field names no field declared in the stream's local schema. | Set cursor_field to a field declared in the stream's local schema. |
 | `CLY-DEDUP-CURSOR-TEMPLATED` | A deduplicated stream's cursor_field is a template, but ranking rows needs a static field name. | Set cursor_field to a static field name, not a template. |
 | `CLY-DEDUP-CURSOR-UNTYPED` | A deduplicated stream with a cursor has a cursor field that is not a typed destination column. | Make the cursor field a typed destination column: integer, or string with format date or date-time. |
-| `CLY-DEDUP-PRIMARY-KEY-MISSING` | A record has a missing or null primary-key value, so a deduplicated mode rejects it. | Give every record a non-null value for each primary_key path. |
+| `CLY-DEDUP-PRIMARY-KEY-MISSING` | A record has a missing or null primary-key value, so a deduplicated mode rejects it. | Give every record a value at each primary_key path. If the source cannot, set write_mode: append for the stream (overwrite for a full load). |
 
 ## destination
 

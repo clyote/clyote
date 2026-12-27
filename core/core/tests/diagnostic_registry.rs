@@ -990,3 +990,21 @@ fn a_pull_of_an_unknown_manifest_says_where_they_are_published() {
         );
     }
 }
+
+/// New Pipelines keep one row for each key, so a record that has no key or cursor stops a run
+/// that `append` would have written: the advice names that way out.
+#[test]
+fn a_record_without_a_key_or_cursor_is_told_the_write_mode_that_takes_it() {
+    for (code, action) in [
+        (
+            "CLY-DEDUP-PRIMARY-KEY-MISSING",
+            "Give every record a value at each primary_key path. If the source cannot, set write_mode: append for the stream (overwrite for a full load).",
+        ),
+        (
+            "CLY-DEDUP-CURSOR-INVALID",
+            "Give each record a cursor value of the column's type. If the source cannot, set write_mode: append for the stream (overwrite for a full load).",
+        ),
+    ] {
+        assert_eq!(clyote_core::diagnostic_registry::hint(code), Some(action));
+    }
+}
