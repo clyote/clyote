@@ -1281,6 +1281,24 @@ mod tests {
         );
     }
 
+    /// The folder of a sample is often outside the working directory: the destination is the
+    /// one path a sample is not judged by.
+    #[test]
+    fn a_sample_is_judged_by_the_files_its_stages_name_and_not_by_its_destination() {
+        let (dir, workdir) = sandbox("sample");
+        let api = "kind: manifest\nstreams:\n  - name: items\n    path: /items\n";
+        let elsewhere = "  manifest: local\n  config:\n    path: ../../outside/data\n";
+        let stage = "transform:\n  s:\n    inputs: [{stream: items}]\n    outputs:\n      t:\n        sql: t.sql\n";
+        let path = bundle(&dir, stage, "", api, elsewhere);
+        assert_eq!(workdir.pipeline(&path, "/c", Use::Sample), Ok(()));
+        let outside = stage.replace("t.sql", "../../outside/t.sql");
+        let path = bundle(&dir, &outside, "", api, elsewhere);
+        assert_eq!(
+            code(workdir.pipeline(&path, "/c", Use::Sample)),
+            PATH_OUTSIDE
+        );
+    }
+
     #[test]
     fn a_stage_on_an_api_source_is_accepted_for_a_companion() {
         let (dir, workdir) = sandbox("companion-api-stage");
