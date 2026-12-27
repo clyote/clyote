@@ -703,3 +703,36 @@ fn a_published_version_is_kept_by_its_location_and_id() {
         }
     );
 }
+
+#[test]
+fn a_sample_in_use_is_not_removed() {
+    let scratch = Scratch::new();
+    let place = scratch.place();
+    let folder = finished(&scratch, 1);
+    let busy = |removed: io::Result<bool>| removed.unwrap_err().kind();
+
+    // Being read.
+    let opened = open(&folder, None).unwrap();
+    assert_eq!(
+        busy(remove(&place, &scratch.key())),
+        io::ErrorKind::ResourceBusy
+    );
+    assert_eq!(
+        remove_all(&place).unwrap_err().kind(),
+        io::ErrorKind::ResourceBusy
+    );
+    assert!(folder.join(RECORD).is_file());
+    drop(opened);
+
+    // Being made, beside the one that is finished.
+    let writing = started(&scratch);
+    assert_eq!(
+        busy(remove(&place, &scratch.key())),
+        io::ErrorKind::ResourceBusy
+    );
+    assert!(folder.join(RECORD).is_file() && writing.folder().is_dir());
+    drop(writing);
+
+    assert!(remove(&place, &scratch.key()).unwrap());
+    assert!(!folder.exists());
+}

@@ -846,10 +846,40 @@ pub fn held(place: &Place, key: &Key) -> Result<Option<PathBuf>, Refusal> {
     Ok(any.then_some(key_folder))
 }
 
+/// The lock of every sample below `key_folder`, taken so that none is deleted under whoever reads
+/// or makes it.
+fn taken(key_folder: &Path) -> io::Result<Vec<File>> {
+    let mut locks = Vec::new();
+    for folder in folders_in(key_folder) {
+        if !is_named(&folder, |name| {
+            is_sample_name(name) || name.starts_with(NEW)
+        }) {
+            continue;
+        }
+        let lock = match open_file(&folder.join(LOCK)) {
+            Ok(lock) => lock,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        match lock.try_lock() {
+            Ok(()) => locks.push(lock),
+            Err(TryLockError::WouldBlock) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::ResourceBusy,
+                    "a sample is in use: a command is making or reading it. Try again when it \
+                     has ended",
+                ));
+            }
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+    Ok(locks)
+}
+
 /// Deletes the sample of `key`; whether there was one.
 ///
 /// # Errors
-/// It cannot be deleted.
+/// It is in use, or cannot be deleted.
 pub fn remove(place: &Place, key: &Key) -> io::Result<bool> {
     let checked =
         |folder: &Path| check_folder(folder).map_err(|refusal| io::Error::other(refusal.message));
@@ -863,6 +893,7 @@ pub fn remove(place: &Place, key: &Key) -> io::Result<bool> {
     let had = folders_in(&key_folder)
         .iter()
         .any(|folder| is_named(folder, is_sample_name));
+    let _locks = taken(&key_folder)?;
     fs::remove_dir_all(&key_folder)?;
     Ok(had)
 }
@@ -870,21 +901,24 @@ pub fn remove(place: &Place, key: &Key) -> io::Result<bool> {
 /// Deletes every sample of the area; how many keys had one.
 ///
 /// # Errors
-/// One cannot be deleted.
+/// One is in use, and then none is deleted, or one cannot be deleted.
 pub fn remove_all(place: &Place) -> io::Result<usize> {
     if !check_folder(&place.root).map_err(|refusal| io::Error::other(refusal.message))?
         || !is_area(&place.root)
     {
         return Ok(0);
     }
-    let mut removed = 0;
+    let mut keys = Vec::new();
     for key_folder in folders_in(&place.root) {
         if is_named(&key_folder, is_key_name) {
-            fs::remove_dir_all(&key_folder)?;
-            removed += 1;
+            let locks = taken(&key_folder)?;
+            keys.push((key_folder, locks));
         }
     }
-    Ok(removed)
+    for (key_folder, _locks) in &keys {
+        fs::remove_dir_all(key_folder)?;
+    }
+    Ok(keys.len())
 }
 
 impl Record {

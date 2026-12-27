@@ -808,7 +808,8 @@ changes the folder and the days. `clyote remove pipeline` deletes the sample of 
 `clyote remove sample NAME`, `--source ID` or `--all` deletes samples now. It asks at a terminal and needs
 `--yes` elsewhere; `--plan` writes nothing. `NAME` is looked up as `run` looks it up, in a config
 location too. The sample of a first run that was killed goes as any other. `--all` covers your own folder
-and the project of `--dir`, not other projects.
+and the project of `--dir`, not other projects. A sample that a command is making or reading is not
+deleted: the command says that it is in use, and you run it again when that one has ended.
 
 ### A source with no Pipeline: `--source`
 
