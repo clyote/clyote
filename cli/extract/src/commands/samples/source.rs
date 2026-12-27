@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clyote_core::candidate;
+use clyote_core::official::{PREFIX, SourceName, source_name};
 use clyote_core::product::command::CLI;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::PipelineName;
@@ -101,6 +102,15 @@ fn key_of(asked: &str, project: &Path) -> Key {
     Key::Official(id.to_owned())
 }
 
+/// The version that `asked` names, as in `id@1.2.3`. A `@` of a path or of an address names none.
+fn version_of(asked: &str) -> Option<String> {
+    let text = asked.strip_prefix(PREFIX).unwrap_or(asked);
+    match source_name(&format!("{PREFIX}{text}")) {
+        SourceName::Official(named) => Some(named.version),
+        _ => None,
+    }
+}
+
 /// The place and the key of the sample of the source `asked`, of the project at `project`.
 pub(crate) fn of_source(asked: &str, project: &Path) -> Result<(Place, Key), Refusal> {
     Ok((area::place_of(None)?, key_of(asked, project)))
@@ -143,10 +153,7 @@ pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), E
     let found =
         area::current(&place, &key_of(asked, &project)).map_err(|refusal| refusal.exit(json))?;
     // A sample of another version is not the one asked for.
-    let wanted = asked
-        .split_once('@')
-        .filter(|_| !asked.contains("://"))
-        .map(|(_, version)| version);
+    let wanted = version_of(asked);
     let found = found.filter(|found| {
         wanted.is_none()
             || found
@@ -154,7 +161,7 @@ pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), E
                 .source
                 .as_ref()
                 .and_then(|source| source.version.as_deref())
-                == wanted
+                == wanted.as_deref()
     });
     let old = match found {
         Some(found) if !found.expired => {
