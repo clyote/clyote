@@ -1115,7 +1115,7 @@ fn create(
         unkept.sort_unstable();
         keyed = taken;
     }
-    let files = with_pipeline(&keyed);
+    let mut files = with_pipeline(&keyed);
     let every = !keyed.is_empty() && keyed.len() == chosen.len();
     install::preflight(&args.dir, &files, &[id.as_str()], args.force, upgraded).map_err(refused)?;
     let (held, outcome) = loaded(&files);
