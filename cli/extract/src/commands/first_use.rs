@@ -3,15 +3,19 @@
 //! Asked only where a command is about to say that no Pipeline has the word, or that the word is
 //! no command, so a registry that does not answer makes that at most [`WAIT`] slower.
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
+use clap::CommandFactory;
+use clap::error::{ContextKind, ContextValue};
 use clyote_core::product::command::CLI;
-use clyote_runtime::exit::EXIT_NOT_STARTED;
-use clyote_runtime::pipeline_arg::{PipelineName, Places, Selection, select};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_USAGE, format_cli_error};
+use clyote_runtime::pipeline_arg::{PipelineName, Places, Selection, select, shell_word};
 use clyote_runtime::source_names::{self, Known};
 use clyote_runtime::{config_location, view};
 
+use super::kinds::past_options;
 use super::{official, source, source_index};
 
 /// How long a refusal waits for the published index.
@@ -83,6 +87,64 @@ pub(crate) fn nothing_to_sample() -> Option<ExitCode> {
     );
     eprintln!("{}", view::refusal(&message));
     Some(ExitCode::from(EXIT_NOT_STARTED))
+}
+
+/// The answer to `clyote WORD`, where the word is no command but a Pipeline or a source: the
+/// command to write. `None` for any other command line, which is parsed and refused as usual.
+pub(crate) fn not_a_command(args: &[OsString]) -> Option<ExitCode> {
+    let command = crate::Cli::command();
+    let error = command.clone().try_get_matches_from(args).err()?;
+    let ContextValue::String(typed) = error.get(ContextKind::InvalidSubcommand)? else {
+        return None;
+    };
+    let words: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    // A word after a command is that command's to refuse.
+    let elsewhere = words
+        .iter()
+        .any(|word| word.starts_with("--config-location"));
+    if past_options(&words).first() != Some(typed) || elsewhere || config_location::is_set() {
+        return None;
+    }
+    let sample = words.iter().any(|word| word == "--sample");
+    let word = shell_word(typed);
+    let what = if Places::of_process().pipelines().contains_key(typed) {
+        let flag = if sample { " --sample" } else { "" };
+        format!("`{typed}` is a pipeline:\n  {CLI} run {word}{flag}")
+    } else {
+        // A word close to a command is a mistyped command: no list of sources is read for it.
+        if format_cli_error(&command, args, &error).2.contains("tip: ") {
+            return None;
+        }
+        let claim = match find(typed, Path::new("")) {
+            Known::Source => format!("`{typed}` is a source."),
+            Known::Unsure => format!("If `{typed}` is a source:"),
+            Known::Not => return None,
+        };
+        if sample {
+            format!("{claim}\n  {CLI} run {word} --sample")
+        } else {
+            format!("{claim}\n{}", source_names::steps(typed, typed))
+        }
+    };
+    let message = format!("unrecognized subcommand '{typed}'\n{what}");
+    if words.iter().any(|word| word == "--json") {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "error": "usage",
+                "message": message,
+                "help": [],
+                "help_command": format!("{CLI} help"),
+            })
+        );
+    } else {
+        eprintln!("{}", view::refusal(&format!("error: {message}")));
+    }
+    Some(ExitCode::from(EXIT_USAGE))
 }
 
 #[cfg(feature = "http")]

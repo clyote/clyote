@@ -3,14 +3,19 @@
 //! refused with the command to write.
 use clyote_runtime::outln;
 use std::ffi::OsString;
+use std::path::Path;
 use std::process::ExitCode;
+
+use super::first_use;
 
 use clap::CommandFactory;
 use clyote_runtime::companion::{forward, installed};
+use clyote_runtime::config_location;
 use clyote_runtime::exit::{EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::help::{HelpTree, build_tree, merge_surface};
 use clyote_runtime::pipeline_arg::shell_word;
 use clyote_runtime::renamed::KINDS;
+use clyote_runtime::source_names::{self, Known};
 
 const CLI: &str = clyote_core::product::command::CLI;
 
@@ -177,7 +182,7 @@ pub(crate) fn help(kind: &str, json: bool, surfaces: Vec<(&str, HelpTree)>) -> E
 }
 
 /// The global options `words` starts with, taken off.
-fn past_options(mut words: &[String]) -> &[String] {
+pub(crate) fn past_options(mut words: &[String]) -> &[String] {
     while let Some(first) = words.first() {
         let taken = match first.as_str() {
             "--log-level" | "--log_level" | "--log-format" | "--config-location" => 2,
@@ -234,6 +239,25 @@ fn answer(kind: &str, typed: &[String]) -> String {
     )
 }
 
+/// What to say of `manifest NAME` when the name is a source: the commands that do something with
+/// it. `None` when the word after `manifest` is a command's, or names no source.
+fn source_answer(kind: &str, typed: &[String]) -> Option<String> {
+    let name = past_options(typed).first()?;
+    let verb = |entry: &Row| entry.command.split(' ').next() == Some(name.as_str());
+    if kind != "manifest" || TABLE.iter().any(verb) || config_location::is_set() {
+        return None;
+    }
+    let claim = match first_use::find(name, Path::new("")) {
+        Known::Source => format!("`{name}` is a source."),
+        Known::Unsure => format!("If `{name}` is a source:"),
+        Known::Not => return None,
+    };
+    Some(format!(
+        "`{kind} {name}` is no command. {claim}\nSee what it asks for:\n  {CLI} show manifest {name}\n{}",
+        source_names::steps(name, name)
+    ))
+}
+
 /// Refuses `clyote pipeline …` and `clyote manifest …` with the usage code; `None` when `args`, the
 /// program name first, start with neither.
 pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
@@ -246,7 +270,7 @@ pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
     if !matches!(kind.as_str(), "pipeline" | "manifest") {
         return None;
     }
-    let message = answer(kind, typed);
+    let message = source_answer(kind, typed).unwrap_or_else(|| answer(kind, typed));
     if words.iter().any(|word| word == "--json") {
         eprintln!(
             "{}",

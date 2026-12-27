@@ -895,6 +895,10 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     {
         return clyote_runtime::companion::forward::forward(tool, args[2..].to_vec());
     }
+    // `clyote NAME` of a Pipeline or a source says the command to write.
+    if let Some(code) = commands::first_use::not_a_command(&args) {
+        return code;
+    }
     let mut cli = match clyote_runtime::cli::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
