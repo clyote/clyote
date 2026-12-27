@@ -15,6 +15,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::result::Process;
 use clyote_runtime::samples::{self as area, Key, Place, Refusal, Remembered};
+use clyote_runtime::{source_names, view};
 
 use super::{Making, take};
 use crate::commands::execute::SampleArgs;
@@ -121,15 +122,22 @@ pub(crate) fn needs_pipeline(asked: &str, json: bool) -> ExitCode {
     if let Err(code) = check_address(asked, json) {
         return code;
     }
-    let name = name_of(asked);
-    let asked = quoted_text(asked);
-    Refusal::new(
+    let refusal = Refusal::new(
         area::SOURCE_NEEDS_PIPELINE,
         format!(
-            "A source alone has no Pipeline to run or to read what was loaded. Make one: `{CLI} create pipeline {name} --source {asked}`, or add `--sample` to try the source."
+            "With --source there is no Pipeline, so nothing is loaded.\n{}",
+            source_names::steps(&name_of(asked), asked)
         ),
-    )
-    .exit(json)
+    );
+    if json {
+        return refusal.exit(json);
+    }
+    // The commands are the action: the one of the registry would say them a second time.
+    eprintln!(
+        "{}",
+        view::refusal(&format!("{} {}", refusal.code, refusal.message))
+    );
+    ExitCode::from(EXIT_NOT_STARTED)
 }
 
 /// What the sample of the source `asked`, of the project at `project`, was given, and the day it
