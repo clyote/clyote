@@ -172,21 +172,29 @@ impl LocalObjectStore {
             .and_then(|age| now.checked_sub_signed(age))
             .ok_or(CommitError::InvalidLeasePolicy)?;
         let root = std::path::absolute(target.data_root.unwrap_or(self.root())).map_err(failure)?;
-        let (area, raw_path) = match target.data_root {
-            Some(_) => (
-                DATA_DIRECTORY,
-                clyote_core::raw_names::folder_name(target.raw_path),
-            ),
-            None => (RAW_DIRECTORY, target.raw_path.trim_matches('/').to_owned()),
+        // A folder of a step lies below `data/`, whether or not the destination says its `path`;
+        // without one, so does every folder.
+        let in_data = target.data_root.is_some()
+            || clyote_core::raw_names::split_step(target.raw_path).is_some();
+        let (area, raw_path) = if in_data {
+            let parts = target
+                .raw_path
+                .split('/')
+                .map(clyote_core::raw_names::folder_name)
+                .collect::<Vec<_>>();
+            (DATA_DIRECTORY, parts.join("/"))
+        } else {
+            (RAW_DIRECTORY, target.raw_path.trim_matches('/').to_owned())
         };
         let files_folder = root.join(area).join(&raw_path).join(FILES_DIRECTORY);
         let mut history = HistoryReadContext::new(options.timeout, options.cancellation);
         history.check()?;
         let mut listed = Vec::new();
         for stream in target.file_streams {
-            let folder = match target.data_root {
-                Some(_) => files_folder.join(clyote_core::raw_names::folder_name(&stream.dir)),
-                None => files_folder.join(&stream.dir),
+            let folder = if in_data {
+                files_folder.join(clyote_core::raw_names::folder_name(&stream.dir))
+            } else {
+                files_folder.join(&stream.dir)
             };
             walk(&folder, &history, options.max_listed_files, &mut listed)?;
         }
