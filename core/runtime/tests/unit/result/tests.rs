@@ -771,8 +771,14 @@ fn a_local_run_names_the_data_folder_it_published_and_not_its_store() {
         stored_in(&stage, "orders-transform--clean"),
         format!("Stored in: {}", root.join("data").display())
     );
+    // Tables in the folder of their source: `data/` as a whole.
+    assert_eq!(
+        stored_in(&store, "other"),
+        format!("Stored in: {}", root.join("data").display())
+    );
     // Nothing published under `data/`, or a destination that is no such store: the store.
-    for (place, pipeline) in [(store.as_str(), "other"), ("example-bucket", "orders")] {
+    std::fs::remove_dir_all(root.join("data")).unwrap();
+    for (place, pipeline) in [(store.as_str(), "orders"), ("example-bucket", "orders")] {
         let line = stored_in(place, pipeline);
         assert!(line.starts_with(&format!("Stored in: {place} (")), "{line}");
     }

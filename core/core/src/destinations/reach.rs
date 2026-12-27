@@ -189,20 +189,37 @@ fn local_reason(document: &Value) -> Option<String> {
 }
 
 /// The same for the tables of a Pipeline whose destination says no `path`: they lie in
-/// `<data_root>/[<prefix>/]data/<pipeline>/<table>/`, and the store in a folder named as the
-/// Pipeline.
+/// `<data_root>/[<prefix>/]data/<folder>/<table>/`, where `<folder>` is the source's name, or the
+/// Pipeline's id for one published before. The store is in a folder named as the Pipeline.
 fn tables_reason(document: &Value, store: &Path) -> Option<String> {
     let text = |field: &str| document.get(field).and_then(Value::as_str);
-    let tables = Path::new(text("data_root")?)
+    let data = Path::new(text("data_root")?)
         .join(text("prefix").unwrap_or_default())
-        .join("data")
-        .join(store.file_name()?);
-    let mut folders: Vec<_> = std::fs::read_dir(&tables)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.is_dir())
-        .collect();
+        .join("data");
+    let tables = data.join(store.file_name()?);
+    let below = |folder: &Path| {
+        std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| path.is_dir())
+            .collect::<Vec<_>>()
+    };
+    let mut folders = below(&tables);
+    if folders.is_empty() {
+        let id = store.file_name()?.to_str()?;
+        // The tables of this Pipeline in the folder of a source: their marker names it.
+        folders = below(&data)
+            .iter()
+            .flat_map(|source| below(source))
+            .filter(|table| {
+                std::fs::read(table.join(".owner.json"))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .is_some_and(|owner| owner["pipeline_id"] == id)
+            })
+            .collect();
+    }
     // Before the first run the folder itself, or the nearest one above it, takes the tables.
     if folders.is_empty() {
         folders.push(tables);

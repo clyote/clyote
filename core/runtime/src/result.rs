@@ -707,9 +707,9 @@ fn names_no_file(line: &str) -> bool {
 }
 
 /// The line that says where the rows of a run are, for a destination whose store is at `place`:
-/// the `data/` folder beside that store when a `local` destination without a `path` published one
-/// for `pipeline_id`, else the store. The tables of a stage are under ids with `--`; without a
-/// folder of that name, the line names `data/` as a whole.
+/// the `data/` folder beside that store when a `local` destination without a `path` published
+/// there, else the store. A folder named as `pipeline_id` is named; tables in the folder of their
+/// source are under `data/` as a whole.
 fn stored_in(place: &str, pipeline_id: &str) -> String {
     let published = std::path::Path::new(place)
         .parent()
@@ -721,7 +721,7 @@ fn stored_in(place: &str, pipeline_id: &str) -> String {
             if own.is_dir() {
                 Some(own)
             } else {
-                (pipeline_id.contains("--") && data.is_dir()).then_some(data)
+                data.is_dir().then_some(data)
             }
         });
     match published {

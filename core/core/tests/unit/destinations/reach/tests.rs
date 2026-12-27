@@ -150,6 +150,24 @@ fn a_table_folder_of_a_destination_without_a_path_that_cannot_be_written_is_name
         );
     }
 
+    // A table in the folder of its source is found by its marker.
+    std::fs::remove_dir_all(root.join("data/orders")).unwrap();
+    let shared = root.join("data/shop/lines");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(shared.join(".owner.json"), r#"{"pipeline_id":"orders"}"#).unwrap();
+    mode(&shared, 0o555);
+    let reason = destination_reason("local", &document, false);
+    mode(&shared, 0o755);
+    if locked {
+        assert_eq!(
+            reason,
+            Some(format!(
+                "Cannot write in the folder {}: no permission.",
+                shared.display()
+            ))
+        );
+    }
+
     // Before the first run, the folder the tables will be made in.
     let data = root.join("data");
     std::fs::remove_dir_all(&data).unwrap();
