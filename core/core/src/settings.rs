@@ -1,7 +1,8 @@
 //! The optional `settings.yaml` of a configuration folder: beside `pipelines/` and `manifests/`,
 //! the defaults its Pipelines share for `control`, `telemetry`, `notify`, the token limit of
 //! enrich, the `log` and the `resources` of a process, the notice of `secrets` that expire,
-//! `update_check`, which switches the daily look for a newer version off, and where `serve`
+//! `update_check`, which switches the daily look for a newer version off, where `sample` keeps its
+//! samples and for how long, and where `serve`
 //! listens. A flag wins over it, then the environment, then the Pipeline; it wins over a built-in
 //! default only.
 //!
@@ -13,7 +14,7 @@
 //! Its `control` reaches only the destination types that keep a record of where their control
 //! records are, beside the data, so that a change is refused (`CLY-CONTROL-MOVED`) and never
 //! starts a Pipeline from nothing: see [`control_applies_to`].
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
 use serde_json::{Map, Value};
@@ -31,7 +32,7 @@ pub const KIND: &str = "settings";
 /// The name diagnostics give the document.
 const DOCUMENT: &str = "settings";
 
-const TOP_FIELDS: [&str; 12] = [
+const TOP_FIELDS: [&str; 13] = [
     "api_version",
     "kind",
     CONTROL_FIELD,
@@ -44,7 +45,11 @@ const TOP_FIELDS: [&str; 12] = [
     "resources",
     "serve",
     UPDATE_CHECK_FIELD,
+    "sample",
 ];
+const SAMPLE_FIELDS: [&str; 2] = ["path", "keep_days"];
+/// The longest a sample may be kept.
+const MAX_KEEP_DAYS: u16 = 90;
 const UPDATE_CHECK_FIELD: &str = "update_check";
 const SERVE_FIELDS: [&str; 3] = ["bind", "port", "max_active_runs"];
 const RESOURCES_FIELDS: [&str; 2] = ["instance_memory_bytes", "dedup_spill_dir"];
@@ -410,6 +415,7 @@ impl Settings {
         let (instance_memory_bytes, dedup_spill_dir) = resources_of(document, &mut errors);
         let (serve_bind, serve_port, serve_max_active_runs) = serve_of(document, &mut errors);
         let update_check = update_check_of(document, &mut errors);
+        let (sample_path, sample_keep_days) = sample_of(document, &mut errors);
         if !errors.is_empty() {
             return Err(ValidationFailure(errors));
         }
@@ -432,8 +438,8 @@ impl Settings {
             serve_port,
             serve_max_active_runs,
             update_check,
-            sample_path: None,
-            sample_keep_days: None,
+            sample_path,
+            sample_keep_days,
         })
     }
 
@@ -886,6 +892,48 @@ fn resources_of(
         folder.map(Path::to_path_buf)
     });
     (memory, spill)
+}
+
+fn sample_of(
+    document: &Map<String, Value>,
+    errors: &mut Vec<Diagnostic>,
+) -> (Option<PathBuf>, Option<u16>) {
+    let Some(sample) = section(document, "sample", &SAMPLE_FIELDS, errors) else {
+        return (None, None);
+    };
+    let path = sample.get("path").and_then(|value| {
+        let folder = value
+            .as_str()
+            .filter(|text| !text.is_empty() && !text.contains("://"))
+            .map(Path::new)
+            .filter(|path| {
+                path.is_absolute()
+                    || path
+                        .components()
+                        .all(|part| !matches!(part, Component::ParentDir))
+            });
+        if folder.is_none() {
+            errors.push(invalid(
+                "/sample/path",
+                "path is a folder of this machine: absolute, or relative to the folder of this file without `..`.",
+            ));
+        }
+        folder.map(Path::to_path_buf)
+    });
+    let keep_days = sample.get("keep_days").and_then(|value| {
+        let days = value
+            .as_u64()
+            .and_then(|days| u16::try_from(days).ok())
+            .filter(|days| (1..=MAX_KEEP_DAYS).contains(days));
+        if days.is_none() {
+            errors.push(invalid(
+                "/sample/keep_days",
+                "keep_days is a whole number of days, from 1 to 90.",
+            ));
+        }
+        days
+    });
+    (path, keep_days)
 }
 
 fn update_check_of(document: &Map<String, Value>, errors: &mut Vec<Diagnostic>) -> Option<bool> {
