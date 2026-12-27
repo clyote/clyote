@@ -75,6 +75,25 @@ fn needed_by_type(role: Role, kind: &str, block: &Block) -> Option<&'static str>
     }
 }
 
+/// A variable somebody named, at a question or with a flag, is one to set as much as the default:
+/// it joins `to_fill` while it is not set.
+pub(super) fn named_to_fill(role: Role, block: &Block, to_fill: &mut Vec<ToFill>) {
+    for (name, reference) in &block.secrets {
+        if let Some(reference) = reference.as_str().filter(|held| held.starts_with("env:"))
+            && !to_fill
+                .iter()
+                .any(|value| value.role == role && value.name == *name)
+            && !EnvSecrets::is_set(reference)
+        {
+            to_fill.push(ToFill {
+                role,
+                name: name.clone(),
+                reference: reference.to_owned(),
+            });
+        }
+    }
+}
+
 /// Write the reference of every required secret `block` still lacks, so that the files are
 /// complete and the commands that need a value name its variable.
 pub(super) fn fill_secrets(

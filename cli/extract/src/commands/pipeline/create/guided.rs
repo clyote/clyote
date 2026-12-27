@@ -13,7 +13,7 @@ use super::super::{
     probe::{self, MAX_PROBED_STREAMS, Page, Scratch, Told, read_page},
 };
 use super::credentials;
-use super::fill::{ToFill, ask_value, fallback, fill_secrets, put_answer};
+use super::fill::{ToFill, ask_value, fallback, fill_secrets, named_to_fill, put_answer};
 use super::{
     Block, CreateArgs, check_block, leaves, missing_problem, read_flags, refused,
     with_schema_defaults,
@@ -1035,20 +1035,7 @@ pub(super) fn draft(
     block.config = read_with;
     let streams = chosen_streams(args, &document, prompter, asking, &mut asked)?;
     let url_given = matches!(origin, Origin::Url(_));
-    // A variable somebody named, at a question or with a flag, is one to fill as much as the
-    // default.
-    for (name, reference) in &block.secrets {
-        if let Some(reference) = reference.as_str().filter(|held| held.starts_with("env:"))
-            && !to_fill.iter().any(|value| value.name == *name)
-            && !EnvSecrets::is_set(reference)
-        {
-            to_fill.push(ToFill {
-                role: Role::Source,
-                name: name.clone(),
-                reference: reference.to_owned(),
-            });
-        }
-    }
+    named_to_fill(Role::Source, &block, &mut to_fill);
     // With a reference nobody has given a value yet, there is nothing to read the API with.
     let mut unset: Vec<String> = Vec::new();
     for value in to_fill

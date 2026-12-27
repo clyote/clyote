@@ -25,8 +25,8 @@ mod repeats;
 mod said;
 mod told;
 use fill::{
-    ToFill, ask_value, database_file, fallback, fill_secrets, put_answer, read_expiries,
-    suggestion, unmatched_expiries, written_secrets,
+    ToFill, ask_value, database_file, fallback, fill_secrets, named_to_fill, put_answer,
+    read_expiries, suggestion, unmatched_expiries, written_secrets,
 };
 use flags::{Block, check_block, choices, missing_problem, plain, read_flags, typed};
 pub(crate) use guided::{split_url, stream_name_of};
@@ -687,6 +687,7 @@ fn create(
             block,
             &mut to_fill,
         );
+        named_to_fill(role, block, &mut to_fill);
         let (found, missing) = check_block(role, &side.id, &side.schema, &side.descriptions, block);
         problems.extend(found);
         problems.extend(unmatched_expiries(role, block));

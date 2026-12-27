@@ -1974,3 +1974,23 @@ fn every_destination_of_files_suggests_a_format() {
         );
     }
 }
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_variable_named_in_a_flag_is_listed_while_it_is_not_set() {
+    let bundle = Bundle::new();
+    let args = bundle.args(&[
+        "--source-value",
+        "start_date=2026-01-01",
+        "--source-secret",
+        "api_key=env:UNSET_TICKETS_KEY",
+    ]);
+    let done = create(args, &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let lines = fill::to_fill_lines(&done);
+    assert!(
+        lines.contains("\n  UNSET_TICKETS_KEY  (source api_key)\n"),
+        "{lines}"
+    );
+}
