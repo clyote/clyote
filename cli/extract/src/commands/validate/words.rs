@@ -311,10 +311,11 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
             ));
         }
     };
-    // A published manifest named by its id or `official:` is the published one, byte for byte.
-    if !file_spelled
-        && let Some(held) = official::of_file(&path)
-        && let Err(changed) = official::verify(&places.project, &held)
+    // A published manifest is the published one, byte for byte, however it is named.
+    let absolute = std::path::absolute(&path).unwrap_or_else(|_| path.clone());
+    if let Some(held) = official::of_file(&absolute)
+        && let Some(project) = absolute.ancestors().nth(5)
+        && let Err(changed) = official::verify(project, &held)
     {
         refuse(&clyote_core::ValidationFailure(vec![changed]), json);
         return Ok(EXIT_NOT_STARTED);

@@ -310,7 +310,7 @@ fn validate_manifest_by_name_checks_the_published_bytes() {
     ));
     let changed = format!("{}# mine\n", project.read(manifest));
     project.put(manifest, &changed);
-    for name in [OLD, "items"] {
+    for name in [OLD, "items", manifest] {
         let output = clyote(
             &registry::unreachable(),
             &project,
@@ -894,4 +894,26 @@ fn the_lock_keeps_every_file_and_the_entry_of_each_version() {
     // The lock made this way is one `create pipeline` completes.
     create(&url, &project, "third", NEW);
     assert_eq!(project.lock()["files"].as_object().unwrap().len(), 2);
+}
+
+/// A version the project holds with no line in `product.lock`, as after a commit that left the
+/// lock out, gets the line from `validate`.
+#[test]
+fn validate_adds_the_line_the_lock_lacks() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", OLD);
+    let pinned = project.lock()["files"][OLD].clone();
+    std::fs::remove_file(project.0.join("product.lock")).unwrap();
+    let output = done(validate(&registry::unreachable(), &project, "p"));
+    let said = err(&output);
+    assert!(
+        said.contains(&format!(
+            "product.lock had no line for {OLD}: added it. Commit the file."
+        )),
+        "{said}"
+    );
+    assert_eq!(project.lock()["files"][OLD], pinned);
+    let again = done(validate(&registry::unreachable(), &project, "p"));
+    assert!(!err(&again).contains("no line"), "{}", err(&again));
 }

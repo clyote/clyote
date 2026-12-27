@@ -110,6 +110,44 @@ fn text_of(lock: &Value) -> String {
     )
 }
 
+/// Adds the line `product.lock` lacks for a version the project at `bundle` holds and that was
+/// just verified, as a download does: a lock left out of a commit, or a command that stopped
+/// between the files and the lock. The answer says what was done. A published config is left as
+/// it was published, and with downloads off the line is only named.
+pub(crate) fn pin_held(bundle: &Path, official: &Official) -> Option<String> {
+    if official::never_downloads() || published_config(bundle) {
+        return None;
+    }
+    let _project = lock_project(bundle);
+    let held = official::lock(bundle).ok()?;
+    let key = official.key();
+    if held
+        .as_ref()
+        .is_some_and(|lock| lock["files"][key.as_str()].is_object())
+    {
+        return None;
+    }
+    let file = official::LOCK_FILE;
+    if switched_off() {
+        return Some(format!(
+            "{file} keeps no line for {key}, and nothing is written with {}=off.",
+            env::SOURCES_DOWNLOAD
+        ));
+    }
+    let files = held_files(bundle, official)?;
+    let mut lock = held.unwrap_or_else(new_lock);
+    pin(&mut lock, official, &files);
+    let beside = bundle.join(format!(".{file}.{}", std::process::id()));
+    let written = std::fs::write(&beside, text_of(&lock))
+        .and_then(|()| std::fs::rename(&beside, bundle.join(file)));
+    Some(if written.is_ok() {
+        format!("{file} had no line for {key}: added it. Commit the file.")
+    } else {
+        let _ = std::fs::remove_file(&beside);
+        format!("{file} keeps no line for {key} and could not be written.")
+    })
+}
+
 /// Gives the loader the way to the registry. Every surface calls it once, before it loads a
 /// Pipeline.
 pub(crate) fn install() {
