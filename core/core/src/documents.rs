@@ -345,24 +345,22 @@ fn merged_destination(destination: &Value, pipeline: &Value) -> Value {
             }
         }
     }
-    let mut schemas = Map::new();
-    let mut overrides = Map::new();
-    let mut drift = Map::new();
-    for stream in pipeline
+    let selected: Vec<&Value> = pipeline
         .get("streams")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-    {
+        .collect();
+    let schemas = per_stream(&selected, |stream| stream.get("schema").cloned());
+    let drift = per_stream(&selected, |stream| {
+        stream.get(crate::schema_drift::POLICY_FIELD).cloned()
+    });
+    // Overrides stay by name: one for a name two namespaces hold is refused when it is bound.
+    let mut overrides = Map::new();
+    for stream in &selected {
         let Some(name) = stream.get("name").and_then(Value::as_str) else {
             continue;
         };
-        if let Some(schema) = stream.get("schema") {
-            schemas.insert(name.to_owned(), schema.clone());
-        }
-        if let Some(policy) = stream.get(crate::schema_drift::POLICY_FIELD) {
-            drift.insert(name.to_owned(), policy.clone());
-        }
         let settings: Map<String, Value> = ["write_mode", "date_partitioning"]
             .into_iter()
             .filter_map(|key| Some((key.to_owned(), stream.get(key)?.clone())))
@@ -387,6 +385,35 @@ fn merged_destination(destination: &Value, pipeline: &Value) -> Value {
         }
     }
     Value::Object(merged)
+}
+
+/// The map of one setting of `streams` by stream name. Where two namespaces hold a name and do
+/// not say the same, each entry is under its stream key, so that no stream takes another's.
+/// Saying the same, they keep the one entry under the name, and the identities they had.
+fn per_stream(streams: &[&Value], setting: impl Fn(&Value) -> Option<Value>) -> Map<String, Value> {
+    let mut named: std::collections::BTreeMap<&str, Vec<&Value>> = Default::default();
+    for stream in streams {
+        if let Some(name) = stream.get("name").and_then(Value::as_str) {
+            named.entry(name).or_default().push(stream);
+        }
+    }
+    let mut entries = Map::new();
+    for (name, streams) in named {
+        let settings: Vec<Option<Value>> = streams.iter().map(|stream| setting(stream)).collect();
+        if let Some(Some(first)) = settings.first()
+            && settings.iter().all(|other| other.as_ref() == Some(first))
+        {
+            entries.insert(name.to_owned(), first.clone());
+            continue;
+        }
+        for (stream, setting) in streams.iter().zip(settings) {
+            if let Some(setting) = setting {
+                let namespace = stream.get("namespace").and_then(Value::as_str);
+                entries.insert(crate::commit::stream_key(namespace, name), setting);
+            }
+        }
+    }
+    entries
 }
 
 /// Fields the `source` block of a Pipeline document may hold.
@@ -635,10 +662,14 @@ pub(crate) fn default_output_schemas(
     if destination.get("schema").is_some() || names.is_empty() {
         return false;
     }
+    let entry = |schemas: &Value, name: &str| {
+        let (_, schema) = crate::destinations::stream_entry(schemas.as_object()?, name)?;
+        Some(schema.clone())
+    };
     let written = |name: &str| {
         destination
             .get("stream_schemas")
-            .and_then(|schemas| schemas.get(name))
+            .and_then(|schemas| entry(schemas, name))
             .is_some()
     };
     let unique = names
@@ -684,9 +715,8 @@ pub(crate) fn default_output_schemas(
         .and_then(|(name, schema)| {
             object
                 .get("stream_schemas")
-                .and_then(|schemas| schemas.get(*name))
-                .or(schema.as_ref())
-                .cloned()
+                .and_then(|schemas| entry(schemas, name))
+                .or_else(|| schema.clone())
         });
     let Some(first) = first else {
         return false;

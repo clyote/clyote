@@ -25,6 +25,11 @@
 //! not served yet. The body is compared byte for byte; the URL is compared with its query
 //! parameters in sorted order, because the order a requester writes them in decides nothing. A request that matches none fails, and so does a recorded exchange
 //! that no request asked for: the manifest then differs from the one that was recorded.
+//!
+//! Two things keep a recording of 0.1.1 valid. A token request it holds with one `scopes` field
+//! for each scope matches the one `scope` field sent now. And a replayed sample goes past an empty
+//! date window only as often as the index says the recorded one did: a recording that says nothing
+//! ends where 0.1.1 ended it.
 use crate::execution::{
     ExecutionError, HttpPort, HttpRequest, HttpResponse, HttpTransportOptions, SecretPort,
     SecretValue, SecretWritePort,
@@ -179,6 +184,10 @@ pub struct Index {
     /// Where the recording came from, when it was not made by `--record` against a live source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// How many empty date windows the sample read past, by stream. Written only when it read
+    /// past one, so that a recording without is read by 0.1.1 too.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub passed_windows: BTreeMap<String, usize>,
     pub exchanges: Vec<IndexEntry>,
 }
 
@@ -201,6 +210,8 @@ pub struct Recorder<H> {
     captured: Vec<Captured>,
     /// The tokens the run obtained, which no secret reference names.
     obtained: Vec<String>,
+    /// The empty date windows a sample read past, by stream.
+    passed_windows: BTreeMap<String, usize>,
     overflowed: bool,
 }
 
@@ -210,6 +221,7 @@ impl<H: HttpPort> Recorder<H> {
             inner,
             captured: Vec::new(),
             obtained: Vec::new(),
+            passed_windows: BTreeMap::new(),
             overflowed: false,
         }
     }
@@ -316,7 +328,7 @@ impl<H: HttpPort> Recorder<H> {
                 "the bodies together are {total} bytes, over the limit of {MAX_TOTAL_BYTES}"
             )));
         }
-        let files = to_files(&exchanges, command, sample_pages)?;
+        let files = files_with(&exchanges, command, sample_pages, self.passed_windows)?;
         // The last line of defence: no spelling of a secret is in any file that will be written.
         for (name, bytes) in &files {
             if secrets.found_in(bytes) {
@@ -344,6 +356,10 @@ impl<H: HttpPort> HttpPort for Recorder<H> {
             self.obtained.push(value.to_owned());
         }
         self.inner.credential_obtained(value);
+    }
+
+    fn sample_window_passed(&mut self, stream: &str) {
+        *self.passed_windows.entry(stream.to_owned()).or_default() += 1;
     }
 
     fn send(
@@ -554,6 +570,15 @@ pub fn to_files(
     command: &str,
     sample_pages: usize,
 ) -> Result<Vec<(String, Vec<u8>)>, RecordingError> {
+    files_with(exchanges, command, sample_pages, BTreeMap::new())
+}
+
+fn files_with(
+    exchanges: &[Exchange],
+    command: &str,
+    sample_pages: usize,
+    passed_windows: BTreeMap<String, usize>,
+) -> Result<Vec<(String, Vec<u8>)>, RecordingError> {
     let mut entries = Vec::with_capacity(exchanges.len());
     let mut files = Vec::with_capacity(exchanges.len() * 2 + 1);
     for (position, exchange) in exchanges.iter().enumerate() {
@@ -573,6 +598,7 @@ pub fn to_files(
         command: command.to_owned(),
         sample_pages,
         note: None,
+        passed_windows,
         exchanges: entries,
     };
     files.insert(0, (INDEX_FILE.to_owned(), serialize(&index)?));
@@ -663,6 +689,8 @@ pub struct Replayer {
     exchanges: Vec<Recorded>,
     served: Vec<bool>,
     unmatched: Vec<String>,
+    /// The empty date windows the replayed sample may still read past, by stream.
+    windows_to_pass: BTreeMap<String, usize>,
 }
 
 impl Replayer {
@@ -685,7 +713,15 @@ impl Replayer {
             exchanges: keyed,
             served,
             unmatched: Vec::new(),
+            windows_to_pass: BTreeMap::new(),
         })
+    }
+
+    /// Let the replayed sample read past the empty windows the recorded one read past, as the
+    /// index of the recording counts them. Without this it reads past none.
+    pub fn passing_windows(mut self, passed_windows: BTreeMap<String, usize>) -> Self {
+        self.windows_to_pass = passed_windows;
+        self
     }
 
     /// Whether the replay was exact: every request had a recorded exchange, and every recorded
@@ -706,6 +742,45 @@ impl Replayer {
         }
         Ok(())
     }
+}
+
+/// The form of a token request of 0.1.1 as it is sent now: the `scopes` fields, one for each
+/// scope, joined by spaces in one `scope` field where the first of them was (RFC 6749, 3.3). A
+/// form that already has a `scope` keeps that one alone, as the request does. `None` for a form
+/// without `scopes`.
+fn with_one_scope(form: &[u8]) -> Option<String> {
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(form).into_owned().collect();
+    let scopes: Vec<&str> = pairs
+        .iter()
+        .filter(|(name, _)| name == "scopes")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    if scopes.is_empty() {
+        return None;
+    }
+    let mut joined = (!pairs.iter().any(|(name, _)| name == "scope")).then(|| scopes.join(" "));
+    let mut out = url::form_urlencoded::Serializer::new(String::new());
+    for (name, value) in &pairs {
+        if name != "scopes" {
+            out.append_pair(name, value);
+        } else if let Some(all) = joined.take() {
+            out.append_pair("scope", &all);
+        }
+    }
+    Some(out.finish())
+}
+
+fn with_one_scope_body(body: &[u8]) -> Vec<u8> {
+    with_one_scope(body).map_or_else(|| body.to_vec(), String::into_bytes)
+}
+
+/// The same for a token request that carries its fields in the query of the URL, ready to be
+/// matched: the recorded order of the scopes is read before the parameters are sorted.
+fn with_one_scope_url(url: &str) -> String {
+    let joined = url.split_once('?').and_then(|(path, query)| {
+        with_one_scope(query.as_bytes()).map(|query| format!("{path}?{query}"))
+    });
+    match_url(joined.as_deref().unwrap_or(url))
 }
 
 /// A request as the failure names it: method, URL up to the query and the names of the query
@@ -736,16 +811,23 @@ impl HttpPort for Replayer {
         let method = request.method.as_str();
         let body = request.body.as_deref().unwrap_or_default();
         let url = match_url(&request.url);
-        let found = self
-            .exchanges
-            .iter()
-            .enumerate()
-            .position(|(position, recorded)| {
-                !self.served[position]
-                    && recorded.exchange.request.method == method
-                    && recorded.url == url
-                    && recorded.body.as_slice() == body
-            });
+        let unserved = || {
+            self.exchanges
+                .iter()
+                .enumerate()
+                .filter(|(position, recorded)| {
+                    !self.served[*position] && recorded.exchange.request.method == method
+                })
+        };
+        let found = unserved()
+            .find(|(_, recorded)| recorded.url == url && recorded.body.as_slice() == body)
+            .or_else(|| {
+                unserved().find(|(_, recorded)| {
+                    with_one_scope_url(&recorded.exchange.request.url) == url
+                        && with_one_scope_body(&recorded.body) == body
+                })
+            })
+            .map(|(position, _)| position);
         let Some(position) = found else {
             self.unmatched.push(describe(method, &request.url));
             return Err(ExecutionError::Http);
@@ -757,6 +839,18 @@ impl HttpPort for Replayer {
             headers: response.headers.clone(),
             body: response.body.bytes().map_err(|_| ExecutionError::Http)?,
         })
+    }
+
+    fn may_pass_sample_window(&self, stream: &str) -> bool {
+        self.windows_to_pass
+            .get(stream)
+            .is_some_and(|left| *left > 0)
+    }
+
+    fn sample_window_passed(&mut self, stream: &str) {
+        if let Some(left) = self.windows_to_pass.get_mut(stream) {
+            *left = left.saturating_sub(1);
+        }
     }
 }
 

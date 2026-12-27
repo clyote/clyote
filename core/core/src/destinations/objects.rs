@@ -45,7 +45,10 @@ pub struct ObjectDestinationPlan {
 pub(crate) fn effective_destination(destination: &Value, name: Option<&str>) -> Value {
     let mut result = destination.clone();
     if let Some(settings) = name
-        .and_then(|name| destination.get("stream_overrides")?.get(name))
+        .and_then(|name| {
+            let overrides = destination.get("stream_overrides")?.as_object()?;
+            super::stream_entry(overrides, name).map(|(_, settings)| settings)
+        })
         .and_then(Value::as_object)
     {
         if let Some(mode) = settings.get("write_mode") {

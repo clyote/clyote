@@ -89,6 +89,7 @@ impl DestinationRuntime for MysqlRuntime {
     ) -> Result<(), &'static str> {
         Config::from_loaded(loaded)
             .ok_or("destination_invalid")?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
             .repair_columns_supported(dedup, cursor_field, primary_key)
     }
 
@@ -97,7 +98,9 @@ impl DestinationRuntime for MysqlRuntime {
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
     ) -> Option<clyote_core::destinations::RepairCursorColumn> {
-        Config::from_loaded(loaded)?.repair_cursor_column(cursor_field)
+        Config::from_loaded(loaded)?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
+            .repair_cursor_column(cursor_field)
     }
 
     fn repair_table_counts(

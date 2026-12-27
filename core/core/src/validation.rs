@@ -869,16 +869,26 @@ fn all_config_errors(source: &Value, pipeline: &Value, destination: &Value) -> V
         return errors;
     }
     if let Some(registration) = &registered_destination {
+        let keys = destinations::settings_keys(
+            &selections
+                .into_iter()
+                .flatten()
+                .map(stream_descriptor)
+                .collect::<Vec<_>>(),
+        );
         let streams = selections
             .into_iter()
             .flatten()
+            .zip(keys)
             .enumerate()
-            .map(|(index, selection)| destinations::StreamSelection {
+            .map(|(index, (selection, key))| destinations::StreamSelection {
                 index,
-                name: selection
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                name: key.or_else(|| {
+                    selection
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                }),
                 sync_mode: selection
                     .get("sync_mode")
                     .and_then(Value::as_str)

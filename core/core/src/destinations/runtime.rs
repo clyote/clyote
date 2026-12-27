@@ -141,6 +141,19 @@ pub struct RunOutputs {
 /// Builds a secret backend on demand. A destination that needs none never calls it.
 pub type SecretSource<'a> = &'a dyn Fn() -> Result<Box<dyn SecretBackend>, &'static str>;
 
+/// The key of the stream `loaded` selects first. A repair loads one stream, and the checks of its
+/// columns read the schema of that stream.
+#[must_use]
+pub fn repaired_stream(loaded: &ValidatedConfiguration) -> String {
+    loaded
+        .plan
+        .selected_stream_descriptors()
+        .into_iter()
+        .next()
+        .map(|stream| stream.stream_key)
+        .unwrap_or_default()
+}
+
 /// The run-time behavior of one registered destination. Every method except `run`
 /// and `describe_outputs` has a default that suits a destination without that feature.
 pub trait DestinationRuntime: Send + Sync {
@@ -469,6 +482,14 @@ impl HttpPort for DynHttp<'_> {
     // Defaulted in the port: forwarded, so a recorder under this handle learns the token.
     fn credential_obtained(&mut self, value: &str) {
         self.0.credential_obtained(value);
+    }
+
+    fn may_pass_sample_window(&self, stream: &str) -> bool {
+        self.0.may_pass_sample_window(stream)
+    }
+
+    fn sample_window_passed(&mut self, stream: &str) {
+        self.0.sample_window_passed(stream);
     }
 
     // Defaulted in the port: forwarded, so a lazy body stays lazy.

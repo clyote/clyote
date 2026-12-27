@@ -198,13 +198,25 @@ fn rows_loaded_into_duckdb_are_read_as_those_of_a_local_destination() {
     let database = project.dir.join("pipelines/duck/warehouse/shop.duckdb");
     assert!(database.is_file());
     for line in [
-        format!("DuckDB file: {}", database.display()),
+        format!("DuckDB file: {} (new file)", database.display()),
         "Committed DuckDB table: clyote_items".to_owned(),
         "Next: clyote query duck \"select * from clyote_items limit 10\"".to_owned(),
     ] {
         assert!(stdout.contains(&line), "{line}: {stdout}");
     }
     project.succeeds(&["run", "flat"]);
+    // The next run finds the file, and does not call it new.
+    let again = project.succeeds(&["run", "duck"]);
+    assert!(
+        again.contains(&format!("DuckDB file: {}\n", database.display())),
+        "{again}"
+    );
+    // A folder that is not there, such as that of a disk that is not mounted, is made with a new
+    // database, which the report says to a script too.
+    std::fs::remove_dir_all(database.parent().expect("a folder")).expect("removed");
+    let report = project.json(&["--json", "run", "duck"]);
+    assert_eq!(report["new_database_file"], true, "{report}");
+    assert!(project.json(&["--json", "run", "duck"])["new_database_file"].is_null());
 
     let duck = project.json(&["query", "duck", SELECT, "--json"]);
     let flat = project.json(&["query", "flat", SELECT, "--json"]);

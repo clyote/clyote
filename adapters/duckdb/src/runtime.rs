@@ -42,12 +42,14 @@ impl DestinationRuntime for DuckDbRuntime {
             .get("path")
             .and_then(serde_json::Value::as_str)
             .filter(|path| crate::valid_local_database_path(path))
+            .map(crate::folder::from_home)
             .ok_or(invalid)?;
         let resources = document
             .as_object()
             .and_then(|object| crate::Resources::parse(object).ok())
             .ok_or(invalid)?;
-        if request.access == StoreAccess::ExistingOnly && !PathBuf::from(path).is_file() {
+        let path = std::path::Path::new(path.as_ref());
+        if request.access == StoreAccess::ExistingOnly && !path.is_file() {
             return Ok(None);
         }
         let store = crate::DuckDbControlStore::open_shared(path, &resources)
@@ -90,7 +92,9 @@ impl DestinationRuntime for DuckDbRuntime {
         cursor_field: &str,
         primary_key: &[Vec<String>],
     ) -> Result<(), &'static str> {
-        let config = crate::destination_config(loaded).ok_or("destination_invalid")?;
+        let config = crate::destination_config(loaded)
+            .ok_or("destination_invalid")?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded));
         // An `append_deduped` stream merges each window by its key and its cursor, so what its
         // repair needs of the table is what `skip_existing` needs: the key as top-level columns.
         let dedup = if config.deduplicates() {
@@ -106,7 +110,8 @@ impl DestinationRuntime for DuckDbRuntime {
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
     ) -> Option<clyote_core::destinations::RepairCursorColumn> {
-        let config = crate::destination_config(loaded)?;
+        let config = crate::destination_config(loaded)?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded));
         crate::apply::repair_cursor_column(&config.schema, cursor_field)
     }
 
@@ -125,7 +130,7 @@ impl DestinationRuntime for DuckDbRuntime {
         let connection = connection.lock().map_err(|_| "storage_failed")?;
         crate::apply::repair_table_counts(
             &connection,
-            config,
+            &config.for_stream(request.stream),
             request.stream,
             request.cursor_field,
             request.from,

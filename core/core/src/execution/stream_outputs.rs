@@ -602,14 +602,21 @@ impl ExecutionPlan {
             return outputs.into_iter().map(|(name, ..)| name).collect();
         };
         let mut unknown = Vec::new();
+        // An output of a name goes to every stream of the name, so those of one stream key come
+        // after and take its place.
+        let mut outputs = outputs;
+        outputs.sort_by_key(|(name, ..)| {
+            serde_json::from_str::<(Option<String>, String)>(name).is_ok()
+        });
         for (name, mapper, identity) in outputs {
             let indexes = self
                 .available_stream_keys
                 .iter()
                 .enumerate()
                 .filter(|(_, key)| {
-                    serde_json::from_str::<(Option<String>, String)>(key)
-                        .is_ok_and(|(_, stream_name)| stream_name == name)
+                    **key == name
+                        || serde_json::from_str::<(Option<String>, String)>(key)
+                            .is_ok_and(|(_, stream_name)| stream_name == name)
                 })
                 .map(|(index, _)| index)
                 .collect::<Vec<_>>();

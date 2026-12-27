@@ -4,14 +4,17 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
+use crate::StreamDescriptor;
+use crate::commit::stream_key;
+
 /// The merged destination's field that holds the schema of each stream that has one of its own.
 pub const STREAM_SCHEMAS_FIELD: &str = "stream_schemas";
 
 /// The code of a refused empty overwrite, as a person reads it.
 const EMPTY_OVERWRITE: &str = "CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED";
 
-/// The schemas a destination gives streams of their own, by stream name. The other streams are
-/// written with its `schema`.
+/// The schemas a destination gives streams of their own, by stream name, or by stream key where
+/// two namespaces hold the name. The other streams are written with its `schema`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StreamSchemas(BTreeMap<String, Value>);
 
@@ -55,7 +58,7 @@ impl StreamSchemas {
         if self.0.is_empty() {
             return None;
         }
-        self.0.get(&name_of(stream))
+        self.0.get(stream).or_else(|| self.0.get(&name_of(stream)))
     }
 
     #[must_use]
@@ -80,8 +83,44 @@ impl StreamSchemas {
     }
 }
 
+/// The entry of `settings`, a per-stream map of the merged destination, for `stream`, a stream key
+/// or a stream name: the one under the key with its namespace, else the one under its name.
+pub(crate) fn stream_entry<'a>(
+    settings: &'a Map<String, Value>,
+    stream: &str,
+) -> Option<(&'a String, &'a Value)> {
+    settings
+        .get_key_value(stream)
+        .or_else(|| settings.get_key_value(&name_of(stream)))
+}
+
+/// What the per-stream settings of each of `streams` are looked up by, by position: its name, or
+/// its stream key when another of them has the name too, so that two namespaces never share one.
+pub(crate) fn settings_keys(streams: &[Option<StreamDescriptor>]) -> Vec<Option<String>> {
+    let mut held: BTreeMap<&str, usize> = BTreeMap::new();
+    for stream in streams.iter().flatten() {
+        *held.entry(&stream.name).or_default() += 1;
+    }
+    streams
+        .iter()
+        .map(|stream| {
+            let stream = stream.as_ref()?;
+            Some(if held.get(stream.name.as_str()) == Some(&1) {
+                stream.name.clone()
+            } else {
+                stream_key(stream.namespace.as_deref(), &stream.name)
+            })
+        })
+        .collect()
+}
+
+/// Whether `key`, one of [`settings_keys`], is that of `stream`.
+pub(crate) fn is_stream(stream: &StreamDescriptor, key: &str) -> bool {
+    key == stream.name || key == stream_key(stream.namespace.as_deref(), &stream.name)
+}
+
 /// The name of the stream of a key `[namespace, name]`; any other text is the name itself.
-fn name_of(stream: &str) -> String {
+pub(crate) fn name_of(stream: &str) -> String {
     serde_json::from_str::<(Option<String>, String)>(stream)
         .map_or_else(|_| stream.to_owned(), |(_, name)| name)
 }

@@ -31,6 +31,7 @@ pub use reach::{address_reason, destination_reason, folder_reason, system_words}
 pub use stream_schemas::{
     STREAM_SCHEMAS_FIELD, StreamSchemas, empty_overwrite_line, note_empty_overwrite,
 };
+pub(crate) use stream_schemas::{is_stream, name_of, settings_keys, stream_entry};
 mod service_root;
 pub mod signals;
 pub use service_root::{
@@ -91,7 +92,8 @@ pub struct DestinationFlags {
 pub struct StreamSelection {
     /// Position of the selection in the pipeline's `streams` list.
     pub index: usize,
-    /// Source stream name, for name-keyed object destination overrides.
+    /// What the stream's per-stream settings are looked up by: its name, or its stream key
+    /// `[namespace, name]` when another selected stream has the name too.
     pub name: Option<String>,
     pub sync_mode: Option<String>,
     /// The declared source stream's `primary_key`, parsed in the source

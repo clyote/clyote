@@ -38,6 +38,9 @@ pub struct DuckDbRecordSink {
     required_cursors: BTreeMap<usize, (clyote_core::dedup::CursorColumn, bool)>,
     /// Set when the connection commits per checkpoint.
     checkpoint_commit: Option<(DestinationConfig, String)>,
+    /// Two streams of the run, or one and a table of the adapter, have one table name: no row
+    /// is taken.
+    table_name_conflict: bool,
     /// Set for a repair run: each window commits its rows and the repair's progress in one
     /// transaction.
     repair_commit: Option<RepairCommit>,
@@ -178,6 +181,7 @@ impl DuckDbRecordSink {
             require_primary_keys: false,
             required_cursors: BTreeMap::new(),
             checkpoint_commit: None,
+            table_name_conflict: false,
             repair_commit: None,
             checkpointed: BTreeMap::new(),
             windows_remaining: false,
@@ -548,6 +552,21 @@ impl DuckDbRecordSink {
         self
     }
 
+    /// Refuse the first row of a run whose streams cannot each have a table of their own, so
+    /// that no window commit mixes two of them before the publication finds it out.
+    #[must_use]
+    pub(crate) fn with_table_names(mut self, config: &DestinationConfig) -> Self {
+        self.table_name_conflict = table_names_conflict(config, self.stream_names.values());
+        self
+    }
+
+    fn refuse_table_names(&self) -> bool {
+        if self.table_name_conflict {
+            crate::refusal::note("table_name_conflict");
+        }
+        self.table_name_conflict
+    }
+
     /// Enforce explicitly required typed cursors before staging. Optional cursor
     /// columns retain their existing nullable ranking behavior.
     pub(crate) fn with_required_cursors(mut self, config: &DestinationConfig) -> Self {
@@ -575,6 +594,25 @@ impl DuckDbRecordSink {
         }
         self
     }
+}
+
+/// Stream names are flattened into table names, so two streams, or one stream and the adapter's
+/// own control and state tables, can map to the same table. DuckDB identifiers are
+/// case-insensitive.
+fn table_names_conflict<'a>(
+    config: &DestinationConfig,
+    streams: impl IntoIterator<Item = &'a String>,
+) -> bool {
+    let mut reserved = vec![
+        "clyote_control_objects".to_owned(),
+        format!("{}__clyote_state", config.table_prefix).to_lowercase(),
+    ];
+    reserved.extend(crate::staging::RESERVED_TABLES.map(str::to_owned));
+    let mut tables = std::collections::BTreeSet::new();
+    streams.into_iter().any(|stream| {
+        let table = config.table_name(stream).to_lowercase();
+        reserved.contains(&table) || !tables.insert(table)
+    })
 }
 
 impl clyote_core::execution::RecordSink for DuckDbRecordSink {
@@ -668,6 +706,9 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
         expected_generation: Option<u64>,
         now: &dyn Fn() -> chrono::DateTime<chrono::Utc>,
     ) -> Result<Option<u64>, clyote_core::execution::ExecutionError> {
+        if self.refuse_table_names() {
+            return Err(clyote_core::execution::ExecutionError::Sink);
+        }
         self.commit_checkpoint(stream_index, checkpoint, expected_generation, now)
             .map_err(|code| match code.as_str() {
                 "commit_outcome_unknown" => {
@@ -686,7 +727,7 @@ impl clyote_core::execution::RecordSink for DuckDbRecordSink {
         stream_index: usize,
         records: &[Value],
     ) -> Result<(), clyote_core::execution::ExecutionError> {
-        if !self.stream_names.contains_key(&stream_index) {
+        if !self.stream_names.contains_key(&stream_index) || self.refuse_table_names() {
             return Err(clyote_core::execution::ExecutionError::Sink);
         }
         if self.require_primary_keys
@@ -940,20 +981,8 @@ impl StagedRun {
         }) {
             return Err("cursor_state_invalid".to_owned());
         }
-        // Stream names are flattened into table names, so two streams, or one
-        // stream and the adapter's own control and state tables, can map to
-        // the same table. DuckDB identifiers are case-insensitive.
-        let mut reserved = vec![
-            "clyote_control_objects".to_owned(),
-            format!("{}__clyote_state", config.table_prefix).to_lowercase(),
-        ];
-        reserved.extend(crate::staging::RESERVED_TABLES.map(str::to_owned));
-        let mut tables = std::collections::BTreeSet::new();
-        for stream in self.stream_names.values() {
-            let table = config.table_name(stream).to_lowercase();
-            if reserved.contains(&table) || !tables.insert(table) {
-                return Err("table_name_conflict".to_owned());
-            }
+        if table_names_conflict(config, self.stream_names.values()) {
+            return Err("table_name_conflict".to_owned());
         }
         let mut connection = self
             .connection

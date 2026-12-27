@@ -725,24 +725,25 @@ fn finish_steps<C: CommitControlPort + 'static>(
         }
         keys.push(key);
     }
-    // An output with no row is not replaced unless the destination says so. It is found here, while
-    // no table has changed, and not in the run of that output, after the ones before it.
+    // An output with no row does not replace rows unless the destination says so. It is found here,
+    // while no table has changed, and not in the run of that output, after the ones before it. A
+    // table that does not exist or has no row has nothing to keep, so it is written empty.
     if replacement.is_some_and(|replacement| replacement.refuse_empty) {
         at.set(step::OUTPUT_CHECK);
-        let empty = stage.outputs.iter().zip(&keys).find(|(output, key)| {
-            matches!(key, Key::Free(_))
+        for (output, key) in stage.outputs.iter().zip(&keys) {
+            let empty = matches!(key, Key::Free(_))
                 && produced
                     .get(&output.table)
                     .and_then(Option::as_ref)
-                    .is_none_or(|rows| rows.rows() == 0)
-        });
-        if let Some((output, _)) = empty {
-            super::note_refusal("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED", None);
-            eprintln!(
-                "{}: the query gave no row, and reject_empty_overwrite is not false, so no table was changed",
-                block.output_label(&output.table)
-            );
-            return Err(ExecutionError::EmptyOverwriteRejected);
+                    .is_none_or(|rows| rows.rows() == 0);
+            if empty && committed_view(&mut control, output)?.0 > 0 {
+                super::note_refusal("CLY-EXECUTION-EMPTY-OVERWRITE-REJECTED", None);
+                eprintln!(
+                    "{}: the query gave no row, and reject_empty_overwrite is not false, so no table was changed",
+                    block.output_label(&output.table)
+                );
+                return Err(ExecutionError::EmptyOverwriteRejected);
+            }
         }
     }
     // Before the first output commits, the time the invocation has left must cover every output that still

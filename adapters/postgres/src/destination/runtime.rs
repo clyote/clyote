@@ -95,6 +95,7 @@ impl DestinationRuntime for PostgresRuntime {
     ) -> Result<(), &'static str> {
         super::destination_config(loaded)
             .ok_or("destination_invalid")?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
             .repair_columns_supported(dedup, cursor_field, primary_key)
     }
 
@@ -103,7 +104,9 @@ impl DestinationRuntime for PostgresRuntime {
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
     ) -> Option<clyote_core::destinations::RepairCursorColumn> {
-        super::destination_config(loaded)?.repair_cursor_column(cursor_field)
+        super::destination_config(loaded)?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
+            .repair_cursor_column(cursor_field)
     }
 
     fn repair_table_counts(
@@ -125,7 +128,7 @@ impl DestinationRuntime for PostgresRuntime {
         };
         store
             .repair_table_counts(
-                config,
+                &config.for_stream(request.stream),
                 request.stream,
                 request.cursor_field,
                 request.from,

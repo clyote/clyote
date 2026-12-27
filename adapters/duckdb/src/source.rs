@@ -1871,6 +1871,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A repair loads one stream, and what it checks of the table is that stream's own schema,
+    /// not the one schema of the Pipeline.
+    #[test]
+    fn a_repair_checks_the_columns_of_the_stream_s_own_schema() {
+        use clyote_core::commit::RepairDedup;
+        use clyote_core::destinations::DestinationRuntime;
+
+        let _ = register_source();
+        let _ = crate::register();
+        let root = std::env::temp_dir().join(format!(
+            "clyote-duckdb-repair-schema-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(root.join("manifests/db")).unwrap();
+        std::fs::create_dir_all(root.join("pipelines")).unwrap();
+        std::fs::write(
+            root.join("manifests/db/manifest.yaml"),
+            "api_version: clyote/v1\nkind: duckdb\nstreams:\n  - name: orders\n    json_schema:\n      type: object\n      properties:\n        id: {type: integer}\n        day: {type: string, format: date}\n",
+        )
+        .unwrap();
+        let path = root.join("pipelines/pipeline.json");
+        let pipeline = json!({
+            "api_version": "clyote/v1",
+            "kind": "pipeline",
+            "id": "repair-schema",
+            "source": {
+                "manifest": "db",
+                "config": { "path": root.join("source.duckdb").to_str().unwrap() }
+            },
+            "destination": {
+                "manifest": "duckdb",
+                "config": { "path": root.join("destination.duckdb").to_str().unwrap() }
+            },
+            "streams": [{
+                "name": "orders",
+                "sync_mode": "full_refresh",
+                "schema": { "type": "object", "properties": {
+                    "id": { "type": "integer" },
+                    "day": { "type": "string", "format": "date" }
+                } }
+            }],
+            "output": {
+                "write_mode": "append",
+                "schema": { "type": "object", "properties": { "other": { "type": "string" } } }
+            }
+        });
+        std::fs::write(&path, serde_json::to_vec(&pipeline).unwrap()).unwrap();
+        let loaded =
+            clyote_core::load_pipeline(&path, clyote_core::LoadScope::All, None).expect("load");
+        let key = vec![vec!["id".to_owned()]];
+        for dedup in [RepairDedup::Replace, RepairDedup::SkipExisting] {
+            assert_eq!(
+                crate::DuckDbRuntime.repair_dedup_support(&loaded, dedup, "day", &key),
+                Ok(())
+            );
+        }
+        assert!(
+            crate::DuckDbRuntime
+                .repair_cursor_column(&loaded, "day")
+                .is_some()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_read_the_engine_refuses_names_the_missing_column_or_its_own_code() {
         let refusal = |name: &str, setup: &str, entry: Value| {

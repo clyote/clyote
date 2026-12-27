@@ -34,6 +34,12 @@ one is at the same path of the current folder, every command that loads the Pipe
 `.wal` file, if there is one) to the Pipeline's folder, or write its absolute path. The committed state is inside the
 file, so it moves with it.
 
+## A new file
+
+A missing folder of the file is made. A run that makes the database file says `(new file)` after its path
+(`new_database_file` with `--json`): the committed state is inside the file, so a new one starts from the beginning.
+When a file from an earlier run was expected, look at the path, and at the disk it is on, before you go on.
+
 ## Reading the rows
 
 After a load, `clyote run` prints the full path of the file and the command that shows the rows:
@@ -46,7 +52,7 @@ clyote export pokemon --jsonl --max-records 5
 [`query`](../cli.md#clyote-query) and [`export`](../cli.md#clyote-export) open the file read only and read what the
 Pipeline committed, under the limits they have for a `local` destination. A table is named by its stream (`pokemon`) or
 by its name in the database (`clyote_pokemon`). DuckDB opens a file for one writer at a time: while another program
-holds it, the command says so. A `transform` stage of a Pipeline that extracts does not write to `duckdb`; use a `local`
+holds it, the command says so. `NaN` and infinity, which JSON cannot hold, are read as null. A `transform` stage of a Pipeline that extracts does not write to `duckdb`; use a `local`
 or `gcs` destination for that.
 
 ## Size of a deduplicated table

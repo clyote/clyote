@@ -77,3 +77,33 @@ fn the_refusal_of_an_empty_overwrite_names_the_stream_and_the_option() {
             .ends_with("(reject_empty_overwrite cannot be switched off here).")
     );
 }
+
+fn stream(namespace: Option<&str>, name: &str) -> Option<StreamDescriptor> {
+    Some(StreamDescriptor {
+        namespace: namespace.map(str::to_owned),
+        name: name.to_owned(),
+    })
+}
+
+#[test]
+fn a_name_that_two_namespaces_hold_is_looked_up_by_the_key() {
+    let streams = [
+        stream(Some("sales"), "orders"),
+        stream(Some("billing"), "orders"),
+        stream(Some("sales"), "customers"),
+    ];
+    let sales = stream_key(Some("sales"), "orders");
+    let keys = settings_keys(&streams);
+    assert_eq!(keys[0], Some(sales.clone()));
+    assert_eq!(keys[1], Some(stream_key(Some("billing"), "orders")));
+    assert_eq!(keys[2].as_deref(), Some("customers"));
+
+    // The key with the namespace wins; the name is what is left.
+    let settings = json!({sales.clone(): 1, "orders": 2, "customers": 3});
+    let settings = settings.as_object().unwrap();
+    let of = |stream: &str| stream_entry(settings, stream).map(|(_, value)| value.clone());
+    assert_eq!(of(&sales), Some(json!(1)));
+    assert_eq!(of(&stream_key(Some("billing"), "orders")), Some(json!(2)));
+    assert_eq!(of("customers"), Some(json!(3)));
+    assert_eq!(of(&stream_key(Some("sales"), "customers")), Some(json!(3)));
+}

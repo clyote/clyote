@@ -1,6 +1,7 @@
 //! A relative database `path` is read from the Pipeline's folder, as the directory of a `local`
 //! destination is. A database that is found in the current folder instead is named before anything
-//! is read or written.
+//! is read or written. A `path` from the home directory is written out in full.
+use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
 
 use crate::valid_local_database_path;
@@ -11,8 +12,23 @@ pub(crate) const ELSEWHERE: &str = "CLY-DUCKDB-PATH-ELSEWHERE";
 /// The registry's summary of [`ELSEWHERE`], for when no more messages with paths are kept.
 const ELSEWHERE_SUMMARY: &str = "A relative DuckDB path is read from the Pipeline's folder. No file is there, and one is at that path of the current folder.";
 
-/// What the relative `path` names, read from `folder`. `None` when there is nothing to bind: an
-/// absolute path, one DuckDB reads from the home directory, or one that is refused anyway.
+/// `path` with a leading `~` written as the home directory, as DuckDB reads it. Everything that
+/// looks at the file, not only DuckDB, then sees the one DuckDB writes.
+pub(crate) fn from_home(path: &str) -> Cow<'_, str> {
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    in_home(std::env::var(variable).ok().as_deref(), path)
+}
+
+/// [`from_home`] with the home directory named.
+fn in_home<'a>(home: Option<&str>, path: &'a str) -> Cow<'a, str> {
+    match (path.strip_prefix('~'), home) {
+        (Some(rest), Some(home)) if !home.is_empty() => Cow::Owned(format!("{home}{rest}")),
+        _ => Cow::Borrowed(path),
+    }
+}
+
+/// What `path` names when it is relative, read from `folder`, or starts at the home directory.
+/// `None` when there is nothing to bind: an absolute path, or one that is refused anyway.
 ///
 /// # Errors
 /// The message of [`ELSEWHERE`] when `folder` holds no file at `path` and the current folder does.
@@ -22,8 +38,14 @@ pub(crate) fn from_folder(folder: &Path, path: &str) -> Result<Option<String>, &
 
 /// [`from_folder`] with the current folder named.
 fn from_folders(folder: &Path, current: &Path, path: &str) -> Result<Option<String>, &'static str> {
-    if !valid_local_database_path(path) || path.starts_with('~') {
+    if !valid_local_database_path(path) {
         return Ok(None);
+    }
+    if path.starts_with('~') {
+        return Ok(match from_home(path) {
+            Cow::Owned(path) => Some(path),
+            Cow::Borrowed(_) => None,
+        });
     }
     let written = Path::new(path);
     if matches!(

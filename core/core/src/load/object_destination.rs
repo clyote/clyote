@@ -181,7 +181,18 @@ pub(super) fn attach_stream_schemas(
         names.extend(
             plan.selected_stream_descriptors()
                 .into_iter()
-                .map(|stream| discovered[&stream.source_index].name.clone()),
+                .map(|stream| {
+                    let descriptor = &discovered[&stream.source_index];
+                    let key = crate::commit::stream_key(
+                        descriptor.namespace.as_deref(),
+                        &descriptor.name,
+                    );
+                    if schemas.is_some_and(|values| values.contains_key(&key)) {
+                        key
+                    } else {
+                        descriptor.name.clone()
+                    }
+                }),
         );
     }
     let pointer = |name: &str| {
@@ -193,10 +204,13 @@ pub(super) fn attach_stream_schemas(
     let mut outputs = Vec::with_capacity(names.len());
     for name in &names {
         let schema = schemas
-            .and_then(|values| values.get(name))
-            .unwrap_or(&destination["schema"]);
+            .and_then(|values| crate::destinations::stream_entry(values, name))
+            .map_or(&destination["schema"], |(_, schema)| schema);
         let with_files;
-        let schema = if let Some(&listed) = file_streams.get(name) {
+        let listed = file_streams
+            .get(name)
+            .or_else(|| file_streams.get(&crate::destinations::name_of(name)));
+        let schema = if let Some(&listed) = listed {
             with_files = with_file_columns(schema, &pointer(name), listed)?;
             &with_files
         } else {

@@ -61,6 +61,7 @@ impl DestinationRuntime for MssqlRuntime {
     ) -> Result<(), &'static str> {
         crate::destination_config(loaded)
             .ok_or("destination_invalid")?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
             .repair_columns_supported(dedup, cursor_field, primary_key)
     }
 
@@ -69,7 +70,9 @@ impl DestinationRuntime for MssqlRuntime {
         loaded: &ValidatedConfiguration,
         cursor_field: &str,
     ) -> Option<clyote_core::destinations::RepairCursorColumn> {
-        crate::destination_config(loaded)?.repair_cursor_column(cursor_field)
+        crate::destination_config(loaded)?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
+            .repair_cursor_column(cursor_field)
     }
 
     fn repair_table_counts(
@@ -98,7 +101,7 @@ impl DestinationRuntime for MssqlRuntime {
             crate::quote(&settings.table_name(request.stream))
                 .map_err(|_| "destination_invalid")?
         );
-        let kind = crate::sql::columns(&settings.schema)
+        let kind = crate::sql::columns(&settings.for_stream(request.stream).schema)
             .map_err(|_| "destination_invalid")?
             .into_iter()
             .find(|column| column.name == request.cursor_field)

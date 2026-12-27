@@ -33,12 +33,19 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if !self.note_dates_read(stream, index, interval) {
             return;
         }
-        // Half of the run's limits stay for the streams that have rows.
+        // Half of the run's limits stay for the streams that have rows, and half of its time:
+        // a sample that stops here shows what it has, one that runs out of time shows nothing.
         let room = self.usage.pages() < self.limits.pages / 2
-            && self.usage.requests() < self.limits.requests / 2;
+            && self.usage.requests() < self.limits.requests / 2
+            && self.clock.elapsed().saturating_sub(self.start) < self.limits.elapsed / 2
+            && self.http.may_pass_sample_window(&stream.metric_stream);
         let found = self.report.records > before.records;
-        self.usage
-            .settle_sample_window(index, before.pages, found, room);
+        if self
+            .usage
+            .settle_sample_window(index, before.pages, found, room)
+        {
+            self.http.sample_window_passed(&stream.metric_stream);
+        }
     }
 
     /// The sample of the stream ended at this window; `left` says that others follow it.

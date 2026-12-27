@@ -519,14 +519,15 @@ impl RunUsage {
 
     /// A sample read a date window of `stream` to its end. While no window had records, an empty
     /// one gives its pages back, so that the next one is read: at most
-    /// [`EMPTY_SAMPLE_WINDOWS`] times, and only with `room` under the run's limits.
+    /// [`EMPTY_SAMPLE_WINDOWS`] times, and only with `room` under the run's limits. `true` when
+    /// the window was passed.
     pub(super) fn settle_sample_window(
         &self,
         stream: usize,
         before: usize,
         found: bool,
         room: bool,
-    ) {
+    ) -> bool {
         let mut windows = self
             .sample_windows
             .lock()
@@ -534,13 +535,14 @@ impl RunUsage {
         let (had_records, empty) = windows.entry(stream).or_default();
         *had_records |= found;
         if *had_records || !room || *empty >= EMPTY_SAMPLE_WINDOWS {
-            return;
+            return false;
         }
         *empty += 1;
         self.sample_pages
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(stream, before);
+        true
     }
 
     #[cfg(test)]

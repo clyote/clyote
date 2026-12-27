@@ -91,9 +91,11 @@ fn read_file(path: &Path) -> Result<Vec<u8>, String> {
 
 /// The transport that answers from the recording in `dir`.
 pub(crate) fn open(dir: &Path) -> Result<Replayer, Failure> {
-    let (_, exchanges) = recording::from_files(|name| read_file(&dir.join(name)))
+    let (index, exchanges) = recording::from_files(|name| read_file(&dir.join(name)))
         .map_err(|error| Failure::from(&error))?;
-    Replayer::new(exchanges).map_err(|error| Failure::from(&error))
+    Replayer::new(exchanges)
+        .map(|replayer| replayer.passing_windows(index.passed_windows))
+        .map_err(|error| Failure::from(&error))
 }
 
 /// The line a failure prints: its code and its text, or one JSON object with `--json`.

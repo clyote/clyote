@@ -220,6 +220,7 @@ impl DestinationRuntime for RedshiftRuntime {
     ) -> Result<(), &'static str> {
         RedshiftDestinationConfig::from_loaded(loaded)
             .ok_or("destination_invalid")?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
             .repair_columns_supported(dedup, cursor_field, primary_key)
     }
 
@@ -228,7 +229,9 @@ impl DestinationRuntime for RedshiftRuntime {
         loaded: &clyote_core::ValidatedConfiguration,
         cursor_field: &str,
     ) -> Option<clyote_core::destinations::RepairCursorColumn> {
-        RedshiftDestinationConfig::from_loaded(loaded)?.repair_cursor_column(cursor_field)
+        RedshiftDestinationConfig::from_loaded(loaded)?
+            .for_stream(&clyote_core::destinations::repaired_stream(loaded))
+            .repair_cursor_column(cursor_field)
     }
 
     fn repair_table_counts(

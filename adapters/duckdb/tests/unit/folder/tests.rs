@@ -47,17 +47,36 @@ fn a_relative_path_is_read_from_the_pipelines_folder() {
         folders.bound("../shop.duckdb"),
         Ok(folders.expected("../shop.duckdb"))
     );
-    // What is not relative, and what the engine or the checks read their own way, stays.
+    // What is not relative, and what is refused anyway, stays.
     let absolute = folders.0.join("shop.duckdb");
-    for path in [
-        absolute.to_str().unwrap(),
-        "~/shop.duckdb",
-        ":memory:",
-        "md:shop",
-        "",
-    ] {
+    for path in [absolute.to_str().unwrap(), ":memory:", "md:shop", ""] {
         assert_eq!(folders.bound(path), Ok(None), "{path}");
     }
+}
+
+/// DuckDB writes `~/x` in the home directory. Every other look at the file, for `query`, `check`
+/// or `status`, has to find it there, so the path is written out once for all of them.
+#[test]
+fn a_path_from_the_home_directory_is_written_out() {
+    assert_eq!(in_home(Some("/srv/a"), "~/x.duckdb"), "/srv/a/x.duckdb");
+    assert_eq!(in_home(Some("/srv/a"), "~"), "/srv/a");
+    // As DuckDB reads it: the text after the `~` follows the home directory.
+    assert_eq!(in_home(Some("/srv/a"), "~x.duckdb"), "/srv/ax.duckdb");
+    assert_eq!(in_home(Some("/srv/a"), "data/~x"), "data/~x");
+    assert_eq!(in_home(None, "~/x.duckdb"), "~/x.duckdb");
+    assert_eq!(in_home(Some(""), "~/x.duckdb"), "~/x.duckdb");
+
+    let folders = Folders::new("home");
+    let written = from_home("~/shop.duckdb").into_owned();
+    assert!(!written.starts_with('~'), "{written}");
+    assert_eq!(folders.bound("~/shop.duckdb"), Ok(Some(written.clone())));
+    let destination = serde_json::json!({
+        "type": "duckdb", "path": "~/shop.duckdb", "schema": {"type": "object"}
+    });
+    assert_eq!(
+        crate::DestinationConfig::parse(&destination).unwrap().path,
+        written
+    );
 }
 
 #[test]

@@ -259,16 +259,40 @@ pub(super) fn load_registered_source(
     // selected streams all declare the same one. An output pipeline of a `clyote-transform` or an
     // `enrich` block keeps its own rule, below.
     let derived = pipeline.get("transform").is_some() || pipeline.get("enrich").is_some();
-    let declared: Vec<(&str, Option<Value>)> = source_plan
+    // What the settings of each stream are looked up by: of all of them, and of the selected.
+    let descriptor = |stream: &sources::SourceStreamDefinition| {
+        Some(crate::StreamDescriptor {
+            namespace: stream.namespace.clone(),
+            name: stream.name.clone(),
+        })
+    };
+    let stream_names = destinations::settings_keys(
+        &source_plan
+            .streams
+            .iter()
+            .map(descriptor)
+            .collect::<Vec<_>>(),
+    );
+    let selected_keys: Vec<String> = destinations::settings_keys(
+        &source_plan
+            .selected_streams
+            .iter()
+            .map(|selected| descriptor(&source_plan.streams[selected.source_index]))
+            .collect::<Vec<_>>(),
+    )
+    .into_iter()
+    .flatten()
+    .collect();
+    let names: Vec<&str> = selected_keys.iter().map(String::as_str).collect();
+    let schemas: Vec<Option<Value>> = source_plan
         .selected_streams
         .iter()
         .map(|selected| {
-            let stream = &source_plan.streams[selected.source_index];
-            (stream.name.as_str(), stream.json_schema.clone())
+            source_plan.streams[selected.source_index]
+                .json_schema
+                .clone()
         })
         .collect();
-    let names: Vec<&str> = declared.iter().map(|(name, _)| *name).collect();
-    let schemas: Vec<Option<Value>> = declared.into_iter().map(|(_, schema)| schema).collect();
     let destination_bytes = if !derived
         && crate::documents::default_output_schemas(&mut destination, &names, &schemas, false)
     {
@@ -281,9 +305,10 @@ pub(super) fn load_registered_source(
         let declared: Vec<_> = source_plan
             .selected_streams
             .iter()
-            .map(|selected| {
+            .zip(&names)
+            .map(|(selected, name)| {
                 let stream = &source_plan.streams[selected.source_index];
-                (stream.name.as_str(), stream.json_schema.as_ref())
+                (*name, stream.json_schema.as_ref())
             })
             .collect();
         errors.extend(protected.shared_drops(&destination, false, &declared));
@@ -298,10 +323,11 @@ pub(super) fn load_registered_source(
         source_plan
             .selected_streams
             .iter()
-            .map(|selected| {
+            .zip(&names)
+            .map(|(selected, name)| {
                 let stream = &source_plan.streams[selected.source_index];
                 super::record_as::Stream::new(
-                    &stream.name,
+                    name,
                     stream.json_schema.clone(),
                     &stream.primary_key,
                     stream.cursor_field.as_deref(),
@@ -397,11 +423,12 @@ pub(super) fn load_registered_source(
     let selections = source_plan
         .selected_streams
         .iter()
-        .map(|selected| {
+        .zip(&names)
+        .map(|(selected, name)| {
             let stream = &source_plan.streams[selected.source_index];
             destinations::StreamSelection {
                 index: selected.source_index,
-                name: Some(stream.name.clone()),
+                name: Some((*name).to_owned()),
                 sync_mode: Some(match selected.sync_mode {
                     execution::SyncMode::FullRefresh => "full_refresh".into(),
                     execution::SyncMode::Incremental => "incremental".into(),
@@ -621,11 +648,6 @@ pub(super) fn load_registered_source(
     plan.set_interval_policy(&pipeline);
     plan.set_source_identity_bound(pipeline.get("source_identity").is_some());
     plan.set_stream_cursor_identities(stream_cursor_identities);
-    let stream_names: Vec<Option<String>> = source_plan
-        .streams
-        .iter()
-        .map(|stream| Some(stream.name.clone()))
-        .collect();
     super::schema_drift::bind(
         &mut plan,
         &stream_names,

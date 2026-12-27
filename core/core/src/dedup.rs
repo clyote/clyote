@@ -625,9 +625,15 @@ pub(crate) fn validate_dedup_streams(
                         "The cursor field must resolve to a declared field in the stream's local schema.",
                     ));
                 } else if object_storage {
+                    let key = crate::commit::stream_key(
+                        descriptor.namespace.as_deref(),
+                        &descriptor.name,
+                    );
                     let schema = destination
                         .get("stream_schemas")
-                        .and_then(|schemas| schemas.get(&descriptor.name))
+                        .and_then(serde_json::Value::as_object)
+                        .and_then(|schemas| crate::destinations::stream_entry(schemas, &key))
+                        .map(|(_, schema)| schema)
                         .or_else(|| destination.get("schema"));
                     errors.extend(object_cursor_diagnostic(schema, &cursor));
                 }

@@ -794,7 +794,10 @@ fn load_resolved_documents(
     let per_stream = manifest_schemas::per_stream(&destination);
     if !protected.is_empty() {
         let declared = manifest_schemas::declared_by_source(&source, &pipeline);
-        let declared: Vec<_> = declared.iter().map(|(n, s)| (*n, s.as_ref())).collect();
+        let declared: Vec<_> = declared
+            .iter()
+            .map(|(n, s)| (n.as_str(), s.as_ref()))
+            .collect();
         protect_errors.extend(protected.shared_drops(&destination, per_stream, &declared));
     }
     let protect_rewrote = protected.rewrite_destination(&mut destination, per_stream);

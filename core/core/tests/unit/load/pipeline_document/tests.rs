@@ -440,3 +440,28 @@ fn a_pipeline_in_memory_with_its_family_loads_to_the_merged_values() {
         assert!(load(&blocks, refused).is_err(), "{refused}");
     }
 }
+
+/// Two namespaces may each hold a stream of one name: what the pipeline says of one of them is
+/// never taken by the other.
+#[test]
+fn two_streams_of_one_name_keep_their_own_schema_and_drift_policy() {
+    let columns = |column: &str| json!({"type": "object", "properties": {"id": {"type": "integer"}, column: {"type": "string"}}});
+    let mut blocks = pipeline_document();
+    blocks["streams"] = json!([
+        {"name": "orders", "namespace": "sales", "sync_mode": "full_refresh",
+         "schema": columns("buyer"), "schema_drift": {"additive": "refuse"}},
+        {"name": "orders", "namespace": "billing", "sync_mode": "full_refresh",
+         "schema": columns("invoice")},
+    ]);
+    let merged = crate::documents::merge_pipeline_blocks(&blocks, DESTINATION);
+    let sales = crate::commit::stream_key(Some("sales"), "orders");
+    let billing = crate::commit::stream_key(Some("billing"), "orders");
+    assert_eq!(
+        merged.destination["stream_schemas"],
+        json!({sales.clone(): columns("buyer"), billing: columns("invoice")})
+    );
+    assert_eq!(
+        merged.destination["stream_schema_drift"],
+        json!({sales: {"additive": "refuse"}})
+    );
+}

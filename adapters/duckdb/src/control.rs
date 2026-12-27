@@ -18,6 +18,23 @@ pub struct DuckDbControlStore {
     repair_fault: crate::sink::SharedRepairFault,
 }
 
+/// Whether the control table is in the database. It has to be a table: a view under its name
+/// would run its own SQL wherever the state is read, and is refused.
+fn control_table(connection: &Connection) -> Result<bool, Error> {
+    let kind: Option<String> = connection.query_row(
+        "SELECT max(table_type) FROM information_schema.tables \
+         WHERE table_catalog = current_database() AND table_schema = 'main' \
+         AND lower(table_name) = 'clyote_control_objects'",
+        [],
+        |row| row.get(0),
+    )?;
+    match kind.as_deref() {
+        None => Ok(false),
+        Some("BASE TABLE") => Ok(true),
+        Some(_) => Err(Error::InvalidQuery),
+    }
+}
+
 /// The connection this process holds for each database file, while a store of it is alive.
 static OPEN: Mutex<
     std::collections::BTreeMap<std::path::PathBuf, std::sync::Weak<Mutex<Connection>>>,
@@ -128,13 +145,7 @@ impl DuckDbControlStore {
 
     fn has_control_table(&self) -> Result<bool, Error> {
         let connection = self.connection.lock().map_err(|_| Error::InvalidQuery)?;
-        connection.query_row(
-            "SELECT COUNT(*) > 0 FROM information_schema.tables \
-             WHERE table_catalog = current_database() AND table_schema = 'main' \
-             AND table_name = 'clyote_control_objects'",
-            [],
-            |row| row.get(0),
-        )
+        control_table(&connection)
     }
 
     pub fn in_memory() -> Result<Self, Error> {
@@ -143,6 +154,8 @@ impl DuckDbControlStore {
 
     fn from_connection(connection: Connection) -> Result<Self, Error> {
         let durable_schema = durable_schema(&connection)?;
+        // Before the table is made: a view under its name is never read.
+        control_table(&connection)?;
         connection.execute_batch(&create_control_objects_sql(&durable_schema))?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),

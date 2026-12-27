@@ -57,6 +57,7 @@ impl DestinationConfig {
             .get("path")
             .and_then(Value::as_str)
             .filter(|path| valid_local_database_path(path))
+            .map(crate::folder::from_home)
             .ok_or_else(|| "/path".to_owned())?;
         let table_prefix = object
             .get("table_prefix")
@@ -97,7 +98,7 @@ impl DestinationConfig {
         };
         let resources = Resources::parse(object)?;
         Ok(Self {
-            path: path.to_owned(),
+            path: path.into_owned(),
             table_prefix: table_prefix.to_owned(),
             write_mode: write_mode.to_owned(),
             schema,

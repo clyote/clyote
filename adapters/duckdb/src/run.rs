@@ -160,6 +160,7 @@ fn run_unnoted(
     let mut sink = control
         .record_sink(streams)
         .map_err(|_| RunFailure::Adapter)?
+        .with_table_names(&config)
         .with_required_primary_keys(config.deduplicates());
     if config.deduplicates() {
         sink = sink.with_required_cursors(&config);

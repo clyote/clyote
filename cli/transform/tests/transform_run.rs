@@ -1234,6 +1234,33 @@ mod run_path {
         assert!(table_rows(&world, "pokemon_kinds").is_empty());
     }
 
+    /// A table that does not exist yet has no row to keep: an output of no row is written empty
+    /// and the other outputs with it.
+    #[test]
+    fn a_first_replacement_with_an_empty_output_writes_every_table() {
+        let world = world("replace-empty-first");
+        write_derived(&world, &stage_outputs(true), &primary_type_schema());
+        write_files(
+            &world.dir,
+            &[(
+                "transform/pokemon_primary_type.sql",
+                format!("SELECT * FROM ({PRIMARY_TYPE_SQL}) WHERE pokemon_id < 0"),
+            )],
+        );
+        publish_origin_written(
+            &world,
+            "origin-1",
+            vec![bulbasaur(), ivysaur()],
+            "overwrite",
+        );
+        let (seen, faults) = (invocations(), no_faults());
+        let first = run_derived(&world, &load_replacing(&world), "derived-1", &seen, &faults);
+
+        assert_eq!(first.status, TerminalStatus::Succeeded, "{first:?}");
+        assert_eq!(table_rows(&world, "pokemon_abilities").len(), 4);
+        assert!(type_ids(&world).is_empty());
+    }
+
     #[test]
     fn a_replacement_with_an_empty_output_changes_no_table() {
         let world = world("replace-empty");
