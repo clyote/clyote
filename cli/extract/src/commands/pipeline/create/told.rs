@@ -229,8 +229,13 @@ pub(super) fn summary(done: &Done) -> String {
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
     let flag = dotenv_flag(done);
     let also = also_wrote(done).map_or_else(String::new, |line| format!("{line}\n"));
+    // A key that is still to set comes before the commands that need it.
+    let mut set = to_fill_lines(done);
+    if !set.is_empty() {
+        set.push('\n');
+    }
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{also}{chosen}Next{place}:\n  {CLI} sample {target}{flag}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{also}{chosen}{set}Next{place}:\n  {CLI} sample {target}{flag}\n"
     );
     if done.destination.is_some() {
         text.push_str(&format!("  {CLI} run {target}{flag}\n"));
@@ -241,7 +246,6 @@ pub(super) fn summary(done: &Done) -> String {
     if let Some(why) = why {
         text.push_str(&format!("{why}\n"));
     }
-    text.push_str(&to_fill_lines(done));
     text
 }
 
@@ -286,6 +290,7 @@ pub(super) fn summary_steps(done: &Done) -> String {
     let setting = config_location::setting();
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
     let flag = dotenv_flag(done);
+    text.push_str(&to_fill_lines(done));
     text.push_str(&format!(
         "\n  Next{place}:\n    {CLI} sample {target}{flag}\n"
     ));
@@ -298,6 +303,5 @@ pub(super) fn summary_steps(done: &Done) -> String {
     if let Some(why) = why {
         text.push_str(&format!("    {why}\n"));
     }
-    text.push_str(&to_fill_lines(done));
     text
 }
