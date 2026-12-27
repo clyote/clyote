@@ -217,14 +217,14 @@ pub(super) fn ask_secrets(to_fill: &[ToFill], prompter: &mut dyn Prompter) {
 /// A relative database file is named from the current folder, not from the folder that does not
 /// exist.
 pub(super) fn from_current_folder(kind: &str, project: &Path, block: &mut Block) {
-    if kind == "duckdb"
-        && let Some(path) = block.config.get("path").and_then(Value::as_str)
+    if let Some(key) = crate::commands::source::source_type(kind).and_then(|entry| entry.local_file)
+        && let Some(path) = block.config.get(key).and_then(Value::as_str)
         && !path.starts_with('~')
         && Path::new(path).is_relative()
         && let Some(absolute) = project.join(path).to_str()
     {
         let absolute = Value::from(absolute);
-        block.config.insert("path".to_owned(), absolute);
+        block.config.insert(key.to_owned(), absolute);
     }
 }
 

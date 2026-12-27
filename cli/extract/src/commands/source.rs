@@ -147,6 +147,8 @@ pub(crate) struct SourceTypeEntry {
     /// The one mode it reads in, when it has one: a `files` source reads the files it has not
     /// read yet, and a tab of a spreadsheet is read whole.
     pub(crate) only_mode: Option<&'static str>,
+    /// The key of `config` that names a database file of this machine, when the type reads one.
+    pub(crate) local_file: Option<&'static str>,
 }
 
 /// The `view` and `derived` types are internal to the stages and are not listed.
@@ -160,6 +162,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
         dotted_tables: false,
         time_cursor: true,
         only_mode: None,
+        local_file: None,
     },
     SourceTypeEntry {
         id: "duckdb",
@@ -170,6 +173,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
         dotted_tables: false,
         time_cursor: false,
         only_mode: None,
+        local_file: Some("path"),
     },
     SourceTypeEntry {
         id: "files",
@@ -180,6 +184,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
         dotted_tables: false,
         time_cursor: false,
         only_mode: Some("incremental"),
+        local_file: None,
     },
     SourceTypeEntry {
         id: "mssql",
@@ -190,6 +195,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
         dotted_tables: true,
         time_cursor: true,
         only_mode: None,
+        local_file: None,
     },
     SourceTypeEntry {
         id: "mysql",
@@ -200,6 +206,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
         dotted_tables: true,
         time_cursor: true,
         only_mode: None,
+        local_file: None,
     },
     SourceTypeEntry {
         id: "postgres",
@@ -210,6 +217,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
         dotted_tables: true,
         time_cursor: true,
         only_mode: None,
+        local_file: None,
     },
     SourceTypeEntry {
         id: "sheets",
@@ -220,6 +228,7 @@ const SOURCE_TYPES: [SourceTypeEntry; 7] = [
         dotted_tables: false,
         time_cursor: false,
         only_mode: Some("full_refresh"),
+        local_file: None,
     },
 ];
 
