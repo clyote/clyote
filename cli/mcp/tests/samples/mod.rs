@@ -101,7 +101,7 @@ fn run_with_sample_needs_allow_effects_and_writes_only_the_sample() {
     assert_eq!(content["output"]["sample"]["complete"], false, "{content}");
     let next = content["next"].as_str().unwrap();
     assert!(next.contains("`query`"), "{next}");
-    assert!(kept(&project.area()).join("store").is_dir());
+    assert!(kept(&project.area()).join("data/raw").is_dir());
     for destination in ["work/data", "work/pipelines/data"] {
         assert!(!project.dir.join(destination).exists(), "{destination}");
     }
@@ -204,14 +204,14 @@ fn a_rewritten_sample_gives_nothing() {
     restore();
 
     // A link in the rows.
-    let link = folder.join("store/elsewhere");
+    let link = folder.join("data/elsewhere");
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     refused("CLY-MCP-PATH-OUTSIDE-WORKDIR");
     std::fs::remove_file(&link).unwrap();
 
     // Rows that are a link.
-    std::fs::rename(folder.join("store"), outside.join("rows")).unwrap();
-    std::os::unix::fs::symlink(outside.join("rows"), folder.join("store")).unwrap();
+    std::fs::rename(folder.join("data"), outside.join("rows")).unwrap();
+    std::os::unix::fs::symlink(outside.join("rows"), folder.join("data")).unwrap();
     refused("CLY-SAMPLE-UNSAFE");
 
     assert!(!outside.join("stolen").exists());
@@ -364,7 +364,11 @@ fn a_source_is_read_and_sampled_with_no_pipeline() {
         ran["structuredContent"]["output"]["sample"]["rows"], 2,
         "{ran}"
     );
-    assert!(kept(&home.join(".clyote/samples")).join("store").is_dir());
+    assert!(
+        kept(&home.join(".clyote/samples"))
+            .join("data/raw")
+            .is_dir()
+    );
     assert!(!dir.join("work/.clyote").exists(), "nothing in the project");
 
     let asked = session.call(

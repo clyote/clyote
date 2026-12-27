@@ -377,7 +377,7 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
     }
     Process.out(&format!(
         "The rows are in {}, until {}. {untouched}",
-        store.display(),
+        store.join("data").display(),
         until.format("%Y-%m-%d")
     ));
     if let Some(table) = table {

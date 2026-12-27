@@ -53,7 +53,10 @@ fn a_query_reads_a_sample_and_says_that_it_is_one() {
     // The file itself now leads to a place that holds nothing.
     let edited = String::from_utf8(derived)
         .expect("a text document")
-        .replace("/store\"", "/elsewhere\"");
+        .replace(
+            &format!("{}\"", folder.display()),
+            &format!("{}/elsewhere\"", folder.display()),
+        );
     std::fs::write(&pipeline, edited).expect("edit the Pipeline");
 
     let query = |sample: Option<&Path>| -> Output {

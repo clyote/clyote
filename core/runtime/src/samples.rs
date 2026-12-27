@@ -7,7 +7,9 @@
 //! samples/orders-3f9c1b2a4d5e6f70/   one folder for each key
 //!   current                          the name of the sample in use
 //!   20261227T140311-8f2c/            one sample, never changed once finished
-//!     lock  documents.json  sample.json  store/
+//!     lock  documents.json  sample.json
+//!     _clyote/                     the records of the run
+//!     data/raw/<source>/<table>/   the rows, and data/transformed/ and data/enriched/
 //! ```
 //!
 //! The folders are the user's alone, nothing is opened through a link, and a sample that would
@@ -49,6 +51,7 @@ const CURRENT: &str = "current";
 const LOCK: &str = "lock";
 const DOCUMENTS: &str = "documents.json";
 const RECORD: &str = "sample.json";
+/// Where an earlier release kept the rows and the records of a sample.
 const STORE: &str = "store";
 /// A folder being made, before it has the name of a sample.
 const NEW: &str = ".new-";
@@ -264,10 +267,11 @@ impl Writing {
         &self.folder
     }
 
-    /// Where the sample's rows are written.
+    /// The directory the sample's destination names: its records lie in `_clyote/` there, and
+    /// its rows in `data/`.
     #[must_use]
     pub fn store(&self) -> PathBuf {
-        self.folder.join(STORE)
+        self.folder.clone()
     }
 
     /// Writes `documents.json`: the derived Pipeline at the path it is held at, and the documents
@@ -500,7 +504,6 @@ pub fn begin(place: &Place, key: &Key) -> Result<Writing, Refusal> {
                     lock: Some(lock),
                     finished: false,
                 };
-                make_folder(&writing.store())?;
                 return Ok(writing);
             }
             Err(refusal) if tries == 3 => return Err(refusal),
@@ -621,11 +624,7 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
     }
     let folder = candidate::resolved(&written);
     // Nor the rows: `only_writes_in` follows a link on both sides, so one would pass it.
-    let store = folder.join(STORE);
-    if fs::symlink_metadata(&store).is_ok_and(|store| !store.is_dir()) {
-        return Err(unsafe_at(&store, "is a link or not a folder"));
-    }
-    only_files_in(&store)?;
+    only_files_in(&folder)?;
     let record = read_record(&folder)?;
     let lock_path = folder.join(LOCK);
     let lock = open_file(&lock_path).map_err(|error| match error.kind() {
@@ -671,7 +670,9 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
     );
     let document = clyote_core::read_document_value(&at, "pipeline")
         .map_err(|_| unsafe_at(&folder, "holds a Pipeline that cannot be read"))?;
-    only_writes_in(&document, &folder.join(STORE))?;
+    // A sample of an earlier release writes in `store/`.
+    only_writes_in(&document, &folder)
+        .or_else(|refusal| only_writes_in(&document, &folder.join(STORE)).map_err(|_| refusal))?;
     let record = record.map(|mut record| {
         mark_changed(&mut record, pipeline);
         record
