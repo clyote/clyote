@@ -469,3 +469,31 @@ fn remove_sample_looks_a_name_up_where_run_does() {
     let left = files_below(&project.samples(), &|path| !of_the_area(path));
     assert!(left.is_empty(), "{:?}", left.keys());
 }
+
+#[test]
+fn each_event_of_a_sample_says_that_it_is_one() {
+    let project = Project::new();
+    for (arguments, sample) in [
+        (
+            &["run", "orders", "--sample", "--log-format", "json"][..],
+            true,
+        ),
+        (&["run", "orders", "--log-format", "json"], false),
+    ] {
+        let output = project.run(arguments);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let events: Vec<Value> = String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .filter(|event: &Value| {
+                event["event"]
+                    .as_str()
+                    .is_some_and(|name| name.starts_with("clyote_run_"))
+            })
+            .collect();
+        assert!(!events.is_empty(), "{}", said(&output));
+        for event in events {
+            assert_eq!(event["sample"] == true, sample, "{event}");
+        }
+    }
+}

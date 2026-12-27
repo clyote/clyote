@@ -134,7 +134,10 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading (a stopping `serve` hands
     // its own on at once) cancels it instead of killing it.
     cancellation::reset();
-    // A sample sends no telemetry: the counts of the Pipeline are of its runs.
+    // A sample sends no telemetry and marks its events: those of the Pipeline are of its runs.
+    if args.sample {
+        clyote_runtime::log::mark_sample();
+    }
     let telemetry = if args.sample || args.from.source.is_some() {
         Telemetry::disabled()
     } else {

@@ -466,6 +466,9 @@ pub fn execute<K: CancellationPort>(
     console: &mut dyn Console,
 ) -> u8 {
     let json = args.json;
+    if args.sample_folder.is_some() {
+        clyote_runtime::log::mark_sample();
+    }
     // Held until the run ends: every read of the Pipeline below takes the sample's.
     let _sample = match args
         .sample_folder

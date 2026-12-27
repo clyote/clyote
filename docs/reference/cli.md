@@ -755,8 +755,8 @@ clyote remove sample orders
 - **It reads `--pages N` pages of each stream, default 1.** A page is what one request or one read gives: often
   100 rows of an API; 512 rows of a database, of files or of a spreadsheet.
 - A streaming or webhook source gives one bounded batch, and no port is opened.
-- `notify` sends nothing, and no telemetry is sent. A refresh token that changes at each use is written back, as
-  in any run.
+- `notify` sends nothing, and no telemetry is sent. Each log event has `sample: true`, so an alert on the runs of
+  the Pipeline can leave it out. A refresh token that changes at each use is written back, as in any run.
 - [`quality`](quality-checks.md) checks are evaluated and reported, and never stop a sample.
 - `enrich` stages run only with `--with-enrich`, which spends real money. The rows paid for in a sample are paid
   for again by the run.
