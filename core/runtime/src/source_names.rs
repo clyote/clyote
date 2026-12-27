@@ -1,11 +1,9 @@
-//! A word that names no Pipeline may name a source: what the refusal of the word adds, with the
-//! commands of [`crate::suggest`]. What knows the sources is above this crate, so a process that has it
-//! [`install`]s the question; a process that has not says "if it is a source".
+//! A word that names no Pipeline may name a source. What knows the sources is above this crate, so
+//! a process that has it [`install`]s the question; the refusal of the word then says so, with the
+//! commands of [`crate::suggest`].
 
 use std::path::Path;
 use std::sync::OnceLock;
-
-use crate::suggest;
 
 /// What is known of a word as the name of a source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,16 +31,4 @@ pub fn install(find: Find) {
 #[must_use]
 pub fn find(name: &str, project: &Path) -> Option<Known> {
     FIND.get().map(|find| find(name, project))
-}
-
-/// What a refusal of the word `name` adds when it is, or may be, a source; `None` when it is not
-/// one, or the process cannot tell.
-#[must_use]
-pub fn hint(name: &str, project: &Path) -> Option<String> {
-    let first = match find(name, project)? {
-        Known::Source => format!("`{name}` is a source."),
-        Known::Unsure => format!("If `{name}` is a source:"),
-        Known::Not => return None,
-    };
-    Some(format!("{first}\n{}", suggest::source_steps(name, name)))
 }
