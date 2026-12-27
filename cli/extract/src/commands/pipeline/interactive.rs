@@ -44,18 +44,84 @@ impl Prompter for Terminal {
     }
     #[cfg(unix)]
     fn ask_hidden(&mut self, question: &str) -> Option<String> {
-        use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
+        use nix::sys::signal::{Signal, raise};
+        use nix::sys::termios::{
+            LocalFlags, SetArg, SpecialCharacterIndices, tcgetattr, tcsetattr,
+        };
+        use std::io::Write;
         let stdin = std::io::stdin();
         let before = tcgetattr(&stdin).ok()?;
         let mut quiet = before.clone();
-        quiet.local_flags.remove(LocalFlags::ECHO);
+        // The keys are read one at a time and Ctrl-C is one of them: as a signal it would end the
+        // command with the terminal still showing nothing that is typed.
+        quiet
+            .local_flags
+            .remove(LocalFlags::ECHO | LocalFlags::ICANON | LocalFlags::ISIG);
+        quiet.control_chars[SpecialCharacterIndices::VMIN as usize] = 1;
+        quiet.control_chars[SpecialCharacterIndices::VTIME as usize] = 0;
         tcsetattr(&stdin, SetArg::TCSANOW, &quiet).ok()?;
-        let answer = self.ask(question);
+        eprint!("{question} ");
+        let _ = std::io::stderr().flush();
+        let typed = hidden_line(&mut stdin.lock());
         let _ = tcsetattr(&stdin, SetArg::TCSANOW, &before);
         // The Enter that ended the answer was not shown either.
         self.tell("");
-        answer
+        match typed {
+            Hidden::Line(line) => Some(line),
+            Hidden::Ended => None,
+            Hidden::Interrupted => {
+                // Ends the command as Ctrl-C does at every other question.
+                let _ = raise(Signal::SIGINT);
+                None
+            }
+        }
     }
+}
+
+/// How the typing of an answer that is not shown ended.
+#[cfg(unix)]
+#[derive(Debug, PartialEq, Eq)]
+enum Hidden {
+    Line(String),
+    /// The input ended with nothing typed.
+    Ended,
+    /// Ctrl-C.
+    Interrupted,
+}
+
+/// Reads an answer from a terminal that hands over each key as it is pressed, with the keys that
+/// edit a line: Backspace takes a character back, Ctrl-U all of them.
+#[cfg(unix)]
+fn hidden_line(input: &mut dyn std::io::Read) -> Hidden {
+    const CTRL_C: u8 = 0x03;
+    const CTRL_D: u8 = 0x04;
+    const BACKSPACE: u8 = 0x08;
+    const CTRL_U: u8 = 0x15;
+    const CTRL_BACKSLASH: u8 = 0x1c;
+    const DELETE: u8 = 0x7f;
+    let mut line = Vec::new();
+    let mut key = [0];
+    loop {
+        if !matches!(input.read(&mut key), Ok(1)) {
+            if line.is_empty() {
+                return Hidden::Ended;
+            }
+            break;
+        }
+        match key[0] {
+            b'\n' | b'\r' => break,
+            CTRL_C | CTRL_BACKSLASH => return Hidden::Interrupted,
+            CTRL_D if line.is_empty() => return Hidden::Ended,
+            CTRL_D => break,
+            CTRL_U => line.clear(),
+            // A character of several bytes goes whole.
+            BACKSPACE | DELETE => while line.pop().is_some_and(|byte| byte & 0xc0 == 0x80) {},
+            b'\t' => line.push(b'\t'),
+            byte if byte < 0x20 => {}
+            byte => line.push(byte),
+        }
+    }
+    String::from_utf8(line).map_or(Hidden::Ended, Hidden::Line)
 }
 
 /// `message`, and the name of `known` that `written` most likely misspells.

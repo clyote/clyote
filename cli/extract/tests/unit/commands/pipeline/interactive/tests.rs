@@ -78,3 +78,18 @@ fn input_that_ends_ends_the_questions() {
     };
     assert_eq!(run(&mut typed), None);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_key_typed_unseen_is_edited_as_a_line_and_ctrl_c_is_not_part_of_it() {
+    let typed = |keys: &[u8]| hidden_line(&mut &keys[..]);
+    let line = |text: &str| Hidden::Line(text.to_owned());
+    assert_eq!(typed(b"sk_1\nnext\n"), line("sk_1"));
+    assert_eq!(typed(b"sk_12\x7f\x08_2\r"), line("sk_2"));
+    assert_eq!(typed("chaveç\u{7f}\n".as_bytes()), line("chave"));
+    assert_eq!(typed(b"wrong\x15right\n"), line("right"));
+    assert_eq!(typed(b"\n"), line(""));
+    assert_eq!(typed(b""), Hidden::Ended);
+    assert_eq!(typed(b"\x04"), Hidden::Ended);
+    assert_eq!(typed(b"sk_1\x03"), Hidden::Interrupted);
+}
