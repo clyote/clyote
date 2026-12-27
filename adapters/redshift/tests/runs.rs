@@ -2216,7 +2216,8 @@ fn tables_of_the_payload_alone_go_on_taking_unlike_streams() {
 
         let loaded = world.load_two(incremental, write_mode, "");
         succeeded(world.run_two(&loaded, "run-2", "2024-01-03"));
-        succeeded(world.run_two(&loaded, "run-3", "2024-01-03"));
+        // Another day: a record at the cursor that was published already is not written again.
+        succeeded(world.run_two(&loaded, "run-3", "2024-01-04"));
         for (table, columns) in ["items", "tags"].into_iter().zip(&made) {
             assert_eq!(&world.table(table).columns, columns, "{case}: {table}");
             assert_eq!(world.table(table).rows.len(), rows, "{case}: {table}");
