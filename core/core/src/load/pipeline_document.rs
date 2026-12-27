@@ -67,8 +67,13 @@ pub fn load_pipeline_stream(
     let identity = Identity::of(&merged);
     let written = written_of(&merged);
     narrow_to_stream(&mut merged, stream)?;
+    let data_folder = merged.data_folder.clone();
     load_merged(merged, selected_only, ports)
         .map(|loaded| identity.apply(loaded))
+        .map(|mut loaded| {
+            loaded.data_folder = data_folder;
+            loaded
+        })
         .map_err(|failure| written.locate(failure))
 }
 
@@ -135,6 +140,7 @@ pub fn load_pipeline_for_source(
     let merged = read_pipeline(path, None)?;
     let identity = Identity::of(&merged);
     let written = written_of(&merged);
+    let data_folder = merged.data_folder.clone();
     let loaded = if merged.has_destination {
         load_merged(merged, selected_only, ports)
     } else {
@@ -142,6 +148,10 @@ pub fn load_pipeline_for_source(
     };
     loaded
         .map(|loaded| identity.apply(loaded))
+        .map(|mut loaded| {
+            loaded.data_folder = data_folder;
+            loaded
+        })
         .map_err(|failure| written.locate(failure))
 }
 

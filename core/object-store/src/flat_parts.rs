@@ -455,9 +455,13 @@ fn stamp(started: &str) -> Option<String> {
 fn staged_by(pipeline_id: &str, path: &str) -> Option<(String, String)> {
     let segments = path.split('/').collect::<Vec<_>>();
     segments
-        .windows(4)
-        .find(|window| window[0] == "staging" && window[1] == pipeline_id)
-        .map(|window| (window[2].to_owned(), window[3].to_owned()))
+        .windows(5)
+        .find(|window| {
+            window[0] == clyote_core::commit::hidden_area::HIDDEN_AREA
+                && window[1] == "staging"
+                && window[2] == pipeline_id
+        })
+        .map(|window| (window[3].to_owned(), window[4].to_owned()))
 }
 
 /// When the run `run` started, as the pointer holds it while the run is active and as its records
@@ -1207,23 +1211,77 @@ fn holds_published_files<D: PublishedObjectPort + ?Sized>(
 }
 
 /// Whether a run that committed nothing still has a publication to finish: a stream whose record
-/// is missing, incomplete or from another run than `newest_committed_run`. One control read per
-/// stream; an unreadable record counts as pending, so the publication reports it.
+/// is missing, incomplete, from another run than `newest_committed_run`, or of a view that was
+/// rewritten since without a run (`ops repartition`). An unreadable record counts as pending, so
+/// the publication reports it.
 pub fn flat_parts_pending<C: CommitControlPort + ?Sized>(
     control: &mut C,
     target: FlatPartsTarget<'_>,
     newest_committed_run: Option<&str>,
     timeout: Duration,
 ) -> bool {
+    let pointer = control
+        .read(&pointer_path(target.pipeline_id), timeout)
+        .ok()
+        .flatten()
+        .and_then(|stored| parse_pointer_object(&stored).ok());
     target.streams.iter().any(|stream| {
         match read_state(control, target.pipeline_id, stream, timeout) {
             Ok((state, Some(_))) => {
-                !state.complete() || state.run_id.as_deref() != newest_committed_run
+                !state.complete()
+                    || state.run_id.as_deref() != newest_committed_run
+                    || pointer.as_ref().is_some_and(|pointer| {
+                        rewritten(
+                            control,
+                            pointer,
+                            &state,
+                            target.pipeline_id,
+                            stream,
+                            timeout,
+                        )
+                    })
             }
             Ok((_, None)) => newest_committed_run.is_some(),
             Err(_) => true,
         }
     })
+}
+
+/// Whether the committed view of `stream` is no longer the one `state` published: another length,
+/// or another object at its end.
+fn rewritten<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pointer: &CommitPointer,
+    state: &FlatPartsState,
+    pipeline_id: &str,
+    stream: &FlatStream,
+    timeout: Duration,
+) -> bool {
+    let Some(view) = pointer.streams.get(&stream.key) else {
+        return false;
+    };
+    let Some(length) = view_len(view) else {
+        return true;
+    };
+    if state.empty_part {
+        return length != 0;
+    }
+    if length != state.count {
+        return true;
+    }
+    length > 0
+        && view_objects_range(
+            control,
+            pipeline_id,
+            &stream.key,
+            view,
+            length - 1,
+            length,
+            timeout,
+        )
+        .map_or(true, |objects| {
+            objects.first().map(PublishedIdentity::from) != state.last
+        })
 }
 
 struct Committed<'a> {
