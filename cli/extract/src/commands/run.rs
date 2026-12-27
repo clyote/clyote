@@ -290,6 +290,9 @@ pub(crate) fn hosted_run_args(
     }
 }
 
+/// `--yes` with nothing that it answers.
+pub(super) const YES_ALONE: &str = "`--yes` goes with `--all` or with `--source`.";
+
 impl RunArgs {
     /// Why these options do not go together, when they do not.
     pub(super) fn usage_refusal(&self) -> Option<&'static str> {
@@ -304,7 +307,7 @@ impl RunArgs {
                 "`--source` reads one source with no Pipeline: it takes no `--all`, `--stage` or `--with-enrich`.",
             )
         } else if self.yes && !self.all && !from_source {
-            Some("`--yes` goes with `--all` or with `--source`.")
+            Some(YES_ALONE)
         } else if !self.stream.is_empty() && !from_source {
             Some(
                 "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one, and `run --source ID --sample --stream NAME` keeps one of a source.",
