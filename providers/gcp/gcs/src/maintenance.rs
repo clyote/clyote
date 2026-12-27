@@ -23,14 +23,17 @@ use crate::GcsObjectStore;
 use crate::files_gc::FileGarbageCollection;
 use crate::files_gc::{FilesGcOptions, FilesTarget, PathColumnReader};
 use crate::flat_parts::{
-    FlatPartsTarget, FlatStream, has_record, prune_flat_parts_counted, publish_flat_parts,
+    FlatPartsTarget, FlatStream, PublishedObjectPort, has_record, prune_flat_parts_counted,
+    publish_flat_parts,
 };
 use chrono::{DateTime, Utc};
 use clyote_core::commit::{
     CollectOptions, CommitError, HistoryReadContext, HistoryReadDiagnostic, HistoryReadFailure,
     ListingFailure, collect_run_index_counted, safe_commit_error,
 };
+use clyote_core::commit::{ObjectRef, StagedListing};
 use clyote_core::execution::CancellationPort;
+use clyote_core::raw_names::MarkerOp;
 use clyote_gcs_client::StorageClient;
 use std::time::{Duration, Instant};
 
@@ -588,6 +591,94 @@ fn collect_files<C: StorageClient>(
     }
 }
 
+/// The data store of a publication, within what is left of the pass.
+struct Timed<'a, 'b, D> {
+    data: &'a mut D,
+    budget: &'a Budget<'b>,
+}
+
+impl<D> Timed<'_, '_, D> {
+    fn left(&self, timeout: Duration) -> Result<Duration, CommitError> {
+        let left = self.budget.available().ok_or(CommitError::StoreFailure)?;
+        Ok(left.min(timeout))
+    }
+}
+
+impl<D: PublishedObjectPort> PublishedObjectPort for Timed<'_, '_, D> {
+    fn copy_create_only(
+        &mut self,
+        source: &ObjectRef,
+        name: &str,
+        timeout: Duration,
+    ) -> Result<Option<u64>, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.copy_create_only(source, name, timeout)
+    }
+
+    fn holds_exactly(
+        &mut self,
+        name: &str,
+        bytes: u64,
+        sha256: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.holds_exactly(name, bytes, sha256, timeout)
+    }
+
+    fn list_published(
+        &mut self,
+        prefix: &str,
+        max_objects: usize,
+        timeout: Duration,
+    ) -> Result<Vec<StagedListing>, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.list_published(prefix, max_objects, timeout)
+    }
+
+    fn delete_published(
+        &mut self,
+        name: &str,
+        generation: u64,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.delete_published(name, generation, timeout)
+    }
+
+    fn read_published(
+        &mut self,
+        name: &str,
+        generation: u64,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data
+            .read_published(name, generation, max_bytes, timeout)
+    }
+
+    fn put_create_only(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.put_create_only(name, bytes, timeout)
+    }
+
+    fn marker(
+        &mut self,
+        name: &str,
+        op: MarkerOp<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.marker(name, op, timeout)
+    }
+}
+
 /// The streams of `flat` that have a publication record.
 fn placed_streams<C: StorageClient>(
     control: &mut GcsObjectStore<C>,
@@ -620,8 +711,14 @@ fn collect_flat_parts<C: StorageClient>(
         streams: &placed,
         ..flat
     };
-    let publications = match publish_flat_parts(control, data, flat, remaining.min(FLAT_PARTS_CALL))
-    {
+    // The copies end by the pass's budget too, and when it is told to stop.
+    let mut timed_data = Timed { data, budget };
+    let publications = match publish_flat_parts(
+        control,
+        &mut timed_data,
+        flat,
+        remaining.min(FLAT_PARTS_CALL),
+    ) {
         Ok(publications) => publications,
         Err(error) => return CollectorReport::failed_with(&error, 0),
     };
