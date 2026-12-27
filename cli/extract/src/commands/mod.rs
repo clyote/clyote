@@ -1,5 +1,6 @@
 //! One module per `clyote` command, plus the input selection and adapter
 //! constructors several commands share.
+mod ask_key;
 pub(crate) mod assets;
 pub(crate) mod cancellation;
 pub(crate) mod check;

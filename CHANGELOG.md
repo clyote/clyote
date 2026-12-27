@@ -16,6 +16,7 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `clyote query NAME` with no `SELECT` names the tables there are and gives an example.
 - `create pipeline` with no `--destination` prints the command that gives the Pipeline one.
 - `clyote list sources` lists what `clyote list manifests` lists.
+- At a terminal, `run`, `sample`, `check` and the other commands that open a source ask for a missing key, without showing it, and offer to save it in the `.env` ([a key that is missing](docs/reference/cli.md#a-key-that-is-missing)). Scripts, jobs and MCP get the error with the variable's name, as before.
 - A command that takes a value from a `.env` says so in one line on standard error, with the names and the file and never a value; with `--json` or JSON logs it is the `clyote_dotenv_used` event. `--quiet` leaves it out.
 
 ### Changed

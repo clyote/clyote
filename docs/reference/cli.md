@@ -852,8 +852,8 @@ clyote create pipeline issues --source github
   document, or the URL of one list of an API. A plain id is the manifest of the project when it has one, else
   the published one.
 - `--source-value NAME=VALUE` and `--source-secret NAME=env:VARIABLE` give what the source needs. A secret not
-  given is taken from the variable the manifest suggests, in the environment or the `.env` of the current
-  folder, else asked without showing it; an answer typed there is not written anywhere. `--yes` never asks.
+  given is taken from the variable the manifest suggests, in the environment or a
+  [`.env`](#secrets-from-env), else [asked for](#a-key-that-is-missing). `--yes` never asks.
 - `--stream NAME` names a stream to read, and is needed for a database. `run` takes it several times.
 - `sample --source` keeps no rows. `run --source ID --sample` keeps them, and `query` and `export --source ID
   --sample` read them without the source. No Pipeline or manifest is written; a downloaded manifest is kept in
@@ -948,6 +948,26 @@ directory for a Pipeline kept there, such as `~/.clyote/.env`.
 - Only a regular file of text, at most 1 MiB, is read; a pipe, a directory or a file the command cannot
   open is warned about. A file that other users can read is warned about too.
 - A command started by `clyote mcp` takes only the names the server was given with `--secret-env`, from `.env` as from the environment.
+
+### A key that is missing
+
+At a terminal, `run`, `sample`, `check` and the other commands that open a source ask for a variable that
+has no value:
+
+```text
+stripe needs a key: STRIPE_API_KEY
+Paste it here (it is not shown):
+Save it in /home/you/shop/.env for next time? [y/N]
+```
+
+- `y` adds the line to that `.env`, the project's, or `~/.clyote/.env` for a source read with no project.
+  A new file has mode 600, no line that is there changes, and the project's `.gitignore` gets `.env`. A link
+  is never written through. Any other answer keeps the key for this command alone. No key is printed, logged
+  or put in an argument.
+- Nothing is asked, and the command names the variable as before, where standard input or standard error is
+  not a terminal, with `--yes`, `--json`, `--quiet`, a named log level or JSON logs, where the variable `CI`
+  is set, under `clyote mcp` and `serve`, and on Windows.
+- A variable that is set and empty is not asked for: it wins over every `.env`.
 
 When a source answers 401 or 403, the message names the secrets the source used and their references,
 never a value. For a manifest that sends no credential, it says that none is registered and how to add one.

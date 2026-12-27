@@ -3,9 +3,10 @@
 //! Nothing is written to the current folder, and no `.env` gets a key.
 use super::super::interactive::{Prompter, Stepping, Terminal};
 use super::{
-    Block, CreateArgs, Files, Prepared, Problem, ToFill, ValueDescription, credentials, install,
-    prepare, product_lock,
+    Block, CreateArgs, Files, Prepared, Problem, ToFill, ValueDescription, install, prepare,
+    product_lock,
 };
+use crate::commands::ask_key;
 use crate::commands::samples::source::name_of;
 use clyote_core::official::LOCK_FILE;
 use clyote_core::secrets::EnvSecrets;
@@ -204,16 +205,21 @@ fn keep_in_cache(cache: &Path, prepared: &Prepared) -> Result<(), String> {
     install::publish_with_version(cache, &files, Some(version))
 }
 
-/// Asks at a terminal for the value of each secret whose variable holds none. The answer stays
-/// in the memory of this process.
-pub(super) fn ask_secrets(to_fill: &[ToFill], prompter: &mut dyn Prompter) {
+/// Asks at a terminal for the value of each secret of the source `source` whose variable holds
+/// none. The answer is kept in a `.env` only when the person says so.
+pub(super) fn ask_secrets(source: &str, to_fill: &[ToFill], prompter: &mut dyn Prompter) {
+    if !ask_key::allowed() {
+        return;
+    }
     let mut unset: Vec<&str> = Vec::new();
     for value in to_fill {
         if !EnvSecrets::is_set(&value.reference) && !unset.contains(&value.variable()) {
             unset.push(value.variable());
         }
     }
-    credentials::ask_in_memory(&unset, prompter);
+    for variable in unset {
+        ask_key::one(source, variable, prompter);
+    }
 }
 
 /// A relative database file is named from the current folder, not from the folder that does not

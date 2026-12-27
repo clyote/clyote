@@ -189,6 +189,28 @@ pub fn given(variable: &str, value: &str) {
     state().given.insert(variable.to_owned(), value.to_owned());
 }
 
+/// The folder whose `.env` takes a key a person wants kept: that of the folder of one's own for a
+/// source read with no project, else that of the project. `None` where no file is read.
+#[must_use]
+pub fn writes_to() -> Option<PathBuf> {
+    let state = state();
+    if forbidden(&state) {
+        return None;
+    }
+    state.also.clone().or_else(|| state.folder.clone())
+}
+
+/// What a person typed, for the children of the command that was given it: each variable and its
+/// value.
+#[must_use]
+pub fn typed_values() -> Vec<(String, String)> {
+    state()
+        .given
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
 /// The value the `.env` of the project holds for `name`, when the file is read at all. A server's
 /// child takes no value shorter than [`MIN_LISTED_BYTES`].
 pub(super) fn value(name: &str) -> Option<String> {

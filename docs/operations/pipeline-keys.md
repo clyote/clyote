@@ -53,6 +53,9 @@ chmod 600 .env
 clyote check orders
 ```
 
+At a terminal, a variable with no value is [asked for](../reference/cli.md#a-key-that-is-missing), and the
+answer can be saved there.
+
 `create pipeline` lists `.env` in the project's `.gitignore`. Only the names the Pipeline references are read, a
 variable that is set wins, and `serve` never reads the file. The file is read also when the run's state is kept
 somewhere others share, and a line on standard error then names the variables taken from it. The rules are in

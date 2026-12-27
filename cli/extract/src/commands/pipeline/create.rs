@@ -12,7 +12,7 @@ use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
 mod alone;
 mod by_id;
-mod credentials;
+pub(in crate::commands) mod credentials;
 mod database;
 mod fill;
 mod flags;
@@ -799,7 +799,7 @@ fn prepare(
     if let Some(alone) = &alone {
         // Before the source is read: a database's tables need the secret.
         if asking {
-            alone::ask_secrets(&to_fill, prompter);
+            alone::ask_secrets(&source_side.id, &to_fill, prompter);
         }
         alone::from_current_folder(kind, &alone.project, &mut source_block);
         alone::check_addresses(&source_block)?;

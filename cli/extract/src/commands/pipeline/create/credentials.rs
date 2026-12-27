@@ -100,7 +100,7 @@ pub(super) fn ask_in_memory<'a>(
 
 /// Why no key can be written to `file`: it, or the `.gitignore` beside it, is a link or no plain
 /// file, or the latter cannot be read. Asked before the key is, so that none is typed in vain.
-fn unfit(file: &Path) -> Option<String> {
+pub(in crate::commands) fn unfit(file: &Path) -> Option<String> {
     let ignore = file.with_file_name(".gitignore");
     for path in [file, ignore.as_path()] {
         match std::fs::symlink_metadata(path) {
@@ -147,7 +147,11 @@ fn close_to_others(_: &Path, _: &std::fs::File) -> Option<String> {
 /// Add `variable=key` to the `.env` of the project at `root`, which only its owner reads and Git
 /// ignores from before the key is in it. The answer is what was done to the rights of a file that
 /// others could read.
-fn keep(root: &Path, variable: &str, key: &str) -> Result<Option<String>, String> {
+pub(in crate::commands) fn keep(
+    root: &Path,
+    variable: &str,
+    key: &str,
+) -> Result<Option<String>, String> {
     let file = dotenv::file_of(root);
     let failed = |_| format!("{} could not be written.", file.display());
     // A quote at the start and a `#` after a space would be read as `.env` syntax.
@@ -166,7 +170,9 @@ fn keep(root: &Path, variable: &str, key: &str) -> Result<Option<String>, String
             file.display()
         ));
     };
-    let own = project_dir::is_own(root);
+    // The folder of one's own, named by its `config` folder or by the one that holds its `.env`.
+    let own = project_dir::is_own(root)
+        || project_dir::own().is_some_and(|own| dotenv::file_of(&own) == file);
     if own {
         project_dir::make_own().map_err(failed)?;
     }
