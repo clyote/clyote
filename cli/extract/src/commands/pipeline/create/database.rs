@@ -179,12 +179,20 @@ pub(super) struct TableRead {
     /// The columns of a key taken without being asked for ([`Reads::keys_wanted`]), as the
     /// output schema declares them.
     wanted_columns: Map<String, Value>,
+    /// The table has a key, and the output schema cannot declare the columns a deduplicating
+    /// write reads: it is appended.
+    unkept: bool,
 }
 
 impl TableRead {
     /// Whether the table has a key to keep one row of.
     pub(super) fn keyed(&self) -> bool {
         !self.primary_key.is_empty()
+    }
+
+    /// Whether the table has a key that its Pipeline cannot keep.
+    pub(super) fn unkept(&self) -> bool {
+        self.unkept
     }
 
     /// The key columns the output schema declares for a key that was not asked for.
@@ -226,6 +234,9 @@ pub(super) struct Reads<'a> {
     pub(super) mode: Option<&'a str>,
     /// The write mode keeps one row for each key.
     pub(super) deduped: bool,
+    /// Such a write ranks the rows of one key by the column the table is read by, so the output
+    /// schema declares that column too. A source that reads oldest first needs none.
+    pub(super) cursor_ranks: bool,
     /// The destination can keep one row for each key and no write mode was asked for: the key of
     /// each table read by a column is taken where the source gives one.
     pub(super) keys_wanted: bool,
@@ -409,19 +420,44 @@ fn key_type(property: &Value) -> Option<&str> {
         .filter(|kind| matches!(*kind, "integer" | "string" | "boolean"))
 }
 
+/// How the output schema declares a column a table is read by: an integer, or a text that says
+/// it holds dates or date-times. `None` for a column that is neither.
+fn cursor_declaration(property: &Value) -> Option<Value> {
+    Some(if column_is_time(property)? {
+        json!({"type": ["string", "null"], "format": property["format"]})
+    } else {
+        json!({"type": ["integer", "null"]})
+    })
+}
+
+/// The declaration of the column `table` is read by. `None` when the column cannot be declared,
+/// or another of the chosen tables has a column of that name with another type: one output schema
+/// serves every table.
+fn ranked_column(catalog: &Value, chosen: &[Chosen], table: &Value, column: &str) -> Option<Value> {
+    let declared = cursor_declaration(&table["json_schema"]["properties"][column])?;
+    let agreed = chosen.iter().all(|other| {
+        catalog_table(catalog, &other.stream).is_ok_and(|other| {
+            let property = &other["json_schema"]["properties"][column];
+            property.is_null() || cursor_declaration(property).as_ref() == Some(&declared)
+        })
+    });
+    agreed.then_some(declared)
+}
+
 /// The key of each chosen table, added to the table it is read as, and the columns that hold them.
 /// One output schema serves every table, so a column of a key has one type in all of them.
 fn key_columns(
     catalog: &Value,
     chosen: &[Chosen],
     planned: &mut [TableRead],
+    cursor_ranks: bool,
 ) -> Result<Map<String, Value>, String> {
     let tables = chosen
         .iter()
         .map(|item| catalog_table(catalog, &item.stream))
         .collect::<Result<Vec<_>, _>>()?;
     let mut columns = Map::new();
-    for ((item, table), read) in chosen.iter().zip(&tables).zip(planned) {
+    for ((item, table), read) in chosen.iter().zip(&tables).zip(planned.iter_mut()) {
         let key: Vec<String> = table["primary_key"]
             .as_array()
             .into_iter()
@@ -456,12 +492,24 @@ fn key_columns(
             }
         }
     }
+    for ((item, table), read) in chosen.iter().zip(&tables).zip(planned.iter()) {
+        let Some((column, _)) = read.column.as_ref().filter(|_| cursor_ranks) else {
+            continue;
+        };
+        let declared = ranked_column(catalog, chosen, table, column).ok_or_else(|| {
+            format!(
+                "A deduplicating write ranks the rows of {} by column {column}, which is not one integer, date or timestamp column in all the tables of this Pipeline: create with --write-mode append, or a Pipeline for each table.",
+                shown(&item.stream)
+            )
+        })?;
+        columns.insert(column.clone(), declared);
+    }
     Ok(columns)
 }
 
 /// The key of each table read by a column, where it has one that a deduplicating write keeps:
 /// a table without one, or whose key column has another type in another table, stays as it is.
-fn wanted_keys(catalog: &Value, chosen: &[Chosen], planned: &mut [TableRead]) {
+fn wanted_keys(catalog: &Value, chosen: &[Chosen], planned: &mut [TableRead], cursor_ranks: bool) {
     let mut declared = Map::new();
     for (item, read) in chosen.iter().zip(planned) {
         if read.column.is_none() {
@@ -492,12 +540,29 @@ fn wanted_keys(catalog: &Value, chosen: &[Chosen], planned: &mut [TableRead]) {
                 (same && declared_so).then(|| (column.clone(), json!({"type": [kind, "null"]})))
             })
             .collect();
-        if let Some(columns) = columns
-            && !key.is_empty()
-        {
-            declared.extend(columns.clone());
-            read.primary_key = key;
-            read.wanted_columns = columns;
+        if key.is_empty() {
+            continue;
+        }
+        let columns = columns.and_then(|mut columns| {
+            if let Some((column, _)) = read.column.as_ref().filter(|_| cursor_ranks) {
+                let ranked = ranked_column(catalog, chosen, table, column)?;
+                if declared
+                    .get(column)
+                    .is_some_and(|found: &Value| found["type"] != ranked["type"])
+                {
+                    return None;
+                }
+                columns.insert(column.clone(), ranked);
+            }
+            Some(columns)
+        });
+        match columns {
+            Some(columns) => {
+                declared.extend(columns.clone());
+                read.primary_key = key;
+                read.wanted_columns = columns;
+            }
+            None => read.unkept = true,
         }
     }
 }
@@ -667,10 +732,10 @@ pub(super) fn plan_reads(
     }
     let key_columns = match &catalog {
         Some(catalog) if reads.deduped => {
-            key_columns(catalog, chosen, &mut planned).map_err(invalid)?
+            key_columns(catalog, chosen, &mut planned, reads.cursor_ranks).map_err(invalid)?
         }
         Some(catalog) if wanted => {
-            wanted_keys(catalog, chosen, &mut planned);
+            wanted_keys(catalog, chosen, &mut planned, reads.cursor_ranks);
             Map::new()
         }
         _ => Map::new(),

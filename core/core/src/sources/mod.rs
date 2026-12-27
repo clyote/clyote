@@ -639,8 +639,10 @@ pub(crate) fn committed_record_key_of(source_type: &str) -> Option<&'static str>
     registered(source_type)?.committed_record_key()
 }
 
-/// Whether a registered family reads the rows of one key oldest first.
-pub(crate) fn reads_oldest_first(source_type: &str) -> bool {
+/// Whether a registered family reads the rows of one key oldest first. Of such a source the row
+/// read last wins, and a deduplicated write ranks by no cursor column.
+#[must_use]
+pub fn reads_oldest_first(source_type: &str) -> bool {
     registered(source_type).is_some_and(|adapter| adapter.reads_oldest_first())
 }
 

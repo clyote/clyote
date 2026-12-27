@@ -61,6 +61,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 ### Fixed
 
 - A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`. **Rows of earlier runs may be missing:** [`repair`](docs/reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.
+- A Pipeline of a DuckDB database that keeps one row for each key needs its cursor column in `output.schema`: `create pipeline` writes it there, and `validate` refuses a Pipeline that lacks it (`CLY-DEDUP-CURSOR-UNTYPED`); before, `validate` passed and the run failed.
 - The table `clyote_control_objects` of a `duckdb` file has to be a table: a view under its name is refused.
 - A `duckdb` `path` that starts with `~` is the same file for every command: `status`, `list runs`, `show`, `repair`, `reset` and `check` looked for a file literally named so and found no earlier run.
 - A `duckdb` destination makes the missing folder of its file. A run that makes the database file says `(new file)` (`new_database_file` with `--json`), so that the folder of a disk that is not mounted is seen: the state of earlier runs is in the file that is not there.

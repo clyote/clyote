@@ -845,6 +845,7 @@ fn create(
         requests: &args.stream,
         mode: args.mode.as_deref(),
         deduped: (args.write_mode.as_deref()).is_some_and(|mode| mode.ends_with("_deduped")),
+        cursor_ranks: !clyote_core::sources::reads_oldest_first(kind),
         // Changes of a log are kept each: a key would hide all but the last.
         keys_wanted: args.write_mode.is_none() && dedupes && !changes,
         ask_columns,
@@ -1072,6 +1073,8 @@ fn create(
     let key_of = |index: usize| {
         if built_in && read_plan.tables[index].keyed() {
             keys::Key::Usable
+        } else if built_in && read_plan.tables[index].unkept() {
+            keys::Key::Unusable
         } else if built_in {
             keys::Key::Absent
         } else {

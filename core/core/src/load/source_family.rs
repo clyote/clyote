@@ -420,6 +420,9 @@ pub(super) fn load_registered_source(
         .chain(registration.contract.internal_fields().iter().copied())
         .collect::<Vec<_>>();
     reject_unknown_fields(&destination, "destination", "", &fields, &mut errors);
+    // A run ranks the rows of one key by the cursor column, so `validate` asks the destination for
+    // that column now. A transform or enrich Pipeline never writes these streams.
+    let ranked = !transform && !sources::reads_oldest_first(&source_type);
     let selections = source_plan
         .selected_streams
         .iter()
@@ -434,7 +437,14 @@ pub(super) fn load_registered_source(
                     execution::SyncMode::Incremental => "incremental".into(),
                 }),
                 primary_key: Ok(Some(stream.primary_key.clone())),
-                cursor: None,
+                cursor: stream
+                    .cursor_field
+                    .as_ref()
+                    .filter(|_| ranked && deduplicates(&destination, name))
+                    .filter(|_| stream.cursor_kind != Some(sources::SourceCursorKind::SyncToken))
+                    .map(|field| {
+                        ranking_cursor(&destination, selected.source_index, stream, field)
+                    }),
             }
         })
         .collect::<Vec<_>>();
@@ -450,6 +460,12 @@ pub(super) fn load_registered_source(
                 &selection.primary_key,
                 selection.index,
             ));
+            if let Some(cursor) = &selection.cursor {
+                errors.extend(crate::dedup::object_cursor_diagnostic(
+                    destination.get("schema"),
+                    cursor,
+                ));
+            }
         }
     }
     if let Some(column) = sources::committed_record_key_of(&source_type) {
@@ -815,4 +831,37 @@ fn without_protection(pipeline: &Value) -> Value {
         }
     }
     pipeline
+}
+
+/// Whether the stream `name` is written with one row for each primary key.
+fn deduplicates(destination: &Value, name: &str) -> bool {
+    destinations::effective_destination(destination, Some(name))
+        .get("write_mode")
+        .and_then(Value::as_str)
+        .and_then(destinations::parse_write_mode)
+        .is_some_and(destinations::is_deduplicated)
+}
+
+/// The cursor of a table as the destination has to hold it: an integer, or for a date or time
+/// cursor the date or date-time its column declares.
+fn ranking_cursor(
+    destination: &Value,
+    index: usize,
+    stream: &sources::SourceStreamDefinition,
+    field: &str,
+) -> crate::dedup::SourceCursor {
+    let dates = stream.cursor_kind == Some(sources::SourceCursorKind::Datetime);
+    let declared = destination
+        .get("schema")
+        .and_then(|schema| crate::dedup::declared_cursor(schema, field));
+    let format = match declared {
+        _ if !dates => "%s",
+        Some(crate::dedup::CursorType::Date) => "%Y-%m-%d",
+        _ => "%Y-%m-%dT%H:%M:%SZ",
+    };
+    crate::dedup::SourceCursor {
+        field: field.to_owned(),
+        input_formats: vec![format.to_owned()],
+        path: format!("/streams/{index}/cursor_field"),
+    }
 }

@@ -126,6 +126,7 @@ fn planned(
         requests: &[],
         mode: None,
         deduped,
+        cursor_ranks: kind == "duckdb",
         keys_wanted: false,
         ask_columns: !answers.0.is_empty(),
     };
@@ -241,6 +242,7 @@ fn a_table_read_by_a_column_takes_its_key_without_being_asked() {
         requests: &[],
         mode: None,
         deduped: false,
+        cursor_ranks: false,
         keys_wanted: true,
         ask_columns: false,
     };
@@ -289,13 +291,62 @@ fn a_key_column_has_one_type_that_keeps_it_exact() {
         ]});
         let chosen = tables(&["orders", "logs"]);
         let mut planned = [TableRead::default(), TableRead::default()];
-        key_columns(&catalog, &chosen, &mut planned)
+        key_columns(&catalog, &chosen, &mut planned, false)
     };
     assert!(keys("string", json!([["id"]]), "string").is_ok());
     let refused = keys("integer", json!([["id"]]), "string").unwrap_err();
     assert!(refused.contains("create a Pipeline for each"), "{refused}");
     let refused = keys("number", json!([["id"]]), "number").unwrap_err();
     assert!(refused.contains("is not an integer or a text"), "{refused}");
+}
+
+/// Of a source that reads in no order, the row of one key is chosen by its cursor column, which
+/// the output schema has to declare: a table of a database declares no column without it.
+#[test]
+fn the_column_a_table_is_read_by_is_declared_where_rows_are_ranked_by_it() {
+    let plan = planned("duckdb", &["orders"], &["orders=id"], true, &mut silent());
+    assert_eq!(plan.keys, json!({"id": {"type": ["integer", "null"]}}));
+    let table = |name: &str, seq: Value| {
+        json!({"name": name, "namespace": "shop", "primary_key": [["id"]],
+            "json_schema": {"properties": {"id": {"type": "integer"}, "seq": seq}}})
+    };
+    let catalog = json!({"streams": [
+        table("orders", json!({"type": "integer"})),
+        table("logs", json!({"type": ["string", "null"], "format": "date-time"})),
+    ]});
+    let read = |column: &str| TableRead {
+        column: Some((column.to_owned(), false)),
+        ..TableRead::default()
+    };
+    // One table: the key and the cursor.
+    let mut tables_read = [read("seq")];
+    let columns = key_columns(&catalog, &tables(&["orders"]), &mut tables_read, true).unwrap();
+    assert_eq!(
+        Value::Object(columns),
+        json!({"id": {"type": ["integer", "null"]}, "seq": {"type": ["integer", "null"]}})
+    );
+    let mut tables_read = [read("seq")];
+    wanted_keys(&catalog, &tables(&["logs"]), &mut tables_read, true);
+    assert_eq!(
+        tables_read[0].wanted_columns()["seq"],
+        json!({"type": ["string", "null"], "format": "date-time"})
+    );
+    // Two tables whose `seq` differs share one schema: asked for, it is refused, and else the
+    // tables are appended and said to be.
+    let both = tables(&["orders", "logs"]);
+    let mut tables_read = [read("seq"), read("seq")];
+    let refused = key_columns(&catalog, &both, &mut tables_read, true).unwrap_err();
+    assert!(
+        refused.contains("ranks the rows of shop/orders by column seq"),
+        "{refused}"
+    );
+    let mut tables_read = [read("seq"), read("seq")];
+    wanted_keys(&catalog, &both, &mut tables_read, true);
+    assert!(
+        tables_read
+            .iter()
+            .all(|read| !read.keyed() && read.unkept())
+    );
 }
 
 #[test]
@@ -340,6 +391,7 @@ fn a_cursor_that_cannot_be_is_refused() {
             requests: &[],
             mode: None,
             deduped: false,
+            cursor_ranks: false,
             keys_wanted: false,
             ask_columns: false,
         };

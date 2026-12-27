@@ -1610,3 +1610,127 @@ mod over_the_limits {
         assert_eq!(large.rows(), table);
     }
 }
+
+/// A table read by its `seq` column is written one row for each `id`: the Pipeline `create
+/// pipeline` writes validates, loads twice and holds the newest row of each key.
+#[cfg(feature = "duckdb")]
+#[test]
+fn a_new_pipeline_of_a_database_keeps_one_row_for_each_key_over_two_loads() {
+    for destination in ["duckdb", "local"] {
+        let workspace = Workspace::new(&format!("one-row-{destination}"));
+        let project = workspace.0.join("project");
+        let source = workspace.0.join("source.duckdb");
+        let change = |sql: &str| {
+            clyote_duckdb::open(&source)
+                .unwrap()
+                .execute_batch(sql)
+                .unwrap();
+        };
+        change(
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY, seq BIGINT, name VARCHAR); INSERT INTO orders VALUES (1, 1, 'a'), (2, 2, 'b')",
+        );
+        let written = if destination == "duckdb" {
+            workspace.0.join("loaded.duckdb")
+        } else {
+            workspace.raw()
+        };
+        let mut flags = vec![
+            "create".to_owned(),
+            "pipeline".to_owned(),
+            "shop".to_owned(),
+            "--dir".to_owned(),
+            project.display().to_string(),
+            "--source".to_owned(),
+            "duckdb".to_owned(),
+            "--source-value".to_owned(),
+            format!("path={}", source.display()),
+            "--stream".to_owned(),
+            "orders:incremental".to_owned(),
+            "--cursor".to_owned(),
+            "orders=seq".to_owned(),
+            "--destination".to_owned(),
+            destination.to_owned(),
+            "--destination-value".to_owned(),
+            format!("path={}", written.display()),
+            "--yes".to_owned(),
+        ];
+        if destination == "local" {
+            flags.extend(["--destination-value".to_owned(), "format=jsonl".to_owned()]);
+        }
+        let clyote = |args: &[String]| {
+            Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+                .args(args)
+                .env_remove("CLYOTE_CONFIG_DIR")
+                .env_remove("CLYOTE_CONTROL_BUCKET")
+                .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+                .current_dir(&workspace.0)
+                .output()
+                .expect("run clyote")
+        };
+        let done = |args: &[String]| {
+            let output = clyote(args);
+            assert_eq!(output.status.code(), Some(0), "{}", rendered(&output));
+        };
+        done(&flags);
+        let pipeline = project.join("pipelines/shop/pipeline.yaml");
+        let text = std::fs::read_to_string(&pipeline).unwrap();
+        assert!(text.contains("append_deduped"), "{text}");
+        let named = |command: &str| {
+            [
+                command.to_owned(),
+                "--pipeline".to_owned(),
+                pipeline.display().to_string(),
+            ]
+        };
+        done(&named("validate"));
+        done(&named("run"));
+        change(
+            "UPDATE orders SET seq = 3, name = 'a2' WHERE id = 1; INSERT INTO orders VALUES (3, 4, 'c')",
+        );
+        done(&named("run"));
+
+        let mut rows: Vec<(i64, i64)> = if destination == "duckdb" {
+            let loaded = clyote_duckdb::open(&written).unwrap();
+            let table: String = loaded
+                .query_row(
+                    "SELECT table_name FROM information_schema.tables WHERE table_name IN ('clyote_orders', 'clyote_main_orders')",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut statement = loaded
+                .prepare(&format!("SELECT id, seq FROM \"{table}\""))
+                .unwrap();
+            statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        } else {
+            view_rows(&written, "shop", "orders", DestinationFormat::Jsonl)
+                .iter()
+                .map(|row| (row["id"].as_i64().unwrap(), row["seq"].as_i64().unwrap()))
+                .collect()
+        };
+        rows.sort_unstable();
+        assert_eq!(rows, [(1, 3), (2, 2), (3, 4)], "{destination}");
+
+        // A Pipeline whose schema lacks the column the rows are ranked by is refused offline.
+        let mut document = clyote_core::parse_config_yaml(text.as_bytes()).unwrap();
+        let at = if document.get("extract").is_some() {
+            "/extract/output/schema/properties"
+        } else {
+            "/output/schema/properties"
+        };
+        let columns = document.pointer_mut(at).and_then(Value::as_object_mut);
+        assert!(columns.unwrap().remove("seq").is_some(), "{text}");
+        std::fs::write(&pipeline, document.to_string()).unwrap();
+        let output = clyote(&named("validate"));
+        assert_eq!(output.status.code(), Some(2), "{}", rendered(&output));
+        assert!(
+            rendered(&output).contains("CLY-DEDUP-CURSOR-UNTYPED"),
+            "{}",
+            rendered(&output)
+        );
+    }
+}

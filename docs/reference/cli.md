@@ -315,7 +315,10 @@ clyote create pipeline shop --source mysql \
 ```
 
 `append_deduped` needs the primary key of the table, which is read from the database: the host must
-answer and `SHOP_DB_PASSWORD` be set, or the command exits `2` and writes nothing.
+answer and `SHOP_DB_PASSWORD` be set, or the command exits `2` and writes nothing. A DuckDB source also
+ranks the rows of one key by the cursor column, which the command declares in `output.schema` beside the
+key; where the tables of one Pipeline have unlike columns of that name, the stream is appended, with a
+warning, or `--write-mode append_deduped` is refused.
 
 With `replication_method=cdc` the Pipeline is `sync_mode: incremental` and `write_mode: append`, so each
 change is a row:
@@ -366,7 +369,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--stream NAME[:MODE]` | Select a stream; repeat for several. Use `NAMESPACE/NAME` to tell apart streams of one name. Excludes `--all`. |
 | `--all` | Select every static stream. This is also the default when no `--stream` is given. |
 | `--mode full_refresh\|incremental` | The sync mode of a selected stream that names none. Default `full_refresh`; `incremental` with `replication_method=cdc` and for a `files` source. |
-| `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the key columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
+| `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
 | `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default: an incremental stream with a primary key is `append_deduped`, one row for each key, where the destination has it (beside other streams it says so on its own item of `streams` for `local`, `gcs`, `s3` and `azure_blob`; a database or DuckDB takes one write mode, so there every selected stream must be one); `overwrite` when every stream is a full refresh and the destination has it; else `append`. The output says which, and warns when a stream with a key is appended. When that `append` comes with streams read in full, whose rows every run would add again, a warning names them and says what to change; with `--json` and over MCP it is in `warnings`. |
 | `--record-as json\|fields\|flat` | [`destination.record_as`](record-as.md): the columns of the table. Default `fields`, which writes no key. It needs `--destination`. At a terminal it is asked after the destination question, or with `--interactive`, for a destination that offers more than one value. `json` writes no schema for a manifest source. |
 | `--dir PATH` | The project directory; defaults to the current directory. No git command is run. |
