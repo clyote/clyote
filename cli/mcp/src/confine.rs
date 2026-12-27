@@ -825,6 +825,7 @@ mod tests {
         let outside = dir.join("outside/secret.sql");
         std::fs::write(&outside, "SELECT 1").unwrap();
         assert_eq!(code(written(&outside.display().to_string())), PATH_OUTSIDE);
+        std::fs::write(dir.join("work/nested/rows.sql"), "SELECT 1").unwrap();
         assert!(written("rows.sql").is_ok());
     }
 
