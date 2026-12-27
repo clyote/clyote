@@ -12,13 +12,13 @@ use super::super::{
     interactive::{ask_with_attempts, or_near},
     probe::{self, MAX_PROBED_STREAMS, Page, Scratch, Told, read_page},
 };
-use super::credentials;
 use super::fill::{ToFill, ask_value, fallback, fill_secrets, named_to_fill, put_answer};
 use super::{
     Block, CreateArgs, check_block, leaves, missing_problem, read_flags, refused,
     with_schema_defaults,
 };
 use crate::commands::{
+    ask_key,
     manifest::{create as manifest_create, openapi, records::records_field},
     source::{self, SourceManifest},
     source_index,
@@ -297,6 +297,40 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
     })
 }
 
+/// What a destination that is not asked for is: whether `none` was written, and whether the one the
+/// question offers was taken, where `unasked` and nothing that configures a destination names one.
+pub(super) fn unasked_destination(args: &mut CreateArgs, unasked: bool) -> (bool, bool) {
+    // `none` writes a Pipeline with no destination, as that answer to the question does.
+    let without = args.destination.as_deref() == Some("none");
+    if without {
+        args.destination = None;
+    }
+    let defaulted = !without
+        && unasked
+        && args.destination.is_none()
+        && args.record_as.is_none()
+        && args.destination_value.is_empty()
+        && args.destination_secret.is_empty()
+        && args.destination_secret_expires.is_empty();
+    if defaulted {
+        args.destination = offered_destination().map(str::to_owned);
+    }
+    (without, defaulted)
+}
+
+/// The destination the question offers, and the one taken where nothing is asked: `local`, in a
+/// build that runs it.
+pub(super) fn offered_destination() -> Option<&'static str> {
+    clyote_core::destinations::catalog_ids()
+        .into_iter()
+        .find(|id| {
+            *id == "local"
+                && clyote_core::destinations::catalog_entry(id).is_some_and(|entry| {
+                    crate::commands::destination::availability(&entry.connector).0
+                })
+        })
+}
+
 /// The destination, asked on a terminal: a destination of this build, or none.
 pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>, Vec<Problem>> {
     let available: Vec<&str> = clyote_core::destinations::catalog_ids()
@@ -306,7 +340,7 @@ pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>,
                 .is_some_and(|entry| crate::commands::destination::availability(&entry.connector).0)
         })
         .collect();
-    let default = available.iter().copied().find(|id| *id == "local");
+    let default = offered_destination();
     let shown = default.map_or_else(String::new, |id| format!(" [{id}]"));
     prompter.tell(&format!("Destinations: {}", available.join(", ")));
     prompter.tell(
@@ -1061,18 +1095,14 @@ pub(super) fn draft(
         }
     }
     if asking && !args.plan && !unset.is_empty() {
-        let wanted: Vec<&str> = unset.iter().map(String::as_str).collect();
-        let still = if args.alone.is_some() {
-            credentials::ask_in_memory(&wanted, prompter)
-        } else {
-            credentials::ask(&args.dir, &wanted, prompter)
-        };
-        let still: Vec<String> = still.into_iter().map(str::to_owned).collect();
-        // A key given now is not left to set.
-        to_fill.retain(|value| {
-            !wanted.contains(&value.variable()) || still.iter().any(|name| name == value.variable())
-        });
-        unset = still;
+        let saved: Vec<String> = unset
+            .iter()
+            .filter(|variable| ask_key::one(id, variable, prompter))
+            .cloned()
+            .collect();
+        // A key saved now is not left to set; one given to this command alone still is.
+        to_fill.retain(|value| !saved.iter().any(|name| name == value.variable()));
+        unset.retain(|name| !EnvSecrets::is_set(&format!("env:{name}")));
     }
     // Stepped back: the API is not read with answers that are taken back.
     if prompter.abandoned() {

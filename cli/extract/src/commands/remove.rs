@@ -21,6 +21,7 @@ use clyote_runtime::pipeline_arg::{self, PipelineOption, Places, Refused, Select
 use clyote_runtime::samples::{self as area, Key, Place};
 use serde_json::{Value, json};
 
+use super::project_dir;
 use super::{
     official::{held_files, lock_project},
     pipeline::quote,
@@ -56,9 +57,9 @@ enum RemoveCommand {
         target: Option<String>,
         #[command(flatten)]
         selector: Selector,
-        /// The project: the directory that holds `manifests/` and `pipelines/`.
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
+        dir: Option<PathBuf>,
         #[command(flatten)]
         consent: Consent,
     },
@@ -67,9 +68,9 @@ enum RemoveCommand {
         /// The id of a manifest under `manifests/`, or `official:ID@VERSION` for a published one.
         #[arg(id = "name", value_name = "MANIFEST")]
         id: String,
-        /// The project: the directory that holds `manifests/` and `pipelines/`.
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
+        dir: Option<PathBuf>,
         #[command(flatten)]
         consent: Consent,
     },
@@ -100,9 +101,9 @@ enum RemoveCommand {
         /// Every sample of the project and of your own folder.
         #[arg(long, conflicts_with_all = ["name", "select"])]
         all: bool,
-        /// The project: the directory that holds `manifests/` and `pipelines/`.
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
+        dir: Option<PathBuf>,
         #[command(flatten)]
         consent: Consent,
     },
@@ -205,6 +206,7 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
             dir,
             consent,
         } => {
+            let dir = dir.unwrap_or_else(project_dir::unsaid);
             // One pipeline, whole: the file is what is removed.
             let target = match (target, selector.select.as_slice()) {
                 (Some(target), _) => target,
@@ -221,7 +223,10 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
             }
             (plan_pipeline(&dir, &target), consent)
         }
-        RemoveCommand::Manifest { id, dir, consent } => (plan_manifest(&dir, &id), consent),
+        RemoveCommand::Manifest { id, dir, consent } => (
+            plan_manifest(&dir.unwrap_or_else(project_dir::unsaid), &id),
+            consent,
+        ),
         RemoveCommand::Stage {
             id,
             pipeline,
@@ -245,6 +250,12 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
             dir,
             consent,
         } => {
+            // A source's sample is that of the folder `run --source` read it from.
+            let of_source = dir.clone().unwrap_or_else(|| {
+                let asked = source.as_deref().unwrap_or_default();
+                project_dir::of_source(asked, project_dir::here())
+            });
+            let dir = dir.unwrap_or_else(project_dir::unsaid);
             let target = match (target, selector.select.as_slice()) {
                 (Some(target), _) => Some(target),
                 (None, [one]) => Some(one.clone()),
@@ -265,7 +276,7 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
                     if let Err(code) = samples::source::check_address(&source, json) {
                         return code;
                     }
-                    sample_of_source(&dir, &source)
+                    sample_of_source(&of_source, &source)
                 }
                 (None, None) if all => every_sample(&dir),
                 (None, None) => {
@@ -808,7 +819,7 @@ fn manifest_note(dir: &Path, document: &Value, gone: &Path) -> Option<String> {
     if !unused || !manifest.is_file() {
         return None;
     }
-    let at = if base.as_os_str().is_empty() {
+    let at = if base.as_os_str().is_empty() || project_dir::is_unsaid(dir) {
         String::new()
     } else {
         format!(" --dir {}", quote(&dir.display().to_string()))

@@ -48,15 +48,11 @@ pub const DATA_ROOT_FIELD: &str = "data_root";
 const CONTROL_DIRECTORY: &str = "control";
 
 /// The store of the Pipeline `pipeline_id` below `root`: where an earlier release put it when one
-/// is there, else in the hidden area. The user's own folder (`~/.clyote`) is Clyote's as a whole
-/// and keeps `config/`, `control/` and `data/` beside each other.
+/// is there, else in the hidden area.
 fn control_directory(root: &Path, pipeline_id: &str) -> std::path::PathBuf {
     let name = clyote_core::raw_names::folder_name(pipeline_id);
     let flat = root.join(CONTROL_DIRECTORY).join(&name);
-    let of_the_user = root
-        .file_name()
-        .is_some_and(|folder| folder == HOME_DIRECTORY);
-    if of_the_user || flat.join("objects").is_dir() {
+    if flat.join("objects").is_dir() {
         flat
     } else {
         root.join(HIDDEN_AREA).join(CONTROL_DIRECTORY).join(name)

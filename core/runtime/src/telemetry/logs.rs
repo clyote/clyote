@@ -115,6 +115,13 @@ const QUALITY_OBSERVED_FIELDS: [&str; 4] =
 /// its counts and age.
 pub(crate) fn exportable(event: &Value) -> Value {
     let mut event = event.clone();
+    // Where on this machine a `.env` is stays here.
+    if event["event"] == clyote_core::product::event::DOTENV_USED
+        && let Value::Object(fields) = &mut event
+    {
+        fields.remove("file");
+        fields.remove("notice");
+    }
     if let Some(Value::Object(error)) = event.get_mut("http_error") {
         error.retain(|key, _| crate::log::HTTP_ERROR_FIELDS.contains(&key.as_str()));
     }

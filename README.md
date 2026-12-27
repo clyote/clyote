@@ -74,11 +74,11 @@ Load the issues and pull requests of a GitHub repository. Public ones need no ac
 ```sh
 mkdir -p target/quickstart && cd target/quickstart
 
-# 1. Create a pipeline. The published GitHub manifest is downloaded into the project.
+# 1. Create a pipeline in this folder. The published GitHub manifest is downloaded into it.
 clyote create pipeline github-issues --source github \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' \
   --stream issues:incremental --write-mode append_deduped \
-  --destination local --destination-value format=parquet --yes
+  --destination local --destination-value format=parquet --dir . --yes
 
 # 2. Read one page. Nothing is written.
 clyote sample github-issues

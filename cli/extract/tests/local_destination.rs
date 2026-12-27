@@ -421,7 +421,7 @@ fn the_folders_of_the_configuration_root_are_for_their_owner_alone() {
     succeeded(&output);
     for folder in [
         ".clyote",
-        ".clyote/control/local-test",
+        ".clyote/_clyote/control/local-test",
         ".clyote/data",
         ".clyote/data/raw/source/items",
     ] {

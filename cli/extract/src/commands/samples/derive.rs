@@ -216,9 +216,11 @@ pub(super) fn derive(document: &Value, store: &Path, with_enrich: bool) -> Resul
         let pointer = "/extract";
         let extract = object(extract, pointer)?;
         let mut inner = block(extract, PIPELINE, pointer)?;
+        default_write_mode(extract, &mut inner);
         inner.insert("destination".to_owned(), destination(extract, store));
         derived.insert("extract".to_owned(), Value::Object(inner));
     } else {
+        default_write_mode(written, &mut derived);
         derived.insert("destination".to_owned(), destination(written, store));
     }
     for tool in Tool::ALL {
@@ -327,6 +329,54 @@ fn destination(extraction: &Map<String, Value>, store: &str) -> Value {
         destination["record_as"] = record_as.clone();
     }
     destination
+}
+
+/// Whether `document` says nowhere for the rows of its extraction to go.
+pub(super) fn has_no_destination(document: &Value) -> bool {
+    let extraction = document.get("extract").unwrap_or(document);
+    extraction.get("destination").is_none()
+}
+
+/// A Pipeline with no destination may say no write mode, and the `local` store of the sample takes
+/// one: what the sync modes allow.
+fn default_write_mode(extraction: &Map<String, Value>, derived: &mut Map<String, Value>) {
+    if extraction.contains_key("destination") {
+        return;
+    }
+    let full = extraction
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .all(|stream| {
+            stream
+                .get("sync_mode")
+                .and_then(Value::as_str)
+                .is_none_or(|mode| mode == "full_refresh")
+        });
+    let mode = if full { "overwrite" } else { "append" };
+    if let Some(output) = derived
+        .entry("output")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+    {
+        output.entry("write_mode").or_insert_with(|| json!(mode));
+    }
+}
+
+/// An open `output.schema` for a derived Pipeline that says none: a built-in source kind declares
+/// no schema of a stream, and a Pipeline with no destination may leave it out.
+pub(super) fn open_schema(derived: &mut Value) {
+    let extraction = if derived.get("extract").is_some() {
+        &mut derived["extract"]
+    } else {
+        derived
+    };
+    if let Some(output) = extraction.get_mut("output").and_then(Value::as_object_mut) {
+        output
+            .entry("schema")
+            .or_insert_with(|| json!({"type": "object"}));
+    }
 }
 
 /// The stages a sample of `document` does not run, in the order a run takes them.

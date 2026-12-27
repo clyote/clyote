@@ -10,6 +10,8 @@ use clyote_runtime::needed_secrets::{
 };
 use serde_json::Value;
 
+use super::ask_key::{self, Owners};
+
 /// The address of each target of `notify`. It stands here and not with the others because the
 /// binaries of the stages link that module and send no notice.
 fn of_notify(document: &Value) -> Vec<NamedSecret> {
@@ -43,19 +45,46 @@ fn loaded(pipeline: Option<&Path>) -> Option<(Value, ValidatedConfiguration)> {
 /// of the source and the key of `protect`. They write to no destination, so they ask for none of
 /// its secrets.
 pub(crate) fn to_read(pipeline: Option<&Path>) -> Option<ValidationFailure> {
-    let (_, loaded) = loaded(pipeline)?;
-    missing(&of_records(&loaded.plan), SOURCE_CODE)
+    let (document, loaded) = loaded(pipeline)?;
+    looked(
+        &of_records(&loaded.plan),
+        &Owners::of(&document),
+        SOURCE_CODE,
+    )
+}
+
+/// Ask a person for what has no value, then name what still has none.
+fn looked(
+    needed: &[NamedSecret],
+    owners: &Owners,
+    code: &'static str,
+) -> Option<ValidationFailure> {
+    ask_key::for_needed(needed, owners);
+    missing(needed, code)
 }
 
 /// What `list streams` needs: it asks the source what it has and reads no record.
 pub(crate) fn to_discover(pipeline: Option<&Path>) -> Option<ValidationFailure> {
-    let (_, loaded) = loaded(pipeline)?;
-    missing(&of_source(&loaded.plan), SOURCE_CODE)
+    let (document, loaded) = loaded(pipeline)?;
+    looked(
+        &of_source(&loaded.plan),
+        &Owners::of(&document),
+        SOURCE_CODE,
+    )
 }
 
 /// What `infer schema` and `detect pagination` need: the secrets of the source side they read
 /// with, as the loader takes it.
 pub(crate) fn to_probe(source: &Value) -> Option<ValidationFailure> {
+    looked(
+        &of_source_values(source),
+        &Owners::of_source(source),
+        SOURCE_CODE,
+    )
+}
+
+/// [`to_probe`] that asks nothing, for the look of `create`, which has its own questions.
+pub(crate) fn unset_of(source: &Value) -> Option<ValidationFailure> {
     missing(&of_source_values(source), SOURCE_CODE)
 }
 
@@ -91,7 +120,7 @@ pub(crate) fn to_check(pipeline: Option<&Path>, reached: &Reached) -> Option<Val
     if reached.notify {
         needed.extend(of_notify(&document));
     }
-    missing(&needed, SOURCE_CODE)
+    looked(&needed, &Owners::of(&document), SOURCE_CODE)
 }
 
 /// What a run needs: with `extraction` the secrets of the source; those of the destination, which
@@ -114,5 +143,5 @@ pub(crate) fn to_run(
         }
         needed.extend(of_stage_destination(&document, *tool, id));
     }
-    missing(&needed, RUN_CODE)
+    looked(&needed, &Owners::of(&document), RUN_CODE)
 }

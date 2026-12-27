@@ -175,7 +175,7 @@ pub(super) fn preflight(
         check_path(root, &pipeline)?;
         if root.join(&pipeline).exists() && !force {
             return Err(format!(
-                "pipeline {id} already exists; use --force to replace it"
+                "pipeline {id} already exists; choose another name, or add --force to write its files again, which loses the edits made to them"
             ));
         }
     }
@@ -196,7 +196,7 @@ pub(super) fn preflight(
                 && !force
             {
                 return Err(format!(
-                    "{} already exists with different content; use --force to replace it",
+                    "{} already exists with different content; add --force to write it again, which loses the edits made to it",
                     relative.display()
                 ));
             }

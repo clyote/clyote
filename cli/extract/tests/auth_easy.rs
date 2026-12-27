@@ -126,6 +126,8 @@ impl Project {
             &[
                 "create",
                 "manifest",
+                "--dir",
+                ".",
                 "--offline",
                 "orders-api",
                 "--url",
@@ -882,11 +884,10 @@ fn a_value_too_short_for_the_mcp_server_is_said_to_be_so() {
     assert_eq!(api.requests(), 0, "{text}");
 }
 
-/// With the state elsewhere `.env` is read only when asked, and the way to write the key there
-/// says so.
+/// With the state elsewhere `.env` is read all the same, so a missing key is said as anywhere.
 #[cfg(feature = "gcs")]
 #[test]
-fn a_hint_to_write_in_the_env_file_says_how_it_is_read_when_the_state_is_elsewhere() {
+fn a_missing_key_names_the_env_file_also_when_the_state_is_elsewhere() {
     let api = Api::start(401);
     let (project, _) = Project::new(&api, "bearer");
     edit_pipeline(&project, |document| {
@@ -897,15 +898,16 @@ fn a_hint_to_write_in_the_env_file_says_how_it_is_read_when_the_state_is_elsewhe
     });
     let text = failed(&project.run(&["run", "orders"], &[]));
     assert!(text.contains(VARIABLE), "{text}");
-    assert!(text.contains("`--dotenv`"), "{text}");
+    assert!(text.contains("in the project's `.env`"), "{text}");
+    assert!(!text.contains("--dotenv"), "{text}");
     assert_eq!(api.requests(), 0, "{text}");
 }
 
-/// A secret that `.env` holds, and that the run does not read because its state is elsewhere, is
-/// said to be there, with the command that reads it: at `create`, and at `run`.
+/// A secret that `.env` holds is read whatever the destination, and the command says which names it
+/// took from the file, never their values.
 #[cfg(feature = "gcs")]
 #[test]
-fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
+fn a_secret_of_the_env_file_is_read_for_a_remote_destination_and_said() {
     let api = Api::start(401);
     let (project, _) = Project::new(&api, "bearer");
     project.dot_env(&format!("{VARIABLE}={KEY}\n"));
@@ -935,7 +937,9 @@ fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
         &[],
     ));
     assert!(
-        created.contains("clyote run shared --dotenv") && !created.contains(KEY),
+        created.contains("clyote run shared")
+            && !created.contains("--dotenv")
+            && !created.contains(KEY),
         "{created}"
     );
     std::fs::write(&manifest, local).unwrap();
@@ -945,13 +949,145 @@ fn a_secret_in_an_env_file_that_is_not_read_names_the_command_that_reads_it() {
             "config": {"bucket": "made-up-bucket", "format": "jsonl"},
         });
     });
+    // `sample` reads the source alone: the destination is not reached.
     let before = api.requests();
-    let text = failed(&project.run(&["run", "orders"], &[]));
-    let said = format!(
-        "{VARIABLE} is in `.env`, which is not read for this destination. Run: clyote run orders --dotenv"
-    );
-    assert!(text.contains(&said), "{text}");
-    assert!(!text.contains("Set it, then run"), "{text}");
+    let text = failed(&project.run(&["sample", "orders"], &[]));
+    assert!(text.contains(&format!("From .env: {VARIABLE} (")), "{text}");
     no_key_in(&text);
-    assert_eq!(api.requests(), before, "{text}");
+    assert!(api.requests() > before, "{text}");
+    // Nothing of the file is said when the level leaves it out, or the variable is set.
+    for (arguments, environment) in [
+        (&["sample", "orders", "--quiet"][..], &[][..]),
+        (&["sample", "orders"][..], &[(VARIABLE, KEY)][..]),
+    ] {
+        let text = failed(&project.run(arguments, environment));
+        assert!(!text.contains("From .env"), "{arguments:?}: {text}");
+    }
+}
+
+/// A command with a person: standard input and standard error are a terminal of this test.
+#[cfg(unix)]
+struct AtATerminal {
+    child: std::process::Child,
+    terminal: std::fs::File,
+    said: Vec<u8>,
+}
+
+#[cfg(unix)]
+impl AtATerminal {
+    fn new(project: &Project, arguments: &[&str], environment: &[(&str, &str)]) -> Self {
+        use nix::sys::signal::{Signal, kill};
+        use std::process::Stdio;
+        let terminal = nix::pty::openpty(None, None).unwrap();
+        let child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(arguments)
+            .current_dir(&project.0)
+            .env("CLYOTE_CONFIG_DIR", project.0.join("config-root"))
+            .env("NO_PROXY", "127.0.0.1,localhost")
+            .env("no_proxy", "127.0.0.1,localhost")
+            .env_remove("CI")
+            .env_remove("CLYOTE_DOTENV")
+            .env_remove("CLYOTE_CONTROL_BUCKET")
+            .env_remove("CLYOTE_LOG_LEVEL")
+            .env_remove("CLYOTE_QUIET")
+            .env_remove(VARIABLE)
+            .envs(environment.iter().copied())
+            .stdin(Stdio::from(terminal.slave.try_clone().unwrap()))
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(terminal.slave.try_clone().unwrap()))
+            .spawn()
+            .unwrap();
+        // The child alone holds the terminal, so that reading ends when it does.
+        drop(terminal.slave);
+        // A command that asks something else would wait for an answer that never comes.
+        let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+        thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_secs(60));
+            let _ = kill(pid, Signal::SIGKILL);
+        });
+        Self {
+            child,
+            terminal: std::fs::File::from(terminal.master),
+            said: Vec::new(),
+        }
+    }
+
+    /// Waits for `words`, then types `answer`.
+    fn answer(&mut self, words: &str, answer: &str) {
+        let mut byte = [0];
+        while !String::from_utf8_lossy(&self.said).contains(words) {
+            assert!(
+                matches!(self.terminal.read(&mut byte), Ok(1)),
+                "{}",
+                String::from_utf8_lossy(&self.said)
+            );
+            self.said.push(byte[0]);
+        }
+        self.terminal
+            .write_all(format!("{answer}\n").as_bytes())
+            .unwrap();
+    }
+
+    /// Everything said, and whether the command succeeded.
+    fn end(mut self) -> (String, bool) {
+        let mut byte = [0];
+        while matches!(self.terminal.read(&mut byte), Ok(1)) {
+            self.said.push(byte[0]);
+        }
+        let succeeded = self.child.wait().unwrap().success();
+        (String::from_utf8_lossy(&self.said).into_owned(), succeeded)
+    }
+}
+
+/// A missing key is asked for, used, and saved in the `.env` of the project only on a yes.
+#[cfg(unix)]
+#[test]
+fn a_missing_key_is_asked_for_at_a_terminal_and_saved_on_a_yes() {
+    use std::os::unix::fs::PermissionsExt;
+    for (save, kept) in [("n", false), ("y", true)] {
+        let api = Api::start(401);
+        let (project, _) = Project::new(&api, "bearer");
+        let mut at = AtATerminal::new(&project, &["sample", "orders"], &[]);
+        at.answer("Paste it here (it is not shown):", KEY);
+        at.answer("for next time? [y/N]", save);
+        let (said, succeeded) = at.end();
+        assert!(succeeded, "{said}");
+        assert!(
+            said.contains(&format!("orders-api needs a key: {VARIABLE}")),
+            "{said}"
+        );
+        no_key_in(&said);
+        assert!(api.requests() > 0, "{said}");
+        let file = project.0.join(".env");
+        assert_eq!(file.exists(), kept, "{said}");
+        if kept {
+            assert_eq!(
+                std::fs::read_to_string(&file).unwrap(),
+                format!("{VARIABLE}={KEY}\n")
+            );
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            let ignored = std::fs::read_to_string(project.0.join(".gitignore")).unwrap();
+            assert!(ignored.lines().any(|line| line == ".env"), "{ignored}");
+        }
+    }
+}
+
+/// In a job, and with `--json`, nothing is asked: the variable is named as before.
+#[cfg(unix)]
+#[test]
+fn nothing_is_asked_in_a_job_or_for_json() {
+    let api = Api::start(401);
+    let (project, _) = Project::new(&api, "bearer");
+    for (arguments, environment) in [
+        (&["sample", "orders"][..], &[("CI", "true")][..]),
+        (&["sample", "orders", "--json"][..], &[][..]),
+        (&["sample", "orders", "--quiet"][..], &[][..]),
+    ] {
+        let (said, succeeded) = AtATerminal::new(&project, arguments, environment).end();
+        assert!(!succeeded, "{arguments:?}: {said}");
+        assert!(said.contains(VARIABLE), "{arguments:?}: {said}");
+        assert!(!said.contains("needs a key"), "{arguments:?}: {said}");
+        assert_eq!(api.requests(), 0, "{arguments:?}: {said}");
+    }
 }

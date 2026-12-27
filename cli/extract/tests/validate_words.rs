@@ -63,6 +63,8 @@ impl Project {
         let made = self.run(&[
             "create",
             "pipeline",
+            "--dir",
+            ".",
             name,
             "--source",
             "pokeapi",
@@ -508,6 +510,8 @@ fn created_for(source: &str) -> (Project, Said) {
     let mut arguments = vec![
         "create",
         "pipeline",
+        "--dir",
+        ".",
         "orders",
         "--source",
         source,

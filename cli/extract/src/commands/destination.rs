@@ -114,15 +114,16 @@ fn list(json: bool) -> Result<(), String> {
 fn describe(id: &str, json: bool) -> Result<(), String> {
     use super::values::{Role, text_of, values_of};
     let entry = clyote_core::destinations::catalog_entry(id).ok_or_else(|| {
-        clyote_core::diagnostic_text_line(
-            "CLY-MANIFEST-NOT-FOUND",
-            "destination",
-            &format!(
-                "No destination has this id. The destinations of this build are: {}.",
-                clyote_core::destinations::catalog_ids().join(", ")
-            ),
-            "",
-        )
+        let mut message = format!(
+            "No destination has this id. The destinations of this build are: {}.",
+            clyote_core::destinations::catalog_ids().join(", ")
+        );
+        if ["avro", "csv", "jsonl", "orc", "parquet"].contains(&id) {
+            message.push_str(&format!(
+                " `{id}` is a file format: a destination of files takes it as `--destination-value format={id}`."
+            ));
+        }
+        clyote_core::diagnostic_text_line("CLY-MANIFEST-NOT-FOUND", "destination", &message, "")
     })?;
     let schema = entry
         .manifest

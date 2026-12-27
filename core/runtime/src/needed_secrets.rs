@@ -131,15 +131,23 @@ fn has_no_value(reference: &str) -> bool {
     EnvSecrets::handles(reference) && EnvSecrets.access(reference, LOOK_TIMEOUT).is_err()
 }
 
-/// The refusal of `code` that names every one of `needed` with no value, each once; `None` when
-/// all of them have one.
-pub fn missing(needed: &[NamedSecret], code: &'static str) -> Option<ValidationFailure> {
+/// Those of `needed` with no value, each once.
+pub fn absent(needed: &[NamedSecret]) -> Vec<&NamedSecret> {
     let mut absent: Vec<&NamedSecret> = Vec::new();
     for secret in needed {
         if has_no_value(&secret.reference) && !absent.contains(&secret) {
             absent.push(secret);
         }
     }
+    absent
+}
+
+/// The refusal of `code` that names every one of `needed` with no value, each once; `None` when
+/// all of them have one.
+pub fn missing(needed: &[NamedSecret], code: &'static str) -> Option<ValidationFailure> {
+    let absent = absent(needed);
+    // Looking at them took from `.env` what the variables of the process do not hold.
+    crate::dotenv_note::say();
     let references: Vec<&str> = absent
         .iter()
         .map(|secret| secret.reference.as_str())
@@ -147,8 +155,6 @@ pub fn missing(needed: &[NamedSecret], code: &'static str) -> Option<ValidationF
     let next = clyote_core::secrets::dotenv::hint_for(&references);
     let said = match absent.as_slice() {
         [] => return None,
-        // Set already, in a file this command does not read: that is all there is to say.
-        _ if clyote_core::secrets::dotenv::unread_in_file(&references).is_some() => next,
         [one] => format!(
             "{} reads {}, and that environment variable is not set or is empty. {next}",
             one.place, one.reference

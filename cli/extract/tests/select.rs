@@ -43,6 +43,8 @@ impl Project {
             let made = project.run(&[
                 "create",
                 "pipeline",
+                "--dir",
+                ".",
                 name,
                 "--source",
                 "pokeapi",

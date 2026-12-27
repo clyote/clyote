@@ -137,7 +137,8 @@ pub(super) fn create_manifest(
         // `--plan` prints the manifest and writes nothing. `--offline`: a person sees the hosts of
         // the draft before anything is sent to them.
         if !writes {
-            argv.push("--plan".into());
+            // Nothing is written, and the plan is that of the server's own folder.
+            argv.extend(words(&["--plan", "--dir=."]));
         }
         argv.extend(words(&["--offline", "--json"]));
         if writes {

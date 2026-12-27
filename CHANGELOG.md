@@ -9,23 +9,21 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-013-to-014) first.
 
-### Fixed
-
-- A copy inside an `azure_blob` container with `auth: sas` carries the signature on the source too. This was checked by a unit test, not against the service.
-- An `s3` destination puts an object key in the URL encoded as it signs it. A key with `%`, `#`, `?` or `\` was refused, so a stream with a dot or a space in its name (written `%2E`, `%20`) could not be written. A key of letters, digits, `-`, `_`, `.`, `~`, `/` and `=` names the same object as before, and so does one with spaces or accented letters. A `+` is sent as `%2B`. On a service that does not check signatures, an earlier version stored a key with `%` and two hex digits under the decoded name, and cut one at `#` or `?`: those objects are no longer found under the name asked for. This was checked by unit tests, not against a service.
-- An `s3` listing has one time limit over all its pages, and a listed key that holds `&lt;` or a character reference is read as it is stored.
-- An `azure_blob` copy that fails or is aborted no longer leaves an empty blob that holds the name for good: it is removed, or removed by the next publication that meets it. A request the service did not answer while a copy was checked is tried again, and no longer reported as an invalid output. Checking a published blob no longer holds it in memory. This was checked by unit tests, not against the service.
-
 ### Added
 
 - An `s3` or `azure_blob` destination writes its committed tables as plain files under `<prefix>/data/raw/<source>/<table>/`, as `gcs` does. The identity that runs it needs to read what it staged and to write under `data/`.
+- A command given the name of a source where it takes a Pipeline says that it is a source and prints the commands to type, also `clyote <source>` and `clyote manifest <source>`. `--source` without `--sample` prints the same two ways, once. The MCP refusal of such a name says which tools to call.
+- `clyote sample` in a place with no pipeline says how to sample a source.
+- `clyote query NAME` with no `SELECT` names the tables there are and gives an example.
+- `create pipeline` with no `--destination` prints the command that gives the Pipeline one.
+- `clyote list sources` lists what `clyote list manifests` lists.
+- At a terminal, `run`, `sample`, `check` and the other commands that open a source ask for a missing key, without showing it, and offer to save it in the `.env` ([a key that is missing](docs/reference/cli.md#a-key-that-is-missing)). Scripts, jobs and MCP get the error with the variable's name, as before.
+- A command that takes a value from a `.env` says so in one line on standard error, with the names and the file and never a value; with `--json` or JSON logs it is the `clyote_dotenv_used` event. `--quiet` leaves it out.
 
 ### Changed
 
 - A run of a `gcs`, `s3` or `azure_blob` destination names the address of each table folder it wrote, as a `local` one names the directory.
-
 - A table published for the first time goes to `data/raw/<source>/<table>/`, such as `data/raw/stripe/charges/`, and no longer to `data/<pipeline>/<table>/`; the tables of `transform` stages to `data/transformed/<source>/<table>/`, of `enrich` stages to `data/enriched/<source>/<table>/`, and landed files of new tables to `data/raw/<source>/_files/<table>/`. `source.alias` names another folder. Tables already published stay where they are, and a Pipeline with `raw_path` is not affected. Two Pipelines that would deliver the same table to one folder: the second is refused before it reads the source, unless it has committed before, when it keeps its own folder and says so.
-
 - One published object keeps one name, however often its publication is cut and resumed, and the progress of a publication is saved as it goes. A run publishes within its own deadline; the next run finishes what is left.
 - Two Pipelines can no longer write one data folder: the folder is claimed beside the tables before the source is read, also when their control records are far apart.
 - `path` in a `gcs`, `s3` or `azure_blob` destination puts the tables in `<bucket>/<path>/<table>/`.
@@ -34,6 +32,25 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 - What Clyote keeps for itself lies in `_clyote/` and the rows in `data/`, also on this machine: a new `local` store is `_clyote/control/<pipeline id>/` in a project and `<path>/_clyote/` for a `path`, and a sample holds `_clyote/` and `data/`. A store already made stays where it is, and a sample of 0.1.3 is read until it expires.
 - A `gcs` or `local` destination writes its committed tables as plain files in data folders without being asked: `layout` can be left out, and `staging` is read and no longer changes anything. A table with `table: iceberg` is not published twice. The store keeps its own copy of the rows under `_clyote/` for now.
 - A published file is named after the run that wrote its rows: `<UTC start of the run>-<first eight characters of the run id>-<number>.<ext>`, such as `20261227T130050Z-1d290a32-0000.parquet`. Files already published under `part-` names keep them.
+- `create pipeline` and `create manifest` without `--dir`, outside a project, write into your own folder, `~/.clyote` (or `CLYOTE_CONFIG_DIR`), and say so. They wrote into the current directory before. In a project, and with `--dir`, nothing changes. To start a project in an empty directory, give `--dir .` ([where `create` writes](docs/reference/cli.md#where-create-writes)).
+- `create pipeline --yes` with no `--destination` writes to `local` and says so; it wrote a Pipeline with no destination, which `run` and most commands refuse. `--destination none` writes one without. The MCP tool `create_pipeline` is as before: with no `destination` it writes none, and its reply says how to set `local`.
+- The key asked for while `create pipeline` drafts a source is asked as every other: it is saved in `.env` only on a yes; it was written there without being asked.
+- `--dir ~/.clyote` is your own folder, as saying nothing outside a project: the files are in its `config/`. A Pipeline that 0.1.3 wrote in `~/.clyote/pipelines/` is still found by name and listed; one of the same name in `config/` comes first.
+- `run` with no name, `validate` and every command that takes the only Pipeline look at one place, as `run --all` does.
+- The `.env` of the project is always read, whatever the destination and wherever the run's state is kept; it was read only with `--dotenv` when the state was not on this machine. `--dotenv` and `CLYOTE_DOTENV=always` are accepted and change nothing. `serve` still never reads it, and `CLYOTE_DOTENV=off` still keeps every command from it ([secrets from `.env`](docs/reference/cli.md#secrets-from-env)).
+
+### Fixed
+
+- A copy inside an `azure_blob` container with `auth: sas` carries the signature on the source too. This was checked by a unit test, not against the service.
+- An `s3` destination puts an object key in the URL encoded as it signs it. A key with `%`, `#`, `?` or `\` was refused, so a stream with a dot or a space in its name (written `%2E`, `%20`) could not be written. A key of letters, digits, `-`, `_`, `.`, `~`, `/` and `=` names the same object as before, and so does one with spaces or accented letters. A `+` is sent as `%2B`. On a service that does not check signatures, an earlier version stored a key with `%` and two hex digits under the decoded name, and cut one at `#` or `?`: those objects are no longer found under the name asked for. This was checked by unit tests, not against a service.
+- An `s3` listing has one time limit over all its pages, and a listed key that holds `&lt;` or a character reference is read as it is stored.
+- An `azure_blob` copy that fails or is aborted no longer leaves an empty blob that holds the name for good: it is removed, or removed by the next publication that meets it. A request the service did not answer while a copy was checked is tried again, and no longer reported as an invalid output. Checking a published blob no longer holds it in memory. This was checked by unit tests, not against the service.
+- `run NAME --sample` of a Pipeline with no destination takes the sample; it was refused for a write mode nobody was asked for.
+- `show pipeline` shows a Pipeline with no destination, as `destination: none yet`; it was refused.
+- The commands printed in messages work when pasted: the one for a Pipeline with no destination, the one that lists more runs, the hint of a run ID that is no run ID, and the one after a table that is not there. A tip no longer names an option the help does not show, nor `--record` for a word that was not it. "Already exists" says that `--force` loses the edits made to the files, and `show destination parquet` says that `parquet` is a file format.
+- A command run in a folder below a project finds the project; `create` there writes into it, and no second project is made inside it.
+- `run --all` inside a project runs the pipelines of that project alone, and outside one those of your own folder; it ran both. It and `list pipelines` say which place.
+
 
 ## [0.1.3] - 2026-12-27
 

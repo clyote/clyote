@@ -14,6 +14,8 @@ use std::process::ExitCode;
 
 use crate::config_location;
 use crate::exit::EXIT_USAGE;
+use crate::source_names::{self, Known};
+use crate::suggest;
 
 mod selector;
 pub use selector::{Chosen, Part, Refused, Selector, Takes, choose, part, split};
@@ -193,7 +195,8 @@ pub fn resolve_flag(
 /// The pipeline of a command that cannot go on without one, after [`PipelineName::apply`].
 pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, ExitCode> {
     pipeline.ok_or_else(|| {
-        let names: Vec<String> = Places::of_process().pipelines().into_keys().collect();
+        let places = Places::of_process().one();
+        let names: Vec<String> = places.pipelines().into_keys().collect();
         let several = if names.len() > 1 {
             format!(" There are several: {}.", names.join(", "))
         } else {
@@ -222,7 +225,7 @@ pub fn require_option(pipeline: Option<PathBuf>, command: &str) -> Result<PathBu
 /// What [`require_option`] says.
 #[must_use]
 pub fn option_needed(places: &Places, command: &str) -> String {
-    let names: Vec<String> = places.pipelines().into_keys().collect();
+    let names: Vec<String> = places.one().pipelines().into_keys().collect();
     let several = if names.len() > 1 {
         format!(" There are several: {}.", names.join(", "))
     } else {
@@ -241,7 +244,7 @@ pub fn required_message(places: &Places) -> &'static str {
     /// The longest message a diagnostic carries.
     const LONGEST: usize = 160;
     const GENERIC: &str = "Name the pipeline.";
-    let names: Vec<String> = places.pipelines().into_keys().collect();
+    let names: Vec<String> = places.one().pipelines().into_keys().collect();
     if names.len() < 2 {
         return GENERIC;
     }
@@ -306,10 +309,13 @@ pub fn looked_in() -> String {
         _ if config_location::is_set() => "in the config location".to_owned(),
         _ => {
             // Cron and other schedulers start in another folder than the project's: say which.
-            let pipelines = std::env::current_dir().map_or_else(
-                |_| format!("{PIPELINES}/"),
-                |folder| folder.join(PIPELINES).display().to_string(),
-            );
+            let pipelines = project_root()
+                .filter(|project| !project.as_os_str().is_empty())
+                .map_or_else(std::env::current_dir, Ok)
+                .map_or_else(
+                    |_: std::io::Error| format!("{PIPELINES}/"),
+                    |folder| folder.join(PIPELINES).display().to_string(),
+                );
             format!(
                 "in {pipelines} or in the configuration directory ({})",
                 config_root().display()
@@ -329,18 +335,11 @@ pub fn run_elsewhere() -> String {
 }
 
 fn refuse_unknown(name: &str, names: &[String], json: bool) {
-    let message = if names.is_empty() {
-        format!(
-            "no pipeline named `{name}`: there is none {}. {}",
-            looked_in(),
-            run_elsewhere()
-        )
-    } else {
-        format!(
-            "no pipeline named `{name}`. Pipelines found: {}.",
-            names.join(", ")
-        )
-    };
+    // Names of a config location are looked up there, where no command here makes a Pipeline.
+    let source = (!config_location::is_set())
+        .then(|| source_names::find(name, Path::new("")))
+        .flatten();
+    let message = unknown_message(name, names, source);
     if json {
         eprintln!(
             "{}",
@@ -348,6 +347,36 @@ fn refuse_unknown(name: &str, names: &[String], json: bool) {
         );
     } else {
         eprintln!("{}", crate::view::refusal(&format!("error: {message}")));
+    }
+}
+
+/// What is said of a name no Pipeline has, with the commands for the source of that name.
+fn unknown_message(name: &str, names: &[String], source: Option<Known>) -> String {
+    let found = if names.is_empty() {
+        String::new()
+    } else {
+        format!(" Pipelines found: {}.", names.join(", "))
+    };
+    let steps = || suggest::source_steps(name, name);
+    if source == Some(Known::Source) {
+        return format!(
+            "no pipeline named `{name}`.{found}\n`{name}` is a source.\n{}",
+            steps()
+        );
+    }
+    let message = if names.is_empty() {
+        format!(
+            "no pipeline named `{name}`: there is none {}. {}",
+            looked_in(),
+            run_elsewhere()
+        )
+    } else {
+        format!("no pipeline named `{name}`.{found}")
+    };
+    if source == Some(Known::Unsure) {
+        format!("{message}\nIf `{name}` is a source:\n{}", steps())
+    } else {
+        message
     }
 }
 
@@ -368,10 +397,7 @@ impl Places {
     #[must_use]
     pub fn of_process() -> Self {
         if !config_location::is_set() {
-            return Self {
-                project: PathBuf::new(),
-                config: config_root(),
-            };
+            return Self::local();
         }
         let root = config_location::root()
             .ok()
@@ -401,13 +427,52 @@ impl Places {
         Ok(Self::of_process())
     }
 
-    /// The folder one is in and the configuration directory, whatever the config location.
+    /// The project one is in and the configuration directory, whatever the config location.
     #[must_use]
     pub fn local() -> Self {
         Self {
-            project: PathBuf::new(),
+            project: project_root().unwrap_or_default(),
             config: config_root(),
         }
+    }
+
+    /// The one place of a command that names no Pipeline: the project when there is one, else
+    /// the configuration directory. With a config location, that location. A name is looked up in
+    /// both.
+    #[must_use]
+    pub fn one(&self) -> Self {
+        let none = || PathBuf::from(NO_PLACE);
+        let (project, config) = if config_location::is_set() {
+            (self.project.clone(), self.config.clone())
+        } else if is_project(&self.project) && !self.is_the_folder_of_ones_own() {
+            (self.project.clone(), none())
+        } else {
+            (none(), self.config.clone())
+        };
+        Self { project, config }
+    }
+
+    /// Whether the project is the configuration directory or its `config/`: with the pipelines
+    /// an earlier release wrote at its top it looks like a project, and it is none.
+    fn is_the_folder_of_ones_own(&self) -> bool {
+        let spelled = |path: &Path| {
+            let path = if path.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                path
+            };
+            path.canonicalize().ok()
+        };
+        let Some(project) = spelled(&self.project) else {
+            return false;
+        };
+        let config = &self.config;
+        [
+            config.clone(),
+            config.join(clyote_core::commit::hidden_area::CONFIG_DIR),
+        ]
+        .iter()
+        .any(|own| spelled(own).as_ref() == Some(&project))
     }
 
     /// The pipelines that have a name, by name. One in the project hides one of the same name in
@@ -415,7 +480,10 @@ impl Places {
     #[must_use]
     pub fn pipelines(&self) -> BTreeMap<String, PathBuf> {
         let bundle = bundle_pipelines(&self.config);
-        let mut found = flat_files(&bundle, |path| !path.is_dir());
+        // 0.1.3 with `--dir` wrote into the configuration directory itself: those are still
+        // found, and one of the same name in `config/` hides them.
+        let mut found = pipelines_in(&self.config.join(PIPELINES));
+        found.extend(flat_files(&bundle, |path| !path.is_dir()));
         found.extend(folder_pipelines(&bundle));
         found.extend(pipelines_in(&self.project.join(PIPELINES)));
         found
@@ -429,14 +497,18 @@ impl Places {
             .config
             .join(clyote_core::commit::hidden_area::CONFIG_DIR)
             .join(MANIFESTS);
-        [bundle, self.project.join(MANIFESTS)]
-            .iter()
-            .flat_map(|directory| entries(directory))
-            .filter_map(|(entry, name)| {
-                let path = entry.join("manifest.yaml");
-                path.is_file().then_some((name, path))
-            })
-            .collect()
+        [
+            self.config.join(MANIFESTS),
+            bundle,
+            self.project.join(MANIFESTS),
+        ]
+        .iter()
+        .flat_map(|directory| entries(directory))
+        .filter_map(|(entry, name)| {
+            let path = entry.join("manifest.yaml");
+            path.is_file().then_some((name, path))
+        })
+        .collect()
     }
 }
 
@@ -593,7 +665,7 @@ pub enum Selection {
 #[must_use]
 pub fn select(places: &Places, argument: Option<&str>) -> Selection {
     let Some(argument) = argument else {
-        let mut found = places.pipelines();
+        let mut found = places.one().pipelines();
         return match found.len() {
             0 => Selection::None,
             1 => {
@@ -635,7 +707,53 @@ pub fn is_file_spelling(project: &Path, argument: &str) -> bool {
         || [".yaml", ".yml", ".json"]
             .iter()
             .any(|extension| argument.ends_with(extension))
+        || Path::new(argument).is_file()
         || project.join(argument).is_file()
+}
+
+/// Whether `folder` is a project: it holds `pipelines/`, or a manifest under `manifests/`.
+#[must_use]
+pub fn is_project(folder: &Path) -> bool {
+    folder.join(PIPELINES).is_dir() || holds_a_manifest(folder)
+}
+
+fn holds_a_manifest(folder: &Path) -> bool {
+    let manifests = folder.join(MANIFESTS);
+    manifests.join(clyote_core::official::FOLDER).is_dir()
+        || std::fs::read_dir(manifests)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| entry.path().join("manifest.yaml").is_file())
+}
+
+/// The project a command is in: the folder one is in when it is one, as an empty path, else the
+/// nearest folder above that holds a Pipeline or a manifest; `None` outside any. A command the
+/// MCP server started looks in its own folder alone: the server names the project.
+#[must_use]
+pub fn project_root() -> Option<PathBuf> {
+    if is_project(Path::new("")) {
+        return Some(PathBuf::new());
+    }
+    if std::env::var_os(clyote_core::product::env::DOTENV_NAMES).is_some() {
+        return None;
+    }
+    let here = std::env::current_dir().ok()?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    project_above(&here, home.as_deref())
+}
+
+/// The nearest folder above `here` that holds a Pipeline or a manifest. The `home` folder is a
+/// project only to a command run in it, and nothing above it is looked at from below it.
+fn project_above(here: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    here.ancestors()
+        .skip(1)
+        .take_while(|folder| Some(*folder) != home)
+        // A folder called `pipelines` says little by itself: it has to hold one.
+        .find(|folder| {
+            !pipelines_in(&folder.join(PIPELINES)).is_empty() || holds_a_manifest(folder)
+        })
+        .map(Path::to_path_buf)
 }
 
 pub use clyote_core::secrets::dotenv::config_root;

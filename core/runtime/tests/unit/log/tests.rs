@@ -38,7 +38,11 @@ const RUN_SCOPED_EVENTS: [&str; 28] = [
 
 /// Process-scoped events, with the reason they carry no `run_id`. Retry summaries carry a run ID
 /// and belong to RUN_SCOPED_EVENTS; they need no process-scope exemption here.
-const PROCESS_SCOPED_EVENTS: [(&str, &str); 44] = [
+const PROCESS_SCOPED_EVENTS: [(&str, &str); 45] = [
+    (
+        "clyote_dotenv_used",
+        "describes the variables a command took from a `.env`, before or beside any run; it names them and the file, never a value",
+    ),
     (
         "clyote_notify_not_delivered",
         "describes a `notify` notice sent after a command ended, or the test of `check --notify`; it names the pipeline and, when one run is meant, that run",
@@ -220,7 +224,7 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 44] = [
 /// below does not see: `MORE_PAGES`, `CURSOR_WARNING`, `RUN_DEDUP_REFUSED` and
 /// `RUN_MERGED_BY_FILE` are run-scoped, as
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
-/// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING`, `SOURCE_DOWNLOADED` and
+/// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING`, `DOTENV_USED`, `SOURCE_DOWNLOADED` and
 /// `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are process-scoped.
 const EMIT_SITES: usize = 71;
 
@@ -381,6 +385,10 @@ fn every_emitted_event_is_classified_as_run_or_process_scoped() {
             (
                 clyote_core::product::event::SECRET_EXPIRING,
                 "event::SECRET_EXPIRING",
+            ),
+            (
+                clyote_core::product::event::DOTENV_USED,
+                "event::DOTENV_USED",
             ),
             (
                 clyote_core::product::event::SOURCE_DOWNLOADED,

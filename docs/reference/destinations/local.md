@@ -50,7 +50,7 @@ data/transformed/<source or alias>/<table>/   tables of transform stages
 data/enriched/<source or alias>/<table>/      tables of enrich stages
 ```
 
-A project or a directory you already have keeps its store where it is (`control/<pipeline id>/`, or the top of its `path`), and a table already published stays where it is (`data/<pipeline id>/<table>/`, `raw/...` in a bucket). The folder of your own, `~/.clyote`, keeps `config/`, `control/` and `data/` beside each other.
+A project or a directory you already have keeps its store where it is (`control/<pipeline id>/`, or the top of its `path`), and a table already published stays where it is (`data/<pipeline id>/<table>/`, `raw/...` in a bucket). The folder of your own, `~/.clyote`, is as a project: `config/` holds your pipelines and manifests, beside `_clyote/` and `data/`.
 
 When `pipelines/` is a symbolic link, the folders stay in the project that holds the link, beside its `settings.yaml`. `CLYOTE_CONFIG_DIR`, when set, is used instead of the project. A Pipeline of your home config folder (`~/.clyote/config/pipelines/`) uses `~/.clyote`. `create pipeline` writes no `path` and adds `/_clyote/` and `/data/` to `.gitignore`.
 

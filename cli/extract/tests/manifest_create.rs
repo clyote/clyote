@@ -241,6 +241,8 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
         &[
             "create",
             "manifest",
+            "--dir",
+            ".",
             "--offline",
             "orders-api",
             "--url",
@@ -314,6 +316,8 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
         &[
             "create",
             "pipeline",
+            "--dir",
+            ".",
             "orders",
             "--source",
             "orders-api",
@@ -492,6 +496,8 @@ fn a_refusal_writes_nothing_and_names_the_field() {
         &[
             "create",
             "manifest",
+            "--dir",
+            ".",
             "--offline",
             "orders",
             "--url",
@@ -515,6 +521,8 @@ fn a_plan_prints_the_manifest_and_writes_nothing() {
         &[
             "create",
             "manifest",
+            "--dir",
+            ".",
             "--offline",
             "orders-api",
             "--url",
@@ -541,6 +549,8 @@ fn a_plan_prints_the_manifest_and_writes_nothing() {
         &[
             "create",
             "manifest",
+            "--dir",
+            ".",
             "--offline",
             "orders-api",
             "--url",
@@ -577,6 +587,8 @@ fn a_manifest_is_written_to_its_place_in_the_bundle() {
         &[
             "create",
             "manifest",
+            "--dir",
+            ".",
             "--offline",
             "orders-api",
             "--url",
@@ -650,6 +662,8 @@ fn every_authentication_choice_validates_through_a_pipeline() {
         let mut pipeline = vec![
             "create",
             "pipeline",
+            "--dir",
+            ".",
             "orders",
             "--source",
             &id,
@@ -864,7 +878,7 @@ fn the_name_of_a_source_type_is_refused_before_a_file_is_written() {
         // Refused before a request: this host does not resolve.
         &["--force"][..],
     ] {
-        let mut arguments = vec!["create", "manifest", "files"];
+        let mut arguments = vec!["create", "manifest", "--dir", ".", "files"];
         arguments.extend(["--url", "https://api.example.invalid/v1/"]);
         arguments.extend(["--stream", "orders=orders"]);
         arguments.extend_from_slice(more);
@@ -879,7 +893,7 @@ fn the_name_of_a_source_type_is_refused_before_a_file_is_written() {
 #[test]
 fn a_manifest_written_from_flags_may_take_the_name_of_a_published_one() {
     let workspace = Workspace::new();
-    let mut arguments = vec!["create", "manifest", "pokeapi"];
+    let mut arguments = vec!["create", "manifest", "--dir", ".", "pokeapi"];
     arguments.extend(["--url", "https://api.example.invalid/v1/"]);
     arguments.extend(["--stream", "orders=orders", "--offline"]);
     succeeded(&clyote(&workspace, &arguments), "create manifest pokeapi");

@@ -293,6 +293,8 @@ pub fn companion_command(program: impl AsRef<OsStr>) -> Command {
     if let Some(value) = clyote_core::secrets::dotenv::passed_on() {
         command.env(clyote_core::product::env::DOTENV, value);
     }
+    // A key a person typed for this command reaches its children, in their environment alone.
+    command.envs(clyote_core::secrets::dotenv::typed_values());
     // And the version of the config this process read.
     crate::config_location::pass_to(&mut command);
     // A service's child downloads nothing either, whatever starts it.

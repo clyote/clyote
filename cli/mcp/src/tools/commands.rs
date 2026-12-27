@@ -277,6 +277,10 @@ pub(super) fn create_pipeline(
     ] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
+    // With `--yes` the command takes `local`; an agent writes a destination only where it names one.
+    if arguments.value("destination").is_none() {
+        argv.extend(["--destination".into(), "none".into()]);
+    }
     // A plan writes nothing, so it needs no `force` to say what a call would write.
     let planned = arguments.value("plan") == Some(&Value::Bool(true));
     if planned && arguments.value("force") != Some(&Value::Bool(true)) {

@@ -1912,7 +1912,7 @@ impl AtTheKey {
         // The variable that holds the key is asked first: the one offered is taken.
         at.read_until("[env:SHOP_API_TOKEN]: ");
         std::io::Write::write_all(&mut at.keyboard, b"\n").unwrap();
-        at.read_until("not shown as you type");
+        at.read_until("Paste it here (it is not shown):");
         at
     }
 
@@ -1973,11 +1973,17 @@ fn the_lines_pasted_after_a_key_are_thrown_away_and_said() {
         .write_all(b"sk_first\nsecond-line-of-the-paste\n")
         .unwrap();
     let said = at.read_until("the rest thrown away.");
-    let written = at.read_until("which Git ignores.");
+    let asked = at.read_until("for next time? [y/N] ");
     assert!(
-        !format!("{said}{written}").contains("second-line"),
-        "{said}{written}"
+        !format!("{said}{asked}").contains("second-line"),
+        "{said}{asked}"
     );
+    // Nothing is written before the yes.
+    assert!(!workspace.repo().join(".env").exists());
+    at.keyboard.write_all(b"y\n").unwrap();
+    let written = at.read_until("Saved in ");
+    assert!(!written.contains("sk_first"), "{written}");
+    at.read_until(".env.");
     at.child.kill().unwrap();
     at.child.wait().unwrap();
     let env = std::fs::read_to_string(workspace.repo().join(".env")).unwrap();

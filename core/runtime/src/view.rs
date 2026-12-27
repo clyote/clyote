@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use clyote_core::product::event::{
-    CURSOR_WARNING, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
+    CURSOR_WARNING, DOTENV_USED, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
     RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING, SOURCE_DOWNLOADED,
 };
 use clyote_core::{Diagnostic, diagnostic_explain_line, diagnostic_registry};
@@ -132,6 +132,16 @@ fn asked_by(words: &[String]) -> Asked {
             .any(|option| value_of(words, option).is_some()),
         verbose: words.iter().any(|word| word == "--verbose"),
     }
+}
+
+/// Whether the command line asks for JSON, as an answer or as the events.
+#[must_use]
+pub fn json_asked() -> bool {
+    let words: Vec<String> = std::env::args_os()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let asked = asked_by(&words);
+    asked.json || matches!(asked.format, LogFormat::Json)
 }
 
 /// Whether an option on the command line asks for output a program reads.
@@ -835,8 +845,9 @@ pub fn line_of(event: &Value) -> Option<String> {
             count("elapsed_seconds")
         ));
     }
-    // A manifest the command downloaded: one line, whatever its severity.
-    if name == SOURCE_DOWNLOADED {
+    // A manifest the command downloaded, or what it took from `.env`: one line, whatever its
+    // severity.
+    if name == SOURCE_DOWNLOADED || name == DOTENV_USED {
         return text("notice").map(crate::table::clean);
     }
     let severity = text("severity");

@@ -52,7 +52,7 @@
       "value_type": "boolean",
       "required": false,
       "repeatable": false,
-      "help": "Read the project's `.env` also when the run's state is not on this machine. `serve` never reads it"
+      "help": "Accepted, and changes nothing: the project's `.env` is read without it. `serve` never reads it"
     },
     {
       "long": "--config-location",
@@ -165,7 +165,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A destination id `list destinations` shows as available. Optional for a Pipeline that only reads: `validate`, `check`, `sample` and `list streams`"
+          "help": "A destination id `list destinations` shows as available; `local` when none is given and nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `sample` and `list streams`"
         },
         {
           "long": "--source-value",
@@ -281,10 +281,9 @@
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
-          "default": ".",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`. No git command is run"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`. No git command is run"
         },
         {
           "long": "--force",
@@ -479,10 +478,9 @@
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
-          "default": ".",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`"
         },
         {
           "long": "--plan",
@@ -817,10 +815,9 @@
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
-          "default": ".",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`"
         },
         {
           "long": "--plan",
@@ -872,10 +869,9 @@
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
-          "default": ".",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`"
         },
         {
           "long": "--plan",
@@ -996,10 +992,9 @@
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
-          "default": ".",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`"
         },
         {
           "long": "--plan",
@@ -1064,7 +1059,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the config location, else the current folder"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the config location, else the current folder when it is a project, else your own folder, `~/.clyote`"
         }
       ]
     },
@@ -1088,7 +1083,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the config location, else the current folder"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the config location, else the current folder when it is a project, else your own folder, `~/.clyote`"
         }
       ]
     },
@@ -1332,7 +1327,7 @@
           "value_type": "path",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the config location, else the current folder"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the config location, else the current folder when it is a project, else your own folder, `~/.clyote`"
         }
       ]
     },
@@ -1491,10 +1486,9 @@
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
-          "default": ".",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`"
         },
         {
           "long": "--source-value",
@@ -1612,10 +1606,9 @@
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
-          "default": ".",
           "required": false,
           "repeatable": false,
-          "help": "The project: the directory that holds `manifests/` and `pipelines/`"
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`"
         },
         {
           "long": "--source-value",

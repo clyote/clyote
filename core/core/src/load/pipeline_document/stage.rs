@@ -336,7 +336,6 @@ pub(super) fn stage_destination(
     if let Some(settings) = crate::settings::of_pipeline(document_path)? {
         settings.apply_to_destination(&connector, &mut destination);
     }
-    crate::secrets::dotenv::destination(&connector, destination.get("control"));
     let bytes = canonical(&destination)?;
     super::destination_settings::parse_destination(&bytes, document_path).map_err(|failure| {
         written::Written::of(&Value::Null)

@@ -6,6 +6,7 @@ use super::create::CreateArgs;
 use super::look::{self, Api};
 use super::openapi::Refusal;
 use crate::commands::pipeline::quote;
+use crate::commands::project_dir;
 
 /// What `create manifest --from-openapi` asks of the import.
 pub(crate) struct ImportArgs {
@@ -130,14 +131,18 @@ fn import_openapi(args: &ImportArgs) -> Result<(), Refusal> {
 }
 
 /// Where `target` is the manifest `id` of a bundle: the `--dir` words its commands take, none for
-/// the current directory. `None` for a file that is elsewhere.
+/// the folder they work in without one. `None` for a file that is elsewhere.
 pub(crate) fn bundle_words(target: &Path, id: &str) -> Option<String> {
     let home = Path::new("manifests").join(id).join("manifest.yaml");
     target.ends_with(&home).then(|| {
         target
             .ancestors()
             .nth(3)
-            .filter(|dir| !dir.as_os_str().is_empty() && *dir != Path::new("."))
+            .filter(|dir| {
+                !dir.as_os_str().is_empty()
+                    && *dir != Path::new(".")
+                    && !project_dir::is_unsaid(dir)
+            })
             .map_or_else(String::new, |dir| {
                 format!(" --dir {}", quote(&dir.display().to_string()))
             })

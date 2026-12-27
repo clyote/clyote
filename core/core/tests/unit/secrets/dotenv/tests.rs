@@ -1,5 +1,4 @@
 use super::*;
-use serde_json::json;
 
 #[test]
 fn lines_are_names_and_values_with_quotes_and_comments() {
@@ -34,48 +33,12 @@ fn a_bad_line_is_known_by_its_number() {
 }
 
 #[test]
-fn only_state_on_this_machine_reads_the_file_unasked() {
-    for connector in ["", "local", "devnull"] {
-        assert!(state_is_local(connector, None), "{connector}");
-    }
-    for connector in ["bigquery", "gcs", "s3", "postgres", "snowflake", "pubsub"] {
-        assert!(!state_is_local(connector, None), "{connector}");
-    }
-    assert!(state_is_local("pubsub", Some(&json!({"type": "local"}))));
-    assert!(!state_is_local("pubsub", Some(&json!({"type": "gcs"}))));
-}
-
-#[test]
 fn a_listed_name_is_a_whole_name() {
     assert!(is_listed("ORDERS_KEY,SHOP_KEY", "SHOP_KEY"));
     for name in ["SHOP", "KEY", "ORDERS_KEY,SHOP_KEY", ""] {
         assert!(!is_listed("ORDERS_KEY,SHOP_KEY", name), "{name}");
     }
     assert!(!is_listed("", "SHOP_KEY"));
-}
-
-#[test]
-fn a_secret_that_is_in_the_unread_file_is_said_with_the_command_that_reads_it() {
-    assert_eq!(
-        said_unread(&["PGPASS"], Some("pg")),
-        "PGPASS is in `.env`, which is not read for this destination. Run: clyote run pg --dotenv"
-    );
-    assert_eq!(
-        said_unread(&["PGPASS", "PGUSER"], None),
-        "PGPASS and PGUSER are in `.env`, which is not read for this destination. Run the command \
-         again with --dotenv"
-    );
-    assert_eq!(called(Path::new("/x/pipelines/pg/pipeline.yaml")), "pg");
-    assert_eq!(called(Path::new("jobs/pg.yaml")), "jobs/pg.yaml");
-}
-
-#[test]
-fn over_mcp_the_advice_is_about_the_entry_of_the_server() {
-    let text = unread_here("it", true);
-    assert!(!text.contains("--dotenv"), "{text}");
-    assert!(text.contains("`--secret-env NAME`"), "{text}");
-    assert!(text.contains("`--pass-env CLYOTE_DOTENV`"), "{text}");
-    assert!(unread_here("it", false).contains("pass `--dotenv`"));
 }
 
 #[test]
@@ -90,13 +53,13 @@ fn a_server_masks_the_names_it_asks_for_and_no_other() {
 #[test]
 fn the_setting_takes_the_usual_spellings_of_off_in_any_letter_case() {
     for word in ["off", "OFF", "Off", "0", "false", "no", "never", " off "] {
-        assert_eq!(setting_of(word), Some(false), "{word}");
+        assert!(!reads(word), "{word}");
     }
-    assert_eq!(setting_of("always"), Some(true));
-    assert_eq!(setting_of("ALWAYS"), Some(true));
-    assert_eq!(setting_of(""), None);
+    for word in ["", "always", "ALWAYS"] {
+        assert!(reads(word), "{word}");
+    }
     // A word that is none of them leaves the file unread.
-    assert_eq!(setting_of("of"), Some(false));
+    assert!(!reads("of"));
 }
 
 #[test]
@@ -171,4 +134,59 @@ fn identity_hosts_child() {
         "a token of your own",
     );
     assert!(checked.is_err());
+}
+
+/// The folders and what was taken are state of the whole process, so the check runs in a process
+/// of its own.
+#[test]
+fn a_name_taken_from_a_file_is_said_once_and_a_second_folder_holds_the_rest() {
+    let root = std::env::temp_dir().join(format!("clyote-dotenv-taken-{}", std::process::id()));
+    let (here, own) = (root.join("here"), root.join("own"));
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(here.join(FILE), "TAKEN_FIRST=made-up-one\n").unwrap();
+    std::fs::write(
+        own.join(FILE),
+        "TAKEN_FIRST=made-up-other\nTAKEN_SECOND=made-up-two\n",
+    )
+    .unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "secrets::dotenv::tests::taken_names_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .current_dir(&here)
+        .env("CLYOTE_CONFIG_DIR", &own)
+        .env_remove(env::DOTENV)
+        .env_remove(env::DOTENV_NAMES)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{said}");
+    assert!(said.contains("1 passed"), "the child test did not run");
+}
+
+/// Run only by `a_name_taken_from_a_file_is_said_once_and_a_second_folder_holds_the_rest`.
+#[test]
+#[ignore = "runs in a child process, from a folder with a .env"]
+fn taken_names_child() {
+    let here = std::env::current_dir().unwrap();
+    pin_for_source(&here, true);
+    assert_eq!(value("TAKEN_FIRST").as_deref(), Some("made-up-one"));
+    assert_eq!(value("TAKEN_SECOND").as_deref(), Some("made-up-two"));
+    // Looking is not taking.
+    assert!(unsaid().is_empty());
+    for _ in 0..2 {
+        took("TAKEN_SECOND");
+        took("TAKEN_FIRST");
+    }
+    let said = unsaid();
+    let names: Vec<&[String]> = said.iter().map(|(_, names)| names.as_slice()).collect();
+    assert_eq!(names.len(), 2, "{said:?}");
+    assert!(said.iter().all(|(file, _)| file.ends_with(FILE)));
+    took("TAKEN_FIRST");
+    assert!(unsaid().is_empty());
 }

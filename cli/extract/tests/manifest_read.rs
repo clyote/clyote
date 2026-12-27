@@ -74,6 +74,8 @@ fn a_page_that_holds_the_list_of_the_document_elsewhere_wins() {
         &[
             "create",
             "manifest",
+            "--dir",
+            ".",
             "orders",
             "--from-openapi",
             "orders.json",
@@ -190,7 +192,7 @@ impl Api {
     fn create(&self, workspace: &Workspace, stream: &str, extra: &[&str]) -> Output {
         let url = self.url();
         let mut args = vec![
-            "create", "manifest", "orders", "--url", &url, "--stream", stream,
+            "create", "manifest", "--dir", ".", "orders", "--url", &url, "--stream", stream,
         ];
         args.extend_from_slice(extra);
         self.run(workspace, &args)
@@ -367,6 +369,8 @@ fn an_api_that_does_not_answer_leaves_a_draft() {
         &[
             "create",
             "manifest",
+            "--dir",
+            ".",
             "orders",
             "--url",
             "https://127.0.0.1:1/v1/",
@@ -463,6 +467,8 @@ fn what_an_openapi_document_declares_is_kept() {
         &[
             "create",
             "manifest",
+            "--dir",
+            ".",
             "orders",
             "--from-openapi",
             "orders.json",

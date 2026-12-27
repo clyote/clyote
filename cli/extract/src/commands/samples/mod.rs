@@ -228,10 +228,16 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
         Err(refusal) => return refused(&refusal, json),
     };
     let store = writing.store();
-    let derived = match derive::derive(&document, &store, args.with_enrich) {
+    let mut derived = match derive::derive(&document, &store, args.with_enrich) {
         Ok(derived) => derived,
         Err(message) => return refused(&Refusal::new(area::UNSAFE, message), json),
     };
+    if derive::has_no_destination(&document)
+        && super::load_pipeline_for_source(Some(&path))
+            .is_ok_and(|loaded| crate::commands::source::source_type(&loaded.source_type).is_some())
+    {
+        derive::open_schema(&mut derived.document);
+    }
     // A check of its own, which does not trust the derivation.
     if let Err(refusal) = area::only_writes_in(&derived.document, &store) {
         return refused(&refusal, json);

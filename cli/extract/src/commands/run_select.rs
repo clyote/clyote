@@ -33,7 +33,8 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
     let places = if by_option {
         Places::local()
     } else if args.all {
-        Places::of_values(&[], json)?
+        // Every Pipeline of one place, never of two.
+        Places::of_values(&[], json)?.one()
     } else {
         Places::of_values(&name.values(), json)?
     };
@@ -45,12 +46,23 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
         name.values()
     };
     if args.all && values.is_empty() {
-        return Err(said("`--all`: there is no pipeline to run.", json));
+        return Err(said(
+            &format!("`--all`: there is no pipeline to run in {}.", every_place()),
+            json,
+        ));
+    }
+    // Silent under `--quiet`, as the events of that level are.
+    if args.all && !by_option && !json && clyote_runtime::log::enabled("WARNING") {
+        eprintln!(
+            "Every pipeline of {}: {}.",
+            every_place(),
+            values.join(", ")
+        );
     }
     if values.is_empty() {
         name.select_into(&mut args.pipeline, json)?;
         // The refusal that follows says which there are.
-        if !json && args.pipeline.is_none() && places.pipelines().len() > 1 {
+        if !json && args.pipeline.is_none() && places.one().pipelines().len() > 1 {
             eprintln!("`{CLI} run --all` runs every one.");
         }
     } else {
@@ -84,6 +96,27 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
         say_other_kind(path, "run", json);
     }
     Ok(())
+}
+
+/// The place whose Pipelines `--all` runs, as a person reads it.
+fn every_place() -> String {
+    if clyote_runtime::config_location::is_set() {
+        return "the config location".to_owned();
+    }
+    match pipeline_arg::project_root() {
+        Some(project) => {
+            let project = if project.as_os_str().is_empty() {
+                std::env::current_dir().unwrap_or(project)
+            } else {
+                project
+            };
+            format!("the project {}", super::project_dir::shown(&project))
+        }
+        None => format!(
+            "{} (no project here)",
+            super::project_dir::shown(&pipeline_arg::config_root())
+        ),
+    }
 }
 
 /// Turns `--stage` into the part it names.

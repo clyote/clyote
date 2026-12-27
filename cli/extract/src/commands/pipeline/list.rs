@@ -1,4 +1,5 @@
 //! `clyote pipeline list`: the Pipeline files of one bundle, read without contacting anything.
+use crate::commands::project_dir;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::flat_pipelines;
 use clyote_runtime::table;
@@ -8,8 +9,9 @@ use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 #[derive(clap::Args)]
 pub(crate) struct ListArgs {
     /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
-    /// config location, else the current folder.
-    #[arg(long)]
+    /// config location, else the current folder when it is a project, else your own folder,
+    /// `~/.clyote`.
+    #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
     dir: Option<PathBuf>,
 }
 
@@ -40,10 +42,26 @@ impl Listed {
 /// Each name under `<dir>/pipelines` that may be a Pipeline, with its file below `dir`, sorted by
 /// name: a folder, or a Pipeline written as one file when no folder has its name. None when the
 /// folder is absent.
+/// Those of the folder of one's own include the ones 0.1.3 with `--dir` wrote above `config/`,
+/// each with its whole path.
 pub(crate) fn candidates(dir: &std::path::Path) -> Result<Vec<(String, String)>, String> {
+    let mut found = in_folder(dir)?;
+    if project_dir::is_own(dir)
+        && let Some(above) = dir.parent()
+    {
+        for (name, relative) in in_folder(above)? {
+            found
+                .entry(name)
+                .or_insert_with(|| above.join(relative).display().to_string());
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+fn in_folder(dir: &std::path::Path) -> Result<BTreeMap<String, String>, String> {
     let folder = dir.join("pipelines");
     if !folder.is_dir() {
-        return Ok(Vec::new());
+        return Ok(BTreeMap::new());
     }
     let mut found: BTreeMap<String, String> = flat_pipelines(&folder)
         .into_iter()
@@ -63,7 +81,7 @@ pub(crate) fn candidates(dir: &std::path::Path) -> Result<Vec<(String, String)>,
             found.insert(name.to_owned(), format!("pipelines/{name}/pipeline.yaml"));
         }
     }
-    Ok(found.into_iter().collect())
+    Ok(found)
 }
 
 fn read(dir: &std::path::Path, id: &str, relative: &str) -> Option<Listed> {
@@ -119,7 +137,7 @@ fn read(dir: &std::path::Path, id: &str, relative: &str) -> Option<Listed> {
 }
 
 pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
-    let dir = match super::super::bundle_dir(args.dir.clone(), json) {
+    let dir = match project_dir::read(args.dir.clone(), json) {
         Ok(dir) => dir,
         Err(code) => return code,
     };
@@ -141,6 +159,17 @@ pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
                 .expect("a pipeline list serializes"),
         );
         return ExitCode::from(EXIT_SUCCESS);
+    }
+    if args.dir.is_none() && !listed.is_empty() && !clyote_runtime::config_location::is_set() {
+        if project_dir::is_own(&dir) {
+            eprintln!(
+                "Pipelines of {} (no project here):",
+                project_dir::shown(&dir)
+            );
+        } else {
+            let project = std::path::absolute(&dir).unwrap_or_else(|_| dir.clone());
+            eprintln!("Pipelines of the project {}:", project_dir::shown(&project));
+        }
     }
     let rows = listed
         .iter()

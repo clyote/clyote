@@ -40,7 +40,7 @@ impl Bundle {
             name: Some(name.to_owned()),
             select: None,
             pipeline: None,
-            dir: self.0.clone(),
+            given_dir: Some(self.0.clone()),
             source_value: Vec::new(),
             source_secret: Vec::new(),
         }

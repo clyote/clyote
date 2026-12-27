@@ -307,7 +307,14 @@ fn openapi_ref_cycle_and_swagger2_fail_cleanly() {
     )
     .unwrap();
     let cycle_out = clyote()
-        .args(["create", "manifest", "--offline", "--from-openapi"])
+        .args([
+            "create",
+            "manifest",
+            "--dir",
+            ".",
+            "--offline",
+            "--from-openapi",
+        ])
         .arg(&cycle_path)
         .output()
         .unwrap();
@@ -325,7 +332,14 @@ fn openapi_ref_cycle_and_swagger2_fail_cleanly() {
     )
     .unwrap();
     let swagger_out = clyote()
-        .args(["create", "manifest", "--offline", "--from-openapi"])
+        .args([
+            "create",
+            "manifest",
+            "--dir",
+            ".",
+            "--offline",
+            "--from-openapi",
+        ])
         .arg(&swagger2_path)
         .output()
         .unwrap();
