@@ -8,12 +8,13 @@
 //!
 //! No folder of one table holds the folder of another: a stage's own folder has an owner marker
 //! too, so no table and no stream takes it.
+use super::claim::{Claimant, Published, claim_folder};
 use super::{
     FlatStream, PublishedObjectPort, holds_published_files, raw_stream_prefix, read_state,
 };
 use clyote_core::commit::{CommitControlPort, safe_commit_error};
 use clyote_core::raw_names::{
-    RAW_FOLDER_OWNED, RawFolderClaim, STAGE_TABLES, StageHome, claim_raw_folders, owns_raw_folder,
+    RAW_FOLDER_OWNED, RawFolderClaim, STAGE_TABLES, StageHome, owns_raw_folder,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -63,6 +64,15 @@ where
         stream.home = state.home;
         return Ok(());
     }
+    // The tables of a stage lie where the Pipeline's own really are.
+    let moved;
+    let home = match parent_folder(control, home, timeout)? {
+        Some(folder) => {
+            moved = home.clone().beside_folder(folder);
+            &moved
+        }
+        None => home,
+    };
     let (key, dir) = (stream.key.clone(), stream.dir.clone());
     let table = BTreeMap::from([(key.clone(), dir.clone())]);
     let within = home.within();
@@ -82,6 +92,8 @@ where
     if home.name_is_free(&dir)
         && take(
             control,
+            data,
+            run.prefix,
             claim,
             run.pipeline_id,
             home.beside(),
@@ -96,19 +108,31 @@ where
         let stage = BTreeMap::from([(STAGE_TABLES.to_owned(), home.stage_id().to_owned())]);
         if take(
             control,
+            data,
+            run.prefix,
             claim,
             home.stage_id(),
             home.beside(),
             &stage,
             timeout,
-        )? && take(control, claim, run.pipeline_id, &within, &table, timeout)?
-        {
+        )? && take(
+            control,
+            data,
+            run.prefix,
+            claim,
+            run.pipeline_id,
+            &within,
+            &table,
+            timeout,
+        )? {
             stream.home = Some(within);
             return Ok(());
         }
     }
     if take(
         control,
+        data,
+        run.prefix,
         claim,
         run.pipeline_id,
         run.raw_path,
@@ -121,10 +145,39 @@ where
     }
 }
 
+/// The folder the records of the extraction put its tables in; `None` when none of its streams
+/// has a record.
+fn parent_folder<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    home: &StageHome,
+    timeout: Duration,
+) -> Result<Option<String>, &'static str> {
+    let Some(parent) = home.parent() else {
+        return Ok(None);
+    };
+    for (key, dir) in &parent.streams {
+        let stream = FlatStream {
+            key: key.clone(),
+            dir: dir.clone(),
+            empty_part: None,
+            home: None,
+        };
+        let (state, written) = read_state(control, &parent.pipeline_id, &stream, timeout)
+            .map_err(|error| safe_commit_error(&error))?;
+        if written.is_some() {
+            return Ok(Some(state.home.unwrap_or_else(|| parent.raw_path.clone())));
+        }
+    }
+    Ok(None)
+}
+
 /// Claim the one folder of `names` under `raw_path` for `pipeline_id`. `false` when another owns
 /// it, or holds one that differs from it only in letter case.
-fn take<C: CommitControlPort + ?Sized>(
+#[allow(clippy::too_many_arguments)]
+fn take<C: CommitControlPort + ?Sized, D: PublishedObjectPort + ?Sized>(
     control: &mut C,
+    data: &mut D,
+    prefix: &str,
     claim: &mut ClaimFolder<'_>,
     pipeline_id: &str,
     raw_path: &str,
@@ -140,8 +193,21 @@ fn take<C: CommitControlPort + ?Sized>(
             return Ok(false);
         }
     }
-    let claimed = claim(pipeline_id, raw_path, names)
-        .and_then(|()| claim_raw_folders(control, pipeline_id, raw_path, names, timeout));
+    let claimed = claim(pipeline_id, raw_path, names).and_then(|()| {
+        claim_folder(
+            control,
+            &mut Published(data),
+            Claimant {
+                pipeline_id,
+                prefix,
+                control_place: "",
+            },
+            raw_path,
+            names,
+            &mut |_, _| false,
+            timeout,
+        )
+    });
     match claimed {
         Ok(()) => Ok(true),
         Err(RawFolderClaim::Owned { .. } | RawFolderClaim::LetterCase { .. }) => Ok(false),

@@ -291,6 +291,19 @@ mod iceberg {
     use std::time::Duration;
 
     impl<O: ObjectPort + ?Sized> ObjectPort for Bounded<&mut O> {
+        fn marker(
+            &mut self,
+            path: &str,
+            op: clyote_core::raw_names::MarkerOp<'_>,
+            timeout: Duration,
+        ) -> Result<Option<Vec<u8>>, ExecutionError> {
+            let timeout = self
+                .budget
+                .timeout(timeout)
+                .ok_or(ExecutionError::Deadline)?;
+            self.store.marker(path, op, timeout)
+        }
+
         fn put(
             &mut self,
             path: &str,

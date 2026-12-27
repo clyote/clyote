@@ -22,7 +22,9 @@
 use crate::GcsObjectStore;
 use crate::files_gc::FileGarbageCollection;
 use crate::files_gc::{FilesGcOptions, FilesTarget, PathColumnReader};
-use crate::flat_parts::{FlatPartsTarget, prune_flat_parts_counted, publish_flat_parts};
+use crate::flat_parts::{
+    FlatPartsTarget, FlatStream, has_record, prune_flat_parts_counted, publish_flat_parts,
+};
 use chrono::{DateTime, Utc};
 use clyote_core::commit::{
     CollectOptions, CommitError, HistoryReadContext, HistoryReadDiagnostic, HistoryReadFailure,
@@ -586,6 +588,19 @@ fn collect_files<C: StorageClient>(
     }
 }
 
+/// The streams of `flat` that have a publication record.
+fn placed_streams<C: StorageClient>(
+    control: &mut GcsObjectStore<C>,
+    flat: FlatPartsTarget<'_>,
+    timeout: Duration,
+) -> Vec<FlatStream> {
+    flat.streams
+        .iter()
+        .filter(|stream| has_record(control, flat.pipeline_id, stream, timeout))
+        .cloned()
+        .collect()
+}
+
 fn collect_flat_parts<C: StorageClient>(
     control: &mut GcsObjectStore<C>,
     data: &mut GcsObjectStore<C>,
@@ -598,7 +613,13 @@ fn collect_flat_parts<C: StorageClient>(
         ..CollectorReport::default()
     };
     // What a crashed run left pending is finished first, as the next run would, so the current
-    // list the prune keeps is the one the pointer names.
+    // list the prune keeps is the one the pointer names. A stream no run has placed is left to
+    // the run, which claims its folder.
+    let placed = placed_streams(control, flat, remaining.min(FLAT_PARTS_CALL));
+    let flat = FlatPartsTarget {
+        streams: &placed,
+        ..flat
+    };
     let publications = match publish_flat_parts(control, data, flat, remaining.min(FLAT_PARTS_CALL))
     {
         Ok(publications) => publications,

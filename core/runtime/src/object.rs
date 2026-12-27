@@ -228,7 +228,8 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
     prepared: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
     checkpoint_publication: Option<progress::CheckpointPublication>,
 ) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
-    claim_raw_folders(loaded, run_id, control)?;
+    let mut objects = objects;
+    claim_raw_folders(loaded, run_id, control, &mut objects)?;
     // Test only: `CLYOTE_TEST_ABORT_AT=after_upload` stops the process after the first staged upload.
     #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
     let objects = crate::flat_parts::AbortAfterUpload::new(objects);
@@ -354,43 +355,41 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
 }
 
 /// Claim the folders the run publishes to (`<raw_path>/<raw_name>/` under `data/` or `raw/`, with
-/// its files under `_files/<raw_name>/` beside them) before any effect, when it publishes there: a destination
-/// with `layout: flat_parts`, or a pipeline that lands files. A folder another pipeline or
-/// stream owns refuses the run.
+/// its files under `_files/<raw_name>/` beside them) before the source is read, when it publishes
+/// there. A folder another pipeline or stream owns refuses the run.
 fn claim_raw_folders(
     loaded: &clyote_core::ValidatedConfiguration,
     run_id: &str,
     control: &mut impl clyote_core::commit::CommitControlPort,
+    objects: &mut impl clyote_core::execution::ObjectPort,
 ) -> Result<(), clyote_core::commit::RunFailure> {
     #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
-    let flat_parts = {
+    let (claimed, spelled) = {
         crate::flat_parts::notice_of_staging(loaded);
-        // The claim in the control store is of a layout the document spells: a folder published
-        // by default is claimed where the files are, and a Pipeline that never wrote `layout`
-        // is not refused for a name it was never asked about.
-        crate::flat_parts::spells_flat_parts(loaded)
+        // A table with a folder of its own is claimed at its first publication.
+        let claimed = if loaded.table_home.is_none() && crate::flat_parts::declares(loaded) {
+            claim_tables(loaded, run_id, control, objects)?
+        } else {
+            None
+        };
+        (claimed, crate::flat_parts::spells_flat_parts(loaded))
     };
     #[cfg(not(any(feature = "gcs", feature = "localfs", feature = "object")))]
-    let flat_parts = false;
-    #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
-    let flat_parts = {
-        // A table with a folder of its own is claimed there, not under the Pipeline's id.
-        let folder = loaded
-            .new_data_folder()
-            .filter(|_| loaded.table_home.is_none() && crate::flat_parts::declares(loaded));
-        if let Some(folder) = folder {
-            claim_data_folder(loaded, folder, run_id, control)?;
-        }
-        flat_parts && folder.is_none()
+    let (claimed, spelled) = {
+        let _ = objects;
+        (None::<String>, false)
     };
-    // The folder of a stage's table is decided and claimed at its first publication: claimed here
-    // under the run's own raw path, it would be made where nothing is published.
-    if (!flat_parts || loaded.table_home.is_some()) && !loaded.plan.lands_files() {
+    // The claim in the control store is of a layout the document spells: a folder published
+    // by default is claimed where the files are, and a Pipeline that never wrote `layout`
+    // is not refused for a name it was never asked about.
+    let spelled = spelled && loaded.table_home.is_none() && loaded.new_data_folder().is_none();
+    if !(spelled || loaded.plan.lands_files()) || place_refused(loaded, control) {
         return Ok(());
     }
-    if place_refused(loaded, control) {
-        return Ok(());
-    }
+    // Tables claimed in a folder of their own leave none under the Pipeline's.
+    let tables_elsewhere = claimed
+        .as_deref()
+        .is_some_and(|folder| folder != loaded.raw_path());
     clyote_core::raw_names::claim_raw_folders(
         control,
         &loaded.pipeline_id,
@@ -398,7 +397,13 @@ fn claim_raw_folders(
         &loaded.raw_names(),
         std::time::Duration::from_secs(30),
     )
-    .and_then(|()| claim_local_folders(loaded, flat_parts))
+    .and_then(|()| {
+        if tables_elsewhere {
+            Ok(())
+        } else {
+            claim_local_folders(loaded, spelled)
+        }
+    })
     .map_err(|refusal| refused_folder(loaded, run_id, &loaded.raw_path(), refusal))
 }
 
@@ -417,18 +422,46 @@ fn place_refused(
     )
 }
 
-/// Claim `data/<folder>/<table>/` for the run's streams before the source is read. A folder that
-/// is another Pipeline's, or whose marker is out of reach, refuses a run that has committed
-/// nothing; a Pipeline that has goes on under its own id.
+/// Where the control records of the Pipeline are, as an owner marker keeps it: the `control`
+/// block of the destination, else the destination itself.
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
-fn claim_data_folder(
+fn control_place(loaded: &clyote_core::ValidatedConfiguration) -> String {
+    clyote_core::destinations::destination_document(&loaded.destination_bytes)
+        .and_then(|document| document.get("control").map(serde_json::Value::to_string))
+        .unwrap_or_else(|| {
+            loaded
+                .plan
+                .destination()
+                .map(|destination| {
+                    format!(
+                        "{}:{}/{}",
+                        loaded.destination_type, destination.bucket, destination.prefix
+                    )
+                })
+                .unwrap_or_default()
+        })
+}
+
+/// Claim the folder of every table of the run, before the source is read, and give its name. A
+/// Pipeline that has committed nothing is refused a folder that is another's. One that has, and
+/// is refused the folder it would take for the first time, takes the next of its own
+/// (`data/<pipeline>/`, then `data/<folder>_<pipeline>/`).
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
+fn claim_tables(
     loaded: &clyote_core::ValidatedConfiguration,
-    folder: &str,
     run_id: &str,
     control: &mut impl clyote_core::commit::CommitControlPort,
-) -> Result<(), clyote_core::commit::RunFailure> {
+    objects: &mut impl clyote_core::execution::ObjectPort,
+) -> Result<Option<String>, clyote_core::commit::RunFailure> {
     use clyote_core::raw_names::RawFolderClaim;
+    use clyote_object_store::flat_parts::claim;
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+    let Some(destination) = loaded.plan.destination() else {
+        return Ok(None);
+    };
+    if place_refused(loaded, control) {
+        return Ok(None);
+    }
     let names = loaded.raw_names();
     let streams = names
         .iter()
@@ -439,46 +472,17 @@ fn claim_data_folder(
             home: None,
         })
         .collect::<Vec<_>>();
-    if clyote_object_store::flat_parts::published_without_home(
+    let raw_path = loaded.raw_path();
+    // Tables published before keep their folder, and it is claimed like any other.
+    let former = clyote_object_store::flat_parts::published_without_home(
         control,
         &loaded.pipeline_id,
         &streams,
         TIMEOUT,
-    ) || place_refused(loaded, control)
-    {
-        return Ok(());
-    }
-    // Pipelines that each keep their own control state meet only in the folders.
-    #[cfg(feature = "localfs")]
-    let local = match (
-        crate::flat_parts::local_base(loaded),
-        loaded.plan.destination(),
-    ) {
-        (Some(base), Some(destination)) => clyote_local::claim_data_folders(
-            &base,
-            &destination.prefix,
-            &loaded.pipeline_id,
-            folder,
-            &names,
-        ),
-        _ => Ok(()),
-    };
-    #[cfg(not(feature = "localfs"))]
-    let local: Result<(), RawFolderClaim> = Ok(());
-    // A folder of this machine that cannot be written stops any run; a marker in the control
-    // store that is out of reach stops only a Pipeline that has committed nothing.
-    let (refusal, on_disk) = match local {
-        Err(refusal) => (refusal, true),
-        Ok(()) => match clyote_core::raw_names::claim_raw_folders(
-            control,
-            &loaded.pipeline_id,
-            folder,
-            &names,
-            TIMEOUT,
-        ) {
-            Err(refusal) => (refusal, false),
-            Ok(()) => return Ok(()),
-        },
+    );
+    let primary = match loaded.new_data_folder() {
+        Some(folder) if !former => folder.to_owned(),
+        _ => raw_path.clone(),
     };
     let committed = control
         .read(
@@ -489,25 +493,98 @@ fn claim_data_folder(
         .flatten()
         .and_then(|stored| clyote_core::commit::parse_pointer_object(&stored).ok())
         .is_some_and(|pointer| !pointer.history.is_empty());
-    if committed && !(on_disk && matches!(refusal, RawFolderClaim::Unavailable)) {
-        let (why, next) = if matches!(refusal, RawFolderClaim::Unavailable) {
-            (
-                "cannot be claimed (its owner marker in the control store is out of reach)",
-                "Give the identity that access for the new folder",
-            )
-        } else {
-            (
-                "belongs to another Pipeline",
-                "Set source.alias for a folder of its own",
-            )
+    let candidates = if committed && primary != raw_path {
+        claim::candidates(&primary, &raw_path, &loaded.pipeline_id)
+    } else {
+        vec![primary.clone()]
+    };
+    #[cfg(feature = "localfs")]
+    let base = crate::flat_parts::local_base(loaded);
+    let place = control_place(loaded);
+    let claimant = claim::Claimant {
+        pipeline_id: &loaded.pipeline_id,
+        prefix: &destination.prefix,
+        control_place: &place,
+    };
+    // The folders of this machine say for themselves whose they are.
+    #[cfg(feature = "localfs")]
+    let on_machine = base.is_some();
+    #[cfg(not(feature = "localfs"))]
+    let on_machine = false;
+    let mut refused = None;
+    for folder in &candidates {
+        #[cfg(feature = "localfs")]
+        let disk = match &base {
+            Some(base) => clyote_local::claim_data_folders(
+                base,
+                &destination.prefix,
+                &loaded.pipeline_id,
+                folder,
+                &names,
+            ),
+            None => Ok(()),
         };
-        clyote_core::errln!(
-            "notice: data/{folder}/ {why}: this one keeps its tables under data/{}/. {next}.",
-            loaded.raw_path()
-        );
-        return Ok(());
+        #[cfg(not(feature = "localfs"))]
+        let disk: Result<(), RawFolderClaim> = Ok(());
+        // A folder of this machine that cannot be written stops any run; a marker that is out
+        // of reach stops only a Pipeline that has committed nothing.
+        let (refusal, unwritable) = match disk {
+            Err(refusal) => {
+                let unwritable = matches!(refusal, RawFolderClaim::Unavailable);
+                (refusal, unwritable)
+            }
+            Ok(()) => {
+                let mut none = claim::NoMarkers;
+                let mut beside = claim::Staged(&mut *objects);
+                let markers: &mut dyn claim::MarkerPort =
+                    if on_machine { &mut none } else { &mut beside };
+                match claim::claim_folder(
+                    control,
+                    markers,
+                    claimant,
+                    folder,
+                    &names,
+                    &mut |control, owner| claim::owns_nothing(control, owner, TIMEOUT),
+                    TIMEOUT,
+                ) {
+                    Ok(()) => {
+                        if folder != &primary {
+                            clyote_core::errln!(
+                                "notice: data/{primary}/ belongs to another Pipeline: this one keeps its tables under data/{folder}/. Set source.alias for a folder of its own."
+                            );
+                        }
+                        return Ok(Some(folder.clone()));
+                    }
+                    Err(refusal) => (refusal, false),
+                }
+            }
+        };
+        if matches!(refusal, RawFolderClaim::Unavailable) {
+            if committed && !unwritable {
+                clyote_core::errln!(
+                    "notice: data/{folder}/ cannot be claimed (its owner marker is out of reach): the tables stay as they are until it can. Give the identity that access."
+                );
+                return Ok(Some(folder.clone()));
+            }
+            return Err(refused_folder(loaded, run_id, folder, refusal));
+        }
+        refused.get_or_insert((folder.clone(), refusal));
     }
-    Err(refused_folder(loaded, run_id, folder, refusal))
+    let Some((folder, refusal)) = refused else {
+        return Ok(None);
+    };
+    if matches!(refusal, RawFolderClaim::Owned { .. }) {
+        let marker = names
+            .values()
+            .map(|dir| claim::delivery_marker(&destination.prefix, &folder, dir))
+            .next()
+            .unwrap_or_default();
+        clyote_core::errln!(
+            "notice: if the Pipeline that holds data/{folder}/ is gone, delete its marker and run again: {}",
+            crate::flat_parts::marker_address(loaded, &folder, &marker)
+        );
+    }
+    Err(refused_folder(loaded, run_id, &folder, refusal))
 }
 
 /// Log a folder refusal and give the run its error.

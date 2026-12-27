@@ -828,7 +828,12 @@ pub fn load_stage(
             .new_data_folder()
             .map_or_else(|| loaded.raw_path(), str::to_owned),
         loaded.raw_names().into_values().collect(),
-    );
+    )
+    .of_pipeline(crate::raw_names::ParentTables {
+        pipeline_id: loaded.pipeline_id.clone(),
+        raw_path: loaded.raw_path(),
+        streams: loaded.raw_names(),
+    });
     let mut merged: Value = serde_json::from_slice(&loaded.pipeline_bytes)
         .map_err(|_| not_found("CLY-STAGE-NOT-FOUND"))?;
     for tool in crate::transform::Tool::ALL {

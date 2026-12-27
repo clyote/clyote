@@ -40,6 +40,7 @@ use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, CommitPointer, ObjectRef, StagedListing, StreamView,
     parse_pointer_object, pointer_path, view_len, view_objects_range,
 };
+use clyote_core::raw_names::RawFolderClaim;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -793,6 +794,18 @@ pub trait PublishedObjectPort {
     ) -> Result<u64, CommitError> {
         Err(CommitError::StoreFailure)
     }
+
+    /// The owner marker of a data folder beside the tables ([`claim::delivery_marker`]): do
+    /// `op` on `name` and give what is there afterwards. `None` when nothing is there, and, the
+    /// default, for a destination that keeps no such marker.
+    fn marker(
+        &mut self,
+        _name: &str,
+        _op: clyote_core::raw_names::MarkerOp<'_>,
+        _timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        Ok(None)
+    }
 }
 
 /// A publication port chosen at run time, as a destination's type chooses it.
@@ -851,6 +864,14 @@ impl<P: PublishedObjectPort + ?Sized> PublishedObjectPort for Box<P> {
         timeout: Duration,
     ) -> Result<u64, CommitError> {
         (**self).put_create_only(name, bytes, timeout)
+    }
+    fn marker(
+        &mut self,
+        name: &str,
+        op: MarkerOp<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        (**self).marker(name, op, timeout)
     }
 }
 
@@ -928,6 +949,14 @@ impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
         clyote_core::execution::ObjectPort::put(self, name, bytes, timeout)
             .map_err(|_| CommitError::StoreFailure)
     }
+    fn marker(
+        &mut self,
+        name: &str,
+        op: MarkerOp<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        claim::create_or_read(self, name, op, timeout)
+    }
 }
 
 /// Where a pipeline publishes.
@@ -1004,10 +1033,24 @@ where
             )
             .map_err(|error| match error {
                 Failure::NameTaken => NAME_TAKEN,
+                Failure::FolderOwned => clyote_core::raw_names::RAW_FOLDER_OWNED,
                 Failure::Commit(error) => clyote_core::commit::safe_commit_error(&error),
             }),
         })
         .collect())
+}
+
+/// Whether a publication has placed `stream`: its record is there.
+pub fn has_record<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    stream: &FlatStream,
+    timeout: Duration,
+) -> bool {
+    matches!(
+        read_state(control, pipeline_id, stream, timeout),
+        Ok((_, Some(_)))
+    )
 }
 
 /// Whether a stream was published before tables had a folder of their own: its record names no
@@ -1026,9 +1069,11 @@ pub fn published_without_home<C: CommitControlPort + ?Sized>(
     })
 }
 
-/// The folder of each stream of `target`: the one its record names, and for the streams that have
-/// no record yet the folder `folder` below `data/`, when the run claimed it for all of them (see `clyote_core::raw_names::claim_raw_folders`). A pipeline
-/// already published under its own id, or under `raw/`, stays where it is.
+/// The folder of each stream of `target`: the one its record names, and for a stream that has no
+/// record yet the first of [`claim::candidates`] for `folder` that is free and claimed (`local`
+/// claims the folder of this machine). A pipeline already published under its own id, or under
+/// `raw/`, stays where it is. A stream whose claim cannot be had keeps `folder`, where the
+/// publication refuses it and records nothing.
 ///
 /// # Errors
 /// What reading the control store or listing `raw/` gives.
@@ -1037,6 +1082,7 @@ pub fn place_in_data_folder<C, D>(
     data: &mut D,
     target: FlatPartsTarget<'_>,
     folder: &str,
+    local: &mut stage_table::ClaimFolder<'_>,
     timeout: Duration,
 ) -> Result<Vec<FlatStream>, CommitError>
 where
@@ -1052,28 +1098,50 @@ where
         let (state, recorded) = read_state(control, target.pipeline_id, stream, timeout)?;
         if recorded.is_some() {
             streams[position].home = state.home;
-            continue;
+        } else {
+            new.push(position);
         }
-        let owned = clyote_core::raw_names::owns_raw_folder(
-            control,
-            target.pipeline_id,
-            &stream.key,
-            folder,
-            &stream.dir,
-            timeout,
-        );
-        if !matches!(owned, Ok(Some(true))) {
-            return Ok(streams);
-        }
-        new.push(position);
     }
-    if !new.is_empty()
-        && !published_without_home(control, target.pipeline_id, target.streams, timeout)
-        && unrecorded_area(control, data, target, timeout)? == Area::Data
+    if new.is_empty()
+        || published_without_home(control, target.pipeline_id, target.streams, timeout)
+        || unrecorded_area(control, data, target, timeout)? != Area::Data
     {
-        for position in new {
-            streams[position].home = Some(folder.to_owned());
+        return Ok(streams);
+    }
+    let claimant = claim::Claimant {
+        pipeline_id: target.pipeline_id,
+        prefix: target.prefix,
+        control_place: "",
+    };
+    for position in new {
+        let stream = &target.streams[position];
+        let names = BTreeMap::from([(stream.key.clone(), stream.dir.clone())]);
+        let mut chosen = folder.to_owned();
+        for candidate in claim::candidates(folder, target.raw_path, target.pipeline_id) {
+            let claimed = local(target.pipeline_id, &candidate, &names).and_then(|()| {
+                claim::claim_folder(
+                    control,
+                    &mut claim::Published(&mut *data),
+                    claimant,
+                    &candidate,
+                    &names,
+                    &mut |_, _| false,
+                    timeout,
+                )
+            });
+            match claimed {
+                Ok(()) => {
+                    chosen = candidate;
+                    break;
+                }
+                Err(RawFolderClaim::Unavailable) => {
+                    chosen = candidate;
+                    break;
+                }
+                Err(_) => {}
+            }
         }
+        streams[position].home = (chosen != target.raw_path).then_some(chosen);
     }
     Ok(streams)
 }
@@ -1216,6 +1284,8 @@ pub const NAME_TAKEN: &str = "published_name_taken";
 enum Failure {
     /// A published name holds other bytes; it is never overwritten.
     NameTaken,
+    /// The folder is another Pipeline's or stream's: nothing is written there.
+    FolderOwned,
     Commit(CommitError),
 }
 
@@ -1298,6 +1368,31 @@ where
                 Some(_) => Err(CommitError::ConcurrentModification.into()),
                 None => Err(Failure::NameTaken),
             };
+        }
+    }
+    // Whatever is written is claimed first, and a folder of another owner is never written.
+    let names = BTreeMap::from([(stream.key.clone(), stream.dir.clone())]);
+    let claimed = claim::claim_folder(
+        control,
+        &mut claim::Published(&mut *data),
+        claim::Claimant {
+            pipeline_id: target.pipeline_id,
+            prefix: target.prefix,
+            control_place: "",
+        },
+        state.home.as_deref().unwrap_or(target.raw_path),
+        &names,
+        &mut |_, _| false,
+        timeout,
+    );
+    match claimed {
+        Ok(()) => {}
+        // A record says the folder was written by this stream: an identity that may not reach
+        // the markers goes on as it did before there were any.
+        Err(RawFolderClaim::Unavailable) if expected.is_some() => {}
+        Err(RawFolderClaim::Unavailable) => return Err(CommitError::StoreFailure.into()),
+        Err(RawFolderClaim::Owned { .. } | RawFolderClaim::LetterCase { .. }) => {
+            return Err(Failure::FolderOwned);
         }
     }
     let empty = StreamView {
@@ -1610,6 +1705,7 @@ where
     })
 }
 
+pub mod claim;
 pub mod compaction;
 pub mod prune;
 pub mod stage_table;

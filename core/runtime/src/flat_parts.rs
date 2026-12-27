@@ -103,6 +103,15 @@ impl<O> AbortAfterUpload<O> {
 impl<O: clyote_core::execution::ObjectPort> clyote_core::execution::ObjectPort
     for AbortAfterUpload<O>
 {
+    fn marker(
+        &mut self,
+        path: &str,
+        op: clyote_core::raw_names::MarkerOp<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, clyote_core::execution::ExecutionError> {
+        self.inner.marker(path, op, timeout)
+    }
+
     fn put(
         &mut self,
         path: &str,
@@ -314,6 +323,27 @@ fn uri_root(loaded: &ValidatedConfiguration) -> String {
             clyote_core::destinations::object_uri(&loaded.destination_type, &destination.bucket, "")
         })
         .unwrap_or_default()
+}
+
+/// The address of the owner marker of the folder `folder`: the object `marker` of the delivery
+/// bucket, or on this machine the folder that holds `.owner.json`.
+pub(crate) fn marker_address(
+    loaded: &ValidatedConfiguration,
+    folder: &str,
+    marker: &str,
+) -> String {
+    #[cfg(feature = "localfs")]
+    if let (Some(base), Some(destination)) = (local_base(loaded), loaded.plan.destination()) {
+        let table = published_prefix(&destination.prefix, Area::Data, folder, "_");
+        let parent = base.join(table);
+        return format!(
+            "the .owner.json files under {}",
+            parent.parent().unwrap_or(parent.as_path()).display()
+        );
+    }
+    #[cfg(not(feature = "localfs"))]
+    let _ = folder;
+    format!("{}{marker}", uri_root(loaded))
 }
 
 /// The store the publication copies in: the destination's bucket, or the folders of a local
@@ -589,6 +619,24 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
     )
 }
 
+/// Claims a folder of this machine, where Pipelines that each keep their own control state
+/// meet. `base` is `None` for a destination that has no folders of its own.
+fn disk_claim<'a>(
+    base: Option<&'a std::path::Path>,
+    prefix: &'a str,
+) -> impl FnMut(&str, &str, &std::collections::BTreeMap<String, String>) -> Result<(), RawFolderClaim> + 'a
+{
+    move |pipeline_id, folder, names| {
+        #[cfg(feature = "localfs")]
+        if let Some(base) = base {
+            return clyote_local::claim_data_folders(base, prefix, pipeline_id, folder, names);
+        }
+        #[cfg(not(feature = "localfs"))]
+        let _ = (base, prefix, pipeline_id, folder, names);
+        Ok(())
+    }
+}
+
 /// Set the folder of each stream of `target` that is the table of a stage (`home`), claiming it at
 /// its first publication.
 fn place_tables(
@@ -607,25 +655,7 @@ fn place_tables(
         prefix: target.prefix,
         raw_path: target.raw_path,
     };
-    let mut claim = |pipeline_id: &str,
-                     raw_path: &str,
-                     names: &std::collections::BTreeMap<String, String>|
-     -> Result<(), RawFolderClaim> {
-        // Pipelines that each keep their own control state meet only in the folders.
-        #[cfg(feature = "localfs")]
-        if let Some(base) = base {
-            return clyote_local::claim_data_folders(
-                base,
-                target.prefix,
-                pipeline_id,
-                raw_path,
-                names,
-            );
-        }
-        #[cfg(not(feature = "localfs"))]
-        let _ = (base, pipeline_id, raw_path, names);
-        Ok(())
-    };
+    let mut claim = disk_claim(base, target.prefix);
     for stream in &mut streams {
         place_stage_table(control, data, run, stream, home, &mut claim, TIMEOUT)?;
     }
@@ -646,8 +676,15 @@ fn publish_view(
     run_id: &str,
 ) -> AfterCommit {
     let placed = match folder.filter(|_| home.is_none()) {
-        Some(folder) => place_in_data_folder(control, data, target, folder, TIMEOUT)
-            .map_err(|error| clyote_core::commit::safe_commit_error(&error)),
+        Some(folder) => place_in_data_folder(
+            control,
+            data,
+            target,
+            folder,
+            &mut disk_claim(base, target.prefix),
+            TIMEOUT,
+        )
+        .map_err(|error| clyote_core::commit::safe_commit_error(&error)),
         None => place_tables(control, data, target, home, base),
     };
     let streams = match placed {

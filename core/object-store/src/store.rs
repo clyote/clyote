@@ -403,6 +403,22 @@ impl<C: StorageClient> ObjectStore<C> {
 const VERIFY_RESERVE: Duration = Duration::from_secs(10);
 
 impl<C: StorageClient> ObjectPort for ObjectStore<C> {
+    fn marker(
+        &mut self,
+        path: &str,
+        op: clyote_core::raw_names::MarkerOp<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, ExecutionError> {
+        crate::flat_parts::claim::MarkerPort::marker(
+            &mut crate::flat_parts::claim::Published(self),
+            path,
+            data,
+            replace,
+            timeout,
+        )
+        .map_err(|_| ExecutionError::Sink)
+    }
+
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn clyote_core::execution::FileSinkProvider>> {
         self.file_sinks.clone()
     }

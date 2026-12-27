@@ -51,6 +51,15 @@ struct SupervisedObjectPort<'a, O> {
 }
 
 impl<O: ObjectPort> ObjectPort for SupervisedObjectPort<'_, O> {
+    fn marker(
+        &mut self,
+        path: &str,
+        op: clyote_core::raw_names::MarkerOp<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, ExecutionError> {
+        self.inner.marker(path, op, timeout)
+    }
+
     fn put(&mut self, path: &str, data: Vec<u8>, timeout: Duration) -> Result<u64, ExecutionError> {
         let timeout = self.progress.bound_write_timeout(timeout)?;
         self.inner.put(path, data, timeout)

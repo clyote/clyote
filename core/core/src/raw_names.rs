@@ -34,6 +34,18 @@ pub struct StageHome {
     taken: BTreeSet<String>,
     /// The folder names, in lower case, of the stage's own tables.
     own: BTreeSet<String>,
+    parent: Option<ParentTables>,
+}
+
+/// The extraction whose tables a stage's lie beside: where its records say its tables really are,
+/// which may not be the folder a new table would take.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParentTables {
+    pub pipeline_id: String,
+    /// Where its tables lie when its record names no folder of their own.
+    pub raw_path: String,
+    /// The stream key and table folder of each of its streams.
+    pub streams: BTreeMap<String, String>,
 }
 
 impl StageHome {
@@ -51,7 +63,26 @@ impl StageHome {
             stage_id: stage_id.into(),
             taken: taken.into_iter().map(lower).collect(),
             own: own.into_iter().map(lower).collect(),
+            parent: None,
         }
+    }
+
+    /// The same home, knowing whose tables these lie beside.
+    #[must_use]
+    pub fn of_pipeline(mut self, parent: ParentTables) -> Self {
+        self.parent = Some(parent);
+        self
+    }
+
+    pub fn parent(&self) -> Option<&ParentTables> {
+        self.parent.as_ref()
+    }
+
+    /// The same home beside the folder `folder`.
+    #[must_use]
+    pub fn beside_folder(mut self, folder: impl Into<String>) -> Self {
+        self.raw_path = folder.into();
+        self
     }
 
     /// The stage id.
@@ -293,6 +324,16 @@ pub fn owns_raw_folder(
     Ok(Some(
         owner == serde_json::json!({"pipeline_id": pipeline_id, "stream": stream}),
     ))
+}
+
+/// What to do with the owner marker that lies beside the tables.
+#[derive(Clone, Copy, Debug)]
+pub enum MarkerOp<'a> {
+    Read,
+    /// Write these bytes only when nothing is there.
+    Create(&'a [u8]),
+    /// Write these bytes over what is there.
+    Replace(&'a [u8]),
 }
 
 /// Claim each `(stream key, raw name)` of `pipeline_id` under `raw_path`, before the run writes:

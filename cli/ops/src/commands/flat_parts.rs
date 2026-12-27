@@ -259,13 +259,20 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
         clyote_gcs_client::GoogleStorageClient::default(),
     );
     let placed = match loaded.new_data_folder() {
-        Some(folder) => place_in_data_folder(&mut control, &mut data, target, folder, TIMEOUT)
-            .map_err(|error| {
-                fail(
-                    args.json,
-                    clyote_runtime::exit::operator_commit_error(&error),
-                )
-            })?,
+        Some(folder) => place_in_data_folder(
+            &mut control,
+            &mut data,
+            target,
+            folder,
+            &mut |_, _, _| Ok(()),
+            TIMEOUT,
+        )
+        .map_err(|error| {
+            fail(
+                args.json,
+                clyote_runtime::exit::operator_commit_error(&error),
+            )
+        })?,
         None => target.streams.to_vec(),
     };
     let target = FlatPartsTarget {
