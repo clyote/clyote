@@ -18,6 +18,8 @@ be read:
   says so. A new Pipeline is refused before it reads the source: give one of the two a `source.alias`.
 - **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
   files keep their names. A reader that matches `part-*` finds none of the new ones: match by extension.
+- **Domain events follow the tables.** With `output.events`, the events of a run go out after its rows are in
+  `data/`, as they already did with `layout: flat_parts`.
 - **`s3` and `azure_blob` need more access**: read what was staged and write under `data/`.
 - **A `gcs` identity limited to folders needs two more**: `data/<source>/` and `_clyote/control/owners/<source>/`
   (`<source>` or the `source.alias`). Without them a new Pipeline is refused (`raw_folder_claim_unavailable`), and

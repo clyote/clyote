@@ -465,16 +465,20 @@ fn claim_data_folder(
     };
     #[cfg(not(feature = "localfs"))]
     let local: Result<(), RawFolderClaim> = Ok(());
-    let Err(refusal) = local.and_then(|()| {
-        clyote_core::raw_names::claim_raw_folders(
+    // A folder of this machine that cannot be written stops any run; a marker in the control
+    // store that is out of reach stops only a Pipeline that has committed nothing.
+    let (refusal, on_disk) = match local {
+        Err(refusal) => (refusal, true),
+        Ok(()) => match clyote_core::raw_names::claim_raw_folders(
             control,
             &loaded.pipeline_id,
             folder,
             &names,
             TIMEOUT,
-        )
-    }) else {
-        return Ok(());
+        ) {
+            Err(refusal) => (refusal, false),
+            Ok(()) => return Ok(()),
+        },
     };
     let committed = control
         .read(
@@ -485,7 +489,7 @@ fn claim_data_folder(
         .flatten()
         .and_then(|stored| clyote_core::commit::parse_pointer_object(&stored).ok())
         .is_some_and(|pointer| !pointer.history.is_empty());
-    if committed {
+    if committed && !(on_disk && matches!(refusal, RawFolderClaim::Unavailable)) {
         let (why, next) = if matches!(refusal, RawFolderClaim::Unavailable) {
             (
                 "cannot be claimed (its owner marker in the control store is out of reach)",
