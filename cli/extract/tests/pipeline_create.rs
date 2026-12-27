@@ -409,11 +409,12 @@ fn every_missing_required_value_is_named_with_its_flag() {
     for expected in [
         "--source-value start_date=VALUE",
         "--destination-value bucket=VALUE",
-        "--destination-value format=VALUE, one of avro, parquet, csv, orc or jsonl",
     ] {
         assert!(text.contains(expected), "{expected} missing from: {text}");
     }
-    assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 3, "{text}");
+    // The format is the one the destination suggests.
+    assert!(!text.contains("format=VALUE"), "{text}");
+    assert_eq!(text.matches("CLY-VALUE-REQUIRED").count(), 2, "{text}");
     assert!(!workspace.repo().join("pipelines").exists());
     // With --json the list has the shape of `show manifest --json` values.
     let output = workspace.create(&[
@@ -427,7 +428,7 @@ fn every_missing_required_value_is_named_with_its_flag() {
     ]);
     let text = refused(&output);
     let diagnostics: Vec<Value> = serde_json::from_str(&text).unwrap();
-    assert_eq!(diagnostics.len(), 3, "{text}");
+    assert_eq!(diagnostics.len(), 2, "{text}");
     let first = &diagnostics[0];
     assert_eq!(first["code"], "CLY-VALUE-REQUIRED");
     assert_eq!(first["value"]["name"], "start_date");
