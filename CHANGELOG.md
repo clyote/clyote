@@ -22,7 +22,10 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 ### Changed
 
 - `create pipeline` and `create manifest` without `--dir`, outside a project, write into your own folder, `~/.clyote` (or `CLYOTE_CONFIG_DIR`), and say so. They wrote into the current directory before. In a project, and with `--dir`, nothing changes. To start a project in an empty directory, give `--dir .` ([where `create` writes](docs/reference/cli.md#where-create-writes)).
-- `create pipeline --yes` with no `--destination` writes to `local` and says so; it wrote a Pipeline with no destination, which `run` and most commands refuse. `--destination none` writes one without.
+- `create pipeline --yes` with no `--destination` writes to `local` and says so; it wrote a Pipeline with no destination, which `run` and most commands refuse. `--destination none` writes one without. The MCP tool `create_pipeline` is as before: with no `destination` it writes none, and its reply says how to set `local`.
+- The key asked for while `create pipeline` drafts a source is asked as every other: it is saved in `.env` only on a yes; it was written there without being asked.
+- `--dir ~/.clyote` is your own folder, as saying nothing outside a project: the files are in its `config/`.
+- `run` with no name, `validate` and every command that takes the only Pipeline look at one place, as `run --all` does.
 - The `.env` of the project is always read, whatever the destination and wherever the run's state is kept; it was read only with `--dotenv` when the state was not on this machine. `--dotenv` and `CLYOTE_DOTENV=always` are accepted and change nothing. `serve` still never reads it, and `CLYOTE_DOTENV=off` still keeps every command from it ([secrets from `.env`](docs/reference/cli.md#secrets-from-env)).
 
 ### Fixed

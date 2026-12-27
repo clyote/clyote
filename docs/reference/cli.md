@@ -117,6 +117,7 @@ one file. The folder wins over the file of its name. A file there that is not a 
 under the configuration directory every `.yaml`, `.yml` and `.json` file has one.
 
 With no argument and exactly one pipeline, the command uses it and says which; `query` always takes the name.
+With no argument, one place is looked at: the project you are in, or, outside one, the configuration directory.
 
 ### Parts of a pipeline
 
@@ -179,7 +180,7 @@ The word after `validate` says what is checked. A value that is a file is checke
 | `clyote validate pipeline [pipeline]` | The Pipeline with the source, destination and stages it names. With no name, the only pipeline. |
 | `clyote validate manifest [manifest]` | The manifest alone, by its id under `manifests/` or its file. With no name, the only manifest. What needs a pipeline's values, such as templates that read `config`, and requests to the source are not checked, and the output says so. |
 | `clyote validate project <file>` | The serve project and every Pipeline it lists. |
-| `clyote validate` | Every pipeline and every manifest of the project and of the configuration directory. A serve project is checked by its file only. |
+| `clyote validate` | Every pipeline and every manifest of the project you are in, or, outside one, of the configuration directory. A serve project is checked by its file only. |
 
 For a Pipeline with [`record_as`](record-as.md) `json` or `flat`, `validate pipeline` adds one line for each stream, such as `orders: record as flat, 5 columns, 2 objects opened`, and `--json` has `record_as`. `show destination <name> --json` shows the values of `record_as` the destination takes.
 
@@ -287,6 +288,9 @@ keep their own, and `export` reports as `clyote ops`. `sample`, `check` and `lis
    for goes to `~/.clyote/.env`. No `README.md`, `.gitattributes` or `.gitignore` is written there. The command
    says so first: `Created in ~/.clyote (no project here). For a project in this folder, add --dir .`
 
+`--dir ~/.clyote` (or the folder `CLYOTE_CONFIG_DIR` names) is that place too, whatever folder you are in:
+the files are in its `config/`.
+
 To start a project in an empty directory, give `--dir .`. `list`, `show`, `remove`, `detect pagination` and
 `infer schema` choose the folder by the same rule. `create stage` writes beside the Pipeline it changes.
 With a [config location](#config-location), `create` is refused as before.
@@ -310,11 +314,11 @@ data). It writes the files only at the end, so a failure or an interrupt leaves 
 which file is the source and which one connects it.
 
 An API that takes a key is read with it in the same run. When the variable that holds the key is not set,
-the command asks for the key, without showing what is typed, and writes it to the project's `.env`, which
-it adds to `.gitignore` at once; or, on Enter, it waits while you put the line there yourself (`skip`
-writes the manifest without reading the API). Windows has the second way only. A key written this way
-stays in `.env` if a later step fails. Without a terminal, with `--yes` or with `--plan`, nothing is
-asked and the API is not read.
+the command asks for the key as [any command does](#a-key-that-is-missing): it is not shown, and it is
+written to `.env`, which Git ignores, only when you say so. A key saved this way stays in `.env` if a later
+step fails. Enter goes on without it: the manifest is written and the API is not read. On Windows nothing
+is asked: set the variable first. Without a terminal, with `--yes` or with `--plan`, nothing is asked and
+the API is not read.
 
 At a terminal a question shows the values a setting allows and, in brackets, the one the destination
 suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
