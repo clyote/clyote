@@ -55,7 +55,7 @@ The agent writes the SQL and the answer. Clyote returns the rows, and says when 
 
 | Option | Meaning |
 |---|---|
-| `--workdir DIR` | The working directory, by default the current one. Every path a tool receives, and every document a pipeline links, must be inside it. It is never the home directory or `/`. Required with `--allow-effects`. |
+| `--workdir DIR` | The working directory, by default the current one. Every path a tool receives, and every document a pipeline links, must be inside it. It is never the home directory or `/`. A path that starts with `~` is refused: write it in full. Required with `--allow-effects`. |
 | `--allow-effects` | Offer tools with effects, including Pipeline creation, stage addition (`create_stage`), runs and state changes. Requires `--workdir` and `--audit-log`. |
 | `--audit-log FILE` | Append one JSON line to `FILE` for every tool call. Required with `--allow-effects`; optional without it. A relative path is read from `--workdir`. The server refuses a log inside `--workdir` or inside a path an allow-list names (`CLY-MCP-AUDIT-LOG-EXPOSED`). See [The guard](#the-guard). |
 | `--allow-pipeline PATH` | Let a tool load only this Pipeline document, a path from `--workdir`. Repeatable. Without one, any Pipeline inside `--workdir`. |

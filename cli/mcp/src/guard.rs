@@ -22,7 +22,8 @@ use clyote_runtime::config_location::Location;
 use serde_json::Value;
 
 use crate::confine::{
-    ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, stage_destinations,
+    ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, not_from_home,
+    stage_destinations,
 };
 #[cfg(test)]
 use crate::places::within;
@@ -509,6 +510,7 @@ pub(crate) fn confirmed(
 /// is for the operator, and a tool must not read it back or point a command at it. Start-up keeps
 /// the log outside the working directory, so a path that reaches it has passed through a link.
 fn not_the_audit_log(server: &Server, text: &str, argument: &str) -> Result<(), Refusal> {
+    not_from_home(text, argument)?;
     let Some(audit) = &server.audit else {
         return Ok(());
     };

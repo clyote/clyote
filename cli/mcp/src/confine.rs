@@ -210,6 +210,18 @@ pub(crate) fn too_broad(root: &Path, home: Option<&Path>) -> bool {
             .is_some_and(|home| home == root)
 }
 
+/// A path that starts with `~` is refused: write it in full.
+pub(crate) fn not_from_home(text: &str, argument: &str) -> Result<(), Refusal> {
+    if text.starts_with('~') {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            argument,
+            "A path that starts with `~` is refused: write it in full.",
+        ));
+    }
+    Ok(())
+}
+
 /// `refusal` of the `path` of a destination, naming that path. A secret or an address, which can
 /// hold a password, is not repeated.
 fn named_destination(mut refusal: Refusal, section: &str, path: &str) -> Refusal {
@@ -314,6 +326,7 @@ impl Workdir {
                 "A path is a non-empty string.",
             ));
         }
+        not_from_home(text, argument)?;
         // A storage or web address is no path of the working directory.
         if text.contains("://") {
             return Err(outside());
@@ -748,6 +761,17 @@ mod tests {
 
     fn code(result: Result<impl std::fmt::Debug, Refusal>) -> &'static str {
         result.unwrap_err().code
+    }
+
+    #[test]
+    fn a_path_that_starts_with_a_tilde_is_refused() {
+        let (_dir, workdir) = sandbox("tilde");
+        for text in ["~", "~/x.duckdb", "~data.duckdb"] {
+            let refusal = workdir.inside(workdir.root(), text, "/p").unwrap_err();
+            assert_eq!(refusal.code, ARGUMENT_INVALID, "{text}");
+            assert!(refusal.message.contains("write it in full"), "{text}");
+        }
+        assert!(workdir.inside(workdir.root(), "data/~x", "/p").is_ok());
     }
 
     #[test]
