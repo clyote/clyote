@@ -363,7 +363,7 @@ pub fn place_of(pipeline: Option<&Path>) -> Result<Place, Refusal> {
                 |found| Refusal::new(found.code, format!("settings.yaml: {}", found.message)),
             )
         })?,
-        None => own_folder().and_then(|own| clyote_core::settings::of_folder(&own).ok().flatten()),
+        None => own_folder().and_then(|own| own_settings(&own)),
     };
     place_in(
         pipeline.as_deref(),
@@ -372,6 +372,13 @@ pub fn place_of(pipeline: Option<&Path>) -> Result<Place, Refusal> {
         own_folder().as_deref(),
         crate::cli::started_by_mcp(),
     )
+}
+
+/// The `settings.yaml` of the user's own folder `own`: in `config/`, as for a Pipeline there.
+fn own_settings(own: &Path) -> Option<Settings> {
+    clyote_core::settings::of_folder(&own.join("config"))
+        .ok()
+        .flatten()
 }
 
 fn place_in(

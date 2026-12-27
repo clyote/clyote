@@ -781,3 +781,17 @@ fn a_folder_is_closed_from_the_start_and_a_key_being_switched_is_not_swept() {
     finishing.join().unwrap().unwrap();
     assert_eq!(in_use(&scratch).unwrap().folder, next);
 }
+
+#[test]
+fn the_days_of_a_source_are_those_of_the_settings_in_config() {
+    let scratch = Scratch::new();
+    let config = scratch.0.join("config");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("settings.yaml"),
+        "api_version: clyote/v1\nkind: settings\nsample:\n  keep_days: 2\n",
+    )
+    .unwrap();
+    let settings = own_settings(&scratch.0).expect("the settings of the own folder");
+    assert_eq!(settings.sample_keep_days(), Some(2));
+}
