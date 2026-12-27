@@ -231,10 +231,7 @@ pub(super) fn from_current_folder(kind: &str, project: &Path, block: &mut Block)
 /// A sample writes the values down, so none holds a user or a password.
 pub(super) fn check_addresses(block: &Block) -> Result<(), Vec<Problem>> {
     for (name, value) in &block.config {
-        let holds = value.as_str().is_some_and(|text| {
-            text.contains("://") && clyote_core::authoring::address_holds_credential(text)
-        });
-        if holds {
+        if holds_credential(value) {
             return Err(vec![Problem::new(
                 "CLY-VALUE-INVALID",
                 "pipeline",
@@ -246,6 +243,18 @@ pub(super) fn check_addresses(block: &Block) -> Result<(), Vec<Problem>> {
         }
     }
     Ok(())
+}
+
+/// Whether `value`, or a text anywhere in it, is an address with a user or a password.
+fn holds_credential(value: &Value) -> bool {
+    match value {
+        Value::String(text) => {
+            text.contains("://") && clyote_core::authoring::address_holds_credential(text)
+        }
+        Value::Array(items) => items.iter().any(holds_credential),
+        Value::Object(fields) => fields.values().any(holds_credential),
+        _ => false,
+    }
 }
 
 /// What a sample of the same source was given, which the questions offer as their defaults.

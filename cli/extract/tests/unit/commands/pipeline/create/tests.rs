@@ -2100,3 +2100,23 @@ fn a_destination_typed_wrong_names_the_one_it_is_near() {
         "CLY-MANIFEST-NOT-FOUND [destination] No destination has this id: run `clyote list destinations` to see the ids. Did you mean duckdb? at /extract/destination"
     );
 }
+
+#[test]
+fn a_credential_inside_a_value_is_refused_like_one_at_the_top() {
+    let address = "https://me:pw@api.invalid/v1";
+    for value in [
+        serde_json::json!(address),
+        serde_json::json!({ "url": address }),
+        serde_json::json!({ "hosts": [{ "url": address }] }),
+        serde_json::json!(["https://api.invalid", address]),
+    ] {
+        let mut block = super::flags::Block::default();
+        block.config.insert("server".to_owned(), value.clone());
+        assert!(alone::check_addresses(&block).is_err(), "{value}");
+        block.config.insert(
+            "server".to_owned(),
+            serde_json::json!({ "url": "https://api.invalid/v1", "hosts": [1] }),
+        );
+        assert!(alone::check_addresses(&block).is_ok());
+    }
+}
