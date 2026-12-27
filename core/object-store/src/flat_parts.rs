@@ -273,298 +273,6 @@ pub fn published_prefix(prefix: &str, area: Area, raw_path: &str, dir: &str) -> 
     }
 }
 
-/// The published name of a zero-row Parquet part at `number`: under the stream prefix, and
-/// under `dt=1970-01-01/` when the stream is date-partitioned so Hive-partitioned readers match it.
-pub fn empty_part_name(stream_prefix: &str, partitioned: bool, run: &str, number: u64) -> String {
-    let day = if partitioned {
-        format!("{DAY_KEY}={EMPTY_PARTITION_DAY}/")
-    } else {
-        String::new()
-    };
-    format!("{stream_prefix}{day}{run}-{number:0SEQUENCE_DIGITS$}.parquet")
-}
-
-/// The published name of a committed object at `number` within its folder: under the stream prefix,
-/// its day directory when it was staged under one, and its own extension.
-pub fn part_name(
-    stream_prefix: &str,
-    staged: &str,
-    run: &str,
-    number: u64,
-) -> Result<String, CommitError> {
-    let folder = staged_folder(staged)?;
-    let extension = staged_extension(staged)?;
-    let day = if folder.is_empty() {
-        String::new()
-    } else {
-        format!("{DAY_KEY}={folder}/")
-    };
-    Ok(format!(
-        "{stream_prefix}{day}{run}-{number:0SEQUENCE_DIGITS$}.{extension}"
-    ))
-}
-
-/// The folder a staged object publishes into, below the stream prefix: its day (`YYYY-MM-DD`), or
-/// the empty string for an object staged without a day, which lies in the stream's root.
-pub(crate) fn staged_folder(staged: &str) -> Result<String, CommitError> {
-    let mut segments = staged.rsplit('/');
-    segments.next().ok_or(CommitError::InvalidPointer)?;
-    match segments
-        .next()
-        .and_then(|dir| dir.strip_prefix(STAGED_DAY_PREFIX))
-    {
-        Some(day) if valid_day(day) => Ok(day.to_owned()),
-        Some(_) => Err(CommitError::InvalidPointer),
-        None => Ok(String::new()),
-    }
-}
-
-/// The extension of a staged object, which must be one this layout publishes.
-fn staged_extension(staged: &str) -> Result<&str, CommitError> {
-    let file = staged
-        .rsplit('/')
-        .next()
-        .ok_or(CommitError::InvalidPointer)?;
-    file.rsplit_once('.')
-        .map(|(_, extension)| extension)
-        .filter(|extension| matches!(*extension, "avro" | "parquet" | "csv" | "orc" | "jsonl"))
-        .ok_or(CommitError::InvalidPointer)
-}
-
-/// The number a folder takes next: its entry in `counters`, or zero for a folder with none.
-fn counter(counters: &BTreeMap<String, u64>, folder: &str) -> u64 {
-    counters.get(folder).copied().unwrap_or(0)
-}
-
-/// Takes the next number of `folder` and advances its counter.
-fn take_number(counters: &mut BTreeMap<String, u64>, folder: &str) -> Result<u64, CommitError> {
-    let number = counter(counters, folder);
-    let next = number.checked_add(1).ok_or(CommitError::InvalidManifest)?;
-    counters.insert(folder.to_owned(), next);
-    Ok(number)
-}
-
-/// Numbers one window of a list in view order: each object takes the next number of its folder,
-/// and a folder new to the list records the number its first object takes in `first`.
-fn number_objects(
-    counters: &mut BTreeMap<String, u64>,
-    first: &mut BTreeMap<String, u64>,
-    objects: &[ObjectRef],
-) -> Result<(), CommitError> {
-    for object in objects {
-        let folder = staged_folder(&object.path)?;
-        let number = take_number(counters, &folder)?;
-        first.entry(folder).or_insert(number);
-    }
-    Ok(())
-}
-
-pub(crate) fn valid_day(day: &str) -> bool {
-    let bytes = day.as_bytes();
-    bytes.len() == 10
-        && bytes.iter().enumerate().all(|(index, byte)| match index {
-            4 | 7 => *byte == b'-',
-            _ => byte.is_ascii_digit(),
-        })
-}
-
-/// A published name under a stream prefix: its day directory, its number and its extension.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PublishedName {
-    pub day: Option<String>,
-    pub number: u64,
-    pub extension: String,
-}
-
-impl PublishedName {
-    /// The folder the name lies in: its day, or the empty string for the stream's root.
-    pub(crate) fn folder(&self) -> String {
-        self.day.clone().unwrap_or_default()
-    }
-}
-
-/// The parts of a published name under `stream_prefix`, when it is one this layout writes:
-/// `[dt=D/]part-<number>.<ext>`. Prune and the retirement of a replaced list use it; a compacted
-/// file is named by the compaction record instead, and any other name is left alone.
-pub fn published_name(stream_prefix: &str, name: &str) -> Option<PublishedName> {
-    let rest = name.strip_prefix(stream_prefix)?;
-    let (day, file) = match rest.split_once('/') {
-        Some((day, file)) => (
-            Some(
-                day.strip_prefix(DAY_KEY)
-                    .and_then(|day| day.strip_prefix('='))
-                    .filter(|day| valid_day(day))?
-                    .to_owned(),
-            ),
-            file,
-        ),
-        None => (None, rest),
-    };
-    let (stem, extension) = file.rsplit_once('.')?;
-    if !matches!(extension, "avro" | "parquet" | "csv" | "orc" | "jsonl") {
-        return None;
-    }
-    let sequence = |digits: &str, least: usize| {
-        (digits.len() >= least && digits.bytes().all(|byte| byte.is_ascii_digit()))
-            .then(|| digits.parse::<u64>().ok())
-            .flatten()
-    };
-    let number = match stem.strip_prefix("part-") {
-        Some(digits) => sequence(digits, EARLIER_SEQUENCE_DIGITS)?,
-        None => {
-            let (run, digits) = stem.rsplit_once('-')?;
-            names_a_run(run).then_some(())?;
-            sequence(digits, SEQUENCE_DIGITS)?
-        }
-    };
-    Some(PublishedName {
-        day,
-        number,
-        extension: extension.to_owned(),
-    })
-}
-
-/// The hexadecimal or other characters of a run id that a file name carries.
-const RUN_ID_CHARS: usize = 8;
-
-/// The length of the start of a run as a file name spells it, `20261227T130050Z`.
-const STAMP_CHARS: usize = 16;
-
-/// Whether `text` is the `<UTC start>-<run>` part of a file name.
-fn names_a_run(text: &str) -> bool {
-    let Some((stamp, run)) = text.split_at_checked(STAMP_CHARS) else {
-        return false;
-    };
-    stamp
-        .bytes()
-        .enumerate()
-        .all(|(position, byte)| match position {
-            8 => byte == b'T',
-            15 => byte == b'Z',
-            _ => byte.is_ascii_digit(),
-        })
-        && run
-            .strip_prefix('-')
-            .is_some_and(|run| !run.is_empty() && run.chars().count() <= RUN_ID_CHARS)
-}
-
-/// `20261227T130050Z` from a time (`2026-12-27T13:00:50.1Z`).
-fn stamp(started: &str) -> Option<String> {
-    let stamp = started
-        .get(..19)?
-        .chars()
-        .filter(|character| !matches!(character, '-' | ':'))
-        .chain(['Z'])
-        .collect::<String>();
-    names_a_run(&format!("{stamp}-r")).then_some(stamp)
-}
-
-/// The run and attempt that staged the object at `path`.
-fn staged_by(pipeline_id: &str, path: &str) -> Option<(String, String)> {
-    let segments = path.split('/').collect::<Vec<_>>();
-    segments
-        .windows(5)
-        .find(|window| {
-            window[0] == clyote_core::commit::hidden_area::HIDDEN_AREA
-                && window[1] == "staging"
-                && window[2] == pipeline_id
-        })
-        .map(|window| (window[3].to_owned(), window[4].to_owned()))
-}
-
-/// When the run `run` started, as the pointer holds it while the run is active and as its records
-/// hold it after. Never the clock.
-fn started<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    pipeline_id: &str,
-    pointer: &CommitPointer,
-    (run, attempt): &(String, String),
-    timeout: Duration,
-) -> Result<Option<String>, CommitError> {
-    let active = pointer
-        .active_run
-        .as_ref()
-        .filter(|active| active.run_id == *run && active.attempt_id == *attempt)
-        .and_then(|active| active.created_at)
-        .and_then(|created| stamp(&created.format("%Y-%m-%dT%H:%M:%S").to_string()));
-    if active.is_some() {
-        return Ok(active);
-    }
-    for area in ["commits", "outcomes", "maintenance"] {
-        let path = format!("{area}/{pipeline_id}/{run}/{attempt}.json");
-        let recorded = control.read(&path, timeout)?.and_then(|record| {
-            let record: Value = serde_json::from_slice(&record.bytes).ok()?;
-            stamp(record.get("created_at")?.as_str()?)
-        });
-        if recorded.is_some() {
-            return Ok(recorded);
-        }
-    }
-    Ok(None)
-}
-
-/// The key and the `<UTC start>-<run>` label of the files of the run that staged `staged`; for a
-/// path that names no run, and for no object (the zero-row part), of the newest commit that holds
-/// it. A label the record holds already is the one, so an object keeps its name.
-fn label_of<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    pipeline_id: &str,
-    pointer: &CommitPointer,
-    labels: &BTreeMap<String, String>,
-    staged: Option<&str>,
-    timeout: Duration,
-) -> Result<(String, String), CommitError> {
-    let committed = || {
-        pointer
-            .history
-            .iter()
-            .rev()
-            .find(|entry| {
-                staged.is_none_or(|path| entry.objects.iter().any(|object| object.path == path))
-            })
-            .map(|entry| (entry.run_id.clone(), entry.attempt_id.clone()))
-    };
-    let run = staged
-        .and_then(|path| staged_by(pipeline_id, path))
-        .or_else(committed)
-        .ok_or(CommitError::InvalidPointer)?;
-    let key = format!("{}/{}", run.0, run.1);
-    if let Some(label) = labels.get(&key) {
-        return Ok((key, label.clone()));
-    }
-    let mut stamp = started(control, pipeline_id, pointer, &run, timeout)?;
-    if stamp.is_none()
-        && let Some(committed) = committed().filter(|committed| *committed != run)
-    {
-        stamp = started(control, pipeline_id, pointer, &committed, timeout)?;
-    }
-    // With no record there is no start to name the file after: it stays pending.
-    let stamp = stamp.ok_or(CommitError::InvalidManifest)?;
-    let short = run.0.chars().take(RUN_ID_CHARS).collect::<String>();
-    Ok((key, format!("{stamp}-{short}")))
-}
-
-/// The files under `stream_prefix` that already hold a number this list has not finished copying,
-/// by folder and number, in either form of name.
-fn copied_already<D: PublishedObjectPort + ?Sized>(
-    data: &mut D,
-    stream_prefix: &str,
-    list: &FlatPartsState,
-    timeout: Duration,
-) -> Result<BTreeMap<(String, u64), String>, CommitError> {
-    Ok(data
-        .list_published(stream_prefix, MAX_LISTED_OBJECTS, timeout)?
-        .into_iter()
-        .filter_map(|object| {
-            let name = published_name(stream_prefix, &object.path)?;
-            let folder = name.folder();
-            (counter(&list.cursor, &folder) <= name.number
-                && name.number < counter(&list.next, &folder))
-            .then_some(((folder, name.number), object.path))
-        })
-        .collect())
-}
-
 /// The control path of a stream's publication record.
 pub fn state_path(pipeline_id: &str, dir: &str) -> String {
     format!("pipelines/{pipeline_id}/flat-parts/{dir}.json")
@@ -648,6 +356,10 @@ pub struct FlatPartsState {
     /// once the list is verified, and then absent from the record.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub labels: BTreeMap<String, String>,
+    /// The list was left unfinished by an earlier release, whose files have names of their own:
+    /// the stream is listed to find them until the list is verified.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unnamed: bool,
 }
 
 impl FlatPartsState {
@@ -672,6 +384,7 @@ impl FlatPartsState {
             area: Area::Raw,
             home: None,
             labels: BTreeMap::new(),
+            unnamed: false,
         }
     }
 
@@ -1060,279 +773,6 @@ where
         .collect())
 }
 
-/// Whether a publication has placed `stream`: its record is there.
-pub fn has_record<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    pipeline_id: &str,
-    stream: &FlatStream,
-    timeout: Duration,
-) -> bool {
-    matches!(
-        read_state(control, pipeline_id, stream, timeout),
-        Ok((_, Some(_)))
-    )
-}
-
-/// Where the landed files of a Pipeline lie, for what collects them: beside the tables a record
-/// puts in a folder of a step or of a `path`, else `before`.
-pub fn files_folder<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    pipeline_id: &str,
-    names: &BTreeMap<String, String>,
-    before: &str,
-    timeout: Duration,
-) -> String {
-    let streams = names
-        .iter()
-        .map(|(key, dir)| FlatStream {
-            key: key.clone(),
-            dir: dir.clone(),
-            empty_part: None,
-            home: None,
-        })
-        .collect::<Vec<_>>();
-    published_home(control, pipeline_id, &streams, timeout)
-        .filter(|home| home.starts_with('/') || clyote_core::raw_names::split_step(home).is_some())
-        .unwrap_or_else(|| before.to_owned())
-}
-
-/// The folder of its own that the record of one of `streams` names.
-pub fn published_home<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    pipeline_id: &str,
-    streams: &[FlatStream],
-    timeout: Duration,
-) -> Option<String> {
-    streams.iter().find_map(|stream| {
-        read_state(control, pipeline_id, stream, timeout)
-            .ok()?
-            .0
-            .home
-    })
-}
-
-/// Whether a stream was published before tables had a folder of their own: its record names no
-/// home, so the pipeline's tables stay where they are.
-pub fn published_without_home<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    pipeline_id: &str,
-    streams: &[FlatStream],
-    timeout: Duration,
-) -> bool {
-    streams.iter().any(|stream| {
-        matches!(
-            read_state(control, pipeline_id, stream, timeout),
-            Ok((state, Some(_))) if state.home.is_none()
-        )
-    })
-}
-
-/// The folder of each stream of `target`: the one its record names, and for a stream that has no
-/// record yet the first of [`claim::candidates`] for `folder` that is free and claimed (`local`
-/// claims the folder of this machine). A pipeline already published under its own id, or under
-/// `raw/`, stays where it is. A stream whose claim cannot be had keeps `folder`, where the
-/// publication refuses it and records nothing.
-///
-/// # Errors
-/// What reading the control store or listing `raw/` gives.
-pub fn place_in_data_folder<C, D>(
-    control: &mut C,
-    data: &mut D,
-    target: FlatPartsTarget<'_>,
-    folder: &str,
-    local: &mut stage_table::ClaimFolder<'_>,
-    timeout: Duration,
-) -> Result<Vec<FlatStream>, CommitError>
-where
-    C: CommitControlPort + ?Sized,
-    D: PublishedObjectPort + ?Sized,
-{
-    let mut streams = target.streams.to_vec();
-    let mut new = Vec::new();
-    for (position, stream) in target.streams.iter().enumerate() {
-        if stream.home.is_some() {
-            continue;
-        }
-        let (state, recorded) = read_state(control, target.pipeline_id, stream, timeout)?;
-        if recorded.is_some() {
-            streams[position].home = state.home;
-        } else {
-            new.push(position);
-        }
-    }
-    if new.is_empty()
-        // A Pipeline called as a step keeps the tables it has, and puts no new one among the
-        // folders of the step.
-        || (published_without_home(control, target.pipeline_id, target.streams, timeout)
-            && target.raw_path != clyote_core::raw_names::STREAMS_STEP)
-        || unrecorded_area(control, data, target, timeout)? != Area::Data
-    {
-        return Ok(streams);
-    }
-    let claimant = claim::Claimant {
-        pipeline_id: target.pipeline_id,
-        prefix: target.prefix,
-        control_place: "",
-    };
-    for position in new {
-        let stream = &target.streams[position];
-        let names = BTreeMap::from([(stream.key.clone(), stream.dir.clone())]);
-        let mut chosen = folder.to_owned();
-        for candidate in claim::candidates(folder, target.pipeline_id) {
-            let claimed = local(target.pipeline_id, &candidate, &names).and_then(|()| {
-                claim::claim_folder(
-                    control,
-                    &mut claim::Published(&mut *data),
-                    claimant,
-                    &candidate,
-                    &names,
-                    &mut |_, _| false,
-                    timeout,
-                )
-            });
-            match claimed {
-                Ok(()) => {
-                    chosen = candidate;
-                    break;
-                }
-                Err(RawFolderClaim::Unavailable) => {
-                    chosen = candidate;
-                    break;
-                }
-                Err(_) => {}
-            }
-        }
-        streams[position].home = (chosen != target.raw_path).then_some(chosen);
-    }
-    Ok(streams)
-}
-
-/// Where a stream with no record publishes: under `raw/` when the pipeline was published there, by
-/// the records of its streams or by what lies under `raw/<raw_path>/` beside its landed files, and
-/// under `data/` otherwise.
-fn unrecorded_area<C, D>(
-    control: &mut C,
-    data: &mut D,
-    target: FlatPartsTarget<'_>,
-    timeout: Duration,
-) -> Result<Area, CommitError>
-where
-    C: CommitControlPort + ?Sized,
-    D: PublishedObjectPort + ?Sized,
-{
-    let mut recorded = None;
-    for stream in target.streams {
-        if let Ok((state, Some(_))) = read_state(control, target.pipeline_id, stream, timeout) {
-            if state.area == Area::Raw {
-                return Ok(Area::Raw);
-            }
-            recorded = Some(Area::Data);
-        }
-    }
-    if let Some(area) = recorded {
-        return Ok(area);
-    }
-    let raw = raw_stream_prefix(target.prefix, target.raw_path, "");
-    let files = format!("{raw}{}/", clyote_core::execution::FILES_DIRECTORY);
-    match data.list_published(&raw, MAX_LISTED_OBJECTS, timeout) {
-        Ok(listed) if listed.iter().all(|object| object.path.starts_with(&files)) => Ok(Area::Data),
-        // More than a listing holds is more than nothing: the pipeline stays where it was.
-        Ok(_) | Err(CommitError::StagingLimitExceeded) => Ok(Area::Raw),
-        Err(error) => Err(error),
-    }
-}
-
-/// Whether `folder` holds a file this layout names: a part, or the compacted file of a day. Other
-/// files do not count. A listing over its limit counts as holding one.
-fn holds_published_files<D: PublishedObjectPort + ?Sized>(
-    data: &mut D,
-    folder: &str,
-    timeout: Duration,
-) -> Result<bool, CommitError> {
-    match data.list_published(folder, MAX_LISTED_OBJECTS, timeout) {
-        Ok(listed) => Ok(listed.iter().any(|object| {
-            published_name(folder, &object.path).is_some()
-                || compaction::is_compacted_name(folder, &object.path)
-        })),
-        Err(CommitError::StagingLimitExceeded) => Ok(true),
-        Err(error) => Err(error),
-    }
-}
-
-/// Whether a run that committed nothing still has a publication to finish: a stream whose record
-/// is missing, incomplete, from another run than `newest_committed_run`, or of a view that was
-/// rewritten since without a run (`ops repartition`). An unreadable record counts as pending, so
-/// the publication reports it.
-pub fn flat_parts_pending<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    target: FlatPartsTarget<'_>,
-    newest_committed_run: Option<&str>,
-    timeout: Duration,
-) -> bool {
-    let pointer = control
-        .read(&pointer_path(target.pipeline_id), timeout)
-        .ok()
-        .flatten()
-        .and_then(|stored| parse_pointer_object(&stored).ok());
-    target.streams.iter().any(|stream| {
-        match read_state(control, target.pipeline_id, stream, timeout) {
-            Ok((state, Some(_))) => {
-                !state.complete()
-                    || state.run_id.as_deref() != newest_committed_run
-                    || pointer.as_ref().is_some_and(|pointer| {
-                        rewritten(
-                            control,
-                            pointer,
-                            &state,
-                            target.pipeline_id,
-                            stream,
-                            timeout,
-                        )
-                    })
-            }
-            Ok((_, None)) => newest_committed_run.is_some(),
-            Err(_) => true,
-        }
-    })
-}
-
-/// Whether the committed view of `stream` is no longer the one `state` published: another length,
-/// or another object at its end.
-fn rewritten<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    pointer: &CommitPointer,
-    state: &FlatPartsState,
-    pipeline_id: &str,
-    stream: &FlatStream,
-    timeout: Duration,
-) -> bool {
-    let Some(view) = pointer.streams.get(&stream.key) else {
-        return false;
-    };
-    let Some(length) = view_len(view) else {
-        return true;
-    };
-    if state.empty_part {
-        return length != 0;
-    }
-    if length != state.count {
-        return true;
-    }
-    length > 0
-        && view_objects_range(
-            control,
-            pipeline_id,
-            &stream.key,
-            view,
-            length - 1,
-            length,
-            timeout,
-        )
-        .map_or(true, |objects| {
-            objects.first().map(PublishedIdentity::from) != state.last
-        })
-}
-
 struct Committed<'a> {
     pointer: &'a CommitPointer,
     generation: u64,
@@ -1573,6 +1013,12 @@ where
         empty_part: publish_empty,
         ..state.clone()
     };
+    // A list that an earlier release left unfinished may have files under names this one would not
+    // give them, such as `part-` names: each is looked for by number. The names of this release
+    // are in its record, so nothing is listed for them.
+    next.unnamed = continues
+        && state.verified < state.count
+        && (state.unnamed || state.schema_version < NAMED_STATE_SCHEMA_VERSION);
     if continues {
         // The new positions take the next numbers of their folders. Nothing is written yet: the
         // copy resumes at `verified` under the record's cursor, so a replay numbers them the same.
@@ -1586,6 +1032,9 @@ where
         }
         next.next = counters;
         next.first = first;
+        if next.verified < next.count {
+            next.schema_version = state.area.schema_version();
+        }
         // The new positions' numbers are recorded before any copy of them, as a replaced list's are.
         // A copy that a deadline cut and the store carried out later, and a prune running beside
         // this publication, then both meet numbers the record already holds: the stream's next list
@@ -1636,6 +1085,9 @@ where
         }
         next.next = counters;
         next.first = first;
+        if next.count > 0 {
+            next.schema_version = state.area.schema_version();
+        }
         // The new list's names are fixed before any copy, so a crash leaves them reproducible.
         expected = Some(write_state(control, &path, expected, &next, timeout)?);
     }
@@ -1648,16 +1100,11 @@ where
     }
     let (mut copied, mut reused) = (0_u64, 0_u64);
     let mut created = Vec::new();
-    // A list that an earlier attempt left unfinished may have files under names this one would not
-    // give them, such as the `part-` names of an earlier release: each is looked for by number.
-    let existing = if continues && state.verified < state.count {
+    let existing = if next.unnamed {
         copied_already(data, &stream_prefix, &next, timeout)?
     } else {
         BTreeMap::new()
     };
-    if next.verified < next.count {
-        next.schema_version = state.area.schema_version();
-    }
     let mut saved = Instant::now();
     let mut unsaved = 0_u64;
     // Saves `next` over the record, and takes back this attempt's copies when a newer publication
@@ -1796,6 +1243,7 @@ where
     next.verified = next.count;
     next.cursor = next.next.clone();
     next.labels.clear();
+    next.unnamed = false;
     save!();
     // Cleanup comes after the record says the copies are verified, so a cleanup that fails or runs
     // out of time never keeps a list unverified: the stream is pending for it, and the next
@@ -1823,6 +1271,16 @@ where
     })
 }
 
+mod names;
+pub use names::{PublishedName, empty_part_name, part_name, published_name};
+use names::{copied_already, counter, label_of, number_objects, take_number};
+pub(crate) use names::{staged_folder, valid_day};
+mod placement;
+pub use placement::{
+    files_folder, flat_parts_pending, has_record, place_in_data_folder, published_home,
+    published_without_home,
+};
+use placement::{holds_published_files, unrecorded_area};
 pub mod claim;
 pub mod compaction;
 pub mod prune;

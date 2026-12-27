@@ -207,7 +207,7 @@ config_schema:
       type: string
       minLength: 1
       maxLength: 1024
-      description: "Where the tables lie in the bucket: <path>/<table>/, exactly as written, with no data/ before it. Relative, with no empty, dot or _clyote segment; not with prefix or raw_path. Control records and staged objects stay where they are, and a table already published keeps its folder."
+      description: "Where the tables lie in the bucket: <path>/<table>/, exactly as written, with no data/ before it. Relative, with no empty or dot segment and no segment of the hidden area; not with prefix or raw_path. Control records and staged objects stay where they are, and a table already published keeps its folder."
     reject_empty_overwrite:
       default: true
       description: "Refuse overwrite or overwrite_deduped when any selected stream has zero output records; append modes are unchanged."

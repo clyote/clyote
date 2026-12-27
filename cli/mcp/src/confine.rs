@@ -670,7 +670,9 @@ impl Workdir {
                 return Err(Refusal::new(
                     PATH_OUTSIDE,
                     argument,
-                    "The _clyote/, control/ or data/ folder of the project holds a link or cannot be read.",
+                    format!(
+                        "The {HIDDEN_AREA}/, control/ or data/ folder of the project holds a link or cannot be read."
+                    ),
                 ));
             }
         }

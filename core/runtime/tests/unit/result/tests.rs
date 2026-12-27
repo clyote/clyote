@@ -763,6 +763,9 @@ fn a_local_run_names_the_data_folder_it_published_and_not_its_store() {
     let store = root.join("control/orders").display().to_string();
     let tables = root.join("data/orders").display().to_string();
     assert_eq!(stored_in(&store, "orders"), format!("Stored in: {tables}"));
+    // A store made by this release lies in the hidden area of the project.
+    let hidden = root.join("_clyote/control/orders").display().to_string();
+    assert_eq!(stored_in(&hidden, "orders"), format!("Stored in: {tables}"));
     // The tables of a stage are under an id of their own.
     let stage = root
         .join("control/orders-transform--clean")

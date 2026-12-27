@@ -727,6 +727,12 @@ fn stored_in(place: &str, pipeline_id: &str) -> String {
         .parent()
         .filter(|control| control.ends_with("control"))
         .and_then(std::path::Path::parent)
+        // The store lies in the hidden area of the root, or at the root itself as an earlier
+        // release put it.
+        .map(|above| match above.parent() {
+            Some(root) if above.ends_with(clyote_core::commit::hidden_area::HIDDEN_AREA) => root,
+            _ => above,
+        })
         .map(|root| root.join("data"))
         .and_then(|data| {
             let own = data.join(pipeline_id);

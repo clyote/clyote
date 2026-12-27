@@ -292,9 +292,12 @@ where
     // their names do not sort in: a `part-` name of an earlier release, or a fifth digit. The
     // merge is deterministic, so a re-run of the same files writes the same bytes.
     files.sort_by_cached_key(|file| {
+        let number = super::published_name(stream_prefix, &file.path).map(|name| name.number);
         (
             !is_compacted_name(stream_prefix, &file.path),
-            super::published_name(stream_prefix, &file.path).map(|name| name.number),
+            // A file the stream did not name comes after its parts, in name order.
+            number.is_none(),
+            number,
             file.path.clone(),
         )
     });

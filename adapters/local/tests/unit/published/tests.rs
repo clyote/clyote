@@ -508,6 +508,14 @@ fn home(taken: &[&str]) -> StageHome {
 
 /// Decide where the table of the run `pipeline_id` is published, as its publication does.
 fn place(folder: &Folder, pipeline_id: &str, home: &StageHome) -> Option<String> {
+    try_place(folder, pipeline_id, home).unwrap()
+}
+
+fn try_place(
+    folder: &Folder,
+    pipeline_id: &str,
+    home: &StageHome,
+) -> Result<Option<String>, &'static str> {
     let mut stream = streams().remove(0);
     let run = TableRun {
         pipeline_id,
@@ -525,9 +533,8 @@ fn place(folder: &Folder, pipeline_id: &str, home: &StageHome) -> Option<String>
         home,
         &mut claim,
         T,
-    )
-    .unwrap();
-    stream.home
+    )?;
+    Ok(stream.home)
 }
 
 /// Place the table of the run `PIPELINE` and publish it.
@@ -635,10 +642,13 @@ fn two_stages_never_share_a_folder_and_a_stage_folder_is_never_inside_a_table() 
         place(&folder, "second--orders", &second),
         Some("store/second".to_owned())
     );
-    // A stage named as a table that is taken cannot make its folder inside it: its table keeps
-    // the raw path of its own run.
+    // A stage named as a table that is taken cannot make its folder inside it, and a folder of
+    // no step has no other to fall back to.
     let third = StageHome::new("store", "orders", Vec::new(), ["orders".to_owned()]);
-    assert_eq!(place(&folder, "orders--orders", &third), None);
+    assert_eq!(
+        try_place(&folder, "orders--orders", &third),
+        Err("raw_folder_owned")
+    );
 }
 
 #[test]

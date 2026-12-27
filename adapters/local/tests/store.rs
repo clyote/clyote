@@ -686,7 +686,7 @@ fn the_port_lists_with_sizes_and_deletes_one_exact_generation() {
 /// keeps its files in the hidden area.
 #[test]
 fn a_store_an_earlier_release_made_at_the_top_goes_on_there() {
-    let dir = Dir::new("top-store");
+    let dir = Dir::new();
     let old = dir.0.join("old");
     fs::create_dir_all(old.join("objects")).unwrap();
     let mut store = LocalObjectStore::new(old.clone()).unwrap();
