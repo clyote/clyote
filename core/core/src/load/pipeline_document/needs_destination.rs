@@ -13,7 +13,7 @@ pub(super) fn require_destination(merged: &Merged) -> Result<(), ValidationFailu
     let generic = "This command writes to or reads from a destination, and the Pipeline has no destination block. Add a `destination` block; list streams, sample and check need none.";
     let message = crate::dynamic_message(
         format!(
-            "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with `{cli} create pipeline {pipeline} --source {source} --destination duckdb --yes --force`, which writes the Pipeline file again; list streams, sample and check need none."
+            "This command writes to or reads from a destination, and the Pipeline has no destination block. Add one with `{cli} create pipeline {pipeline} --source {source} --destination local --yes --force`, which writes the Pipeline file again; list streams, sample and check need none."
         ),
         generic,
     );

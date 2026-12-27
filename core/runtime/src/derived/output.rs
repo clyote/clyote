@@ -264,7 +264,7 @@ fn documents_of(
     };
     owned.insert("write_mode".to_owned(), json!(write_mode));
     if several_outputs
-        && destination.get("table").and_then(Value::as_str) == Some("iceberg")
+        && crate::writes_open_tables(destination)
         && let Some(iceberg) = kept.get_mut("iceberg").and_then(Value::as_object_mut)
     {
         iceberg.insert("table".to_owned(), json!(table));

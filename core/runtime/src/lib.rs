@@ -12,6 +12,13 @@ pub const EVENTS_COMPILED: bool = cfg!(feature = "events");
 /// Whether `clyote-runtime` was compiled with Iceberg field ID and snapshot publication (`iceberg-rest` feature).
 pub const ICEBERG_COMPILED: bool = cfg!(feature = "iceberg-rest");
 
+/// Whether `destination` keeps its rows in tables of an open table format, which are created
+/// with the columns the output declares.
+#[must_use]
+pub fn writes_open_tables(destination: &serde_json::Value) -> bool {
+    destination.get("table").and_then(serde_json::Value::as_str) == Some("iceberg")
+}
+
 // A closed standard error is not a failure (`errln!`). Before every `mod`, so each has it.
 macro_rules! eprintln {
     ($($arg:tt)*) => { clyote_core::errln!($($arg)*) };

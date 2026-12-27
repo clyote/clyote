@@ -514,8 +514,8 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         .to_path_buf();
     let streams = streams_of(&loaded);
 
-    let iceberg = serde_json::from_slice::<Value>(&loaded.destination_bytes)
-        .is_ok_and(|destination| destination["table"] == "iceberg");
+    let open_tables = serde_json::from_slice::<Value>(&loaded.destination_bytes)
+        .is_ok_and(|destination| clyote_runtime::writes_open_tables(&destination));
     let first = build(
         args,
         &loaded.pipeline_id,
@@ -526,7 +526,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
             &value,
             (args.kind == "transform").then_some(streams.as_slice()),
         ),
-        in_place || iceberg,
+        in_place || open_tables,
     )
     .map_err(|problem| vec![problem])?;
     if !clyote_core::valid_document_id(&first.id) {
