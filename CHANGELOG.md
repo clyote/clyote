@@ -57,6 +57,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- With `record_as: json`, two streams of one name in two namespaces that are written apart each take their own key and cursor columns, so their key types may differ.
 - `remove manifest` takes the pin out of `product.lock` after the files, so a removal that stops midway keeps it.
 - The table `clyote_control_objects` of a `duckdb` file has to be a table: a view under its name is refused.
 - A `duckdb` `path` that starts with `~/` is the same file for every command: `status`, `list runs`, `show`, `repair`, `reset` and `check` looked for a file literally named so and found no earlier run.
