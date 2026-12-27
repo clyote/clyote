@@ -20,6 +20,8 @@ One term for each concept. This page is a review rule: a change to a schema, a c
 | **run** | One execution of a pipeline. | invocation |
 | **attempt** | One try inside a run. | |
 | **run record** | The JSON record of a run, written in the destination. | run manifest |
+| **sample** | A few pages of each stream, read from a source into a folder of this machine, to look at rows. It is not all the data. `run --sample` takes one through a whole Pipeline ([Samples](cli.md#samples)). | |
+| **sample area** | The folder that holds the samples: `.clyote/samples/` of a project, or `samples/` of the user's own folder. | |
 | **config** | Two meanings, told apart by what stands beside the word. In a `source` or `destination` block: the values it is given, such as those a source gives to its manifest, validated by the manifest's `config_schema`. In **config location** and `publish config`: the files of a project that are published. | spec, connection specification; `--config` as a name for the pipeline a command takes |
 | **project** | The folder that holds `pipelines/`, `manifests/` and, when written, `settings.yaml`. `--dir` names it. **Bundle** is only for the files of a project in a bucket or in an image. | bundle for a folder on your machine |
 | **settings file** | The `settings.yaml` of a project: the defaults its Pipelines share. | |
