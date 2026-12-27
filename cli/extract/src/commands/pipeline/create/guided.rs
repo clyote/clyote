@@ -640,7 +640,19 @@ fn draft_from_url(
                 "Header that carries the key, or ?name for a query parameter [X-Api-Key]:",
                 "The API's documentation says where the key goes: a header such as X-Api-Key, or a parameter of the address, written as ?api_key.",
                 "--auth-header or --auth-param",
-                |answer| Ok(answer.to_owned()),
+                |answer| {
+                    match answer.strip_prefix('?') {
+                    Some(param) if !manifest_create::names_a_parameter(param) => Err(
+                        "this takes the name of the query parameter that carries the key, written as ?api_key, never the key itself"
+                            .to_owned(),
+                    ),
+                    None if !answer.is_empty() && !manifest_create::names_a_header(answer) => Err(
+                        "this takes the name of the header that carries the key, such as X-Api-Key, never the key itself"
+                            .to_owned(),
+                    ),
+                    _ => Ok(answer.to_owned()),
+                }
+                },
             )?;
             match place.strip_prefix('?') {
                 Some(param) => args.auth_param = Some(param.to_owned()),

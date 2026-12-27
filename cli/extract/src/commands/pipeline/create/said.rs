@@ -1,5 +1,6 @@
 //! The command of flags that says what was answered at a terminal.
 use super::{Block, CreateArgs, guided};
+use crate::commands::manifest::create::{names_a_header, names_a_parameter};
 use clyote_core::execution::valid_secret_reference;
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -83,11 +84,23 @@ pub(super) fn so_far(
     match origin {
         Some(guided::Origin::Url(url)) => {
             parts.push(format!("--url {}", shown(url)));
+            // What is no name of a header or a parameter is not repeated.
+            let header = args
+                .auth_header
+                .as_deref()
+                .map(|name| if names_a_header(name) { name } else { "HEADER" });
+            let param = args.auth_param.as_deref().map(|name| {
+                if names_a_parameter(name) {
+                    name
+                } else {
+                    "PARAMETER"
+                }
+            });
             for (flag, given) in [
-                ("--auth", &args.auth),
-                ("--auth-header", &args.auth_header),
-                ("--auth-param", &args.auth_param),
-                ("--records-path", &args.records_path),
+                ("--auth", args.auth.as_deref()),
+                ("--auth-header", header),
+                ("--auth-param", param),
+                ("--records-path", args.records_path.as_deref()),
             ] {
                 if let Some(given) = given {
                     parts.push(format!("{flag} {}", quote(given)));

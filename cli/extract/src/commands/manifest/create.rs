@@ -835,10 +835,10 @@ fn auth(args: &CreateArgs) -> Result<(Value, Value), Vec<Problem>> {
                 "--auth api_key needs --auth-header HEADER or --auth-param PARAMETER to say where the key goes.",
             ),
             (Some(header), None) => {
-                if !valid_header(header) {
+                if !names_a_header(header) {
                     return refuse(
                         "/auth/header",
-                        "A header name is letters, digits and the characters ! # $ % & ' * + - . ^ _ ` | ~; Host, Content-Length, Transfer-Encoding, Content-Type and Connection are not credential headers.",
+                        "--auth-header takes the name of the header that carries the key, such as X-Api-Key, never the key itself; Host, Content-Length, Transfer-Encoding, Content-Type and Connection carry none.",
                     );
                 }
                 Ok((
@@ -847,10 +847,10 @@ fn auth(args: &CreateArgs) -> Result<(Value, Value), Vec<Problem>> {
                 ))
             }
             (None, Some(param)) => {
-                if !valid_param(param) {
+                if !names_a_parameter(param) {
                     return refuse(
                         "/auth/param",
-                        "A query parameter name is letters, digits, `-`, `_` and `.`, at most 64 characters.",
+                        "--auth-param takes the name of the query parameter that carries the key, such as api_key, never the key itself: letters, digits, `-`, `_` and `.`, at most 64 characters.",
                     );
                 }
                 Ok((
@@ -860,6 +860,48 @@ fn auth(args: &CreateArgs) -> Result<(Value, Value), Vec<Problem>> {
             }
         },
     }
+}
+
+/// Whether `name` can be the header that carries a key.
+pub(crate) fn names_a_header(name: &str) -> bool {
+    valid_header(name) && !reads_as_a_key(name)
+}
+
+/// Whether `name` can be the query parameter that carries a key.
+pub(crate) fn names_a_parameter(name: &str) -> bool {
+    valid_param(name) && !reads_as_a_key(name)
+}
+
+/// Whether `text` reads as a key rather than as the name of the place that carries one: it starts
+/// as the keys of common services do, or is long and full of digits.
+fn reads_as_a_key(text: &str) -> bool {
+    const STARTS: [&str; 15] = [
+        "sk-",
+        "sk_",
+        "pk_",
+        "rk_",
+        "whsec_",
+        "ghp_",
+        "gho_",
+        "ghs_",
+        "github_pat_",
+        "glpat-",
+        "xoxb-",
+        "xoxp-",
+        "AKIA",
+        "AIza",
+        "eyJ",
+    ];
+    let digits = |part: &str| part.bytes().filter(u8::is_ascii_digit).count();
+    let letters = |part: &str| part.bytes().any(|byte| byte.is_ascii_alphabetic());
+    STARTS.iter().any(|start| text.starts_with(start))
+        || text.len() > 64
+        || (text.len() >= 32 && digits(text) >= 8)
+        || text
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| {
+                word.len() >= 32 || (word.len() >= 12 && digits(word) >= 3 && letters(word))
+            })
 }
 
 fn valid_header(name: &str) -> bool {

@@ -1844,3 +1844,51 @@ fn a_space_around_a_number_is_not_part_of_it() {
     assert_eq!(typed("string", " -1").unwrap(), serde_json::json!(" -1"));
     assert_eq!(typed("", " a ").unwrap(), serde_json::json!(" a "));
 }
+
+#[cfg(all(feature = "http", feature = "localfs"))]
+#[test]
+fn the_question_for_the_header_of_a_key_takes_a_name() {
+    const GIVEN: &str = "sk-made-up-1234567890abcdef";
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[
+        ("authenticate", &["api_key"]),
+        ("Header that carries the key", &[GIVEN]),
+        ("Write the files without a sample?", &["y"]),
+        ("Destination, or none", &["none"]),
+    ]);
+    // Nothing listens on port 1, so no request leaves the machine.
+    let argv = [
+        "shop",
+        "--url",
+        "https://127.0.0.1:1/v1/orders",
+        "--stream",
+        "orders",
+    ];
+    let done = create(bare(&bundle, &argv), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert!(
+        script
+            .told
+            .iter()
+            .any(|line| line.contains("never the key itself")),
+        "{:?}",
+        script.told
+    );
+    let manifest = std::fs::read_to_string(bundle.0.join("manifests/shop/manifest.yaml")).unwrap();
+    assert!(manifest.contains("header: X-Api-Key"), "{manifest}");
+    for text in script.told.iter().chain(&script.asked).chain([&manifest]) {
+        assert!(!text.contains(GIVEN), "{text}");
+    }
+    assert!(!done.equivalent.unwrap().contains(GIVEN));
+
+    // Given in the option, it is refused and not repeated either.
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[]);
+    let mut argv = argv.to_vec();
+    argv.extend(["--auth", "api_key", "--auth-header", GIVEN, "--yes"]);
+    let text = refusal(create(bare(&bundle, &argv), &mut script, false));
+    assert!(!text.contains(GIVEN), "{text}");
+    assert!(!script.told.iter().any(|line| line.contains(GIVEN)));
+    assert!(!bundle.0.join("manifests").exists());
+}
