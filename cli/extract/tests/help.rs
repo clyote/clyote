@@ -636,7 +636,6 @@ fn clyote_alone_says_where_to_start_and_a_word_people_reach_for_names_its_comman
     assert!(said.lines().count() < 12, "{said}");
 
     for (args, meant) in [
-        (&["list", "sources"][..], "clyote list manifests"),
         (&["sources"][..], "clyote list manifests"),
         (&["load", "orders"][..], "clyote run"),
         (&["init"][..], "clyote create pipeline"),

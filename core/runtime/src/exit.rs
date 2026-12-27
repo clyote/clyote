@@ -108,7 +108,6 @@ const ALIASES: &[(&[&str], &str, &str)] = &[
     (&[], "init", "create pipeline"),
     (&[], "load", "run"),
     (&[], "sources", "list manifests"),
-    (&["list"], "sources", "list manifests"),
 ];
 
 /// The command a mistyped word most likely meant, when the parser suggests none of its own.

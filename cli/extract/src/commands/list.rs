@@ -19,6 +19,7 @@ pub(crate) enum ListCommand {
     /// List the pipeline files of the project, without contacting anything.
     Pipelines(pipeline::list::ListArgs),
     /// List the source types, the published manifests and the ones under the project's manifests folder.
+    #[command(alias = "sources")]
     Manifests {
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
         /// config location, else the current folder when it is a project, else your own folder,
