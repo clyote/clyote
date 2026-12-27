@@ -78,6 +78,22 @@ fn in_use(scratch: &Scratch) -> Option<Found> {
 }
 
 #[test]
+fn a_sample_of_an_earlier_release_is_still_read() {
+    let scratch = Scratch::new();
+    let writing = started(&scratch);
+    let folder = writing.folder().to_path_buf();
+    // It kept its rows and its records in `store/`, which its Pipeline names.
+    fs::create_dir_all(folder.join("store")).unwrap();
+    let bytes = serde_json::to_vec(&document(&folder.join("store"))).unwrap();
+    fs::remove_file(folder.join(DOCUMENTS)).unwrap();
+    writing
+        .write_documents(&scratch.pipeline(), &bytes, &[])
+        .unwrap();
+    writing.finish(record(1)).unwrap();
+    assert!(open(&folder, Some(&scratch.pipeline())).is_ok());
+}
+
+#[test]
 fn a_finished_sample_is_the_one_in_use_and_holds_its_document() {
     let scratch = Scratch::new();
     assert!(in_use(&scratch).is_none());
