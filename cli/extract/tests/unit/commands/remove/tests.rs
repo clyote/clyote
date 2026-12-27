@@ -164,6 +164,21 @@ fn a_manifest_whose_lock_cannot_be_read_stays() {
     assert!(message.contains("product.lock"), "{message}");
 }
 
+/// The pin goes after the files: a removal that stops midway leaves it, and a download of the
+/// manifest is still held to it.
+#[test]
+fn a_removal_that_stops_midway_keeps_the_pin() {
+    let dir = TestDir::new();
+    let manifest = dir.write("manifests/shop/manifest.yaml", "kind: manifest\n");
+    let pinned = "{\"manifests\":{\"manifests/shop/manifest.yaml\":\"abc\"}}";
+    dir.write("product.lock", pinned);
+    let removal = plan_manifest(&dir.0, "shop").unwrap();
+    std::fs::remove_file(manifest).unwrap();
+    carry_out(&removal).unwrap_err();
+    let lock = std::fs::read_to_string(dir.0.join("product.lock")).unwrap();
+    assert_eq!(lock, pinned);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_linked_pipeline_stays_a_link() {
