@@ -231,23 +231,31 @@ fn a_sample_path_that_leaves_the_working_directory_is_refused() {
     };
     let outside = project.dir.join("outside/samples");
     let mut session = project.writer();
-    for path in [
-        outside.display().to_string(),
-        "../outside/samples".to_owned(),
-    ] {
-        settings(&path);
-        for (tool, arguments) in [
+    let calls = || {
+        [
             ("run", json!({"pipeline": PIPELINE, "sample": true})),
             ("query", ask_items()),
-        ] {
-            let refused = session.call(tool, arguments);
-            assert_eq!(
-                codes(&refused),
-                ["CLY-MCP-PATH-OUTSIDE-WORKDIR"],
-                "{tool} {path}: {refused}"
-            );
-            assert_no_child_ran(&refused);
-        }
+        ]
+    };
+    settings(&outside.display().to_string());
+    for (tool, arguments) in calls() {
+        let refused = session.call(tool, arguments);
+        assert_eq!(
+            codes(&refused),
+            ["CLY-MCP-PATH-OUTSIDE-WORKDIR"],
+            "{tool}: {refused}"
+        );
+        assert_no_child_ran(&refused);
+    }
+    // A way up is no path of settings.yaml at all: the command refuses the file.
+    settings("../outside/samples");
+    for (tool, arguments) in calls() {
+        let refused = session.call(tool, arguments);
+        assert_eq!(
+            codes(&refused),
+            ["CLY-SETTINGS-INVALID"],
+            "{tool}: {refused}"
+        );
     }
     assert!(!outside.exists());
 
