@@ -199,6 +199,7 @@ fn refused(message: impl Into<String>) -> Refusal {
 }
 
 pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
+    clyote_runtime::pipeline_arg::say_project_above();
     let (planned, consent) = match args.command {
         RemoveCommand::Pipeline {
             target,
@@ -965,6 +966,20 @@ fn plan_published(dir: &Path, official: &Official) -> Result<Removal, Refusal> {
 }
 
 fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
+    // A manifest that 0.1.3 left at the top of the folder of one's own is removed from there.
+    let holds = |dir: &Path| {
+        let folder = match official::source_name(id) {
+            SourceName::Official(official) => official.folder(),
+            _ => Path::new("manifests").join(id).display().to_string(),
+        };
+        base_of(dir).join(folder).join(MANIFEST_FILE).is_file()
+    };
+    if let Some(top) = crate::commands::project_dir::before(dir)
+        && !holds(dir)
+        && holds(&top)
+    {
+        return plan_manifest(&top, id);
+    }
     let cli = clyote_core::product::command::CLI;
     if let SourceName::Official(official) = official::source_name(id) {
         return plan_published(dir, &official);

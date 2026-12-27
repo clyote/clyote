@@ -34,6 +34,16 @@ pub(crate) fn is_own(dir: &Path) -> bool {
     own().is_some_and(|own| spelled(&own) == spelled(dir))
 }
 
+/// The top of the folder of one's own, where 0.1.3 wrote with `--dir ~/.clyote`, when `dir` is
+/// that folder and the top holds manifests.
+pub(crate) fn before(dir: &Path) -> Option<PathBuf> {
+    if !is_own(dir) {
+        return None;
+    }
+    let top = own()?.parent()?.to_path_buf();
+    top.join("manifests").is_dir().then_some(top)
+}
+
 /// `--dir` as it is read: `~/.clyote` itself (or `CLYOTE_CONFIG_DIR`) is the home place, whose
 /// files are in `config/` below it.
 pub(crate) fn home_place(dir: PathBuf) -> PathBuf {
