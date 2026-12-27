@@ -12,6 +12,9 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 ### Fixed
 
 - A copy inside an `azure_blob` container with `auth: sas` carries the signature on the source too. This was checked by a unit test, not against the service.
+- An `s3` destination puts an object key in the URL encoded as it signs it. A key with `%`, `#`, `?` or `\` was refused, so a stream with a dot or a space in its name (written `%2E`, `%20`) could not be written. A key of letters, digits, `-`, `_`, `.`, `~`, `/` and `=` names the same object as before, and so does one with spaces or accented letters. A `+` is sent as `%2B`. On a service that does not check signatures, an earlier version stored a key with `%` and two hex digits under the decoded name, and cut one at `#` or `?`: those objects are no longer found under the name asked for. This was checked by unit tests, not against a service.
+- An `s3` listing has one time limit over all its pages, and a listed key that holds `&lt;` or a character reference is read as it is stored.
+- An `azure_blob` copy that fails or is aborted no longer leaves an empty blob that holds the name for good: it is removed, or removed by the next publication that meets it. A request the service did not answer while a copy was checked is tried again, and no longer reported as an invalid output. Checking a published blob no longer holds it in memory. This was checked by unit tests, not against the service.
 
 ### Added
 
