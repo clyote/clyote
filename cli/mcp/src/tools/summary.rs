@@ -227,7 +227,21 @@ fn in_argument_words(tool: &ServerTool, arguments: &Map<String, Value>, body: &m
         Some("transform") => "transform_input",
         _ => "stream",
     };
-    let words = |value: &mut Value| rewrite(value, &|text| with_arguments(text, tool, stream));
+    in_failure_parts(body, &|text| with_arguments(text, tool, stream));
+}
+
+/// Write a command that lists as the tool that does the same: an agent calls tools.
+fn in_tool_names(body: &mut Value) {
+    let cli = clyote_core::product::binary::CLI;
+    in_failure_parts(body, &|text| {
+        text.replace(&format!("`{cli} list manifests`"), "`list_manifests`")
+            .replace(&format!("`{cli} list destinations`"), "`list_destinations`")
+    });
+}
+
+/// The parts of the result that say what failed, rewritten.
+fn in_failure_parts(body: &mut Value, words: &dyn Fn(&str) -> String) {
+    let words = |value: &mut Value| rewrite(value, words);
     for key in ["cause", "diagnostics", "messages"] {
         if let Some(value) = body.get_mut(key) {
             words(value);
@@ -394,6 +408,7 @@ fn summarize(
     if let Some(next) = next {
         body.insert("next".to_owned(), Value::from(next));
     }
+    in_tool_names(&mut reply.body);
 }
 
 /// Where `next` sends the agent to a tool that does not read the destination of the Pipeline in
@@ -657,13 +672,30 @@ const PATH_ARGUMENTS: [&str; 8] = [
 ];
 
 /// The first diagnostic of a failure: its code, where it is and what to do.
+/// Whether `item` is an event of the log that says its name and its code and no more, as
+/// `[ERROR] clyote_source_pull_failed code=...` of a download does.
+fn bare_log_line(item: &Value) -> bool {
+    item.get("event").is_some()
+        && item["code"].as_str().is_some_and(|code| {
+            item["message"].as_str().is_some_and(|message| {
+                message.starts_with('[') && message.ends_with(&format!(" code={code}"))
+            })
+        })
+}
+
 fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Value> {
-    let listed = body["diagnostics"]
-        .as_array()
-        .into_iter()
-        .chain(body["output"]["diagnostics"].as_array())
-        .flatten()
-        .find(|item| item["code"].is_string());
+    let listed = || {
+        body["diagnostics"]
+            .as_array()
+            .into_iter()
+            .chain(body["output"]["diagnostics"].as_array())
+            .flatten()
+            .filter(|item| item["code"].is_string())
+    };
+    // The command's own refusal says more than a line of the log before it.
+    let listed = listed()
+        .find(|item| !bare_log_line(item))
+        .or_else(|| listed().next());
     let diagnostic = match listed.cloned() {
         Some(diagnostic) => diagnostic,
         None => match output_codes(body).first() {
@@ -1644,6 +1676,48 @@ mod tests {
         let fix = result["cause"]["fix"].as_str().unwrap();
         assert!(fix.starts_with("Correct the argument `manifest`"), "{fix}");
         assert!(!fix.contains("help install"), "{fix}");
+    }
+
+    #[test]
+    fn an_id_without_a_manifest_is_told_in_the_commands_words_and_names_the_tool() {
+        let cli = clyote_core::product::binary::CLI;
+        let said = format!(
+            "No manifest has this id: run `{cli} list manifests` to see the ids. Did you mean `usgs-earthquakes`?"
+        );
+        let body = json!({"exit_code": 2, "diagnostics": [
+            {
+                "code": "CLY-SOURCE-PULL-ID-UNKNOWN",
+                "event": "clyote_source_pull_failed",
+                "level": "ERROR",
+                "message": "[ERROR] clyote_source_pull_failed code=CLY-SOURCE-PULL-ID-UNKNOWN",
+            },
+            {"code": "CLY-MANIFEST-NOT-FOUND", "level": "ERROR", "message": said},
+        ]});
+        let result = summarized("create_pipeline", json!({}), body, true);
+        assert_eq!(
+            result["cause"]["code"], "CLY-MANIFEST-NOT-FOUND",
+            "{result}"
+        );
+        assert_eq!(
+            result["cause"]["message"],
+            "No manifest has this id: run `list_manifests` to see the ids. Did you mean `usgs-earthquakes`?"
+        );
+        let fix = result["cause"]["fix"].as_str().unwrap();
+        assert!(fix.contains("`list_manifests`"), "{fix}");
+        assert!(fix.contains("`list_destinations`"), "{fix}");
+        assert!(!result["diagnostics"].to_string().contains("list manifests"));
+
+        // A line of the log is still the cause when the command says no more.
+        let body = json!({"exit_code": 4, "diagnostics": [{
+            "code": "CLY-SOURCE-PULL-FAILED",
+            "event": "clyote_source_pull_failed",
+            "message": "[ERROR] clyote_source_pull_failed code=CLY-SOURCE-PULL-FAILED",
+        }]});
+        let result = summarized("create_pipeline", json!({}), body, true);
+        assert_eq!(
+            result["cause"]["code"], "CLY-SOURCE-PULL-FAILED",
+            "{result}"
+        );
     }
 
     #[test]

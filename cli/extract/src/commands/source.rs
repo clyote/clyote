@@ -916,11 +916,11 @@ fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
     if let Some(held) = newest_held(dir, id) {
         return published_named(dir, &held.key());
     }
-    let not_found = || {
+    let not_found = |near: &str| {
         clyote_core::diagnostic_text_line(
             "CLY-MANIFEST-NOT-FOUND",
             "source",
-            "No manifest has this id: run `clyote list manifests` to see the ids.",
+            &format!("No manifest has this id: run `clyote list manifests` to see the ids.{near}"),
             "",
         )
     };
@@ -933,11 +933,13 @@ fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
         ));
     }
     if !is_id(id) {
-        return Err(not_found());
+        return Err(not_found(""));
     }
     match published(id) {
         Ok(published) => Ok(SourceManifest::downloaded(&published)),
-        Err(refusal) if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" => Err(not_found()),
+        Err(refusal) if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" => {
+            Err(not_found(&refusal.near))
+        }
         Err(refusal) => Err(refusal.line()),
     }
 }

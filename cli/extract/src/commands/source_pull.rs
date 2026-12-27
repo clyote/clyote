@@ -294,13 +294,16 @@ pub(crate) fn choose<'a>(
     running: Version,
 ) -> Result<&'a Entry, Refusal> {
     if !index.knows(&request.id) {
-        return Err(Refusal::new(
+        let near = index.did_you_mean(&request.id);
+        let mut refusal = Refusal::new(
             "CLY-SOURCE-PULL-ID-UNKNOWN",
             format!(
-                "The index has no manifest with the id {}. The published ids are at https://github.com/clyote/clyote-sources; draft your own with `create manifest <id> --url` or `--from-openapi`.",
+                "The index has no manifest with the id {}.{near} `{CLI} list manifests` lists the ids; draft your own with `create manifest <id> --url` or `--from-openapi`.",
                 request.id
             ),
-        ));
+        );
+        refusal.near = near;
+        return Err(refusal);
     }
     match request.version {
         Some(version) => {

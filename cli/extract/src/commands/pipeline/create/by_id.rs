@@ -197,13 +197,13 @@ fn published_too(dir: &Path, id: &str, terminal: bool) -> bool {
         || source::is_published(id, !terminal)
 }
 
-/// The refusal of an id that names no manifest.
-pub(super) fn no_such_manifest() -> Vec<Problem> {
+/// The refusal of an id that names no manifest; `near` asks about the published ids like it.
+pub(super) fn no_such_manifest(near: &str) -> Vec<Problem> {
     vec![Problem::new(
         "CLY-MANIFEST-NOT-FOUND",
         "source",
         "/extract/source",
-        "No manifest has this id: run `clyote list manifests` to see the ids.",
+        format!("No manifest has this id: run `clyote list manifests` to see the ids.{near}"),
     )]
 }
 
@@ -236,7 +236,7 @@ fn check_version(id: &str, version: &str) -> Result<(), Vec<Problem>> {
 /// names no manifest.
 fn not_published(refusal: source_index::Refusal) -> Vec<Problem> {
     if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" {
-        return no_such_manifest();
+        return no_such_manifest(&refusal.near);
     }
     vec![Problem::new(
         refusal.code,

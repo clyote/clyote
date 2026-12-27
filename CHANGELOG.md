@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- An id that no published manifest has is answered with the ids near it (`Did you mean `usgs-earthquakes`?`) and with `list manifests`, in place of the address of a web page. Over MCP the cause of the failure is that sentence, not a line of the log, and it names the tool `list_manifests`.
 - `create pipeline` writes the `.gitignore` lines of a DuckDB file under a folder whose name starts with `~`, such as `~data/`, and prints its full path: only `~` alone or before `/` is the home directory.
 - The commands `create pipeline` prints never repeat a secret written as a value in `--source-secret` or `--destination-secret`: `REFERENCE` stands in its place.
 - A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`. **Rows of earlier runs may be missing:** [`repair`](docs/reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.

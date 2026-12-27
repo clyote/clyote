@@ -226,3 +226,28 @@ fn no_version_publishes_a_file_under_the_name_of_the_record() {
     let fault = Index::parse(&index_of(&[taken])).unwrap_err();
     assert!(fault.0.contains("registry.json"), "{}", fault.0);
 }
+
+#[test]
+fn an_unknown_id_is_answered_with_the_ids_near_it() {
+    let sources: serde_json::Map<String, serde_json::Value> =
+        ["stripe", "usgs-earthquakes", "usgs-water", "zendesk"]
+            .into_iter()
+            .map(|id| {
+                let mut one = entry("0.1.0", "0.1.0");
+                one["files"][0]["path"] = json!(format!("{id}/0.1.0/manifest.yaml"));
+                (id.to_owned(), json!({"versions": [one]}))
+            })
+            .collect();
+    let document = json!({"schema_version": 1, "sources": sources});
+    let index = Index::parse(&serde_json::to_vec(&document).unwrap()).unwrap();
+    for (written, said) in [
+        ("usgs_earthquakes", " Did you mean `usgs-earthquakes`?"),
+        ("Stirpe", " Did you mean `stripe`?"),
+        ("earthquakes", " Did you mean `usgs-earthquakes`?"),
+        ("usgs", " Did you mean `usgs-earthquakes` or `usgs-water`?"),
+        ("salesforce", ""),
+        ("us", ""),
+    ] {
+        assert_eq!(index.did_you_mean(written), said, "{written}");
+    }
+}

@@ -103,6 +103,8 @@ pub(crate) struct Refusal {
     /// The registry gave no answer to act on: it was not reached, or it is busy (429) or down
     /// (503). A version the project holds can be taken in its place.
     pub(crate) unanswered: bool,
+    /// For an id the index does not list, [`Index::did_you_mean`]; empty otherwise.
+    pub(crate) near: String,
 }
 
 impl Refusal {
@@ -111,6 +113,7 @@ impl Refusal {
             code,
             message: message.into(),
             unanswered: false,
+            near: String::new(),
         }
     }
 
@@ -335,6 +338,30 @@ impl Index {
     /// Whether the index knows `id`.
     pub(crate) fn knows(&self, id: &str) -> bool {
         self.sources.contains_key(id)
+    }
+
+    /// ` Did you mean ...?` for the unknown id `written`, or nothing: the listed id one or two
+    /// letters away, `_` and `-` alike, else those of which it is a part, three at most.
+    pub(crate) fn did_you_mean(&self, written: &str) -> String {
+        let plain = |id: &str| id.to_ascii_lowercase().replace('_', "-");
+        let written = plain(written);
+        let ids: Vec<(String, &str)> = self.ids().map(|id| (plain(id), id)).collect();
+        let nearest = clyote_core::nearest_name(&written, ids.iter().map(|(plain, _)| &**plain));
+        // Fewer than four letters are a part of too many names.
+        let shares = |id: &str| {
+            written.len() >= 4 && id.contains(&written) || id.len() >= 4 && written.contains(id)
+        };
+        let near: Vec<String> = ids
+            .iter()
+            .filter(|(plain, _)| nearest.map_or_else(|| shares(plain), |found| found == plain))
+            .map(|(_, id)| format!("`{id}`"))
+            .take(3)
+            .collect();
+        match near.split_last() {
+            None => String::new(),
+            Some((last, [])) => format!(" Did you mean {last}?"),
+            Some((last, others)) => format!(" Did you mean {} or {last}?", others.join(", ")),
+        }
     }
 
     /// `experimental` or `stable` for an id the index lists; `None` for any other.
