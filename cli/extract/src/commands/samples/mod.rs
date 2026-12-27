@@ -79,13 +79,16 @@ fn held_in(folder: &Path, address: &str) -> PathBuf {
         .fold(folder.join("project"), |path, part| path.join(part))
 }
 
+/// The documents held beside the Pipeline of a sample, each at its path.
+type Beside = Vec<(PathBuf, Vec<u8>)>;
+
 /// Where the Pipeline of a bucket is held in the sample folder `folder`, and every other file of
 /// the folder `pipeline` was brought to, to be held beside it.
 fn kept_bundle(
     pipeline: &Path,
     address: &str,
     folder: &Path,
-) -> std::io::Result<(PathBuf, Vec<(PathBuf, Vec<u8>)>)> {
+) -> std::io::Result<(PathBuf, Beside)> {
     let bundle = pipeline
         .ancestors()
         .find(|above| above.file_name().is_some_and(|name| name == "pipelines"))
