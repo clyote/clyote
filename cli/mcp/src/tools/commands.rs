@@ -330,7 +330,12 @@ const CREATE_OPTIONS: [(&str, bool); 12] = [
 
 /// The command speaks of its options; the agent gives arguments of a tool.
 fn name_the_arguments(reply: &mut Reply) {
-    let Some(items) = reply.body["diagnostics"].as_array_mut() else {
+    // `get_mut`, not an index, which would add `diagnostics: null` to a result that has none.
+    let Some(items) = reply
+        .body
+        .get_mut("diagnostics")
+        .and_then(Value::as_array_mut)
+    else {
         return;
     };
     for item in items {

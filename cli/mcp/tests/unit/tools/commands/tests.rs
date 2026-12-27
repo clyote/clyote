@@ -24,6 +24,16 @@ fn a_refusal_of_create_pipeline_names_arguments_and_not_options() {
 }
 
 #[test]
+fn a_result_without_diagnostics_gains_no_key() {
+    let mut reply = Reply {
+        body: json!({"exit_code": 0}),
+        is_error: false,
+    };
+    name_the_arguments(&mut reply);
+    assert_eq!(reply.body, json!({"exit_code": 0}));
+}
+
+#[test]
 fn each_option_is_the_argument_of_its_name_and_other_text_stays() {
     for (said, expected) in [
         (
