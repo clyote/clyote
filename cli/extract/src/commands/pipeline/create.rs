@@ -38,7 +38,7 @@ use told::{plan_summary, summary, summary_steps};
 use crate::commands::{
     assets,
     source::{self, SourceManifest},
-    source_index::RECORD_FILE,
+    source_index::{Published, RECORD_FILE},
     source_record,
     values::{Role, ValueDescription, values_of},
 };
@@ -195,6 +195,22 @@ struct Done {
     to_fill: Vec<ToFill>,
 }
 
+/// What [`prepare`] worked out and holds in memory: nothing of it is in the project yet.
+struct Prepared {
+    /// The report, but for the files, which [`write`] lists.
+    done: Done,
+    files: Files,
+    /// The manifest of the source: where it is in the project, its bytes and its key in
+    /// `product.lock`.
+    manifest_relative: PathBuf,
+    manifest: Vec<u8>,
+    lock_key: String,
+    official: Option<Official>,
+    downloaded: Option<Published>,
+    force: bool,
+    plan: bool,
+}
+
 pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     let terminal = std::io::stdin().is_terminal();
     let mut at_terminal = Terminal;
@@ -319,10 +335,21 @@ fn manifest_problem(found: &clyote_core::Diagnostic) -> Problem {
 }
 
 fn create(
-    mut args: CreateArgs,
+    args: CreateArgs,
     prompter: &mut dyn Prompter,
     terminal: bool,
 ) -> Result<Done, Vec<Problem>> {
+    let prepared = prepare(args, prompter, terminal)?;
+    write(prepared, prompter)
+}
+
+/// Everything of `create pipeline` up to the files, which are held in memory and loaded as
+/// `validate` loads them.
+fn prepare(
+    mut args: CreateArgs,
+    prompter: &mut dyn Prompter,
+    terminal: bool,
+) -> Result<Prepared, Vec<Problem>> {
     if args.interactive && !terminal {
         return Err(vec![Problem::new(
             "CLY-PIPELINE-INTERACTIVE-REFUSED",
@@ -1173,46 +1200,12 @@ fn create(
         unkept.sort_unstable();
         keyed = taken;
     }
-    let mut files = with_pipeline(&keyed);
+    let files = with_pipeline(&keyed);
     let every = !keyed.is_empty() && keyed.len() == chosen.len();
     install::preflight(&args.dir, &files, &[id.as_str()], args.force, upgraded).map_err(refused)?;
     let (held, outcome) = loaded(&files);
     outcome.map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
     drop((held, held_manifest));
-    let mut written: Vec<String> = files
-        .iter()
-        .filter(|(relative, bytes)| {
-            std::fs::read(args.dir.join(relative)).ok().as_ref() != Some(*bytes)
-        })
-        .map(|(relative, _)| relative.to_string_lossy().into_owned())
-        .collect();
-    written.sort();
-    let planned = if args.plan {
-        files
-            .get(Path::new(&pipeline_relative))
-            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-    } else if prompter.abandoned() {
-        // Stepped back: this run of the questions writes nothing.
-        return Err(Vec::new());
-    } else {
-        // The lock is read again with the project held, so that what another command pinned
-        // meanwhile stays.
-        let _project = crate::commands::official::lock_project(&args.dir);
-        let (lock, _) =
-            product_lock::with_manifest(&args.dir, args.force, &lock_key, &manifest.bytes)?;
-        files.insert(
-            PathBuf::from("product.lock"),
-            crate::commands::official::lock_with_pins(
-                lock,
-                &args.dir,
-                official.as_ref(),
-                downloaded.as_ref(),
-            ),
-        );
-        let version = downloaded.as_ref().and(manifest_relative.parent());
-        install::publish_with_version(&args.dir, &files, version).map_err(refused)?;
-        None
-    };
     // A source written from an address or a document is said with it: its id means nothing in
     // another folder.
     let drafted_from = (!matches!(origin, guided::Origin::Manifest(_))).then_some(&origin);
@@ -1265,7 +1258,7 @@ fn create(
                 .is_some()
         })
         && !destination_block.config.contains_key("control");
-    Ok(Done {
+    let done = Done {
         database: told::database_file(
             destination_side.as_ref().map(|side| side.id.as_str()),
             &destination_block.config,
@@ -1277,7 +1270,7 @@ fn create(
         destination: args.destination,
         dir: args.dir,
         pipeline: pipeline_relative,
-        files: written,
+        files: Vec::new(),
         equivalent,
         write_mode: destination_side.as_ref().map(|_| write_mode),
         keyed: keyed_alone,
@@ -1287,14 +1280,77 @@ fn create(
         changes,
         by_column: !args.cursor.is_empty(),
         notes,
-        published_manifest: downloaded.map(|published| (published.id, published.version)),
+        published_manifest: downloaded
+            .as_ref()
+            .map(|published| (published.id.clone(), published.version.clone())),
         manifest: manifest_relative.to_string_lossy().into_owned(),
         source_manifest,
         experimental,
         warnings,
-        planned,
+        planned: None,
         to_fill,
+    };
+    Ok(Prepared {
+        done,
+        files,
+        manifest_relative,
+        manifest: manifest.bytes.clone(),
+        lock_key,
+        official,
+        downloaded,
+        force: args.force,
+        plan: args.plan,
     })
+}
+
+/// Puts what [`prepare`] holds into the project; with `--plan`, only says what it would put.
+fn write(prepared: Prepared, prompter: &mut dyn Prompter) -> Result<Done, Vec<Problem>> {
+    let Prepared {
+        mut done,
+        mut files,
+        manifest_relative,
+        manifest,
+        lock_key,
+        official,
+        downloaded,
+        force,
+        plan,
+    } = prepared;
+    let mut written: Vec<String> = files
+        .iter()
+        .filter(|(relative, bytes)| {
+            std::fs::read(done.dir.join(relative)).ok().as_ref() != Some(*bytes)
+        })
+        .map(|(relative, _)| relative.to_string_lossy().into_owned())
+        .collect();
+    written.sort();
+    done.files = written;
+    done.planned = if plan {
+        files
+            .get(Path::new(&done.pipeline))
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    } else if prompter.abandoned() {
+        // Stepped back: this run of the questions writes nothing.
+        return Err(Vec::new());
+    } else {
+        // The lock is read again with the project held, so that what another command pinned
+        // meanwhile stays.
+        let _project = crate::commands::official::lock_project(&done.dir);
+        let (lock, _) = product_lock::with_manifest(&done.dir, force, &lock_key, &manifest)?;
+        files.insert(
+            PathBuf::from("product.lock"),
+            crate::commands::official::lock_with_pins(
+                lock,
+                &done.dir,
+                official.as_ref(),
+                downloaded.as_ref(),
+            ),
+        );
+        let version = downloaded.as_ref().and(manifest_relative.parent());
+        install::publish_with_version(&done.dir, &files, version).map_err(refused)?;
+        None
+    };
+    Ok(done)
 }
 
 /// The `config` and `secrets` of a source block.
