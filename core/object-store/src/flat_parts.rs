@@ -1444,6 +1444,7 @@ fn publish_empty_part_object<D: PublishedObjectPort + ?Sized>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn publish_stream<C, D>(
     control: &mut C,
     data: &mut D,
