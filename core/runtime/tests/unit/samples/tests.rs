@@ -736,3 +736,15 @@ fn a_sample_in_use_is_not_removed() {
     assert!(remove(&place, &scratch.key()).unwrap());
     assert!(!folder.exists());
 }
+
+#[test]
+fn a_sample_without_its_record_is_read_only_while_it_is_made() {
+    let scratch = Scratch::new();
+    let writing = started(&scratch);
+    assert!(open(writing.folder(), None).unwrap().record.is_none());
+
+    let folder = finished(&scratch, 1);
+    fs::remove_file(folder.join(RECORD)).unwrap();
+    let refused = open(&folder, None).err().map(|refusal| refusal.code);
+    assert_eq!(refused, Some(NOT_FOUND));
+}

@@ -171,7 +171,7 @@ pub struct Found {
 
 /// A sample opened by a command that works in it: its documents are held while this lives.
 pub struct Opened {
-    /// `None` while the sample is being made.
+    /// `None` only while the sample is being made.
     pub record: Option<Record>,
     pub held: candidate::Held,
     /// Shared with other readers, so that no sweep deletes the sample meanwhile.
@@ -589,7 +589,8 @@ fn current_at(place: &Place, key: &Key, now: DateTime<Utc>) -> Result<Option<Fou
 }
 
 /// Checks the sample in `folder` and holds its documents. `pipeline` is the path the command was
-/// given, where the derived Pipeline is held in place of the recorded one.
+/// given, where the derived Pipeline is held in place of the recorded one. A sample with no
+/// `sample.json` opens only while it is being made, for its stages.
 ///
 /// # Errors
 /// The folder is gone, is not safe, or would read or write outside itself.
@@ -618,6 +619,16 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
         _ => cannot(&lock_path, "be opened", &error),
     })?;
     let lock = match lock.try_lock_shared() {
+        // Nobody is making it and it was never finished, or lost what says that it is a sample.
+        Ok(()) if record.is_none() => {
+            return Err(Refusal::new(
+                NOT_FOUND,
+                format!(
+                    "the sample in {} was not finished: run the sample again.",
+                    folder.display()
+                ),
+            ));
+        }
         Ok(()) => Some(lock),
         // Its maker holds it: the stages of `run --sample` read what is being made.
         Err(TryLockError::WouldBlock) if record.is_none() => None,
