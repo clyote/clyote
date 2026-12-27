@@ -26,30 +26,42 @@ pub(in crate::commands) fn unfit(file: &Path) -> Option<String> {
     }
 }
 
-/// Take the reading of `file` away from everyone but its owner, and say so when others had it.
-#[cfg(unix)]
-fn close_to_others(file: &Path, open: &std::fs::File) -> Option<String> {
-    use std::os::unix::fs::PermissionsExt;
-    if open.metadata().ok()?.permissions().mode() & 0o077 == 0 {
-        return None;
+/// Open `file` to add to it, only when it is a file and no link, and only its owner reads it from
+/// before anything is written: the answer says when its rights had to be changed.
+fn open_private(file: &Path) -> Result<(std::fs::File, Option<String>), String> {
+    let shown = file.display();
+    let refused = |why: &str| format!("Nothing was written: {shown} {why}.");
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let open = options
+        .open(file)
+        .map_err(|_| format!("{shown} could not be written."))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let held = open
+            .metadata()
+            .map_err(|_| refused("cannot be looked at"))?;
+        // What was opened is the file of this name itself, and not what a link points at.
+        let named = std::fs::symlink_metadata(file).map_err(|_| refused("cannot be looked at"))?;
+        if !named.is_file() || (named.dev(), named.ino()) != (held.dev(), held.ino()) {
+            return Err(refused("is a link or no file"));
+        }
+        if held.permissions().mode() & 0o077 != 0 {
+            open.set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(|_| {
+                    refused(
+                        "can be read by others on this machine, and only its owner can change that",
+                    )
+                })?;
+            let changed =
+                format!("{shown} could be read by others on this machine: its rights are now 600.");
+            return Ok((open, Some(changed)));
+        }
     }
-    let file = file.display();
-    Some(
-        match open.set_permissions(std::fs::Permissions::from_mode(0o600)) {
-            Ok(()) => {
-                format!("{file} could be read by others on this machine: its rights are now 600.")
-            }
-            // Only its owner changes the rights of a file.
-            Err(_) => format!(
-                "{file} can be read by others on this machine: ask its owner to set its rights to 600."
-            ),
-        },
-    )
-}
-
-#[cfg(not(unix))]
-fn close_to_others(_: &Path, _: &std::fs::File) -> Option<String> {
-    None
+    Ok((open, None))
 }
 
 /// Add `variable=key` to the `.env` of the project at `root`, which only its owner reads and Git
@@ -107,12 +119,7 @@ pub(in crate::commands) fn keep(
         )
         .map_err(|_| format!("{} could not be written.", ignore.display()))?;
     }
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut open = options.open(&file).map_err(failed)?;
-    let rights = close_to_others(&file, &open);
+    let (mut open, rights) = open_private(&file)?;
     let before = std::fs::read(&file).map_err(failed)?;
     let start = if before.is_empty() || before.ends_with(b"\n") {
         ""
