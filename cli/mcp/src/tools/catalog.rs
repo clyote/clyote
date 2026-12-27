@@ -844,7 +844,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "sample",
                 Kind::Boolean,
-                "Keep a few pages of every stream, through the stages, to `query`. With `with_enrich`, the plan given without `confirm` is of the whole run, which costs more than the sample.",
+                "Keep a few pages of every stream, through the stages, to `query`. With `with_enrich`, give no `max_runs`; the plan answered without `confirm` is of the whole run, which costs more than the sample.",
             ),
             optional(
                 "pages",

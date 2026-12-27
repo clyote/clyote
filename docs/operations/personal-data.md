@@ -9,6 +9,7 @@ Clyote runs on your machine or in your cloud account. The project receives no da
 | Where | What |
 |---|---|
 | Your destination | The rows, the raw files, the state and the run records |
+| A sample folder of this machine | Raw rows, only when you take a [sample](#samples) |
 | The API or database you read | The requests of the manifest |
 | A model provider | Only with an `enrich` stage: the text of `from` and every column that `metadata` or a prompt template names. [`allow_input`](enrich.md#sending-less-to-the-model-allow_input) narrows them |
 | The model of an AI agent | Only with `clyote mcp`: the rows that `sample`, `query` and `export` return to it |
@@ -26,6 +27,20 @@ Clyote runs on your machine or in your cloud account. The project receives no da
 Every other field stays in the raw table, because `_clyote_record_json` holds the whole record. A transform
 stage reads rows that are already written. To keep a value out of them, use
 [`protect`](#protect-a-field-before-it-is-written).
+
+## Samples
+
+`clyote run --sample` keeps raw rows on the machine that runs it, in `.clyote/samples/` of the project, or
+`samples/` of `~/.clyote` ([where](../reference/cli.md#where-a-sample-is-kept)). `protect` applies to them.
+
+- The folders are for your account alone. Other programs that run as you can read them, and an AI agent with
+  `clyote mcp` can ask them with `query`.
+- After 7 days (`sample.keep_days`) a sample is not read any more. **It stays on disk until a later `run`
+  deletes it** ([which run](../reference/cli.md#where-a-sample-is-kept)); nothing runs in the background.
+  `clyote remove sample` deletes it now.
+- A backup of the project takes the folder along, and so does an image built with `COPY .`. Leave
+  `.clyote/samples` out of both, for example with a line in `.dockerignore`. The folder's own `.gitignore`
+  keeps it out of git.
 
 ## Protect a field before it is written
 
@@ -117,6 +132,7 @@ Also look at:
 |---|---|---|
 | Files of `clyote export --out` | Rows | Delete the files |
 | The folder of `sample --record` or `check --record` | The records the source returned | Delete the folder, and its copies in git |
+| The sample folders of `run --sample` | Rows | `clyote remove sample NAME`, `--source ID` or `--all`, on each machine that took one |
 | Raw files a `files` stream landed | The files | `clyote ops clean --files`, once no committed row names them |
 | Cached model answers | What the model wrote about a row, such as a summary | Delete `_clyote/control/enrich/shared/cache/` in the destination, or the `.enrich-paid-*` folder beside a local one. With a `control` block, delete it in the place the block names (in PostgreSQL, the rows of `clyote_control_objects` whose `path` holds `enrich/shared/cache/`), and in the destination too, for the answers stored there before the Pipeline took the block. The next run pays for those answers again. `clyote ops clean --cache` is not enough: it removes only the answers of `analysis` fields that no Pipeline you name uses, stored more than 30 days ago (`--retention-days`). Transcripts, summaries, sentiment, labels, structured answers and the fields in use stay |
 | Requests of an enrich stage with `mode: batch` | The whole text sent to the model, and the answers | Delete `_clyote/control/enrich/<pipeline>/batch/input/` and `output/` when no job is open. Clyote never removes them |

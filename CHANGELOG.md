@@ -7,6 +7,17 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+Coming from 0.1.2? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-012-to-013) first.
+
+### Added
+
+- `clyote run NAME --sample` takes a few pages of each stream (`--pages N`, default 1) through the whole Pipeline, its transform stages too, into a private folder of this machine. The destination, the cursors and the history are not touched. A sample is not all the data ([samples](docs/reference/cli.md#samples)).
+- `clyote query` and `clyote export` take `--sample`. Each answer says that it is a sample, of how many rows, read when.
+- `clyote sample`, `run --sample`, `query --sample` and `export --sample` take `--source ID`: rows of a source before there is a Pipeline, with nothing written in your folder. `create pipeline` then offers what you gave.
+- The MCP tools `sample`, `run`, `query` and `export` do the same. `run` with `sample` needs `--allow-effects`.
+- `settings.yaml` takes `sample.path` and `sample.keep_days` (default 7).
+- `clyote remove sample NAME`, `--source ID` or `--all` deletes samples now; `remove pipeline` deletes the sample of its Pipeline.
+
 ## [0.1.2] - 2026-12-27
 
 Coming from 0.1.1? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-011-to-012) first.

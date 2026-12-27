@@ -224,6 +224,9 @@ secrets:
 resources:
   instance_memory_bytes: 2147483648
   dedup_spill_dir: /mnt/spill
+sample:
+  path: .clyote/samples
+  keep_days: 7
 update_check: false
 serve:
   bind: 0.0.0.0
@@ -243,6 +246,8 @@ A value is taken from the first of these that gives it: a flag, the environment,
 | `log.format` | `--log-format`, for the same commands: `auto`, `human` or `json`. The flag wins over it, and with `--json` it is not read. `serve NAME --rules FILE` takes the level and not the format. |
 | `secrets.expiry_notice_days` | The 14 days before the `expires_on` of a secret from which commands [warn](pipeline-keys.md#when-a-key-expires): a whole number from 0 to 365. A command that the MCP server starts takes it too. |
 | `resources.instance_memory_bytes` | `CLYOTE_INSTANCE_MEMORY_BYTES`, from 64 MiB to 1 TiB, in bytes. It is the most the process may use: with a smaller limit of the container, that one counts. The variable wins over both. A command that the MCP server starts takes it only when it is smaller than the container's limit or, with none, than the machine's memory (read on Linux); with no container limit it then counts as 4 GiB at most. |
+| `sample.path` | The folder of the [samples](../reference/cli.md#samples) of the Pipelines of this folder. Relative to this file without `..`, or absolute, such as another disk; never a web or bucket address. A command that the MCP server starts takes a relative one only. Left out, `.clyote/samples` of the project. A config read from a bucket or PostgreSQL, and `--source`, keep samples in your own folder. |
+| `sample.keep_days` | The days a sample is read, from 1 to 90; 7 when left out. After them a later `run` deletes it ([where a sample is kept](../reference/cli.md#where-a-sample-is-kept)). For `--source`, from `settings.yaml` of your own folder. An older Clyote refuses a file with a `sample` block. |
 | `update_check` | `false` turns off the [daily line](upgrading.md#the-daily-line) that says something newer exists, and its requests, for the commands run on this folder; `CLYOTE_NO_UPDATE_CHECK=1` turns it off everywhere. |
 | `resources.dedup_spill_dir` | `CLYOTE_DEDUP_SPILL_DIR`: the absolute path of a folder of this machine. A relative path is refused when the file is read; a folder that is not there fails as the variable does, and the message names `settings.yaml`. A command that the MCP server starts does not take it. |
 | `serve.bind`, `serve.port` | `--bind` and `--port` of `clyote serve`, `serve NAME --rules FILE` included. The flags win. `bind` wins over the `0.0.0.0` of a container platform, and an address other than loopback still needs a serve token. |

@@ -39,6 +39,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote remove pipeline <name>` | Removes the pipeline's file. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. Data and state at the destination stay. | the pipeline |
 | `clyote remove manifest <name>` | Removes a manifest under `manifests/` that no pipeline uses, the same way. `official:<id>@<version>` removes a published version the project holds. | the files of the manifest and its pin in `product.lock` |
 | `clyote remove stage <name> -s P` | Removes one stage from a pipeline without reformatting the rest, the same way. SQL and taxonomy files stay. | the pipeline |
+| `clyote remove sample <name>\|--source ID\|--all` | Deletes a [sample](#samples), the same way. | the sample folders |
 | `clyote list pipelines [--dir DIR]` | The Pipeline files under `pipelines/` of the project, in folders or written as one file: `id`, `source`, `destination`, the selected streams and `path`. It reads files only; a file that does not parse is listed with its diagnostic. | nothing |
 | `clyote list manifests [--dir DIR]` | Every source manifest: the source types of this build, the ones under `manifests/` of the project and the published ones, read from the [registry](#published-manifests). Columns `id`, `version`, `kind`, `origin` (`shipped` for a source type, `local` for a file of the project, `official` for a published version the project holds, with `manifest` in `--json` as a Pipeline writes it, `registry` for a published one the project lacks), `path` for a local one, `available`, the published versions of the id (`-` for a manifest that is not published), and `stability`, `stable` or `experimental`. For a published one the project lacks, `version` is the newest this binary supports. With `--json` each source has `versions`: a list of `version`, `min_clyote`, `date` and `supported` (whether this binary meets `min_clyote`), and `stability`. A source type has no `stability` (`-`, `null` with `--json`), and nor does a local manifest that has the bytes of no published version the binary knows of, with one exception: a manifest whose `id` is experimental and whose `version` is later than every one it knows of keeps `experimental`. When the registry cannot be read, the command still lists the rest and exits 0: a note on standard error says so, and `--json` has `registry_unavailable` with `code` and `message`. The source types are one for each database, file and spreadsheet source the binary reads (`bigquery`, `duckdb`, `files`, `mssql`, `mysql`, `postgres`, `sheets`, those of its build). A local manifest under the id of a source type is yours to edit, and is marked as shadowing the shipped one only when its `kind` differs. | nothing |
 | `clyote list destinations` | Every destination of the compiled catalog: `id`, `destination_type`, `available`, `stability` (`stable` or `experimental`), and the Cargo feature that provides one this build leaves out. | nothing |
@@ -58,13 +59,13 @@ says how, never what. Every command takes the global `--json`.
 | `clyote validate manifest [manifest]` | One manifest alone. | nothing |
 | `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
 | `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. The source side reads a stream the pipeline selects, the manifest's check stream when it is selected and the first selected one otherwise, and names it. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). The `local`, `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations have an access check. For a `duckdb` file or a database destination, `check` opens it, read only and with a short limit of time, and writes nothing. When it cannot be reached, the message names the path or `host:port` and the reason, and `check` exits 2. A `duckdb` file that can be read and not written fails too: the message says that it can be read, and that a run could not load into it. `--only source` leaves the destination out. For `clickhouse`, `check` asks only whether the server answers at its address. For any other type `check` says that the destination was not checked (`destination.status` is `not_checked` with `--json`), succeeds when the rest passed, and the first run proves the access. | nothing |
-| `clyote sample [pipeline]` | Reads a few pages and checks them against the schema, going on past empty date windows to the first records and saying which dates it read; `--all` reads every record and prints it; `--stream NAME` reads that stream alone. | nothing |
-| `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
+| `clyote sample [pipeline]` | Reads a few pages and checks them against the schema, going on past empty date windows to the first records and saying which dates it read; `--all` reads every record and prints it; `--stream NAME` reads that stream alone. [`--source ID`](#a-source-with-no-pipeline---source) reads a source with no Pipeline. | nothing |
+| `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. With `--sample`, takes a [sample](#samples) instead. | the destination; a sample folder |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` (in its `schedule_time_zone`) or `interval_seconds` of each pipeline the file lists and starts the runs itself ([schedules and time zones](../operations/cloud-run-scheduling.md#schedules-and-time-zones)). `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. `--bind`, `--port` and `--max-active-runs` may come from `serve` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml). | the destination |
 | `clyote publish config [--to LOCATION] [--dir DIR] [--version N] [--plan] [--yes]` | Publishes the project as one new version, after validating every document; `--version N` makes an older version current again ([Publish a version](../operations/clyote-config-outside-image.md#publish-a-version), experimental). It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing, also not a published manifest the project lacks: it names the version a publication would download. The last line of a publication is the command that runs it. With `--json`, `version` is the number published and `compared_with` the number of the version compared with. | the config location |
 | `clyote status [pipeline]` | The last run of a pipeline. | nothing |
-| `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)). | `--out` |
-| `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
+| `clyote export [pipeline] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)); with `--sample`, those of a [sample](#samples). | `--out` |
+| `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental); with `--sample`, over a [sample](#samples). | nothing |
 | `clyote repair pipeline.stream --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
 | `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
 | `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing but `update.json` in your cache folder ([the daily line](../operations/upgrading.md#the-daily-line)) |
@@ -729,6 +730,107 @@ A transform stage gets `output.write_mode: overwrite`, and the command says that
 replaced in each run, when [that is accepted](../operations/transform.md#replacing-the-tables-of-a-stage).
 A stage of a Pipeline that extracts needs a `local` or `gcs` destination: for another one the command
 says so before it reads any option of the stage.
+
+## Samples
+
+A sample is a few pages of each stream, taken through the whole Pipeline into a folder of this machine. You ask
+it as you ask loaded data.
+
+**A sample is not all the data.** A count or a sum over it is of the sample only. **It holds raw rows** in the
+folder named below, so read [personal data](../operations/personal-data.md#samples) before you sample such data.
+
+```sh
+clyote run orders --sample
+clyote query orders --sample "SELECT * FROM orders LIMIT 10"
+clyote export orders --sample --jsonl
+clyote remove sample orders
+```
+
+`run --sample` runs the Pipeline as it is written, with its transform stages and `protect`, except:
+
+- **The destination is not opened.** A table is asked by the name of its stream (`orders`), also where the
+  database destination would name it `clyote_orders`.
+- **Cursors, state and history are not read or written.** An incremental stream is read from its start. Change
+  capture reads the table as it is: no slot is created or moved.
+- **It reads `--pages N` pages of each stream, default 1.** A page is what one request or one read gives: often
+  100 rows of an API, 512 of a database.
+- A streaming or webhook source gives one bounded batch, and no port is opened.
+- `notify` sends nothing, and no telemetry is sent. A refresh token that changes at each use is written back, as
+  in any run.
+- [`quality`](quality-checks.md) checks are evaluated and reported, and never stop a sample.
+- `enrich` stages run only with `--with-enrich`, which spends real money. The rows paid for in a sample are paid
+  for again by the run.
+- Some stages are left out, and the output names them: an `enrich` stage without `--with-enrich` or in batch
+  mode, a stage that reads another Pipeline, and each stage that reads one of these.
+
+A Pipeline over a `view` or `files` source that has a stage cannot be sampled (`CLY-SAMPLE-IN-PLACE`): the stage
+reads its whole source itself. `clyote sample PIPELINE.STAGE` shows what the stage gives.
+
+`--sample` takes no part of a Pipeline, `--plan`, `--idempotency-key`, `--backfill` or `--max-runs` above 1. A
+stage that fails makes the sample fail, and a sample made before stays.
+
+### Reading a sample
+
+`query --sample` and `export --sample` answer from the sample only, never from what a run committed. A person
+reads one line with the rows, on standard error for `export`:
+
+```
+Sample, not all the data: 100 rows of orders, 12 of customers, read 2026-12-27 14:03 (1 page of each).
+```
+
+A program reads the key `sample` in the JSON of `run`, `query` and `export`:
+
+```json
+"sample": {"rows": 112, "read_at": "2026-12-27T14:03:11Z", "pages": 1, "complete": false,
+  "streams": [{"name": "orders", "rows": 100, "complete": false}, {"name": "customers", "rows": 12, "complete": true}],
+  "left_out": [], "pipeline_changed": false}
+```
+
+`rows` are the rows read from the source. `complete` is true only when the source had no more to give.
+`pipeline_changed` says that the Pipeline file was edited since: take the sample again. With no sample, or one
+that is too old, the command exits 2 with `CLY-SAMPLE-NOT-FOUND` and names the `run` command to type.
+
+### Where a sample is kept
+
+- A Pipeline of a project: `<project>/.clyote/samples/`.
+- With no project folder, for `--source` and for a Pipeline read from a bucket or PostgreSQL: `samples/` in
+  `~/.clyote`, or in `CLYOTE_CONFIG_DIR`.
+
+The folders are for your account alone, and hold a `.gitignore` of `*`. There is one sample for each Pipeline,
+and a new one replaces it. After 7 days it is not read any more, but **it stays on disk until a `run` deletes
+it**: any `run` of the project, or, in your own folder, the next `run --sample` that keeps a sample there.
+`query` and `export` delete nothing. [`sample` of `settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml)
+changes the folder and the days. `clyote remove pipeline` deletes the sample of the Pipeline too.
+
+`clyote remove sample NAME`, `--source ID` or `--all` deletes samples now. It asks at a terminal and needs
+`--yes` elsewhere; `--plan` writes nothing. `--all` covers your own folder and the project of `--dir`, not
+other projects.
+
+### A source with no Pipeline: `--source`
+
+You can see and ask the rows of a source before there is a Pipeline:
+
+```sh
+clyote sample --source github --source-value owner=rust-lang --source-value 'repositories=["log"]' --stream issues --show 5
+clyote run --source github --source-value owner=rust-lang --source-value 'repositories=["log"]' --stream issues --sample
+clyote query --source github --sample "SELECT title FROM issues LIMIT 10"
+clyote create pipeline issues --source github
+```
+
+- `--source` takes what `create pipeline --source` takes: a manifest id, `official:id@x.y.z`, an OpenAPI
+  document, or the URL of one list of an API. A plain id is the manifest of the project when it has one, else
+  the published one.
+- `--source-value NAME=VALUE` and `--source-secret NAME=env:VARIABLE` give what the source needs. A secret not
+  given is taken from the variable the manifest suggests, in the environment or the `.env` of the current
+  folder, else asked without showing it; an answer typed there is not written anywhere. `--yes` never asks.
+- `--stream NAME` names a stream to read, and is needed for a database. `run` takes it several times.
+- `sample --source` keeps no rows. `run --source ID --sample` keeps them, and `query` and `export --source ID
+  --sample` read them without the source. No Pipeline or manifest is written; a downloaded manifest is kept in
+  `cache/` of `~/.clyote`.
+- A name beside `--source` is refused. `run`, `query` or `export --source` without `--sample` exit 2 with
+  `CLY-SOURCE-NEEDS-PIPELINE`, which names the `create pipeline` command.
+- The sample keeps what you gave: the values and the references of the secrets, never a secret. At a terminal,
+  `create pipeline --source` offers them again. A URL that holds a password or a key is refused.
 
 ## clyote sample --all
 
