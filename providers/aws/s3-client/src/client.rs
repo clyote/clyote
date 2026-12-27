@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use clyote_core::commit::{
@@ -347,6 +347,8 @@ impl S3StorageClient {
         timeout: Duration,
         out: &mut Vec<ListedObject>,
     ) -> Result<(), CommitError> {
+        // One deadline over all pages: the timeout bounds the listing, not each request of it.
+        let deadline = Instant::now() + timeout;
         let mut token: Option<String> = None;
         loop {
             let mut query = vec![
@@ -356,8 +358,19 @@ impl S3StorageClient {
             if let Some(t) = &token {
                 query.push(("continuation-token".to_owned(), t.clone()));
             }
-            let response =
-                self.send_signed(Method::GET, bucket, None, &query, &[], Vec::new(), timeout)?;
+            let page_timeout = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|left| !left.is_zero())
+                .ok_or(CommitError::StoreFailure)?;
+            let response = self.send_signed(
+                Method::GET,
+                bucket,
+                None,
+                &query,
+                &[],
+                Vec::new(),
+                page_timeout,
+            )?;
             if !response.status().is_success() {
                 return Err(CommitError::StoreFailure);
             }

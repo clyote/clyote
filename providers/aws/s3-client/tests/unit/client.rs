@@ -1,4 +1,5 @@
-//! What the client puts on the wire: the URL carries the encoding the signature is over.
+//! What the client puts on the wire: the URL carries the encoding the signature is over, and a
+//! listing has one deadline.
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -284,4 +285,25 @@ fn a_copy_names_its_source_and_destination_in_the_same_encoding() {
         head_value(&heads[1], "x-amz-copy-source"),
         Some(format!("/bkt/{source}").as_str())
     );
+}
+
+#[test]
+fn a_listing_has_one_deadline_over_all_its_pages() {
+    // Every page takes a while and says there is another.
+    let (endpoint, heads) = serve(|_| {
+        thread::sleep(Duration::from_millis(200));
+        response(
+            "200 OK",
+            "",
+            "<ListBucketResult><IsTruncated>true</IsTruncated>\
+             <NextContinuationToken>next</NextContinuationToken>\
+             <Contents><Key>p/a</Key><LastModified>2026-12-05T00:00:00.000Z</LastModified>\
+             <ETag>&quot;abc&quot;</ETag><Size>1</Size></Contents></ListBucketResult>",
+        )
+    });
+    let mut client = S3StorageClient::loopback(&endpoint).expect("loopback S3 client");
+    // Without the deadline the listing goes on to its 50 objects, ten seconds of pages.
+    let listed = client.list_sized_objects("bkt", "p/", 50, Duration::from_secs(1));
+    assert_eq!(listed, Err(CommitError::StoreFailure));
+    assert!(heads.lock().expect("the heads").len() <= 6);
 }
