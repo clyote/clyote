@@ -386,7 +386,7 @@ fn a_busy_registry_leaves_the_version_the_project_holds() {
     create(&mirror.url(), &project, "p", OLD);
     for status in [429, 503] {
         let busy = Registry::empty();
-        busy.put("/index.json", status, "later");
+        busy.put("/sources/index.json", status, "later");
         let made = create(&busy.url(), &project, &format!("q{status}"), "items");
         assert!(
             err(&made).contains(&format!("took {OLD}, which this project holds.")),
@@ -840,7 +840,11 @@ fn a_config_location_asks_no_registry_for_the_newest_version() {
     project.change("p", NEW, "official:items");
     let before = mirror.requests().len();
     let location = format!("--config-location={}", project.0.display());
-    let output = clyote(&mirror.url(), &project, &["validate", &location, "p"]);
+    let output = clyote(
+        &mirror.url(),
+        &project,
+        &["validate", "pipeline", "p", &location],
+    );
     refused(&output, "CLY-SOURCE-OFFICIAL-UNVERSIONED");
     assert!(
         err(&output).contains("for example official:items@0.1.0"),
