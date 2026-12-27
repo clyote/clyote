@@ -103,7 +103,13 @@ fn every_place() -> String {
     if clyote_runtime::config_location::is_set() {
         return "the config location".to_owned();
     }
-    match pipeline_arg::project_root() {
+    // With what 0.1.3 wrote at its top, the folder of one's own looks like a project.
+    let project = pipeline_arg::project_root().filter(|project| {
+        let absolute = std::path::absolute(super::project_dir::here()).unwrap_or_default();
+        !(super::project_dir::is_own(project)
+            || super::project_dir::is_own(&super::project_dir::home_place(absolute)))
+    });
+    match project {
         Some(project) => {
             let project = if project.as_os_str().is_empty() {
                 std::env::current_dir().unwrap_or(project)
@@ -202,7 +208,12 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
                 chosen.len()
             );
         }
-        let code = wait(one_pipeline(&exe, &options, one));
+        let mut command = one_pipeline(&exe, &options, one);
+        // `--yes` goes with `--all` alone, so a child gets it as nobody to ask.
+        if std::env::args_os().any(|word| word == "--yes") {
+            command.stdin(std::process::Stdio::null());
+        }
+        let code = wait(command);
         if code != EXIT_SUCCESS {
             not_run(Some(&one.name), &chosen[index + 1..], json);
             return ExitCode::from(code);

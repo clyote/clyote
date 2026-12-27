@@ -250,7 +250,9 @@ impl CreateArgs {
 
 pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
     args.settle_dir();
-    let terminal = std::io::stdin().is_terminal();
+    // `--interactive` asks for the questions by name.
+    let terminal = std::io::stdin().is_terminal()
+        && (args.interactive || crate::commands::ask_key::may_question());
     // Offered to a person alone: without one, the same flags write the same files.
     if terminal
         && !args.yes

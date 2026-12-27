@@ -18,12 +18,9 @@ use super::project_dir;
 const NO_QUESTION: [&str; 4] = ["--yes", "--json", "--quiet", "-q"];
 
 /// Whether a question may be asked: a person at the terminal of standard input and standard error
-/// who asked for no other kind of answer, and no job or server.
-pub(crate) fn allowed() -> bool {
-    let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    // A key that is typed must not be shown, which only a Unix terminal is asked to do here.
-    cfg!(unix)
-        && std::io::stdin().is_terminal()
+/// who asked for no other kind of answer, and no job.
+pub(crate) fn may_question() -> bool {
+    std::io::stdin().is_terminal()
         && std::io::stderr().is_terminal()
         && view::person_attends()
         && !std::env::args_os()
@@ -32,9 +29,17 @@ pub(crate) fn allowed() -> bool {
                 word.to_str()
                     .is_some_and(|word| NO_QUESTION.contains(&word))
             })
-        && !set("CI")
+        && std::env::var_os("CI").is_none_or(|value| value.is_empty())
+}
+
+/// Whether a key may be asked for: [`may_question`], with no server around the command.
+pub(crate) fn allowed() -> bool {
+    let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    // A key that is typed must not be shown, which only a Unix terminal is asked to do here.
+    cfg!(unix)
+        && may_question()
         && std::env::var_os(env::QUIET).is_none_or(|value| value.to_str() != Some("1"))
-        && std::env::var_os(env::DOTENV_NAMES).is_none()
+        && !set(env::DOTENV_NAMES)
 }
 
 /// Who a key is for, by the field that names it.

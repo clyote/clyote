@@ -107,7 +107,7 @@ pub(crate) fn source_alone(
     request: &SourceRequest<'_>,
     alone: Alone,
 ) -> Result<SourceAlone, Vec<Problem>> {
-    let terminal = std::io::stdin().is_terminal();
+    let terminal = crate::commands::ask_key::may_question();
     let mut at_terminal = Terminal;
     let mut stepping = Stepping::new(&mut at_terminal);
     let args = CreateArgs::of_source(request, alone.clone());
