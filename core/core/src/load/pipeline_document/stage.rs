@@ -53,20 +53,30 @@ pub fn load_stage(
     let remap = |errors| ValidationFailure(crate::transform::remap_all(tool, &id, errors));
     if reads_in_place(&read(None)?.source_type) {
         // The Pipeline publishes no stream of its own: only its stages take folders.
+        let merged = read(Some((tool, &id)))?;
+        let source_folder = merged.data_folder.clone();
+        let loaded = load_read(merged, LoadScope::All, None).map_err(|failure| remap(failure.0))?;
+        let destination = crate::destinations::destination_document(&loaded.destination_bytes)
+            .unwrap_or_default();
         let raw_path = raw
             .pointer("/output/raw_path")
             .or_else(|| raw.get("id"))
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let home = stage_home(&raw, tool, &id, raw_path.to_owned(), Vec::new());
-        return read(Some((tool, &id)))
-            .and_then(|merged| load_read(merged, LoadScope::All, None))
-            .map(of_file)
-            .map(|mut loaded| {
-                loaded.stage_home = Some(home);
-                loaded
-            })
-            .map_err(|failure| remap(failure.0));
+        let folder = tables_folder(
+            tool,
+            &destination,
+            entry.value.get("destination").is_some(),
+            &Default::default(),
+            source_folder,
+            raw_path,
+            &loaded.destination_bytes,
+        )
+        .map_err(|problem| remap(vec![problem]))?;
+        let home = stage_home(&raw, tool, &id, folder, Vec::new());
+        let mut loaded = of_file(loaded);
+        loaded.stage_home = Some(home);
+        return Ok(loaded);
     }
     let extraction = read(None)?;
     // Of the companion's values only the destination is the file's own: the rest is rebuilt from
@@ -113,39 +123,16 @@ pub fn load_stage(
         .transpose()?;
     let read_from = written_to.as_ref().unwrap_or(&destination);
     let target = own.as_ref().unwrap_or(&destination);
-    // The tables of a stage lie in `data/<step>/<source>/`; in a `path` of its own as written,
-    // and in a `path` it shares with the Pipeline below the step.
-    let step = if tool == crate::transform::Tool::Transform {
-        crate::raw_names::TRANSFORMED_STEP
-    } else {
-        crate::raw_names::ENRICHED_STEP
-    };
-    let written_raw_path = crate::destinations::destination_document(&loaded.destination_bytes)
-        .is_some_and(|destination| destination.get(crate::raw_names::RAW_PATH_FIELD).is_some());
-    let folder = match crate::destinations::tables_path(target) {
-        Some(path) if own.is_some() => path,
-        Some(path) => {
-            if loaded
-                .raw_names()
-                .values()
-                .any(|name| name.eq_ignore_ascii_case(step))
-            {
-                return Err(remap(vec![diagnostic(
-                    "CLY-DESTINATION-PATH-INVALID",
-                    "destination",
-                    "/path",
-                    "A stream whose folder is named as a step would hold the stage's tables: give it another raw_name.",
-                )]));
-            }
-            format!("{path}/{step}")
-        }
-        None => crate::raw_names::step_folder(
-            step,
-            &source_folder
-                .filter(|_| !written_raw_path)
-                .unwrap_or_else(|| loaded.raw_path()),
-        ),
-    };
+    let folder = tables_folder(
+        tool,
+        target,
+        own.is_some(),
+        &loaded.raw_names(),
+        source_folder,
+        &loaded.raw_path(),
+        &loaded.destination_bytes,
+    )
+    .map_err(|problem| remap(vec![problem]))?;
     let home = stage_home(
         &raw,
         tool,
@@ -225,6 +212,49 @@ pub(super) fn lacks_schema(stage: &Value) -> bool {
         .into_iter()
         .flat_map(serde_json::Map::values)
         .any(|output| output.get("schema").is_none())
+}
+
+/// The folder that holds the tables of a stage of `tool` which writes to `target`: in a `path`
+/// of its own as written, in a `path` it shares with the Pipeline below the step, else
+/// `data/<step>/<source>/`, with the raw path for the source where one is written.
+fn tables_folder(
+    tool: crate::transform::Tool,
+    target: &Value,
+    own: bool,
+    streams: &std::collections::BTreeMap<String, String>,
+    source_folder: Option<String>,
+    raw_path: &str,
+    destination: &[u8],
+) -> Result<String, Diagnostic> {
+    let step = if tool == crate::transform::Tool::Transform {
+        crate::raw_names::TRANSFORMED_STEP
+    } else {
+        crate::raw_names::ENRICHED_STEP
+    };
+    match crate::destinations::tables_path(target) {
+        Some(path) if own => Ok(path),
+        Some(path) => {
+            if streams.values().any(|name| name.eq_ignore_ascii_case(step)) {
+                return Err(diagnostic(
+                    "CLY-DESTINATION-PATH-INVALID",
+                    "destination",
+                    "/path",
+                    "A stream whose folder is named as a step would hold the stage's tables: give it another raw_name.",
+                ));
+            }
+            Ok(format!("{path}/{step}"))
+        }
+        None => {
+            let written =
+                crate::destinations::destination_document(destination).is_some_and(|destination| {
+                    destination.get(crate::raw_names::RAW_PATH_FIELD).is_some()
+                });
+            let name = source_folder
+                .filter(|_| !written)
+                .unwrap_or_else(|| raw_path.to_owned());
+            Ok(crate::raw_names::step_folder(step, &name))
+        }
+    }
 }
 
 /// Where the tables of the stage `id` of `tool` are published: beside the folders of the
