@@ -17,6 +17,9 @@ mod command_grammar_tests;
 mod command_telemetry_tests;
 mod commands;
 #[cfg(test)]
+#[path = "../tests/unit/suggested_commands.rs"]
+mod suggested_commands_tests;
+#[cfg(test)]
 #[path = "../tests/unit/tests.rs"]
 mod tests;
 

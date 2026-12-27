@@ -29,6 +29,7 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 - `run NAME --sample` of a Pipeline with no destination takes the sample; it was refused for a write mode nobody was asked for.
 - `show pipeline` shows a Pipeline with no destination, as `destination: none yet`; it was refused.
+- The commands printed in messages work when pasted: the one for a Pipeline with no destination, the one that lists more runs, the hint of a run ID that is no run ID, and the one after a table that is not there. A tip no longer names an option the help does not show, nor `--record` for a word that was not it. "Already exists" says that `--force` loses the edits made to the files, and `show destination parquet` says that `parquet` is a file format.
 - A command run in a folder below a project finds the project; `create` there writes into it, and no second project is made inside it.
 - `run --all` inside a project runs the pipelines of that project alone, and outside one those of your own folder; it ran both. It and `list pipelines` say which place.
 

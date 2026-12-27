@@ -882,7 +882,9 @@ fn older_runs(value: &serde_json::Value, shown: usize) -> String {
         "; older runs exist".to_owned()
     } else {
         let name = value["pipeline_id"].as_str().unwrap_or_default();
-        format!("; older runs exist: `list runs {name} --limit N` lists more")
+        let limit = (shown as u64).saturating_mul(2).min(MAX_LISTED_RUNS);
+        let command = clyote_core::product::command::CLI;
+        format!("; older runs exist: `{command} list runs {name} --limit {limit}` lists more")
     }
 }
 

@@ -447,7 +447,7 @@ fn prepare(
     // Refused before any question, as the installation would refuse it at the end.
     if alone.is_none() && args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(
-            "pipeline {id} already exists; use --force to replace it"
+            "pipeline {id} already exists; choose another name, or add --force to write its files again, which loses the edits made to them"
         )));
     }
     // The new folder would take the name from a pipeline written as one file.
