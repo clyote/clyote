@@ -270,7 +270,7 @@ transform:
   ([Replacing the tables of a stage](#replacing-the-tables-of-a-stage)). `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
   (`prefix`, `table_prefix`, `raw_path`, `date_partitioning`, `events`) and the `schema_drift` policy of its tables (see
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
-  With `layout: flat_parts`, the files of a table are in `data/<pipeline id>/<table>/`, beside the tables of the Pipeline
+  With `layout: flat_parts`, the files of a table are in `data/<source>/<table>/`, beside the tables of the Pipeline
   (see [Where the files are](../reference/destinations/local.md#where-the-files-are)).
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the project
@@ -885,7 +885,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`.
 - Two outputs never publish into one folder. With `layout: flat_parts`, the first output that publishes into a folder
   owns it (`owners/<raw_path>/<table>.json` names its output pipeline ID), and an output that finds it owned takes the
-  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`.
+  folder of its stage, `data/<source>/<stage id>/<table>/`.
 - A new pipeline ID over an older pipeline's published `raw_path` is refused, not merged. When the stage writes
   `output.raw_path`, each output publishes into `data/<raw_path>/<table>/`. A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
   stops before it writes, and the input run fails in its deduplicating finish with

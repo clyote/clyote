@@ -13,7 +13,7 @@
 //!
 //! `path` may be left out. The store is then `control/<pipeline id>` of the Pipeline's root
 //! ([`Folders::local_root`]), and each committed table is
-//! also written as files to `data/<pipeline id>/<table>/` of that root ([`crate::LocalPublished`]).
+//! also written as files to `data/<source>/<table>/` of that root ([`crate::LocalPublished`]).
 //!
 //! When that root is not the project of the document (`CLYOTE_CONFIG_DIR`, or a document in no
 //! `pipelines/` folder), documents of other folders reach the same store. The first run keeps the
@@ -234,12 +234,12 @@ impl DestinationContract for LocalDestinationContract {
         properties[PATH_FIELD] = json!({
             "type": "string", "minLength": 2, "maxLength": clyote_core::destinations::MAX_DIRECTORY_PATH_BYTES,
             "description": format!(
-                "Absolute path of the directory that holds the control state and the committed objects, and, with layout: flat_parts, the tables under data/. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out keeps the control state in control/<pipeline id> and the tables in data/<pipeline id>/<table>/ of its project (the folder above pipelines/), or of ~/{HOME_DIRECTORY}."
+                "Absolute path of the directory that holds the control state and the committed objects, and, the tables under data/. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out keeps the control state in control/<pipeline id> and the tables in data/<source>/<table>/ of its project (the folder above pipelines/), or of ~/{HOME_DIRECTORY}."
             )
         });
         properties[LAYOUT_FIELD] = json!({
             "type": "string", "enum": [STAGING_LAYOUT, FLAT_PARTS_LAYOUT],
-            "description": "Leave it out. After each commit the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything."
+            "description": "Leave it out. After each commit the committed rows are also written as files to data/<source>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything."
         });
         // Left out, `path` is derived from the Pipeline's place.
         if let Some(required) = spec["connection_specification"]["required"].as_array_mut() {

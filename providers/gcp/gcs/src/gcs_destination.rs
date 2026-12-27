@@ -146,7 +146,7 @@ impl DestinationContract for GcsDestinationContract {
         spec["connection_specification"]["properties"][crate::flat_parts::LAYOUT_FIELD] = serde_json::json!({
             "type":"string", "enum":[crate::flat_parts::STAGING_LAYOUT, crate::flat_parts::FLAT_PARTS_LAYOUT],
             "default":crate::flat_parts::FLAT_PARTS_LAYOUT,
-            "description":"Leave it out. After each commit the committed rows are also written as plain files to <prefix>/data/<pipeline>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything. A table already published under raw/ stays there. Not done for table: iceberg."
+            "description":"Leave it out. After each commit the committed rows are also written as plain files to <prefix>/data/<source>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything. A table already published under raw/ stays there. Not done for table: iceberg."
         });
         spec["connection_specification"]["properties"][crate::flat_parts::EMPTY_PART_FIELD] = serde_json::json!({
             "type":"boolean",

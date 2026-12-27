@@ -2,7 +2,7 @@
 //! copied to plain files any tool reads,
 //!
 //! ```text
-//! <base>/[<prefix>/]data/<pipeline>/<table>/[dt=YYYY-MM-DD/]part-<number>.<extension>
+//! <base>/[<prefix>/]data/<folder>/<table>/[dt=YYYY-MM-DD/]part-<number>.<extension>
 //! ```
 //!
 //! `<base>` is the `path` of the destination, or, for a destination without one, the root that
