@@ -3,8 +3,6 @@
 
 #[path = "../../enrich/tests/support/fake_vertex.rs"]
 pub(crate) mod fake_vertex;
-#[path = "../../extract/tests/support/object_doubles.rs"]
-mod object_doubles;
 #[path = "../../enrich/tests/support/responder.rs"]
 mod responder;
 #[path = "../../extract/tests/support/serve_port.rs"]
@@ -540,21 +538,53 @@ fn the_table_of_a_stage_is_published_beside_the_tables_of_its_pipeline() {
     );
 }
 
+/// What the Cloud Storage emulator at `endpoint` answers to one JSON request.
+fn gcs_answer(endpoint: &str, method: &str, target: &str, body: &str) -> Value {
+    use std::io::{Read as _, Write as _};
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let mut socket = std::net::TcpStream::connect(authority).expect("connect floci-gcp");
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
+    // HTTP/1.0, so that the answer is not sent in chunks.
+    write!(
+        socket,
+        "{method} {target} HTTP/1.0\r\nHost: {authority}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").expect("an answer");
+    assert!(head.contains(" 200"), "{answer}");
+    serde_json::from_str(body).expect("JSON")
+}
+
 /// One bucket, three folders: the `path` of each destination is where its tables lie, as written,
 /// and each stage reads what the step before it committed.
 #[test]
+#[ignore = "needs the floci-gcp emulator"]
 fn a_bucket_holds_the_streams_and_each_stage_under_paths_of_their_own() {
+    if std::env::var_os("CLYOTE_TEST_FLOCI_GCP").is_none() {
+        return;
+    }
+    let endpoint = std::env::var("CLYOTE_FLOCI_GCP_ENDPOINT")
+        .unwrap_or_else(|_| "http://127.0.0.1:4588".to_owned());
     let bundle = Bundle::new("paths", "SELECT id, name FROM items", "string", "");
-    let bucket = object_doubles::FakeS3::start();
+    let bucket = format!("stage-paths-{}", std::process::id());
+    let created = gcs_answer(
+        &endpoint,
+        "POST",
+        "/storage/v1/b?project=test",
+        &json!({"name": bucket}).to_string(),
+    );
+    assert_eq!(created["name"], bucket.as_str(), "{created}");
     let destination = |indent: &str, path: &str| {
         [
             "destination:".to_owned(),
-            "  manifest: s3".to_owned(),
+            "  manifest: gcs".to_owned(),
             "  config:".to_owned(),
-            "    bucket: example-lake".to_owned(),
-            "    region: us-east-1".to_owned(),
-            format!("    endpoint: {}", bucket.endpoint()),
-            "    allow_insecure_loopback: true".to_owned(),
+            format!("    bucket: {bucket}"),
             format!("    path: {path}"),
             "    format: parquet".to_owned(),
         ]
@@ -569,16 +599,16 @@ fn a_bucket_holds_the_streams_and_each_stage_under_paths_of_their_own() {
     );
     assert!(text.contains(&local), "{text}");
     let text = text
-        .replace(&local, &destination("", "bronze/shop"))
+        .replace(&local, &destination("", "first/shop"))
         .replace(
             "  species-stage:\n",
-            &format!("  species-stage:\n{}", destination("    ", "silver/shop")),
+            &format!("  species-stage:\n{}", destination("    ", "second/shop")),
         )
         .replace(
             "  species-notes:\n    input:",
             &format!(
                 "  species-notes:\n{}    input:",
-                destination("    ", "gold/shop")
+                destination("    ", "third/shop")
             ),
         );
     std::fs::write(&file, text).expect("write");
@@ -593,34 +623,44 @@ fn a_bucket_holds_the_streams_and_each_stage_under_paths_of_their_own() {
             "--pipeline",
             "pipelines/items/pipeline.yaml",
         ])
-        .env("AWS_ACCESS_KEY_ID", "test")
-        .env("AWS_SECRET_ACCESS_KEY", "test")
+        .env("CLYOTE_GCS_LOOPBACK_ENDPOINT", &endpoint)
         .output()
         .expect("the binary starts");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stdout} {stderr}");
 
-    let keys = bucket.keys();
+    let listed = gcs_answer(
+        &endpoint,
+        "GET",
+        &format!("/storage/v1/b/{bucket}/o?maxResults=1000"),
+        "",
+    );
+    let keys = listed["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|object| object["name"].as_str())
+        .collect::<Vec<_>>();
     for table in [
-        "example-lake/bronze/shop/items/",
-        "example-lake/silver/shop/species/",
-        "example-lake/gold/shop/species_notes/",
+        "first/shop/items/",
+        "second/shop/species/",
+        "third/shop/species_notes/",
     ] {
         assert!(
             keys.iter()
                 .any(|key| key.starts_with(table) && key.ends_with(".parquet")),
             "{table}: {keys:?}"
         );
-        assert!(stderr.contains(table), "{table}: {stderr}");
+        assert!(
+            stderr.contains(&format!("{bucket}/{table}")),
+            "{table}: {stderr}"
+        );
     }
-    assert!(
-        !keys.iter().any(|key| key.starts_with("example-lake/data/")),
-        "{keys:?}"
-    );
+    assert!(!keys.iter().any(|key| key.starts_with("data/")), "{keys:?}");
     assert!(
         keys.iter()
-            .any(|key| key.starts_with("example-lake/_clyote/owners/silver/shop/")),
+            .any(|key| key.starts_with("_clyote/owners/second/shop/")),
         "{keys:?}"
     );
 }

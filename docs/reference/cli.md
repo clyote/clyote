@@ -107,8 +107,8 @@ else in the current directory and then under the configuration directory (`$CLYO
 see [Clyote on your machine](../operations/clyote-config-outside-image.md#clyote-on-your-machine)). A name no pipeline has lists the names that exist and exits 64.
 
 When that name is a source's, the refusal says so and prints the commands to type: the one that
-[tries the source](#a-source-with-no-pipeline---source) and the two that load it. `clyote <source>` and
-`clyote manifest <source>` answer the same way. `--sample` changes nothing here: a name is never taken for a source.
+[tries the source](#a-source-with-no-pipeline---source) and the two that load it. The same answer comes
+when the name is typed as a command of its own, or after `manifest`. `--sample` changes nothing here: a name is never taken for a source.
 When the list of published sources cannot be read within 3 seconds, the commands are printed under
 `If <name> is a source:`. Over MCP the refusal names the tools.
 
@@ -945,7 +945,7 @@ directory for a Pipeline kept there, such as `~/.clyote/.env`.
   Pipeline (`--source`) takes the `.env` of the project you are in, else of the current folder and, outside a project, the one of
   the configuration directory for the names the first does not hold.
 - When a value was taken from the file, one line on standard error names the variables and the file, never a
-  value: `From .env: STRIPE_API_KEY (/home/you/shop/.env)`. With `--json` or JSON logs it is the
+  value: `From .env: STRIPE_API_KEY (/srv/shop/.env)`. With `--json` or JSON logs it is the
   `clyote_dotenv_used` event. `--quiet` leaves it out. A `.env` that a scheduled job or a container finds in its
   folder shows in its log this way.
 - `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it; `0`, `false`, `no`
@@ -963,7 +963,7 @@ has no value:
 ```text
 stripe needs a key: STRIPE_API_KEY
 Paste it here (it is not shown):
-Save it in /home/you/shop/.env for next time? [y/N]
+Save it in /srv/shop/.env for next time? [y/N]
 ```
 
 - `y` adds the line to that `.env`, the project's, or `~/.clyote/.env` for a source read with no project.

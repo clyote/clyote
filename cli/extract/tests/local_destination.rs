@@ -1559,7 +1559,7 @@ mod over_the_limits {
 
         /// The rows of the files in the folder a person reads.
         fn folder_rows(&self) -> Vec<(i64, String)> {
-            let folder = self.root().join("data").join("source").join("items");
+            let folder = self.root().join("data/raw/source/items");
             let rows: Vec<Value> = std::fs::read_dir(&folder)
                 .unwrap()
                 .map(|entry| entry.unwrap().path())

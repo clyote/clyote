@@ -449,6 +449,7 @@ jobs:
             cargo test --locked -p clyote-runtime --features gcs --test emulator_flat_parts_run -- --ignored --nocapture
             cargo test --locked -p clyote-extract --test audit_regression -- --ignored emulator:: --nocapture
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored gcs_proof:: --nocapture
+            cargo test --locked -p clyote --test integration -- --ignored stages::a_bucket_holds --nocapture
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored drift::gcs --nocapture
             cargo test --locked -p clyote-extract --test object_store_emulators -- --ignored bucket_config::gcs --nocapture
             cargo test --locked -p clyote-extract --test write_modes -- --ignored gcs:: --nocapture

@@ -977,9 +977,19 @@ fn a_checkpoint_publication_cut_after_one_copy_is_finished_with_one_name_per_row
     assert_eq!(manifest.status, TerminalStatus::Failed);
 
     bucket.refuse_copies.store(false, Ordering::Relaxed);
-    publish(&bucket, &loaded, &manifest);
+    // A failed run publishes nothing after it: the next one that succeeds, here with nothing new
+    // to read, finishes what was left.
+    let next = run(
+        &bucket,
+        &loaded,
+        "next",
+        30,
+        vec![(200, json!({"items": []}))],
+    )
+    .unwrap();
+    publish(&bucket, &loaded, &next);
 
-    // The full names, not their numbers: one file per window, both of the run's own start.
+    // The full names, not their numbers: one file per window, both of the run that wrote them.
     let names = bucket
         .objects
         .lock()

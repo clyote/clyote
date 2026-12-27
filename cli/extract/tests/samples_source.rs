@@ -588,6 +588,9 @@ fn create_outside_a_project_writes_in_ones_own_folder_and_run_works_from_there()
         let entry = entry.unwrap();
         std::fs::rename(entry.path(), own.join(entry.file_name())).unwrap();
     }
+    // As an upgrade finds it: the state knows the Pipeline where it is, so this one starts anew.
+    std::fs::remove_dir_all(own.join("_clyote")).unwrap();
+    std::fs::remove_dir_all(own.join("data")).unwrap();
     let text = said(&done(at_home(&world, &url, &["list", "pipelines"])));
     assert!(text.contains("orders"), "{text}");
     let mut run = at_home(&world, &url, &["run", "orders"]);

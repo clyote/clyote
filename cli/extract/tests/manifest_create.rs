@@ -241,8 +241,6 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
         &[
             "create",
             "manifest",
-            "--dir",
-            ".",
             "--offline",
             "orders-api",
             "--url",

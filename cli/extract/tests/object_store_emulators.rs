@@ -712,7 +712,7 @@ fn run_full_proof<S, F>(
     );
 
     // The committed rows of both runs are plain files in the table's data folder.
-    let table = "fr-append/data/proof-items/items/".to_owned();
+    let table = "fr-append/data/raw/proof-items/items/".to_owned();
     let files = store.list(&table, 100, TIMEOUT).expect("list the table");
     assert_eq!(files.len(), 2, "{files:?}");
     assert!(

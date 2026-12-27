@@ -126,8 +126,6 @@ impl Project {
             &[
                 "create",
                 "manifest",
-                "--dir",
-                ".",
                 "--offline",
                 "orders-api",
                 "--url",

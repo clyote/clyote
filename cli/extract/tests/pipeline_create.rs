@@ -1546,7 +1546,14 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
             .expect("run clyote")
     };
     let workspace = Workspace::new();
-    let created = workspace.create(&["sample", "--source", "pokeapi", "--yes"]);
+    let created = workspace.create(&[
+        "sample",
+        "--source",
+        "pokeapi",
+        "--destination",
+        "none",
+        "--yes",
+    ]);
     success(&created);
     let path = workspace.repo().join("pipelines/sample/pipeline.yaml");
     let text = std::fs::read_to_string(&path).unwrap();
