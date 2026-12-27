@@ -184,6 +184,10 @@ pub fn crash_point(_variable: &str) -> Option<String> {
     None
 }
 
+/// The user's own folder, for a process that is given no `HOME`: where samples and the cache of
+/// sources are.
+pub const OWN_FOLDER: &str = "CLYOTE_OWN_FOLDER";
+
 /// Every variable above, for tests of the whole table.
 pub const ALL: &[&str] = &[
     BIN,
@@ -202,6 +206,7 @@ pub const ALL: &[&str] = &[
     CONFIG_DIR,
     CONFIG_LOCATION,
     CONFIG_SNAPSHOT,
+    OWN_FOLDER,
     PIPELINE_FILE,
     LOCAL_SECRETS_FILE,
     DOTENV,

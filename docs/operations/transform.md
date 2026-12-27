@@ -745,6 +745,17 @@ clyote sample pipelines/orders-derived/pipeline.yaml.orders-derived
 clyote sample pipelines/orders-derived/pipeline.yaml.orders-derived --input raw.parquet
 ```
 
+To try the stages before anything is committed, take a [sample](../reference/cli.md#samples) of the whole
+Pipeline. The stages run over a few pages of the source and write to the sample folder, not the destination:
+
+```sh
+clyote run orders --sample
+clyote query orders --sample "SELECT * FROM orders LIMIT 10"
+```
+
+A sample is not all the data, so a count or a sum of a stage over it is of the sample only. A Pipeline over a
+`view` or `files` source cannot be sampled: use `clyote sample PIPELINE.STAGE`.
+
 ## A transform stage
 
 The core always parses a stage, so every product that reads a Pipeline document checks it the same way. The

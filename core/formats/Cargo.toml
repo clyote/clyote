@@ -22,7 +22,7 @@ orc-rust = { version = "0.9.0", default-features = false }
 # committed objects. Brotli is left out on purpose: Clyote never writes or reads it, and
 # `clyote-transform develop` reads brotli on its own (cli/transform/Cargo.toml).
 parquet = { version = "59.2.0", default-features = false, features = ["arrow", "snap", "flate2-zlib-rs", "zstd", "lz4", "simdutf8"] }
-clyote-core = { path = "../core", version = "=0.1.2" }
+clyote-core = { path = "../core", version = "=0.1.3" }
 serde_json = { version = "1.0.145", features = ["arbitrary_precision"] }
 snap = "1.1"
 zstd = "0.13.3"
@@ -84,3 +84,8 @@ path = "tests/object_publication.rs"
 [[test]]
 name = "repartition_committed"
 path = "tests/repartition_committed.rs"
+
+# standalone: reads CLYOTE_DATE_PARTITION_EVIDENCE_DIR through `date_partitioning/support.rs`
+[[test]]
+name = "sample_commit"
+path = "tests/sample_commit.rs"

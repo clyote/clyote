@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1106 codes in 120 families.
+1111 codes in 121 families.
 
 ## adapter
 
@@ -1366,6 +1366,15 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `record_context_missing` | Records arrived for a stream the run had not prepared. | Run again; report it if it repeats. |
 | `staging_invalid` | The temporary rows of the run do not fit what it recorded. | Run again. |
 
+## sample
+
+| Code | Meaning | Action |
+| --- | --- | --- |
+| `CLY-SAMPLE-IN-PLACE` | This Pipeline cannot be sampled: the stage of a view or files source reads its whole source itself. | Run clyote sample PIPELINE.STAGE to see what the stage gives. |
+| `CLY-SAMPLE-NOT-FOUND` | There is no sample to read, or the last one is older than the days kept. | Make one with clyote run NAME --sample. |
+| `CLY-SAMPLE-REPLACED` | Another sample took the place of this one while it was being read. | Run the command again. |
+| `CLY-SAMPLE-UNSAFE` | The folder of samples is open to other users or holds a link, or a sample would read or write outside itself. | Name an empty folder in `sample.path` of `settings.yaml`, or close the folder named to others (chmod 700), and sample again. |
+
 ## schedule
 
 | Code | Meaning | Action |
@@ -1479,6 +1488,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-HTTP` | A source HTTP request failed; the message gives its status, failure category, retry action and attempts. | Read the status, category and attempts in the message: fix the credentials on a 401 or 403, or run again later on a 429 or a 5xx. |
 | `CLY-SOURCE-IDENTITY-INVALID` | source_identity must be 1 to 128 ASCII letters, digits, dots, hyphens, underscores, or single slashes, and never a reference to a secret. | Set source_identity to a non-secret operator label of 1 to 128 allowed characters, or omit it. |
 | `CLY-SOURCE-LOCK-INVALID` | product.lock is there but cannot be read as a lock file, so no published manifest is read or downloaded and nothing is written. | Restore product.lock from version control; without a copy, delete it and run clyote validate, which writes its lines again. |
+| `CLY-SOURCE-NEEDS-PIPELINE` | With --source there is no Pipeline, so rows are only sampled: nothing is loaded. | Add --sample, or create the Pipeline with clyote create pipeline NAME --source ID. |
 | `CLY-SOURCE-OFFICIAL-EDITED` | A file of a published manifest is not the published one, or a command would change it, so it is not read or not written. | Keep the change with create manifest NAME --from official:ID@VERSION and name NAME in the Pipeline, or delete the version's folder to undo it. |
 | `CLY-SOURCE-OFFICIAL-MISSING` | A published manifest the Pipeline names is not in the project, and this command does not download it. | Run clyote validate in the project once with a network, then publish the config again if it runs from one. |
 | `CLY-SOURCE-OFFICIAL-UNVERSIONED` | A Pipeline names a published source with no version. | Add @ and a version to source.manifest, such as official:ID@0.1.0; clyote list manifests shows the published versions. |

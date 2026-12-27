@@ -108,7 +108,7 @@ fn checked_program(project: &ServeProject) -> (Option<Located>, TransformChecks)
             args.push(OsString::from("--stage"));
             args.push(OsString::from(stage));
         }
-        match companion::validate_program(&program, &args) {
+        match companion::validate_program(&program, &args, &[]) {
             ToolValidation::Passed => {}
             ToolValidation::Skipped(why) => {
                 let mut warning = diagnostic(

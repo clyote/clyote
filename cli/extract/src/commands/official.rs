@@ -169,7 +169,7 @@ pub(crate) fn take_pulls() -> Vec<Pull> {
     std::mem::take(&mut PULLS.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
-fn switched_off() -> bool {
+pub(crate) fn switched_off() -> bool {
     official::never_downloads()
         || std::env::var_os(env::SOURCES_DOWNLOAD).is_some_and(|value| value == "off")
 }

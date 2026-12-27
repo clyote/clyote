@@ -15,7 +15,15 @@ use crate::guard;
 use crate::report::output_codes;
 
 /// The keys that lead the text of a result, in this order.
-pub(crate) const LEADING: [&str; 6] = ["status", "rows", "rows_total", "cause", "stages", "next"];
+pub(crate) const LEADING: [&str; 7] = [
+    "status",
+    "rows",
+    "rows_total",
+    "sample",
+    "cause",
+    "stages",
+    "next",
+];
 
 /// The argument that keeps the digests and estimates of a result.
 pub(super) const DETAILS: &str = "details";
@@ -26,6 +34,8 @@ const SAMPLE_NEXT: &str = "Call sample.";
 
 /// The code of a run whose extraction committed and a stage failed.
 const RUN_STAGE_FAILED: &str = "CLY-RUN-STAGE-FAILED";
+/// The code of a `query` or an `export` of a sample that was never made.
+const SAMPLE_NOT_FOUND: &str = "CLY-SAMPLE-NOT-FOUND";
 /// The code of `status` and its like where no run has written yet.
 const NOTHING_COMMITTED: &str = "pipeline_not_found";
 /// The code of a run of an enrich stage that was not allowed to spend.
@@ -765,10 +775,17 @@ fn cause(name: &str, body: &Value, arguments: &Map<String, Value>) -> Option<Val
                 "Correct the argument `{argument}`: the message says why, and the tool's input schema declares what it takes."
             )
         });
+    let sampled = arguments.get("sample") == Some(&Value::Bool(true));
     let fix = match code {
-        _ if matches!(name, "run" | "repair") && UNKNOWN_OUTCOMES.contains(&code) => {
+        _ if matches!(name, "run" | "repair") && !sampled && UNKNOWN_OUTCOMES.contains(&code) => {
             Some(RECONCILE_FIRST)
         }
+        SAMPLE_NOT_FOUND => Some(
+            "Call run with `sample: true` and the same `pipeline` or `source`. On a server without --allow-effects, the person types the command the message names.",
+        ),
+        RUN_STAGE_FAILED if sampled => Some(
+            "`messages` names the stage and says why: fix it, then call run with `sample: true` again.",
+        ),
         ENRICH_NOT_ALLOWED => Some(
             "Call run again with `with_enrich` and no `confirm`: it answers with what the stage would call and cost.",
         ),
@@ -1022,6 +1039,15 @@ fn next(
         });
     }
     let usual = usual?;
+    // Rows of a sample are said to be one, whatever else the step says of them.
+    if status == "ok"
+        && matches!(name, "query" | "export")
+        && arguments.get("sample") == Some(&Value::Bool(true))
+        && usual != OF_A_SAMPLE
+    {
+        let usual = usual.replace(" Every row was read and counted.", "");
+        return Some(format!("{usual} {OF_A_SAMPLE}"));
+    }
     Some(match arguments.get("name").and_then(Value::as_str) {
         Some(named) if matches!(name, "create_manifest" | "create_pipeline") => {
             usual.replace("<name>", named)
@@ -1029,6 +1055,9 @@ fn next(
         _ => usual.to_owned(),
     })
 }
+
+/// What is said of rows read from a sample.
+const OF_A_SAMPLE: &str = "These rows are of a sample, not all the data: tell the person so. `sample` says how many were read and when.";
 
 /// The one step that usually comes next.
 fn usual_next(
@@ -1042,7 +1071,9 @@ fn usual_next(
     // A call that copies a published manifest, by either argument.
     let copies = || asked("from_registry") || arguments.contains_key("from");
     let planned = asked("plan") || status == "confirm_required";
-    let writes = matches!(name, "run" | "repair" | "reset_state") && !planned;
+    // A sample is in a folder of its own: nothing that exists is at risk.
+    let sampled = asked("sample");
+    let writes = matches!(name, "run" | "repair" | "reset_state") && !planned && !sampled;
     let ops_writes = name.starts_with("ops_")
         && super::TOOLS
             .iter()
@@ -1069,7 +1100,13 @@ fn usual_next(
         ("timed_out", _) if ops_writes => {
             "Call status before calling this again: the call may have written."
         }
-        ("failed", "run" | "repair") if outcome_unknown(body) => RECONCILE_FIRST,
+        ("failed", "run" | "repair") if !sampled && outcome_unknown(body) => RECONCILE_FIRST,
+        ("timed_out", "run") if sampled => {
+            "The sample was not finished, and nothing else was touched: call run with `sample: true` again, with fewer `pages`."
+        }
+        ("confirm_required", "run") if sampled => {
+            "Nothing ran. The `ceiling` in `stages` is of the whole run: a sample costs less. Tell the person that, the host in `stages` and what each row `sends` there; with their yes, call again with `confirm` set to `confirm_required`."
+        }
         ("confirm_required", "enrich_taxonomy_propose") => {
             "No model was called. Tell the person the `host`, `model`, about how many `calls` and about what `estimated_usd` in `output` (unknown with `cost_unknown`), and the `ceiling` of the stage there; with their yes, call again with `confirm` set to `confirm_required`."
         }
@@ -1085,6 +1122,7 @@ fn usual_next(
         ("busy", _) => {
             "Another run holds a stage, so it did not run here. Call run again later, with `stage` naming it."
         }
+        ("failed", "run") if sampled => FIX_THE_CAUSE,
         ("failed", "run") if any_stage(body, "failed") => {
             "Fix the cause, then call run with `stage` naming the failed stage: nothing is extracted again."
         }
@@ -1106,6 +1144,7 @@ fn usual_next(
         ("ok", "query") if rows_are_missing(body) => {
             "Not every row of the result is here: aggregate or narrow the SELECT, or raise `max_records` or `max_bytes`. Every row was read and counted."
         }
+        ("ok", "query" | "export") if sampled => OF_A_SAMPLE,
         ("ok", "create_manifest") if copies() && planned && effects_allowed => {
             "Nothing was written. Call again without `plan` to copy the manifest."
         }
@@ -1183,6 +1222,9 @@ fn usual_next(
             "Call sample with `pipeline`, one of those in `output.pipelines`."
         }
         ("ok", "validate") => SAMPLE_NEXT,
+        ("ok", "sample") if arguments.contains_key("source") => {
+            "Compare the rows with the API. To load them, call create_pipeline with `source`."
+        }
         ("ok", "sample") if effects_allowed => {
             "Compare the rows with the API. run writes: ask the person first."
         }
@@ -1194,6 +1236,9 @@ fn usual_next(
         }
         ("ok", "run" | "reset_state" | "publish_config") if planned => {
             "Nothing was written. Ask the person before the call without `plan`."
+        }
+        ("ok", "run") if sampled => {
+            "Ask it with `query`, `sample: true` and the same `pipeline` or `source`. It is not all the data: tell the person so."
         }
         ("ok", "run") if body["output"]["windows_remaining"] == true => {
             "Call run again for the windows that remain."
@@ -1298,6 +1343,35 @@ mod tests {
             &mut reply,
         );
         reply.body
+    }
+
+    #[test]
+    fn rows_cut_from_a_sample_are_still_said_to_be_of_one() {
+        let next = |name: &str, body: Value| {
+            summarized(name, json!({"sample": true}), body, false)["next"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        for (name, body) in [
+            (
+                "query",
+                json!({"exit_code": 0, "records": [{}], "rows_total": 50}),
+            ),
+            (
+                "export",
+                json!({"exit_code": 0, "records": [{}], "rows_total": 50}),
+            ),
+            (
+                "export",
+                json!({"exit_code": 0, "records": [{}], "rows_total": 1, "not_reached": ["b"]}),
+            ),
+        ] {
+            let said = next(name, body);
+            assert!(said.starts_with("Not every row"), "{name}: {said}");
+            assert!(said.ends_with(OF_A_SAMPLE), "{name}: {said}");
+            assert!(!said.contains("Every row was read"), "{name}: {said}");
+        }
     }
 
     #[test]

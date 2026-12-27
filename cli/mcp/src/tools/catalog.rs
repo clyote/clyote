@@ -31,6 +31,34 @@ const SOURCE_SECRET: Property = optional(
     Kind::TextList { secrets: true },
     "With `manifest`: secrets of the source as references, `NAME=env:VARIABLE`.",
 );
+/// The `pipeline` of a tool that also takes a source with no Pipeline.
+const SAMPLE_PIPELINE: Property = optional("pipeline", Kind::Pipeline(Use::Read), PIPELINE);
+const ROWS_PIPELINE: Property = optional("pipeline", Kind::Pipeline(Use::Destination), PIPELINE);
+/// One of `pipeline` or `source` says what a sample is of.
+const PIPELINE_OR_SOURCE: &[&str] = &["pipeline", "source"];
+const SOURCE_ALONE: Property = optional(
+    "source",
+    Kind::Source,
+    "API manifest id, in place of `pipeline`.",
+);
+const ALONE_VALUE: Property = optional(
+    "source_value",
+    Kind::TextList { secrets: false },
+    "`NAME=VALUE` of `source`.",
+);
+const ALONE_SECRET: Property = optional(
+    "source_secret",
+    Kind::TextList { secrets: true },
+    "`NAME=env:VARIABLE` of `source`.",
+);
+/// The arguments by which `query` and `export` are asked over a sample.
+const SAMPLED: Property = optional(
+    "sample",
+    Kind::Boolean,
+    "Read the sample, not committed rows.",
+);
+const SAMPLED_SOURCE: Property =
+    optional("source", Kind::Source, "The `source` that `run` sampled.");
 // Small commands use the same path handling and argument encoding as the hand-written wrappers.
 macro_rules! command_tool {
     ($name:literal, $description:literal, $class:expr, $network:expr, $companion:expr,
@@ -752,9 +780,13 @@ pub(crate) const TOOLS: &[Tool] = &[
         class: Class::Read,
         network: true,
         companion: None,
-        one_of: &[],
+        one_of: PIPELINE_OR_SOURCE,
         properties: &[
-            required("pipeline", Kind::Pipeline(Use::Read), PIPELINE),
+            SAMPLE_PIPELINE,
+            SOURCE_ALONE,
+            ALONE_VALUE,
+            ALONE_SECRET,
+            optional("stream", Kind::Text, "One stream alone."),
             optional(
                 "pages",
                 Kind::Integer { min: 1, max: 10 },
@@ -797,14 +829,32 @@ pub(crate) const TOOLS: &[Tool] = &[
         class: Class::Writes("writes_destination"),
         network: true,
         companion: None,
-        one_of: &[],
+        one_of: PIPELINE_OR_SOURCE,
         properties: &[
-            required("pipeline", Kind::Pipeline(Use::Write), PIPELINE),
+            optional("pipeline", Kind::Pipeline(Use::Write), PIPELINE),
             STAGE,
             optional(
                 "plan",
                 Kind::Boolean,
                 "Say what would happen, and write nothing.",
+            ),
+            optional(
+                "sample",
+                Kind::Boolean,
+                "Keep a few pages of every stream, through the stages, in a private folder of this machine, to `query`; the destination is not touched. With `with_enrich`, give no `max_runs`; the plan answered without `confirm` is of the whole run, which costs more than the sample.",
+            ),
+            optional(
+                "pages",
+                Kind::Integer { min: 1, max: 10 },
+                "With `sample`: pages per stream. Default 1.",
+            ),
+            SOURCE_ALONE,
+            ALONE_VALUE,
+            ALONE_SECRET,
+            optional(
+                "stream",
+                Kind::TextList { secrets: false },
+                "With `source`: the streams to read.",
             ),
             optional(
                 "with_enrich",
@@ -885,9 +935,11 @@ pub(crate) const TOOLS: &[Tool] = &[
         class: Class::Read,
         network: true,
         companion: None,
-        one_of: &[],
+        one_of: PIPELINE_OR_SOURCE,
         properties: &[
-            DESTINATION_PIPELINE,
+            ROWS_PIPELINE,
+            SAMPLED,
+            SAMPLED_SOURCE,
             STREAM,
             STAGE,
             optional(
@@ -918,9 +970,11 @@ pub(crate) const TOOLS: &[Tool] = &[
         class: Class::Read,
         network: true,
         companion: None,
-        one_of: &[],
+        one_of: PIPELINE_OR_SOURCE,
         properties: &[
-            DESTINATION_PIPELINE,
+            ROWS_PIPELINE,
+            SAMPLED,
+            SAMPLED_SOURCE,
             required("sql", Kind::Text, "The SELECT."),
             optional(
                 "max_records",

@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::process::Command;
 
 use clyote_core::product::env::{
-    CONFIG_DIR, DOTENV, DOTENV_NAMES, SECRET_REFS, SOURCES_DOWNLOAD, SOURCES_URL,
+    CONFIG_DIR, DOTENV, DOTENV_NAMES, OWN_FOLDER, SECRET_REFS, SOURCES_DOWNLOAD, SOURCES_URL,
 };
 use clyote_runtime::companion::Located;
 
@@ -27,8 +27,10 @@ impl ChildEnvironment {
         // Every child gets the server's configuration folder, so that the folder the server checks
         // is the one the child uses, and the list of `--secret-ref`, which holds each of them.
         // Each one also gets where published manifests are read and whether any is downloaded:
-        // every command that loads a Pipeline asks.
+        // every command that loads a Pipeline asks. A child has no HOME: the samples and the
+        // cache of the user are found by the folder the server names.
         if name == CONFIG_DIR
+            || name == OWN_FOLDER
             || name == SECRET_REFS
             || name == SOURCES_URL
             || name == SOURCES_DOWNLOAD

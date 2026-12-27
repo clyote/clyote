@@ -13,8 +13,9 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_CANCELLED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{
     self, Chosen, Part, PipelineName, Places, Refused, say_other_kind, shell_word,
 };
+use clyote_runtime::result::Process;
 
-use super::run::RunArgs;
+use super::run::{RunArgs, YES_ALONE};
 
 const CLI: &str = clyote_core::product::command::CLI;
 
@@ -68,6 +69,10 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
             consent::require(args.yes, &question, "run", json).map_err(|exit| exit.0)?;
         }
         if chosen.len() > 1 {
+            // Each child is run without `--yes`, so none of them can refuse it.
+            if args.yes && !args.all {
+                return Err(super::parallel::usage(&mut Process, json, YES_ALONE));
+            }
             return Err(several(&chosen, args));
         }
         let one = chosen.remove(0);

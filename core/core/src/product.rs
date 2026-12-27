@@ -70,6 +70,9 @@ pub const CONFIG_DIRECTORY_NAME: &str = "clyote";
 /// project's `.gitignore` names.
 pub const PROJECT_DIRECTORY: &str = ".clyote";
 
+/// The file that marks a folder as one of samples: nothing is deleted from a folder without it.
+pub const SAMPLE_AREA_MARK: &str = ".clyote-sample-area";
+
 /// The directory under a person's home folder that the product keeps their configuration and local
 /// runs in ([`crate::home`]).
 pub const HOME_DIRECTORY: &str = ".clyote";
@@ -101,6 +104,7 @@ pub mod telemetry {
     pub const REMOVE_PIPELINE: &str = "clyote.remove.pipeline";
     pub const REMOVE_MANIFEST: &str = "clyote.remove.manifest";
     pub const REMOVE_STAGE: &str = "clyote.remove.stage";
+    pub const REMOVE_SAMPLE: &str = "clyote.remove.sample";
     /// The span of one download of a published manifest.
     pub const SOURCE_PULL: &str = "clyote.source.pull";
     /// The span of `clyote update`, the look for newer versions.

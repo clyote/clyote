@@ -889,6 +889,12 @@ const CLI_TYPE_LITERAL_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
         "the registry of the source types this binary ships: the id of one",
     ),
     (
+        "cli/extract/src/commands/samples/derive.rs",
+        "iceberg",
+        2,
+        "a key of the Pipeline document that a sample never keeps, not a destination type",
+    ),
+    (
         "cli/extract/src/commands/open.rs",
         "bigquery",
         1,
@@ -5178,6 +5184,8 @@ const CLYOTE_TRANSFORM_CHAIN_CORE_ITEMS: &[&str] = &[
     "clyote_core::read_pipeline_limits",
     "clyote_core::read_pipeline_transport",
     "clyote_core::read_stage_limits",
+    // A sample's record holds a digest of the source manifest its Pipeline names.
+    "clyote_core::resolve_pipeline_blocks",
     "clyote_core::secrets",
     "clyote_core::serve_auth",
     "clyote_core::serve_contract",

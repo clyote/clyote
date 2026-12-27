@@ -404,8 +404,10 @@ impl ExecutionPlan {
                     adapter_plan: self.source_adapter_plan(),
                     committed_cursor_states: cursor_states,
                     limits: &execution_limits,
-                    mode: Mode::Extract,
-                    allow_incremental: true,
+                    mode: self
+                        .sample_pages
+                        .map_or(Mode::Extract, |pages| Mode::Sample { pages }),
+                    allow_incremental: self.sample_pages.is_none(),
                     pins: &source_pins,
                     http,
                     secrets,
@@ -535,6 +537,23 @@ impl ExecutionPlan {
                 return Err(CommittedExecutionError::Execution(error));
             }
         };
+        // A sample says which streams the source had more of. It is one commit: nothing of it is
+        // left for a next run.
+        if self.sample_pages.is_some() {
+            let cut = self
+                .selected
+                .iter()
+                .zip(&self.selected_stream_keys)
+                .filter(|(index, _)| {
+                    outcome.report.incomplete_streams.contains(*index)
+                        || outcome.report.more_pages_by_stream.contains_key(*index)
+                        || self.reads_a_cut_parent(**index, &outcome.report.cut_parents)
+                })
+                .map(|(_, key)| key.clone())
+                .collect();
+            crate::run_progress::note_cut(cut);
+            outcome.report.windows_remaining = false;
+        }
         self.record_nulls(
             store,
             (pipeline_id, &run_id, &attempt_id),
@@ -981,7 +1000,8 @@ impl ExecutionPlan {
         // contract. Empty reads retain the already validated prior checkpoint;
         // they neither invent initial state nor discard its kind/identity.
         // A repair never moves the live cursor: it commits no checkpoint of its own.
-        let observed_checkpoints = if repair_hold.is_some() {
+        // Nor does a sample: it stores no cursor.
+        let observed_checkpoints = if repair_hold.is_some() || self.sample_pages.is_some() {
             BTreeMap::new()
         } else {
             match self.selected_cursor_checkpoints(&outcome) {
@@ -1007,7 +1027,7 @@ impl ExecutionPlan {
         // Whether the run moved anything: judged here, where the checkpoint each stream began from
         // and the one the run observed are both at hand, and noted for `clyote run` to report.
         // The commit stores the same assessment in the run record.
-        let run_progress = if repair_hold.is_none() {
+        let run_progress = if repair_hold.is_none() && self.sample_pages.is_none() {
             let prior: BTreeMap<usize, &crate::commit::CursorCheckpoint> = preflights
                 .iter()
                 .filter_map(|(index, _, _, checkpoint, _, _)| {
@@ -1023,7 +1043,8 @@ impl ExecutionPlan {
             crate::run_progress::note(progress.clone());
             Some(progress)
         } else {
-            // A repair says nothing about the live cursors, and a stale note is not its own.
+            // A repair or a sample says nothing about the live cursors, and a stale note is not
+            // its own.
             let _ = crate::run_progress::take();
             None
         };
@@ -1314,7 +1335,11 @@ impl ExecutionPlan {
                 Some(outcome.report.memory),
                 outcome.continuation.streams.clone(),
                 run_progress,
-                allow_idle && !checkpoints_published && !self.keep_idle_record,
+                // A sample with no rows still commits, so that each of its tables is there.
+                allow_idle
+                    && !checkpoints_published
+                    && !self.keep_idle_record
+                    && self.sample_pages.is_none(),
             )
         };
         #[cfg(feature = "otel")]

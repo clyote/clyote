@@ -31,6 +31,12 @@ pub(crate) struct ExportArgs {
     /// stream (default: 10).
     #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
+    /// Export the rows `run --sample` kept of the pipeline, not what its runs committed.
+    #[arg(long)]
+    sample: bool,
+    /// With --sample: export the sample of a source read with no Pipeline, as `run --source` named it.
+    #[arg(long, value_name = "SOURCE")]
+    pub(crate) source: Option<String>,
 }
 
 /// The global options the operator surface takes too.
@@ -80,7 +86,38 @@ fn refuse_neither(json: bool) -> ExitCode {
     ExitCode::from(EXIT_USAGE)
 }
 
+/// `export --source`: over the sample of a source, which no Pipeline names.
+pub(crate) fn run_source(
+    name: &pipeline_arg::PipelineName,
+    mut args: ExportArgs,
+    globals: &Globals<'_>,
+) -> ExitCode {
+    use super::samples::source;
+    let asked = args.source.clone().unwrap_or_default();
+    if source::names_a_pipeline(name, args.pipeline.as_deref()) {
+        return pipeline_arg::Refused::Said(
+            "`--source` reads no Pipeline: leave the name out.".to_owned(),
+        )
+        .print(globals.json);
+    }
+    if !args.sample {
+        return source::needs_pipeline(&asked, globals.json);
+    }
+    let (folder, pipeline) = match source::folder_of(&asked, globals.json) {
+        Ok(found) => found,
+        Err(code) => return code,
+    };
+    args.pipeline = Some(pipeline);
+    forward_to_ops(args, Some(folder), globals)
+}
+
 pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
+    forward_to_ops(args, None, globals)
+}
+
+/// Starts the operator surface over the Pipeline of `args`. `of_source` is the sample already
+/// found for `--source`.
+fn forward_to_ops(args: ExportArgs, of_source: Option<PathBuf>, globals: &Globals<'_>) -> ExitCode {
     let Some(wanted) = wanted(
         args.jsonl,
         args.out.is_some(),
@@ -93,6 +130,19 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
         Ok(path) => path,
         Err(code) => return code,
     };
+    // Before the tool is looked for: that there is no sample needs none to be said.
+    let mut pipeline = pipeline;
+    let sample = match of_source {
+        Some(folder) => Some(folder),
+        None if args.sample => match super::samples::folder_of(&pipeline, globals.json) {
+            Ok((folder, held)) => {
+                pipeline = held.unwrap_or(pipeline);
+                Some(folder)
+            }
+            Err(code) => return code,
+        },
+        None => None,
+    };
     let located = match companion::installed(&CLYOTE_OPS)
         .and_then(|located| companion::verify(&CLYOTE_OPS, &located).map(|_| located))
     {
@@ -104,6 +154,9 @@ pub(crate) fn run(args: ExportArgs, globals: &Globals<'_>) -> ExitCode {
     };
     let mut command = located.command();
     command.arg("export").arg("--pipeline").arg(pipeline);
+    if let Some(folder) = sample {
+        command.arg(clyote_runtime::samples::OPTION).arg(folder);
+    }
     if let Some(stream) = args.stream {
         command.arg(format!("--stream={stream}"));
     }

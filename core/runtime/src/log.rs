@@ -4,6 +4,7 @@
 //! severity passes the process's level. `--log-level` wins over `CLYOTE_LOG_LEVEL`, which wins over
 //! `log.level` of `settings.yaml`, and the default is `info`.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// A level passes the events at or above it. Least to most verbose.
@@ -77,6 +78,25 @@ static LEVEL: AtomicU8 = AtomicU8::new(LogLevel::Info as u8);
 /// Whether a flag or a variable gave the level, so that the file's is not taken.
 static NAMED: AtomicBool = AtomicBool::new(false);
 
+/// Whether this process works on a sample, which each of its events then says.
+static SAMPLE: AtomicBool = AtomicBool::new(false);
+
+/// Every event of this process from now on has `sample: true`: an alert on the runs of a Pipeline
+/// must not take a sample of it for one.
+pub fn mark_sample() {
+    SAMPLE.store(true, Ordering::Relaxed);
+}
+
+/// `event`, saying that it is of a sample when `sample` holds.
+fn marked(event: &serde_json::Value, sample: bool) -> Cow<'_, serde_json::Value> {
+    if !sample || !event.is_object() {
+        return Cow::Borrowed(event);
+    }
+    let mut event = event.clone();
+    event["sample"] = serde_json::Value::Bool(true);
+    Cow::Owned(event)
+}
+
 /// The level the flag or the variable names; `info` when neither does. `Err` when the value
 /// that is given is not a level.
 #[allow(clippy::result_unit_err)]
@@ -127,7 +147,7 @@ pub fn enabled_at(level: LogLevel, severity: &str) -> bool {
 /// for Cloud Run Logs Explorer.
 pub fn emit(event: &serde_json::Value) {
     if enabled(event["severity"].as_str().unwrap_or_default()) {
-        let formatted = format_event(event);
+        let formatted = format_event(&marked(event, SAMPLE.load(Ordering::Relaxed)));
         if crate::view::for_logs() {
             eprintln!("{}", crate::view::log_line(&formatted));
         } else if !crate::view::for_people() {

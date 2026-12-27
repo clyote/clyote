@@ -20,7 +20,7 @@ use clyote_core::execution::{
 use clyote_core::protect::SourceSink;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceDocumentPlan, SourceRunContext,
-    SourceStreamDefinition,
+    SourceStreamDefinition, TableSample,
 };
 use clyote_gcp_auth::{GoogleAdcTokenProvider, GoogleAuthError, GoogleTokenPort};
 use serde_json::{Map, Value, json};
@@ -295,13 +295,15 @@ fn execute(context: SourceRunContext<'_>) -> Result<ExecutionOutcome, ExecutionE
         deadline: limits.elapsed,
         token: GoogleAdcTokenProvider::with_scopes(READ_SCOPES),
     };
-    read_selected(&mut reader, plan, &selected)
+    let sample_rows = TableSample::of(mode, limits).rows();
+    read_selected(&mut reader, plan, &selected, sample_rows)
 }
 
 fn read_selected<T: GoogleTokenPort>(
     reader: &mut Reader<'_, T>,
     plan: &Value,
     selected: &[usize],
+    sample_rows: Option<usize>,
 ) -> Result<ExecutionOutcome, ExecutionError> {
     let spreadsheet = plan
         .get("spreadsheet_id")
@@ -327,9 +329,9 @@ fn read_selected<T: GoogleTokenPort>(
         reader.read_sheet(
             spreadsheet,
             &sheet,
-            batch_rows,
-            row_count,
+            (batch_rows, row_count),
             index,
+            sample_rows,
             &mut outcome,
         )?;
     }
@@ -391,9 +393,9 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
         &mut self,
         spreadsheet: &str,
         sheet: &PlanSheet,
-        batch_rows: usize,
-        row_count: usize,
+        (batch_rows, row_count): (usize, usize),
         source_index: usize,
+        sample_rows: Option<usize>,
         outcome: &mut ExecutionOutcome,
     ) -> Result<(), ExecutionError> {
         let last = column_letter(sheet.columns.len());
@@ -411,6 +413,8 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
         // nothing about the rows after it: the read ends at the last row of the grid.
         let mut start = 2_usize;
         let mut span = batch_rows;
+        // The rows a sample may still take of the tab; a run takes them all.
+        let mut room = sample_rows;
         while start <= row_count {
             let end = row_count.min(start + span - 1);
             let wide = end - start >= batch_rows;
@@ -433,7 +437,7 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
             } else {
                 batch_rows
             };
-            let records: Vec<Value> = rows
+            let mut records: Vec<Value> = rows
                 .iter()
                 .filter(|row| {
                     row.iter()
@@ -441,11 +445,22 @@ impl<T: GoogleTokenPort> Reader<'_, T> {
                 })
                 .map(|row| record(&sheet.columns, row))
                 .collect();
+            // Read on past a full sample until a row with a value says that more are there: empty
+            // rows of the grid are not rows left unread.
+            let cut = room.is_some_and(|room| records.len() > room);
+            if let Some(left) = room {
+                records.truncate(left);
+                room = Some(left - records.len());
+            }
             if !records.is_empty() {
                 self.control()?;
                 self.sink.page(source_index, &records)?;
                 outcome.report.records += records.len();
                 outcome.report.pages += 1;
+            }
+            if cut {
+                outcome.report.note_incomplete_sample(source_index);
+                break;
             }
             start = end + 1;
         }

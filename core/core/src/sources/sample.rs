@@ -6,6 +6,9 @@ use crate::execution::{Limits, Mode};
 
 /// The rows of one page of a sample.
 const PAGE_ROWS: usize = 512;
+/// The most stored objects a page of a sample reads, so that a place of many small or empty
+/// objects is never read whole.
+const PAGE_OBJECTS: usize = 64;
 
 /// The sample of one stream. In a run that is no sample every method leaves the read as it is.
 pub struct TableSample {
@@ -38,6 +41,13 @@ impl TableSample {
     #[must_use]
     pub fn rows(&self) -> Option<usize> {
         self.pages.map(|pages| pages.saturating_mul(PAGE_ROWS))
+    }
+
+    /// The most stored objects the sample reads of the stream, for a source that reads whole
+    /// objects.
+    #[must_use]
+    pub fn objects(&self) -> Option<usize> {
+        self.pages.map(|pages| pages.saturating_mul(PAGE_OBJECTS))
     }
 
     /// The row limit of the statement: one row more than the sample takes, which tells a table

@@ -671,3 +671,10 @@ fn a_table_merged_by_file_names_its_stream_once_and_the_files_it_kept() {
     assert_eq!(line.matches("stream=orders").count(), 1, "{line}");
     assert!(line.contains("files_kept=2"), "{line}");
 }
+
+#[test]
+fn the_events_of_a_sample_say_so() {
+    let event = serde_json::json!({"severity": "INFO", "message": "clyote_run_terminal"});
+    assert_eq!(super::marked(&event, true)["sample"], true);
+    assert!(super::marked(&event, false).get("sample").is_none());
+}

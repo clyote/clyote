@@ -71,6 +71,32 @@ pub(super) fn ask<'a>(
         .collect()
 }
 
+/// Ask for the value of each of `variables` and keep it in the memory of this process alone: a
+/// source read with no Pipeline has no project whose `.env` would take it.
+pub(super) fn ask_in_memory<'a>(
+    variables: &[&'a str],
+    prompter: &mut dyn Prompter,
+) -> Vec<&'a str> {
+    for variable in variables {
+        prompter.explain(
+            "The key is used by this command alone and written to no file. Without questions: set the variable in the environment or in `.env`.",
+        );
+        let typed = prompter.ask_hidden(&format!(
+            "Key for {variable}, not shown as you type (Enter to skip):"
+        ));
+        if let Some(key) = typed.as_deref().map(str::trim)
+            && !key.is_empty()
+        {
+            dotenv::given(variable, key);
+        }
+    }
+    variables
+        .iter()
+        .copied()
+        .filter(|variable| !EnvSecrets::is_set(&format!("env:{variable}")))
+        .collect()
+}
+
 /// Why no key can be written to `file`: it, or the `.gitignore` beside it, is a link or no plain
 /// file, or the latter cannot be read. Asked before the key is, so that none is typed in vain.
 fn unfit(file: &Path) -> Option<String> {

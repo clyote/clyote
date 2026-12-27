@@ -921,7 +921,7 @@ fn deliver_snapshot(
     let mut batch = Batch::default();
     for (row, nulled) in rows {
         if sample.full() {
-            outcome.report.incomplete_sampling = true;
+            outcome.report.note_incomplete_sample(source_index);
             break;
         }
         batch.note(nulled);
@@ -2504,6 +2504,48 @@ mod tests {
                 .unwrap();
             c.disconnect().await.unwrap();
         });
+
+        // A sample reads the table as it is: it proposes no position, the server's binary log is
+        // where it was, and the run after it reads the same changes.
+        let log_position = || -> (String, u64) {
+            rt.block_on(async {
+                let mut c = Conn::new(admin_opts()).await.unwrap();
+                let row: mysql_async::Row = c
+                    .query_first("SHOW BINARY LOG STATUS")
+                    .await
+                    .unwrap()
+                    .expect("the binary log is on");
+                c.disconnect().await.unwrap();
+                (row.get(0).unwrap(), row.get(1).unwrap())
+            })
+        };
+        let before = log_position();
+        let mut sample_sink = CollectSink::default();
+        let sampled = adapter
+            .execute(SourceRunContext {
+                config: &cfg_map,
+                secret_references: &secret_refs,
+                selected_streams: selected.clone(),
+                adapter_plan: Some(&cdc_plan.adapter_plan),
+                committed_cursor_states: BTreeMap::new(),
+                limits: &limits,
+                mode: Mode::Sample { pages: 1 },
+                allow_incremental: false,
+                pins: &BTreeMap::new(),
+                http: &mut NoHttp,
+                secrets: &mut FixedSecret(password.clone()),
+                clock: &mut FixedClock,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut sample_sink,
+                    &clyote_core::protect::UNPROTECTED,
+                ),
+                lease_supervisor: None,
+                cancellation: None,
+            })
+            .expect("cdc sample");
+        assert_eq!(sample_sink.0[&0].len(), 2);
+        assert!(sampled.next_cursor_states.is_empty());
+        assert_eq!(log_position(), before);
 
         // 4. Incremental Binlog CDC captures c, u, d!
         let mut sink2 = CollectSink::default();

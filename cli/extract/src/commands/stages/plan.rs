@@ -90,7 +90,7 @@ pub(super) fn plan(
     let mut planned = Vec::new();
     let listed: Vec<&Step> = stages.listed(args).collect();
     for step in listed {
-        let program = match check(step, pipeline) {
+        let program = match check(step, pipeline, false) {
             Ok(program) => program,
             Err((code, message)) => {
                 console.err(&message);

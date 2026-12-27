@@ -104,9 +104,9 @@ const SHARED: &[&str] = &[
 /// manifest.
 const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
 
-/// Commands whose second word is spelled like a verb and is in the grammar's table: one run, and
-/// taking the server out of a client.
-const THINGS: &[&str] = &["show run", "mcp remove"];
+/// Commands whose second word is spelled like a verb and is in the grammar's table: one run,
+/// taking the server out of a client, and one sample.
+const THINGS: &[&str] = &["show run", "mcp remove", "remove sample"];
 
 /// The commands whose position is not the pipeline, so only `-s` names it.
 const NAMES_ANOTHER: &[&str] = &[

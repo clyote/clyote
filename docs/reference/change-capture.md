@@ -70,6 +70,11 @@ Read these before you build a copy of a table from its changes.
 - **A source restored from a backup.** After you restore a source database from a backup, reset the state of its pipelines. Clyote stops when it sees that the source is behind the saved position, with `CLY-EXECUTION-SOURCE-CURSOR-INVALID` in PostgreSQL and SQL Server. It cannot see a restore when the source has already passed that position again.
 - **BigQuery: tables that Clyote writes.** The service refuses the change history of a table that a transaction of several statements wrote in the period, and the BigQuery destination of Clyote publishes with one. Capture a table that something else writes.
 
+## In a sample
+
+[`run --sample`](cli.md#samples) of a Pipeline that captures changes reads each table as it is now, a few pages of
+it. It creates, reads and moves no slot and no saved position, and the changes are left for the next run.
+
 ## Related
 
 - [Delivery guarantees](delivery-guarantees.md) says what a commit makes visible and where duplicates can appear.

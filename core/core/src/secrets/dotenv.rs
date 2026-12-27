@@ -47,6 +47,8 @@ struct State {
     /// What `run` is told to run the Pipeline: its name, or the path of its file.
     named: Option<String>,
     read: Option<(PathBuf, BTreeMap<String, String>)>,
+    /// What a person typed for a variable, kept by this process alone.
+    given: BTreeMap<String, String>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
@@ -219,9 +221,18 @@ fn setting_of(value: &str) -> Option<bool> {
     }
 }
 
+/// The person typed `value` for `variable`: an `env:` reference finds it while this process lives.
+/// Nothing is written, and no child gets it.
+pub fn given(variable: &str, value: &str) {
+    state().given.insert(variable.to_owned(), value.to_owned());
+}
+
 /// The value the `.env` of the project holds for `name`, when the file is read at all. A server's
 /// child takes no value shorter than [`MIN_LISTED_BYTES`].
 pub(super) fn value(name: &str) -> Option<String> {
+    if let Some(value) = state().given.get(name) {
+        return Some(value.clone());
+    }
     held(name).filter(|value| listed().is_none() || value.len() >= MIN_LISTED_BYTES)
 }
 

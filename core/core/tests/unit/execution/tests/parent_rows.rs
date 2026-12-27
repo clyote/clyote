@@ -636,3 +636,68 @@ fn an_incremental_child_keeps_its_parents_cursor_field_and_drops_the_rest_of_eac
     assert_eq!(bounded_sink.pages.len(), unbounded_sink.pages.len());
     assert_eq!(bounded_sink.pages.len(), rows as usize);
 }
+
+/// Finding the parents of a sample's child takes no page of the parent's own sample, in either
+/// order, and a child whose parents were not all seen is not complete.
+#[test]
+fn a_sample_reads_a_parent_for_its_child_beside_the_parents_own_page() {
+    let mut parent = stream("parent_a");
+    parent["reader"]["paging_rule"] = json!({
+        "type":"Paginator",
+        "paging_mode":{"type":"PageNumberPaging","page_size":1,"start_from_page":1},
+        "paging_token":{"type":"RequestOption","inject_into":"request_parameter","field_name":"page"}
+    });
+    let mut child = child("c1", &[("parent_a", json!([]))], "c1");
+    child["reader"]["partition_by"]["parent_links"][0]["stream"] = parent.clone();
+    let source = json!({"type":"ManifestSource","version":"original-version",
+        "check":{"type":"StreamCheck","stream_names":["c1"]},"streams":[child, parent]});
+    for order in [["parent_a", "c1"], ["c1", "parent_a"]] {
+        let streams = order.map(|name| json!({"name":name,"sync_mode":"full_refresh"}));
+        let plan = compile(&source, &json!({"id":"test","streams":streams})).unwrap();
+        // A full page of one row, so each read of the parent leaves more behind; the child's one
+        // partition has one page.
+        let page = (200, json!({"items":[{"id":1}]}));
+        let mut http = Http::new(vec![page.clone(), page.clone(), page]);
+        let mut sink = Sink::default();
+        let report = plan
+            .execute_with_cursor_state(
+                &mut http,
+                &mut Secrets::default(),
+                &mut Time::default(),
+                &mut sink,
+                &Limits::default(),
+                Mode::Sample { pages: 1 },
+                &BTreeMap::new(),
+                BTreeMap::new(),
+                true,
+                None,
+                None,
+            )
+            .unwrap()
+            .report;
+        assert_eq!(http.requests.len(), 3, "{order:?}");
+        let [first, second] = plan.selected[..] else {
+            panic!("two streams")
+        };
+        let mut written: Vec<(usize, usize)> = sink
+            .pages
+            .iter()
+            .map(|(index, rows)| (*index, rows.len()))
+            .collect();
+        written.sort_unstable();
+        assert_eq!(
+            written,
+            [(first.min(second), 1), (first.max(second), 1)],
+            "{order:?}: the parent's row and the child's"
+        );
+        let (parent, child) = if order[0] == "c1" {
+            (second, first)
+        } else {
+            (first, second)
+        };
+        assert!(plan.reads_a_cut_parent(child, &report.cut_parents));
+        assert!(!plan.reads_a_cut_parent(parent, &report.cut_parents));
+        assert!(!report.incomplete_streams.contains(&child), "{order:?}");
+        assert!(report.incomplete_streams.contains(&parent), "{order:?}");
+    }
+}

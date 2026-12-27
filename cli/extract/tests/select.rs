@@ -212,6 +212,15 @@ fn run_over_several_pipelines_is_asked_for_by_name_or_by_all() {
     assert_eq!(asked.code, Some(64), "{}", asked.all());
     assert!(asked.stderr.contains("pass --yes"), "{}", asked.all());
 
+    // `--yes` answers the question of `--all`, which names asked for one by one do not ask.
+    let named = project.run(&["run", "-s", "orders", "customers", "--yes"]);
+    assert_eq!(named.code, Some(64), "{}", named.all());
+    assert!(
+        named.stderr.contains("`--yes` goes with"),
+        "{}",
+        named.all()
+    );
+
     let keyed = project.run(&["run", "--all", "--yes", "--idempotency-key", "k"]);
     assert_eq!(keyed.code, Some(64), "{}", keyed.all());
     assert!(keyed.stderr.contains("names one run"), "{}", keyed.all());

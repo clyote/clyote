@@ -438,6 +438,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
             vec![
                 ("records", export()),
                 ("rows_total", counter()),
+                ("sample", super::runtime::sampled()),
                 (
                     "not_reached",
                     json!({"type": "array", "items": {"type": "string"}}),

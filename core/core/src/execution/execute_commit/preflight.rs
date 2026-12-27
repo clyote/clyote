@@ -152,7 +152,9 @@ impl ExecutionPlan {
             .selected_modes
             .iter()
             .zip(&self.selected_stream_keys)
-            .filter(|(mode, _)| matches!(**mode, SyncMode::Incremental))
+            .filter(|(mode, _)| {
+                matches!(**mode, SyncMode::Incremental) && self.sample_pages.is_none()
+            })
             .map(|(_, key)| key.as_str())
             .collect();
         crate::commit::preflight_pointer_capacity(store, pipeline_id, &incremental, timeout)?;
@@ -260,7 +262,14 @@ impl ExecutionPlan {
                     timeout,
                 )?;
             }
-            match self.selected_modes[position] {
+            // A sample stores no cursor, and a commit takes the rows of an incremental stream
+            // only with one: it commits every stream as a full refresh.
+            let committed_as = if self.sample_pages.is_some() {
+                SyncMode::FullRefresh
+            } else {
+                self.selected_modes[position]
+            };
+            match committed_as {
                 SyncMode::FullRefresh => {
                     crate::commit::preflight_full_refresh(
                         store,

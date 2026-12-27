@@ -1,7 +1,9 @@
 //! The values of one block, from the `--*-value` and `--*-secret` flags: typed, checked against
 //! the manifest's `config_schema`, and said when one is still missing.
-use super::Problem;
-use crate::commands::values::{Role, ValueDescription};
+use super::reading::with_schema_defaults;
+use super::{Problem, refused};
+use crate::commands::source;
+use crate::commands::values::{Role, ValueDescription, values_of};
 use clyote_core::ValueRole;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -261,4 +263,62 @@ pub(super) fn plain(value: &Value) -> String {
     value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned)
+}
+
+/// The `config` and `secrets` of a source block.
+pub(crate) type SourceValues = (Map<String, Value>, Map<String, Value>);
+
+/// The `config` and `secrets` a manifest alone is read with, from `--source-value` and
+/// `--source-secret`: checked against its schema as a Pipeline's would be.
+pub(crate) fn source_values_of_flags(
+    manifest_id: &str,
+    document: &Value,
+    values: &[String],
+    secrets: &[String],
+) -> Result<SourceValues, Vec<Problem>> {
+    let (given, lacking) = source_flags(manifest_id, document, values, secrets)?;
+    if lacking.is_empty() {
+        Ok(given)
+    } else {
+        Err(lacking
+            .iter()
+            .map(|value| missing_problem(manifest_id, value))
+            .collect())
+    }
+}
+
+/// What the flags give of a manifest's source values, and the values it still asks for. `Err` says
+/// what is wrong with what was given, and then also names what is missing.
+pub(crate) fn source_flags(
+    manifest_id: &str,
+    document: &Value,
+    values: &[String],
+    secrets: &[String],
+) -> Result<(SourceValues, Vec<ValueDescription>), Vec<Problem>> {
+    let schema = source::schema_of(document).map_err(refused)?;
+    let descriptions = values_of(&schema, Role::Source);
+    let mut problems = Vec::new();
+    let block = read_flags(
+        Role::Source,
+        manifest_id,
+        &descriptions,
+        values,
+        secrets,
+        &mut problems,
+    );
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let (mut problems, lacking) =
+        check_block(Role::Source, manifest_id, &schema, &descriptions, &block);
+    if !problems.is_empty() {
+        problems.extend(
+            lacking
+                .iter()
+                .map(|value| missing_problem(manifest_id, value)),
+        );
+        return Err(problems);
+    }
+    let config = with_schema_defaults(&schema, &descriptions, &block.config);
+    Ok(((config, block.secrets), lacking))
 }

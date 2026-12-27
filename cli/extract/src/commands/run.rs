@@ -43,6 +43,12 @@ use clyote_runtime::pipeline_arg::{Part, PipelineName};
 use clyote_runtime::view;
 use std::collections::BTreeMap;
 
+mod ending;
+#[cfg(test)]
+use ending::from_here;
+use ending::{database_file, loaded_table, summary_lines, summary_steps, tables_folder};
+pub(super) use ending::{next_command, query_command, status_argument};
+
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
     /// Pipeline document; it names its source and destination.
@@ -69,18 +75,35 @@ pub(crate) struct RunArgs {
     /// Also run the enrich stages, which call a model and cost money.
     #[arg(long)]
     pub(super) with_enrich: bool,
+    /// Read a few pages of each stream and keep the rows in a private folder of this machine, to
+    /// ask with `query --sample`. The destination, the cursors and the history are not touched.
+    #[arg(long)]
+    pub(super) sample: bool,
+    /// With --sample: the pages to read from each stream [default: 1].
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
+    )]
+    pub(super) pages: Option<usize>,
+    /// The folder of the sample being made, which the stages' children are given.
+    #[arg(skip)]
+    pub(super) sample_folder: Option<PathBuf>,
+    #[command(flatten)]
+    pub(super) from: super::samples::source::SourceArgs,
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
-    /// Refused with what to do instead: `sample` reads one stream, `run` does not.
-    #[arg(long, value_name = "NAME", hide = true)]
-    stream: Vec<String>,
+    /// With --source: a stream to read, or a table of a database. Repeatable. A Pipeline's run
+    /// reads every stream it selects.
+    #[arg(long, value_name = "NAME")]
+    pub(super) stream: Vec<String>,
     /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
     #[arg(long, conflicts_with_all = ["name", "select", "pipeline"])]
     pub(super) all: bool,
-    /// With --all: run without asking.
-    #[arg(long, requires = "all")]
+    /// With --all: run without asking. With --source: never ask for a value.
+    #[arg(long)]
     pub(super) yes: bool,
     /// The parts `-s` or `--stage` named; none is the whole pipeline.
     #[arg(skip)]
@@ -111,7 +134,15 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading (a stopping `serve` hands
     // its own on at once) cancels it instead of killing it.
     cancellation::reset();
-    let telemetry = Telemetry::from_environment();
+    // A sample sends no telemetry and marks its events: those of the Pipeline are of its runs.
+    if args.sample {
+        clyote_runtime::log::mark_sample();
+    }
+    let telemetry = if args.sample || args.from.source.is_some() {
+        Telemetry::disabled()
+    } else {
+        Telemetry::from_environment()
+    };
     if cancellation::install_signal_handler().is_err() {
         let code = start_failed(
             &mut Process,
@@ -125,6 +156,12 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         telemetry.shutdown();
         return ExitCode::from(code);
     }
+    // A source read alone names no Pipeline, so none is looked for.
+    if args.from.source.is_some() {
+        let code = super::samples::source::run(&name, args, &telemetry);
+        telemetry.shutdown();
+        return code;
+    }
     if let Err(code) = super::run_select::settle(&name, &mut args) {
         telemetry.shutdown();
         return code;
@@ -136,10 +173,12 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));
     }
-    if let Some(refusal) = args
-        .pipeline
-        .as_deref()
-        .and_then(config_location::local_state_refusal)
+    // It protects a temporary folder, and a sample is never in one.
+    if !args.sample
+        && let Some(refusal) = args
+            .pipeline
+            .as_deref()
+            .and_then(config_location::local_state_refusal)
     {
         telemetry.shutdown();
         return refusal.exit(args.json);
@@ -162,6 +201,18 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     }
     // The log and the collector of `settings.yaml`, known only now that the Pipeline is.
     clyote_runtime::cli::take_settings_log(args.pipeline.as_deref());
+    if args.sample {
+        let code = super::samples::run(args, &telemetry);
+        telemetry.shutdown();
+        return ExitCode::from(code);
+    }
+    // A Pipeline of a config location has its samples in the user's own folder, not beside it.
+    if !args.plan
+        && args.shown_pipeline.is_none()
+        && let Ok(path) = super::selected_pipeline(args.pipeline.as_deref())
+    {
+        super::samples::sweep_project(&path);
+    }
     let settings_logs = Telemetry::take_settings(args.pipeline.as_deref());
     let telemetry = if settings_logs.is_some() {
         Telemetry::from_environment()
@@ -224,6 +275,10 @@ pub(crate) fn hosted_run_args(
         max_runs: 1,
         parallel: None,
         with_enrich: false,
+        sample: false,
+        pages: None,
+        sample_folder: None,
+        from: super::samples::source::SourceArgs::default(),
         stage: None,
         stream: Vec::new(),
         all: false,
@@ -238,17 +293,45 @@ pub(crate) fn hosted_run_args(
     }
 }
 
+/// `--yes` with nothing that it answers.
+pub(super) const YES_ALONE: &str = "`--yes` goes with `--all` or with `--source`.";
+
 impl RunArgs {
+    /// Whether this is a sample, which starts no exporter.
+    pub(crate) fn of_a_sample(&self) -> bool {
+        self.sample
+    }
+
     /// Why these options do not go together, when they do not.
-    fn usage_refusal(&self) -> Option<&'static str> {
+    pub(super) fn usage_refusal(&self) -> Option<&'static str> {
         let extracts = self.parts.is_empty() || self.parts.contains(&Part::Extract);
         let enriches = !self
             .parts
             .iter()
             .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)));
-        if !self.stream.is_empty() {
+        let from_source = self.from.source.is_some();
+        if from_source && (self.all || self.stage.is_some() || self.with_enrich) {
             Some(
-                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one.",
+                "`--source` reads one source with no Pipeline: it takes no `--all`, `--stage` or `--with-enrich`.",
+            )
+        } else if self.yes && !self.all && !from_source {
+            Some(YES_ALONE)
+        } else if !self.stream.is_empty() && !from_source {
+            Some(
+                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one, and `run --source ID --sample --stream NAME` keeps one of a source.",
+            )
+        } else if self.pages.is_some() && !self.sample {
+            Some("`--pages` goes with `--sample`: a run reads everything.")
+        } else if self.sample && !self.parts.is_empty() {
+            Some("`--sample` runs the whole Pipeline: leave the part out.")
+        } else if self.sample
+            && (self.plan
+                || self.idempotency_key.is_some()
+                || self.max_runs != 1
+                || !self.backfill.is_empty())
+        {
+            Some(
+                "`--sample` is one trial of the whole Pipeline: it takes no `--plan`, `--idempotency-key`, `--max-runs` or `--backfill`.",
             )
         } else if self.parallel.is_some() && !extracts {
             Some(
@@ -276,7 +359,8 @@ impl RunArgs {
 /// `console`. The Pipeline's stages run after the extraction.
 pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
     super::expiry::warn(args.pipeline.as_deref());
-    if args.plan {
+    // A sample tells nobody.
+    if args.plan || args.sample {
         return dispatch(args, console, host);
     }
     // `notify`: what the run came to is sent after everything of it is printed.
@@ -304,9 +388,11 @@ pub(super) fn extract_alone(args: &RunArgs, console: &mut dyn Console, host: &Ru
     let mut tail = Tail::default();
     let code = extract(args, console, host, &mut None, &mut tail);
     let readable = tail.summary.as_ref().map(Summary::readable);
+    // A sample says its own next command.
     let next = args
         .pipeline
         .as_deref()
+        .filter(|_| !args.sample)
         .and_then(|path| match (&tail.query, readable) {
             (Some(table), _) => Some(query_command(path, table)),
             (None, readable) => readable.map(|readable| next_command(path, readable)),
@@ -491,6 +577,9 @@ pub(super) fn extract(
         );
     }
     super::notify::before_extraction(&mut loaded, host.cancellation);
+    if args.sample {
+        loaded.plan.set_sample_pages(args.pages.unwrap_or(1));
+    }
     let execution_reference = cloud_run_execution_reference();
     attach_cloud_run_execution(&mut loaded, execution_reference.clone());
     // `--parallel`, or the Pipeline's `extract.parallel`: requests and writes at once.
@@ -508,7 +597,13 @@ pub(super) fn extract(
     timeline.mark_loaded();
     // The listener of a webhook stream (none for any other pipeline) lives as long as the
     // chain of runs, and answers what it still owes when the chain ends.
-    let _webhook = match super::webhook::start(&loaded.plan, &mut secrets, &args.webhook) {
+    // A sample opens no port: it reads one batch.
+    let listening = if args.sample {
+        Ok(None)
+    } else {
+        super::webhook::start(&loaded.plan, &mut secrets, &args.webhook)
+    };
+    let _webhook = match listening {
         Ok(listener) => listener,
         Err(error) => {
             return start_failed(
@@ -524,7 +619,7 @@ pub(super) fn extract(
     };
     // A streaming plan runs one micro-batch per run for as long as its session lasts: the stream's
     // own maximum duration, its end or a signal stops the chain, not the run count.
-    let max_runs = if loaded.plan.reads_streams() {
+    let max_runs = if loaded.plan.reads_streams() && !args.sample {
         u32::MAX
     } else {
         args.max_runs
@@ -881,7 +976,11 @@ pub(super) fn extract(
         );
         match result {
             Ok((manifest, reused)) => {
-                for (stream, count) in result::stream_counts(&manifest, &read) {
+                let counts = result::stream_counts(&manifest, &read);
+                if args.sample {
+                    super::samples::note_read(&loaded.plan, &counts);
+                }
+                for (stream, count) in counts {
                     rows.entry(stream)
                         .and_modify(|held: &mut StreamCount| held.then(count))
                         .or_insert(count);
@@ -1025,157 +1124,6 @@ pub(super) fn extract(
         break;
     }
     EXIT_SUCCESS
-}
-
-/// The full path of the database file the Pipeline writes, for a destination that is one.
-fn database_file(loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
-    let runtime = clyote_core::destinations::runtime(&loaded.destination_type)?;
-    let path = runtime
-        .control_database_path(loaded)
-        .filter(|_| runtime.reads_tables())?;
-    Some(
-        std::path::absolute(&path)
-            .unwrap_or(path)
-            .display()
-            .to_string(),
-    )
-}
-
-/// The first table a run wrote in a database that SQL can name as it is.
-fn loaded_table(manifest: &clyote_core::commit::RunManifest) -> Option<String> {
-    let runtime = clyote_core::destinations::runtime(&manifest.configuration.destination_type)?;
-    manifest
-        .external_outputs
-        .iter()
-        .filter(|_| runtime.reads_tables())
-        .map(|output| &output.target.table)
-        .find(|table| {
-            table.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
-                && table
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-        })
-        .cloned()
-}
-
-/// The command that shows the first rows of `table` of the pipeline at `path`.
-pub(super) fn query_command(path: &std::path::Path, table: &str) -> String {
-    format!(
-        "{} query {} \"select * from {table} limit 10\"",
-        clyote_core::product::command::CLI,
-        status_argument(path)
-    )
-}
-
-/// The folder a person finds the tables in, for a local destination without a `path`: its
-/// directory is the one of Clyote's own store.
-#[cfg(feature = "localfs")]
-fn tables_folder(loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
-    clyote_runtime::flat_parts::tables_folder(loaded).map(|folder| folder.display().to_string())
-}
-
-#[cfg(not(feature = "localfs"))]
-fn tables_folder(_loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
-    None
-}
-
-/// The rows of each stream, and where each incremental one began to read.
-type Streams<'a> = (
-    &'a BTreeMap<String, StreamCount>,
-    &'a BTreeMap<String, String>,
-);
-
-/// The end of a run as a person reads it: the rows of each stream, the time, the destination and
-/// the next command.
-fn summary_lines(
-    (rows, since): Streams<'_>,
-    elapsed: std::time::Duration,
-    (kind, place): (&str, &str),
-    next: Option<String>,
-) -> Vec<String> {
-    let mut lines: Vec<String> = rows
-        .iter()
-        .map(|(stream, count)| {
-            let from = since.get(stream).map(String::as_str);
-            let stream = clyote_runtime::table::clean(stream);
-            format!("  {stream}: {}", count.said_since("row", from))
-        })
-        .collect();
-    let destination = if place.is_empty() {
-        kind.to_owned()
-    } else {
-        let current = std::env::current_dir().ok();
-        format!("{kind} {}", from_here(place, current.as_deref()))
-    };
-    lines.push(format!(
-        "Finished in {:.1} s. Destination: {destination}.",
-        elapsed.as_secs_f64()
-    ));
-    if let Some(next) = next {
-        lines.push(format!("Next: {next}"));
-    }
-    lines
-}
-
-/// [`summary_lines`] as finished steps at a terminal: one line a stream, the time and the
-/// destination, then the command to run next.
-fn summary_steps((rows, since): Streams<'_>, lines: Vec<String>) -> Vec<String> {
-    let mut steps: Vec<String> = rows
-        .iter()
-        .map(|(stream, count)| {
-            let from = since.get(stream).map(String::as_str);
-            let stream = clyote_runtime::table::clean(stream);
-            view::step_line_out(&stream, &count.said_since("row", from), "")
-        })
-        .collect();
-    for line in lines.into_iter().skip(rows.len()) {
-        if let Some(finished) = line.strip_prefix("Finished ") {
-            let finished = finished.trim_end_matches('.');
-            steps.push(view::step_line_out("Finished", finished, ""));
-        } else if let Some(next) = line.strip_prefix("Next: ") {
-            steps.push(view::next_block(next));
-        } else {
-            steps.push(line);
-        }
-    }
-    steps
-}
-
-/// `place` as a person standing in `current` would type it: relative when it is a directory
-/// inside that one, and as it is otherwise.
-fn from_here(place: &str, current: Option<&std::path::Path>) -> String {
-    current
-        .and_then(|current| std::path::Path::new(place).strip_prefix(current).ok())
-        .filter(|inside| !inside.as_os_str().is_empty())
-        .map_or_else(|| place.to_owned(), |inside| inside.display().to_string())
-}
-
-/// What a person does after a run in which nothing failed: look at the first rows where they can
-/// be read, else ask for the status.
-pub(super) fn next_command(path: &std::path::Path, readable: bool) -> String {
-    if readable {
-        format!(
-            "{} export {} --max-records 10",
-            clyote_core::product::command::CLI,
-            status_argument(path)
-        )
-    } else {
-        status_command(path)
-    }
-}
-
-/// The command that shows what the runs of the pipeline at `path` came to.
-pub(super) fn status_command(path: &std::path::Path) -> String {
-    format!(
-        "{} status {}",
-        clyote_core::product::command::CLI,
-        status_argument(path)
-    )
-}
-
-/// What the next command calls the pipeline at `path`: its name when it has one, else its file.
-pub(super) fn status_argument(path: &std::path::Path) -> String {
-    clyote_runtime::pipeline_arg::shown(path)
 }
 
 /// The exit code of a run that could not start: `2`, after its failure is printed, logged as an

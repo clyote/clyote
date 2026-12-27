@@ -277,6 +277,12 @@ impl ExecutionPlan {
         ) -> std::result::Result<Receipt, CommittedExecutionError>,
         Sink: DestinationRecordSink,
     {
+        // A sample is committed to files of its own, never to tables.
+        if self.sample_pages.is_some() {
+            return Err(CommittedExecutionError::Execution(
+                ExecutionError::Configuration,
+            ));
+        }
         let mut destination_pins =
             super::destination_secret::pin_map(destination_pins, self.secrets.as_map(), pins)
                 .map_err(CommittedExecutionError::Execution)?;

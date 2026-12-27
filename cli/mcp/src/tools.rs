@@ -189,6 +189,8 @@ impl Tool {
             // A test notice leaves the machine for whoever the Pipeline names.
             "check" if enabled("notify") => Class::Writes("sends_notice"),
             "run" if run_spends(|name| arguments.get(name)) => Class::Spends,
+            // Raw rows are put on a disk.
+            "run" if enabled("sample") => Class::Writes("writes_sample"),
             "repair" if arguments.contains_key("abandon") => deletes("repair_abandon"),
             "repair" if catalog::replaces_rows(arguments) => catalog::REPAIR_REPLACE,
             // The command asks before every repair that writes.
@@ -252,9 +254,24 @@ impl Tool {
     }
 }
 
+/// Arguments that a server without `--allow-effects` does not list: they are of `run --sample`,
+/// which writes. Such a server offers `run` as its plan alone, which takes a Pipeline.
+fn of_a_sample_run(tool: &str, argument: &str) -> bool {
+    tool == "run"
+        && [
+            "sample",
+            "pages",
+            "source",
+            "source_value",
+            "source_secret",
+            "stream",
+        ]
+        .contains(&argument)
+}
+
 /// What `tools/list` says of `tool`.
-fn description(tool: &Tool) -> String {
-    match one_of_rule(tool) {
+fn description(tool: &Tool, effects: bool) -> String {
+    match one_of_rule(tool).filter(|_| effects || tool.name != "run") {
         Some(rule) => format!("{} {rule}", tool.description),
         None => tool.description.to_owned(),
     }
@@ -266,7 +283,9 @@ fn input_schema(tool: &Tool, effects: bool) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
     for property in tool.properties {
-        if property.name == WRITE && !effects || unlisted(tool.name, property.name) {
+        let not_offered =
+            !effects && (property.name == WRITE || of_a_sample_run(tool.name, property.name));
+        if not_offered || unlisted(tool.name, property.name) {
             continue;
         }
         let mut schema = match property.kind {
@@ -281,6 +300,7 @@ fn input_schema(tool: &Tool, effects: bool) -> Value {
             | Kind::NameOrFile
             | Kind::Pipeline(_)
             | Kind::Text
+            | Kind::Source
             | Kind::Confirm => {
                 json!({"type": "string", "minLength": 1})
             }
@@ -295,17 +315,21 @@ fn input_schema(tool: &Tool, effects: bool) -> Value {
             }
             Kind::Choice(choices) => json!({"type": "string", "enum": choices}),
         };
-        // The `plan` of a tool that only writes with `write` does nothing where that is not offered.
+        // The `plan` of a tool that only writes with `write` does nothing where that is not offered,
+        // and neither do the arguments of `run` that no plan takes.
         let idle = !effects
-            && property.name == "plan"
-            && matches!(tool.name, "detect_pagination" | "infer_schema");
+            && match property.name {
+                "plan" => matches!(tool.name, "detect_pagination" | "infer_schema"),
+                "confirm" | "max_runs" | "idempotency_key" => tool.name == "run",
+                _ => false,
+            };
         schema["description"] = Value::from(if idle {
             "No effect."
         } else {
             property.description
         });
         properties.insert(property.name.to_owned(), schema);
-        if property.required {
+        if property.required || (!effects && tool.name == "run" && property.name == "pipeline") {
             required.push(property.name);
         }
     }
@@ -357,7 +381,7 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
             }
             let mut listed = json!({
                 "name": tool.name,
-                "description": description(tool),
+                "description": description(tool, server.allow_effects),
                 "inputSchema": schema,
                 "annotations": {
                     "readOnlyHint": reads,
@@ -503,9 +527,11 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
     }
     let class = tool.class_for(arguments);
     if class.has_effect() && !server.allow_effects {
-        let otherwise = tool
-            .read_form()
-            .map(|argument| format!(" With `{argument}`: true it writes nothing."))
+        let otherwise = sample_typed(name, arguments)
+            .or_else(|| {
+                tool.read_form()
+                    .map(|argument| format!(" With `{argument}`: true it writes nothing."))
+            })
             .or_else(|| {
                 tool.takes_write()
                     .then(|| format!(" Without `{WRITE}` it writes nothing."))
@@ -550,6 +576,33 @@ fn dispatch(server: &Server, name: &str, arguments: &Map<String, Value>, id: &Va
         Err(Stop::Refused(refusal)) => refuse(refusal),
         Err(Stop::Cancelled) => (Called::Cancelled, NOT_REFUSED),
     }
+}
+
+/// What a server that writes nothing says of a sample: the person types the command, and `query`
+/// of this server reads what it kept. A name is repeated only where it is a plain id.
+fn sample_typed(name: &str, arguments: &Map<String, Value>) -> Option<String> {
+    if name != "run" || arguments.get("sample") != Some(&Value::Bool(true)) {
+        return None;
+    }
+    let text = |argument| arguments.get(argument).and_then(Value::as_str);
+    let plain = |id: &str, otherwise: &str| {
+        if clyote_core::valid_document_id(id) {
+            id.to_owned()
+        } else {
+            otherwise.to_owned()
+        }
+    };
+    let what = match text("source") {
+        Some(source) => format!(
+            "--source {}",
+            plain(clyote_core::official::id_of(source), "ID")
+        ),
+        None => plain(text("pipeline").unwrap_or_default(), "PIPELINE"),
+    };
+    let cli = clyote_core::product::binary::CLI;
+    Some(format!(
+        " A person can also type `{cli} run {what} --sample`, and `query` with `sample`: true then reads it."
+    ))
 }
 
 /// Runs `program` with `argv` for request `id` and waits for it. A program that does not start is
@@ -821,6 +874,7 @@ mod tests {
         // Every child gets the folder the server checks paths against, and the list of
         // `--secret-ref`.
         let folder = OsStr::new(clyote_core::product::env::CONFIG_DIR);
+        let own = OsStr::new(clyote_core::product::env::OWN_FOLDER);
         let references = OsStr::new(clyote_core::product::env::SECRET_REFS);
         for environment in [
             ChildEnvironment::Probe,
@@ -830,6 +884,7 @@ mod tests {
             ChildEnvironment::Companion,
         ] {
             assert!(environment.allows(folder));
+            assert!(environment.allows(own));
             assert!(environment.allows(references));
         }
         let adc = OsStr::new("GOOGLE_APPLICATION_CREDENTIALS");
@@ -1207,7 +1262,7 @@ mod tests {
             );
             assert!(!schema.to_string().contains("from_registry"), "{schema}");
         }
-        assert!(!description(tool).contains("from_registry"));
+        assert!(!description(tool, true).contains("from_registry"));
         let arguments = json!({"name": "a", "from_registry": true});
         assert!(Arguments::checked(tool, arguments.as_object().unwrap()).is_ok());
     }
@@ -1218,7 +1273,12 @@ mod tests {
         const A_SOURCE: &str = "Give at least one of `url` or `from_openapi` or `from`.";
         const A_TARGET: &str = "Give exactly one of `pipeline` or `manifest` or `serve_project`.";
         const A_STEP: &str = "Give exactly one of `out` or `from_plan`.";
+        const A_SUBJECT: &str = "Give exactly one of `pipeline` or `source`.";
         let rules = [
+            ("sample", A_SUBJECT),
+            ("run", A_SUBJECT),
+            ("query", A_SUBJECT),
+            ("export", A_SUBJECT),
             ("create_manifest", A_SOURCE),
             ("detect_pagination", EXACTLY_A_SOURCE),
             ("infer_schema", EXACTLY_A_SOURCE),
@@ -1235,7 +1295,7 @@ mod tests {
             );
             if let Some((_, rule)) = rule {
                 assert!(
-                    description(tool).ends_with(&format!(" {rule}")),
+                    description(tool, true).ends_with(&format!(" {rule}")),
                     "{}",
                     tool.name
                 );
@@ -1366,6 +1426,10 @@ mod tests {
         (
             "clyote remove stage",
             "It removes files of the person's project, which the person does or confirms.",
+        ),
+        (
+            "clyote remove sample",
+            "It erases rows the person sampled, which the person does or confirms.",
         ),
         (
             "clyote validate pipeline",
@@ -1767,7 +1831,8 @@ mod tests {
             );
         }
         let schema = input_schema(tool, true);
-        assert_eq!(schema["required"], json!(["pipeline"]));
+        assert_eq!(schema["required"], json!([]));
+        assert_eq!(input_schema(tool, false)["required"], json!(["pipeline"]));
         assert_eq!(schema["properties"]["max_runs"]["minimum"], 1);
         assert_eq!(schema["properties"]["max_runs"]["maximum"], 1000);
         // The tool kept its other argument and its class.
@@ -1840,6 +1905,62 @@ mod tests {
                 "write",
             ),
             ("run", json!({"pipeline": "c", "backfill": "a"}), "backfill"),
+            ("run", json!({"pipeline": "c", "pages": 2}), "pages"),
+            ("run", json!({"source": "a"}), "source"),
+            (
+                "run",
+                json!({"pipeline": "c", "sample": true, "stream": ["a"]}),
+                "stream",
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "sample": true, "plan": true}),
+                "plan",
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "sample": true, "stage": "t"}),
+                "stage",
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "sample": true, "step": "extract"}),
+                "step",
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "sample": true, "max_runs": 1}),
+                "max_runs",
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "sample": true, "idempotency_key": "k"}),
+                "idempotency_key",
+            ),
+            (
+                "run",
+                json!({"source": "a", "sample": true, "with_enrich": true}),
+                "with_enrich",
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "source": "a", "sample": true}),
+                "pipeline",
+            ),
+            ("query", json!({"source": "a", "sql": "SELECT 1"}), "source"),
+            ("export", json!({"source": "a", "sample": false}), "source"),
+            (
+                "export",
+                json!({"source": "a", "sample": true, "stage": "t"}),
+                "stage",
+            ),
+            (
+                "sample",
+                json!({"pipeline": "c", "source_value": ["a=b"]}),
+                "source_value",
+            ),
+            ("sample", json!({"source": "a", "all": true}), "source"),
+            ("sample", json!({"source": "a", "stage": "t"}), "source"),
             (
                 "sample",
                 json!({"pipeline": "c", "stage": "t", "pages": 2}),
@@ -1886,6 +2007,23 @@ mod tests {
             (
                 "sample",
                 json!({"pipeline": "c", "all": true, "state": "s"}),
+            ),
+            (
+                "sample",
+                json!({"source": "a", "source_value": ["a=b"], "stream": "s", "pages": 2}),
+            ),
+            (
+                "run",
+                json!({"pipeline": "c", "sample": true, "pages": 2, "with_enrich": true,
+                       "confirm": "c:enrich"}),
+            ),
+            (
+                "run",
+                json!({"source": "a", "sample": true, "stream": ["a", "b"]}),
+            ),
+            (
+                "query",
+                json!({"source": "a", "sample": true, "sql": "SELECT 1"}),
             ),
             (
                 "sample",
@@ -1941,6 +2079,16 @@ mod tests {
         for (name, arguments, expected) in [
             ("run", json!({}), "writes_destination"),
             ("run", json!({"with_enrich": true}), "spends"),
+            ("run", json!({"sample": true}), "writes_sample"),
+            ("run", json!({"sample": false}), "writes_destination"),
+            (
+                "run",
+                json!({"sample": true, "with_enrich": true}),
+                "spends",
+            ),
+            ("query", json!({"sample": true}), "none"),
+            ("export", json!({"sample": true}), "none"),
+            ("sample", json!({"source": "a"}), "none"),
             ("run", json!({"with_enrich": true, "plan": true}), "none"),
             ("run", json!({"step": "enrich"}), "spends"),
             ("run", json!({"step": "enrich", "plan": true}), "none"),
@@ -2468,7 +2616,8 @@ mod tests {
     fn no_argument_of_run_spends_by_default() {
         let tool = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
         let schema = input_schema(tool, true);
-        assert_eq!(schema["required"], json!(["pipeline"]));
+        assert_eq!(schema["required"], json!([]));
+        assert_eq!(input_schema(tool, false)["required"], json!(["pipeline"]));
         for name in ["with_enrich", "max_runs"] {
             assert!(
                 schema["properties"][name].get("default").is_none(),

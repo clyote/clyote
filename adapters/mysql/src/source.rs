@@ -974,7 +974,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
         for row in rows {
             if sample.full() {
-                outcome.report.incomplete_sampling = true;
+                outcome.report.note_incomplete_sample(selected.source_index);
                 break;
             }
             if records_used >= context.limits.records {
@@ -1041,7 +1041,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 batch_bytes = 0;
                 sample.page_sent();
                 if sample.full() {
-                    outcome.report.incomplete_sampling = true;
+                    outcome.report.note_incomplete_sample(selected.source_index);
                     break;
                 }
             }

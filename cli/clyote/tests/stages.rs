@@ -707,6 +707,290 @@ fn a_row_the_offline_check_cannot_see_fails_the_stage_and_no_repeat_passes() {
     assert!(!stderr.contains("bulbasaur"), "{stderr}");
 }
 
+/// The object of `run --sample --json` over the bundle, with `more` options.
+fn sample(bundle: &Bundle, more: &[&str]) -> (Option<i32>, Value, String) {
+    let mut args = vec!["run", "--sample", "--json"];
+    args.extend(more);
+    args.extend(["--pipeline", "pipelines/items/pipeline.yaml"]);
+    let output = bundle
+        .command(&args)
+        .env("HOME", bundle.dir.join("home"))
+        .output()
+        .expect("the binary starts");
+    let result = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str::<Value>(line).ok())
+        .unwrap_or(Value::Null);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code(), result, stderr)
+}
+
+/// The files below `folder` with their bytes, but those of a sample area.
+fn outside_the_samples(folder: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).expect("a folder") {
+        let path = entry.expect("an entry").path();
+        if path.ends_with(".clyote/samples") || path.ends_with("home") {
+            continue;
+        }
+        if path.is_dir() {
+            found.extend(outside_the_samples(&path));
+        } else {
+            found.push((path.clone(), std::fs::read(path).expect("a file")));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// A sample runs the transform stage into its own folder: a stage with a destination of its own
+/// writes nothing there, and the enrich stage is left out without `--with-enrich`.
+#[test]
+fn a_sample_runs_the_transform_stages_and_writes_no_destination_of_the_pipeline() {
+    let bundle = Bundle::new("sample", "SELECT id, name FROM items", "string", "");
+    let pipeline = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).expect("read");
+    let own = bundle.dir.join("marts").display().to_string();
+    let inputs = "    inputs: [{stream: items}]\n";
+    assert!(text.contains(inputs), "{text}");
+    let block = format!(
+        "    destination:\n      manifest: local\n      config:\n        path: {own}\n        format: parquet\n{inputs}"
+    );
+    std::fs::write(&pipeline, text.replace(inputs, &block)).expect("write");
+
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        statuses(&result),
+        [("species-stage", "succeeded")],
+        "{result} {stderr}"
+    );
+    let left_out = result["sample"]["left_out"].to_string();
+    assert!(
+        left_out.contains("species-notes") && left_out.contains("--with-enrich"),
+        "{result}"
+    );
+    assert_eq!(result["sample"]["streams"][0]["rows"], 2, "{result}");
+    assert!(!bundle.dir.join("marts").exists(), "{stderr}");
+    assert!(!bundle.dir.join("data").exists(), "{stderr}");
+    assert_eq!(generate_calls(&bundle.model), 0);
+}
+
+/// With `--with-enrich` the enrich stage calls the model on the sampled rows, and no store of the
+/// Pipeline is made.
+#[test]
+fn a_sample_with_enrich_calls_the_model_on_the_sampled_rows() {
+    let bundle = Bundle::new("sample-enrich", "SELECT id, name FROM items", "string", "");
+    let (code, result, stderr) = sample(&bundle, &["--with-enrich"]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        statuses(&result),
+        [
+            ("species-stage", "succeeded"),
+            ("species-notes", "succeeded")
+        ],
+        "{result} {stderr}"
+    );
+    assert_eq!(generate_calls(&bundle.model), 2, "{result}");
+    assert!(stderr.contains("paid for again by the run"), "{stderr}");
+    assert!(!bundle.dir.join("data").exists(), "{stderr}");
+}
+
+#[test]
+fn a_sample_of_a_pipeline_that_ran_changes_nothing_of_it() {
+    let rows = json!([
+        {"id": 1, "name": "bulbasaur", "updated_at": "2026-06-01T00:00:00Z"},
+        {"id": 2, "name": "ivysaur", "updated_at": "2026-06-02T00:00:00Z"},
+    ]);
+    let bundle = Bundle::answering(
+        "sample-after",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+        vec![rows.clone(), rows],
+    );
+    let (code, result, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let before = outside_the_samples(&bundle.dir);
+
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(result["sample"]["streams"][0]["rows"], 2, "{result}");
+    assert!(
+        outside_the_samples(&bundle.dir) == before,
+        "a file of the project changed"
+    );
+}
+
+/// A failed stage is a failed sample, which offers no stage to run alone.
+#[test]
+fn a_sample_with_a_failed_stage_is_not_kept() {
+    // It plans, and fails on the rows: a name is no integer.
+    let bundle = Bundle::new(
+        "sample-failed",
+        "SELECT id, CAST(name AS BIGINT) AS name FROM items",
+        "integer",
+        "",
+    );
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(3), "{result} {stderr}");
+    assert_eq!(result["code"], "CLY-RUN-STAGE-FAILED", "{result}");
+    assert!(result.get("sample").is_none(), "{result}");
+    assert!(
+        stderr.contains("Run the sample again:") && stderr.contains("--sample"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("The extraction committed")
+            && !stderr.contains("clyote run items.species-stage"),
+        "{stderr}"
+    );
+}
+
+/// `query --sample` and `export --sample` answer over the rows of the sample; without one, no
+/// question reads the source, and with one a plain `query` of a Pipeline that never ran names it.
+#[test]
+fn a_sample_is_asked_like_loaded_rows() {
+    let bundle = Bundle::new("sample-asked", "SELECT id, name FROM items", "string", "");
+    let pipeline = "pipelines/items/pipeline.yaml";
+    let ids = "SELECT id FROM species ORDER BY id";
+
+    let (code, stdout, stderr) = bundle.typed(&["query", pipeline, ids, "--sample"]);
+    assert_eq!(code, Some(2), "{stdout} {stderr}");
+    assert!(
+        stderr.contains("CLY-SAMPLE-NOT-FOUND") && stderr.contains("--sample`."),
+        "{stderr}"
+    );
+    assert!(
+        bundle.source.seen().is_empty(),
+        "a question reads no source"
+    );
+
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+
+    let (code, stdout, stderr) = bundle.typed(&["query", pipeline, ids, "--sample"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(answer["records"], json!([{"id": 1}, {"id": 2}]), "{answer}");
+    assert_eq!(answer["sample"]["streams"][0]["rows"], 2, "{answer}");
+
+    let (code, stdout, stderr) = bundle.typed(&["export", pipeline, "--sample", "--jsonl"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+    assert!(stderr.contains("Sample, not all the data"), "{stderr}");
+
+    let (code, stdout, stderr) = bundle.typed(&["query", pipeline, ids]);
+    assert_eq!(code, Some(2), "{stdout} {stderr}");
+    assert!(
+        stderr.contains("There is a sample: add `--sample`."),
+        "{stderr}"
+    );
+    assert_eq!(bundle.source.seen().len(), 1, "a question reads no source");
+}
+
+/// A source with no Pipeline is asked over its sample, from the folder it was sampled in.
+#[test]
+fn a_source_alone_is_asked_over_its_sample() {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!(
+        "clyote-source-asked-{}-{}",
+        std::process::id(),
+        MADE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&folder);
+    for (relative, contents) in [
+        ("in/orders.jsonl", "{\"id\":1}\n{\"id\":2}\n".to_owned()),
+        (
+            "manifests/inbox/manifest.yaml",
+            format!(
+                "api_version: clyote/v1\nkind: files\nformat: jsonl\nstreams:\n  - name: orders\n    path: file://{}/in/\n",
+                folder.display()
+            ),
+        ),
+    ] {
+        let path = folder.join(relative);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+        std::fs::write(path, contents).expect("written");
+    }
+    let typed = |args: &[&str]| {
+        let mut command = Command::new(BINARY);
+        command.args(args).current_dir(&folder).stdin(Stdio::null());
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("CLYOTE_") {
+                command.env_remove(name);
+            }
+        }
+        let output = command
+            .env("CLYOTE_OWN_FOLDER", folder.join("own"))
+            .output()
+            .expect("the binary starts");
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+
+    let (code, stdout, stderr) = typed(&["run", "--source", "inbox", "--sample", "--json"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+
+    let count = "SELECT count(*) AS n FROM orders";
+    let (code, stdout, stderr) = typed(&["query", "--source", "inbox", "--sample", count]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(answer["records"], json!([{"n": 2}]), "{answer}");
+
+    let (code, stdout, stderr) = typed(&["export", "--source", "inbox", "--sample", "--jsonl"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+
+    // No Pipeline and no rows were written beside the source.
+    assert!(!folder.join("pipelines").exists());
+    assert!(!folder.join("data").exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A destination that is a database is not opened by a sample, which is asked all the same.
+#[test]
+fn a_sample_of_a_database_destination_makes_no_database() {
+    let bundle = Bundle::new(
+        "sample-database",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+    );
+    let pipeline = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).expect("read");
+    let local = format!(
+        "destination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+        bundle.dir.join("data").display()
+    );
+    assert!(text.contains(&local), "{text}");
+    let database = bundle.dir.join("marts.duckdb");
+    let duckdb = format!(
+        "destination:\n  manifest: duckdb\n  config:\n    path: {}\n",
+        database.display()
+    );
+    std::fs::write(&pipeline, text.replace(&local, &duckdb)).expect("write");
+
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert!(!database.exists(), "{stderr}");
+
+    let (code, stdout, stderr) = bundle.typed(&[
+        "query",
+        "pipelines/items/pipeline.yaml",
+        "SELECT count(*) AS n FROM items",
+        "--sample",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(answer["records"], json!([{"n": 2}]), "{answer}");
+    assert!(!database.exists(), "{stderr}");
+}
+
 #[test]
 fn a_plan_of_a_run_sends_nothing_and_writes_nothing() {
     let bundle = Bundle::new("plan", "SELECT id, name FROM items", "string", "");
@@ -1296,4 +1580,44 @@ fn validate_names_the_columns_that_the_sql_and_the_schema_do_not_share() {
         "{said}"
     );
     assert!(bundle.source.seen().is_empty(), "{said}");
+}
+
+/// A sample sends no telemetry: no process of it connects to a collector, whether the
+/// environment names one or `settings.yaml` does, and no header of one is looked for.
+#[test]
+fn a_sample_and_its_stages_connect_to_no_collector() {
+    let bundle = Bundle::new("sample-quiet", "SELECT id, name FROM items", "string", "");
+    let collector = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    collector.set_nonblocking(true).expect("a port");
+    let endpoint = format!("http://{}", collector.local_addr().expect("a port"));
+    let settings = format!(
+        "api_version: clyote/v1\nkind: settings\ntelemetry:\n  endpoint: {endpoint}\n  headers_secret: env:NOT_SET_HERE\n"
+    );
+    std::fs::write(bundle.dir.join("settings.yaml"), settings).expect("write");
+
+    for named in [Some(&endpoint), None] {
+        let mut command = bundle.command(&[
+            "run",
+            "--sample",
+            "--pipeline",
+            "pipelines/items/pipeline.yaml",
+        ]);
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("OTEL_") {
+                command.env_remove(name);
+            }
+        }
+        command
+            .env("HOME", bundle.dir.join("home"))
+            .env("NO_PROXY", "127.0.0.1");
+        if let Some(endpoint) = named {
+            command.env("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
+        }
+        let output = command.output().expect("the binary starts");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        assert!(!stderr.contains("clyote_telemetry_"), "{stderr}");
+        let connected = collector.accept().map(|(_, from)| from);
+        assert!(connected.is_err(), "{connected:?} {stderr}");
+    }
 }

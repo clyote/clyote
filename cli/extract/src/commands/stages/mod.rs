@@ -118,7 +118,8 @@ pub(crate) fn check_served(pipeline: &Path, listed: &[String]) -> Result<Vec<Str
                 tool,
                 after: Vec::new(),
             };
-            check(&step, pipeline).map_err(|(code, message)| format!("{message}\n{code}"))?;
+            check(&step, pipeline, false)
+                .map_err(|(code, message)| format!("{message}\n{code}"))?;
         }
     }
     Ok(left)
@@ -297,8 +298,12 @@ fn name(step: &Step) -> String {
     format!("Stage {} ({})", step.id, step.tool.key())
 }
 
-/// Finds the tool of `step` and has it check the stage offline.
-fn check(step: &Step, pipeline: &Path) -> Result<Located, (&'static str, String)> {
+/// What the process of a stage of a sample is given: no exporter starts in it, and none reads
+/// the headers of a collector.
+const NO_TELEMETRY: (&str, &str) = ("OTEL_SDK_DISABLED", "true");
+
+/// Finds the tool of `step` and has it check the stage offline; `sample` when the run is one.
+fn check(step: &Step, pipeline: &Path, sample: bool) -> Result<Located, (&'static str, String)> {
     let located = verbs::surface(step)?;
     let arguments = [
         OsString::from("--pipeline"),
@@ -306,7 +311,8 @@ fn check(step: &Step, pipeline: &Path) -> Result<Located, (&'static str, String)
         OsString::from("--stage"),
         OsString::from(&step.id),
     ];
-    match companion::validate_program(&located, &arguments) {
+    let variables: &[_] = if sample { &[NO_TELEMETRY] } else { &[] };
+    match companion::validate_program(&located, &arguments, variables) {
         companion::ToolValidation::Passed => Ok(located),
         companion::ToolValidation::Skipped(why) => Err((
             companion::START_FAILED,
@@ -395,7 +401,7 @@ pub(crate) fn run(
     // Every tool this run needs is found and accepts its stage before anything is sent.
     let mut programs = Vec::new();
     for step in stages.listed(args).filter(|step| stages.runs(step, args)) {
-        match check(step, pipeline) {
+        match check(step, pipeline, args.sample) {
             Ok(located) => programs.push((step.id.clone(), located)),
             Err((code, message)) => {
                 console.err(&message);
@@ -564,6 +570,7 @@ fn finish(
             .shown_pipeline
             .as_deref()
             .or(args.pipeline.as_deref())
+            .filter(|_| !args.sample)
             .map(|path| outcome.next_command(path, summary.readable(), tail.query.as_deref()));
     }
     tail.print(console, next);
@@ -663,7 +670,14 @@ fn apply<'a>(
             .map(String::as_str)
             .filter(|id| unfinished.contains(id))
             .collect();
-        let command = |plan| stage_command(&shown, step, plan);
+        // In a sample there is no stage to run alone: the sample is run again.
+        let command = |plan| {
+            if args.sample {
+                format!("{CLI} run {shown} --sample")
+            } else {
+                stage_command(&shown, step, plan)
+            }
+        };
         let Some((_, program)) = programs.iter().find(|(id, _)| *id == step.id) else {
             // Asked only where a stage of this run reads it.
             if stages
@@ -843,13 +857,15 @@ fn apply<'a>(
             (Some(code), None) => format!(" ({code})"),
             (None, _) => String::new(),
         };
-        let extraction = if stages.extracts(args) {
+        let extraction = if stages.extracts(args) && !args.sample {
             " The extraction committed and is not undone."
         } else {
             ""
         };
         // A repeat is offered only where it can end differently.
-        let next = if stopped || held || answer["retryable"] != false {
+        let next = if args.sample {
+            "Run the sample again:".to_owned()
+        } else if stopped || held || answer["retryable"] != false {
             "Run this stage again alone:".to_owned()
         } else {
             let explain = failure
@@ -1039,6 +1055,13 @@ fn execute(
         .arg("--json");
     if !args.backfill.is_empty() {
         command.arg("--backfill").arg(args.backfill.join(","));
+    }
+    // The child reads the derived Pipeline from the folder, and sends no telemetry of it.
+    if let Some(folder) = &args.sample_folder {
+        command
+            .arg(clyote_runtime::samples::OPTION)
+            .arg(folder)
+            .env(NO_TELEMETRY.0, NO_TELEMETRY.1);
     }
     if args.max_runs != 1 {
         command.arg("--max-runs").arg(args.max_runs.to_string());

@@ -37,8 +37,18 @@ pub(super) fn run(
     } else {
         arguments.flag("max_runs", "--max-runs", &mut argv);
         arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
+        // The plan a spending call is answered with is that of the real run, so only a call
+        // that runs takes these.
+        arguments.flag("sample", "--sample", &mut argv);
+        arguments.flag("pages", "--pages", &mut argv);
     }
-    name_part(&mut argv, arguments, admitted, &["stage", "step"]);
+    if arguments.text("source").is_some() {
+        for name in ["source", "source_value", "source_secret", "stream"] {
+            arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+        }
+    } else {
+        name_part(&mut argv, arguments, admitted, &["stage", "step"]);
+    }
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Clyote);
     name_stage_tools(server, &mut command);
     if let Some(pin) = &pinned {

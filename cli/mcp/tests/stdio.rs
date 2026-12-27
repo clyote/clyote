@@ -36,6 +36,9 @@ mod findings;
 // Published sources: what may be downloaded, and from where.
 #[path = "published_sources/mod.rs"]
 mod published_sources;
+// `sample` and `source`: rows kept on this machine, and a source read with no Pipeline.
+#[path = "samples/mod.rs"]
+mod samples;
 
 use serde_json::{Value, json};
 use source::{BEARER_TOKEN, Fault, MockSource, URL_KEY};
@@ -854,6 +857,16 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
             }
         }
         for (name, arguments, rule) in [
+            (
+                "sample",
+                json!({}),
+                "Give exactly one of `pipeline` or `source`.",
+            ),
+            (
+                "export",
+                json!({}),
+                "Give exactly one of `pipeline` or `source`.",
+            ),
             (
                 "create_manifest",
                 json!({"name": "orders-api"}),

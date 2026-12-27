@@ -36,13 +36,18 @@ pub(super) fn query(
 }
 
 /// The words of the `clyote query` that answers a call. The SQL is one word after `--`, so it is
-/// read by no shell and is never taken for a flag.
+/// read by no shell and is never taken for a flag. With `source` there is no Pipeline: the one
+/// word is the SQL.
 fn command(arguments: &Arguments<'_>, pipeline: &OsStr, sql: &str) -> Vec<OsString> {
     let mut argv = words(&["query", "--json"]);
     let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
     argv.push(OsString::from(format!("--show={rows}")));
+    arguments.flag("sample", "--sample", &mut argv);
+    arguments.flag("source", "--source", &mut argv);
     argv.push("--".into());
-    argv.push(pipeline.into());
+    if !pipeline.is_empty() {
+        argv.push(pipeline.into());
+    }
     argv.push(sql.into());
     argv
 }
@@ -66,7 +71,10 @@ fn shape(reply: &mut Reply, sql: &str, max_bytes: u64) {
         return;
     };
     let columns = shown(&names, sql);
-    body.remove("output");
+    let output = body.remove("output");
+    if let Some(sample) = output.and_then(|mut output| output.get_mut("sample").map(Value::take)) {
+        body.insert("sample".to_owned(), sample);
+    }
     body.insert("records".to_owned(), bounded(printed, &columns, max_bytes));
     body.insert("columns".to_owned(), Value::from(columns));
     body.insert("rows_total".to_owned(), Value::from(total));
@@ -142,6 +150,32 @@ mod tests {
                 "--file=x; SELECT 1",
             ])
         );
+    }
+
+    #[test]
+    fn a_sample_is_asked_by_its_flags_and_a_source_without_a_pipeline() {
+        let given = json!({"sample": true, "source": "orders-api"});
+        let arguments = Arguments(given.as_object().unwrap());
+        assert_eq!(
+            command(&arguments, OsStr::new(""), "SELECT 1"),
+            words(&[
+                "query",
+                "--json",
+                "--show=50",
+                "--sample",
+                "--source=orders-api",
+                "--",
+                "SELECT 1",
+            ])
+        );
+        let mut result = reply(json!({
+            "columns": ["id"],
+            "rows": 1,
+            "records": [{"id": 1}],
+            "sample": {"rows": 1, "complete": false},
+        }));
+        shape(&mut result, "SELECT id FROM orders", DEFAULT_BYTES);
+        assert_eq!(result.body["sample"], json!({"rows": 1, "complete": false}));
     }
 
     #[test]

@@ -157,6 +157,48 @@ fn a_terminal_is_asked_only_for_the_required_values_no_flag_gave() {
     assert!(command.ends_with("--yes"), "{command}");
 }
 
+/// A sample of the same source is offered to a person at a terminal, and taken by nobody else.
+#[cfg(feature = "localfs")]
+#[test]
+fn the_sample_of_a_source_is_the_default_of_each_question() {
+    let bundle = Bundle::new();
+    let sampled = |extra: &[&str]| {
+        let mut args = bundle.args(extra);
+        args.from_sample = Some(alone::FromSample {
+            day: "2026-12-27".to_owned(),
+            given: clyote_runtime::samples::Remembered {
+                values: [
+                    ("start_date".to_owned(), json!("2026-02-01")),
+                    ("page_size".to_owned(), json!(50)),
+                ]
+                .into(),
+                secrets: [("api_key".to_owned(), "env:SAMPLED_KEY".to_owned())].into(),
+                ..Default::default()
+            },
+        });
+        args
+    };
+    let mut script = Script::new(&[]);
+    let refused = create(sampled(&["--yes"]), &mut script, true);
+    assert!(refused.is_err(), "a value was taken with --yes");
+    assert!(script.told.is_empty(), "{:?}", script.told);
+
+    let mut script = Script::new(&[]);
+    create(sampled(&[]), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let from = script
+        .told
+        .iter()
+        .filter(|line| *line == "From the sample of 2026-12-27:")
+        .count();
+    assert_eq!(from, 1, "{:?}", script.told);
+    let text = written(&bundle);
+    for taken in ["2026-02-01", "page_size: 50", "env:SAMPLED_KEY"] {
+        assert!(text.contains(taken), "{taken}: {text}");
+    }
+}
+
 #[cfg(feature = "localfs")]
 #[test]
 fn a_value_a_flag_gave_is_not_asked() {
@@ -2057,4 +2099,24 @@ fn a_destination_typed_wrong_names_the_one_it_is_near() {
         )),
         "CLY-MANIFEST-NOT-FOUND [destination] No destination has this id: run `clyote list destinations` to see the ids. Did you mean duckdb? at /extract/destination"
     );
+}
+
+#[test]
+fn a_credential_inside_a_value_is_refused_like_one_at_the_top() {
+    let address = "https://me:pw@api.invalid/v1";
+    for value in [
+        serde_json::json!(address),
+        serde_json::json!({ "url": address }),
+        serde_json::json!({ "hosts": [{ "url": address }] }),
+        serde_json::json!(["https://api.invalid", address]),
+    ] {
+        let mut block = super::flags::Block::default();
+        block.config.insert("server".to_owned(), value.clone());
+        assert!(alone::check_addresses(&block).is_err(), "{value}");
+        block.config.insert(
+            "server".to_owned(),
+            serde_json::json!({ "url": "https://api.invalid/v1", "hosts": [1] }),
+        );
+        assert!(alone::check_addresses(&block).is_ok());
+    }
 }

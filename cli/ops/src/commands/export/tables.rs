@@ -236,7 +236,7 @@ fn tables_to_jsonl(
         })?;
         // A reader that closed the pipe asked for no more rows: the export ends.
         if reader_gone {
-            return Ok(ExitCode::from(EXIT_SUCCESS));
+            return reader_left(args, json);
         }
     }
     finish_rows(stdout, &streams, args, json)
@@ -288,7 +288,7 @@ fn tables_to_directory(
         }));
     }
     let totals = (plan.len() as u64, total_bytes, total_records);
-    say_exported(out, &reports, totals, json);
+    say_exported(out, &reports, totals, args.sample.as_ref(), json);
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
 

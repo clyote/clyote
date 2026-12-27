@@ -503,3 +503,40 @@ fn update_check_is_true_or_false() {
         [("CLY-SETTINGS-INVALID", "/update_check".to_owned())]
     );
 }
+
+#[test]
+fn sample_takes_a_folder_of_this_machine_and_a_number_of_days() {
+    let block = |lines: &str| format!("{HEAD}sample:\n{lines}");
+    for lines in [
+        "  path: .clyote/samples\n",
+        "  path: /var/tmp/samples\n",
+        "  keep_days: 1\n",
+        "  keep_days: 90\n",
+    ] {
+        assert!(parse(&block(lines)).is_ok(), "{lines}");
+    }
+    let set = parse(&block("  path: rows\n  keep_days: 3\n")).unwrap();
+    assert_eq!(set.sample_path(), Some(Path::new("rows")));
+    assert_eq!(set.sample_keep_days(), Some(3));
+    let unset = parse(HEAD).unwrap();
+    assert_eq!(
+        (unset.sample_path(), unset.sample_keep_days()),
+        (None, None)
+    );
+    for (lines, path) in [
+        ("  path: gs://bucket/samples\n", "/sample/path"),
+        ("  path: https://host.invalid/samples\n", "/sample/path"),
+        ("  path: ../samples\n", "/sample/path"),
+        ("  path: rows/../../samples\n", "/sample/path"),
+        ("  path: \"\"\n", "/sample/path"),
+        ("  keep_days: 0\n", "/sample/keep_days"),
+        ("  keep_days: 91\n", "/sample/keep_days"),
+        ("  keep_days: 1.5\n", "/sample/keep_days"),
+    ] {
+        assert_eq!(
+            codes(&block(lines)),
+            [("CLY-SETTINGS-INVALID", path.to_owned())],
+            "{lines}"
+        );
+    }
+}

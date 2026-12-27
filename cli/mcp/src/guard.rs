@@ -32,6 +32,10 @@ use crate::places::{
 };
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
+mod alone;
+pub(crate) use alone::{ID_ONLY, names_a_place};
+use alone::{manifest_alone, sample_asked, sample_place, source_alone};
+
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
 pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
 pub(crate) const DESTRUCTIVE_LIMIT: &str = "CLY-MCP-DESTRUCTIVE-LIMIT";
@@ -396,64 +400,6 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
             .map_err(unlisted)?;
         }
     }
-    Ok(())
-}
-
-/// The manifest a call names without a Pipeline: an id under `manifests/`, or a file. The command
-/// is given the file, and no project directory, so it can take the values and secrets of no
-/// Pipeline: only those of the call. A server started with `--allow-pipeline` refuses it, since
-/// only its listed Pipelines say what may be read.
-fn manifest_alone(
-    server: &Server,
-    text: &str,
-    argument: &str,
-    admitted: &mut Admitted,
-) -> Result<(), Refusal> {
-    if !server.policy.pipelines.is_empty() {
-        return Err(Refusal::new(
-            NOT_ALLOWED,
-            argument,
-            "This server allows the Pipelines it was started with: give `pipeline`, not `manifest`.",
-        ));
-    }
-    let file = if is_file_spelling(&server.workdir, text) {
-        text.to_owned()
-    } else if clyote_core::valid_document_id(text) {
-        let below = format!("manifests/{text}/manifest.yaml");
-        crate::location::root().map_or(below.clone(), |copy| {
-            copy.join(&below).display().to_string()
-        })
-    } else {
-        return Err(Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "Give the id of a manifest under manifests/, or its file.",
-        ));
-    };
-    not_the_audit_log(server, &file, argument)?;
-    let path = server.workdir.file(&file, argument)?;
-    let document = clyote_core::read_document_value(&path, "source").ok();
-    if let Some(document) = &document {
-        let folder = path.parent().unwrap_or(server.workdir.root());
-        server
-            .workdir
-            .no_env_descriptor(document, folder, argument)?;
-    }
-    let kind = document.and_then(|document| {
-        document
-            .get("kind")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    });
-    if kind.is_some_and(|kind| kind != "manifest") {
-        return Err(Refusal::new(
-            SOURCE_TYPE_REFUSED,
-            argument,
-            "This server reads only from a source of type `api`.",
-        ));
-    }
-    admitted.pins.push(Pinned::take(path.clone()));
-    admitted.paths.push(("manifest", path));
     Ok(())
 }
 
@@ -1167,9 +1113,20 @@ pub(crate) fn pipeline_path(server: &Server, text: &str) -> PathBuf {
 /// The ways a call uses its Pipeline. A call about one stage reads and writes as its stage tool
 /// does; a run that may spend is judged as both.
 fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
+    let sampled = arguments.value("sample") == Some(&Value::Bool(true));
+    let spends = tool.name == "run" && crate::tools::run_spends(|name| arguments.value(name));
+    // A sample opens no destination. One that may spend can be answered with the plan of the real
+    // run, which does: it is judged as that run.
+    if sampled && !spends {
+        return if tool.name == "run" {
+            vec![Use::Read, Use::Sample]
+        } else {
+            vec![Use::Sample]
+        };
+    }
     if arguments.text("stage").is_some() {
         vec![Use::Companion]
-    } else if (tool.name == "run" && crate::tools::run_spends(|name| arguments.value(name)))
+    } else if spends
         // The cache of model answers is read and written by `clyote enrich`.
         || (tool.name == "ops_clean" && arguments.value("cache") == Some(&Value::Bool(true)))
     {
@@ -1288,6 +1245,7 @@ pub(crate) fn admit(
             not_the_audit_log(server, text, &argument)?;
         }
         match property.kind {
+            Kind::Source => source_alone(server, text, &argument, &mut admitted)?,
             Kind::NameOrFile if property.name == "manifest" => {
                 manifest_alone(server, text, &argument, &mut admitted)?;
             }
@@ -1341,7 +1299,11 @@ pub(crate) fn admit(
                 let mut uses = uses(tool, arguments, usage);
                 // `query` loads each stage whose table its SQL names, as `export` with `stage`
                 // loads one, so a Pipeline with stages is judged as that call is.
-                if tool.name == "query" && server.workdir.has_stages(&path) {
+                // A sample is asked from its own folder: see `Use::Sample`.
+                if tool.name == "query"
+                    && arguments.value("sample") != Some(&Value::Bool(true))
+                    && server.workdir.has_stages(&path)
+                {
                     uses.push(Use::Companion);
                 }
                 for usage in &uses {
@@ -1394,6 +1356,16 @@ pub(crate) fn admit(
     }
     if tool.name == "enrich_taxonomy_approve" && arguments.text("out").is_none() {
         pin_default_taxonomy(server, &mut admitted)?;
+    }
+    if arguments.value("sample") == Some(&Value::Bool(true)) {
+        let source = arguments.text("source");
+        if tool.name != "run" {
+            sample_asked(server, source, &mut admitted)?;
+        } else if source.is_none() {
+            // Nothing is written outside the working directory.
+            let pipeline = admitted.pipeline().to_path_buf();
+            sample_place(server, &pipeline, &pointer("pipeline"))?;
+        }
     }
     if let Class::Deletes { effect, scope } = class {
         confirmed(admitted.pipeline(), arguments, effect, scope)?;

@@ -918,3 +918,130 @@ fn a_duckdb_pipeline_that_never_ran_has_nothing_to_export() {
         assert!(stderr.contains("feature `duckdb`"), "{stderr}");
     }
 }
+
+/// Moves the committed store of `fixture` into a finished sample of its Pipeline, as
+/// `run --sample` leaves one, and returns the sample's folder.
+fn into_a_sample(fixture: &Fixture, read_at: DateTime<Utc>) -> PathBuf {
+    use clyote_runtime::samples::{self, Key, Place, Record, StreamCount};
+
+    let place = Place {
+        root: fixture.dir.join(".clyote/samples"),
+        keep_days: 7,
+    };
+    let writing = samples::begin(&place, &Key::Pipeline(fixture.pipeline_path())).unwrap();
+    fs::remove_dir(writing.store()).unwrap();
+    fs::rename(fixture.store_dir(), writing.store()).unwrap();
+    let derived = fs::read_to_string(fixture.pipeline_path())
+        .unwrap()
+        .replace(
+            &fixture.store_dir().display().to_string(),
+            &writing.store().display().to_string(),
+        );
+    writing
+        .write_documents(&fixture.pipeline_path(), derived.as_bytes(), &[])
+        .unwrap();
+    let folder = writing.folder().to_path_buf();
+    let stream = |name: &str, rows| StreamCount {
+        name: name.to_owned(),
+        rows,
+        complete: true,
+    };
+    writing
+        .finish(Record {
+            read_at,
+            pages: 1,
+            streams: vec![stream("alpha", 2), stream("beta", 1)],
+            ..Record::default()
+        })
+        .unwrap();
+    folder
+}
+
+#[test]
+fn a_sample_is_exported_as_loaded_rows_are_and_says_that_it_is_one() {
+    let fixture = Fixture::new("sample", DestinationFormat::Parquet, &["alpha", "beta"]);
+    fixture.commit(
+        "run-1",
+        vec![
+            json!({"items": [
+                {"id": 1, "label": "one", "active": true},
+                {"id": 2, "label": "two", "active": false},
+            ]}),
+            json!({"items": [{"id": 10, "label": "ten"}]}),
+        ],
+        2,
+    );
+    let loaded = fixture.export(&["--jsonl"]);
+    assert_eq!(loaded.status.code(), Some(0));
+    // Now, so that the sweep of `finish` keeps it.
+    let read_at = Utc::now();
+    let folder = into_a_sample(&fixture, read_at);
+    let folder = folder.to_str().unwrap();
+    let sample = |args: &[&str]| {
+        let output = fixture.export(&[&["--sample-folder", folder][..], args].concat());
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+
+    let person = sample(&["--jsonl"]);
+    assert_eq!(person.stdout, loaded.stdout);
+    assert_eq!(
+        String::from_utf8_lossy(&person.stderr),
+        format!(
+            "Sample, not all the data: 2 rows of alpha, 1 of beta, read {} (1 page of each).\n",
+            read_at.format("%Y-%m-%d %H:%M")
+        )
+    );
+
+    let program = sample(&["--jsonl", "--json"]);
+    assert_eq!(program.stdout, loaded.stdout);
+    let note: Value = serde_json::from_slice(&program.stderr).unwrap();
+    assert_eq!(
+        (&note["severity"], &note["printed"], &note["total"]),
+        (&json!("INFO"), &json!(3), &json!(3))
+    );
+    assert_eq!(
+        (&note["sample"]["rows"], &note["sample"]["complete"]),
+        (&json!(3), &json!(true))
+    );
+
+    let cut = sample(&["--jsonl", "--json", "--max-records", "1"]);
+    let note: Value = serde_json::from_slice(&cut.stderr).unwrap();
+    assert_eq!(
+        (&note["severity"], &note["printed"]),
+        (&json!("WARNING"), &json!(1))
+    );
+    assert_eq!(note["sample"]["rows"], 3);
+
+    // A reader that leaves before the rows, as `head` does: the program is told all the same.
+    let mut left = Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
+        .arg("export")
+        .arg("--pipeline")
+        .arg(fixture.pipeline_path())
+        .args(["--sample-folder", folder, "--jsonl", "--json"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run clyote export");
+    drop(left.stdout.take());
+    let left = left.wait_with_output().expect("clyote export ends");
+    let stderr = String::from_utf8_lossy(&left.stderr);
+    assert_eq!(left.status.code(), Some(0), "{stderr}");
+    let note: Value = serde_json::from_str(stderr.trim()).expect("one line about the sample");
+    assert_eq!(note["sample"]["rows"], 3, "{stderr}");
+
+    let out = fixture.out_dir("out-sample");
+    let written = sample(&["--out", out.to_str().unwrap(), "--json"]);
+    let report: Value = serde_json::from_slice(&written.stdout).unwrap();
+    assert_eq!(report["totals"]["records"], 3);
+    assert_eq!(report["sample"]["pages"], 1);
+
+    let refused = fixture.export(&["--sample-folder", &format!("{folder}0"), "--jsonl"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(refused.stdout.is_empty());
+}

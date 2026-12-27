@@ -1197,7 +1197,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 let mut page_records = Vec::with_capacity(rows.len());
                 for wire_row in rows {
                     if sample.rows().is_some_and(|most| sampled >= most) {
-                        outcome.report.incomplete_sampling = true;
+                        outcome.report.note_incomplete_sample(sink_index);
                         break;
                     }
                     sampled += 1;
