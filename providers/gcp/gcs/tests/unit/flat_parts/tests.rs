@@ -2286,10 +2286,13 @@ impl PublishedObjectPort for Unlisted<'_> {
 fn data_keys(store: &Store) -> Vec<String> {
     let under = format!("{BUCKET}/{PREFIX}/data/{CONN}/items/");
     let fake = store.client().fake();
-    fake.output
+    let mut keys = fake
+        .output
         .keys()
         .filter_map(|key| key.strip_prefix(&under).map(str::to_owned))
-        .collect()
+        .collect::<Vec<_>>();
+    keys.sort();
+    keys
 }
 
 fn rename(store: &Store, from: &str, to: &str) {

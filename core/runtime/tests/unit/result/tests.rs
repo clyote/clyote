@@ -759,7 +759,7 @@ fn a_failed_run_names_its_cause_code_and_outcome() {
 fn a_local_run_names_the_data_folder_it_published_and_not_its_store() {
     let root = std::env::temp_dir().join(format!("clyote-stored-in-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("data/orders")).unwrap();
+    std::fs::create_dir_all(root.join("data/orders/items")).unwrap();
     let store = root.join("control/orders").display().to_string();
     let tables = root.join("data/orders").display().to_string();
     assert_eq!(stored_in(&store, "orders"), format!("Stored in: {tables}"));
