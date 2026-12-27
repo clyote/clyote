@@ -2,6 +2,7 @@
 
 use clyote_core::commit::CommitError;
 use clyote_core::execution::ExecutionError;
+use clyote_object_store::xml::decode;
 
 /// Extract the text content of the first `<tag>...</tag>` occurrence.
 pub fn extract_tag(xml: &str, tag: &str) -> Option<String> {
@@ -9,7 +10,7 @@ pub fn extract_tag(xml: &str, tag: &str) -> Option<String> {
     let close = format!("</{tag}>");
     let start = xml.find(&open)? + open.len();
     let end = xml[start..].find(&close)? + start;
-    Some(unescape_xml(&xml[start..end]))
+    Some(decode(&xml[start..end]))
 }
 
 /// Extract all `<tag>...</tag>` blocks from an XML document.
@@ -27,51 +28,6 @@ pub fn extract_all_blocks<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
         rest = &after_open[end + close.len()..];
     }
     blocks
-}
-
-/// Decodes the five named XML entities and numeric character references, each once. An unknown
-/// or unterminated reference is kept as it is.
-fn unescape_xml(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(index) = rest.find('&') {
-        out.push_str(&rest[..index]);
-        rest = &rest[index..];
-        let decoded = rest
-            .find(';')
-            .filter(|end| *end <= 12)
-            .and_then(|end| entity(&rest[1..end]).map(|character| (character, end)));
-        match decoded {
-            Some((character, end)) => {
-                out.push(character);
-                rest = &rest[end + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn entity(name: &str) -> Option<char> {
-    match name {
-        "amp" => Some('&'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "quot" => Some('"'),
-        "apos" => Some('\''),
-        _ => {
-            let number = name.strip_prefix('#')?;
-            let code = match number.strip_prefix(['x', 'X']) {
-                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                None => number.parse().ok()?,
-            };
-            char::from_u32(code)
-        }
-    }
 }
 
 /// One object entry from `ListObjectsV2`.

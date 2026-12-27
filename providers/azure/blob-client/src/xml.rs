@@ -1,6 +1,8 @@
 //! Reading the XML the Blob service returns (listings and error bodies), and writing a block list.
 //! The reader looks up the few elements Clyote needs; it is not a general XML parser.
 
+use clyote_object_store::xml::decode;
+
 /// The text of the first `<tag>` element in `xml`, with entities decoded.
 pub(crate) fn text_of(xml: &str, tag: &str) -> Option<String> {
     let open = format!("<{tag}>");
@@ -25,54 +27,6 @@ pub(crate) fn elements<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
         rest = &rest[body + length + close.len()..];
     }
     found
-}
-
-/// Decodes the five named XML entities and numeric character references. An unknown or unterminated
-/// reference is kept as it is.
-pub(crate) fn decode(text: &str) -> String {
-    if !text.contains('&') {
-        return text.to_owned();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(index) = rest.find('&') {
-        out.push_str(&rest[..index]);
-        rest = &rest[index..];
-        let decoded = rest
-            .find(';')
-            .filter(|end| *end <= 12)
-            .and_then(|end| entity(&rest[1..end]).map(|character| (character, end)));
-        match decoded {
-            Some((character, end)) => {
-                out.push(character);
-                rest = &rest[end + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn entity(name: &str) -> Option<char> {
-    match name {
-        "amp" => Some('&'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "quot" => Some('"'),
-        "apos" => Some('\''),
-        _ => {
-            let number = name.strip_prefix('#')?;
-            let code = match number.strip_prefix(['x', 'X']) {
-                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                None => number.parse::<u32>().ok()?,
-            };
-            char::from_u32(code)
-        }
-    }
 }
 
 /// The body of a Put Block List request: the block IDs in order, all committed as the latest.
