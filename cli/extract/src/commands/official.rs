@@ -204,6 +204,15 @@ fn bring(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
     }
 }
 
+/// The version of `official` brought into `bundle`, a copy that is looked at and thrown away:
+/// nothing is said of it.
+pub(crate) fn bring_into_copy(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
+    if switched_off() {
+        return Err(official::missing(official));
+    }
+    download::bring(bundle, official)
+}
+
 /// The refusal of a download that failed: the file that is missing, and why.
 fn refusal(official: &Official, code: &'static str, why: &str) -> Diagnostic {
     let (manifest, key) = (official.manifest(), official.key());

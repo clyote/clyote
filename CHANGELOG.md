@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - A `duckdb` destination makes the missing folder of its file. A run that makes the database file says `(new file)` (`new_database_file` with `--json`), so that the folder of a disk that is not mounted is seen: the state of earlier runs is in the file that is not there.
 - MCP: a path that starts with `~` is refused, write it in full.
 - MCP: a tool that reads a `--config-location` downloads no published source.
+- `publish config --plan` writes nothing in the project: a published source it lacks is named, not downloaded into it.
 - `validate manifest <id>` and `validate manifest official:<id>@<version>` refuse a published file that was changed, and for a version the project lacks say which command brings it.
 - `detect pagination` and `infer schema` over a published manifest refuse before they read the API, not after.
 - `create pipeline --source <id>` takes the version the project holds also when the registry answers 429 or 503.
