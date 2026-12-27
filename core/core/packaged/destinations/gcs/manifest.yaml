@@ -91,7 +91,7 @@ config_schema:
       type: object
     empty_part:
       default: false
-      description: "With layout: flat_parts and format: parquet, publish a zero-row Parquet part (under dt=1970-01-01/ when date-partitioned) whenever a stream commits an empty view, so external tables always match a file."
+      description: "With format: parquet, publish a zero-row Parquet part (under dt=1970-01-01/ when date-partitioned) whenever a stream commits an empty view, so external tables always match a file."
       type: boolean
     format:
       description: "avro, parquet and orc write typed objects; csv writes RFC 4180 text with a header row, in the same columns; orc writes Apache ORC files, with decimals and times as text; jsonl writes one JSON object per record per line, in the same columns."

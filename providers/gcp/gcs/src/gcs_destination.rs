@@ -151,7 +151,7 @@ impl DestinationContract for GcsDestinationContract {
         spec["connection_specification"]["properties"][crate::flat_parts::EMPTY_PART_FIELD] = serde_json::json!({
             "type":"boolean",
             "default":false,
-            "description":"With layout: flat_parts and format: parquet, publish a zero-row Parquet part (under dt=1970-01-01/ when date-partitioned) whenever a stream commits an empty view, so external tables always match a file."
+            "description":"With format: parquet, publish a zero-row Parquet part (under dt=1970-01-01/ when date-partitioned) whenever a stream commits an empty view, so external tables always match a file."
         });
         clyote_core::destinations::specify_control(
             &mut spec["connection_specification"]["properties"],

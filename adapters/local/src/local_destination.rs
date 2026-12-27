@@ -12,7 +12,7 @@
 //! objects share one store, as a Cloud Storage destination keeps both in its bucket.
 //!
 //! `path` may be left out. The store is then `control/<pipeline id>` of the Pipeline's root
-//! ([`Folders::local_root`]) and, each committed table is
+//! ([`Folders::local_root`]), and each committed table is
 //! also written as files to `data/<pipeline id>/<table>/` of that root ([`crate::LocalPublished`]).
 //!
 //! When that root is not the project of the document (`CLYOTE_CONFIG_DIR`, or a document in no
