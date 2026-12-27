@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- `create pipeline`: a space around a number in `--source-value` or `--destination-value` (`min_magnitude= -1`, `source_value` over MCP) is taken away, in place of a refusal.
 - MCP: `create_manifest` without `write: true` says first that nothing was written and names the argument, in place of `Save manifest as ...`, after which an agent could use a manifest that was not there.
 - An id that no published manifest has is answered with the ids near it (`Did you mean `usgs-earthquakes`?`) and with `list manifests`, in place of the address of a web page. Over MCP the cause of the failure is that sentence, not a line of the log, and it names the tool `list_manifests`.
 - `create pipeline` writes the `.gitignore` lines of a DuckDB file under a folder whose name starts with `~`, such as `~data/`, and prints its full path: only `~` alone or before `/` is the home directory.

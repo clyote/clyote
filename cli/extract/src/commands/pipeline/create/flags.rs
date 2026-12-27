@@ -65,15 +65,17 @@ pub(super) fn insert_dotted(
     }
 }
 
-/// The text of a flag as the schema's `type` says; numbers and booleans keep their type.
+/// The text of a flag as the schema's `type` says; numbers and booleans keep their type. A space
+/// around a number is not part of it.
 pub(super) fn typed(kind: &str, text: &str) -> Result<Value, String> {
+    let number = text.trim();
     match kind {
         "string" => Ok(Value::String(text.to_owned())),
-        "integer" => text
+        "integer" => number
             .parse::<i64>()
             .map(Value::from)
             .map_err(|_| "an integer".to_owned()),
-        "number" => text
+        "number" => number
             .parse::<f64>()
             .ok()
             .and_then(serde_json::Number::from_f64)
@@ -95,10 +97,9 @@ pub(super) fn typed(kind: &str, text: &str) -> Result<Value, String> {
             })
             .ok_or_else(|| format!("a JSON {kind}")),
         // A property the schema does not describe keeps a number or boolean only when it reads back unchanged.
-        _ => Ok(match serde_json::from_str::<Value>(text) {
-            Ok(parsed @ (Value::Number(_) | Value::Bool(_))) if *text == *parsed.to_string() => {
-                parsed
-            }
+        _ => Ok(match serde_json::from_str::<Value>(number) {
+            Ok(parsed @ Value::Number(_)) if *number == *parsed.to_string() => parsed,
+            Ok(parsed @ Value::Bool(_)) if *text == *parsed.to_string() => parsed,
             _ => Value::String(text.to_owned()),
         }),
     }

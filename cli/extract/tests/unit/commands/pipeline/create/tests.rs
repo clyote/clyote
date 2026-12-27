@@ -1833,3 +1833,14 @@ fn the_answers_so_far_keep_the_source_values_after_the_destination_question() {
         );
     }
 }
+
+#[test]
+fn a_space_around_a_number_is_not_part_of_it() {
+    assert_eq!(typed("integer", " -1").unwrap(), serde_json::json!(-1));
+    assert_eq!(typed("number", " 2.5 ").unwrap(), serde_json::json!(2.5));
+    // A property the schema does not describe.
+    assert_eq!(typed("", " -1").unwrap(), serde_json::json!(-1));
+    // A text keeps its spaces.
+    assert_eq!(typed("string", " -1").unwrap(), serde_json::json!(" -1"));
+    assert_eq!(typed("", " a ").unwrap(), serde_json::json!(" a "));
+}
