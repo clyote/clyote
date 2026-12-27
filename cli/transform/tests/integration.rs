@@ -29,6 +29,8 @@ mod object_store_destinations;
 mod otlp_tests;
 #[path = "partitioned_origin.rs"]
 mod partitioned_origin;
+#[path = "sample_query.rs"]
+mod sample_query;
 #[path = "stages.rs"]
 mod stages;
 #[path = "table_destinations.rs"]

@@ -314,6 +314,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             }
             _ => {}
         }
+        // A sample takes one batch: only a stream that ended gave everything.
+        if matches!(self.mode, Mode::Sample { .. }) && batch.end != BatchEnd::StreamEnded {
+            self.report.incomplete_streams.insert(index);
+        }
         if batch.records.is_empty() {
             return Ok(done);
         }

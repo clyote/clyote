@@ -136,6 +136,16 @@ impl Folders {
     }
 }
 
+/// The user's own folder, which holds the samples and the sources of no project:
+/// `CLYOTE_OWN_FOLDER`, else `CLYOTE_CONFIG_DIR`, else `~/.clyote`. `None` when there is none.
+#[must_use]
+pub fn own_folder() -> Option<PathBuf> {
+    match std::env::var_os(env::OWN_FOLDER).filter(|value| !value.is_empty()) {
+        Some(named) => Some(PathBuf::from(named)).filter(|folder| folder.is_absolute()),
+        None => Folders::of_process().written_root().map(|(root, _)| root),
+    }
+}
+
 /// The configuration folder of this process.
 #[must_use]
 pub fn config_root() -> PathBuf {

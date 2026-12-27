@@ -921,7 +921,7 @@ fn deliver_snapshot(
     let mut batch = Batch::default();
     for (row, nulled) in rows {
         if sample.full() {
-            outcome.report.incomplete_sampling = true;
+            outcome.report.note_incomplete_sample(source_index);
             break;
         }
         batch.note(nulled);

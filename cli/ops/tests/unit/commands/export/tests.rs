@@ -1,4 +1,5 @@
-use super::{StreamRows, left_note, table_lines, what_was_left};
+use super::{StreamRows, left_note, sample_note, table_lines, what_was_left};
+use clyote_runtime::samples::Record;
 
 /// A stream of `total` committed rows of which `ids` were printed.
 fn stream(label: &str, ids: &[u64], total: u64) -> StreamRows {
@@ -91,4 +92,20 @@ fn json_lines_name_the_streams_their_limit_did_not_reach() {
     streams[1].printed = 4;
     streams[0].printed = 30;
     assert_eq!(what_was_left(&streams, false), None);
+}
+
+#[test]
+fn a_program_always_gets_the_line_of_a_sample() {
+    let sample = Record {
+        pages: 1,
+        ..Record::default()
+    };
+    let whole = sample_note(&[stream("items", &[7], 1)], false, &sample);
+    assert_eq!(whole["severity"], "INFO");
+    assert_eq!(whole["message"], sample.line());
+    assert_eq!(whole["sample"], sample.to_json());
+
+    let cut = sample_note(&[stream("items", &[7], 5)], false, &sample);
+    assert_eq!(cut["severity"], "WARNING");
+    assert_eq!(cut["sample"], sample.to_json());
 }

@@ -1199,7 +1199,7 @@ fn read_snapshot(
     let snapshot_lsn = format_lsn(confirmed);
     for row in rows {
         if sample.full() {
-            emitter.outcome.report.incomplete_sampling = true;
+            emitter.outcome.report.note_incomplete_sample(source_index);
             break;
         }
         let raw = row
@@ -1607,6 +1607,10 @@ mod tests {
             assert_eq!((records[&0].len(), records[&1].len()), (512, 512));
             assert_eq!(outcome.report.pages, 2);
             assert_eq!(outcome.report.incomplete_sampling, incomplete);
+            assert_eq!(
+                outcome.report.incomplete_streams.len(),
+                if incomplete { 2 } else { 0 }
+            );
             assert!(outcome.next_cursor_states.is_empty());
             for name in ["orders", "items"] {
                 let select =
@@ -2540,6 +2544,52 @@ mod tests {
                 &[&slot],
             )
             .unwrap();
+        // A sample of a captured table takes it as it is: the list of slots is the same after it.
+        let slots = |admin: &mut postgres::Client| -> Vec<String> {
+            admin
+                .query(
+                    "SELECT slot_name::text FROM pg_replication_slots ORDER BY 1",
+                    &[],
+                )
+                .unwrap()
+                .iter()
+                .map(|row| row.get(0))
+                .collect()
+        };
+        let before = slots(&mut admin);
+        let mut sample_sink = CollectSink::default();
+        let sampled = adapter
+            .execute(SourceRunContext {
+                config: &cfg_map,
+                secret_references: &secret_refs,
+                selected_streams: vec![SelectedStreamDescriptor {
+                    source_index: 0,
+                    stream_key: "[\"public\",\"customers\"]".into(),
+                    source_mode: SourceSyncMode::Incremental,
+                    primary_key_paths: vec![vec!["id".into()]],
+                    cursor_field: Some(CDC_CURSOR_COLUMN.into()),
+                }],
+                adapter_plan: Some(&cdc_plan.adapter_plan),
+                committed_cursor_states: BTreeMap::new(),
+                limits: &limits,
+                mode: Mode::Sample { pages: 1 },
+                allow_incremental: false,
+                pins: &BTreeMap::new(),
+                http: &mut NoHttp,
+                secrets: &mut FixedSecret(password.clone()),
+                clock: &mut FixedClock,
+                sink: clyote_core::protect::SourceSink::new(
+                    &mut sample_sink,
+                    &clyote_core::protect::UNPROTECTED,
+                ),
+                lease_supervisor: None,
+                cancellation: None,
+            })
+            .expect("cdc sample");
+        assert_eq!(sample_sink.0[&0].len(), 2);
+        assert!(sampled.next_cursor_states.is_empty());
+        assert_eq!(slots(&mut admin), before);
+        assert!(!before.contains(&slot));
         // A transaction that wrote before the first read and commits during it: the read waits
         // for it, so the row is in the snapshot and is not emitted again as a change.
         let mut writer = postgres::Config::new()

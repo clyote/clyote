@@ -240,6 +240,24 @@
       "description": "false stops the daily look for a newer version of the program and of the published sources, and the line that tells of one. CLYOTE_NO_UPDATE_CHECK does the same. clyote update, typed, still looks.",
       "type": "boolean"
     },
+    "sample": {
+      "description": "Where `clyote run --sample` keeps the rows it samples, and for how long.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "The folder of the samples: relative to the folder of this file, without `..`, or absolute; never a web or bucket address. A command of the MCP server takes a relative one only. Left out, .clyote/samples.",
+          "type": "string",
+          "minLength": 1
+        },
+        "keep_days": {
+          "description": "After how many days a sample is no longer read and is deleted. 7 when left out.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90
+        }
+      }
+    },
     "serve": {
       "description": "Where clyote serve listens and how many runs it holds, as its flags, which win over it.",
       "type": "object",

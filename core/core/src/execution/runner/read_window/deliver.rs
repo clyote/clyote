@@ -69,7 +69,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         // normalization converted keeps its text from before, which rides to the mapper in the
         // record under `AS_SENT_FIELD` and is taken off again before anything else sees it.
         let keeps_as_sent = !parent
-            && matches!(self.mode, Mode::Extract)
+            // A sample that is committed keeps what a run keeps.
+            && (matches!(self.mode, Mode::Extract) || self.plan.sample_pages().is_some())
             && self
                 .plan
                 .mapper_of(index)

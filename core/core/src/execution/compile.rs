@@ -1158,6 +1158,7 @@ pub(super) fn compile_with_declarations(
         continuation: None,
         resume_from: None,
         replacement: None,
+        sample_pages: None,
         client_certificate,
         insecure_http_hosts,
         interval: None,
