@@ -76,6 +76,8 @@ The control table of a pipeline is `_clyote_control_<32 hex digits>` in the same
 
 ### Columns of a target table
 
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
+
 A target table has one column per declared property, then the payload column `_clyote_record_json` (`STRING`, the record's JSON text) and the control columns of the [output contract](../output-contract.md): `_clyote_raw_id` (`STRING`), `_clyote_extracted_at` (`TIMESTAMP`), `_clyote_loaded_at` (`TIMESTAMP`), `_clyote_generation_id` (`BIGINT`) and `_clyote_metadata_json` (`STRING`, JSON text). The staged Parquet files carry the payload and the control columns as text, derived from the same definition as every other destination, and the publication copies them into the table by name. A schema that declares a property whose name starts with `_clyote_` is refused. The format identity of a target includes the output contract version, so an append onto a table made for another format or contract version is refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` before any statement changes the table. An overwrite gets the missing columns added and then replaces the rows.
 
 This conformance is code only: no run has loaded these columns into a Databricks table.

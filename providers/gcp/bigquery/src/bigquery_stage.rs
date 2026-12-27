@@ -104,6 +104,7 @@ impl StreamStage {
         primary_keys: &[String],
         cursor_field: Option<&str>,
     ) -> Result<Self, BigQueryApiError> {
+        let config = config.for_stream(stream_key);
         let staging = config
             .staging_table_for_attempt(&ids.run_id, &ids.attempt_id, stream_key)
             .map_err(|_| BigQueryApiError::InvalidRequest)?;
@@ -301,6 +302,7 @@ where
     ) -> Result<(), BigQueryApiError> {
         let target_definition = provisioning
             .config
+            .for_stream(&stream.stream_key)
             .table_definition(&stream.primary_keys)
             .map_err(|_| BigQueryApiError::InvalidRequest)?;
         if is_cancelled() {
@@ -331,6 +333,7 @@ where
     ) -> Result<(), BigQueryApiError> {
         let mut stage_definition = provisioning
             .config
+            .for_stream(&stream.stream_key)
             .staging_definition(&stream.primary_keys)
             .map_err(|_| BigQueryApiError::InvalidRequest)?;
         stage_definition["expirationTime"] =

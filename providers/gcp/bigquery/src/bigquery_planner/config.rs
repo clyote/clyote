@@ -1,7 +1,10 @@
 //! The Clyote-owned BigQuery destination document: parsing, offline
 //! validation, write-mode resolution, and output identities.
+use clyote_core::destinations::{STREAM_SCHEMAS_FIELD, StreamSchemas};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
+use std::cell::RefCell;
 
 use crate::bigquery_planner::{
     OutputMetadata, RecordError, SchemaError, WriteMode, map_output_record,
@@ -47,6 +50,8 @@ pub struct DestinationConfig {
     pub schema: Value,
     pub staging_method: StagingMethod,
     pub reject_empty_overwrite: bool,
+    /// The streams with a schema of their own; the others are written with `schema`.
+    pub stream_schemas: StreamSchemas,
 }
 
 impl DestinationConfig {
@@ -84,6 +89,7 @@ impl DestinationConfig {
             "table_prefix",
             "write_mode",
             "schema",
+            STREAM_SCHEMAS_FIELD,
             "staging_method",
             "reject_empty_overwrite",
             // Read by the core: where the control records are kept.
@@ -152,8 +158,17 @@ impl DestinationConfig {
         let in_schema = |error: SchemaError| SchemaError {
             path: format!("/schema{}", error.path.trim_end_matches('/')),
         };
-        let output = output_schema(&schema).map_err(in_schema)?;
-        project_schema(&output).map_err(in_schema)?;
+        let columns_of =
+            |schema: &Value| output_schema(schema).and_then(|out| project_schema(&out));
+        columns_of(&schema).map_err(in_schema)?;
+        // The column a stream's own schema is refused for, to name it below the stream.
+        let column = RefCell::new(String::new());
+        let stream_schemas = StreamSchemas::parse(object, |schema| {
+            columns_of(schema)
+                .map_err(|error| column.replace(error.path))
+                .is_ok()
+        })
+        .map_err(|path| invalid(&format!("{path}{}", column.borrow().trim_end_matches('/'))))?;
         Ok(Self {
             project_id,
             dataset_id,
@@ -163,7 +178,20 @@ impl DestinationConfig {
             schema,
             staging_method,
             reject_empty_overwrite,
+            stream_schemas,
         })
+    }
+
+    /// The settings as they stand for one stream, by its key or name: its own schema when it
+    /// has one.
+    pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        match self.stream_schemas.of(stream) {
+            Some(schema) => Cow::Owned(Self {
+                schema: schema.clone(),
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
     }
 
     pub fn mode_for_source(&self, source_mode: &str) -> Result<WriteMode, SchemaError> {

@@ -13,6 +13,9 @@ fn bigquery_spec_accepts_its_required_configuration_and_declared_defaults() {
         "schema":{"type":"object"}
     });
     assert!(validator.is_valid(&valid));
+    let mut unlike = valid.clone();
+    unlike["stream_schemas"] = serde_json::json!({"events":{"type":"object"}});
+    assert!(validator.is_valid(&unlike));
     assert!(schema["properties"].get("column_profile").is_none());
     assert!(schema["properties"].get("record_layout").is_none());
 

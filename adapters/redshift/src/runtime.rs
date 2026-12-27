@@ -6,7 +6,7 @@
 //! The service runs a batch as one transaction. The cursor a source proposed is stored by that
 //! batch and by nothing else, so it advances exactly when the rows it covers were published.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -395,6 +395,19 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
         expired,
         &mut history,
     )?;
+    // Tables made without columns for unlike streams go on being written so, under the identity
+    // they were written with.
+    let config = &RedshiftDestinationConfig {
+        bare_streams: bare_streams(&mut store, &db, config, loaded, &tables)?,
+        ..config.clone()
+    };
+    loaded.plan.keep_table_identities(|stream| {
+        config
+            .bare_streams
+            .contains(stream)
+            .then(|| config.for_stream(stream).output_identity())
+            .flatten()
+    });
     // The schema document of each stream is recorded before any run writes under it.
     let mut recorded = std::collections::BTreeSet::new();
     for stream in loaded.plan.selected_stream_descriptors() {
@@ -566,6 +579,49 @@ fn run(invocation: RunInvocation<'_>, connector: &ConnectorFactory) -> RunResult
         Err(CommittedExecutionError::Commit(error)) => Err(error.into()),
         Err(error) => Err(RunFailure::Execution(commit::safe_execution_error(&error))),
     }
+}
+
+/// The streams to write as tables of the payload and the control columns alone: a Pipeline of
+/// 0.1.x with unlike streams and no `output.schema` made them so, and no column is ever added to a
+/// table or taken from it. The pointer says under which identity a stream was written; a stream it
+/// does not name is judged by its table. `tables` follows the selected streams.
+fn bare_streams(
+    store: &mut Control,
+    db: &Shared,
+    config: &RedshiftDestinationConfig,
+    loaded: &clyote_core::ValidatedConfiguration,
+    tables: &[(String, String)],
+) -> Result<BTreeSet<String>, RunFailure> {
+    let invalid = || RunFailure::Execution("destination_invalid");
+    let mut bare = BTreeSet::new();
+    // With one schema for every stream, the columns are the ones 0.1.x made too.
+    if config.stream_schemas.is_empty() {
+        return Ok(bare);
+    }
+    let former = config.bare();
+    let identity = former.output_identity().ok_or_else(invalid)?;
+    let columns = crate::columns::project_columns(&former.record_schema).map_err(|_| invalid())?;
+    let pointer: Option<CommitPointer> = store
+        .read(&commit::pointer_path(&loaded.pipeline_id), IO)?
+        .map(|object| serde_json::from_slice(&object.bytes))
+        .transpose()
+        .map_err(|_| RunFailure::Execution("control_state_invalid"))?;
+    let mut session = db.lock().map_err(|_| RunFailure::from(STORAGE))?;
+    for (stream, (target, _)) in loaded.plan.selected_stream_descriptors().iter().zip(tables) {
+        let written = pointer
+            .as_ref()
+            .and_then(|pointer| pointer.external_streams.get(&stream.stream_key));
+        if written.is_some_and(|written| written.identity != identity) {
+            continue;
+        }
+        let found = session.inspect(target, IO)?;
+        let marker = crate::sink::marker(&loaded.pipeline_id, &stream.stream_key);
+        if crate::sink::fits(&found, &columns, &marker) || (written.is_some() && found.is_absent())
+        {
+            bare.insert(stream.stream_key.clone());
+        }
+    }
+    Ok(bare)
 }
 
 fn publish(

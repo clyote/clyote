@@ -550,7 +550,7 @@ impl Sink {
 
 /// Whether a table that exists is one this stream may write: the columns of the run in their
 /// order and under their types, and the mark of this pipeline and stream.
-fn fits(found: &Inspected, columns: &[Column], marker: &str) -> bool {
+pub(crate) fn fits(found: &Inspected, columns: &[Column], marker: &str) -> bool {
     found.comment.as_deref() == Some(marker)
         && found.holds(
             columns

@@ -1,12 +1,13 @@
 //! The destination contract: the pipeline document, its fields, and the loaded configuration
 //! the run reads.
 
-use std::{any::Any, sync::Arc};
+use std::{any::Any, borrow::Cow, sync::Arc};
 
 use clyote_core::commit::{SourceSyncMode, WriteMode};
 use clyote_core::destinations::{
     self, CheckpointBehavior, DestinationContract, DestinationFlags, DestinationOperation,
-    DestinationRegistration, LoadedDestination, OperationCapabilities, StreamSelection,
+    DestinationRegistration, LoadedDestination, OperationCapabilities, StreamSchemas,
+    StreamSelection,
 };
 use clyote_core::mapping::OutputIdentity;
 use clyote_core::{Diagnostic, diagnostic};
@@ -33,6 +34,7 @@ const FIELDS: &[&str] = &[
     "publication",
     "nested_type",
     "schema",
+    destinations::STREAM_SCHEMAS_FIELD,
     "write_mode",
     "table_prefix",
     "reject_empty_overwrite",
@@ -72,6 +74,8 @@ pub struct Config {
     pub(crate) table_prefix: String,
     pub(crate) reject_empty_overwrite: bool,
     record_schema: Value,
+    /// The streams with a schema of their own; the others are written with `schema`.
+    stream_schemas: StreamSchemas,
     mode: Option<WriteMode>,
 }
 
@@ -160,6 +164,16 @@ impl Config {
         } else {
             planner::columns(&record_schema, variant)?
         };
+        let refused = std::cell::Cell::new("CLY-DATABRICKS-CONFIG");
+        let stream_schemas = match doc.as_object() {
+            Some(object) => StreamSchemas::parse(object, |schema| {
+                planner::columns(schema, variant)
+                    .map_err(|code| refused.set(code))
+                    .is_ok()
+            })
+            .map_err(|_| refused.get())?,
+            None => StreamSchemas::default(),
+        };
         let mode = optional(doc, "write_mode")?
             .map(|mode| WriteMode::parse(mode).ok_or("CLY-DATABRICKS-WRITE-MODE"))
             .transpose()?;
@@ -188,6 +202,7 @@ impl Config {
             table_prefix: table_prefix.into(),
             reject_empty_overwrite,
             record_schema,
+            stream_schemas,
             mode,
         })
     }
@@ -223,6 +238,39 @@ impl Config {
     pub(crate) fn record_schema(&self) -> &Value {
         &self.record_schema
     }
+
+    /// The schema of one stream, by its key or name: its own when it has one.
+    pub(crate) fn schema_of(&self, stream: &str) -> &Value {
+        self.stream_schemas
+            .of(stream)
+            .unwrap_or(&self.record_schema)
+    }
+
+    /// The columns of one stream's record.
+    pub(crate) fn columns_of(&self, stream: &str) -> Cow<'_, [Column]> {
+        match self.stream_schemas.of(stream) {
+            // Each of these was read once, when the document was.
+            Some(schema) => Cow::Owned(planner::columns(schema, self.variant).unwrap_or_default()),
+            None => Cow::Borrowed(&self.columns),
+        }
+    }
+
+    /// The identity the table of one stream is written under.
+    pub(crate) fn identity_of(&self, stream: &str) -> OutputIdentity {
+        self.identity(self.schema_of(stream))
+    }
+
+    fn identity(&self, schema: &Value) -> OutputIdentity {
+        OutputIdentity {
+            schema: clyote_core::mapping::schema_document_identity(schema)
+                .unwrap_or_else(|| digest(&schema.to_string())),
+            format: digest(&format!(
+                "databricks-{}:output-contract-v{}",
+                if self.variant { "variant" } else { "string" },
+                clyote_core::output_contract::CONTRACT_VERSION
+            )),
+        }
+    }
 }
 
 /// SHA-256 of `text`, as lowercase hex.
@@ -232,15 +280,11 @@ pub(crate) fn digest(text: &str) -> String {
 
 impl LoadedDestination for Config {
     fn output_identity(&self) -> OutputIdentity {
-        OutputIdentity {
-            schema: clyote_core::mapping::schema_document_identity(&self.record_schema)
-                .unwrap_or_else(|| digest(&self.record_schema.to_string())),
-            format: digest(&format!(
-                "databricks-{}:output-contract-v{}",
-                if self.variant { "variant" } else { "string" },
-                clyote_core::output_contract::CONTRACT_VERSION
-            )),
-        }
+        self.identity(&self.record_schema)
+    }
+
+    fn stream_output_identity(&self, stream_key: &str) -> Option<OutputIdentity> {
+        Some(self.identity_of(stream_key))
     }
 
     fn write_mode(&self, source: SourceSyncMode) -> Result<WriteMode, Diagnostic> {
@@ -317,7 +361,7 @@ impl DestinationContract for Contract {
             control_columns: true,
             checkpoint: CheckpointBehavior::Unsupported,
             checkpoint_write_modes: &[],
-            unsupported_config_fields: &["stream_schemas", "stream_overrides", "date_partitioning"],
+            unsupported_config_fields: &["stream_overrides", "date_partitioning"],
         })
     }
 
@@ -338,6 +382,7 @@ impl DestinationContract for Contract {
                 "client_id_secret": {"type": "string", "secret": true},
                 "client_secret": {"type": "string", "secret": true},
                 "schema": {"type": "object"},
+                "stream_schemas": {"type": "object", "additionalProperties": {"type": "object"}, "description": "The schema of each stream that has one of its own, by stream name; the other streams are written with `schema`."},
                 "write_mode": {"type": "string"},
                 "table_prefix": {"type": "string"},
                 "reject_empty_overwrite": {"type": "boolean", "default": true},
@@ -376,10 +421,16 @@ impl DestinationContract for Contract {
                     .ok()
                     .and_then(Option::as_ref)
                     .is_some_and(|paths| {
+                        let columns = stream
+                            .name
+                            .as_deref()
+                            .map_or(Cow::Borrowed(config.columns.as_slice()), |name| {
+                                config.columns_of(name)
+                            });
                         !paths.is_empty()
                             && paths.iter().all(|path| {
                                 path.len() == 1
-                                    && config.columns.iter().any(|column| {
+                                    && columns.iter().any(|column| {
                                         column.name == path[0] && column.key_compatible()
                                     })
                             })

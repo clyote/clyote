@@ -774,6 +774,18 @@ impl PartFormat for ParquetFormat {
 }
 
 impl<O: ObjectPort> FormatSink<O, ParquetFormat> {
+    /// Encode each listed stream with a schema of its own, for a sink whose destination is not an
+    /// object store: the Parquet files a warehouse loads into the stream's table.
+    pub fn with_stream_schemas(
+        mut self,
+        schemas: &BTreeMap<usize, Value>,
+    ) -> Result<Self, ExecutionError> {
+        for (stream_index, schema) in schemas {
+            *self.format.columns.of_mut(*stream_index) = parquet_columns(schema)?;
+        }
+        Ok(self)
+    }
+
     /// Give this sink's columns, and every stream override's, Iceberg field IDs by column name.
     pub(crate) fn use_iceberg_field_ids(&mut self, ids: &IcebergFieldIds) {
         // Each column set numbers its own columns from the table's IDs. One counter shared by the

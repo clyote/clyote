@@ -21,6 +21,12 @@ Loads staged files into BigQuery tables with load jobs and one transaction scrip
 | Required settings | `project`, `dataset`, `location` |
 | Against a live service | A live proof ran through an operator-run smoke script. No scheduled live test runs in this repository. |
 
+## Tables
+
+Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
+
+An overwrite with a stream that has no rows is refused with `empty_overwrite_rejected` while its table has rows, also rows that are still only in the streaming buffer.
+
 ## Where the control records are
 
 Only rows go to BigQuery. The control records (cursors, commit pointer, run records) are kept in a bucket (`gcs`, `s3` or `azure_blob`) or in PostgreSQL. Name the place in a `control` block of the destination, or name a Cloud Storage bucket in `CLYOTE_CONTROL_BUCKET`. Without either, a run is refused with `CLY-CONTROL-PLACE-REQUIRED`.

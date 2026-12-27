@@ -2,6 +2,7 @@
 
 use std::any::Any;
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use clyote_core::commit::{SourceSyncMode, WriteMode as CoreWriteMode};
@@ -51,6 +52,9 @@ pub struct RedshiftDestinationConfig {
     pub record_schema: Value,
     /// The schema of each stream that has columns of its own.
     pub stream_schemas: StreamSchemas,
+    /// The streams whose tables hold the payload and the control columns alone, as a Pipeline of
+    /// 0.1.x with no `output.schema` made them. Found by the run, never read from the document.
+    pub(crate) bare_streams: BTreeSet<String>,
     pub cluster_identifier: Option<String>,
     pub workgroup_name: Option<String>,
     pub db_user: Option<String>,
@@ -85,6 +89,7 @@ impl RedshiftDestinationConfig {
                 .unwrap_or_else(|| DEFAULT_TARGET_SCHEMA.to_owned()),
             record_schema: record_schema(destination),
             stream_schemas: stream_schemas(destination)?,
+            bare_streams: BTreeSet::new(),
             cluster_identifier: str_field("cluster_identifier"),
             workgroup_name: str_field("workgroup_name"),
             db_user: str_field("db_user"),
@@ -95,8 +100,22 @@ impl RedshiftDestinationConfig {
         })
     }
 
-    /// The settings as they stand for one stream: its own schema when it has one.
+    /// The settings for a table of the payload and the control columns alone.
+    pub(crate) fn bare(&self) -> Self {
+        Self {
+            record_schema: open_object(),
+            stream_schemas: StreamSchemas::default(),
+            bare_streams: BTreeSet::new(),
+            ..self.clone()
+        }
+    }
+
+    /// The settings as they stand for one stream: its own schema when it has one, and none where
+    /// its table was made without columns.
     pub(crate) fn for_stream(&self, stream: &str) -> Cow<'_, Self> {
+        if self.bare_streams.contains(stream) {
+            return Cow::Owned(self.bare());
+        }
         match self.stream_schemas.of(stream) {
             Some(schema) => Cow::Owned(Self {
                 record_schema: schema.clone(),
@@ -359,7 +378,11 @@ fn record_schema(destination: &Value) -> Value {
     destination
         .get("schema")
         .cloned()
-        .unwrap_or_else(|| serde_json::json!({"type": "object"}))
+        .unwrap_or_else(open_object)
+}
+
+fn open_object() -> Value {
+    serde_json::json!({"type": "object"})
 }
 
 /// The `stream_schemas` of the document, each one a schema a table can be made of.

@@ -1479,6 +1479,17 @@ fn an_empty_full_refresh_is_refused_and_the_table_keeps_its_rows() {
     assert_eq!(world.items(), vec![("2".to_owned(), "two".to_owned())]);
 }
 
+/// A table that is not there has no row to lose: the first run of an empty stream makes it.
+#[test]
+fn a_first_empty_full_refresh_writes_an_empty_table() {
+    let world = World::new("first-empty");
+    let loaded = world.load(false);
+    succeeded(world.run(&loaded, "run-1", Vec::new()));
+    assert_eq!(world.items(), Vec::<(String, String)>::new());
+    succeeded(world.run(&loaded, "run-2", vec![record(1, "one", "2024-01-01")]));
+    assert_eq!(world.items(), vec![("1".to_owned(), "one".to_owned())]);
+}
+
 /// With `commit_granularity: window` a backfill of more windows than `max_partitions` ends each
 /// run with the windows it can hold, and the next run starts at the end of the last of them.
 #[test]

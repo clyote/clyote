@@ -10,3 +10,4 @@ mod planner;
 mod publication;
 mod receipt;
 mod sql;
+mod stream_schemas;

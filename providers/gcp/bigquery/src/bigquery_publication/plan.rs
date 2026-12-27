@@ -68,13 +68,6 @@ pub(super) fn plan_publication(
     let mut total_records = 0usize;
     let mut total_bytes = 0usize;
     let mut emptied = Vec::new();
-    let (identity_schema, identity_format) = config
-        .output_identity()
-        .map_err(|_| BigQueryApiError::InvalidRequest)?;
-    let output_identity = OutputIdentity {
-        schema: identity_schema,
-        format: identity_format,
-    };
     for stream in streams {
         if proposed_streams.contains_key(&stream.stream_key) {
             return Err(BigQueryApiError::InvalidRequest);
@@ -89,6 +82,10 @@ pub(super) fn plan_publication(
         {
             return Err(BigQueryApiError::InvalidRequest);
         }
+        let of_stream = config.for_stream(&stream.stream_key);
+        let (identity_schema, identity_format) = of_stream
+            .output_identity()
+            .map_err(|_| BigQueryApiError::InvalidRequest)?;
         let stage = StreamStage::new(
             config,
             ids,
@@ -109,7 +106,7 @@ pub(super) fn plan_publication(
                     .records
                     .iter()
                     .map(|(record, metadata)| {
-                        config
+                        of_stream
                             .map_configured_record(record, metadata, &key_fields)
                             .map_err(|_| BigQueryApiError::InvalidRequest)
                     })
@@ -172,7 +169,10 @@ pub(super) fn plan_publication(
             stream.stream_key.clone(),
             BigQueryStreamCommit {
                 source_schema_observation: stream.source_schema_observation,
-                identity: output_identity.clone(),
+                identity: OutputIdentity {
+                    schema: identity_schema,
+                    format: identity_format,
+                },
                 target: BigQueryTableRef {
                     project: stage.plan.target.project.clone(),
                     dataset: stage.plan.target.dataset.clone(),

@@ -396,6 +396,8 @@ impl RecordSink for BigQueryRecordCollector<'_> {
             }
         }
         let stream_key = selected.stream_key.clone();
+        // The columns of this stream, which may have a schema of its own.
+        let config = self.config.for_stream(&stream_key).into_owned();
         let key_fields = selected
             .primary_key_paths
             .iter()
@@ -428,8 +430,7 @@ impl RecordSink for BigQueryRecordCollector<'_> {
                 ordinal,
             )
             .map_err(|_| ExecutionError::Sink)?;
-            let (mapped, mut nulls) = self
-                .config
+            let (mapped, mut nulls) = config
                 .map_configured_record_counted(record, &metadata, &key_fields)
                 .map_err(|_| ExecutionError::Sink)?;
             if let Some(source) = replaced.remove(&offset) {

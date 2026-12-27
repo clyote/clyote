@@ -6,6 +6,7 @@
 //! an explicit bearer token secret.
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,7 +19,7 @@ use clyote_core::destinations::{
     self, ControlLocation, ControlReceiptReader, DestinationContract, DestinationFlags,
     DestinationOperation, DestinationRegistration, DestinationRuntime, DynSecrets,
     LoadedDestination, ModePair, OperationCapabilities, Prepared, RunInvocation, RunOutputs,
-    RunResult, StreamSelection, check_identity_host,
+    RunResult, STREAM_SCHEMAS_FIELD, StreamSchemas, StreamSelection, check_identity_host,
 };
 use clyote_core::execution::{
     BufferedRows, DestinationBufferMetrics, ExecutionError, HttpMethod, HttpPort, HttpRequest,
@@ -52,6 +53,7 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "control_secret",
     "write_mode",
     "schema",
+    STREAM_SCHEMAS_FIELD,
 ];
 
 /// The most rows one request of an append carries.
@@ -71,6 +73,8 @@ pub struct SheetsDestinationConfig {
     pub control: Option<ControlLocation>,
     pub mode: WriteMode,
     pub schema: Option<Value>,
+    /// The streams with a schema of their own, whose tabs have their own header.
+    pub stream_schemas: StreamSchemas,
 }
 
 impl SheetsDestinationConfig {
@@ -133,6 +137,9 @@ impl SheetsDestinationConfig {
             }
             Some(_) => return Err("/schema"),
         };
+        let stream_schemas =
+            StreamSchemas::parse(obj, |schema| jsonschema::validator_for(schema).is_ok())
+                .map_err(|_| "/stream_schemas")?;
         Ok(Self {
             spreadsheet_id,
             sheet_prefix,
@@ -141,7 +148,27 @@ impl SheetsDestinationConfig {
             control,
             mode,
             schema,
+            stream_schemas,
         })
+    }
+
+    /// The schema of one stream, by its key or name: its own when it has one.
+    fn schema_of(&self, stream: &str) -> Option<&Value> {
+        self.stream_schemas.of(stream).or(self.schema.as_ref())
+    }
+
+    /// The header of one stream's tab.
+    fn headers_of(&self, stream: &str) -> Vec<String> {
+        sheet_headers(self.schema_of(stream))
+    }
+
+    /// The columns of one stream that a row takes from its record.
+    fn data_columns_of(&self, stream: &str) -> Vec<String> {
+        self.schema_of(stream)
+            .and_then(|schema| schema.get("properties"))
+            .and_then(Value::as_object)
+            .map(|props| props.keys().cloned().collect())
+            .unwrap_or_default()
     }
 }
 
@@ -152,11 +179,16 @@ impl LoadedDestination for LoadedSheets {
         self
     }
     fn output_identity(&self) -> OutputIdentity {
+        // A tab has no column types, and its header is checked before anything is appended. So
+        // streams with schemas of their own keep the identity of no declared schema, the one their
+        // appends had when the tabs held no column of their own.
+        let declared = self
+            .0
+            .schema
+            .as_ref()
+            .filter(|_| self.0.stream_schemas.is_empty());
         OutputIdentity {
-            schema: self
-                .0
-                .schema
-                .as_ref()
+            schema: declared
                 .and_then(clyote_core::mapping::schema_document_identity)
                 .unwrap_or_else(|| clyote_core::digest::sha256_hex("sheets-any")),
             // A digest, as the commit records require of every identity.
@@ -267,7 +299,8 @@ impl DestinationContract for SheetsDestinationContract {
                     "control": { "type": "object" },
                     "control_secret": { "type": "string", "maxLength": 512, "secret": true },
                     "write_mode": { "type": "string" },
-                    "schema": { "type": "object" }
+                    "schema": { "type": "object" },
+                    "stream_schemas": { "type": "object", "additionalProperties": { "type": "object" } }
                 }
             }
         })))
@@ -671,7 +704,70 @@ fn read_values(
         .unwrap_or_default())
 }
 
-/// Publish the rows of every selected stream to its tab through `http`.
+/// Whether an existing tab of `grid_rows` rows has a value anywhere below its header. Only a
+/// sure "no" lets an empty overwrite go on.
+fn has_rows_below_header(
+    http: &mut dyn HttpPort,
+    config: &SheetsDestinationConfig,
+    bearer_token: &str,
+    tab_name: &str,
+    grid_rows: u64,
+    max_response_bytes: usize,
+) -> Result<bool, SheetsWriteError> {
+    let mut look = |cells: Option<&str>| {
+        read_values(
+            &mut *http,
+            "tab_read",
+            config,
+            bearer_token,
+            tab_name,
+            cells,
+            max_response_bytes,
+        )
+    };
+    Ok(match grid_rows {
+        // The grid ends at the header, and the service refuses a range outside the grid.
+        1 => false,
+        // The answer named no row count, so no range can be named: the whole tab is read.
+        0 => look(None)?
+            .iter()
+            .skip(1)
+            .any(|row| row.as_array().is_none_or(|cells| !cells.is_empty())),
+        // Row 2 settles most tabs that have rows, however long they are. A blank one says nothing
+        // about the rows under it. The service leaves trailing empty rows out of an answer.
+        rows => {
+            !look(Some("2:2"))?.is_empty()
+                || (rows > 2 && !look(Some(&format!("3:{rows}")))?.is_empty())
+        }
+    })
+}
+
+/// Publish the rows of every selected stream to its tab through `http`, every tab under the same
+/// header. See [`publish_headed_tabs`].
+///
+/// # Errors
+/// As [`publish_headed_tabs`].
+pub fn publish_tabs(
+    http: &mut dyn HttpPort,
+    config: &SheetsDestinationConfig,
+    bearer_token: &str,
+    headers: &[String],
+    tabs: &[TabWrite<'_>],
+    max_response_bytes: usize,
+) -> Result<(), SheetsWriteError> {
+    let headers = vec![headers.to_vec(); tabs.len()];
+    publish_headed_tabs(
+        http,
+        config,
+        bearer_token,
+        &headers,
+        tabs,
+        max_response_bytes,
+    )
+}
+
+/// Publish the rows of every selected stream to its tab through `http`, each tab under its own
+/// header: `headers[n]` is the header of `tabs[n]`.
 ///
 /// Two streams that resolve to one tab are refused before the first request. An overwrite with a
 /// stream that has no rows is refused, before any write, only when its tab has a row below the
@@ -684,16 +780,21 @@ fn read_values(
 /// Append writes to a tab only after its header is known to be the expected one: a missing tab
 /// is created with the header and its first rows in one `spreadsheets.batchUpdate`, an existing
 /// tab with no value at all gets the header and its first rows the same way, and an existing tab
-/// must carry exactly the expected header in its first row. The rows go out in requests of a
+/// must carry exactly the expected header in its first row. A tab that streams of unlike schemas
+/// were appended to before each had columns of its own holds the payload and control columns
+/// alone: it goes on taking those. The rows go out in requests of a
 /// bounded row count and size (see [`MAX_ROWS_PER_REQUEST`] and [`MAX_REQUEST_BYTES`]), so a
 /// request that fails part-way leaves the earlier ones in the tab, and appending to several tabs
 /// is not atomic across tabs. Overwrite is the exception: it stays one request, so that the
 /// previous content of every tab is replaced whole or not at all.
-pub fn publish_tabs(
+///
+/// # Errors
+/// The refusal, or the failure of a request.
+pub fn publish_headed_tabs(
     http: &mut dyn HttpPort,
     config: &SheetsDestinationConfig,
     bearer_token: &str,
-    headers: &[String],
+    headers: &[Vec<String>],
     tabs: &[TabWrite<'_>],
     max_response_bytes: usize,
 ) -> Result<(), SheetsWriteError> {
@@ -707,28 +808,27 @@ pub fn publish_tabs(
     let overwrite = config.mode == WriteMode::Overwrite;
     // An overwrite also writes the tabs of empty streams (the header alone); an append has
     // nothing to add to them.
-    let pending: Vec<&TabWrite<'_>> = tabs
+    let pending: Vec<(&TabWrite<'_>, &Vec<String>)> = tabs
         .iter()
-        .filter(|tab| overwrite || !tab.rows.is_empty())
+        .zip(headers)
+        .filter(|(tab, _)| overwrite || !tab.rows.is_empty())
         .collect();
     if pending.is_empty() {
         return Ok(());
     }
     let existing = read_tabs(http, config, bearer_token, max_response_bytes)?;
-    for tab in pending
-        .iter()
-        .filter(|tab| tab.rows.is_empty() && existing.contains_key(&tab.tab_name.to_lowercase()))
-    {
-        let second_row = read_values(
+    for (tab, _) in pending.iter().filter(|(tab, _)| tab.rows.is_empty()) {
+        let Some(properties) = existing.get(&tab.tab_name.to_lowercase()) else {
+            continue;
+        };
+        if has_rows_below_header(
             http,
-            "row_read",
             config,
             bearer_token,
             &tab.tab_name,
-            Some("2:2"),
+            properties.rows,
             max_response_bytes,
-        )?;
-        if !second_row.is_empty() {
+        )? {
             let stream = tab
                 .tab_name
                 .strip_prefix(&config.sheet_prefix)
@@ -742,7 +842,7 @@ pub fn publish_tabs(
     let mut new_sheet_id = || allocate_sheet_id(&mut used);
     if overwrite {
         let mut requests = Vec::new();
-        for tab in &pending {
+        for (tab, headers) in &pending {
             requests.extend(replace_tab_requests(
                 existing.get(&tab.tab_name.to_lowercase()),
                 new_sheet_id(),
@@ -760,12 +860,16 @@ pub fn publish_tabs(
             max_response_bytes,
         );
     }
-    let expected: Vec<Value> = headers.iter().cloned().map(Value::String).collect();
+    let bare = sheet_headers(None);
+    let cells =
+        |names: &[String]| -> Vec<Value> { names.iter().cloned().map(Value::String).collect() };
     // Every tab is read and judged before any is written: a tab whose header does not match
     // stops the run with nothing written to the tabs that came before it.
     let mut plan = Vec::with_capacity(pending.len());
-    for tab in pending {
+    for (tab, headers) in pending {
         let found = existing.get(&tab.tab_name.to_lowercase());
+        let expected = cells(headers);
+        let mut rows = Cow::Borrowed(tab.rows);
         let initialise = match found {
             None => true,
             Some(_) => {
@@ -780,6 +884,18 @@ pub fn publish_tabs(
                 )?;
                 match first_row.first().and_then(Value::as_array) {
                     Some(row) if *row == expected => false,
+                    // The tab of a stream that had no column of its own. The columns of a
+                    // record come first in a row, the payload and control columns after them.
+                    Some(row) if !config.stream_schemas.is_empty() && *row == cells(&bare) => {
+                        let data = headers.len().saturating_sub(bare.len());
+                        rows = Cow::Owned(
+                            tab.rows
+                                .iter()
+                                .map(|row| row.iter().skip(data).cloned().collect())
+                                .collect(),
+                        );
+                        false
+                    }
                     Some(row) if !row.is_empty() => return Err(layout_mismatch()),
                     // No header. The tab is a target only when it holds no value anywhere.
                     _ => {
@@ -800,15 +916,15 @@ pub fn publish_tabs(
                 }
             }
         };
-        plan.push((tab, found, initialise));
+        plan.push((tab, headers, rows, found, initialise));
     }
-    for (tab, found, initialise) in plan {
-        let mut chunks = request_chunks(tab.rows).into_iter();
-        if initialise {
+    for (tab, headers, rows, found, initialise) in &plan {
+        let mut chunks = request_chunks(rows).into_iter();
+        if *initialise {
             // A new or empty tab gets its header with the first rows, and the rest follow.
             let first = chunks.next().unwrap_or(&[]);
             let requests =
-                replace_tab_requests(found, new_sheet_id(), &tab.tab_name, headers, first);
+                replace_tab_requests(*found, new_sheet_id(), &tab.tab_name, headers, first);
             batch_update(
                 http,
                 "tab_create",
@@ -906,7 +1022,8 @@ fn percent_encode_range(raw: &str) -> String {
 struct BufferSink {
     load: RunLoad,
     stream_keys: BTreeMap<usize, String>,
-    data_columns: Vec<String>,
+    /// The columns of each stream index.
+    data_columns: BTreeMap<usize, Vec<String>>,
     rows_by_stream: BTreeMap<usize, Vec<Vec<Value>>>,
     held: BufferedRows,
 }
@@ -920,9 +1037,13 @@ impl RecordSink for BufferSink {
             .cloned()
             .unwrap_or_else(|| format!("[null,\"stream_{stream}\"]"));
         let context = self.load.start_context(&key);
+        let columns = self
+            .data_columns
+            .get(&stream)
+            .map_or(&[][..], Vec::as_slice);
         for record in records {
             let ordinal = entry.len();
-            let (row, _) = encode_sheet_row(record, &self.data_columns, &context, stream, ordinal)?;
+            let (row, _) = encode_sheet_row(record, columns, &context, stream, ordinal)?;
             self.held.hold_cells(&row);
             entry.push(row);
         }
@@ -981,15 +1102,15 @@ fn run_without_control(
             ..
         } = invocation;
         let started_at = clock.now();
-        let headers = sheet_headers(config.schema.as_ref());
-        let data_columns: Vec<String> = config
-            .schema
-            .as_ref()
-            .and_then(|s| s.get("properties"))
-            .and_then(Value::as_object)
-            .map(|props| props.keys().cloned().collect())
-            .unwrap_or_default();
         let selected = loaded.plan.selected_stream_descriptors();
+        let headers: Vec<Vec<String>> = selected
+            .iter()
+            .map(|s| config.headers_of(&s.stream_key))
+            .collect();
+        let data_columns = selected
+            .iter()
+            .map(|s| (s.source_index, config.data_columns_of(&s.stream_key)))
+            .collect();
         // Validation refuses an incremental selection without a control location. This is the
         // same refusal for a caller that reaches the runtime without it: nothing is kept here
         // that could hold a cursor, so nothing may be read as one.
@@ -1090,7 +1211,7 @@ fn run_without_control(
                     .unwrap_or(&[]),
             })
             .collect();
-        publish_tabs(
+        publish_headed_tabs(
             http,
             &config,
             &bearer_token,
@@ -1234,3 +1355,7 @@ pub fn destination_config(loaded: &ValidatedConfiguration) -> Option<&SheetsDest
         .downcast_ref::<LoadedSheets>()
         .map(|l| &l.0)
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/destination.rs"]
+mod tests;

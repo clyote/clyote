@@ -2,7 +2,7 @@
 //! extracted files, then publish them through the commit pointer.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
@@ -143,7 +143,7 @@ pub fn run_databricks<O: ObjectPort>(
             stream.source_index,
             ExternalCommittedOutput {
                 stream: stream.stream_key.clone(),
-                identity: config.output_identity(),
+                identity: config.identity_of(&stream.stream_key),
                 target: ExternalTableRef {
                     project: config.catalog.clone(),
                     dataset: config.schema.clone(),
@@ -160,13 +160,18 @@ pub fn run_databricks<O: ObjectPort>(
         return Err(RunFailure::Execution("destination_invalid"));
     }
     signals::set_step("record_contract");
-    record_external_output_schema(
-        control,
-        pipeline,
-        &config.output_identity(),
-        config.record_schema(),
-        IO,
-    )?;
+    let mut recorded = BTreeSet::new();
+    for output in outputs.values() {
+        if recorded.insert(output.identity.schema.clone()) {
+            record_external_output_schema(
+                control,
+                pipeline,
+                &output.identity,
+                config.schema_of(&output.stream),
+                IO,
+            )?;
+        }
+    }
 
     let effective_limits = loaded.remaining_execution_limits(limits);
     let primary_keys: BTreeMap<usize, Vec<String>> = loads
@@ -395,13 +400,13 @@ fn dedup_options(
     if !mode.is_deduplicated() {
         return Ok((Vec::new(), None));
     }
+    let columns = config.columns_of(&stream.stream_key);
     let keys = stream
         .primary_key_paths
         .iter()
         .map(|path| match path.as_slice() {
             [name]
-                if config
-                    .columns
+                if columns
                     .iter()
                     .any(|column| column.name == *name && column.key_compatible()) =>
             {
@@ -415,8 +420,7 @@ fn dedup_options(
     }
     let cursor = stream.cursor_field.clone();
     if let Some(name) = &cursor
-        && !config
-            .columns
+        && !columns
             .iter()
             .any(|column| column.name == *name && column.key_compatible())
     {
