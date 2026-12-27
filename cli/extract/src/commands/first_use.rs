@@ -58,7 +58,7 @@ pub(crate) fn find(name: &str, project: &Path) -> Known {
 /// The answer to `sample` with no Pipeline to name, in a place that has none: how to sample a
 /// source instead. `None` where there is a Pipeline to name.
 pub(crate) fn nothing_to_sample() -> Option<ExitCode> {
-    if config_location::is_set() || !Places::of_process().pipelines().is_empty() {
+    if config_location::is_set() || !Places::of_process().one().pipelines().is_empty() {
         return None;
     }
     let message = clyote_core::diagnostic_text_line(

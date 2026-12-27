@@ -62,7 +62,7 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
     if values.is_empty() {
         name.select_into(&mut args.pipeline, json)?;
         // The refusal that follows says which there are.
-        if !json && args.pipeline.is_none() && places.pipelines().len() > 1 {
+        if !json && args.pipeline.is_none() && places.one().pipelines().len() > 1 {
             eprintln!("`{CLI} run --all` runs every one.");
         }
     } else {

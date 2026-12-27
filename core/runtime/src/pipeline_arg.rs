@@ -195,7 +195,8 @@ pub fn resolve_flag(
 /// The pipeline of a command that cannot go on without one, after [`PipelineName::apply`].
 pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, ExitCode> {
     pipeline.ok_or_else(|| {
-        let names: Vec<String> = Places::of_process().pipelines().into_keys().collect();
+        let places = Places::of_process().one();
+        let names: Vec<String> = places.pipelines().into_keys().collect();
         let several = if names.len() > 1 {
             format!(" There are several: {}.", names.join(", "))
         } else {
@@ -224,7 +225,7 @@ pub fn require_option(pipeline: Option<PathBuf>, command: &str) -> Result<PathBu
 /// What [`require_option`] says.
 #[must_use]
 pub fn option_needed(places: &Places, command: &str) -> String {
-    let names: Vec<String> = places.pipelines().into_keys().collect();
+    let names: Vec<String> = places.one().pipelines().into_keys().collect();
     let several = if names.len() > 1 {
         format!(" There are several: {}.", names.join(", "))
     } else {
@@ -243,7 +244,7 @@ pub fn required_message(places: &Places) -> &'static str {
     /// The longest message a diagnostic carries.
     const LONGEST: usize = 160;
     const GENERIC: &str = "Name the pipeline.";
-    let names: Vec<String> = places.pipelines().into_keys().collect();
+    let names: Vec<String> = places.one().pipelines().into_keys().collect();
     if names.len() < 2 {
         return GENERIC;
     }
@@ -435,23 +436,20 @@ impl Places {
         }
     }
 
-    /// The one place of a command that works on every Pipeline: the project it is in, else the
-    /// configuration directory. With a config location, that location.
+    /// The one place of a command that names no Pipeline: the project when there is one, else
+    /// the configuration directory. With a config location, that location. A name is looked up in
+    /// both.
     #[must_use]
-    pub fn one(self) -> Self {
-        if config_location::is_set() {
-            return self;
-        }
-        match project_root() {
-            Some(project) => Self {
-                project,
-                config: PathBuf::from(NO_PLACE),
-            },
-            None => Self {
-                project: PathBuf::from(NO_PLACE),
-                config: self.config,
-            },
-        }
+    pub fn one(&self) -> Self {
+        let none = || PathBuf::from(NO_PLACE);
+        let (project, config) = if config_location::is_set() {
+            (self.project.clone(), self.config.clone())
+        } else if is_project(&self.project) {
+            (self.project.clone(), none())
+        } else {
+            (none(), self.config.clone())
+        };
+        Self { project, config }
     }
 
     /// The pipelines that have a name, by name. One in the project hides one of the same name in
@@ -637,7 +635,7 @@ pub enum Selection {
 #[must_use]
 pub fn select(places: &Places, argument: Option<&str>) -> Selection {
     let Some(argument) = argument else {
-        let mut found = places.pipelines();
+        let mut found = places.one().pipelines();
         return match found.len() {
             0 => Selection::None,
             1 => {

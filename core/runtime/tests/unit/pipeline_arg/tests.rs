@@ -74,7 +74,14 @@ fn a_name_is_looked_up_in_the_project_and_then_in_the_configuration_directory() 
         );
     }
     let names = ["items", "orders", "users"].map(str::to_owned).to_vec();
-    assert_eq!(select(&places, None), Selection::Several(names.clone()));
+    // With no name, one place: the project, and the configuration directory only without one.
+    assert_eq!(
+        select(&places, None),
+        Selection::Only {
+            name: "orders".to_owned(),
+            path: scratch.0.join("project/pipelines/orders/pipeline.yaml")
+        }
+    );
     assert_eq!(
         select(&places, Some("ordres")),
         Selection::Unknown {
@@ -316,4 +323,20 @@ fn a_project_holds_pipelines_or_a_manifest() {
         assert!(is_project(&root.join(folder)), "{held}");
     }
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn with_no_project_the_only_pipeline_is_the_one_of_the_configuration_directory() {
+    let scratch = Scratch::new("one-place");
+    let path = scratch.write("config-root/config/pipelines/users/pipeline.yaml");
+    assert_eq!(
+        select(&scratch.places(), None),
+        Selection::Only {
+            name: "users".to_owned(),
+            path
+        }
+    );
+    // A project with no Pipeline has none, whatever the configuration directory holds.
+    std::fs::create_dir_all(scratch.0.join("project/pipelines")).unwrap();
+    assert_eq!(select(&scratch.places(), None), Selection::None);
 }
