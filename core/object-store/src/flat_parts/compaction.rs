@@ -288,11 +288,13 @@ where
         mut files,
         base,
     } = day;
-    // The output of an earlier compaction of the day first, then name order: the merge is
-    // deterministic, so a re-run of the same files writes the same bytes.
+    // The output of an earlier compaction of the day first, then the order of the parts, which
+    // their names do not sort in: a `part-` name of an earlier release, or a fifth digit. The
+    // merge is deterministic, so a re-run of the same files writes the same bytes.
     files.sort_by_cached_key(|file| {
         (
             !is_compacted_name(stream_prefix, &file.path),
+            super::published_name(stream_prefix, &file.path).map(|name| name.number),
             file.path.clone(),
         )
     });

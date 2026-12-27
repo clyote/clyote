@@ -709,6 +709,15 @@ fn names_no_file(line: &str) -> bool {
             .is_some_and(|(_, path)| !std::path::Path::new(path).exists())
 }
 
+/// Whether `folder` holds the folder of a table: its landed files are not one.
+pub(crate) fn holds_tables(folder: &std::path::Path) -> bool {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .any(|path| path.is_dir() && !path.ends_with("_files"))
+}
+
 /// The line that says where the rows of a run are, for a destination whose store is at `place`:
 /// the `data/` folder beside that store when a `local` destination without a `path` published
 /// there, else the store. A folder named as `pipeline_id` is named; tables in the folder of their
@@ -721,7 +730,7 @@ fn stored_in(place: &str, pipeline_id: &str) -> String {
         .map(|root| root.join("data"))
         .and_then(|data| {
             let own = data.join(pipeline_id);
-            if own.is_dir() {
+            if holds_tables(&own) {
                 Some(own)
             } else {
                 data.is_dir().then_some(data)

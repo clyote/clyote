@@ -150,7 +150,8 @@ pub fn validate_layout(destination: &Value) -> Vec<Diagnostic> {
         Some(_) => errors.push(refusal(
             EMPTY_PART_INVALID,
             EMPTY_PART_POINTER,
-            "empty_part must be a boolean and requires layout flat_parts and format parquet.",
+            "empty_part must be a boolean and requires format parquet and a table that is not \
+             iceberg.",
         )),
     }
     if destination

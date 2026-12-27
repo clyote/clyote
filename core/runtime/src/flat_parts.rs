@@ -311,7 +311,7 @@ pub fn tables_folder(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
     // Tables published under the Pipeline's id before stay there.
     let own = folder_of(&loaded.raw_path())?;
     match loaded.new_data_folder() {
-        Some(folder) if !own.is_dir() => folder_of(folder),
+        Some(folder) if !crate::result::holds_tables(&own) => folder_of(folder),
         _ => Some(own),
     }
 }

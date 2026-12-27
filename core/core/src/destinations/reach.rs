@@ -202,7 +202,8 @@ fn tables_reason(document: &Value, store: &Path) -> Option<String> {
             .into_iter()
             .flatten()
             .filter_map(|entry| Some(entry.ok()?.path()))
-            .filter(|path| path.is_dir())
+            // The landed files of a Pipeline are no table.
+            .filter(|path| path.is_dir() && !path.ends_with("_files"))
             .collect::<Vec<_>>()
     };
     let mut folders = below(&tables);
@@ -212,6 +213,12 @@ fn tables_reason(document: &Value, store: &Path) -> Option<String> {
         folders = below(&data)
             .iter()
             .flat_map(|source| below(source))
+            // The tables of a stage may lie one folder further down.
+            .flat_map(|table| {
+                let mut found = below(&table);
+                found.push(table);
+                found
+            })
             .filter(|table| {
                 std::fs::read(table.join(".owner.json"))
                     .ok()
