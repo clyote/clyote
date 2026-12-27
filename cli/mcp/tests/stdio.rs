@@ -365,7 +365,8 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     assert_eq!(replaced["isError"], false, "{replaced}");
     writer.finish();
     let lines = audit_lines(&audit);
-    assert_eq!(lines.len(), 6);
+    // Every call is a line, those refused before a command ran too.
+    assert_eq!(lines.len(), 8);
     assert!(lines.iter().all(|line| line["tool"] == "create_pipeline"));
     assert_eq!(lines[1]["arguments"]["source_secret"], "[REDACTED]");
 }
