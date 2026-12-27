@@ -316,9 +316,8 @@ clyote create pipeline shop --source mysql \
 
 `append_deduped` needs the primary key of the table, which is read from the database: the host must
 answer and `SHOP_DB_PASSWORD` be set, or the command exits `2` and writes nothing. A DuckDB source also
-ranks the rows of one key by the cursor column, which the command declares in `output.schema` beside the
-key; where the tables of one Pipeline have unlike columns of that name, the stream is appended, with a
-warning, or `--write-mode append_deduped` is refused.
+ranks the rows of one key by the cursor column, so a Pipeline of it that keeps one row for each key
+declares that column in `output.schema` beside the key.
 
 With `replication_method=cdc` the Pipeline is `sync_mode: incremental` and `write_mode: append`, so each
 change is a row:

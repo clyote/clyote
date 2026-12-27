@@ -707,8 +707,19 @@ fn view_rows(
     stream: &str,
     format: DestinationFormat,
 ) -> Vec<Value> {
+    view_rows_of(root, pipeline_id, None, stream, format)
+}
+
+/// [`view_rows`] of a stream that has a namespace, as a table of a database has its schema.
+fn view_rows_of(
+    root: &Path,
+    pipeline_id: &str,
+    namespace: Option<&str>,
+    stream: &str,
+    format: DestinationFormat,
+) -> Vec<Value> {
     let mut store = LocalObjectStore::open_existing(root.to_owned()).unwrap();
-    let key = serde_json::to_string(&(None::<&str>, stream)).unwrap();
+    let key = serde_json::to_string(&(namespace, stream)).unwrap();
     let mut rows = Vec::new();
     let _: Option<_> = read_view_increment(
         &mut store,
@@ -1611,14 +1622,14 @@ mod over_the_limits {
     }
 }
 
-/// A table read by its `seq` column is written one row for each `id`: the Pipeline `create
-/// pipeline` writes validates, loads twice and holds the newest row of each key.
+/// A table of a DuckDB source is read by its `seq` column and written one row for each `id`, the
+/// key its manifest declares. The rows are ranked by `seq`, so `validate` refuses a Pipeline whose
+/// schema lacks that column; with it, two loads hold the newest row of each key.
 #[cfg(feature = "duckdb")]
 #[test]
-fn a_new_pipeline_of_a_database_keeps_one_row_for_each_key_over_two_loads() {
+fn a_duckdb_table_kept_one_row_for_each_key_needs_its_cursor_column_and_loads_twice() {
     for destination in ["duckdb", "local"] {
         let workspace = Workspace::new(&format!("one-row-{destination}"));
-        let project = workspace.0.join("project");
         let source = workspace.0.join("source.duckdb");
         let change = |sql: &str| {
             clyote_duckdb::open(&source)
@@ -1634,32 +1645,55 @@ fn a_new_pipeline_of_a_database_keeps_one_row_for_each_key_over_two_loads() {
         } else {
             workspace.raw()
         };
-        let mut flags = vec![
-            "create".to_owned(),
-            "pipeline".to_owned(),
-            "shop".to_owned(),
-            "--dir".to_owned(),
-            project.display().to_string(),
-            "--source".to_owned(),
-            "duckdb".to_owned(),
-            "--source-value".to_owned(),
-            format!("path={}", source.display()),
-            "--stream".to_owned(),
-            "orders:incremental".to_owned(),
-            "--cursor".to_owned(),
-            "orders=seq".to_owned(),
-            "--destination".to_owned(),
-            destination.to_owned(),
-            "--destination-value".to_owned(),
-            format!("path={}", written.display()),
-            "--yes".to_owned(),
-        ];
-        if destination == "local" {
-            flags.extend(["--destination-value".to_owned(), "format=jsonl".to_owned()]);
-        }
-        let clyote = |args: &[String]| {
+        // The workspace is the `pipelines` folder of a bundle, beside its `manifests`.
+        workspace.write(
+            "../manifests/shopdb/manifest.yaml",
+            "api_version: clyote/v1
+kind: duckdb
+streams:
+  - name: orders
+    primary_key: [id]
+    cursor_field: seq
+",
+        );
+        let format = if destination == "local" {
+            "\n    format: jsonl"
+        } else {
+            ""
+        };
+        let pipeline = |columns: &str| {
+            workspace.write(
+                "shop.yaml",
+                &format!(
+                    "api_version: clyote/v1
+kind: pipeline
+id: shop
+source:
+  manifest: shopdb
+  config:
+    path: {}
+destination:
+  manifest: {destination}
+  config:
+    path: {}{format}
+streams:
+  - name: orders
+    sync_mode: incremental
+output:
+  schema:
+    type: object
+    properties:
+{columns}  write_mode: append_deduped
+",
+                    source.display(),
+                    written.display()
+                ),
+            )
+        };
+        let clyote = |command: &str, pipeline: &Path| {
             Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-                .args(args)
+                .args([command, "--pipeline"])
+                .arg(pipeline)
                 .env_remove("CLYOTE_CONFIG_DIR")
                 .env_remove("CLYOTE_CONTROL_BUCKET")
                 .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
@@ -1667,27 +1701,28 @@ fn a_new_pipeline_of_a_database_keeps_one_row_for_each_key_over_two_loads() {
                 .output()
                 .expect("run clyote")
         };
-        let done = |args: &[String]| {
-            let output = clyote(args);
+        let done = |command: &str, pipeline: &Path| {
+            let output = clyote(command, pipeline);
             assert_eq!(output.status.code(), Some(0), "{}", rendered(&output));
         };
-        done(&flags);
-        let pipeline = project.join("pipelines/shop/pipeline.yaml");
-        let text = std::fs::read_to_string(&pipeline).unwrap();
-        assert!(text.contains("append_deduped"), "{text}");
-        let named = |command: &str| {
-            [
-                command.to_owned(),
-                "--pipeline".to_owned(),
-                pipeline.display().to_string(),
-            ]
-        };
-        done(&named("validate"));
-        done(&named("run"));
+
+        // Refused offline, where the run used to be the first to say it.
+        let key = "      id: {type: [integer, \"null\"]}\n";
+        let output = clyote("validate", &pipeline(key));
+        assert_eq!(output.status.code(), Some(2), "{}", rendered(&output));
+        assert!(
+            rendered(&output).contains("CLY-DEDUP-CURSOR-UNTYPED"),
+            "{}",
+            rendered(&output)
+        );
+
+        let full = pipeline(&format!("{key}      seq: {{type: [integer, \"null\"]}}\n"));
+        done("validate", &full);
+        done("run", &full);
         change(
             "UPDATE orders SET seq = 3, name = 'a2' WHERE id = 1; INSERT INTO orders VALUES (3, 4, 'c')",
         );
-        done(&named("run"));
+        done("run", &full);
 
         let mut rows: Vec<(i64, i64)> = if destination == "duckdb" {
             let loaded = clyote_duckdb::open(&written).unwrap();
@@ -1707,30 +1742,18 @@ fn a_new_pipeline_of_a_database_keeps_one_row_for_each_key_over_two_loads() {
                 .map(Result::unwrap)
                 .collect()
         } else {
-            view_rows(&written, "shop", "orders", DestinationFormat::Jsonl)
-                .iter()
-                .map(|row| (row["id"].as_i64().unwrap(), row["seq"].as_i64().unwrap()))
-                .collect()
+            view_rows_of(
+                &written,
+                "shop",
+                Some("main"),
+                "orders",
+                DestinationFormat::Jsonl,
+            )
+            .iter()
+            .map(|row| (row["id"].as_i64().unwrap(), row["seq"].as_i64().unwrap()))
+            .collect()
         };
         rows.sort_unstable();
         assert_eq!(rows, [(1, 3), (2, 2), (3, 4)], "{destination}");
-
-        // A Pipeline whose schema lacks the column the rows are ranked by is refused offline.
-        let mut document = clyote_core::parse_config_yaml(text.as_bytes()).unwrap();
-        let at = if document.get("extract").is_some() {
-            "/extract/output/schema/properties"
-        } else {
-            "/output/schema/properties"
-        };
-        let columns = document.pointer_mut(at).and_then(Value::as_object_mut);
-        assert!(columns.unwrap().remove("seq").is_some(), "{text}");
-        std::fs::write(&pipeline, document.to_string()).unwrap();
-        let output = clyote(&named("validate"));
-        assert_eq!(output.status.code(), Some(2), "{}", rendered(&output));
-        assert!(
-            rendered(&output).contains("CLY-DEDUP-CURSOR-UNTYPED"),
-            "{}",
-            rendered(&output)
-        );
     }
 }
