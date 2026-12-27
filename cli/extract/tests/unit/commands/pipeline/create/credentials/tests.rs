@@ -50,3 +50,23 @@ fn a_typed_key_is_written_to_the_env_file_git_ignores_and_shown_nowhere() {
     assert_eq!(held, "SHOP_API_KEY=sk_test_1234\nOTHER_KEY=\"a #b\"\n");
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_key_the_env_file_cannot_hold_is_not_written() {
+    let root = std::env::temp_dir().join(format!("clyote-key-unit-{}", uuid::Uuid::new_v4()));
+    // Both kinds of quote are held as they are, unless the reader would take one for syntax.
+    for key in ["a\"b'c#d", "a \"b' c"] {
+        keep(&root, "HELD_KEY", key).unwrap();
+        assert_eq!(dotenv::values_of(&root, &["HELD_KEY"]), [key]);
+    }
+    let before = std::fs::read_to_string(root.join(".env")).unwrap();
+    let said = format!(
+        "OTHER_KEY was not written, as {} cannot hold this value, which has both kinds of quote: set OTHER_KEY in the environment before the run.",
+        dotenv::file_of(&root).display()
+    );
+    for key in ["a\"b'c #d", "\"a'b", "'a\"#b"] {
+        assert_eq!(keep(&root, "OTHER_KEY", key), Err(said.clone()), "{key}");
+    }
+    assert_eq!(std::fs::read_to_string(root.join(".env")).unwrap(), before);
+    std::fs::remove_dir_all(&root).unwrap();
+}

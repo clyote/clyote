@@ -65,12 +65,21 @@ pub(super) fn ask<'a>(
 fn keep(root: &Path, variable: &str, key: &str) -> Result<(), String> {
     let file = dotenv::file_of(root);
     let failed = |_| format!("{} could not be written.", file.display());
-    // A quote or a `#` would be read as `.env` syntax.
-    let value = if key.starts_with(['"', '\'']) || key.contains([' ', '\t', '#']) {
-        let quote = if key.contains('"') { '\'' } else { '"' };
-        format!("{quote}{key}{quote}")
-    } else {
+    // A quote at the start and a `#` after a space would be read as `.env` syntax.
+    let plain = !key.starts_with(['"', '\'']) && !key.contains(" #") && !key.contains("\t#");
+    let value = if plain && !key.contains([' ', '\t', '#']) {
         key.to_owned()
+    } else if !key.contains('"') {
+        format!("\"{key}\"")
+    } else if !key.contains('\'') {
+        format!("'{key}'")
+    } else if plain {
+        key.to_owned()
+    } else {
+        return Err(format!(
+            "{variable} was not written, as {} cannot hold this value, which has both kinds of quote: set {variable} in the environment before the run.",
+            file.display()
+        ));
     };
     std::fs::create_dir_all(root).map_err(failed)?;
     if let Some(folder) = file
