@@ -834,6 +834,16 @@ pub fn valid_document_id(id: &str) -> bool {
     valid_adapter_id(id)
 }
 
+/// The document that `bytes`, read from `path`, write: [`read_document_value`] over bytes that
+/// were read already.
+pub fn document_value(
+    bytes: &[u8],
+    document: &'static str,
+    path: &Path,
+) -> Result<Value, ValidationFailure> {
+    parse_document(bytes, document, path).map_err(|error| ValidationFailure(vec![error]))
+}
+
 /// Read a Clyote document file and parse it with the loader's parser.
 pub fn read_document_value(
     path: &Path,

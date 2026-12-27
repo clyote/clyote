@@ -469,6 +469,46 @@ fn a_changed_pipeline_file_is_said() {
 }
 
 #[test]
+fn a_changed_file_of_a_stage_or_of_the_manifest_is_said_too() {
+    let scratch = Scratch::new();
+    let file = scratch.pipeline();
+    let folder = file.parent().unwrap().to_path_buf();
+    let manifest = scratch.0.join("manifests/shop/manifest.yaml");
+    let sql = folder.join("shape.sql");
+    let outside = scratch.0.with_extension("outside.sql");
+    let pipeline = format!(
+        "kind: pipeline\nid: orders\nsource: {{manifest: shop}}\ntransform:\n  shape:\n    outputs:\n      orders: {{sql: shape.sql}}\n      others: {{sql: {}}}\n",
+        outside.display()
+    );
+    for (path, text) in [
+        (&file, pipeline.as_str()),
+        (&manifest, "kind: manifest\n"),
+        (&sql, "SELECT 1"),
+        (&outside, "SELECT 1"),
+    ] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let writing = started(&scratch);
+    let mut sampled = record(1);
+    sampled.pipeline = Some(PipelineFile::of(&file, pipeline.as_bytes()));
+    writing.finish(sampled).unwrap();
+    let changed = || in_use(&scratch).unwrap().record.pipeline_changed;
+    assert!(!changed());
+    for path in [&sql, &manifest] {
+        let before = fs::read(path).unwrap();
+        fs::write(path, "other").unwrap();
+        assert!(changed(), "{}", path.display());
+        fs::write(path, before).unwrap();
+        assert!(!changed(), "{}", path.display());
+    }
+    // A file outside the bundle is never read.
+    fs::write(&outside, "other").unwrap();
+    assert!(!changed());
+    fs::remove_file(&outside).unwrap();
+}
+
+#[test]
 fn the_line_and_the_key_of_a_sample() {
     let stream = |name: &str, rows, complete| StreamCount {
         name: name.to_owned(),

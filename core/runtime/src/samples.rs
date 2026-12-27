@@ -13,7 +13,7 @@
 //! The folders are the user's alone, nothing is opened through a link, and a sample that would
 //! write anywhere but into itself is refused: an agent can write the files of a project.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -24,7 +24,7 @@ use clyote_core::digest::sha256_hex;
 use clyote_core::home::{Folders, own_folder};
 use clyote_core::product::{HOME_DIRECTORY, env};
 use clyote_core::settings::Settings;
-use clyote_core::transform::Tool;
+use clyote_core::transform::{Tool, stages};
 use clyote_core::{Diagnostic, ValidationFailure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -80,7 +80,8 @@ pub struct Place {
     pub keep_days: u16,
 }
 
-/// The Pipeline file a sample was made from, and the digest of its bytes then.
+/// The Pipeline file a sample was made from, and the digest then of its bytes and of the files
+/// it names: those of its stages and its source manifest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PipelineFile {
     pub path: PathBuf,
@@ -237,9 +238,10 @@ impl Key {
 impl PipelineFile {
     #[must_use]
     pub fn of(path: &Path, bytes: &[u8]) -> Self {
+        let path = candidate::resolved(path);
         Self {
-            path: candidate::resolved(path),
-            sha256: sha256_hex(bytes),
+            sha256: digest_with_files(&path, bytes),
+            path,
         }
     }
 }
@@ -1126,8 +1128,91 @@ fn mark_changed(record: &mut Record, named: Option<&Path>) {
         record.pipeline_changed = named == sampled.path
             && matches!(
                 read_file(&named, MAX_DOCUMENTS_BYTES),
-                Ok(Some(bytes)) if sha256_hex(&bytes) != sampled.sha256
+                Ok(Some(bytes)) if digest_with_files(&named, &bytes) != sampled.sha256
             );
+    }
+}
+
+/// The keys of a stage whose text names a file, and the key whose list does.
+const STAGE_FILES: [&str; 3] = ["sql", "file", "prompt"];
+const STAGE_FILE_LIST: &str = "instructions";
+
+/// The digest of the Pipeline at `path`, of `bytes`, with the files it names.
+fn digest_with_files(path: &Path, bytes: &[u8]) -> String {
+    let mut text = sha256_hex(bytes);
+    let mut room = MAX_DOCUMENTS_BYTES;
+    for file in named_files(path, bytes) {
+        // One that is not there, or is no file to read, has no digest of its own.
+        let digest = match read_file(&file, room) {
+            Ok(Some(bytes)) => {
+                room -= bytes.len() as u64;
+                sha256_hex(&bytes)
+            }
+            _ => String::new(),
+        };
+        text.push_str(&format!("\n{}:{digest}", file.display()));
+    }
+    sha256_hex(text)
+}
+
+/// The files the Pipeline at `path` names: those of its stages and its source manifest. Only
+/// those below its bundle, or its own folder, so that no Pipeline leads the reader elsewhere.
+fn named_files(path: &Path, bytes: &[u8]) -> BTreeSet<PathBuf> {
+    let (Ok(document), Some(folder)) = (
+        clyote_core::documents::document_value(bytes, "pipeline", path),
+        path.parent(),
+    ) else {
+        return BTreeSet::new();
+    };
+    let bundle = folder
+        .ancestors()
+        .find(|folder| folder.file_name().is_some_and(|name| name == "pipelines"))
+        .and_then(Path::parent)
+        .unwrap_or(folder);
+    let mut names = Vec::new();
+    for tool in Tool::ALL {
+        for stage in stages(&document, tool) {
+            stage_files(stage.value, &mut names);
+        }
+    }
+    let manifest = clyote_core::resolve_pipeline_blocks(path, &document)
+        .and_then(|blocks| blocks.source_manifest_path);
+    let bound = candidate::resolved(bundle);
+    names
+        .into_iter()
+        .map(|name| folder.join(name))
+        .chain(manifest)
+        .map(|file| candidate::resolved(&file))
+        .filter(|file| is_below(file, &bound))
+        .collect()
+}
+
+/// Every name of a file anywhere in the stage `value`.
+fn stage_files<'a>(value: &'a Value, names: &mut Vec<&'a str>) {
+    match value {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if STAGE_FILES.contains(&key.as_str()) {
+                    names.extend(value.as_str());
+                }
+                if key == STAGE_FILE_LIST {
+                    names.extend(
+                        value
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str),
+                    );
+                }
+                stage_files(value, names);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                stage_files(item, names);
+            }
+        }
+        _ => {}
     }
 }
 

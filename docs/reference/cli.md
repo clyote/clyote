@@ -787,7 +787,8 @@ A program reads the key `sample` in the JSON of `run`, `query` and `export`:
 ```
 
 `rows` are the rows read from the source. `complete` is true only when the source had no more to give.
-`pipeline_changed` says that the Pipeline file was edited since: take the sample again. With no sample, or one
+`pipeline_changed` says that the Pipeline file, a file of one of its stages or its source manifest was
+edited since: take the sample again. With no sample, or one
 that is too old, the command exits 2 with `CLY-SAMPLE-NOT-FOUND` and names the `run` command to type.
 
 ### Where a sample is kept
