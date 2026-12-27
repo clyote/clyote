@@ -2539,6 +2539,16 @@ fn the_tables_of_a_path_lie_in_it_as_written() {
     );
 }
 
+/// The codes the Cloud Storage destination refuses `destination` with.
+fn codes(destination: &Value) -> Vec<&'static str> {
+    use clyote_core::destinations::DestinationContract as _;
+    crate::gcs_destination::GcsDestinationContract
+        .validate(destination, &[])
+        .iter()
+        .map(|error| error.code)
+        .collect()
+}
+
 #[test]
 fn a_path_is_refused_beside_the_other_places_and_outside_folder_names() {
     let base = json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"path":"warehouse/shop"});
