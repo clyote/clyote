@@ -69,6 +69,20 @@ pub(crate) struct RunArgs {
     /// Also run the enrich stages, which call a model and cost money.
     #[arg(long)]
     pub(super) with_enrich: bool,
+    /// Read a few pages of each stream and keep the rows in a private folder of this machine, to
+    /// ask with `query --sample`. The destination, the cursors and the history are not touched.
+    #[arg(long)]
+    pub(super) sample: bool,
+    /// With --sample: the pages to read from each stream [default: 1].
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
+    )]
+    pub(super) pages: Option<usize>,
+    /// The folder of the sample being made, which the stages' children are given.
+    #[arg(skip)]
+    pub(super) sample_folder: Option<PathBuf>,
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
@@ -111,7 +125,12 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     // First, so a SIGTERM that arrives while the run is still loading (a stopping `serve` hands
     // its own on at once) cancels it instead of killing it.
     cancellation::reset();
-    let telemetry = Telemetry::from_environment();
+    // A sample sends no telemetry: the counts of the Pipeline are of its runs.
+    let telemetry = if args.sample {
+        Telemetry::disabled()
+    } else {
+        Telemetry::from_environment()
+    };
     if cancellation::install_signal_handler().is_err() {
         let code = start_failed(
             &mut Process,
@@ -136,10 +155,12 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));
     }
-    if let Some(refusal) = args
-        .pipeline
-        .as_deref()
-        .and_then(config_location::local_state_refusal)
+    // It protects a temporary folder, and a sample is never in one.
+    if !args.sample
+        && let Some(refusal) = args
+            .pipeline
+            .as_deref()
+            .and_then(config_location::local_state_refusal)
     {
         telemetry.shutdown();
         return refusal.exit(args.json);
@@ -162,6 +183,11 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
     }
     // The log and the collector of `settings.yaml`, known only now that the Pipeline is.
     clyote_runtime::cli::take_settings_log(args.pipeline.as_deref());
+    if args.sample {
+        let code = super::samples::run(args, &telemetry);
+        telemetry.shutdown();
+        return ExitCode::from(code);
+    }
     let settings_logs = Telemetry::take_settings(args.pipeline.as_deref());
     let telemetry = if settings_logs.is_some() {
         Telemetry::from_environment()
@@ -224,6 +250,9 @@ pub(crate) fn hosted_run_args(
         max_runs: 1,
         parallel: None,
         with_enrich: false,
+        sample: false,
+        pages: None,
+        sample_folder: None,
         stage: None,
         stream: Vec::new(),
         all: false,
@@ -248,7 +277,20 @@ impl RunArgs {
             .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)));
         if !self.stream.is_empty() {
             Some(
-                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one.",
+                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one, and `run --source ID --sample --stream NAME` keeps one of a source.",
+            )
+        } else if self.pages.is_some() && !self.sample {
+            Some("`--pages` goes with `--sample`: a run reads everything.")
+        } else if self.sample && !self.parts.is_empty() {
+            Some("`--sample` runs the whole Pipeline: leave the part out.")
+        } else if self.sample
+            && (self.plan
+                || self.idempotency_key.is_some()
+                || self.max_runs != 1
+                || !self.backfill.is_empty())
+        {
+            Some(
+                "`--sample` is one trial of the whole Pipeline: it takes no `--plan`, `--idempotency-key`, `--max-runs` or `--backfill`.",
             )
         } else if self.parallel.is_some() && !extracts {
             Some(
@@ -276,7 +318,8 @@ impl RunArgs {
 /// `console`. The Pipeline's stages run after the extraction.
 pub(crate) fn execute(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
     super::expiry::warn(args.pipeline.as_deref());
-    if args.plan {
+    // A sample tells nobody.
+    if args.plan || args.sample {
         return dispatch(args, console, host);
     }
     // `notify`: what the run came to is sent after everything of it is printed.
@@ -304,9 +347,11 @@ pub(super) fn extract_alone(args: &RunArgs, console: &mut dyn Console, host: &Ru
     let mut tail = Tail::default();
     let code = extract(args, console, host, &mut None, &mut tail);
     let readable = tail.summary.as_ref().map(Summary::readable);
+    // A sample says its own next command.
     let next = args
         .pipeline
         .as_deref()
+        .filter(|_| !args.sample)
         .and_then(|path| match (&tail.query, readable) {
             (Some(table), _) => Some(query_command(path, table)),
             (None, readable) => readable.map(|readable| next_command(path, readable)),
@@ -491,6 +536,9 @@ pub(super) fn extract(
         );
     }
     super::notify::before_extraction(&mut loaded, host.cancellation);
+    if args.sample {
+        loaded.plan.set_sample_pages(args.pages.unwrap_or(1));
+    }
     let execution_reference = cloud_run_execution_reference();
     attach_cloud_run_execution(&mut loaded, execution_reference.clone());
     // `--parallel`, or the Pipeline's `extract.parallel`: requests and writes at once.
@@ -508,7 +556,13 @@ pub(super) fn extract(
     timeline.mark_loaded();
     // The listener of a webhook stream (none for any other pipeline) lives as long as the
     // chain of runs, and answers what it still owes when the chain ends.
-    let _webhook = match super::webhook::start(&loaded.plan, &mut secrets, &args.webhook) {
+    // A sample opens no port: it reads one batch.
+    let listening = if args.sample {
+        Ok(None)
+    } else {
+        super::webhook::start(&loaded.plan, &mut secrets, &args.webhook)
+    };
+    let _webhook = match listening {
         Ok(listener) => listener,
         Err(error) => {
             return start_failed(
@@ -524,7 +578,7 @@ pub(super) fn extract(
     };
     // A streaming plan runs one micro-batch per run for as long as its session lasts: the stream's
     // own maximum duration, its end or a signal stops the chain, not the run count.
-    let max_runs = if loaded.plan.reads_streams() {
+    let max_runs = if loaded.plan.reads_streams() && !args.sample {
         u32::MAX
     } else {
         args.max_runs
@@ -733,6 +787,9 @@ pub(super) fn extract(
             )
         });
         let read = clyote_core::run_progress::take_read();
+        if args.sample {
+            super::samples::note_read(&loaded.plan, &read);
+        }
         for (stream, from) in clyote_core::run_progress::take_since() {
             since.entry(stream).or_insert(from);
         }

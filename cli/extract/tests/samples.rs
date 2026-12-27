@@ -1,0 +1,284 @@
+//! `clyote run --sample` through the binary, offline: a `files` source over a folder of the test
+//! into a `local` destination. The sample keeps its rows in the project's sample area, and the
+//! destination, its state and its history are not touched.
+#![cfg(all(feature = "files", feature = "localfs"))]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const ROWS: &str = "{\"id\":1,\"amount\":10}\n{\"id\":2,\"amount\":20}\n";
+
+/// A project of one Pipeline, `orders`, and a home of its own.
+struct Project(PathBuf);
+
+impl Project {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "clyote-samples-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(path.join("home")).unwrap();
+        let project = Self(path.canonicalize().unwrap());
+        project.write("inbox/orders.jsonl", ROWS);
+        project.write(
+            "manifests/inbox/manifest.yaml",
+            &format!(
+                "api_version: clyote/v1\nkind: files\nformat: jsonl\nstreams:\n  - name: orders\n    path: file://{}/\n",
+                project.0.join("inbox").display()
+            ),
+        );
+        project.write("pipelines/orders.yaml", &project.pipeline(""));
+        project
+    }
+
+    fn pipeline(&self, more: &str) -> String {
+        format!(
+            "api_version: clyote/v1
+kind: pipeline
+id: orders
+source:
+  manifest: inbox
+destination:
+  manifest: local
+  config:
+    path: {}
+    format: parquet
+streams:
+  - name: orders
+    sync_mode: incremental
+output:
+  write_mode: append
+  schema:
+    type: object
+    properties:
+      id: {{type: integer}}
+      amount: {{type: integer}}
+{more}",
+            self.0.join("data").display()
+        )
+    }
+
+    fn write(&self, relative: &str, contents: &str) {
+        let path = self.0.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
+        command.args(arguments).current_dir(&self.0);
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("CLYOTE_") {
+                command.env_remove(name);
+            }
+        }
+        command.env("HOME", self.0.join("home"));
+        command
+    }
+
+    fn run(&self, arguments: &[&str]) -> Output {
+        self.command(arguments).output().expect("clyote starts")
+    }
+
+    fn samples(&self) -> PathBuf {
+        self.0.join(".clyote/samples")
+    }
+
+    /// Every file of the project but those of the sample area, with its bytes.
+    fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        files_below(&self.0, &|path| path != self.samples())
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn files_below(folder: &Path, takes: &dyn Fn(&Path) -> bool) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return found;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if !takes(&path) {
+            continue;
+        }
+        if path.is_dir() {
+            found.extend(files_below(&path, takes));
+        } else {
+            found.insert(path.clone(), std::fs::read(path).unwrap());
+        }
+    }
+    found
+}
+
+fn said(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// The object of the run: the last line of standard output that is one.
+fn result(output: &Output) -> Value {
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str::<Value>(line).ok())
+        .unwrap_or_else(|| panic!("no object: {}", said(output)))
+}
+
+#[test]
+fn the_rows_of_a_sample_stay_in_its_area() {
+    let project = Project::new();
+    let output = project.run(&["run", "orders", "--sample", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let sample = &result(&output)["sample"];
+    assert_eq!(sample["pages"], 1, "{sample}");
+    assert_eq!(sample["streams"][0]["name"], "orders", "{sample}");
+    assert_eq!(sample["streams"][0]["rows"], 2, "{sample}");
+    assert!(!project.0.join("data").exists(), "{}", said(&output));
+    let kept = files_below(&project.samples(), &|_| true);
+    assert!(
+        kept.keys().any(|path| path.ends_with("current")),
+        "{:?}",
+        kept.keys()
+    );
+
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        printed.contains("clyote query orders --sample \"SELECT * FROM orders LIMIT 10\""),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("The destination of the Pipeline was not written to."),
+        "{printed}"
+    );
+    assert!(!printed.contains("clyote export"), "{printed}");
+}
+
+#[test]
+fn a_sample_leaves_what_a_run_wrote_byte_for_byte() {
+    let project = Project::new();
+    let output = project.run(&["run", "orders"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let before = project.files();
+    assert!(
+        before
+            .keys()
+            .any(|path| path.starts_with(project.0.join("data"))),
+        "{:?}",
+        before.keys()
+    );
+
+    let output = project.run(&["run", "orders", "--sample", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    // The sample reads from the start, not from where the run stopped.
+    assert_eq!(result(&output)["sample"]["streams"][0]["rows"], 2);
+    let after = project.files();
+    assert_eq!(
+        before.keys().collect::<Vec<_>>(),
+        after.keys().collect::<Vec<_>>()
+    );
+    assert!(before == after, "a file of the project changed");
+}
+
+#[test]
+fn a_sample_that_fails_keeps_the_one_before() {
+    let project = Project::new();
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let former = files_below(&project.samples(), &|_| true);
+
+    project.write("inbox/orders.jsonl", "{not json\n");
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        said(&output).contains("The sample was not kept."),
+        "{}",
+        said(&output)
+    );
+    assert!(
+        files_below(&project.samples(), &|_| true) == former,
+        "the sample area changed"
+    );
+}
+
+#[test]
+fn what_does_not_go_with_a_sample_is_refused_before_anything_is_made() {
+    let project = Project::new();
+    let refused: [&[&str]; 6] = [
+        &["run", "orders", "--pages", "2"],
+        &["run", "orders", "--sample", "--plan"],
+        &["run", "orders", "--sample", "--idempotency-key", "one"],
+        &["run", "orders", "--sample", "--max-runs", "2"],
+        &["run", "orders", "--sample", "--backfill", "kind"],
+        &["run", "-s", "orders.extract", "--sample"],
+    ];
+    for arguments in refused {
+        let output = project.run(arguments);
+        assert_eq!(
+            output.status.code(),
+            Some(64),
+            "{arguments:?}: {}",
+            said(&output)
+        );
+        assert!(said(&output).contains("--sample"), "{}", said(&output));
+    }
+    assert!(!project.samples().exists());
+    assert!(!project.0.join("data").exists());
+}
+
+#[test]
+fn the_pin_names_the_file_as_it_is_written() {
+    let project = Project::new();
+    let written = std::fs::read(project.0.join("pipelines/orders.yaml")).unwrap();
+    let pinned = |digest: String| {
+        project
+            .command(&["run", "orders", "--sample"])
+            .env("CLYOTE_PIPELINE_CONFIG_SHA256", digest)
+            .output()
+            .expect("clyote starts")
+    };
+    let output = pinned("0".repeat(64));
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("CLY-RUN-PIPELINE-CONFIG-MISMATCH"),
+        "{}",
+        said(&output)
+    );
+    let output = pinned(hex::encode(Sha256::digest(&written)));
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+#[test]
+fn a_files_source_with_a_stage_has_no_sample() {
+    let project = Project::new();
+    project.write(
+        "pipelines/orders.yaml",
+        &project.pipeline(
+            "transform:\n  totals:\n    inputs: [{stream: orders}]\n    outputs:\n      totals:\n        sql: totals.sql\n",
+        ),
+    );
+    project.write("pipelines/totals.sql", "SELECT sum(amount) FROM orders\n");
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("CLY-SAMPLE-IN-PLACE")
+            && said(&output).contains("clyote sample orders.totals"),
+        "{}",
+        said(&output)
+    );
+    assert!(files_below(&project.samples(), &|path| !path.ends_with(".gitignore")).is_empty());
+}

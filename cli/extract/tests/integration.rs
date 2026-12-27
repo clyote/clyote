@@ -128,6 +128,8 @@ mod repair_stream_shapes;
 mod repository_hygiene;
 #[path = "sample_shows_rows.rs"]
 mod sample_shows_rows;
+#[path = "samples.rs"]
+mod samples;
 #[path = "schema_drift_local.rs"]
 mod schema_drift_local;
 #[path = "select.rs"]

@@ -707,6 +707,147 @@ fn a_row_the_offline_check_cannot_see_fails_the_stage_and_no_repeat_passes() {
     assert!(!stderr.contains("bulbasaur"), "{stderr}");
 }
 
+/// The object of `run --sample --json` over the bundle, with `more` options.
+fn sample(bundle: &Bundle, more: &[&str]) -> (Option<i32>, Value, String) {
+    let mut args = vec!["run", "--sample", "--json"];
+    args.extend(more);
+    args.extend(["--pipeline", "pipelines/items/pipeline.yaml"]);
+    let output = bundle
+        .command(&args)
+        .env("HOME", bundle.dir.join("home"))
+        .output()
+        .expect("the binary starts");
+    let result = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str::<Value>(line).ok())
+        .unwrap_or(Value::Null);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code(), result, stderr)
+}
+
+/// The files below `folder` with their bytes, but those of a sample area.
+fn outside_the_samples(folder: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).expect("a folder") {
+        let path = entry.expect("an entry").path();
+        if path.ends_with(".clyote/samples") || path.ends_with("home") {
+            continue;
+        }
+        if path.is_dir() {
+            found.extend(outside_the_samples(&path));
+        } else {
+            found.push((path.clone(), std::fs::read(path).expect("a file")));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// A sample runs the transform stage into its own folder: a stage with a destination of its own
+/// writes nothing there, and the enrich stage is left out without `--with-enrich`.
+#[test]
+fn a_sample_runs_the_transform_stages_and_writes_no_destination_of_the_pipeline() {
+    let bundle = Bundle::new("sample", "SELECT id, name FROM items", "string", "");
+    let pipeline = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&pipeline).expect("read");
+    let own = bundle.dir.join("marts").display().to_string();
+    let inputs = "    inputs: [{stream: items}]\n";
+    assert!(text.contains(inputs), "{text}");
+    let block = format!(
+        "    destination:\n      manifest: local\n      config:\n        path: {own}\n        format: parquet\n{inputs}"
+    );
+    std::fs::write(&pipeline, text.replace(inputs, &block)).expect("write");
+
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        statuses(&result),
+        [("species-stage", "succeeded")],
+        "{result} {stderr}"
+    );
+    let left_out = result["sample"]["left_out"].to_string();
+    assert!(
+        left_out.contains("species-notes") && left_out.contains("--with-enrich"),
+        "{result}"
+    );
+    assert_eq!(result["sample"]["streams"][0]["rows"], 2, "{result}");
+    assert!(!bundle.dir.join("marts").exists(), "{stderr}");
+    assert!(!bundle.dir.join("data").exists(), "{stderr}");
+    assert_eq!(generate_calls(&bundle.model), 0);
+}
+
+/// With `--with-enrich` the enrich stage calls the model on the sampled rows, and no store of the
+/// Pipeline is made.
+#[test]
+fn a_sample_with_enrich_calls_the_model_on_the_sampled_rows() {
+    let bundle = Bundle::new("sample-enrich", "SELECT id, name FROM items", "string", "");
+    let (code, result, stderr) = sample(&bundle, &["--with-enrich"]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(
+        statuses(&result),
+        [
+            ("species-stage", "succeeded"),
+            ("species-notes", "succeeded")
+        ],
+        "{result} {stderr}"
+    );
+    assert_eq!(generate_calls(&bundle.model), 2, "{result}");
+    assert!(stderr.contains("paid for again by the run"), "{stderr}");
+    assert!(!bundle.dir.join("data").exists(), "{stderr}");
+}
+
+#[test]
+fn a_sample_of_a_pipeline_that_ran_changes_nothing_of_it() {
+    let rows = json!([
+        {"id": 1, "name": "bulbasaur", "updated_at": "2026-06-01T00:00:00Z"},
+        {"id": 2, "name": "ivysaur", "updated_at": "2026-06-02T00:00:00Z"},
+    ]);
+    let bundle = Bundle::answering(
+        "sample-after",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+        vec![rows.clone(), rows],
+    );
+    let (code, result, stderr) = bundle.run("key-1", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let before = outside_the_samples(&bundle.dir);
+
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(result["sample"]["streams"][0]["rows"], 2, "{result}");
+    assert!(
+        outside_the_samples(&bundle.dir) == before,
+        "a file of the project changed"
+    );
+}
+
+/// A failed stage is a failed sample, which offers no stage to run alone.
+#[test]
+fn a_sample_with_a_failed_stage_is_not_kept() {
+    // It plans, and fails on the rows: a name is no integer.
+    let bundle = Bundle::new(
+        "sample-failed",
+        "SELECT id, CAST(name AS BIGINT) AS name FROM items",
+        "integer",
+        "",
+    );
+    let (code, result, stderr) = sample(&bundle, &[]);
+    assert_eq!(code, Some(3), "{result} {stderr}");
+    assert_eq!(result["code"], "CLY-RUN-STAGE-FAILED", "{result}");
+    assert!(result.get("sample").is_none(), "{result}");
+    assert!(
+        stderr.contains("Run the sample again:") && stderr.contains("--sample"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("The extraction committed")
+            && !stderr.contains("clyote run items.species-stage"),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn a_plan_of_a_run_sends_nothing_and_writes_nothing() {
     let bundle = Bundle::new("plan", "SELECT id, name FROM items", "string", "");

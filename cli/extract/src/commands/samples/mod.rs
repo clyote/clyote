@@ -1,2 +1,342 @@
-//! The samples of the command line: the Pipeline `run --sample` runs.
+//! The samples of the command line: `run --sample`, and finding the sample of a Pipeline.
+//!
+//! The rows of a sample go to a store in the sample area ([`clyote_runtime::samples`]). The
+//! Pipeline the run reads is the derived one, held at the path of the real file, so that its
+//! manifests, SQL files, `.env` and `settings.yaml` are those of the project.
+
 mod derive;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use chrono::{TimeDelta, Utc};
+use clyote_core::candidate;
+use clyote_core::commit::{SourceSyncMode, stream_label};
+use clyote_core::execution::ExecutionPlan;
+use clyote_core::product::command::CLI;
+use clyote_core::transform::Tool;
+use clyote_runtime::cancellation::SignalCancellation;
+use clyote_runtime::config_location;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
+use clyote_runtime::result::{self, Console, Process};
+use clyote_runtime::samples::{
+    self as area, Key, PipelineFile, Place, Record, Refusal, StreamCount,
+};
+use clyote_runtime::view;
+use serde_json::Value;
+
+use super::run::{RunArgs, RunHost};
+use super::telemetry::Telemetry;
+
+/// The place and the key of the sample of the Pipeline at `path`: a file, or the bucket address
+/// the Pipeline is read from.
+pub(super) fn of_pipeline(path: &Path) -> Result<(Place, Key), Refusal> {
+    if let Some(address) = bucket_address(path) {
+        let id = Path::new(address)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let key = Key::Config {
+            location: address.to_owned(),
+            id,
+        };
+        return Ok((area::place_of(None)?, key));
+    }
+    // A version of a config location is a temporary folder, new in each process.
+    if let Some(stamp) = config_location::stamp_of(path) {
+        let document = clyote_core::read_document_value(path, "pipeline").unwrap_or_default();
+        let key = Key::Config {
+            location: stamp.location,
+            id: document["id"].as_str().unwrap_or_default().to_owned(),
+        };
+        return Ok((area::place_of(None)?, key));
+    }
+    Ok((
+        area::place_of(Some(path))?,
+        Key::Pipeline(candidate::resolved(path)),
+    ))
+}
+
+fn bucket_address(path: &Path) -> Option<&str> {
+    path.to_str().filter(|text| {
+        ["gs://", "s3://", "az://"]
+            .iter()
+            .any(|scheme| text.starts_with(scheme))
+    })
+}
+
+/// What a sample read of one stream.
+struct Read {
+    key: String,
+    rows: u64,
+    incremental: bool,
+}
+
+thread_local! {
+    static READ: RefCell<Vec<Read>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps what the extraction of a sample read of each selected stream, by stream key.
+pub(super) fn note_read(plan: &ExecutionPlan, read: &BTreeMap<String, u64>) {
+    let streams = plan
+        .selected_stream_descriptors()
+        .into_iter()
+        .map(|stream| Read {
+            rows: read.get(&stream.stream_key).copied().unwrap_or(0),
+            incremental: stream.source_mode == SourceSyncMode::Incremental,
+            key: stream.stream_key,
+        })
+        .collect();
+    READ.with(|last| *last.borrow_mut() = streams);
+}
+
+fn take_noted() -> Vec<Read> {
+    READ.with(|last| std::mem::take(&mut *last.borrow_mut()))
+}
+
+/// `run --sample`: the Pipeline of `args` into a new sample, which takes the place of the former
+/// one only when the whole run succeeds.
+pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
+    let json = args.json;
+    let path = match super::selected_pipeline(args.pipeline.as_deref()) {
+        Ok(path) => path,
+        Err(failure) => return invalid(json, Some(failure)),
+    };
+    args.pipeline = Some(path.clone());
+    let read = candidate::read(&path).ok().and_then(|bytes| {
+        let document = clyote_core::parse_config_yaml(&bytes).ok()?;
+        Some((bytes, document))
+    });
+    let Some((original, document)) = read else {
+        return invalid(json, super::load_selected_pipeline(Some(&path)).err());
+    };
+    // The pin names the file as it is written; the run is held to the derived one.
+    let pin = super::configured_pipeline_digest();
+    if !super::pipeline_digest_matches(&clyote_core::digest::sha256_hex(&original), pin.as_deref())
+    {
+        return result::start_failed(
+            &mut Process,
+            json,
+            None,
+            None,
+            "CLY-RUN-PIPELINE-CONFIG-MISMATCH",
+            None,
+        );
+    }
+    let shown = args.shown_pipeline.clone().unwrap_or_else(|| path.clone());
+    let (place, key) = match of_pipeline(&shown) {
+        Ok(named) => named,
+        Err(refusal) => return refused(&refusal, json),
+    };
+    area::sweep(&place);
+    let writing = match area::begin(&place, &key) {
+        Ok(writing) => writing,
+        Err(refusal) => return refused(&refusal, json),
+    };
+    let store = writing.store();
+    let derived = match derive::derive(&document, &store, args.with_enrich) {
+        Ok(derived) => derived,
+        Err(message) => return refused(&Refusal::new(area::UNSAFE, message), json),
+    };
+    // A check of its own, which does not trust the derivation.
+    if let Err(refusal) = area::only_writes_in(&derived.document, &store) {
+        return refused(&refusal, json);
+    }
+    let Ok(bytes) = serde_json::to_vec_pretty(&derived.document) else {
+        let message = "The Pipeline of the sample cannot be written.";
+        return refused(&Refusal::new(area::UNSAFE, message), json);
+    };
+    let _held = candidate::hold([(path.clone(), bytes.clone())]);
+    if let Some(refusal) = in_place(&document, &path, &shown) {
+        return refused(&refusal, json);
+    }
+    if let Err(refusal) = writing.save_documents(&path, &bytes, &[]) {
+        return refused(&refusal, json);
+    }
+    if args.with_enrich && derived.document.get("enrich").is_some() {
+        eprintln!(
+            "A sample keeps its own answers of the model: the rows paid for here are paid for again by the run."
+        );
+    }
+    args.sample_folder = Some(writing.folder().to_path_buf());
+    let host = RunHost {
+        cancellation: &SignalCancellation,
+        telemetry,
+        pipeline_pin: pin.map(|_| clyote_core::digest::sha256_hex(&bytes)),
+        runs_sharing: 1,
+        request_observer: None,
+        process_context: true,
+        service: None,
+    };
+    let _ = take_noted();
+    let _ = clyote_core::run_progress::take_cut();
+    let mut answer = Answer {
+        held: json,
+        lines: Vec::new(),
+    };
+    let code = super::run::execute(&args, &mut answer, &host);
+    if code != EXIT_SUCCESS {
+        answer.print(None);
+        if !json {
+            eprintln!("The sample was not kept. A sample made before stays as it was.");
+        }
+        return code;
+    }
+    let cut = clyote_core::run_progress::take_cut();
+    let noted = take_noted();
+    let pages = args.pages.unwrap_or(1);
+    let a_file_that_stays =
+        args.shown_pipeline.is_none() && config_location::stamp_of(&path).is_none();
+    let record = Record {
+        read_at: Utc::now(),
+        pages,
+        streams: noted
+            .iter()
+            .map(|stream| StreamCount {
+                name: stream_label(&stream.key),
+                rows: stream.rows,
+                complete: !cut.contains(&stream.key),
+            })
+            .collect(),
+        left_out: derived
+            .left_out
+            .iter()
+            .map(derive::LeftOut::sentence)
+            .collect(),
+        pipeline: a_file_that_stays.then(|| PipelineFile::of(&path, &original)),
+        ..Record::default()
+    };
+    let line = record.line();
+    let said = record.to_json();
+    let left_out = record.left_out.clone();
+    let table = noted.first().map(|stream| stream_label(&stream.key));
+    let until = record.read_at + TimeDelta::days(i64::from(place.keep_days));
+    let incremental = noted.iter().any(|stream| stream.incremental);
+    if let Err(refusal) = writing.finish(record) {
+        answer.print(None);
+        refusal.say(json);
+        return EXIT_RUN_FAILED;
+    }
+    area::sweep(&place);
+    if json {
+        answer.print(Some(said));
+        return EXIT_SUCCESS;
+    }
+    Process.out(&line);
+    for sentence in &left_out {
+        Process.out(sentence);
+    }
+    if incremental {
+        Process.out("Incremental streams were read from their start, not from the saved position.");
+    }
+    Process.out(&format!(
+        "The rows are in {}, until {}. The destination of the Pipeline was not written to.",
+        store.display(),
+        until.format("%Y-%m-%d")
+    ));
+    if let Some(table) = table {
+        let next = query_command(&shown, &table);
+        if view::steps_on_stdout() {
+            Process.out(&view::next_block(&next));
+        } else {
+            Process.out(&format!("Next: {next}"));
+        }
+    }
+    EXIT_SUCCESS
+}
+
+/// The command that asks the sample of the Pipeline at `pipeline` for the first rows of the
+/// stream `label`: the table has the name of the stream.
+fn query_command(pipeline: &Path, label: &str) -> String {
+    let table = label.rsplit('/').next().unwrap_or(label);
+    let pipeline = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(pipeline));
+    let plain = table.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
+        && table
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if plain {
+        format!("{CLI} query {pipeline} --sample \"SELECT * FROM {table} LIMIT 10\"")
+    } else {
+        let table = table.replace('"', "\"\"").replace('\'', "'\\''");
+        format!("{CLI} query {pipeline} --sample 'SELECT * FROM \"{table}\" LIMIT 10'")
+    }
+}
+
+/// The refusal of a Pipeline whose stages read a `view` or `files` source whole.
+fn in_place(document: &Value, path: &Path, shown: &Path) -> Option<Refusal> {
+    let stage = Tool::ALL
+        .into_iter()
+        .flat_map(|tool| clyote_core::transform::stages(document, tool))
+        .map(|entry| entry.id.to_owned())
+        .next()?;
+    let source = super::load_selected_pipeline(Some(path)).ok()?.source_type;
+    if !matches!(source.as_str(), "view" | "files") {
+        return None;
+    }
+    let pipeline = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(shown));
+    Some(Refusal::new(
+        area::IN_PLACE,
+        format!(
+            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} sample {pipeline}.{stage}` shows what a stage gives."
+        ),
+    ))
+}
+
+fn invalid(json: bool, failure: Option<clyote_core::ValidationFailure>) -> u8 {
+    result::start_failed(
+        &mut Process,
+        json,
+        None,
+        None,
+        "configuration_invalid",
+        failure,
+    )
+}
+
+fn refused(refusal: &Refusal, json: bool) -> u8 {
+    refusal.say(json);
+    EXIT_NOT_STARTED
+}
+
+/// The output of the run. With `--json` standard output is held, so that the key `sample` joins
+/// the object of the run once the sample is finished.
+struct Answer {
+    held: bool,
+    lines: Vec<String>,
+}
+
+impl Console for Answer {
+    fn out(&mut self, line: &str) {
+        if self.held {
+            self.lines.push(line.to_owned());
+        } else {
+            Process.out(line);
+        }
+    }
+
+    fn err(&mut self, line: &str) {
+        Process.err(line);
+    }
+
+    fn err_raw(&mut self, text: &str) {
+        Process.err_raw(text);
+    }
+}
+
+impl Answer {
+    /// Prints what was held, with `sample` in the last line, the object of the run.
+    fn print(&mut self, sample: Option<Value>) {
+        let mut lines = std::mem::take(&mut self.lines);
+        if let Some(sample) = sample
+            && let Some(last) = lines.last_mut()
+            && let Ok(Value::Object(mut object)) = serde_json::from_str(last)
+        {
+            object.insert("sample".to_owned(), sample);
+            *last = Value::Object(object).to_string();
+        }
+        for line in lines {
+            Process.out(&line);
+        }
+    }
+}
