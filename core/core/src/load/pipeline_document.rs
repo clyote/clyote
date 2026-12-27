@@ -19,8 +19,8 @@ use crate::documents::{
 use crate::sources::SourceType;
 use needs_destination::require_destination;
 pub use one_stream::load_pipeline_stream_for_source;
+use stage::check_stage_destinations;
 pub use stage::load_stage;
-use stage::{check_stage_destinations, stage_destination, stage_home};
 
 /// How much of the source a load compiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
