@@ -138,7 +138,8 @@ fn a_table_folder_of_a_destination_without_a_path_that_cannot_be_written_is_name
     let staged = json!({"path": store, "data_root": root, "layout": "staging"});
     let staged = destination_reason("local", &staged, false);
     mode(&table, 0o755);
-    assert_eq!(staged, None);
+    // `layout: staging` no longer keeps the tables out of the folder.
+    assert_eq!(staged, reason);
     if locked {
         assert_eq!(
             reason,

@@ -649,10 +649,17 @@ fn a_stage_table_published_before_stays_where_it_is() {
         assert!(publish(&folder).is_ok());
         commit_one(&folder, "r2", false);
         publish_table(&folder, &home(&[])).unwrap();
-        for number in 0..2 {
-            let file = format!("{area}/shop/orders/part-0000000{number}.csv");
-            assert!(folder.0.join(&file).is_file(), "{file}");
-        }
+        let files = fs::read_dir(folder.0.join(format!("{area}/shop/orders")))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != OWNER_FILE)
+            .map(|name| by_number(&name))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(
+            files.into_iter().collect::<Vec<_>>(),
+            ["part-00000000.csv", "part-00000001.csv"],
+            "{area}"
+        );
         assert!(!folder.0.join("data/store").exists(), "{area}");
     }
 }

@@ -1843,7 +1843,7 @@ mod compaction_tests {
         ] {
             ObjectPort::put(&mut store, &object, bytes.to_vec(), T).unwrap();
         }
-        let merged = b"backfill-1|r1-0|r1-1|hashed-2";
+        let merged = b"r1-0|r1-1|backfill-1|hashed-2";
         let done = compact(&mut store, "2026-11-19").unwrap();
         assert_eq!(
             done,

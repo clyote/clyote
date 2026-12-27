@@ -288,8 +288,14 @@ where
         mut files,
         base,
     } = day;
-    // Name order: the merge is deterministic, so a re-run of the same files writes the same bytes.
-    files.sort_by(|a, b| a.path.cmp(&b.path));
+    // The output of an earlier compaction of the day first, then name order: the merge is
+    // deterministic, so a re-run of the same files writes the same bytes.
+    files.sort_by_cached_key(|file| {
+        (
+            !is_compacted_name(stream_prefix, &file.path),
+            file.path.clone(),
+        )
+    });
     let budget = usize::try_from(limits.max_day_bytes).unwrap_or(usize::MAX);
     let mut inputs = Vec::with_capacity(files.len());
     let mut total = 0_u64;

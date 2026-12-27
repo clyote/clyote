@@ -612,14 +612,14 @@ pub fn registered(destination_type: &str) -> Option<Arc<DestinationRegistration>
 
 /// Whether the committed tables of `destination` are written as plain files in data folders:
 /// always for a type that publishes them ([`DestinationContract::publishes_data_folders`]),
-/// whatever its `layout` says of the two values it may hold, except beside `table: iceberg`, whose
+/// whatever its `layout` says of the two values it may hold, except beside a table format, whose
 /// table already makes the rows readable. `layout: flat_parts` asks for it on any document.
 pub fn declares_data_folders(destination: &Value) -> bool {
     let text = |field: &str| destination.get(field).and_then(Value::as_str);
     match text("layout") {
         Some("flat_parts") => true,
         None | Some("staging") => {
-            text("table") != Some("iceberg")
+            matches!(text("table"), None | Some("files"))
                 && text("type")
                     .and_then(registered)
                     .is_some_and(|found| found.contract.publishes_data_folders())
