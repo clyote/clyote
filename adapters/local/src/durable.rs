@@ -293,7 +293,7 @@ mod tests {
         let mut writer = LocalObjectStore::new(path.clone()).unwrap();
         let mut reader = independent_reader(&path);
         let timeout = Duration::from_secs(2);
-        let marker = path.join(".clyote-unsynced");
+        let marker = path.join("_clyote/.clyote-unsynced");
         std::os::unix::fs::symlink(&marker, &marker).unwrap();
         super::FAIL_OBJECT_DIRECTORY_SYNCS.with(|remaining| remaining.set(2));
         let write = writer.compare_and_swap("pointer", None, b"visible".to_vec(), timeout);
@@ -310,7 +310,7 @@ mod tests {
     }
 
     fn marker_path(path: &std::path::Path) -> std::path::PathBuf {
-        path.join(".clyote-unsynced")
+        path.join("_clyote/.clyote-unsynced")
     }
 
     fn fail_syncs(count: usize) {
@@ -360,7 +360,7 @@ mod tests {
         std::fs::write(marker.join("stuck"), b"").unwrap();
         let write = writer.compare_and_swap("pointer", None, b"x".to_vec(), Duration::from_secs(2));
         let read = reader.read("pointer", Duration::from_secs(2));
-        let objects = std::fs::read_dir(path.join("objects"))
+        let objects = std::fs::read_dir(path.join("_clyote/objects"))
             .unwrap()
             .filter(|entry| {
                 !entry

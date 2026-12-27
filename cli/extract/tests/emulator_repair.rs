@@ -602,7 +602,7 @@ fn get_object(kind: StoreKind, endpoint: &str, bucket: &str, name: &str) -> Vec<
 /// and the body. A file that starts with a dot is the leftover of an interrupted write, not an object.
 fn local_objects(root: &str) -> BTreeMap<String, Vec<u8>> {
     let mut objects = BTreeMap::new();
-    let Ok(entries) = fs::read_dir(PathBuf::from(root).join("objects")) else {
+    let Ok(entries) = fs::read_dir(PathBuf::from(root).join("_clyote/objects")) else {
         return objects;
     };
     for entry in entries.flatten() {

@@ -100,7 +100,7 @@ impl Workspace {
     fn object_file(&self, name: &str) -> PathBuf {
         use sha2::Digest;
         self.store()
-            .join("objects")
+            .join("_clyote/objects")
             .join(hex::encode(sha2::Sha256::digest(name.as_bytes())))
     }
 

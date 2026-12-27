@@ -26,7 +26,7 @@ impl Store {
     /// header of generation (u64), name length (u32) and body length (u64), big-endian.
     pub fn local(root: &Path) -> Self {
         let mut objects = BTreeMap::new();
-        if let Ok(entries) = std::fs::read_dir(root.join("objects")) {
+        if let Ok(entries) = std::fs::read_dir(root.join("_clyote/objects")) {
             for entry in entries.flatten() {
                 // The temporary file of a write that was killed before its rename (`.clyote-tmp`)
                 // is complete and carries the name of the object it was to replace, but it is not

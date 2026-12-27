@@ -24,7 +24,11 @@ const MAX_DEPTH: usize = 16;
 /// extension: the record of the version lists it.
 pub(super) const PUBLISHED: &str = "manifests/official/";
 /// The folders where a local destination keeps rows and state.
-const STATE_FOLDERS: [&str; 2] = ["control", "data"];
+const STATE_FOLDERS: [&str; 3] = [
+    "control",
+    "data",
+    clyote_core::commit::hidden_area::HIDDEN_AREA,
+];
 
 const HIDDEN: &str = "hidden";
 const STATE: &str = "data or state";

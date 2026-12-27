@@ -39,7 +39,7 @@ fn output_pipeline(pipeline: &str) -> String {
 /// The object file of the control record `path` in a local destination.
 fn control_file(destination: &Path, path: &str) -> PathBuf {
     destination
-        .join("objects")
+        .join("_clyote/objects")
         .join(clyote_core::digest::sha256_hex(path))
 }
 

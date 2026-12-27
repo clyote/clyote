@@ -838,7 +838,7 @@ fn corrupted_object_is_detected_and_nothing_is_reported_exported() {
     let object_ref = &pointer.streams[r#"[null,"alpha"]"#].objects[0];
     let object_file = fixture
         .store_dir()
-        .join("objects")
+        .join("_clyote/objects")
         .join(clyote_core::digest::sha256_hex(&object_ref.path));
     let mut raw = fs::read(&object_file).unwrap();
     let last = raw.len() - 1;

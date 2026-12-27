@@ -197,7 +197,7 @@ config_schema:
       type: boolean
     layout:
       default: flat_parts
-      description: "Leave it out. After each commit the committed rows are also written as plain files to <prefix>/data/<source>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything. A table already published under raw/ stays there. Not done for table: iceberg."
+      description: "Leave it out. After each commit the committed rows are also written as plain files to <prefix>/data/raw/<source>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything. A table already published under raw/ stays there. Not done for table: iceberg."
       enum:
         - staging
         - flat_parts

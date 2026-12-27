@@ -89,6 +89,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
+use clyote_core::commit::hidden_area::HIDDEN_AREA;
 use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, ListedObject, MAX_POINTER_BYTES, ObjectRef,
     StagedListing, VersionedObject,
@@ -123,10 +124,28 @@ fn failure(_: io::Error) -> CommitError {
     CommitError::StoreFailure
 }
 
+/// The directory that holds the store of the directory `root`: the hidden area below it,
+/// beside the `data/` a person reads. `root` itself holds the store when it lies inside a hidden
+/// area already, or when an earlier release put one at its top: that store goes on where it is.
+#[must_use]
+pub fn store_dir(root: &Path) -> PathBuf {
+    let inside = root
+        .components()
+        .any(|part| part.as_os_str() == HIDDEN_AREA);
+    if inside || root.join(OBJECTS_DIR).is_dir() {
+        root.to_path_buf()
+    } else {
+        root.join(HIDDEN_AREA)
+    }
+}
+
 /// A directory shared by every local store handle, in this process or another, on one machine.
 #[derive(Clone, Debug)]
 pub struct LocalObjectStore {
+    /// The directory the store was opened for: the tables and the landed files lie below it.
     root: PathBuf,
+    /// Where the store's own files are: [`store_dir`] of the root.
+    dir: PathBuf,
     /// Where raw files land, when that is not the store's own directory.
     files_root: Option<PathBuf>,
     /// Whether a write may create the lock file. A store opened for reading creates nothing.
@@ -156,11 +175,13 @@ impl LocalObjectStore {
         if !cfg!(unix) || !root.is_absolute() {
             return Err(CommitError::StoreFailure);
         }
-        let objects = root.join(OBJECTS_DIR);
+        let dir = store_dir(&root);
+        let objects = dir.join(OBJECTS_DIR);
         durable::require_inside_home(&objects).map_err(failure)?;
         durable::create_dir_all_durable(&objects).map_err(failure)?;
         let store = Self {
             root,
+            dir,
             files_root: None,
             writable: true,
             objects_need_sync: Arc::default(),
@@ -179,6 +200,7 @@ impl LocalObjectStore {
             return Err(CommitError::StoreFailure);
         }
         Ok(Self {
+            dir: store_dir(&root),
             root,
             files_root: None,
             writable: false,
@@ -232,7 +254,7 @@ impl LocalObjectStore {
     }
 
     fn objects_dir(&self) -> PathBuf {
-        self.root.join(OBJECTS_DIR)
+        self.dir.join(OBJECTS_DIR)
     }
 
     fn object_file_name(path: &str) -> String {
@@ -252,7 +274,7 @@ impl LocalObjectStore {
     /// that holds it removes its own leftovers first.
     fn remove_leftovers(&self) {
         if let Ok(Some(_guard)) = self.try_lock() {
-            durable::remove_quietly(&self.root.join(TEMPORARY), durable::step::LEFTOVER_REMOVE);
+            durable::remove_quietly(&self.dir.join(TEMPORARY), durable::step::LEFTOVER_REMOVE);
             durable::remove_quietly(
                 &self.objects_dir().join(TEMPORARY),
                 durable::step::LEFTOVER_REMOVE,
@@ -268,7 +290,7 @@ impl LocalObjectStore {
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.root.join(LOCK_FILE))
+            .open(self.dir.join(LOCK_FILE))
             .map_err(failure)?;
         match lock.try_lock() {
             Ok(()) => Ok(Some(Guard { _lock: lock })),
@@ -351,7 +373,7 @@ impl LocalObjectStore {
 
     /// The next unused generation, durable before it is returned. Called under the lock.
     fn allocate_generation(&self, current: Option<u64>) -> Result<u64, CommitError> {
-        let last = match fs::read(self.root.join(COUNTER_FILE)) {
+        let last = match fs::read(self.dir.join(COUNTER_FILE)) {
             Ok(bytes) => {
                 u64::from_be_bytes(bytes.try_into().map_err(|_| CommitError::StoreFailure)?)
             }
@@ -378,7 +400,7 @@ impl LocalObjectStore {
             return Err(CommitError::StoreFailure);
         }
         let next = last.checked_add(1).ok_or(CommitError::StoreFailure)?;
-        durable::replace_file(&self.root, COUNTER_FILE, TEMPORARY, |file| {
+        durable::replace_file(&self.dir, COUNTER_FILE, TEMPORARY, |file| {
             file.write_all(&next.to_be_bytes())
         })
         .map_err(failure)?;
@@ -392,7 +414,7 @@ impl LocalObjectStore {
         // The marker is durable, file and directory entry, before the rename can happen: a handle
         // that sees the new object also sees the marker. A marker that cannot be made durable
         // stops the write before it changes anything.
-        durable::replace_file(&self.root, UNSYNCED_MARKER, TEMPORARY, |_| Ok(()))
+        durable::replace_file(&self.dir, UNSYNCED_MARKER, TEMPORARY, |_| Ok(()))
             .map_err(failure)?;
         let name_bytes = u32::try_from(path.len()).map_err(|_| CommitError::StoreFailure)?;
         let replacement = durable::replace_file(
@@ -416,7 +438,7 @@ impl LocalObjectStore {
             .store(replacement.is_err(), Ordering::Release);
         if replacement.is_ok() {
             durable::remove_quietly(
-                &self.root.join(UNSYNCED_MARKER),
+                &self.dir.join(UNSYNCED_MARKER),
                 durable::step::MARKER_REMOVE,
             );
         }
@@ -473,7 +495,7 @@ impl LocalObjectStore {
     /// under the lock the caller holds: sync, then remove the marker. A failed sync, or a marker
     /// that cannot be looked up or removed, fails closed.
     fn recover_unsynced(&self) -> Result<(), CommitError> {
-        let marker = self.root.join(UNSYNCED_MARKER);
+        let marker = self.dir.join(UNSYNCED_MARKER);
         let flagged = self.objects_need_sync.load(Ordering::Acquire);
         if !flagged && !durable::present(&marker).map_err(failure)? {
             return Ok(());
@@ -492,7 +514,7 @@ impl LocalObjectStore {
     /// clears the marker, under the lock, so a replacement that fails right after cannot lose its
     /// marker. A read-only handle leaves the marker for a writer.
     fn confirm_durable(&self) -> Result<(), CommitError> {
-        let marker = self.root.join(UNSYNCED_MARKER);
+        let marker = self.dir.join(UNSYNCED_MARKER);
         let flagged = self.objects_need_sync.swap(false, Ordering::AcqRel);
         let marked = match durable::present(&marker) {
             Ok(marked) => marked,

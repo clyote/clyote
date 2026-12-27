@@ -451,7 +451,7 @@
             }
           },
           "raw_name": {
-            "description": "Optional. The stream's folder below data/<source>/ (below raw/ for what is already published there), and of its landed files below raw/<raw_path>/_files/ (data/<raw_path>/_files/ in a local destination without path). Default: the stream's name. The manifest's stream name does not change.",
+            "description": "Optional. The stream's folder below data/raw/<source>/, and of its landed files below data/raw/<source>/_files/; a table already published stays where it is. Default: the stream's name. The manifest's stream name does not change.",
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
@@ -838,7 +838,7 @@
           "type": "string"
         },
         "raw_path": {
-          "description": "Optional, gcs and local. The folder below data/ this pipeline publishes under (below raw/ for what is already published there) and lands files under (raw/<raw_path>/_files/, or data/<raw_path>/_files/ in a local destination without path). Default: the tables in data/<source>/, the landed files under the pipeline id.",
+          "description": "Optional, gcs and local. The folder this pipeline publishes under, below data/raw/, and lands files under. Default: the source's name. A table already published stays where it is.",
           "type": "string",
           "minLength": 1,
           "maxLength": 128,

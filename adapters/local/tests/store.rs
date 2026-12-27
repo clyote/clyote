@@ -82,7 +82,7 @@ fn new_creates_the_directory_tree_and_a_reader_creates_nothing() {
     let dir = Dir::new();
     let nested = dir.0.join("a/b/c");
     let mut store = LocalObjectStore::new(nested.clone()).unwrap();
-    assert!(nested.join("objects").is_dir());
+    assert!(nested.join("_clyote/objects").is_dir());
     store.create_immutable("x", b"1".to_vec(), TIMEOUT).unwrap();
 
     let reader_root = dir.0.join("reader");
@@ -157,11 +157,11 @@ fn crash_leftovers_are_ignored_and_then_cleaned() {
         .create_immutable("kept", b"whole".to_vec(), TIMEOUT)
         .unwrap();
     // A crash between creating the temporary file and renaming it leaves these behind.
-    let object_leftover = dir.root().join("objects/.clyote-tmp");
-    let root_leftover = dir.root().join(".clyote-tmp");
+    let object_leftover = dir.root().join("_clyote/objects/.clyote-tmp");
+    let root_leftover = dir.root().join("_clyote/.clyote-tmp");
     fs::write(&object_leftover, b"partial object").unwrap();
     fs::write(&root_leftover, b"par").unwrap();
-    fs::write(dir.root().join("objects/.DS_Store"), b"finder").unwrap();
+    fs::write(dir.root().join("_clyote/objects/.DS_Store"), b"finder").unwrap();
     assert_eq!(store.read(".clyote-tmp", TIMEOUT), Ok(None));
     let listed = clyote_local::LocalObjectStore::list(&store, "", TIMEOUT).unwrap();
     assert_eq!(listed.len(), 1, "a leftover is never an object");
@@ -189,7 +189,7 @@ fn a_torn_object_file_is_a_failure_and_never_a_value() {
     store
         .create_immutable("o", b"payload".to_vec(), TIMEOUT)
         .unwrap();
-    let file = fs::read_dir(dir.root().join("objects"))
+    let file = fs::read_dir(dir.root().join("_clyote/objects"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .find(|path| !path.file_name().unwrap().to_string_lossy().starts_with('.'))
@@ -212,27 +212,31 @@ fn a_lost_counter_is_refused_and_a_gap_is_harmless() {
     let mut store = dir.store();
     let first = store.create_immutable("a", b"1".to_vec(), TIMEOUT).unwrap();
     // A crash after the counter was persisted and before the object was written leaves a gap.
-    fs::write(dir.root().join("generation"), (first + 50).to_be_bytes()).unwrap();
+    fs::write(
+        dir.root().join("_clyote/generation"),
+        (first + 50).to_be_bytes(),
+    )
+    .unwrap();
     let second = store.create_immutable("b", b"2".to_vec(), TIMEOUT).unwrap();
     assert_eq!(second, first + 51);
     assert!(
         matches!(store.compare_and_swap("a", Some(first), b"3".to_vec(), TIMEOUT), Ok(CasResult::Written { generation }) if generation > second)
     );
     // Without its counter a store holding objects could hand out a number a caller still holds.
-    fs::remove_file(dir.root().join("generation")).unwrap();
+    fs::remove_file(dir.root().join("_clyote/generation")).unwrap();
     assert_eq!(
         store.create_immutable("c", b"3".to_vec(), TIMEOUT),
         Err(CommitError::StoreFailure)
     );
     // A counter behind the object it would replace is refused, and left as it was.
-    fs::write(dir.root().join("generation"), 1u64.to_be_bytes()).unwrap();
+    fs::write(dir.root().join("_clyote/generation"), 1u64.to_be_bytes()).unwrap();
     let current = store.read("a", TIMEOUT).unwrap().unwrap();
     assert_eq!(
         store.compare_and_swap("a", Some(current.generation), b"4".to_vec(), TIMEOUT),
         Err(CommitError::StoreFailure)
     );
     assert_eq!(
-        fs::read(dir.root().join("generation")).unwrap(),
+        fs::read(dir.root().join("_clyote/generation")).unwrap(),
         1u64.to_be_bytes()
     );
     assert_eq!(store.read("a", TIMEOUT).unwrap().unwrap().bytes, b"3");
@@ -388,7 +392,7 @@ fn child_worker() {
                 .unwrap();
             let lock = fs::OpenOptions::new()
                 .write(true)
-                .open(store.root().join("lock"))
+                .open(store.root().join("_clyote/lock"))
                 .unwrap();
             lock.lock().unwrap();
             fs::write(results.join("holding"), b"").unwrap();
@@ -593,7 +597,7 @@ fn listing_is_bounded_and_refuses_files_the_store_did_not_write() {
         "ordered by name"
     );
     assert!(listed.iter().all(|object| object.generation > 0));
-    fs::write(dir.root().join("objects/not-an-object"), b"x").unwrap();
+    fs::write(dir.root().join("_clyote/objects/not-an-object"), b"x").unwrap();
     assert!(clyote_local::LocalObjectStore::list(&store, "", TIMEOUT).is_err());
 }
 
@@ -676,4 +680,27 @@ fn the_port_lists_with_sizes_and_deletes_one_exact_generation() {
             .len(),
         1
     );
+}
+
+/// A directory with a store at its top, as an earlier release made it, goes on there; a new one
+/// keeps its files in the hidden area.
+#[test]
+fn a_store_an_earlier_release_made_at_the_top_goes_on_there() {
+    let dir = Dir::new("top-store");
+    let old = dir.0.join("old");
+    fs::create_dir_all(old.join("objects")).unwrap();
+    let mut store = LocalObjectStore::new(old.clone()).unwrap();
+    store
+        .compare_and_swap("pointer", None, b"x".to_vec(), TIMEOUT)
+        .unwrap();
+    assert!(old.join("generation").is_file());
+    assert!(!old.join("_clyote").exists());
+
+    let new = dir.0.join("new");
+    let mut store = LocalObjectStore::new(new.clone()).unwrap();
+    store
+        .compare_and_swap("pointer", None, b"x".to_vec(), TIMEOUT)
+        .unwrap();
+    assert!(new.join("_clyote/generation").is_file());
+    assert!(!new.join("objects").exists());
 }

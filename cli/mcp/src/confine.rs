@@ -3,6 +3,7 @@
 //! links are followed.
 use std::path::{Component, Path, PathBuf};
 
+use clyote_core::commit::hidden_area::HIDDEN_AREA;
 use clyote_core::home::Folders;
 use serde_json::Value;
 
@@ -641,9 +642,9 @@ impl Workdir {
         Ok(())
     }
 
-    /// The root a local destination without a `path` keeps `control/` and `data/` in, for a
+    /// The root a local destination without a `path` keeps `_clyote/` and `data/` in, for a
     /// Pipeline document in `directory`. It is refused unless it is inside the working directory
-    /// and holds no link in those two folders.
+    /// and holds no link in those folders.
     pub(crate) fn derived_root(
         &self,
         directory: &Path,
@@ -663,21 +664,35 @@ impl Workdir {
                 self.inside(&self.root, text, argument).ok()
             })
             .ok_or_else(outside)?;
-        for area in ["control", "data"] {
+        for area in ["control", "data", HIDDEN_AREA] {
             let folder = self.inside(&root, area, argument)?;
             if holds_link(&root.join(area)) || holds_link(&folder) {
                 return Err(Refusal::new(
                     PATH_OUTSIDE,
                     argument,
-                    "The control/ or data/ folder of the project holds a link or cannot be read.",
+                    "The _clyote/, control/ or data/ folder of the project holds a link or cannot be read.",
                 ));
             }
         }
         Ok(root)
     }
 
-    /// The local adapter opens these store internals underneath the directory named in a document.
+    /// The store of a directory a document names is at its top, or in its hidden area.
     fn local_store(&self, root: &Path, argument: &str) -> Result<(), Refusal> {
+        let hidden = root.join(HIDDEN_AREA);
+        if holds_link(&hidden) {
+            return Err(Refusal::new(
+                PATH_OUTSIDE,
+                argument,
+                "A local store contains a link or an unreadable internal path.",
+            ));
+        }
+        self.store_internals(root, argument)?;
+        self.store_internals(&hidden, argument)
+    }
+
+    /// The local adapter opens these store internals underneath the directory named in a document.
+    fn store_internals(&self, root: &Path, argument: &str) -> Result<(), Refusal> {
         let invalid = || {
             Refusal::new(
                 PATH_OUTSIDE,

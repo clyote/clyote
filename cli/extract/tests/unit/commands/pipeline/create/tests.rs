@@ -989,7 +989,7 @@ fn without_a_terminal_the_values_the_destination_suggests_are_taken_and_written(
     // A local destination needs no path: it keeps its folders in the project.
     assert!(!pipeline.contains("path:"), "{pipeline}");
     let ignored = std::fs::read_to_string(bundle.0.join(".gitignore")).unwrap();
-    for line in ["/control/", "/data/"] {
+    for line in ["/_clyote/", "/data/"] {
         assert!(ignored.lines().any(|held| held == line), "{ignored}");
     }
     // A full refresh replaces the rows: appending it would add them all again each run.

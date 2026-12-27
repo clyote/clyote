@@ -299,7 +299,7 @@ fn a_destination_without_a_path_writes_control_and_data_in_the_project() {
         .expect("the Pipeline is in pipelines/")
         .canonicalize()
         .unwrap();
-    assert!(project.join("control/local-test/objects").is_dir());
+    assert!(project.join("_clyote/control/local-test/objects").is_dir());
     assert_eq!(
         table_files(&project.join("data/raw/source/items")),
         ["part-00000000.parquet"],
@@ -370,7 +370,7 @@ fn a_table_follows_the_commit_and_the_next_run_repairs_it() {
         command.env("CLYOTE_TEST_ABORT_AT", "before_flat_parts");
     });
     assert!(!output.status.success(), "{}", rendered(&output));
-    assert!(root.join("control/local-test/objects").is_dir());
+    assert!(root.join("_clyote/control/local-test/objects").is_dir());
     assert!(table_files(&table).is_empty(), "{}", rendered(&output));
 
     succeeded(&run_documents(&documents, configured));
@@ -560,7 +560,7 @@ fn destination_check_creates_the_directory_and_refuses_one_it_cannot_use() {
     };
     let output = run(&store);
     assert!(output.status.success(), "{}", rendered(&output));
-    assert!(store.join("objects").is_dir());
+    assert!(store.join("_clyote/objects").is_dir());
     // A path below a file cannot be a directory.
     let file = workspace.write("file", "x");
     let output = run(&file.join("store"));
@@ -924,7 +924,7 @@ fn raw_then_derived_on_a_laptop_with_no_cloud_account() {
             "{output}"
         );
     }
-    assert!(workspace.raw().join("objects").is_dir());
+    assert!(workspace.raw().join("_clyote/objects").is_dir());
     let requests = api.request_count();
     assert_eq!(requests, 1);
 
@@ -1530,9 +1530,11 @@ mod over_the_limits {
         }
 
         fn store(&self) -> LocalObjectStore {
-            LocalObjectStore::open_existing_writable(self.root().join("control").join(PIPELINE))
-                .expect("open the store")
-                .expect("a store")
+            LocalObjectStore::open_existing_writable(
+                self.root().join("_clyote/control").join(PIPELINE),
+            )
+            .expect("open the store")
+            .expect("a store")
         }
 
         /// The files of the committed view.
@@ -1547,7 +1549,7 @@ mod over_the_limits {
         /// The rows of the committed view, by key.
         fn rows(&self) -> Vec<(i64, String)> {
             let rows = view_rows(
-                &self.root().join("control").join(PIPELINE),
+                &self.root().join("_clyote/control").join(PIPELINE),
                 PIPELINE,
                 "items",
                 DestinationFormat::Parquet,

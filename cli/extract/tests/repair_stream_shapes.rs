@@ -403,7 +403,7 @@ fn parse_local_object(bytes: &[u8]) -> Option<(String, i64, Vec<u8>)> {
 /// The objects of a `local` destination directory, by name: one file each under `objects/`.
 fn local_objects(root: &Path) -> BTreeMap<String, (i64, Vec<u8>)> {
     let mut objects = BTreeMap::new();
-    if let Ok(entries) = fs::read_dir(root.join("objects")) {
+    if let Ok(entries) = fs::read_dir(root.join("_clyote/objects")) {
         for entry in entries.flatten() {
             // A file that starts with a dot is a write that never reached its rename.
             if entry.file_name().to_string_lossy().starts_with('.') {
@@ -460,7 +460,7 @@ impl Local {
     /// Overwrites the bytes of the object `name` with zeros of the same length, so that a read of
     /// it fails. Returns its file and what the file held.
     fn damage(&self, name: &str) -> (PathBuf, Vec<u8>) {
-        for entry in fs::read_dir(self.dir.join("objects"))
+        for entry in fs::read_dir(self.dir.join("_clyote/objects"))
             .expect("the objects")
             .flatten()
         {

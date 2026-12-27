@@ -482,7 +482,7 @@ fn result(output: &Output) -> Value {
 #[cfg(feature = "localfs")]
 fn local_committed_values(store: &Path) -> Vec<u64> {
     let mut values = Vec::new();
-    let objects_dir = store.join("objects");
+    let objects_dir = store.join("_clyote/objects");
     if !objects_dir.is_dir() {
         return values;
     }
@@ -528,7 +528,7 @@ fn pointer_token(bytes: &[u8]) -> Option<String> {
 
 #[cfg(feature = "localfs")]
 fn local_committed_token(store: &Path) -> Option<String> {
-    let objects_dir = store.join("objects");
+    let objects_dir = store.join("_clyote/objects");
     if !objects_dir.is_dir() {
         return None;
     }

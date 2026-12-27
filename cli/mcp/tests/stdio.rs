@@ -2910,7 +2910,7 @@ fn run_of_a_transform_stage_reads_the_committed_view_of_a_local_pipeline_into_th
         .expect("the transform stage reported the committed table run");
     let key = clyote_core::commit::run_manifest_path("derived-items--item_count", table_run);
     let digest = clyote_core::digest::sha256_hex(&key);
-    let stored = std::fs::read(work.join("pipelines/out/objects").join(digest)).unwrap();
+    let stored = std::fs::read(work.join("pipelines/out/_clyote/objects").join(digest)).unwrap();
     // The local store prefixes each object with a 20-byte header and its logical name.
     assert_eq!(&stored[20..20 + key.len()], key.as_bytes());
     let manifest: Value = serde_json::from_slice(&stored[20 + key.len()..]).unwrap();

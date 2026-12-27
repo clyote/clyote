@@ -31,7 +31,7 @@ fn survey_memos(count: usize) -> Vec<Memo> {
 /// The object file of the control record `path` in a local destination.
 fn control_file(destination: &Path, path: &str) -> std::path::PathBuf {
     destination
-        .join("objects")
+        .join("_clyote/objects")
         .join(clyote_core::digest::sha256_hex(path))
 }
 

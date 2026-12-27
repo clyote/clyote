@@ -297,7 +297,7 @@ fn kill_at(name: &str, backend: Backend, point: KillPoint) -> (Scenario, Instant
             run.killed_at.unwrap()
         }
         KillPoint::LocalFiles(count) => {
-            let objects = scenario.local_store().join("objects");
+            let objects = scenario.local_store().join("_clyote/objects");
             let names = || -> BTreeSet<String> {
                 std::fs::read_dir(&objects)
                     .unwrap()

@@ -2,6 +2,7 @@
 //! the system. It is asked after a failure and by `check`, never on the way of a run. A message
 //! holds only what the destination document names (a path, a host, a port, a user, a database and
 //! the reference of a secret), never a secret value and never the text of a driver.
+use crate::commit::hidden_area::HIDDEN_AREA;
 use std::io::{self, ErrorKind};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
@@ -177,7 +178,7 @@ fn local_reason(document: &Value) -> Option<String> {
     let text = |field: &str| document.get(field).and_then(Value::as_str);
     let store = Path::new(text("path")?);
     let in_store = || {
-        ["data", "raw", "control", "objects"]
+        ["data", "raw", "control", "objects", HIDDEN_AREA]
             .into_iter()
             .map(|name| store.join(name))
             .filter(|folder| folder.is_dir())
