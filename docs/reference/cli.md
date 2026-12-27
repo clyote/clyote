@@ -106,6 +106,12 @@ Anything else is a name. It is looked up at the [config location](#config-locati
 else in the current directory and then under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `~/.clyote`, in its `config/` folder;
 see [Clyote on your machine](../operations/clyote-config-outside-image.md#clyote-on-your-machine)). A name no pipeline has lists the names that exist and exits 64.
 
+When that name is a source's, the refusal says so and prints the commands to type: the one that
+[tries the source](#a-source-with-no-pipeline---source) and the two that load it. `clyote <source>` and
+`clyote manifest <source>` answer the same way. `--sample` changes nothing here: a name is never taken for a source.
+When the list of published sources cannot be read within 3 seconds, the commands are printed under
+`If <name> is a source:`. Over MCP the refusal names the tools.
+
 The name is that of `pipelines/<name>/pipeline.yaml`, or of `pipelines/<name>.yaml` (`.yml`, `.json`), a Pipeline written as
 one file. The folder wins over the file of its name. A file there that is not a Pipeline (`kind: pipeline`) has no name;
 under the configuration directory every `.yaml`, `.yml` and `.json` file has one.
@@ -753,6 +759,8 @@ says so before it reads any option of the stage.
 A sample is a few pages of each stream, taken through the whole Pipeline into a folder of this machine. You ask
 it as you ask loaded data.
 
+A Pipeline that has no destination yet is sampled too.
+
 **A sample is not all the data.** A count or a sum over it is of the sample only. **It holds raw rows** in the
 folder named below, so read [personal data](../operations/personal-data.md#samples) before you sample such data.
 
@@ -851,7 +859,7 @@ clyote create pipeline issues --source github
   --sample` read them without the source. No Pipeline or manifest is written; a downloaded manifest is kept in
   `cache/` of `~/.clyote`.
 - A name beside `--source` is refused. `run`, `query` or `export --source` without `--sample` exit 2 with
-  `CLY-SOURCE-NEEDS-PIPELINE`, which names the `create pipeline` command.
+  `CLY-SOURCE-NEEDS-PIPELINE`, which prints the command that takes the sample and the two that load the source.
 - The sample keeps what you gave: the values and the references of the secrets, never a secret. At a terminal,
   `create pipeline --source` offers them again. A URL that holds a password or a key is refused.
 
@@ -1223,7 +1231,7 @@ clyote query orders --file question.sql
 | Argument | Contract |
 |---|---|
 | `PIPELINE` | Required. The pipeline's name, or the path to its document; also as `-s PIPELINE`. |
-| `SQL` | One `SELECT`, under the SQL rules of a [transform stage](../operations/transform.md): no DDL, no file or network access. |
+| `SQL` | One `SELECT`, under the SQL rules of a [transform stage](../operations/transform.md): no DDL, no file or network access. Without it and without `--file`, the command names the tables there are to ask, gives one example and exits 64. |
 | `--file FILE` | Read the `SELECT` from a file of at most 1 MiB, in place of `SQL`. |
 | `--show N` | The most rows to print (default `50`). Every row is still read and counted. |
 

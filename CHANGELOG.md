@@ -9,9 +9,21 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-013-to-014) first.
 
+### Added
+
+- A command given the name of a source where it takes a Pipeline says that it is a source and prints the commands to type, also `clyote <source>` and `clyote manifest <source>`. `--source` without `--sample` prints the same two ways, once. The MCP refusal of such a name says which tools to call.
+- `clyote sample` in a place with no pipeline says how to sample a source.
+- `clyote query NAME` with no `SELECT` names the tables there are and gives an example.
+- `create pipeline` with no `--destination` prints the command that gives the Pipeline one.
+- `clyote list sources` lists what `clyote list manifests` lists.
+
 ### Changed
 
 - `create pipeline` and `create manifest` without `--dir`, outside a project, write into your own folder, `~/.clyote` (or `CLYOTE_CONFIG_DIR`), and say so. They wrote into the current directory before. In a project, and with `--dir`, nothing changes. To start a project in an empty directory, give `--dir .` ([where `create` writes](docs/reference/cli.md#where-create-writes)).
+
+### Fixed
+
+- `run NAME --sample` of a Pipeline with no destination takes the sample; it was refused for a write mode nobody was asked for.
 
 ## [0.1.3] - 2026-12-27
 
