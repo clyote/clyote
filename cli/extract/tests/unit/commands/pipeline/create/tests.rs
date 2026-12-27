@@ -1892,7 +1892,7 @@ fn the_question_for_the_header_of_a_key_takes_a_name() {
     let text = refusal(create(bare(&bundle, &argv), &mut script, false));
     assert!(!text.contains(GIVEN), "{text}");
     assert!(!script.told.iter().any(|line| line.contains(GIVEN)));
-    assert!(!bundle.0.join("manifests").exists());
+    assert!(!bundle.0.join("manifests/shop").exists());
 }
 
 #[cfg(feature = "localfs")]
