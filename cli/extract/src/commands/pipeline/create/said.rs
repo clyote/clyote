@@ -1,5 +1,6 @@
 //! The command of flags that says what was answered at a terminal.
 use super::{Block, CreateArgs, guided};
+use clyote_core::execution::valid_secret_reference;
 use serde_json::{Map, Value};
 use std::path::Path;
 
@@ -124,7 +125,12 @@ pub(super) fn so_far(
         let mut texts = Vec::new();
         if secrets {
             for (name, reference) in &block.secrets {
-                texts.push(format!("{name}={}", reference.as_str().unwrap_or_default()));
+                // A secret written where its name goes is refused, and never printed back.
+                let reference = reference
+                    .as_str()
+                    .filter(|held| valid_secret_reference(held))
+                    .unwrap_or("REFERENCE");
+                texts.push(format!("{name}={reference}"));
             }
         } else {
             leaves(&block.config, "", &mut texts);

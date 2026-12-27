@@ -692,6 +692,35 @@ fn a_variable_somebody_named_is_asked_for_and_listed_while_it_is_not_set() {
     );
 }
 
+#[test]
+fn a_literal_given_as_a_secret_is_never_printed_back() {
+    let bundle = Bundle::new();
+    let args = bare(&bundle, &["support", "--source", "tickets"]);
+    let mut source = Block::default();
+    let mut destination = Block::default();
+    source
+        .secrets
+        .insert("api_key".to_owned(), json!("sk_live_1"));
+    source
+        .secrets
+        .insert("other".to_owned(), json!("env:OTHER_KEY"));
+    destination
+        .secrets
+        .insert("password".to_owned(), json!("hunter two"));
+    let command = so_far(&args, None, &source, &destination);
+    for held in [
+        "--source-secret api_key=REFERENCE",
+        "--source-secret other=env:OTHER_KEY",
+        "--destination-secret password=REFERENCE",
+    ] {
+        assert!(command.contains(held), "{command}");
+    }
+    assert!(
+        !command.contains("sk_live_1") && !command.contains("hunter"),
+        "{command}"
+    );
+}
+
 /// The command printed after the questions, run in another folder, writes the same manifest.
 #[cfg(all(feature = "http", feature = "localfs"))]
 #[test]

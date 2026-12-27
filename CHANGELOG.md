@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- The commands `create pipeline` prints never repeat a secret written as a value in `--source-secret` or `--destination-secret`: `REFERENCE` stands in its place.
 - A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`. **Rows of earlier runs may be missing:** [`repair`](docs/reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.
 - A Pipeline of a DuckDB source that keeps one row for each key (a key your manifest declares) needs the cursor column in `output.schema`: `validate` refuses one that lacks it (`CLY-DEDUP-CURSOR-UNTYPED`); before, `validate` passed and the run failed, except into SQL Server, which ran it. With Databricks as the destination the run still is what says it (`CLY-DATABRICKS-CURSOR-COLUMN`).
 - With `record_as: json`, two streams of one name in two namespaces that are written apart each take their own key and cursor columns, so their key types may differ.
