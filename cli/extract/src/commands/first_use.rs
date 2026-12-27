@@ -61,10 +61,15 @@ pub(crate) fn nothing_to_sample() -> Option<ExitCode> {
     if config_location::is_set() || !Places::of_process().pipelines().is_empty() {
         return None;
     }
-    let message = format!(
-        "CLY-CLI-PIPELINE-REQUIRED [pipeline] There is no pipeline to sample.\nSample a source with no pipeline, for example:\n  {}\n`{}` shows the sources.",
-        suggest::sample_source("pokeapi"),
-        suggest::list_sources()
+    let message = clyote_core::diagnostic_text_line(
+        "CLY-CLI-PIPELINE-REQUIRED",
+        "pipeline",
+        &format!(
+            "There is no pipeline to sample.\nSample a source with no pipeline, for example:\n  {}\n`{}` shows the sources.",
+            suggest::sample_source("pokeapi"),
+            suggest::list_sources()
+        ),
+        "",
     );
     eprintln!("{}", view::refusal(&message));
     Some(ExitCode::from(EXIT_NOT_STARTED))

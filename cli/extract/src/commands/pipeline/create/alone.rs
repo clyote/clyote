@@ -328,3 +328,22 @@ pub(super) fn files_beside(folder: &Path, relative: &Path, files: &mut Files) {
         }
     }
 }
+
+/// The look at the API reads the `.env` of the project written to, never that of a scratch one.
+/// A source with no Pipeline reads that of the project one is in, else of the current folder, and
+/// with no project, also that of the folder of one's own.
+pub(super) fn pin_dotenv(alone: bool, dir: &std::path::Path) {
+    match std::env::current_dir().ok().filter(|_| alone) {
+        Some(here) => {
+            let project = clyote_runtime::pipeline_arg::project_root();
+            let outside = project.is_none();
+            clyote_core::secrets::dotenv::pin_for_source(
+                &project
+                    .filter(|project| !project.as_os_str().is_empty())
+                    .unwrap_or(here),
+                outside,
+            );
+        }
+        None => clyote_core::secrets::dotenv::pin(dir),
+    }
+}

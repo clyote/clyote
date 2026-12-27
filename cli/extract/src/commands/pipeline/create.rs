@@ -9,7 +9,7 @@
 use super::install;
 use super::interactive::{Prompter, Stepping, Terminal};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
-use super::{Files, Problem, print_problems, yaml};
+use super::{Files, Problem, print_problems};
 mod alone;
 mod by_id;
 pub(in crate::commands) mod credentials;
@@ -26,6 +26,7 @@ mod reading;
 mod repeats;
 mod said;
 mod told;
+mod writing;
 pub(crate) use alone::{Alone, SourceAlone, SourceRequest, source_alone};
 use fill::{
     ToFill, ask_value, database_file, fallback, fill_secrets, named_to_fill, put_answer,
@@ -39,6 +40,8 @@ use reading::with_schema_defaults;
 pub(crate) use said::quote;
 use said::{equivalent_command, leaves, so_far};
 use told::{plan_summary, summary, summary_steps};
+pub(super) use writing::render_pipeline;
+use writing::write;
 
 use crate::commands::project_dir;
 use crate::commands::{
@@ -428,22 +431,7 @@ fn prepare(
         )]);
     }
     args.name = Some(id.clone());
-    // The look at the API reads the `.env` of the project written to, never that of a scratch one.
-    // A source with no Pipeline reads that of the current folder, and with no project there, also
-    // that of the folder of one's own.
-    match std::env::current_dir().ok().filter(|_| alone.is_some()) {
-        Some(here) => {
-            let project = clyote_runtime::pipeline_arg::project_root();
-            let outside = project.is_none();
-            clyote_core::secrets::dotenv::pin_for_source(
-                &project
-                    .filter(|project| !project.as_os_str().is_empty())
-                    .unwrap_or(here),
-                outside,
-            );
-        }
-        None => clyote_core::secrets::dotenv::pin(&args.dir),
-    }
+    alone::pin_dotenv(alone.is_some(), &args.dir);
     // Refused before any question, as the installation would refuse it at the end.
     if alone.is_none() && args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(
@@ -553,24 +541,8 @@ fn prepare(
     };
 
     // The destination, when one is named: a manifest of the compiled catalog this build can run.
-    // `none` writes a Pipeline with no destination, as that answer to the question does.
-    let without_destination = args.destination.as_deref() == Some("none");
-    if without_destination {
-        args.destination = None;
-    }
-    // Without questions, what the question offers is taken, and said. What configures a
-    // destination names it.
-    let defaulted = !without_destination
-        && !asking
-        && alone.is_none()
-        && args.destination.is_none()
-        && args.record_as.is_none()
-        && args.destination_value.is_empty()
-        && args.destination_secret.is_empty()
-        && args.destination_secret_expires.is_empty();
-    if defaulted {
-        args.destination = guided::offered_destination().map(str::to_owned);
-    }
+    let (without_destination, defaulted) =
+        guided::unasked_destination(&mut args, !asking && alone.is_none());
     let destination_asked = !without_destination && args.destination.is_none() && asking;
     if destination_asked {
         args.destination = guided::destination(prompter)?;
@@ -1502,73 +1474,6 @@ fn prepare(
         force: args.force,
         plan: args.plan,
     })
-}
-
-/// Puts what [`prepare`] holds into the project; with `--plan`, only says what it would put.
-fn write(prepared: Prepared, prompter: &mut dyn Prompter) -> Result<Done, Vec<Problem>> {
-    let Prepared {
-        mut done,
-        mut files,
-        manifest_relative,
-        manifest,
-        lock_key,
-        official,
-        downloaded,
-        force,
-        plan,
-    } = prepared;
-    let mut written: Vec<String> = files
-        .iter()
-        .filter(|(relative, bytes)| {
-            std::fs::read(done.dir.join(relative)).ok().as_ref() != Some(*bytes)
-        })
-        .map(|(relative, _)| relative.to_string_lossy().into_owned())
-        .collect();
-    written.sort();
-    done.files = written;
-    done.planned = if plan {
-        files
-            .get(Path::new(&done.pipeline))
-            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-    } else if prompter.abandoned() {
-        // Stepped back: this run of the questions writes nothing.
-        return Err(Vec::new());
-    } else {
-        if done.own {
-            project_dir::make_own()
-                .map_err(|_| refused(format!("{} cannot be made.", done.dir.display())))?;
-        }
-        // The lock is read again with the project held, so that what another command pinned
-        // meanwhile stays.
-        let _project = crate::commands::official::lock_project(&done.dir);
-        let (lock, _) = product_lock::with_manifest(&done.dir, force, &lock_key, &manifest)?;
-        files.insert(
-            PathBuf::from("product.lock"),
-            crate::commands::official::lock_with_pins(
-                lock,
-                &done.dir,
-                official.as_ref(),
-                downloaded.as_ref(),
-            ),
-        );
-        let version = downloaded.as_ref().and(manifest_relative.parent());
-        install::publish_with_version(&done.dir, &files, version).map_err(refused)?;
-        None
-    };
-    Ok(done)
-}
-
-/// One YAML document a person can edit: the editor modeline for the Pipeline schema, the version
-/// line, the kind, the id and, after a blank line, the `extract` block, in block style and in one
-/// fixed order so the bytes are reproducible.
-pub(super) fn render_pipeline(id: &str, extract: &Value) -> String {
-    let mut yaml = String::from(
-        "# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json\napi_version: clyote/v1\nkind: pipeline\n",
-    );
-    yaml::pipeline_lines(&json!({"id": id}), &mut yaml);
-    yaml.push('\n');
-    yaml::pipeline_lines(&json!({"extract": extract}), &mut yaml);
-    yaml
 }
 
 #[cfg(test)]

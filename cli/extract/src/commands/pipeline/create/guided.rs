@@ -297,6 +297,27 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
     })
 }
 
+/// What a destination that is not asked for is: whether `none` was written, and whether the one the
+/// question offers was taken, where `unasked` and nothing that configures a destination names one.
+pub(super) fn unasked_destination(args: &mut CreateArgs, unasked: bool) -> (bool, bool) {
+    // `none` writes a Pipeline with no destination, as that answer to the question does.
+    let without = args.destination.as_deref() == Some("none");
+    if without {
+        args.destination = None;
+    }
+    let defaulted = !without
+        && unasked
+        && args.destination.is_none()
+        && args.record_as.is_none()
+        && args.destination_value.is_empty()
+        && args.destination_secret.is_empty()
+        && args.destination_secret_expires.is_empty();
+    if defaulted {
+        args.destination = offered_destination().map(str::to_owned);
+    }
+    (without, defaulted)
+}
+
 /// The destination the question offers, and the one taken where nothing is asked: `local`, in a
 /// build that runs it.
 pub(super) fn offered_destination() -> Option<&'static str> {
