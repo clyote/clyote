@@ -4,8 +4,8 @@ How to move a deployment to a newer Clyote and how to go back.
 
 ## From 0.1.2 to 0.1.3
 
-Your Pipelines, manifests, stored state and tables keep working. No default changes: what is new takes a new
-option, a new key or a new argument. It is the [sample](../reference/cli.md#samples): a few rows to look at,
+Your Pipelines, manifests, stored state and tables keep working. What a load does is the same: what is new takes
+a new option, a new key or a new argument. It is the [sample](../reference/cli.md#samples): a few rows to look at,
 before or without a load.
 
 ```sh
@@ -19,6 +19,9 @@ To know:
   image built with `COPY .` takes them along: [leave the folder out](personal-data.md#samples).
 - **A `settings.yaml` with a `sample` block is refused by 0.1.2 and older.** Update every install that reads
   the folder, or the config location, before you write the block.
+- **`clyote sample` over files, a view or a spreadsheet reads less.** It stops after 512 rows a page, and over
+  files and views after 64 stored files a page, where 0.1.2 read everything. Ask for more with `--pages`. A stream
+  whose parent stream is selected too now gets rows.
 - `clyote run --stream` is still refused for a Pipeline. Its message now names `run --source ID --sample`.
 - `clyote query NAME` that finds nothing committed may add that there is a sample. The code and the exit code
   are the same.

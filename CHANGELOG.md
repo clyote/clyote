@@ -18,6 +18,14 @@ Coming from 0.1.2? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `settings.yaml` takes `sample.path` and `sample.keep_days` (default 7).
 - `clyote remove sample NAME`, `--source ID` or `--all` deletes samples now; `remove pipeline` deletes the sample of its Pipeline.
 
+### Changed
+
+- `clyote sample` over files, a view or a spreadsheet stops after 512 rows a page, and over files and views after 64 stored files a page; it read everything before.
+
+### Fixed
+
+- `clyote sample` of a stream whose parent stream is selected too reads rows of it; it brought none before.
+
 ## [0.1.2] - 2026-12-27
 
 Coming from 0.1.1? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-011-to-012) first.

@@ -841,7 +841,7 @@ fn sweep_sample(key_folder: &Path, folder: &Path, keep_days: u16, now: DateTime<
     if !expired && in_use() {
         return false;
     }
-    let lock = match open_file(&folder.join(LOCK)) {
+    let lock = match open_lock(&folder.join(LOCK)) {
         Ok(lock) if lock.try_lock().is_err() => return false,
         Ok(lock) => Some(lock),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -861,7 +861,7 @@ fn sweep_unnamed(folder: &Path, now: DateTime<Utc>) -> bool {
     let old = fs::symlink_metadata(folder)
         .and_then(|metadata| metadata.modified())
         .is_ok_and(|modified| now - DateTime::<Utc>::from(modified) > TimeDelta::days(1));
-    let free = match open_file(&folder.join(LOCK)) {
+    let free = match open_lock(&folder.join(LOCK)) {
         Ok(lock) => lock.try_lock().is_ok(),
         Err(error) => error.kind() == io::ErrorKind::NotFound,
     };
@@ -897,7 +897,7 @@ fn taken(key_folder: &Path) -> io::Result<Vec<File>> {
         }) {
             continue;
         }
-        let lock = match open_file(&folder.join(LOCK)) {
+        let lock = match open_lock(&folder.join(LOCK)) {
             Ok(lock) => lock,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
@@ -1221,6 +1221,23 @@ fn open_file(path: &Path) -> io::Result<File> {
     // A pipe opens at once, to be refused, instead of waiting for a writer.
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
     Ok(File::from(rustix::fs::open(path, flags, Mode::empty())?))
+}
+
+/// Opens the lock file at `path`, never through a link, for writing too: over NFS an exclusive
+/// lock is refused on a file that is open only to be read.
+#[cfg(unix)]
+fn open_lock(path: &Path) -> io::Result<File> {
+    use rustix::fs::{Mode, OFlags};
+    let flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    Ok(File::from(rustix::fs::open(path, flags, Mode::empty())?))
+}
+
+#[cfg(not(unix))]
+fn open_lock(path: &Path) -> io::Result<File> {
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(io::Error::other("it is a link"));
+    }
+    File::options().read(true).write(true).open(path)
 }
 
 #[cfg(not(unix))]

@@ -398,14 +398,6 @@ impl Workdir {
             .is_ok_and(|document| holds_stages(&document))
     }
 
-    /// Follow what the Pipeline document at `pipeline` reads and refuse a path that leaves the
-    /// working directory: the manifest its `source` block names, the files the blocks name, and,
-    /// for a tool that writes, the `path` of the destination block. A tool that reads from the source
-    /// also refuses a source type other than `api`, because the other types read a database, a
-    /// spreadsheet or files the working directory does not hold.
-    ///
-    /// A document that does not parse is left to `clyote`, which reads it with the same parser
-    /// and reports the diagnostic.
     /// The files that stages of the document at `pipeline` name, for a sample with no Pipeline
     /// of the working directory to judge: that of a `--source`, which has no stage unless one was
     /// written into it. Its source and destination are in the sample's own folder.
@@ -426,6 +418,14 @@ impl Workdir {
         self.files(&document, directory, argument, false)
     }
 
+    /// Follow what the Pipeline document at `pipeline` reads and refuse a path that leaves the
+    /// working directory: the manifest its `source` block names, the files the blocks name, and,
+    /// for a tool that writes, the `path` of the destination block. A tool that reads from the source
+    /// also refuses a source type other than `api`, because the other types read a database, a
+    /// spreadsheet or files the working directory does not hold.
+    ///
+    /// A document that does not parse is left to `clyote`, which reads it with the same parser
+    /// and reports the diagnostic.
     pub(crate) fn pipeline(
         &self,
         pipeline: &Path,

@@ -1373,7 +1373,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SAMPLE-IN-PLACE` | This Pipeline cannot be sampled: the stage of a view or files source reads its whole source itself. | Run clyote sample PIPELINE.STAGE to see what the stage gives. |
 | `CLY-SAMPLE-NOT-FOUND` | There is no sample to read, or the last one is older than the days kept. | Make one with clyote run NAME --sample. |
 | `CLY-SAMPLE-REPLACED` | Another sample took the place of this one while it was being read. | Run the command again. |
-| `CLY-SAMPLE-UNSAFE` | The folder of samples is open to other users or holds a link, or a sample would read or write outside itself. | Delete the folder named, or close it to others (chmod 700), and sample again. On a file system without permissions, move `sample.path` in `settings.yaml`. |
+| `CLY-SAMPLE-UNSAFE` | The folder of samples is open to other users or holds a link, or a sample would read or write outside itself. | Name an empty folder in `sample.path` of `settings.yaml`, or close the folder named to others (chmod 700), and sample again. |
 
 ## schedule
 
