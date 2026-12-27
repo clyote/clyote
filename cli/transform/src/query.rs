@@ -329,9 +329,20 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
             None,
         );
     };
-    if args.sample_folder.is_some() {
-        return start_failed(console, args.json, None, None, samples::NOT_FOUND, None);
-    }
+    // Held until the command ends: every load below reads the sample's Pipeline.
+    let sample = match args
+        .sample_folder
+        .as_deref()
+        .map(|folder| samples::open(folder, Some(path)))
+        .transpose()
+    {
+        Ok(sample) => sample,
+        Err(refused) => {
+            let refusal = Refusal::before(refused.code, refused.message);
+            return refuse(console, args.json, refusal);
+        }
+    };
+    let record = sample.as_ref().and_then(|sample| sample.record.as_ref());
     // A person is told "in the query file" only when the query is one.
     if args.file.is_none() {
         clyote_runtime::view::query_is_inline();
@@ -349,7 +360,7 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
         Err(failure) => return not_loaded(console, args.json, failure),
     };
     match found(args, path, &loaded, &document, &sql) {
-        Ok(found) => print(args, &sql, found, console),
+        Ok(found) => print(args, &sql, found, record, console),
         Err(Failure::Load(failure)) => not_loaded(console, args.json, failure),
         Err(Failure::Refused(refusal)) => refuse(console, args.json, refusal),
     }
@@ -965,7 +976,13 @@ fn unpack(records: &mut [Value], columns: Vec<String>) -> Vec<String> {
     if found.is_empty() { columns } else { found }
 }
 
-fn print(args: &QueryArgs, sql: &str, found: Found, console: &mut dyn Console) -> u8 {
+fn print(
+    args: &QueryArgs,
+    sql: &str,
+    found: Found,
+    sample: Option<&samples::Record>,
+    console: &mut dyn Console,
+) -> u8 {
     let person = !args.json && table::at_terminal();
     let names: Vec<String> = found
         .schema
@@ -1012,21 +1029,25 @@ fn print(args: &QueryArgs, sql: &str, found: Found, console: &mut dyn Console) -
     let rows = found.rows;
     let truncated = rows > records.len() as u64;
     if !person {
-        console.out(
-            &json!({
-                "columns": columns,
-                "rows": rows,
-                "records": records,
-                "truncated": truncated,
-            })
-            .to_string(),
-        );
+        let mut result = json!({
+            "columns": columns,
+            "rows": rows,
+            "records": records,
+            "truncated": truncated,
+        });
+        if let Some(sample) = sample {
+            result["sample"] = sample.to_json();
+        }
+        console.out(&result.to_string());
         return EXIT_SUCCESS;
     }
     // A stream with no declared columns: a person who named none of the writer's columns reads
     // the keys of each row, not the columns it is stored in.
     if !sql.to_lowercase().contains(CLYOTE_COLUMN_PREFIX) {
         columns = unpack(&mut records, columns);
+    }
+    if let Some(sample) = sample {
+        console.out(&sample.line());
     }
     console.out(&if truncated {
         format!("{rows} row(s), the first {}.", records.len())
