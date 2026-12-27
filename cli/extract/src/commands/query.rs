@@ -149,10 +149,14 @@ fn forward_to_transform(
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
+    let mut pipeline = pipeline;
     let sample = match of_source {
         Some(folder) => Some(folder),
         None if args.sample => match super::samples::folder_of(&pipeline, globals.json) {
-            Ok(folder) => Some(folder),
+            Ok((folder, held)) => {
+                pipeline = held.unwrap_or(pipeline);
+                Some(folder)
+            }
             Err(code) => return code,
         },
         None => None,

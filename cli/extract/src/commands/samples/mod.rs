@@ -61,6 +61,60 @@ pub(super) fn of_pipeline(path: &Path) -> Result<(Place, Key), Refusal> {
     ))
 }
 
+/// Where the sample of the Pipeline at the bucket address `address` holds it: below its own
+/// folder, laid out as the bundle of the address is.
+fn held_in(folder: &Path, address: &str) -> PathBuf {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in address.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    let file = parts.len().saturating_sub(1);
+    let from = parts[..file]
+        .iter()
+        .rposition(|part| *part == "pipelines")
+        .unwrap_or(file);
+    parts[from..]
+        .iter()
+        .fold(folder.join("project"), |path, part| path.join(part))
+}
+
+/// Where the Pipeline of a bucket is held in the sample folder `folder`, and every other file of
+/// the folder `pipeline` was brought to, to be held beside it.
+fn kept_bundle(
+    pipeline: &Path,
+    address: &str,
+    folder: &Path,
+) -> std::io::Result<(PathBuf, Vec<(PathBuf, Vec<u8>)>)> {
+    let bundle = pipeline
+        .ancestors()
+        .find(|above| above.file_name().is_some_and(|name| name == "pipelines"))
+        .and_then(Path::parent)
+        .ok_or_else(|| std::io::Error::other("it is in no pipelines folder"))?;
+    let kept = folder.join("project");
+    let mut beside = Vec::new();
+    let mut folders = vec![bundle.to_path_buf()];
+    while let Some(next) = folders.pop() {
+        for entry in std::fs::read_dir(next)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path != pipeline
+                && let Ok(below) = path.strip_prefix(bundle)
+            {
+                beside.push((kept.join(below), std::fs::read(&path)?));
+            }
+        }
+    }
+    beside.sort();
+    Ok((held_in(folder, address), beside))
+}
+
 /// The sweep an ordinary run does in a project that has samples: silent, and never a failure.
 pub(super) fn sweep_project(pipeline: &Path) {
     if let Ok(place) = area::place_of(Some(pipeline))
@@ -70,14 +124,18 @@ pub(super) fn sweep_project(pipeline: &Path) {
     }
 }
 
-/// The folder of the sample of the Pipeline at `path`, for a command that reads it. `Err` is the
-/// exit code of the refusal, already said: there is no sample, or it is too old.
-pub(super) fn folder_of(path: &Path, json: bool) -> Result<PathBuf, ExitCode> {
+/// The folder of the sample of the Pipeline at `path`, for a command that reads it, and the path
+/// that command reads the Pipeline at when `path` itself holds no files. `Err` is the exit code of
+/// the refusal, already said: there is no sample, or it is too old.
+pub(super) fn folder_of(path: &Path, json: bool) -> Result<(PathBuf, Option<PathBuf>), ExitCode> {
     let path = super::config_dir::resolve_pipeline(path);
     let (place, key) = of_pipeline(&path).map_err(|refusal| refusal.exit(json))?;
     let found = area::current(&place, &key).map_err(|refusal| refusal.exit(json))?;
     let old = match found {
-        Some(found) if !found.expired => return Ok(found.folder),
+        Some(found) if !found.expired => {
+            let held = bucket_address(&path).map(|address| held_in(&found.folder, address));
+            return Ok((found.folder, held));
+        }
         found => found.map(|found| found.record.read_at),
     };
     let named = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&path));
@@ -188,7 +246,19 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     if let Some(refusal) = in_place(&document, &path, &shown) {
         return refused(&refusal, json);
     }
-    if let Err(refusal) = writing.write_documents(&path, &bytes, &[]) {
+    // The folder a bucket's Pipeline was brought to is gone with this command: the sample keeps
+    // what its readers load.
+    let (held_at, beside) = match bucket_address(&shown) {
+        Some(address) => match kept_bundle(&path, address, writing.folder()) {
+            Ok(kept) => kept,
+            Err(error) => {
+                let message = format!("The files of the Pipeline cannot be kept: {error}.");
+                return refused(&Refusal::new(area::UNSAFE, message), json);
+            }
+        },
+        None => (path.clone(), Vec::new()),
+    };
+    if let Err(refusal) = writing.write_documents(&held_at, &bytes, &beside) {
         return refused(&refusal, json);
     }
     if args.with_enrich && derived.document.get("enrich").is_some() {
@@ -416,3 +486,7 @@ impl Answer {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/commands/samples/tests.rs"]
+mod tests;
