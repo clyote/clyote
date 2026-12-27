@@ -563,6 +563,16 @@ fn said(code: &str, block: &str) -> Said {
         details.insert(0, std::mem::replace(&mut cause, note));
         action = Some(clyote_core::execution::UNANSWERED_ACTION.to_owned());
     }
+    // A used-up limit is the cause, whatever the status and whatever then stopped the run.
+    if let Some(at) = details
+        .iter()
+        .position(|line| line.starts_with(clyote_core::execution::LIMIT_USED_UP))
+    {
+        let note = details.remove(at);
+        let (used_up, todo) = note.split_once(". ").unwrap_or((&note, ""));
+        details.insert(0, std::mem::replace(&mut cause, format!("{used_up}.")));
+        action = Some(todo.to_owned());
+    }
     // The stream a key may not read says what to do better than the status does.
     if let Some(at) = details
         .iter()

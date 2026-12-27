@@ -850,6 +850,13 @@ fn outcome(code: &str, body: &Value) -> Option<(String, String)> {
             message.push_str(&format!(" status={status}"));
         }
         if let Some(note) = output["credentials"].as_str() {
+            // A used-up limit says the cause and what to do by itself.
+            if let Some((used_up, todo)) = note
+                .split_once(". ")
+                .filter(|_| note.starts_with(clyote_core::execution::LIMIT_USED_UP))
+            {
+                return Some((format!("{used_up}.\n{message}"), todo.to_owned()));
+            }
             message.push('\n');
             message.push_str(note);
         }

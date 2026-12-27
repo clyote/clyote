@@ -32,6 +32,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         response: Option<&HttpResponse>,
         diagnostic: Option<SourceHttpDiagnostic>,
     ) -> Result<()> {
+        // Said before any budget can refuse the wait, or the attempts run out.
+        if let Some(diagnostic) = diagnostic
+            .as_ref()
+            .filter(|diagnostic| diagnostic.action == SourceHttpAction::RateLimited)
+        {
+            let now = self.clock.now();
+            crate::execution::credentials::limited(
+                diagnostic.status,
+                response.and_then(|response| super::next_try(response, now)),
+                now,
+            );
+        }
         // What the server asked for is kept before any budget can refuse the wait: a streaming
         // reconnect that follows a failed open honours it.
         self.usage.note_server_wait(

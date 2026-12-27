@@ -5,10 +5,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, Once, PoisonError};
 
+use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 
 use super::request::header_value_ok;
-use super::{ExecutionError, SourceHttpDiagnostic};
+use super::{ExecutionError, SourceHttpAction, SourceHttpDiagnostic};
 use crate::secrets::SecretRef;
 
 /// The status of the last request a source refused, and what to say beside it.
@@ -20,6 +21,53 @@ static ASKED: Mutex<Option<String>> = Mutex::new(None);
 
 /// How the line of a 403 starts that says the key may not read a stream.
 pub const MAY_NOT_READ: &str = "The key is accepted but may not read";
+
+/// How to sign in to the source, when its manifest has a way and the Pipeline chose none.
+static SIGN_IN: Mutex<Option<String>> = Mutex::new(None);
+
+/// How the line starts that says a source's limit of requests is used up.
+pub const LIMIT_USED_UP: &str = "The limit of requests is used up";
+
+/// The source is read without signing in; `how` names the choice that signs in, if it has one.
+pub(crate) fn offers_sign_in(how: Option<String>) {
+    *SIGN_IN.lock().unwrap_or_else(PoisonError::into_inner) = how;
+}
+
+/// Note an answer the source's rules read as its limit of requests being used up, and when it
+/// takes requests again, if it says so.
+pub(crate) fn limited(status: Option<u16>, until: Option<DateTime<Utc>>, now: DateTime<Utc>) {
+    let Some(status) = status else {
+        return;
+    };
+    let sign_in = SIGN_IN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let note = limit_words(until, now, sign_in.as_deref());
+    *NOTE.lock().unwrap_or_else(PoisonError::into_inner) = Some((status, note));
+}
+
+/// The time is rounded up to the minute, so a run at that time is not early.
+fn limit_words(until: Option<DateTime<Utc>>, now: DateTime<Utc>, sign_in: Option<&str>) -> String {
+    let until = until.and_then(|at| {
+        let seconds = at.timestamp() + i64::from(at.timestamp_subsec_nanos() > 0);
+        DateTime::from_timestamp(seconds.checked_add(59)? / 60 * 60, 0)
+    });
+    let (until, when) = match until {
+        Some(at) => {
+            let day = if at.date_naive() == now.date_naive() {
+                ""
+            } else {
+                "%Y-%m-%d "
+            };
+            let at = at.format(&format!("{day}%H:%M UTC")).to_string();
+            (format!(" until {at}"), "then")
+        }
+        None => (String::new(), "later"),
+    };
+    let sign_in = sign_in.map_or_else(String::new, |how| format!(", or sign in: {how}"));
+    format!("{LIMIT_USED_UP}{until}. Run again {when}{sign_in}.")
+}
 
 /// A source answered 401 or 403 to a request of `stream`.
 pub(crate) fn answered_no(stream: &str) {
@@ -33,16 +81,21 @@ pub(crate) fn refused(
     references: &BTreeMap<String, SecretRef>,
     no_auth: bool,
 ) {
-    let status = error
-        .source_http_diagnostic()
-        .and_then(|diagnostic| diagnostic.status);
-    let Some(status) = status.filter(|status| matches!(status, 401 | 403)) else {
+    let Some(diagnostic) = error.source_http_diagnostic() else {
+        return;
+    };
+    // A used-up limit answers 403 too, and `limited` has said it: no key is wrong.
+    let status = diagnostic
+        .status
+        .filter(|status| matches!(status, 401 | 403))
+        .filter(|_| diagnostic.action != SourceHttpAction::RateLimited);
+    let Some(status) = status else {
         return;
     };
     let asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    if let Some(note) = note_of(status, references, no_auth, asked.as_deref()) {
-        *NOTE.lock().unwrap_or_else(PoisonError::into_inner) = Some((status, note));
-    }
+    // An earlier note of the same status is not about this refusal.
+    *NOTE.lock().unwrap_or_else(PoisonError::into_inner) =
+        note_of(status, references, no_auth, asked.as_deref()).map(|note| (status, note));
 }
 
 /// [`words`], after the line that names the stream of a 403 to a key.

@@ -456,3 +456,23 @@ fn the_fields_of_a_request_read_as_words() {
     );
     assert_eq!(super::in_words("Nothing answers at api.example.com."), None);
 }
+
+#[test]
+fn a_used_up_limit_is_the_cause_and_no_key_is_blamed() {
+    let text = failures(&[(
+        "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET",
+        "CLY-EXECUTION-WAIT-EXCEEDS-BUDGET: Source retry wait does not fit the remaining budget \
+         or time.\nstatus=403 category=config_error action=RATE_LIMITED attempts=1 \
+         retry_exhausted=false\nThe limit of requests is used up until 06:46 UTC. Run again \
+         then, or sign in: `auth_mode: token`.",
+    )]);
+    assert!(
+        text.starts_with("✗ error: The limit of requests is used up until 06:46 UTC.\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  What to do: Run again then, or sign in: `auth_mode: token`.\n"),
+        "{text}"
+    );
+    assert!(!text.contains("Check the secrets"), "{text}");
+}

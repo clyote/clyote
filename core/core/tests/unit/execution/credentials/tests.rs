@@ -74,3 +74,30 @@ fn a_key_that_no_header_can_carry_is_named_by_its_secret() {
     config.insert("api_key".to_owned(), Value::from("made-up-key-~!"));
     assert_eq!(unsendable_words(&references, &config), None);
 }
+
+#[test]
+fn a_used_up_limit_says_the_time_of_the_next_try_when_the_source_gives_it() {
+    let at = |text: &str| {
+        chrono::DateTime::parse_from_rfc3339(text)
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    };
+    let now = at("2026-12-27T06:00:00Z");
+    assert_eq!(
+        limit_words(
+            Some(at("2026-12-27T06:45:30Z")),
+            now,
+            Some("`auth_mode: token`")
+        ),
+        "The limit of requests is used up until 06:46 UTC. Run again then, or sign in: \
+         `auth_mode: token`."
+    );
+    assert_eq!(
+        limit_words(Some(at("2026-12-28T00:00:00Z")), now, None),
+        "The limit of requests is used up until 2026-12-28 00:00 UTC. Run again then."
+    );
+    assert_eq!(
+        limit_words(None, now, None),
+        "The limit of requests is used up. Run again later."
+    );
+}

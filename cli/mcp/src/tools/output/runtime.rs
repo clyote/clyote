@@ -758,7 +758,7 @@ fn run() -> Value {
                 ),
                 (
                     "credentials",
-                    json!({"type": "string", "description": "After a 401 or 403: the secrets the source used, by name and reference, or how to register one."}),
+                    json!({"type": "string", "description": "After a 401 or 403: the secrets the source used, by name and reference, or how to register one. When the limit of requests is used up: until when, and what to do."}),
                 ),
                 ("retryable", json!({"type": "boolean"})),
                 ("retry_class", string()),

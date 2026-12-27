@@ -951,6 +951,35 @@ pub(super) fn retry_after_seconds(response: &HttpResponse, now: DateTime<Utc>) -
         .filter(|seconds| *seconds > 0.0)
 }
 
+/// When the source says it takes requests again: `Retry-After`, else the reset a response names
+/// once nothing remains of the limit (or with a 429). Epoch seconds, or delta-seconds when small.
+/// `None` when the response names no time.
+pub(super) fn next_try(response: &HttpResponse, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let header = |name: &str| header_text(response, name, None);
+    let after = |seconds: f64| {
+        let millis = Duration::try_from_secs_f64(seconds).ok()?.as_millis();
+        now.checked_add_signed(chrono::Duration::try_milliseconds(
+            i64::try_from(millis).ok()?,
+        )?)
+    };
+    if let Some(text) = header("retry-after") {
+        return decimal(text)
+            .or_else(|| http_date_wait(text, now))
+            .filter(|seconds| *seconds > 0.0)
+            .and_then(after);
+    }
+    let remaining = header("x-ratelimit-remaining").or_else(|| header("ratelimit-remaining"));
+    if remaining.map_or(response.status != 429, |left| left.trim() != "0") {
+        return None;
+    }
+    let reset = decimal(header("x-ratelimit-reset").or_else(|| header("ratelimit-reset"))?)?;
+    if reset >= super::budget::MIN_EPOCH_SECS as f64 {
+        DateTime::from_timestamp(reset as i64, 0).filter(|at| *at > now)
+    } else {
+        Some(reset).filter(|seconds| *seconds > 0.0).and_then(after)
+    }
+}
+
 /// A computed (non-constant) wait: at least [`MIN_COMPUTED_WAIT`], so no
 /// tiny factor or header value can retry in a tight loop.
 fn floored(seconds: f64) -> Result<Duration> {

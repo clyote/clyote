@@ -62,6 +62,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- A source whose limit of requests is used up says so, with the time of the next try when the source gives it and the choice that signs in when the manifest has one. It no longer asks about a key or a secret.
 - A Pipeline that names a published source by its bare id is told the `official:<id>@<version>` to write, when the project holds it.
 - A wrong `write_mode` of a DuckDB or PostgreSQL destination names the values it takes, a refused `ssl_mode: disable` says why, and a misspelled stream is one error, not two.
 - `create pipeline` ends with "Set before running" for a variable you named too, while it is not set, not only for the name it suggests.
