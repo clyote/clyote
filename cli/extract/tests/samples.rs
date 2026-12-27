@@ -273,10 +273,13 @@ fn a_files_source_with_a_stage_has_no_sample() {
     project.write(
         "pipelines/orders.yaml",
         &project.pipeline(
-            "transform:\n  totals:\n    inputs: [{stream: orders}]\n    outputs:\n      totals:\n        sql: totals.sql\n",
+            "transform:\n  totals:\n    inputs: [{stream: orders}]\n    outputs:\n      totals:\n        sql: totals.sql\n        primary_key: [id]\n",
         ),
     );
-    project.write("pipelines/totals.sql", "SELECT sum(amount) FROM orders\n");
+    project.write(
+        "pipelines/totals.sql",
+        "SELECT 1 AS id, sum(amount) AS total FROM orders\n",
+    );
     let output = project.run(&["run", "orders", "--sample"]);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(
@@ -312,7 +315,12 @@ fn an_ordinary_run_deletes_a_sample_older_than_the_days_kept() {
     let output = project.run(&["run", "orders"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     assert!(records().is_empty(), "{:?}", records());
-    assert!(!said(&output).contains("sample"), "{}", said(&output));
+    // Silent about it: the folder of this test has `sample` in its name, the area does not show.
+    assert!(
+        !said(&output).contains(".clyote/samples"),
+        "{}",
+        said(&output)
+    );
 }
 
 #[test]

@@ -140,15 +140,7 @@ fn forward_to_transform(
     of_source: Option<PathBuf>,
     globals: &Globals<'_>,
 ) -> ExitCode {
-    let located = match companion::installed(&TRANSFORM)
-        .and_then(|located| companion::verify(&TRANSFORM, &located).map(|_| located))
-    {
-        Ok(located) => located,
-        Err(message) => {
-            eprintln!("{}", message.trim_end());
-            return ExitCode::from(EXIT_NOT_STARTED);
-        }
-    };
+    // Before the tool is looked for: that there is no sample needs none to be said.
     let mut pipeline = pipeline;
     let sample = match of_source {
         Some(folder) => Some(folder),
@@ -160,6 +152,15 @@ fn forward_to_transform(
             Err(code) => return code,
         },
         None => None,
+    };
+    let located = match companion::installed(&TRANSFORM)
+        .and_then(|located| companion::verify(&TRANSFORM, &located).map(|_| located))
+    {
+        Ok(located) => located,
+        Err(message) => {
+            eprintln!("{}", message.trim_end());
+            return ExitCode::from(EXIT_NOT_STARTED);
+        }
     };
     let mut command = located.command();
     command.args(words(args, pipeline, globals));

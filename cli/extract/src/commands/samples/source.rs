@@ -73,7 +73,7 @@ pub(crate) fn name_of(asked: &str) -> String {
         .collect();
     // A manifest drafted from an address may not take the id of a source type.
     let starts = name.starts_with(|c: char| c.is_ascii_lowercase());
-    if starts && (is_id || !source::ships(&name)) {
+    if starts && (is_id || source::source_type(&name).is_none()) {
         name
     } else {
         format!("source-{name}")

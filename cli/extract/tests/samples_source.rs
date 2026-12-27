@@ -392,47 +392,20 @@ fn source_alone_goes_only_with_a_sample_and_takes_no_pipeline() {
 
 /// A database declares no tables, so its sample names them, and a relative file is one of the
 /// current folder.
-#[cfg(all(feature = "duckdb", feature = "files"))]
+#[cfg(feature = "duckdb")]
 #[test]
 fn a_database_is_sampled_by_the_tables_named() {
     let world = World::new();
-    world.write("in/orders.csv", "id,amount\n1,10\n2,20\n");
-    world.write(
-        "manifests/inbox/manifest.yaml",
-        &format!(
-            "api_version: clyote/v1
-kind: files
-format: csv
-streams:
-  - name: orders
-    path: file://{}/in/
-    columns:
-      - {{name: id, type: integer}}
-      - {{name: amount, type: integer}}
-",
-            world.here().display()
-        ),
-    );
-    world.write(
-        "pipelines/orders/pipeline.yaml",
-        "api_version: clyote/v1
-kind: pipeline
-id: orders
-source:
-  manifest: inbox
-destination:
-  manifest: duckdb
-  config:
-    path: warehouse.duckdb
-streams:
-  - name: orders
-    sync_mode: incremental
-output:
-  write_mode: append
-",
-    );
-    done(world.command(&["run", "orders"]));
-    let database = "path=pipelines/orders/warehouse.duckdb";
+    // A database that Clyote did not write: one it loaded holds its own columns.
+    let file = world.here().join("warehouse.duckdb");
+    let database = clyote_duckdb::open(&file).unwrap();
+    database
+        .execute_batch(
+            "CREATE TABLE orders (id INTEGER, amount INTEGER); INSERT INTO orders VALUES (1, 10), (2, 20)",
+        )
+        .unwrap();
+    drop(database);
+    let database = "path=warehouse.duckdb";
     let asked = [
         "run",
         "--source",
@@ -445,7 +418,7 @@ output:
     let text = said(&world.command(&asked).output().expect("clyote starts"));
     assert!(text.contains("--stream"), "{text}");
     let mut command = world.command(&asked);
-    command.args(["--stream", "clyote_orders", "--json"]);
+    command.args(["--stream", "orders", "--json"]);
     let output = done(command);
     assert_eq!(
         result(&output)["sample"]["streams"][0]["rows"],

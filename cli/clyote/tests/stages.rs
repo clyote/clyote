@@ -905,7 +905,7 @@ fn a_source_alone_is_asked_over_its_sample() {
         (
             "manifests/inbox/manifest.yaml",
             format!(
-                "api_version: clyote/v1\nkind: files\nformat: jsonl\nstreams:\n  - name: orders\n    path: file://{}/in/\n",
+                "api_version: clyote/v1\nkind: files\nformat: jsonl\nstreams:\n  - name: orders\n    path: file://{}/in/\n    columns:\n      - {{name: id, type: integer}}\n",
                 folder.display()
             ),
         ),

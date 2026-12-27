@@ -454,6 +454,10 @@ struct Answer {
 
 impl Console for Answer {
     fn out(&mut self, line: &str) {
+        // Where the run says its rows are, and how to export them: the sample says its own.
+        if line.starts_with("Stored in: ") {
+            return;
+        }
         if self.held {
             self.lines.push(line.to_owned());
         } else {

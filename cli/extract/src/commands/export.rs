@@ -130,15 +130,7 @@ fn forward_to_ops(args: ExportArgs, of_source: Option<PathBuf>, globals: &Global
         Ok(path) => path,
         Err(code) => return code,
     };
-    let located = match companion::installed(&CLYOTE_OPS)
-        .and_then(|located| companion::verify(&CLYOTE_OPS, &located).map(|_| located))
-    {
-        Ok(located) => located,
-        Err(message) => {
-            eprintln!("{}", message.trim_end());
-            return ExitCode::from(EXIT_NOT_STARTED);
-        }
-    };
+    // Before the tool is looked for: that there is no sample needs none to be said.
     let mut pipeline = pipeline;
     let sample = match of_source {
         Some(folder) => Some(folder),
@@ -150,6 +142,15 @@ fn forward_to_ops(args: ExportArgs, of_source: Option<PathBuf>, globals: &Global
             Err(code) => return code,
         },
         None => None,
+    };
+    let located = match companion::installed(&CLYOTE_OPS)
+        .and_then(|located| companion::verify(&CLYOTE_OPS, &located).map(|_| located))
+    {
+        Ok(located) => located,
+        Err(message) => {
+            eprintln!("{}", message.trim_end());
+            return ExitCode::from(EXIT_NOT_STARTED);
+        }
     };
     let mut command = located.command();
     command.arg("export").arg("--pipeline").arg(pipeline);
