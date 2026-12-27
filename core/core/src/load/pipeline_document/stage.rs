@@ -288,6 +288,148 @@ pub(super) fn stage_home(
     crate::raw_names::StageHome::new(raw_path, id, taken, own)
 }
 
+/// One folder a table of a Pipeline takes, as the store it lies in and its segments below it.
+struct TableFolder {
+    store: String,
+    folder: String,
+}
+
+impl TableFolder {
+    fn new(destination: &Value, folder: &str, table: &str) -> Self {
+        // A local destination has its directory where the others have a bucket, and its `path`
+        // names no folder of tables.
+        let local = destination.get("type").and_then(Value::as_str) == Some("local");
+        let store = [
+            "type",
+            "bucket",
+            "prefix",
+            if local { "path" } else { "type" },
+        ]
+        .map(|key| {
+            destination
+                .get(key)
+                .map(Value::to_string)
+                .unwrap_or_default()
+        })
+        .join(" ");
+        // `path` is a folder of the bucket itself; every other one is below `data/`.
+        let folder = match folder.strip_prefix('/') {
+            Some(path) => format!("{path}/{table}"),
+            None => format!("data/{folder}/{table}"),
+        };
+        Self { store, folder }
+    }
+
+    /// Whether `other` lies inside this folder.
+    fn holds(&self, other: &Self) -> bool {
+        self.store == other.store
+            && other
+                .folder
+                .to_ascii_lowercase()
+                .starts_with(&format!("{}/", self.folder.to_ascii_lowercase()))
+    }
+}
+
+/// No folder of one table of a Pipeline lies inside the folder of another: a query of the outer
+/// one would read both. Only a written `path` or `raw_path` can bring that about.
+pub(super) fn check_table_folders(
+    pipeline: &Value,
+    destination: &[u8],
+    document_path: &Path,
+    source_folder: Option<&str>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let Some(written) = crate::destinations::destination_document(destination) else {
+        return;
+    };
+    let streams = pipeline
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.get("name").and_then(Value::as_str)?;
+            let namespace = entry.get("namespace").and_then(Value::as_str);
+            let found = crate::raw_names::raw_name_of(Some(entry), namespace, name);
+            Some((found.clone(), found))
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let raw_path = written
+        .get(crate::raw_names::RAW_PATH_FIELD)
+        .and_then(Value::as_str);
+    let id = pipeline
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let extraction = crate::destinations::tables_path(&written).unwrap_or_else(|| {
+        raw_path.map_or_else(
+            || {
+                source_folder.map_or_else(
+                    || id.to_owned(),
+                    |name| crate::raw_names::step_folder(crate::raw_names::STREAMS_STEP, name),
+                )
+            },
+            str::to_owned,
+        )
+    });
+    let mut folders = streams
+        .values()
+        .map(|table| TableFolder::new(&written, &extraction, table))
+        .collect::<Vec<_>>();
+    for tool in crate::transform::Tool::ALL {
+        for entry in crate::transform::stages(pipeline, tool) {
+            let own = entry.value.get("destination");
+            let target = match own {
+                Some(block) => match stage_destination(pipeline, block, document_path) {
+                    Ok(target) => target,
+                    Err(_) => continue,
+                },
+                None => written.clone(),
+            };
+            let Ok(folder) = tables_folder(
+                tool,
+                &target,
+                own.is_some(),
+                &streams,
+                source_folder.map(str::to_owned),
+                raw_path.unwrap_or(source_folder.unwrap_or(id)),
+                destination,
+            ) else {
+                continue;
+            };
+            folders.extend(
+                entry
+                    .value
+                    .get("outputs")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flat_map(serde_json::Map::keys)
+                    .map(|table| {
+                        let table = crate::raw_names::default_raw_name(None, table);
+                        TableFolder::new(&target, &folder, &table)
+                    }),
+            );
+        }
+    }
+    let inside = folders.iter().find_map(|outer| {
+        let inner = folders.iter().find(|inner| outer.holds(inner))?;
+        Some((outer, inner))
+    });
+    if let Some((outer, inner)) = inside {
+        crate::errln!(
+            "CLY-DESTINATION-PATH-INVALID: the table folder {}/ lies inside the table folder {}/.",
+            inner.folder,
+            outer.folder
+        );
+        errors.push(diagnostic(
+            "CLY-DESTINATION-PATH-INVALID",
+            "destination",
+            "/path",
+            "The folder of one table lies inside the folder of another: change a path or a raw_name.",
+        ));
+    }
+}
+
 /// Checks the `destination` each stage names: the shape and values of a Pipeline's `destination`
 /// block, and a type a stage writes to.
 pub(super) fn check_stage_destinations(pipeline: &Value, errors: &mut Vec<Diagnostic>) {

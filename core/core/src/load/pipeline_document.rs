@@ -19,8 +19,8 @@ use crate::documents::{
 use crate::sources::SourceType;
 use needs_destination::require_destination;
 pub use one_stream::load_pipeline_stream_for_source;
-use stage::check_stage_destinations;
 pub use stage::load_stage;
+use stage::{check_stage_destinations, check_table_folders};
 
 /// How much of the source a load compiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -605,6 +605,13 @@ fn read_pipeline_from(
         serde_json::from_slice(&merged.destination_bytes).unwrap_or(serde_json::Value::Null);
     crate::transform::check_replacements(&written, &merged.source_type, &written_as, &mut errors);
     check_stage_destinations(&written, &mut errors);
+    check_table_folders(
+        &written,
+        &merged.destination_bytes,
+        path,
+        merged.data_folder.as_deref(),
+        &mut errors,
+    );
     if first_stage(&written).is_some() {
         let view = (merged.source_type == "view")
             .then(|| parse_document(&merged.source_bytes, "source", &merged.source_path).ok())
