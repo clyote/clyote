@@ -711,7 +711,6 @@ fn a_variable_somebody_named_is_asked_for_and_listed_while_it_is_not_set() {
     const URL: &str = "https://127.0.0.1:1/v1/orders";
     let bundle = Bundle::new();
     let mut script = Script::new(&[
-        ("(or type skip)", &["skip"]),
         ("Write the files without a sample?", &["y"]),
         ("Destination, or none", &["none"]),
     ]);
@@ -729,15 +728,9 @@ fn a_variable_somebody_named_is_asked_for_and_listed_while_it_is_not_set() {
     let done = create(bare(&bundle, &arguments), &mut script, true)
         .map_err(|p| p[0].text())
         .unwrap();
-    assert!(
-        script
-            .asked
-            .iter()
-            .any(|question| question.starts_with("Put UNSET_SHOP_KEY=... in ")),
-        "{:?}",
-        script.asked
-    );
+    // The script types no key.
     let told = script.told.join("\n");
+    assert!(told.contains("shop needs a key: UNSET_SHOP_KEY"), "{told}");
     assert!(
         told.contains("The API was not read, as UNSET_SHOP_KEY is not set."),
         "{told}"

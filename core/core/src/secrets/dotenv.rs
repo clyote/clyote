@@ -189,6 +189,11 @@ pub fn given(variable: &str, value: &str) {
     state().given.insert(variable.to_owned(), value.to_owned());
 }
 
+/// Drop what [`given`] took: the person went back over the question.
+pub fn forget(variable: &str) {
+    state().given.remove(variable);
+}
+
 /// The folder whose `.env` takes a key a person wants kept: that of the folder of one's own for a
 /// source read with no project, else that of the project. `None` where no file is read.
 #[must_use]

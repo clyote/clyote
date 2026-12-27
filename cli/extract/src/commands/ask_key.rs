@@ -2,6 +2,7 @@
 //! shown, used by this command, and written to a `.env` only when the person says so. No key is
 //! printed, logged or given in an argument.
 use std::io::IsTerminal;
+use std::path::Path;
 
 use clyote_core::product::env;
 use clyote_core::secrets::dotenv;
@@ -114,41 +115,64 @@ pub(crate) fn for_needed(needed: &[NamedSecret], owners: &Owners) {
     }
 }
 
-/// Ask for the value of `variable`, a key of `owner`, and offer to keep it.
-pub(in crate::commands) fn one(owner: &str, variable: &str, prompter: &mut dyn Prompter) {
+/// Ask for the value of `variable`, a key of `owner`, and offer to keep it in the `.env` the
+/// command reads. `true` when it was saved there; without a yes this command alone has it.
+pub(in crate::commands) fn one(owner: &str, variable: &str, prompter: &mut dyn Prompter) -> bool {
+    one_into(dotenv::writes_to().as_deref(), owner, variable, prompter)
+}
+
+/// [`one`] with the folder whose `.env` takes the key; `None` where no file is read.
+fn one_into(
+    folder: Option<&Path>,
+    owner: &str,
+    variable: &str,
+    prompter: &mut dyn Prompter,
+) -> bool {
     prompter.tell(&format!("{owner} needs a key: {variable}"));
+    prompter.explain(
+        "The key is used by this command. It is written to a `.env` only on a yes to the next question, and to no other file. Enter goes on without it.",
+    );
     let typed = prompter.ask_hidden("Paste it here (it is not shown):");
     let Some(key) = typed
         .as_deref()
         .map(str::trim)
         .filter(|key| !key.is_empty())
     else {
-        return;
+        return false;
     };
     dotenv::given(variable, key);
-    let Some(folder) = dotenv::writes_to() else {
-        return;
+    let Some(folder) = folder else {
+        return false;
     };
     let file = folder.join(dotenv::FILE);
     if let Some(why) = credentials::unfit(&file) {
         prompter.tell(&format!("It is not saved, as {why}."));
-        return;
+        return false;
     }
     let shown = project_dir::shown(&file);
     let answer = prompter.ask(&format!("Save it in {shown} for next time? [y/N]"));
+    // Stepped back: the key is asked again, and this question after it.
+    if prompter.abandoned() {
+        dotenv::forget(variable);
+        return false;
+    }
     if !answer
         .is_some_and(|answer| matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
     {
-        return;
+        return false;
     }
-    match credentials::keep(&folder, variable, key) {
+    match credentials::keep(folder, variable, key) {
         Ok(rights) => {
             prompter.tell(&format!("Saved in {shown}."));
             if let Some(line) = rights {
                 prompter.tell(&line);
             }
+            true
         }
-        Err(message) => prompter.tell(&message),
+        Err(message) => {
+            prompter.tell(&message);
+            false
+        }
     }
 }
 

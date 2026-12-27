@@ -1,102 +1,10 @@
-//! The keys a person gives while a manifest is drafted, so that the API is read in the same run:
-//! typed without being shown and written to the `.env` of the project, or put there by the person.
-use super::super::{
-    Files, install,
-    interactive::{Prompter, ask_with_attempts},
-};
+//! The `.env` a key is written to, when the person says so (`ask_key`): kept out of Git, closed
+//! to others, and never a link.
+use super::super::{Files, install};
 use crate::commands::project_dir;
-use clyote_core::secrets::{EnvSecrets, dotenv};
+use clyote_core::secrets::dotenv;
 use std::io::Write;
 use std::path::Path;
-
-/// Ask for the value of each of `variables`; those still without one are returned.
-pub(super) fn ask<'a>(
-    root: &Path,
-    variables: &[&'a str],
-    prompter: &mut dyn Prompter,
-) -> Vec<&'a str> {
-    let file = dotenv::file_of(root);
-    let shown = file.display();
-    let is_set = |variable: &str| {
-        dotenv::reread();
-        EnvSecrets::is_set(&format!("env:{variable}"))
-    };
-    for variable in variables {
-        if let Some(why) = unfit(&file) {
-            prompter.tell(&format!(
-                "{variable} is not asked for, as {why}: set {variable} in the environment before the run."
-            ));
-            continue;
-        }
-        prompter.explain(&format!(
-            "The API is read once with the key, to find its records and columns. The key is written to {shown}, which Git ignores, and to no other file."
-        ));
-        let typed = prompter.ask_hidden(&format!(
-            "Key for {variable}, not shown as you type (Enter to put it in {shown} yourself):"
-        ));
-        if let Some(key) = typed.as_deref().map(str::trim)
-            && !key.is_empty()
-        {
-            match keep(root, variable, key) {
-                Ok(rights) => {
-                    prompter.tell(&format!(
-                        "{variable} is written to {shown}, which Git ignores."
-                    ));
-                    if let Some(line) = rights {
-                        prompter.tell(&line);
-                    }
-                }
-                Err(message) => prompter.tell(&message),
-            }
-            continue;
-        }
-        // Without it the manifest is written and the API is not read.
-        let _ = ask_with_attempts(
-            prompter,
-            &format!("Put {variable}=... in {shown}, then press Enter (or type skip):"),
-            "Add the line to the file with any editor and save it; `skip` goes on without reading the API.",
-            "input ended before the question was answered",
-            |answer| {
-                if answer == "skip" || is_set(variable) {
-                    Ok(())
-                } else {
-                    Err(format!("{variable} is not in {shown} yet"))
-                }
-            },
-        );
-    }
-    variables
-        .iter()
-        .copied()
-        .filter(|variable| !is_set(variable))
-        .collect()
-}
-
-/// Ask for the value of each of `variables` and keep it in the memory of this process alone: a
-/// source read with no Pipeline has no project whose `.env` would take it.
-pub(super) fn ask_in_memory<'a>(
-    variables: &[&'a str],
-    prompter: &mut dyn Prompter,
-) -> Vec<&'a str> {
-    for variable in variables {
-        prompter.explain(
-            "The key is used by this command alone and written to no file. Without questions: set the variable in the environment or in `.env`.",
-        );
-        let typed = prompter.ask_hidden(&format!(
-            "Key for {variable}, not shown as you type (Enter to skip):"
-        ));
-        if let Some(key) = typed.as_deref().map(str::trim)
-            && !key.is_empty()
-        {
-            dotenv::given(variable, key);
-        }
-    }
-    variables
-        .iter()
-        .copied()
-        .filter(|variable| !EnvSecrets::is_set(&format!("env:{variable}")))
-        .collect()
-}
 
 /// Why no key can be written to `file`: it, or the `.gitignore` beside it, is a link or no plain
 /// file, or the latter cannot be read. Asked before the key is, so that none is typed in vain.
