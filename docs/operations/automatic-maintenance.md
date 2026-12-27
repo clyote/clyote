@@ -7,7 +7,7 @@ them; with the `maintenance` block they run inside the service, on a tick.
 | --- | --- | --- |
 | Staging | Staged objects under `[<prefix>/]_clyote/staging/<pipeline>/` that no committed view or history references, older than `min_age_seconds` | `clyote ops clean` |
 | Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops history index --collect` |
-| Flat parts | For `layout: flat_parts`, published names under `[<prefix>/]data/<raw_path>/<raw_name>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
+| Flat parts | Published names under `[<prefix>/]data/<folder>/<table>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts --prune` |
 
 The block is off by default. Control records and staging live under `[<prefix>/]_clyote/`, extracted
 data under `[<prefix>/]data/`, landed files under `[<prefix>/]raw/` (see the [raw layout](../architecture/bigquery-readable-raw-layout-2026-11-20.md)).
@@ -142,14 +142,14 @@ any deletion, reported in `errors`. Run `clyote ops clean --max-objects` for a l
 By hand, `clyote ops flat-parts --prune` and `--compact` ask before they delete. A scheduler has no terminal to
 ask at, so it passes `--yes`.
 
-## Empty views with `layout: flat_parts` (`empty_part: true`)
+## Empty views (`empty_part: true`)
 
 When a stream legitimately returns zero rows (such as reference lists empty in an organization),
-`layout: flat_parts` normally writes no object under `data/<raw_path>/<raw_name>/`, causing
+a publication normally writes no object under `data/<folder>/<table>/`, causing
 BigQuery external table queries over that folder to fail with `matched no files`. Setting
-`empty_part: true` on a GCS destination with `layout: flat_parts` and `format: parquet` makes `clyote run`, `clyote serve` maintenance, and
+`empty_part: true` on a GCS destination with `format: parquet` makes `clyote run`, `clyote serve` maintenance, and
 `clyote ops flat-parts` publish one schema-only zero-row Parquet file when a stream's committed
-view is empty (`part-<sequence>.parquet`, or `dt=1970-01-01/part-<sequence>.parquet` for
+view is empty (`<start>-<run>-<number>.parquet`, or the same under `dt=1970-01-01/` for
 date-partitioned streams). `reject_empty_overwrite: true` still refuses an empty overwrite of a view with rows before
 commit; when rows arrive on a later `overwrite` or `append` run, the zero-row part is replaced or
 retired after the new objects land, and `clyote ops flat-parts --prune` / `--compact` preserve the

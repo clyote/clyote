@@ -375,7 +375,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-DATE-PARTITIONING-INVALID` | The date_partitioning setting or its effective output schema is invalid for this destination or stream. | Use a nonempty source_path, a date or date-time source_type, direct layout, run-level publication, immediate compaction, and no full-refresh continuation. |
 | `CLY-DESTINATION-DECIMAL-INVALID` | decimal needs precision from 1 to 38 and scale from 0 to precision, no other keys, and no stream with a schema, write_mode or date_partitioning of its own. | Set decimal precision from 1 to 38 and scale from 0 to the precision, no other keys, and no stream with its own schema, write_mode or date_partitioning. |
 | `CLY-DESTINATION-EMPTY-OVERWRITE-POLICY-INVALID` | reject_empty_overwrite must be a boolean. | Set reject_empty_overwrite to true or false. |
-| `CLY-DESTINATION-EMPTY-PART-INVALID` | empty_part must be a boolean and requires layout flat_parts and format parquet. | Set empty_part to true only with layout flat_parts and format parquet, or remove it. |
+| `CLY-DESTINATION-EMPTY-PART-INVALID` | empty_part must be a boolean and requires format parquet and a table that is not iceberg. | Set empty_part to true only with format parquet and no iceberg table, or remove it. |
 | `CLY-DESTINATION-EVENTS-ATTRIBUTES-INVALID` | The events attributes are not a map of names to row templates, name a ce- or content-type attribute, or number more than 95. | Fix the events attributes. |
 | `CLY-DESTINATION-EVENTS-CONDITION-INVALID` | The events condition is empty, is not a record filter condition, or reads something other than the row. | Fix the events condition. |
 | `CLY-DESTINATION-EVENTS-FIELD-UNKNOWN` | The events block has a field that it does not accept. | Remove the field. |
@@ -720,7 +720,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `output_not_stored` | The merged Parquet output could not be verified in storage. | Check output storage permissions and availability before retrying. |
 | `publication_changed` | The publication changed during compaction. | Retry against the current publication. |
 | `publication_pending` | Flat-parts publication is pending. | Complete publication before retrying compaction. |
-| `published_name_taken` | A flat-parts folder holds a file in the way: a name holds other bytes, or a stream with no publication record finds parts there. | Move the folder of the stream away and run again. Nothing in it is replaced or deleted. |
+| `published_name_taken` | A flat-parts folder holds a file in the way: a name holds other bytes, or a stream with no publication record finds parts there. | Check that no other Pipeline writes there, then move the folder away and run again. Nothing in it is replaced or deleted. |
 | `rows_mismatch` | The merged Parquet output has an unexpected number of rows. | Check the input files and merged output integrity before retrying. |
 | `schema_mismatch` | The Parquet parts have incompatible schemas. | Compact compatible parts after resolving the schema mismatch. |
 | `unreadable_parquet` | A Parquet part could not be read. | Check the input object's integrity and access. |

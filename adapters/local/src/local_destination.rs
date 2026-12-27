@@ -234,7 +234,7 @@ impl DestinationContract for LocalDestinationContract {
         properties[PATH_FIELD] = json!({
             "type": "string", "minLength": 2, "maxLength": clyote_core::destinations::MAX_DIRECTORY_PATH_BYTES,
             "description": format!(
-                "Absolute path of the directory that holds the control state and the committed objects, and, the tables under data/. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out keeps the control state in control/<pipeline id> and the tables in data/<source>/<table>/ of its project (the folder above pipelines/), or of ~/{HOME_DIRECTORY}."
+                "Absolute path of the directory that holds the control state, the committed objects and the tables under data/. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out keeps the control state in control/<pipeline id> and the tables in data/<source>/<table>/ of its project (the folder above pipelines/), or of ~/{HOME_DIRECTORY}."
             )
         });
         properties[LAYOUT_FIELD] = json!({

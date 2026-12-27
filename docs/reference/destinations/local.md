@@ -98,3 +98,5 @@ About the readable folders:
 - [Run locally](../../operations/run-locally.md)
 - [Delivery guarantees](../delivery-guarantees.md)
 - [Output contract](../output-contract.md)
+
+`clyote ops flat-parts` does not handle this destination: a run finishes a publication that is pending.

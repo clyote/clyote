@@ -18,15 +18,24 @@ be read:
   says so. A new Pipeline is refused before it reads the source: give one of the two a `source.alias`.
 - **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
   files keep their names. A reader that matches `part-*` finds none of the new ones: match by extension.
-- **Domain events follow the tables.** With `output.events`, the events of a run go out after its rows are in
-  `data/`, as they already did with `layout: flat_parts`.
-- **`s3` and `azure_blob` need more access**: read what was staged and write under `data/`.
-- **A `gcs` identity limited to folders needs two more**: `data/<source>/` and `_clyote/control/owners/<source>/`
+- **Domain events** of a Pipeline that writes `layout: flat_parts` still go out after its rows are in `data/`.
+  Without the key they go out as before, and the run warns when the tables wait.
+- **`s3` and `azure_blob` need more access**: read what was staged; read, write, list and delete under `data/`; list
+  under `raw/`; read and create under `_clyote/owners/`.
+- **A `gcs` identity limited to folders needs two more**: `data/<source>/` and `<prefix>/_clyote/owners/<source>/`
   (`<source>` or the `source.alias`). Without them a new Pipeline is refused (`raw_folder_claim_unavailable`), and
-  one that has committed keeps `data/<pipeline id>/` and says so.
+  one that has committed keeps its publication pending and says so.
 - **The publication of `gcs` copies over gRPC** (`RewriteObject`). Where only HTTP/1.1 reaches Cloud Storage, a run
   still commits, waits for the publication up to its time limit and reports it as pending.
+- **Copies cost requests and storage.** The first run copies every committed object of each table once.
+  `table: iceberg` is the only way not to publish.
+- **Who may claim.** The identity reads and creates the markers under `_clyote/owners/` of the delivery bucket. A
+  marker left by a Pipeline that is gone is deleted by hand: the refusal names it.
 - 0.1.3 and older refuse a Pipeline that writes `source.alias`.
+- **There is no way back for the data folder.** After the first run of 0.1.4, 0.1.3 refuses the record of a table
+  that holds new names, and on `s3` and `azure_blob` does not write `data/` at all. To go back with `gcs` or
+  `local`, delete the table's folder under `data/` and its record `pipelines/<id>/flat-parts/<table>.json`; 0.1.3
+  with `layout: flat_parts` then publishes it again.
 
 ## From 0.1.2 to 0.1.3
 

@@ -156,7 +156,7 @@ date (`rows_before_start_date`), and they stay where they are.
 3. Each window is read from the source with the window's own start and end, filtered to the range, compared
    with the rows already there (`--dedup`), staged, verified and committed. The commit appends the window's
    files to the stream's committed view and records the repair's progress, in one write of the commit pointer.
-4. After each commit, the files are copied to the stream's raw folder (`layout: flat_parts`) under the next
+4. After each commit, the files are copied to the stream's folder under `data/` under the next
    numbers of their `dt=` folders, as a live run's files are.
 5. The run ends at the end of the range, at its deadline or limits, or when a live run asked for the pipeline.
    It then releases the lease.

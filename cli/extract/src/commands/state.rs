@@ -260,8 +260,8 @@ fn start_over_warning(moved: &Moved) -> String {
     }
     if moved.flat_parts {
         said.push_str(
-            " With `layout: flat_parts`, move the published folder of each stream away before \
-             that run: a folder that still holds parts is not published into.",
+            " Before that run, move the published folder of each stream away: a folder that still \
+             holds parts is not published into.",
         );
     }
     said

@@ -247,7 +247,7 @@ config_schema:
       type: string
     table:
       default: files
-      description: "files writes objects only; iceberg commits Parquet data files as an Iceberg table through a REST catalog."
+      description: "files writes the objects and, after each commit, the tables as files under data/; iceberg commits Parquet data files as an Iceberg table through a REST catalog."
       enum:
         - files
         - iceberg

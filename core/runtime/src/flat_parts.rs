@@ -406,8 +406,8 @@ fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'sta
 }
 
 /// What to do about [`NAME_TAKEN`], which no later run gets past by itself.
-pub(crate) const IN_THE_WAY: &str =
-    "the folder of the stream holds files that no record covers; move it away and run again";
+pub(crate) const IN_THE_WAY: &str = "the folder of the stream holds files that no record covers; check that no other Pipeline writes \
+     there, then move it away and run again";
 
 /// The line a stream's outcome prints, naming the folder of its files.
 /// Nothing is said when nothing changed.
