@@ -29,6 +29,7 @@ use clyote_core::transform::{Tool, stages};
 #[cfg(any(feature = "local", feature = "gcs"))]
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, Exit};
+use clyote_runtime::samples::{self, Record};
 #[cfg(any(feature = "local", feature = "gcs"))]
 use clyote_runtime::table;
 
@@ -83,6 +84,9 @@ pub(crate) struct ExportArgs {
     /// `clyote_runtime::samples`.
     #[arg(long, hide = true, value_name = "PATH")]
     sample_folder: Option<PathBuf>,
+    /// What that sample holds, once it is open.
+    #[arg(skip)]
+    sample: Option<Record>,
 }
 
 impl ExportArgs {
@@ -93,7 +97,28 @@ impl ExportArgs {
 }
 
 pub(crate) fn export(args: ExportArgs, json: bool) -> ExitCode {
-    run_export(&args, json).unwrap_or_else(|exit| exit.0)
+    export_of(args, json).unwrap_or_else(|exit| exit.0)
+}
+
+fn export_of(mut args: ExportArgs, json: bool) -> Result<ExitCode, Exit> {
+    // Held until the export ends: every load below reads the sample's Pipeline.
+    let sample = args
+        .sample_folder
+        .as_deref()
+        .map(|folder| samples::open(folder, Some(&args.pipeline)))
+        .transpose()
+        .map_err(|refusal| {
+            let message = Some(refusal.message.as_str());
+            emit_error(&args, json, EXIT_NOT_STARTED, refusal.code, message)
+        })?;
+    args.sample = sample.as_ref().and_then(|sample| sample.record.clone());
+    // A person reads it before the rows; a program finds the key `sample` in what it gets.
+    if let Some(record) = &args.sample
+        && !json
+    {
+        eprintln!("{}", record.line());
+    }
+    run_export(&args, json)
 }
 
 fn emit_error(
@@ -215,10 +240,6 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         let code = clyote_runtime::load::operator_configuration_code(&failure);
         fail_with_diagnostics(args, json, code, &failure.0)
     };
-    if args.sample_folder.is_some() {
-        let code = clyote_runtime::samples::NOT_FOUND;
-        return Err(emit_error(args, json, EXIT_NOT_STARTED, code, None));
-    }
     let loaded = super::load_pipeline(Some(&args.pipeline)).map_err(refused)?;
     // The ID the person named: a stage's own tables are committed under other ones.
     let pipeline_id = loaded.pipeline_id.clone();
@@ -667,10 +688,32 @@ fn what_was_left(streams: &[StreamRows], table: bool) -> Option<serde_json::Valu
     Some(note)
 }
 
+/// The line a program reads about a sample, which it always gets: what was left, when something
+/// was, and the key `sample`.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn sample_note(streams: &[StreamRows], table: bool, sample: &Record) -> serde_json::Value {
+    let mut note = what_was_left(streams, table).unwrap_or_else(|| {
+        let printed: u64 = streams.iter().map(|stream| stream.printed).sum();
+        let total: u64 = streams.iter().map(|stream| stream.total).sum();
+        serde_json::json!({
+            "severity": "INFO",
+            "printed": printed,
+            "total": total,
+            "message": sample.line(),
+        })
+    });
+    note["sample"] = sample.to_json();
+    note
+}
+
 /// Says [`what_was_left`] on standard error: standard output holds the rows alone, so a program
 /// that reads it gets nothing but rows.
 #[cfg(any(feature = "local", feature = "gcs"))]
-fn say_what_was_left(streams: &[StreamRows], table: bool, json: bool) {
+fn say_what_was_left(streams: &[StreamRows], table: bool, sample: Option<&Record>, json: bool) {
+    if json && let Some(sample) = sample {
+        eprintln!("{}", sample_note(streams, table, sample));
+        return;
+    }
     let Some(note) = what_was_left(streams, table) else {
         return;
     };
@@ -803,11 +846,12 @@ fn say_exported(
     out: &Path,
     reports: &[serde_json::Value],
     (parts, bytes, records): (u64, u64, u64),
+    sample: Option<&Record>,
     json: bool,
 ) {
     let say = clyote_runtime::result::print_line;
     if json {
-        say(&serde_json::json!({
+        let mut report = serde_json::json!({
             "out": out.display().to_string(),
             "streams": reports,
             "totals": {
@@ -816,8 +860,11 @@ fn say_exported(
                 "bytes": bytes,
                 "records": records,
             },
-        })
-        .to_string());
+        });
+        if let Some(sample) = sample {
+            report["sample"] = sample.to_json();
+        }
+        say(&report.to_string());
         return;
     }
     for report in reports {
@@ -1072,7 +1119,7 @@ fn export_to_directory<S: CommitControlPort>(
     }
 
     let totals = (total_parts, total_bytes, total_records);
-    say_exported(out, &stream_reports, totals, json);
+    say_exported(out, &stream_reports, totals, args.sample.as_ref(), json);
 
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
@@ -1297,7 +1344,7 @@ fn finish_rows(
             ));
         }
     }
-    say_what_was_left(streams, args.table, json);
+    say_what_was_left(streams, args.table, args.sample.as_ref(), json);
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
 
