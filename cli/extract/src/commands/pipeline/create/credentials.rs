@@ -1,7 +1,7 @@
 //! The keys a person gives while a manifest is drafted, so that the API is read in the same run:
 //! typed without being shown and written to the `.env` of the project, or put there by the person.
 use super::super::{
-    install,
+    Files, install,
     interactive::{Prompter, ask_with_attempts},
 };
 use clyote_core::secrets::{EnvSecrets, dotenv};
@@ -21,6 +21,12 @@ pub(super) fn ask<'a>(
         EnvSecrets::is_set(&format!("env:{variable}"))
     };
     for variable in variables {
+        if let Some(why) = unfit(&file) {
+            prompter.tell(&format!(
+                "{variable} is not asked for, as {why}: set {variable} in the environment before the run."
+            ));
+            continue;
+        }
         prompter.explain(&format!(
             "The API is read once with the key, to find its records and columns. The key is written to {shown}, which Git ignores, and to no other file."
         ));
@@ -31,9 +37,14 @@ pub(super) fn ask<'a>(
             && !key.is_empty()
         {
             match keep(root, variable, key) {
-                Ok(()) => prompter.tell(&format!(
-                    "{variable} is written to {shown}, which Git ignores."
-                )),
+                Ok(rights) => {
+                    prompter.tell(&format!(
+                        "{variable} is written to {shown}, which Git ignores."
+                    ));
+                    if let Some(line) = rights {
+                        prompter.tell(&line);
+                    }
+                }
                 Err(message) => prompter.tell(&message),
             }
             continue;
@@ -60,9 +71,56 @@ pub(super) fn ask<'a>(
         .collect()
 }
 
+/// Why no key can be written to `file`: it, or the `.gitignore` beside it, is a link or no plain
+/// file, or the latter cannot be read. Asked before the key is, so that none is typed in vain.
+fn unfit(file: &Path) -> Option<String> {
+    let ignore = file.with_file_name(".gitignore");
+    for path in [file, ignore.as_path()] {
+        match std::fs::symlink_metadata(path) {
+            Ok(found) if !found.is_file() => {
+                return Some(format!("{} is a link or no plain file", path.display()));
+            }
+            _ => {}
+        }
+    }
+    match std::fs::read(&ignore) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Some(format!("{} cannot be read", ignore.display()))
+        }
+        _ => None,
+    }
+}
+
+/// Take the reading of `file` away from everyone but its owner, and say so when others had it.
+#[cfg(unix)]
+fn close_to_others(file: &Path, open: &std::fs::File) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    if open.metadata().ok()?.permissions().mode() & 0o077 == 0 {
+        return None;
+    }
+    let file = file.display();
+    Some(
+        match open.set_permissions(std::fs::Permissions::from_mode(0o600)) {
+            Ok(()) => {
+                format!("{file} could be read by others on this machine: its rights are now 600.")
+            }
+            // Only its owner changes the rights of a file.
+            Err(_) => format!(
+                "{file} can be read by others on this machine: ask its owner to set its rights to 600."
+            ),
+        },
+    )
+}
+
+#[cfg(not(unix))]
+fn close_to_others(_: &Path, _: &std::fs::File) -> Option<String> {
+    None
+}
+
 /// Add `variable=key` to the `.env` of the project at `root`, which only its owner reads and Git
-/// ignores from before the key is in it.
-fn keep(root: &Path, variable: &str, key: &str) -> Result<(), String> {
+/// ignores from before the key is in it. The answer is what was done to the rights of a file that
+/// others could read.
+fn keep(root: &Path, variable: &str, key: &str) -> Result<Option<String>, String> {
     let file = dotenv::file_of(root);
     let failed = |_| format!("{} could not be written.", file.display());
     // A quote at the start and a `#` after a space would be read as `.env` syntax.
@@ -88,24 +146,35 @@ fn keep(root: &Path, variable: &str, key: &str) -> Result<(), String> {
     {
         std::fs::create_dir_all(folder).map_err(failed)?;
     }
+    // Written whole, and never over a file that could not be read.
     let ignore = file.with_file_name(".gitignore");
-    let held = std::fs::read(&ignore).unwrap_or_default();
+    let held = match std::fs::read(&ignore) {
+        Ok(held) => held,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(_) => return Err(format!("{} cannot be read.", ignore.display())),
+    };
     let lines = install::with_lines(&held, &[dotenv::FILE.to_owned()]);
     if lines != held {
-        std::fs::write(&ignore, lines).map_err(failed)?;
+        install::publish(
+            ignore.parent().unwrap_or(root),
+            &Files::from([(".gitignore".into(), lines)]),
+        )
+        .map_err(|_| format!("{} could not be written.", ignore.display()))?;
     }
     let mut options = std::fs::OpenOptions::new();
     options.create(true).append(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut open = options.open(&file).map_err(failed)?;
+    let rights = close_to_others(&file, &open);
     let before = std::fs::read(&file).map_err(failed)?;
     let start = if before.is_empty() || before.ends_with(b"\n") {
         ""
     } else {
         "\n"
     };
-    writeln!(open, "{start}{variable}={value}").map_err(failed)
+    writeln!(open, "{start}{variable}={value}").map_err(failed)?;
+    Ok(rights)
 }
 
 #[cfg(test)]

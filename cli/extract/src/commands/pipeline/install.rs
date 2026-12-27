@@ -79,7 +79,8 @@ pub(super) fn with_lines(existing: &[u8], wanted: &[String]) -> Vec<u8> {
     for line in wanted {
         let held = existing
             .split(|byte| *byte == b'\n')
-            .any(|held| held.trim_ascii() == line.as_bytes());
+            // Git reads a leading space as part of the pattern, and drops a trailing one.
+            .any(|held| held.trim_ascii_end() == line.as_bytes());
         if held {
             continue;
         }
