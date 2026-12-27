@@ -24,6 +24,8 @@ fn a_database_of_any_name_or_folder_has_its_ignore_lines() {
         ("db/shop.duckdb", "pipelines/shop/db/shop.duckdb"),
         ("./out/x.ddb", "pipelines/shop/out/x.ddb"),
         ("shop", "pipelines/shop/shop"),
+        // A folder whose name starts with `~` is not the home directory.
+        ("~data/shop.duckdb", "pipelines/shop/~data/shop.duckdb"),
         ("../../ware[1].db", "/ware\\[1].db"),
         ("/project/x.db", "/x.db"),
     ] {

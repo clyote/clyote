@@ -93,6 +93,14 @@ pub(super) fn with_lines(existing: &[u8], wanted: &[String]) -> Vec<u8> {
     out
 }
 
+/// Whether the DuckDB `path` starts at the home directory, as the adapter reads it: `~` alone or
+/// before a separator. `~data` is a name in the folder, as any other.
+pub(super) fn from_home(path: &str) -> bool {
+    path.strip_prefix('~').is_some_and(|rest| {
+        rest.is_empty() || rest.starts_with('/') || (cfg!(windows) && rest.starts_with('\\'))
+    })
+}
+
 /// The `.gitignore` lines for the DuckDB database at `path` of the Pipeline `id` in the project
 /// `root`, with its write-ahead log and spill folder; a relative path is beside the Pipeline. None
 /// where the lines of every project cover it, or the file is outside the project.
@@ -103,7 +111,7 @@ pub(super) fn database_ignores(root: &Path, id: &str, path: &str) -> Vec<String>
             .ok()
             .and_then(|root| written.strip_prefix(root).ok().map(Path::to_path_buf))
     } else {
-        (!path.starts_with('~')).then(|| Path::new("pipelines").join(id).join(written))
+        (!from_home(path)).then(|| Path::new("pipelines").join(id).join(written))
     };
     let mut parts: Vec<String> = Vec::new();
     for component in inside.iter().flat_map(|inside| inside.components()) {

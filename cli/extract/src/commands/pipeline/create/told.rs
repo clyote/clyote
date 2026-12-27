@@ -19,7 +19,7 @@ pub(super) fn database_file(
 ) -> Option<String> {
     clyote_core::destinations::runtime(destination?).filter(|runtime| runtime.reads_tables())?;
     let path = config.get("path")?.as_str()?;
-    if path.starts_with('~') {
+    if super::super::install::from_home(path) {
         return Some(path.to_owned());
     }
     let folder = pipeline.parent().unwrap_or(Path::new("."));
