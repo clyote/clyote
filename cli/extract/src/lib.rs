@@ -961,11 +961,13 @@ fn given_to_serve(args: &[OsString]) -> commands::serve::Given {
     }
 }
 
-/// Gives the process the stores a config location can name. A surface other than this one calls
-/// it too, since it may look a name up in a location.
+/// Gives the process the stores a config location can name, the way to the published sources and
+/// the way to tell that a name is one. A surface other than this one calls it too, since it may
+/// look a name up.
 pub fn install_config_location() {
     clyote_destinations::install_config_stores();
     commands::official::install();
+    commands::first_use::install();
 }
 
 /// The commands that write the files of a project: a config location is where published files are

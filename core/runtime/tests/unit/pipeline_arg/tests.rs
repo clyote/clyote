@@ -1,8 +1,11 @@
 use std::path::{Path, PathBuf};
 
+use crate::source_names::Known;
+
 use super::{
     Places, Selection, looked_in, name_to_file, never_ran, required_message, run_elsewhere, select,
     shell_word, shown_in,
+    unknown_message,
 };
 
 struct Scratch(PathBuf);
@@ -235,4 +238,35 @@ fn a_name_not_found_says_which_folders_were_searched() {
         "{said}"
     );
     assert!(run_elsewhere().starts_with("Run the command in the project's folder"));
+}
+
+#[test]
+fn a_name_that_is_a_source_is_answered_with_the_commands_for_the_source() {
+    let steps = "Try it:\n  clyote run --source pokeapi --sample\nOr load it:\n  \
+                 clyote create pipeline pokeapi --source pokeapi --destination local\n  \
+                 clyote run pokeapi";
+    assert_eq!(
+        unknown_message("pokeapi", &[], Some(Known::Source)),
+        format!("no pipeline named `pokeapi`.\n`pokeapi` is a source.\n{steps}")
+    );
+    let names = ["orders".to_owned()];
+    assert_eq!(
+        unknown_message("pokeapi", &names, Some(Known::Source)),
+        format!(
+            "no pipeline named `pokeapi`. Pipelines found: orders.\n`pokeapi` is a source.\n{steps}"
+        )
+    );
+    // With no list of sources to read, nothing is claimed.
+    assert_eq!(
+        unknown_message("pokeapi", &names, Some(Known::Unsure)),
+        format!(
+            "no pipeline named `pokeapi`. Pipelines found: orders.\nIf `pokeapi` is a source:\n{steps}"
+        )
+    );
+    for none in [None, Some(Known::Not)] {
+        assert_eq!(
+            unknown_message("pokeapi", &names, none),
+            "no pipeline named `pokeapi`. Pipelines found: orders."
+        );
+    }
 }
