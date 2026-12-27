@@ -1602,15 +1602,11 @@ mod events {
         manifest
     }
 
-    // Events that get no time are pending, and the run says so: a zero budget used to return
-    // without a word, so the result and the log showed nothing.
+    // Events follow the publication of the tables. With no time for either, the run says that
+    // the publication is pending: a zero budget used to return without a word.
     #[test]
-    fn events_that_get_no_time_are_reported_as_pending() {
-        let mut loaded = with_events(loaded_with(PIPELINE, "append", false, false, false));
-        let mut destination: Value = serde_json::from_slice(&loaded.destination_bytes).unwrap();
-        // No flat parts: only the events are left to publish.
-        destination.as_object_mut().unwrap().remove("layout");
-        loaded.destination_bytes = serde_json::to_vec(&destination).unwrap();
+    fn events_behind_a_publication_that_gets_no_time_wait_and_the_run_says_so() {
+        let loaded = with_events(loaded_with(PIPELINE, "append", false, false, false));
         let bucket = Bucket::default();
         let mut control = bucket.clone();
         let before = clyote_runtime::object::events_prepare_run(
@@ -1637,7 +1633,7 @@ mod events {
         );
         assert!(
             manifest.publication_warnings.iter().any(|warning| warning
-                .contains("Domain events publication pending (")
+                .contains("Flat parts publication pending (")
                 && warning.contains("deadline_exceeded")),
             "{:?}",
             manifest.publication_warnings

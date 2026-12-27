@@ -1558,10 +1558,15 @@ mod over_the_limits {
         /// The rows of the files in the folder a person reads.
         fn folder_rows(&self) -> Vec<(i64, String)> {
             let folder = self.root().join("data").join("source").join("items");
-            let rows: Vec<Value> = table_files(&folder)
-                .iter()
-                .flat_map(|name| {
-                    let bytes = std::fs::read(folder.join(name)).unwrap();
+            let rows: Vec<Value> = std::fs::read_dir(&folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| {
+                    path.extension()
+                        .is_some_and(|extension| extension == "parquet")
+                })
+                .flat_map(|path| {
+                    let bytes = std::fs::read(path).unwrap();
                     clyote_formats::decode_parquet_records(&bytes, 64 << 20, 1_000_000).unwrap()
                 })
                 .collect();
