@@ -1073,6 +1073,29 @@ pub fn has_record<C: CommitControlPort + ?Sized>(
     )
 }
 
+/// Where the landed files of a Pipeline lie, for what collects them: beside the tables a record
+/// puts in a folder of a step or of a `path`, else `before`.
+pub fn files_folder<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    names: &BTreeMap<String, String>,
+    before: &str,
+    timeout: Duration,
+) -> String {
+    let streams = names
+        .iter()
+        .map(|(key, dir)| FlatStream {
+            key: key.clone(),
+            dir: dir.clone(),
+            empty_part: None,
+            home: None,
+        })
+        .collect::<Vec<_>>();
+    published_home(control, pipeline_id, &streams, timeout)
+        .filter(|home| home.starts_with('/') || clyote_core::raw_names::split_step(home).is_some())
+        .unwrap_or_else(|| before.to_owned())
+}
+
 /// The folder of its own that the record of one of `streams` names.
 pub fn published_home<C: CommitControlPort + ?Sized>(
     control: &mut C,
@@ -1138,7 +1161,10 @@ where
         }
     }
     if new.is_empty()
-        || published_without_home(control, target.pipeline_id, target.streams, timeout)
+        // A Pipeline called as a step keeps the tables it has, and puts no new one among the
+        // folders of the step.
+        || (published_without_home(control, target.pipeline_id, target.streams, timeout)
+            && target.raw_path != clyote_core::raw_names::STREAMS_STEP)
         || unrecorded_area(control, data, target, timeout)? != Area::Data
     {
         return Ok(streams);
@@ -1152,7 +1178,7 @@ where
         let stream = &target.streams[position];
         let names = BTreeMap::from([(stream.key.clone(), stream.dir.clone())]);
         let mut chosen = folder.to_owned();
-        for candidate in claim::candidates(folder, target.raw_path, target.pipeline_id) {
+        for candidate in claim::candidates(folder, target.pipeline_id) {
             let claimed = local(target.pipeline_id, &candidate, &names).and_then(|()| {
                 claim::claim_folder(
                     control,

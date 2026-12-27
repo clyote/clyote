@@ -210,15 +210,22 @@ fn tables_reason(document: &Value, store: &Path) -> Option<String> {
     if folders.is_empty() {
         let id = store.file_name()?.to_str()?;
         // The tables of this Pipeline in the folder of a source: their marker names it.
-        folders = below(&data)
+        // `data/<step>/<source>/[<stage>/]<table>/`, and `data/<source>/<table>/` from before.
+        let mut found = below(&data);
+        for _ in 0..3 {
+            found = found
+                .iter()
+                .flat_map(|folder| {
+                    let mut deeper = below(folder);
+                    deeper.push(folder.clone());
+                    deeper
+                })
+                .collect();
+        }
+        found.sort();
+        found.dedup();
+        folders = found
             .iter()
-            .flat_map(|source| below(source))
-            // The tables of a stage may lie one folder further down.
-            .flat_map(|table| {
-                let mut found = below(&table);
-                found.push(table);
-                found
-            })
             .filter(|table| {
                 std::fs::read(table.join(".owner.json"))
                     .ok()

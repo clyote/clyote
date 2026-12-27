@@ -34,18 +34,6 @@ pub struct StageHome {
     taken: BTreeSet<String>,
     /// The folder names, in lower case, of the stage's own tables.
     own: BTreeSet<String>,
-    parent: Option<ParentTables>,
-}
-
-/// The extraction whose tables a stage's lie beside: where its records say its tables really are,
-/// which may not be the folder a new table would take.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ParentTables {
-    pub pipeline_id: String,
-    /// Where its tables lie when its record names no folder of their own.
-    pub raw_path: String,
-    /// The stream key and table folder of each of its streams.
-    pub streams: BTreeMap<String, String>,
 }
 
 impl StageHome {
@@ -63,26 +51,7 @@ impl StageHome {
             stage_id: stage_id.into(),
             taken: taken.into_iter().map(lower).collect(),
             own: own.into_iter().map(lower).collect(),
-            parent: None,
         }
-    }
-
-    /// The same home, knowing whose tables these lie beside.
-    #[must_use]
-    pub fn of_pipeline(mut self, parent: ParentTables) -> Self {
-        self.parent = Some(parent);
-        self
-    }
-
-    pub fn parent(&self) -> Option<&ParentTables> {
-        self.parent.as_ref()
-    }
-
-    /// The same home beside the folder `folder`.
-    #[must_use]
-    pub fn beside_folder(mut self, folder: impl Into<String>) -> Self {
-        self.raw_path = folder.into();
-        self
     }
 
     /// The stage id.
@@ -232,6 +201,26 @@ pub fn valid_tables_path(path: &str) -> bool {
                 && !segment.eq_ignore_ascii_case(crate::commit::hidden_area::HIDDEN_AREA)
                 && folder_name(segment) == segment
         })
+}
+
+/// The folder below `data/` of each step: `data/<step>/<source>/<table>/`.
+pub const STREAMS_STEP: &str = "raw";
+pub const TRANSFORMED_STEP: &str = "transformed";
+pub const ENRICHED_STEP: &str = "enriched";
+
+/// The folder below `data/` of the tables of one step, named `name`.
+#[must_use]
+pub fn step_folder(step: &str, name: &str) -> String {
+    format!("{step}/{name}")
+}
+
+/// The step and the name of a folder [`step_folder`] made; `None` for any other folder.
+#[must_use]
+pub fn split_step(folder: &str) -> Option<(&str, &str)> {
+    let (step, name) = folder.split_once('/')?;
+    [STREAMS_STEP, TRANSFORMED_STEP, ENRICHED_STEP]
+        .contains(&step)
+        .then_some((step, name))
 }
 
 /// The Pipeline's `source` field that names the folder of its tables.

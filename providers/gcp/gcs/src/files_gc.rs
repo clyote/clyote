@@ -100,6 +100,10 @@ pub fn files_min_age(min_age: Duration) -> Duration {
 fn files_folder(raw_path: &str) -> String {
     match raw_path.strip_prefix('/') {
         Some(path) => format!("{path}/{FILES_DIRECTORY}/"),
+        // Beside the tables of a step.
+        None if clyote_core::raw_names::split_step(raw_path).is_some() => {
+            format!("data/{raw_path}/{FILES_DIRECTORY}/")
+        }
         None => format!(
             "{RAW_DIRECTORY}/{}/{FILES_DIRECTORY}/",
             raw_path.trim_matches('/')

@@ -23,8 +23,8 @@ use crate::GcsObjectStore;
 use crate::files_gc::FileGarbageCollection;
 use crate::files_gc::{FilesGcOptions, FilesTarget, PathColumnReader};
 use crate::flat_parts::{
-    FlatPartsTarget, FlatStream, PublishedObjectPort, has_record, prune_flat_parts_counted,
-    publish_flat_parts,
+    FlatPartsTarget, FlatStream, PublishedObjectPort, files_folder, has_record,
+    prune_flat_parts_counted, publish_flat_parts,
 };
 use chrono::{DateTime, Utc};
 use clyote_core::commit::{
@@ -565,7 +565,25 @@ fn collect_files<C: StorageClient>(
         cancellation: options.cancellation,
         read_paths: files.read_paths,
     };
-    match control.collect_file_garbage_counted(files.target, now, &collect) {
+    // Beside the tables, where a publication record puts them in a folder of their own.
+    let names = files
+        .target
+        .file_streams
+        .iter()
+        .map(|stream| (stream.key.clone(), stream.dir.clone()))
+        .collect();
+    let folder = files_folder(
+        control,
+        files.target.pipeline_id,
+        &names,
+        files.target.raw_path,
+        INDEX_CALL,
+    );
+    let target = FilesTarget {
+        raw_path: &folder,
+        ..files.target
+    };
+    match control.collect_file_garbage_counted(target, now, &collect) {
         // Nothing was deleted: the rows name files that are not the ones listed.
         Ok(garbage) if garbage.unmatched => CollectorReport {
             ran: true,

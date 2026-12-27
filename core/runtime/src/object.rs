@@ -379,6 +379,14 @@ fn claim_raw_folders(
         let _ = objects;
         (None::<String>, false)
     };
+    // New tables take their landed files with them; a folder published before keeps its own
+    // where they were.
+    if loaded.plan.lands_files()
+        && let Some(folder) = claimed.as_deref()
+        && (folder.starts_with('/') || clyote_core::raw_names::split_step(folder).is_some())
+    {
+        loaded.plan.land_files_beside(folder);
+    }
     // The claim in the control store is of a layout the document spells: a folder published
     // by default is claimed where the files are, and a Pipeline that never wrote `layout`
     // is not refused for a name it was never asked about.
@@ -510,7 +518,7 @@ fn claim_tables(
         .and_then(|stored| clyote_core::commit::parse_pointer_object(&stored).ok())
         .is_some_and(|pointer| !pointer.history.is_empty());
     let candidates = if committed && primary != raw_path {
-        claim::candidates(&primary, &raw_path, &loaded.pipeline_id)
+        claim::candidates(&primary, &loaded.pipeline_id)
     } else {
         vec![primary.clone()]
     };

@@ -8,7 +8,9 @@ use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, parse_pointer_object, pointer_path,
 };
 use clyote_core::execution::ObjectPort;
-use clyote_core::raw_names::{MarkerOp, RawFolderClaim, owner_marker_path};
+use clyote_core::raw_names::{
+    MarkerOp, RawFolderClaim, owner_marker_path, split_step, step_folder,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -228,6 +230,30 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
     timeout: Duration,
 ) -> Result<(), RawFolderClaim> {
     let unavailable = |_| RawFolderClaim::Unavailable;
+    // `data/<step>/<name>/` may be the table `<name>` of a Pipeline called as the step, published
+    // before steps had folders: nothing is put inside another's table.
+    if let Some((step, name)) = split_step(folder) {
+        let held_by = |marker: &[u8]| {
+            owner_of(marker).map(|owner| RawFolderClaim::Owned {
+                folder: folder.to_owned(),
+                owner_pipeline: text(&owner, "pipeline_id").to_owned(),
+                owner_stream: text(&owner, "stream").to_owned(),
+            })
+        };
+        let in_control = control
+            .read(&owner_marker_path(step, name), timeout)
+            .map_err(unavailable)?;
+        if let Some(stored) = in_control {
+            return Err(held_by(&stored.bytes)?);
+        }
+        let beside = delivery_marker(claimant.prefix, step, name);
+        if let Some(there) = markers
+            .marker(&beside, MarkerOp::Read, timeout)
+            .map_err(unavailable)?
+        {
+            return Err(held_by(&there)?);
+        }
+    }
     let mut recorded = Vec::with_capacity(names.len());
     for (stream, dir) in names {
         let path = owner_marker_path(folder, dir);
@@ -318,15 +344,16 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
 }
 
 /// The folders a table with no record may take when the Pipeline may not be refused, in order:
-/// `folder` first, then the Pipeline's own, then one that names both.
+/// `folder` first, then the Pipeline's own, then one that names both, all of the same step.
 #[must_use]
-pub fn candidates(folder: &str, raw_path: &str, pipeline_id: &str) -> Vec<String> {
+pub fn candidates(folder: &str, pipeline_id: &str) -> Vec<String> {
     let mut found = vec![folder.to_owned()];
-    // A `path` was chosen by hand: it is that folder or none.
-    if folder.starts_with('/') {
+    // A `path` or a `raw_path` was chosen by hand: it is that folder or none.
+    let Some((step, name)) = split_step(folder) else {
         return found;
-    }
-    for next in [raw_path.to_owned(), format!("{folder}_{pipeline_id}")] {
+    };
+    for next in [pipeline_id.to_owned(), format!("{name}_{pipeline_id}")] {
+        let next = step_folder(step, &next);
         if !found.contains(&next) {
             found.push(next);
         }

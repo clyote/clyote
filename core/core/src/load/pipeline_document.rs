@@ -199,7 +199,9 @@ fn place_folder(loaded: &mut ValidatedConfiguration, (folder, aliased): (Option<
             );
         });
     }
-    loaded.data_folder = path.or(folder);
+    loaded.data_folder = path.or_else(|| {
+        folder.map(|name| crate::raw_names::step_folder(crate::raw_names::STREAMS_STEP, &name))
+    });
 }
 
 /// Where the diagnostics of the merged values belong in the file.
@@ -887,30 +889,46 @@ pub fn load_stage(
         .transpose()?;
     let read_from = written_to.as_ref().unwrap_or(&destination);
     let target = own.as_ref().unwrap_or(&destination);
-    // The tables of a stage lie in the `path` of what it writes to; without one, beside the
-    // Pipeline's own, in the folder of the source or the raw path the Pipeline writes.
+    // The tables of a stage lie in `data/<step>/<source>/`; in a `path` of its own as written,
+    // and in a `path` it shares with the Pipeline below the step.
+    let step = if tool == crate::transform::Tool::Transform {
+        crate::raw_names::TRANSFORMED_STEP
+    } else {
+        crate::raw_names::ENRICHED_STEP
+    };
     let written_raw_path = crate::destinations::destination_document(&loaded.destination_bytes)
         .is_some_and(|destination| destination.get(crate::raw_names::RAW_PATH_FIELD).is_some());
-    let target_path = crate::destinations::tables_path(target);
-    let folder = target_path
-        .clone()
-        .or_else(|| source_folder.filter(|_| !written_raw_path))
-        .unwrap_or_else(|| loaded.raw_path());
-    let mut home = stage_home(
+    let folder = match crate::destinations::tables_path(target) {
+        Some(path) if own.is_some() => path,
+        Some(path) => {
+            if loaded
+                .raw_names()
+                .values()
+                .any(|name| name.eq_ignore_ascii_case(step))
+            {
+                return Err(remap(vec![diagnostic(
+                    "CLY-DESTINATION-PATH-INVALID",
+                    "destination",
+                    "/path",
+                    "A stream whose folder is named as a step would hold the stage's tables: give it another raw_name.",
+                )]));
+            }
+            format!("{path}/{step}")
+        }
+        None => crate::raw_names::step_folder(
+            step,
+            &source_folder
+                .filter(|_| !written_raw_path)
+                .unwrap_or_else(|| loaded.raw_path()),
+        ),
+    };
+    let home = stage_home(
         &raw,
         tool,
         &id,
         folder,
         loaded.raw_names().into_values().collect(),
     );
-    // A stage with a path of its own does not follow where the Pipeline's tables are.
-    if own.is_none() || target_path.is_none() {
-        home = home.of_pipeline(crate::raw_names::ParentTables {
-            pipeline_id: loaded.pipeline_id.clone(),
-            raw_path: loaded.raw_path(),
-            streams: loaded.raw_names(),
-        });
-    }
     let replacement = (tool == crate::transform::Tool::Transform
         && crate::transform::replaces_tables(entry.value))
     .then(|| crate::transform::Replacement {

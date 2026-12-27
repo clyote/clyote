@@ -301,6 +301,28 @@ pub fn claim_data_folders(
     names: &BTreeMap<String, String>,
 ) -> Result<(), RawFolderClaim> {
     let unavailable = |_| RawFolderClaim::Unavailable;
+    // `data/<step>/<name>/` may itself be a table published before steps had folders.
+    if clyote_core::raw_names::split_step(raw_path).is_some() {
+        let folder = published_prefix(prefix, Area::Data, raw_path, "_");
+        let folder = base.join(folder);
+        let marker = folder.parent().map(|parent| parent.join(OWNER_FILE));
+        if let Some(Ok(bytes)) = marker.map(fs::read) {
+            let owner: Value =
+                serde_json::from_slice(&bytes).map_err(|_| RawFolderClaim::Unavailable)?;
+            let text = |key: &str| {
+                owner
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or("?")
+                    .to_owned()
+            };
+            return Err(RawFolderClaim::Owned {
+                folder: raw_path.to_owned(),
+                owner_pipeline: text("pipeline_id"),
+                owner_stream: text("stream"),
+            });
+        }
+    }
     for (stream, raw_name) in names {
         let claimed = published_prefix(prefix, Area::Data, raw_path, raw_name);
         let claimed = claimed.trim_end_matches('/');

@@ -2532,7 +2532,11 @@ fn the_tables_of_a_path_lie_in_it_as_written() {
         &["items"],
     )
     .unwrap_err();
-    assert_eq!(claim::candidates("/warehouse", "b", "b"), ["/warehouse"]);
+    assert_eq!(claim::candidates("/warehouse", "b"), ["/warehouse"]);
+    assert_eq!(
+        claim::candidates("raw/shop", "b"),
+        ["raw/shop", "raw/b", "raw/shop_b"]
+    );
 }
 
 #[test]

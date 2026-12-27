@@ -8,7 +8,7 @@
 //!
 //! No folder of one table holds the folder of another: a stage's own folder has an owner marker
 //! too, so no table and no stream takes it.
-use super::claim::{Claimant, Published, claim_folder};
+use super::claim::{Claimant, Published, candidates, claim_folder};
 use super::{
     FlatStream, PublishedObjectPort, holds_published_files, raw_stream_prefix, read_state,
 };
@@ -64,15 +64,6 @@ where
         stream.home = state.home;
         return Ok(());
     }
-    // The tables of a stage lie where the Pipeline's own really are.
-    let moved;
-    let home = match parent_folder(control, home, timeout)? {
-        Some(folder) => {
-            moved = home.clone().beside_folder(folder);
-            &moved
-        }
-        None => home,
-    };
     let (key, dir) = (stream.key.clone(), stream.dir.clone());
     let table = BTreeMap::from([(key.clone(), dir.clone())]);
     let within = home.within();
@@ -129,46 +120,23 @@ where
             return Ok(());
         }
     }
-    if take(
-        control,
-        data,
-        run.prefix,
-        claim,
-        run.pipeline_id,
-        run.raw_path,
-        &table,
-        timeout,
-    )? {
-        Ok(())
-    } else {
-        Err(RAW_FOLDER_OWNED)
-    }
-}
-
-/// The folder the records of the extraction put its tables in; `None` when none of its streams
-/// has a record.
-fn parent_folder<C: CommitControlPort + ?Sized>(
-    control: &mut C,
-    home: &StageHome,
-    timeout: Duration,
-) -> Result<Option<String>, &'static str> {
-    let Some(parent) = home.parent() else {
-        return Ok(None);
-    };
-    for (key, dir) in &parent.streams {
-        let stream = FlatStream {
-            key: key.clone(),
-            dir: dir.clone(),
-            empty_part: None,
-            home: None,
-        };
-        let (state, written) = read_state(control, &parent.pipeline_id, &stream, timeout)
-            .map_err(|error| safe_commit_error(&error))?;
-        if written.is_some() {
-            return Ok(Some(state.home.unwrap_or_else(|| parent.raw_path.clone())));
+    // Another owner holds it: the stage's own folders of the same step.
+    for folder in candidates(home.beside(), run.raw_path).iter().skip(1) {
+        if take(
+            control,
+            data,
+            run.prefix,
+            claim,
+            run.pipeline_id,
+            folder,
+            &table,
+            timeout,
+        )? {
+            stream.home = Some(folder.clone());
+            return Ok(());
         }
     }
-    Ok(None)
+    Err(RAW_FOLDER_OWNED)
 }
 
 /// Claim the one folder of `names` under `raw_path` for `pipeline_id`. `false` when another owns

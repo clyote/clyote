@@ -348,6 +348,21 @@ pub(crate) fn marker_address(
     format!("{}{marker}", uri_root(loaded))
 }
 
+/// Where the landed files of the Pipeline lie, by the records in `control`: what collects them
+/// lists there.
+pub fn landed_files_folder(
+    control: &mut impl CommitControlPort,
+    loaded: &ValidatedConfiguration,
+) -> String {
+    clyote_object_store::flat_parts::files_folder(
+        control,
+        &loaded.pipeline_id,
+        &loaded.raw_names(),
+        &loaded.files_base(),
+        TIMEOUT,
+    )
+}
+
 /// The store the publication copies in: the destination's bucket, or the folders of a local
 /// destination.
 pub type Data = Box<dyn PublishedObjectPort>;
