@@ -1401,7 +1401,7 @@ error text is in any field.
 - **`clyote_destination_cleanup_failed`** (WARNING), the same event, one for each cleanup that
   failed and was swallowed because the run's own result matters more. The `reason` is one of the
   first nine classes (the `storage_class` labels). The steps are `multipart_abort` (`s3`),
-  `copy_abort` (`azure_blob`) and `file_temp_remove`, `replace_temp_remove`, `leftover_remove`,
+  `copy_abort` (`azure_blob`, which also removes the empty blob a failed copy leaves) and `file_temp_remove`, `replace_temp_remove`, `leftover_remove`,
   `marker_remove` (`local`). The object store's `storage_class` of the last cleanup also feeds
   `clyote.file.attempts` and `clyote.file.retries` of
   [File landing signals](#file-landing-signals).
