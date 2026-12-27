@@ -29,12 +29,42 @@ pub fn extract_all_blocks<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
     blocks
 }
 
-fn unescape_xml(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
+/// The text of an XML value. Each reference is read once, so `&amp;lt;` is the four characters
+/// `&lt;`, as a key that holds them is listed. A `&` that starts no reference stays.
+fn unescape_xml(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('&') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let reference = rest
+            .find(';')
+            .and_then(|end| Some((referenced(&rest[1..end])?, end)));
+        let (character, end) = reference.unwrap_or(('&', 0));
+        out.push(character);
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The character a reference names: one of XML's five, or a code point by number.
+fn referenced(name: &str) -> Option<char> {
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => {
+            let number = name.strip_prefix('#')?;
+            let code = match number.strip_prefix('x') {
+                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                None => number.parse().ok()?,
+            };
+            char::from_u32(code)
+        }
+    }
 }
 
 /// One object entry from `ListObjectsV2`.
@@ -89,6 +119,26 @@ pub fn parse_error_code(xml: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listed_key_is_read_as_it_is_stored() {
+        for (escaped, key) in [
+            ("a&amp;b", "a&b"),
+            ("a&amp;lt;b", "a&lt;b"),
+            ("a&amp;amp;b", "a&amp;b"),
+            ("&lt;a&gt; &quot;b&quot; &apos;c&apos;", "<a> \"b\" 'c'"),
+            ("a&#13;b&#x26;c", "a\rb&c"),
+            ("data/orders%2Ev1/a+b #?=", "data/orders%2Ev1/a+b #?="),
+            ("a&b;&", "a&b;&"),
+        ] {
+            let block = format!("<Key>{escaped}</Key>");
+            assert_eq!(
+                extract_tag(&block, "Key").as_deref(),
+                Some(key),
+                "{escaped}"
+            );
+        }
+    }
 
     #[test]
     fn parses_list_objects_v2_with_continuation() {
