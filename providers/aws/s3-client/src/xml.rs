@@ -29,12 +29,49 @@ pub fn extract_all_blocks<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
     blocks
 }
 
-fn unescape_xml(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
+/// Decodes the five named XML entities and numeric character references, each once. An unknown
+/// or unterminated reference is kept as it is.
+fn unescape_xml(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(index) = rest.find('&') {
+        out.push_str(&rest[..index]);
+        rest = &rest[index..];
+        let decoded = rest
+            .find(';')
+            .filter(|end| *end <= 12)
+            .and_then(|end| entity(&rest[1..end]).map(|character| (character, end)));
+        match decoded {
+            Some((character, end)) => {
+                out.push(character);
+                rest = &rest[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn entity(name: &str) -> Option<char> {
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => {
+            let number = name.strip_prefix('#')?;
+            let code = match number.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                None => number.parse().ok()?,
+            };
+            char::from_u32(code)
+        }
+    }
 }
 
 /// One object entry from `ListObjectsV2`.
@@ -110,5 +147,12 @@ mod tests {
         assert_eq!(items[0].etag, "\"d41d8cd98f00b204e9800998ecf8427e\"");
         assert_eq!(items[0].size, 42);
         assert_eq!(next.as_deref(), Some("tok-123"));
+    }
+
+    #[test]
+    fn a_key_is_decoded_once_and_numeric_references_are_read() {
+        let xml = "<ListBucketResult><Contents><Key>a &amp;lt; b&#13;&#x41;&nope;</Key></Contents></ListBucketResult>";
+        let (items, _) = parse_list_objects_v2(xml).unwrap();
+        assert_eq!(items[0].key, "a &lt; b\rA&nope;");
     }
 }
