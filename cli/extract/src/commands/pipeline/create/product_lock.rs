@@ -4,7 +4,7 @@
 use super::super::install;
 use super::{Problem, refused};
 use clyote_core::digest::sha256_hex;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::path::Path;
 
 /// The file with the digest of `manifest` under `key` added to what the project holds, and
