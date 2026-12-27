@@ -634,6 +634,7 @@ fn place_tables(
 
 /// Publish `target` and say what became of each stream; `home` places a stage's table and `base`
 /// is the directory of a local destination's folders.
+#[allow(clippy::too_many_arguments)]
 fn publish_view(
     control: &mut impl CommitControlPort,
     data: &mut impl PublishedObjectPort,
