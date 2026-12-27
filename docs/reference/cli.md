@@ -71,7 +71,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing but `update.json` in your cache folder ([the daily line](../operations/upgrading.md#the-daily-line)) |
 
 The project is the directory `--dir` names, with `manifests/` and `pipelines/` as its children. Without
-`--dir` it is the current directory when that is a project, else your own folder ([where `create` writes](#where-create-writes)).
+`--dir` it is the project you are in, else your own folder ([where `create` writes](#where-create-writes)).
 
 A command that loads a Pipeline naming a [published manifest](#published-manifests) the project
 lacks (`validate`, `check`, `sample`, `run`, `show pipeline` and the others) downloads it first into
@@ -80,7 +80,7 @@ and "nothing" above are of a project that holds its sources.
 
 ## Config location
 
-Without a config location, a command reads the project in the folder you are in. `--config-location LOCATION`, or `CLYOTE_CONFIG_LOCATION`, names another place: a project folder, or the version published at a `gs://`, `s3://`, `az://` or `postgres://` address. The option wins over the variable, and the variable over the folder you are in. A command says once, on standard error, where the config came from; `--json` and `--quiet` leave the line out. An address never holds a password. See [Publish a version](../operations/clyote-config-outside-image.md#publish-a-version) for the forms of an address, what is published and the rights each side needs.
+Without a config location, a command reads the project you are in: the folder you are in, or the nearest one above it that holds a Pipeline or a manifest. `--config-location LOCATION`, or `CLYOTE_CONFIG_LOCATION`, names another place: a project folder, or the version published at a `gs://`, `s3://`, `az://` or `postgres://` address. The option wins over the variable, and the variable over the folder you are in. A command says once, on standard error, where the config came from; `--json` and `--quiet` leave the line out. An address never holds a password. See [Publish a version](../operations/clyote-config-outside-image.md#publish-a-version) for the forms of an address, what is published and the rights each side needs.
 
 ```sh
 clyote publish config --to=gs://<bucket>/<folder>
@@ -159,8 +159,8 @@ clyote run --all --yes
 
 `run` runs them one after the other, in the order written, each with its own run ID, report and exit status.
 It stops at the first that does not succeed, exits with that run's code and names the pipelines that did not
-run. `--all` runs every pipeline of the project and of the configuration directory: it asks at a terminal and
-needs `--yes` elsewhere, because it writes; `--plan` asks nothing. `--idempotency-key` names one run and is
+run. `--all` runs every pipeline of one place: the project you are in, or, outside one, the configuration
+directory. It says which on standard error. It asks at a terminal and needs `--yes` elsewhere, because it writes; `--plan` asks nothing. `--idempotency-key` names one run and is
 refused with several pipelines.
 
 With `--json`, standard output holds the report of each pipeline that ran, in order, each as a run of one
@@ -277,8 +277,10 @@ keep their own, and `export` reports as `clyote ops`. `sample`, `check` and `lis
 `create pipeline` and `create manifest` write a project:
 
 1. The one `--dir` names.
-2. Without `--dir`, the current directory when it is a project: it holds `pipelines/`, or a manifest under
-   `manifests/`. As `run` does, this looks at the current directory only, not at the ones above it.
+2. Without `--dir`, the project one is in: the current directory when it holds `pipelines/`, or a manifest
+   under `manifests/`; else the nearest directory above it that holds a Pipeline or a manifest. The search
+   stops before the home directory. `run`, `query`, `status` and every other command find the project by
+   the same rule, and a command that writes into a directory above says which.
 3. Without `--dir` and outside a project, your own folder: `config/` of `~/.clyote`, or of `CLYOTE_CONFIG_DIR`.
    `run`, `status` and every other command that takes a name look there from any directory, so
    `clyote run orders` then works where you are. The data goes to `~/.clyote/data`, and a key the command asks
@@ -385,7 +387,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--url URL` | The URL of one list of an API, whose last path part names the stream unless `--stream NAME` does; or its base URL, with `--stream NAME=PATH`. Its manifest is written under the Pipeline's name. |
 | `--auth`, `--auth-header`, `--auth-param`, `--header NAME=VALUE` | With `--url`: as for `create manifest`. |
 | `--records-path FIELD[.FIELD]` | With `--url`: where the records are in a response, when it is not found. |
-| `--destination <id>` | An id `list destinations` shows as available. Without it, without a terminal, the Pipeline has no destination and cannot `run`. |
+| `--destination <id>` | An id `list destinations` shows as available. Without it, where nothing is asked (no terminal, or `--yes`), it is `local`, and the output says so. `none` writes a Pipeline with no destination: it is read, checked and sampled, and cannot `run`. |
 | `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
 | `--source-secret-expires NAME=YYYY-MM-DD`, `--destination-secret-expires NAME=YYYY-MM-DD` | The day that secret expires: it is written as a block of `from` and `expires_on`, and commands warn from 14 days before, or from `secrets.expiry_notice_days` of `settings.yaml`. See [when a key expires](../operations/pipeline-keys.md#when-a-key-expires). Repeatable. |
@@ -618,7 +620,7 @@ Published sources of the project (.):
 - **The program.** The version you run and the newest release. The command to update is the one of the way the program was installed, told from where its file is: `install.sh`, Homebrew, `cargo` or the container image. When that cannot be told, it names the [table of the upgrading page](../operations/upgrading.md#upgrade).
 - **The published sources.** Each Pipeline that names `official:<id>@<version>`, with the newest version this program supports and the line to write. A newer version that needs a newer program says so. A project of 0.1.0 or 0.1.1 whose `manifests/<id>/` is an unchanged published manifest is listed too, with the line that follows the published source. A manifest you wrote, changed or copied is yours and is not listed.
 
-The project is `--dir`, else the [config location](#config-location), else the folder you are in, else the configuration folder.
+The project is `--dir`, else the [config location](#config-location), else the project you are in, else the configuration folder.
 
 The exit code is 0, also when something newer exists. It is 1 when the newest release, or the published sources a Pipeline needs, could not be read; the rest is still printed. `--json` prints one document with `program`, `project`, `sources`, `unreadable`, `unavailable` and `changed`, which is always false. The MCP tool `update` returns the same.
 
@@ -936,7 +938,7 @@ directory for a Pipeline kept there, such as `~/.clyote/.env`.
 - Only the names the Pipeline references are taken. Nothing enters the environment, and a variable that is
   set wins, even when it is empty. A value of only spaces or line breaks counts as missing.
 - The file is read whatever the destination and wherever the run's state is kept. A source tried with no
-  Pipeline (`--source`) takes the `.env` of the current folder and, where that folder is no project, the one of
+  Pipeline (`--source`) takes the `.env` of the project you are in, else of the current folder and, outside a project, the one of
   the configuration directory for the names the first does not hold.
 - When a value was taken from the file, one line on standard error names the variables and the file, never a
   value: `From .env: STRIPE_API_KEY (/home/you/shop/.env)`. With `--json` or JSON logs it is the

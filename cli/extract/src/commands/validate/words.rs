@@ -393,7 +393,8 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
 fn project_word(file: &Path, json: bool) -> Result<u8, u8> {
     // A serve project is a file: a config location holds none.
     let places = Places::local();
-    if !places.project.join(file).is_file()
+    if !file.is_file()
+        && !places.project.join(file).is_file()
         && let Some(name) = file.to_str()
     {
         let word = if places.pipelines().contains_key(name) {

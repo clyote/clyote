@@ -22,11 +22,15 @@ Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blo
 ### Changed
 
 - `create pipeline` and `create manifest` without `--dir`, outside a project, write into your own folder, `~/.clyote` (or `CLYOTE_CONFIG_DIR`), and say so. They wrote into the current directory before. In a project, and with `--dir`, nothing changes. To start a project in an empty directory, give `--dir .` ([where `create` writes](docs/reference/cli.md#where-create-writes)).
+- `create pipeline --yes` with no `--destination` writes to `local` and says so; it wrote a Pipeline with no destination, which `run` and most commands refuse. `--destination none` writes one without.
 - The `.env` of the project is always read, whatever the destination and wherever the run's state is kept; it was read only with `--dotenv` when the state was not on this machine. `--dotenv` and `CLYOTE_DOTENV=always` are accepted and change nothing. `serve` still never reads it, and `CLYOTE_DOTENV=off` still keeps every command from it ([secrets from `.env`](docs/reference/cli.md#secrets-from-env)).
 
 ### Fixed
 
 - `run NAME --sample` of a Pipeline with no destination takes the sample; it was refused for a write mode nobody was asked for.
+- `show pipeline` shows a Pipeline with no destination, as `destination: none yet`; it was refused.
+- A command run in a folder below a project finds the project; `create` there writes into it, and no second project is made inside it.
+- `run --all` inside a project runs the pipelines of that project alone, and outside one those of your own folder; it ran both. It and `list pipelines` say which place.
 
 ## [0.1.3] - 2026-12-27
 

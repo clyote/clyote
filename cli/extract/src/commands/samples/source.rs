@@ -195,7 +195,13 @@ pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), E
     Err(Refusal::new(area::NOT_FOUND, message).exit(json))
 }
 
+/// The project one is in or below, else the folder one is in.
 fn current_folder(json: bool) -> Result<PathBuf, ExitCode> {
+    if let Some(project) = clyote_runtime::pipeline_arg::project_root()
+        && !project.as_os_str().is_empty()
+    {
+        return Ok(project);
+    }
     std::env::current_dir()
         .map_err(|_| Refusal::new(area::UNSAFE, "The current folder cannot be read.").exit(json))
 }

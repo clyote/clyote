@@ -129,7 +129,9 @@ fn split_found<'a>(
     known: &BTreeMap<String, PathBuf>,
     value: &'a str,
 ) -> (&'a str, Option<&'a str>) {
-    if known.contains_key(value) || places.project.join(value).is_file() {
+    // A file of the folder one is in, or of the project found above it.
+    let is_file = |file: &str| Path::new(file).is_file() || places.project.join(file).is_file();
+    if known.contains_key(value) || is_file(value) {
         return (value, None);
     }
     let named = known
@@ -150,7 +152,7 @@ fn split_found<'a>(
     for extension in [".yaml.", ".yml.", ".json."] {
         if let Some(at) = value.find(extension) {
             let end = at + extension.len() - 1;
-            if places.project.join(&value[..end]).is_file() {
+            if is_file(&value[..end]) {
                 return (&value[..end], Some(&value[end + 1..]));
             }
         }

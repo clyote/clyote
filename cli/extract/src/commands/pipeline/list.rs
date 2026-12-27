@@ -144,11 +144,16 @@ pub(crate) fn run(args: &ListArgs, json: bool) -> ExitCode {
         );
         return ExitCode::from(EXIT_SUCCESS);
     }
-    if args.dir.is_none() && project_dir::is_own(&dir) && !listed.is_empty() {
-        eprintln!(
-            "Pipelines of {} (no project here):",
-            project_dir::shown(&dir)
-        );
+    if args.dir.is_none() && !listed.is_empty() && !clyote_runtime::config_location::is_set() {
+        if project_dir::is_own(&dir) {
+            eprintln!(
+                "Pipelines of {} (no project here):",
+                project_dir::shown(&dir)
+            );
+        } else {
+            let project = std::path::absolute(&dir).unwrap_or_else(|_| dir.clone());
+            eprintln!("Pipelines of the project {}:", project_dir::shown(&project));
+        }
     }
     let rows = listed
         .iter()

@@ -228,7 +228,11 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Text,
                 "Manifest id, or `official:id@x.y.z` for one version of a published manifest.",
             ),
-            optional("destination", Kind::Text, "Destination id."),
+            optional(
+                "destination",
+                Kind::Text,
+                "Destination id; `local` when none is given, `none` for a Pipeline that only reads.",
+            ),
             DIR,
             optional(
                 "source_value",

@@ -165,7 +165,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A destination id `list destinations` shows as available. Optional for a Pipeline that only reads: `validate`, `check`, `sample` and `list streams`"
+          "help": "A destination id `list destinations` shows as available; `local` when none is given and nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `sample` and `list streams`"
         },
         {
           "long": "--source-value",

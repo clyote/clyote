@@ -44,6 +44,21 @@ pub(super) fn own_folder_line(done: &Done) -> String {
     )
 }
 
+/// The first line of a creation in a project found above the folder one is in, when it is one.
+pub(super) fn above_line(done: &Done) -> Option<String> {
+    let project = clyote_runtime::pipeline_arg::project_root()
+        .filter(|project| !project.as_os_str().is_empty() && *project == done.dir)?;
+    let made = if done.planned.is_some() {
+        "Would be created"
+    } else {
+        "Created"
+    };
+    Some(format!(
+        "{made} in {}, the project this folder is in.",
+        project_dir::shown(&project)
+    ))
+}
+
 /// `file`, relative to the project, as a person can open it from where they are: whole when the
 /// project is the folder of one's own.
 fn openable(done: &Done, file: &str) -> String {

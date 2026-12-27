@@ -227,7 +227,10 @@ pub(crate) fn run(args: UpdateArgs, json: bool) -> ExitCode {
         Err(code) => return code,
     };
     if !asked && dir == Path::new(".") {
-        dir = project_folder(dir, &clyote_core::home::config_root().join("config"));
+        dir = project_folder(
+            super::project_dir::here(),
+            &clyote_core::home::config_root().join("config"),
+        );
     }
     let addresses = Addresses::of_process();
     let found = look::look(&addresses, &look::client_within(LIMIT));

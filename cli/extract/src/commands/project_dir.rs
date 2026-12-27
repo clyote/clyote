@@ -6,21 +6,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clyote_runtime::config_location;
-use clyote_runtime::pipeline_arg::{MANIFESTS, PIPELINES};
+use clyote_runtime::pipeline_arg::{MANIFESTS, project_root};
 
 use super::source_index::MANIFEST_FILE;
 
-/// Whether `folder` is a project: it holds what `run` reads of the folder one is in, `pipelines/`
-/// or a manifest under `manifests/`.
-pub(crate) fn is_project(folder: &Path) -> bool {
-    let manifests = folder.join(MANIFESTS);
-    folder.join(PIPELINES).is_dir()
-        || manifests.join(clyote_core::official::FOLDER).is_dir()
-        || std::fs::read_dir(manifests)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|entry| entry.path().join(MANIFEST_FILE).is_file())
+/// The project found from the folder one is in, else `.`: what a command reads of a project.
+pub(crate) fn here() -> PathBuf {
+    project_root()
+        .filter(|project| !project.as_os_str().is_empty())
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// The folder of one's own that holds `pipelines/` and `manifests/`; `None` without a home.
@@ -40,17 +34,19 @@ pub(crate) fn is_own(dir: &Path) -> bool {
     own().is_some_and(|own| spelled(&own) == spelled(dir))
 }
 
-/// The folder of a command given no `--dir`. With a config location it is the current folder, as
-/// the commands that write a project refuse one.
+/// The folder of a command given no `--dir`: the project one is in or below, else the folder of
+/// one's own. With a config location it is the current folder, as the commands that write a
+/// project refuse one.
 pub(crate) fn unsaid() -> PathBuf {
-    match own() {
-        Some(own)
-            if !config_location::is_set()
-                && (!is_project(Path::new("")) || is_own(Path::new("."))) =>
-        {
-            own
-        }
-        _ => PathBuf::from("."),
+    if config_location::is_set() {
+        return PathBuf::from(".");
+    }
+    match project_root() {
+        Some(project) if !project.as_os_str().is_empty() => project,
+        Some(_) => own()
+            .filter(|_| is_own(Path::new(".")))
+            .unwrap_or_else(|| PathBuf::from(".")),
+        None => own().unwrap_or_else(|| PathBuf::from(".")),
     }
 }
 

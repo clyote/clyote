@@ -58,7 +58,13 @@ pub(super) fn equivalent_command(
     source: &Block,
     destination: &Block,
 ) -> String {
-    format!("{} --yes", so_far(args, origin, source, destination))
+    // With no destination named, the command without questions would take the offered one.
+    let none = if args.destination.is_none() {
+        " --destination none"
+    } else {
+        ""
+    };
+    format!("{}{none} --yes", so_far(args, origin, source, destination))
 }
 
 /// The command that gives the answers so far, for questions that end before the files are

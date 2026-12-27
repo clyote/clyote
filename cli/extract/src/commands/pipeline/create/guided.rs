@@ -297,6 +297,19 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
     })
 }
 
+/// The destination the question offers, and the one taken where nothing is asked: `local`, in a
+/// build that runs it.
+pub(super) fn offered_destination() -> Option<&'static str> {
+    clyote_core::destinations::catalog_ids()
+        .into_iter()
+        .find(|id| {
+            *id == "local"
+                && clyote_core::destinations::catalog_entry(id).is_some_and(|entry| {
+                    crate::commands::destination::availability(&entry.connector).0
+                })
+        })
+}
+
 /// The destination, asked on a terminal: a destination of this build, or none.
 pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>, Vec<Problem>> {
     let available: Vec<&str> = clyote_core::destinations::catalog_ids()
@@ -306,7 +319,7 @@ pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>,
                 .is_some_and(|entry| crate::commands::destination::availability(&entry.connector).0)
         })
         .collect();
-    let default = available.iter().copied().find(|id| *id == "local");
+    let default = offered_destination();
     let shown = default.map_or_else(String::new, |id| format!(" [{id}]"));
     prompter.tell(&format!("Destinations: {}", available.join(", ")));
     prompter.tell(

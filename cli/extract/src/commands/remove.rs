@@ -253,7 +253,7 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
             // A source's sample is that of the folder `run --source` read it from.
             let of_source = dir.clone().unwrap_or_else(|| {
                 let asked = source.as_deref().unwrap_or_default();
-                project_dir::of_source(asked, PathBuf::from("."))
+                project_dir::of_source(asked, project_dir::here())
             });
             let dir = dir.unwrap_or_else(project_dir::unsaid);
             let target = match (target, selector.select.as_slice()) {

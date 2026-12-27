@@ -605,7 +605,16 @@ fn a_pipeline_with_no_destination_is_sampled_and_says_how_to_load_it() {
     let api = Api::start(&world.0);
     let registry = publishes(&api.base());
     let url = registry.url();
-    let create = ["create", "pipeline", "orders", "--source", "items", "--yes"];
+    let create = [
+        "create",
+        "pipeline",
+        "orders",
+        "--source",
+        "items",
+        "--destination",
+        "none",
+        "--yes",
+    ];
     let text = said(&done(at_home(&world, &url, &create)));
     let (_, load) = text
         .split_once("To load it, give it a destination:")

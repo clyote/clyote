@@ -94,8 +94,9 @@ pub(crate) struct CreateArgs {
     /// With --url: the field of the response that holds the records, when it is not found.
     #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
     records_path: Option<String>,
-    /// A destination id `list destinations` shows as available. Optional for a Pipeline that only
-    /// reads: `validate`, `check`, `sample` and `list streams`.
+    /// A destination id `list destinations` shows as available; `local` when none is given and
+    /// nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `sample`
+    /// and `list streams`.
     #[arg(long)]
     destination: Option<String>,
     /// A non-secret value of the source, NAME=VALUE; NAME is dotted for a nested property. Repeatable.
@@ -320,6 +321,10 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
                 // Where, before anything else: nobody said it.
                 if done.own {
                     clyote_runtime::outln!("{}", told::own_folder_line(&done));
+                } else if args.given_dir.is_none()
+                    && let Some(line) = told::above_line(&done)
+                {
+                    clyote_runtime::outln!("{line}");
                 }
                 if let Some(command) = &done.equivalent {
                     clyote_runtime::outln!("The same without questions:\n  {command}");
@@ -428,7 +433,14 @@ fn prepare(
     // that of the folder of one's own.
     match std::env::current_dir().ok().filter(|_| alone.is_some()) {
         Some(here) => {
-            clyote_core::secrets::dotenv::pin_for_source(&here, !project_dir::is_project(&here))
+            let project = clyote_runtime::pipeline_arg::project_root();
+            let outside = project.is_none();
+            clyote_core::secrets::dotenv::pin_for_source(
+                &project
+                    .filter(|project| !project.as_os_str().is_empty())
+                    .unwrap_or(here),
+                outside,
+            );
         }
         None => clyote_core::secrets::dotenv::pin(&args.dir),
     }
@@ -541,7 +553,25 @@ fn prepare(
     };
 
     // The destination, when one is named: a manifest of the compiled catalog this build can run.
-    let destination_asked = args.destination.is_none() && asking;
+    // `none` writes a Pipeline with no destination, as that answer to the question does.
+    let without_destination = args.destination.as_deref() == Some("none");
+    if without_destination {
+        args.destination = None;
+    }
+    // Without questions, what the question offers is taken, and said. What configures a
+    // destination names it.
+    let defaulted = !without_destination
+        && !asking
+        && alone.is_none()
+        && args.destination.is_none()
+        && args.record_as.is_none()
+        && args.destination_value.is_empty()
+        && args.destination_secret.is_empty()
+        && args.destination_secret_expires.is_empty();
+    if defaulted {
+        args.destination = guided::offered_destination().map(str::to_owned);
+    }
+    let destination_asked = !without_destination && args.destination.is_none() && asking;
     if destination_asked {
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
@@ -1356,10 +1386,16 @@ fn prepare(
     let equivalent =
         asked.then(|| equivalent_command(&args, drafted_from, &source_block, &destination_block));
     let example = database::example_note(kind, &document, &manifest_relative);
-    let notes = example
+    let mut notes: Vec<String> = example
         .filter(|_| manifest.path.is_none())
         .into_iter()
         .collect();
+    if let Some(destination) = args.destination.as_deref().filter(|_| defaulted) {
+        notes.push(format!(
+            "No --destination was given: it writes to `{destination}`. `--destination none` writes \
+             one without."
+        ));
+    }
     let experimental =
         source_record::experimental_notice(&manifest.record, &manifest.id, &manifest.bytes);
     let source_manifest = by_id::reported(&source_side.id, manifest, official.as_ref());

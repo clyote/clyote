@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use crate::source_names::Known;
 
 use super::{
-    Places, Selection, looked_in, name_to_file, never_ran, required_message, run_elsewhere, select,
-    shell_word, shown_in, unknown_message,
+    Places, Selection, is_project, looked_in, name_to_file, never_ran, project_above,
+    required_message, run_elsewhere, select, shell_word, shown_in, unknown_message,
 };
 
 struct Scratch(PathBuf);
@@ -268,4 +268,52 @@ fn a_name_that_is_a_source_is_answered_with_the_commands_for_the_source() {
             "no pipeline named `pokeapi`. Pipelines found: orders."
         );
     }
+}
+
+#[test]
+fn a_project_is_found_from_a_folder_below_it_and_never_in_the_home_folder_above() {
+    let root = std::env::temp_dir().join(format!("clyote-above-{}", std::process::id()));
+    let project = root.join("home/work");
+    let below = project.join("pipelines/orders/sql");
+    std::fs::create_dir_all(&below).unwrap();
+    std::fs::write(
+        project.join("pipelines/orders/pipeline.yaml"),
+        "kind: pipeline\n",
+    )
+    .unwrap();
+    let home = root.join("home");
+    assert_eq!(project_above(&below, Some(&home)), Some(project.clone()));
+    // The home folder is one only to a command run in it, and an empty `pipelines/` is none.
+    std::fs::create_dir_all(home.join("pipelines/x")).unwrap();
+    std::fs::write(home.join("pipelines/x/pipeline.yaml"), "kind: pipeline\n").unwrap();
+    let elsewhere = home.join("elsewhere/deep");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::create_dir_all(home.join("elsewhere/pipelines")).unwrap();
+    assert_eq!(project_above(&elsewhere, Some(&home)), None);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_project_holds_pipelines_or_a_manifest() {
+    let root = std::env::temp_dir().join(format!("clyote-is-project-{}", std::process::id()));
+    let file = |folder: &str, path: &str| {
+        let path = root.join(folder).join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "made up\n").unwrap();
+    };
+    file("other", "manifests/readme.txt");
+    file("other", "src/main.rs");
+    assert!(
+        !is_project(&root.join("other")),
+        "a folder of something else"
+    );
+    for (folder, held) in [
+        ("a", "pipelines/orders.yaml"),
+        ("b", "manifests/shop/manifest.yaml"),
+        ("c", "manifests/official/github/0.1.0/manifest.yaml"),
+    ] {
+        file(folder, held);
+        assert!(is_project(&root.join(folder)), "{held}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
 }
