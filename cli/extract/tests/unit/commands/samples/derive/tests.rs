@@ -53,6 +53,32 @@ fn a_pipeline_without_a_destination_gets_the_one_of_the_sample() {
 }
 
 #[test]
+fn a_pipeline_without_a_destination_gets_the_write_mode_its_sync_modes_allow() {
+    let full = derived(&pipeline(json!({})), false).document;
+    assert_eq!(full["output"], json!({"write_mode": "overwrite"}));
+    let incremental = json!({"streams": [{"name": "orders", "sync_mode": "incremental"}]});
+    let document = derived(&pipeline(incremental), false).document;
+    assert_eq!(document["output"], json!({"write_mode": "append"}));
+    let said = json!({"output": {"write_mode": "append"}});
+    let document = derived(&pipeline(said), false).document;
+    assert_eq!(document["output"], json!({"write_mode": "append"}));
+    let with = json!({"destination": {"manifest": "local"}});
+    assert!(!has_no_destination(&pipeline(with.clone())));
+    assert_eq!(derived(&pipeline(with), false).document.get("output"), None);
+}
+
+#[test]
+fn an_open_schema_is_added_only_where_none_is_said() {
+    let mut document = derived(&pipeline(json!({})), false).document;
+    open_schema(&mut document);
+    assert_eq!(document["output"]["schema"], json!({"type": "object"}));
+    let said = json!({"type": "object", "properties": {"id": {"type": "integer"}}});
+    let mut document = json!({"extract": {"output": {"schema": said}}});
+    open_schema(&mut document);
+    assert_eq!(document["extract"]["output"]["schema"], said);
+}
+
+#[test]
 fn output_loses_what_names_a_place_and_keeps_how_the_rows_are_written() {
     let document = pipeline(json!({"output": {
         "events": {"topic": "projects/p/topics/t", "source": "//orders", "key": "id"},
