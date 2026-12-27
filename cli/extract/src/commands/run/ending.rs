@@ -143,7 +143,7 @@ pub(in crate::commands) fn next_command(path: &std::path::Path, readable: bool) 
 }
 
 /// The command that shows what the runs of the pipeline at `path` came to.
-pub(in crate::commands) fn status_command(path: &std::path::Path) -> String {
+fn status_command(path: &std::path::Path) -> String {
     format!(
         "{} status {}",
         clyote_core::product::command::CLI,

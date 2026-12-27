@@ -47,7 +47,7 @@ mod ending;
 #[cfg(test)]
 use ending::from_here;
 use ending::{database_file, loaded_table, summary_lines, summary_steps, tables_folder};
-pub(super) use ending::{next_command, query_command, status_argument, status_command};
+pub(super) use ending::{next_command, query_command, status_argument};
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
