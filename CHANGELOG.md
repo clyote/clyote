@@ -55,7 +55,6 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `clyote check` opens a `duckdb` file or a database destination, read only, and exits 2 when it cannot be reached; before, it said `not_checked` and exited 0. A `duckdb` file that can be read and not written fails it too, since a run could not load into it. `check --only source` leaves the destination out, as before.
 - `create stage` and the guided questions say at once that a transform stage needs a `local` or `gcs` destination.
 - `clyote validate` compares the columns a transform's SQL gives with the columns of its `schema` and names the ones that differ; such a stage, which `run` refused, is no longer reported as valid.
-- MCP: a path that starts with `~` is refused; write it in full.
 - MCP (experimental): `mcp install --keep-agent-files` replaces the entry with `--force` and keeps the agent files you edited; the printed command that lets the agent write uses it in a project.
 - `help --json` lists `registry` in the `reaches` of the commands that can read the published sources; their help and the MCP hints of `validate` and `show_pipeline` say so, and the instructions of the MCP server and the agent skill say to use a published source before writing a manifest.
 
