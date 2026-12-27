@@ -744,11 +744,12 @@ fn every_sample(dir: &Path) -> Result<Removal, NoPlan> {
             .iter()
             .any(|sample| sample.folder() == place.root);
         // Each sample is in a folder; an area without one holds none.
-        let holds_one = std::fs::read_dir(&place.root).is_ok_and(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .any(|entry| entry.path().is_dir())
-        });
+        let holds_one = area::is_area(&place.root)
+            && std::fs::read_dir(&place.root).is_ok_and(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .any(|entry| entry.path().is_dir())
+            });
         if !listed && holds_one {
             removal.samples.push(Sampled::Every(place));
         }

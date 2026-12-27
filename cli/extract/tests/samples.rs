@@ -120,6 +120,11 @@ fn files_below(folder: &Path, takes: &dyn Fn(&Path) -> bool) -> BTreeMap<PathBuf
     found
 }
 
+/// The files that an area with no sample holds.
+fn of_the_area(path: &Path) -> bool {
+    path.ends_with(".gitignore") || path.ends_with(".clyote-sample-area")
+}
+
 fn said(output: &Output) -> String {
     format!(
         "{}{}",
@@ -280,7 +285,7 @@ fn a_files_source_with_a_stage_has_no_sample() {
         "{}",
         said(&output)
     );
-    assert!(files_below(&project.samples(), &|path| !path.ends_with(".gitignore")).is_empty());
+    assert!(files_below(&project.samples(), &|path| !of_the_area(path)).is_empty());
 }
 
 #[test]
@@ -363,7 +368,7 @@ fn remove_sample_all_deletes_every_sample_and_has_nothing_to_ask_after() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let output = project.run(&["remove", "sample", "--all", "--yes"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-    let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
+    let left = files_below(&project.samples(), &|path| !of_the_area(path));
     assert!(left.is_empty(), "{:?}", left.keys());
     // With nothing left there is nothing to ask about.
     let output = project.run(&["remove", "sample", "--all"]);
@@ -399,7 +404,7 @@ fn remove_pipeline_deletes_its_sample_and_says_so() {
         said(&output)
     );
     assert!(!project.0.join("pipelines/orders.yaml").exists());
-    let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
+    let left = files_below(&project.samples(), &|path| !of_the_area(path));
     assert!(left.is_empty(), "{:?}", left.keys());
 }
 
@@ -439,7 +444,7 @@ fn remove_sample_deletes_the_rows_of_a_run_that_was_killed_before_it_ended() {
         }
         let output = project.run(&["remove", command, "orders", "--yes"]);
         assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-        let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
+        let left = files_below(&project.samples(), &|path| !of_the_area(path));
         assert!(left.is_empty(), "{:?}", left.keys());
     }
 }
@@ -461,6 +466,6 @@ fn remove_sample_looks_a_name_up_where_run_does() {
             .expect("clyote starts");
         assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     }
-    let left = files_below(&project.samples(), &|path| !path.ends_with(".gitignore"));
+    let left = files_below(&project.samples(), &|path| !of_the_area(path));
     assert!(left.is_empty(), "{:?}", left.keys());
 }

@@ -369,6 +369,31 @@ fn each_query_of_an_address_is_a_list_of_its_own_and_no_part_of_it_names_a_folde
     assert!(is_key_name(&open), "{open}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_that_holds_other_things_is_never_taken_for_the_area() {
+    let scratch = Scratch::new();
+    let root = scratch.place().root;
+    // Names with the shape of those of an area.
+    let key_folder = root.join("backup-2026122714030012");
+    let theirs = key_folder.join("20261227T140311-8f2c");
+    fs::create_dir_all(&theirs).unwrap();
+    for folder in [&root, &key_folder, &theirs] {
+        set_mode(folder, 0o700).unwrap();
+    }
+    let refused = begin(&scratch.place(), &scratch.key()).unwrap_err();
+    assert_eq!(refused.code, UNSAFE);
+    assert!(
+        refused.message.contains("sample.path"),
+        "{}",
+        refused.message
+    );
+    sweep_at(&scratch.place(), Utc::now() + TimeDelta::days(30));
+    assert_eq!(remove_all(&scratch.place()).unwrap(), 0);
+    assert!(theirs.is_dir());
+    assert!(!root.join(IGNORE).exists() && !root.join(MARK).exists());
+}
+
 #[test]
 fn remove_deletes_the_sample_of_one_key_or_all() {
     let scratch = Scratch::new();

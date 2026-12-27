@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! samples/.gitignore
+//! samples/.clyote-sample-area        the mark of the area: nothing is deleted without it
 //! samples/orders-3f9c1b2a4d5e6f70/   one folder for each key
 //!   current                          the name of the sample in use
 //!   20261227T140311-8f2c/            one sample, never changed once finished
@@ -44,6 +45,7 @@ const DEFAULT_KEEP_DAYS: u16 = 7;
 /// The area below a project's own folder, or the user's.
 const AREA: &str = "samples";
 const IGNORE: &str = ".gitignore";
+const MARK: &str = ".clyote-sample-area";
 const CURRENT: &str = "current";
 const LOCK: &str = "lock";
 const DOCUMENTS: &str = "documents.json";
@@ -422,6 +424,7 @@ pub fn begin(place: &Place, key: &Key) -> Result<Writing, Refusal> {
             .map_err(|error| cannot(parent, "be made", &error))?;
     }
     make_folder(&place.root)?;
+    mark(&place.root)?;
     let ignore = place.root.join(IGNORE);
     match new_file(&ignore) {
         Ok(mut file) => file
@@ -450,6 +453,37 @@ pub fn begin(place: &Place, key: &Key) -> Result<Writing, Refusal> {
             Err(_) => tries += 1,
         }
     }
+}
+
+/// Marks `root` as a sample area when it is empty. `sample.path` can name any folder, and an area
+/// is written to and deleted from: one that holds other things is refused.
+fn mark(root: &Path) -> Result<(), Refusal> {
+    let taken = fs::read_dir(root)
+        .map_err(|error| cannot(root, "be read", &error))?
+        .next()
+        .is_some();
+    // Asked after the listing: the mark is made before anything else of the area.
+    if is_area(root) {
+        return Ok(());
+    }
+    if taken {
+        return Err(unsafe_at(
+            root,
+            "holds other files and is no sample area: name an empty folder in `sample.path`",
+        ));
+    }
+    let mark = root.join(MARK);
+    match new_file(&mark) {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(cannot(&mark, "be written", &error)),
+    }
+}
+
+/// Whether `root` has the mark of a sample area.
+#[must_use]
+pub fn is_area(root: &Path) -> bool {
+    fs::symlink_metadata(root.join(MARK)).is_ok_and(|mark| mark.is_file())
 }
 
 /// A locked sample folder below `key_folder`. It gets the name of a sample only once it is
@@ -666,7 +700,7 @@ pub fn sweep(place: &Place) {
 }
 
 fn sweep_at(place: &Place, now: DateTime<Utc>) {
-    if !matches!(check_folder(&place.root), Ok(true)) {
+    if !matches!(check_folder(&place.root), Ok(true)) || !is_area(&place.root) {
         return;
     }
     for key_folder in folders_in(&place.root) {
@@ -735,7 +769,7 @@ fn sweep_unnamed(folder: &Path, now: DateTime<Utc>) -> bool {
 /// # Errors
 /// The area cannot be used safely.
 pub fn held(place: &Place, key: &Key) -> Result<Option<PathBuf>, Refusal> {
-    if !check_folder(&place.root)? {
+    if !check_folder(&place.root)? || !is_area(&place.root) {
         return Ok(None);
     }
     let key_folder = place.root.join(key.folder_name());
@@ -755,7 +789,7 @@ pub fn held(place: &Place, key: &Key) -> Result<Option<PathBuf>, Refusal> {
 pub fn remove(place: &Place, key: &Key) -> io::Result<bool> {
     let checked =
         |folder: &Path| check_folder(folder).map_err(|refusal| io::Error::other(refusal.message));
-    if !checked(&place.root)? {
+    if !checked(&place.root)? || !is_area(&place.root) {
         return Ok(false);
     }
     let key_folder = place.root.join(key.folder_name());
@@ -774,7 +808,9 @@ pub fn remove(place: &Place, key: &Key) -> io::Result<bool> {
 /// # Errors
 /// One cannot be deleted.
 pub fn remove_all(place: &Place) -> io::Result<usize> {
-    if !check_folder(&place.root).map_err(|refusal| io::Error::other(refusal.message))? {
+    if !check_folder(&place.root).map_err(|refusal| io::Error::other(refusal.message))?
+        || !is_area(&place.root)
+    {
         return Ok(0);
     }
     let mut removed = 0;
