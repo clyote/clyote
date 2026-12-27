@@ -3,13 +3,13 @@
 //! Pipelines see however far apart their control records are; and, for a store that keeps none
 //! there, by one in the control store (`owners/<folder>/<table>.json`).
 
-use super::PublishedObjectPort;
+use super::{Area, PublishedObjectPort, published_prefix};
 use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, parse_pointer_object, pointer_path,
 };
 use clyote_core::execution::ObjectPort;
 use clyote_core::raw_names::{
-    MarkerOp, RawFolderClaim, owner_marker_path, split_step, step_folder,
+    MarkerOp, RawFolderClaim, STAGE_TABLES, owner_marker_path, split_step, step_folder,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -28,7 +28,26 @@ pub trait MarkerPort {
         op: MarkerOp<'_>,
         timeout: Duration,
     ) -> Result<Option<Vec<u8>>, CommitError>;
+
+    /// [`MarkerOp::Read`] of each of `names`, in their order; a store that can read several at
+    /// once does.
+    ///
+    /// # Errors
+    /// A marker cannot be read.
+    fn read_all(
+        &mut self,
+        names: &[String],
+        timeout: Duration,
+    ) -> Result<Vec<Option<Vec<u8>>>, CommitError> {
+        names
+            .iter()
+            .map(|name| self.marker(name, MarkerOp::Read, timeout))
+            .collect()
+    }
 }
+
+/// How many markers are read at the same time.
+const READERS: usize = 8;
 
 /// No markers beside the tables: a destination whose folders say it themselves.
 pub struct NoMarkers;
@@ -58,6 +77,47 @@ impl<O: ObjectPort + ?Sized> MarkerPort for Staged<'_, O> {
             .marker(name, op, timeout)
             .map_err(|_| CommitError::StoreFailure)
     }
+
+    fn read_all(
+        &mut self,
+        names: &[String],
+        timeout: Duration,
+    ) -> Result<Vec<Option<Vec<u8>>>, CommitError> {
+        let read = |objects: &mut dyn ObjectPort, name: &String| {
+            objects
+                .marker(name, MarkerOp::Read, timeout)
+                .map_err(|_| CommitError::StoreFailure)
+        };
+        let mut handles = (1..names.len().min(READERS))
+            .map_while(|_| self.0.fork_for_writer())
+            .collect::<Vec<_>>();
+        if handles.is_empty() {
+            return names
+                .iter()
+                .map(|name| self.marker(name, MarkerOp::Read, timeout))
+                .collect();
+        }
+        let share = names.len().div_ceil(handles.len());
+        std::thread::scope(|scope| {
+            let readers = handles
+                .iter_mut()
+                .zip(names.chunks(share))
+                .map(|(objects, names)| {
+                    scope.spawn(move || {
+                        names
+                            .iter()
+                            .map(|name| read(&mut **objects, name))
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                })
+                .collect::<Vec<_>>();
+            let mut found = Vec::with_capacity(names.len());
+            for reader in readers {
+                found.extend(reader.join().map_err(|_| CommitError::StoreFailure)??);
+            }
+            Ok(found)
+        })
+    }
 }
 
 /// The markers through the store the tables are published with.
@@ -75,19 +135,13 @@ impl<D: PublishedObjectPort + ?Sized> MarkerPort for Published<'_, D> {
 }
 
 /// The name of the marker beside the tables for the table `dir` of the folder `folder`. It is
+/// named after the folder the table has in the bucket, however that was chosen, and it is
 /// lower case, so that two folders which are one on macOS and Windows meet in one marker.
 #[must_use]
 pub fn delivery_marker(prefix: &str, folder: &str, dir: &str) -> String {
-    let folder = folder
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .map(clyote_core::raw_names::folder_name)
-        .collect::<Vec<_>>()
-        .join("/");
-    let name =
-        format!("{folder}/{}.json", clyote_core::raw_names::folder_name(dir)).to_ascii_lowercase();
+    let table = published_prefix("", Area::Data, folder, dir).to_ascii_lowercase();
     let root = clyote_core::commit::hidden_area::hidden_root(prefix);
-    format!("{root}/owners/{name}")
+    format!("{root}/owners/{}.json", table.trim_end_matches('/'))
 }
 
 /// Who claims.
@@ -98,6 +152,9 @@ pub struct Claimant<'a> {
     /// Where the control records of the Pipeline are, as the marker beside the tables keeps it.
     /// Empty when that is not known: its claim is then never taken over.
     pub control_place: &'a str,
+    /// The Pipeline has published these tables before: two of its streams that differ only in
+    /// letter case keep the folders they have.
+    pub keeps_case: bool,
 }
 
 /// Whether the Pipeline `owner` has committed nothing and is not running, by the records in the
@@ -141,6 +198,12 @@ fn held<C: CommitControlPort + ?Sized>(
 ) -> Result<Held, RawFolderClaim> {
     let owner = owner_of(marker)?;
     let other = text(&owner, "pipeline_id");
+    if claimant.keeps_case
+        && other == claimant.pipeline_id
+        && text(&owner, "table").eq_ignore_ascii_case(table)
+    {
+        return Ok(Held::Mine);
+    }
     if other == claimant.pipeline_id && text(&owner, "stream") == stream {
         // The marker of a stage, and one written by hand, may name no table.
         let there = text(&owner, "table");
@@ -171,6 +234,71 @@ fn held<C: CommitControlPort + ?Sized>(
     })
 }
 
+/// Refuse the marker of a table of another Pipeline found above or below `folder`.
+fn around<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    claimant: Claimant<'_>,
+    owner: &Value,
+    folder: &str,
+    other: &str,
+    gone: &mut dyn FnMut(&mut C, &str) -> bool,
+) -> Result<(), RawFolderClaim> {
+    let pipeline = text(owner, "pipeline_id");
+    // The folder of a stage holds its own tables, of whatever Pipeline writes them.
+    if text(owner, "stream") == STAGE_TABLES || pipeline == claimant.pipeline_id {
+        return Ok(());
+    }
+    let same_place =
+        !claimant.control_place.is_empty() && text(owner, "control") == claimant.control_place;
+    if same_place && gone(control, pipeline) {
+        return Ok(());
+    }
+    Err(RawFolderClaim::Nested {
+        folder: folder.to_owned(),
+        other: owner
+            .get("table")
+            .and_then(Value::as_str)
+            .unwrap_or(other)
+            .to_owned(),
+        owner_pipeline: pipeline.to_owned(),
+        owner_stream: text(owner, "stream").to_owned(),
+    })
+}
+
+/// No folder of one table holds the folder of another: refuse when a folder above the tables of
+/// `folder` is the table of another Pipeline. One read for each folder above.
+fn free_above<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    markers: &mut dyn MarkerPort,
+    claimant: Claimant<'_>,
+    folder: &str,
+    gone: &mut dyn FnMut(&mut C, &str) -> bool,
+    timeout: Duration,
+) -> Result<(), RawFolderClaim> {
+    let below = published_prefix("", Area::Data, folder, "");
+    let segments = below
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>();
+    let root = clyote_core::commit::hidden_area::hidden_root(claimant.prefix);
+    let above = (1..=segments.len())
+        .map(|length| segments[..length].join("/"))
+        .collect::<Vec<_>>();
+    let names = above
+        .iter()
+        .map(|table| format!("{root}/owners/{}.json", table.to_ascii_lowercase()))
+        .collect::<Vec<_>>();
+    let found = markers
+        .read_all(&names, timeout)
+        .map_err(|_| RawFolderClaim::Unavailable)?;
+    for (table, marker) in above.iter().zip(found) {
+        if let Some(marker) = marker {
+            around(control, claimant, &owner_of(&marker)?, folder, table, gone)?;
+        }
+    }
+    Ok(())
+}
+
 /// Claim the folder `folder` for every `(stream key, table)` of `names`. Nothing is written
 /// unless all of them are free.
 ///
@@ -196,27 +324,19 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
     if let Some((step, rest)) = split_step(folder) {
         // The folder of a stage lies deeper: the table it would be in is its first segment.
         let name = rest.split_once('/').map_or(rest, |(name, _)| name);
-        let held_by = |marker: &[u8]| {
-            owner_of(marker).map(|owner| RawFolderClaim::Owned {
-                folder: folder.to_owned(),
-                owner_pipeline: text(&owner, "pipeline_id").to_owned(),
-                owner_stream: text(&owner, "stream").to_owned(),
-            })
-        };
         let in_control = control
             .read(&owner_marker_path(step, name), timeout)
             .map_err(unavailable)?;
         if let Some(stored) = in_control {
-            return Err(held_by(&stored.bytes)?);
-        }
-        let beside = delivery_marker(claimant.prefix, step, name);
-        if let Some(there) = markers
-            .marker(&beside, MarkerOp::Read, timeout)
-            .map_err(unavailable)?
-        {
-            return Err(held_by(&there)?);
+            let owner = owner_of(&stored.bytes)?;
+            return Err(RawFolderClaim::Owned {
+                folder: folder.to_owned(),
+                owner_pipeline: text(&owner, "pipeline_id").to_owned(),
+                owner_stream: text(&owner, "stream").to_owned(),
+            });
         }
     }
+    free_above(control, markers, claimant, folder, gone, timeout)?;
     let mut recorded = Vec::with_capacity(names.len());
     for (stream, dir) in names {
         let path = owner_marker_path(folder, dir);
@@ -236,17 +356,33 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
         }
         recorded.push((path, stored.map(|stored| stored.generation), mine));
     }
+    let marker_names = names
+        .values()
+        .map(|dir| delivery_marker(claimant.prefix, folder, dir))
+        .collect::<Vec<_>>();
+    let there = markers
+        .read_all(&marker_names, timeout)
+        .map_err(unavailable)?;
     let mut beside = Vec::with_capacity(names.len());
-    for (stream, dir) in names {
-        let name = delivery_marker(claimant.prefix, folder, dir);
+    for (((stream, dir), name), there) in names.iter().zip(marker_names).zip(there) {
         let table = format!("{folder}/{dir}");
-        let there = markers
-            .marker(&name, MarkerOp::Read, timeout)
-            .map_err(unavailable)?;
         let found = match &there {
             Some(there) => Some(held(control, claimant, there, stream, &table, gone)?),
             None => None,
         };
+        // A table that is new here may not hold the tables of another. The folder of a stage
+        // holds the tables of the stage.
+        if found.is_none() && stream != STAGE_TABLES {
+            let inside = format!("{}/", name.trim_end_matches(".json"));
+            if let Some(below) = markers
+                .marker(&inside, MarkerOp::Below, timeout)
+                .map_err(unavailable)?
+            {
+                for owner in owner_of(&below)?.as_array().into_iter().flatten() {
+                    around(control, claimant, owner, &table, "a table below it", gone)?;
+                }
+            }
+        }
         beside.push((name, table, found));
     }
     let mut kept = false;

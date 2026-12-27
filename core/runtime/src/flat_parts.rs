@@ -327,6 +327,20 @@ fn uri_root(loaded: &ValidatedConfiguration) -> String {
         .unwrap_or_default()
 }
 
+/// The address of the table `dir` of the folder `folder`, as a person finds it.
+pub(crate) fn table_address(loaded: &ValidatedConfiguration, folder: &str, dir: &str) -> String {
+    let prefix = loaded
+        .plan
+        .destination()
+        .map_or("", |destination| destination.prefix.as_str());
+    let table = published_prefix(prefix, Area::Data, folder, dir);
+    #[cfg(feature = "localfs")]
+    if let Some(base) = local_base(loaded) {
+        return base.join(table).display().to_string();
+    }
+    format!("{}{table}", uri_root(loaded))
+}
+
 /// The address of the owner marker of the folder `folder`: the object `marker` of the delivery
 /// bucket, or on this machine the folder that holds `.owner.json`.
 pub(crate) fn marker_address(
@@ -424,6 +438,10 @@ fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'sta
 pub(crate) const IN_THE_WAY: &str = "the folder of the stream holds files that no record covers; check that no other Pipeline writes \
      there, then move it away and run again";
 
+/// What a person does about a folder another Pipeline owns: no later run gets past it.
+pub(crate) const OWNED_ELSEWHERE: &str = "another Pipeline owns the folder, and no later run \
+     changes that: give one of the two another source.alias or path";
+
 /// The line a stream's outcome prints, naming the folder of its files.
 /// Nothing is said when nothing changed.
 fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> {
@@ -438,6 +456,9 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
         // No later run gets past a file that is in the way: say what does.
         Err(reason) if *reason == NAME_TAKEN => Some(format!(
             "table {folder}: not up to date ({reason}): {IN_THE_WAY}"
+        )),
+        Err(reason) if *reason == clyote_core::raw_names::RAW_FOLDER_OWNED => Some(format!(
+            "table {folder}: not up to date ({reason}): {OWNED_ELSEWHERE}"
         )),
         Err(reason) => Some(format!(
             "table {folder}: not up to date ({reason}); the next run of the pipeline finishes it"
@@ -493,6 +514,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
     let base = local_base(loaded);
     #[cfg(not(feature = "localfs"))]
     let base: Option<PathBuf> = None;
+    let records = control_directory(loaded);
     let mut data = None;
     Some(Box::new(move |control, budget| {
         let deadline = Instant::now() + budget.min(TIMEOUT);
@@ -524,6 +546,7 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
             home.as_ref(),
             folder.as_deref(),
             base.as_deref(),
+            records.as_deref(),
             &uri_root,
             &run_id,
         )
@@ -656,6 +679,7 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
         loaded.table_home.as_ref(),
         loaded.new_data_folder(),
         base.as_deref(),
+        control_directory(loaded).as_deref(),
         &uri_root(loaded),
         run_id,
     )
@@ -666,17 +690,35 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
 fn disk_claim<'a>(
     base: Option<&'a std::path::Path>,
     prefix: &'a str,
+    control: Option<&'a std::path::Path>,
 ) -> impl FnMut(&str, &str, &std::collections::BTreeMap<String, String>) -> Result<(), RawFolderClaim> + 'a
 {
     move |pipeline_id, folder, names| {
         #[cfg(feature = "localfs")]
         if let Some(base) = base {
-            return clyote_local::claim_data_folders(base, prefix, pipeline_id, folder, names);
+            return clyote_local::claim_data_folders(
+                base,
+                prefix,
+                pipeline_id,
+                folder,
+                names,
+                control,
+            )
+            .map(|_| ());
         }
         #[cfg(not(feature = "localfs"))]
-        let _ = (base, prefix, pipeline_id, folder, names);
+        let _ = (base, prefix, control, pipeline_id, folder, names);
         Ok(())
     }
+}
+
+/// The directory of the control records of a Pipeline, when they are on this machine: the
+/// directory of a local destination without a `control` block.
+pub(crate) fn control_directory(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
+    let destination = loaded.plan.destination().filter(|_| is_local(loaded))?;
+    let elsewhere = clyote_core::destinations::destination_document(&loaded.destination_bytes)
+        .is_some_and(|document| document.get("control").is_some());
+    (!elsewhere).then(|| PathBuf::from(&destination.bucket))
 }
 
 /// Set the folder of each stream of `target` that is the table of a stage (`home`), claiming it at
@@ -687,6 +729,7 @@ fn place_tables(
     target: FlatPartsTarget<'_>,
     home: Option<&StageHome>,
     base: Option<&std::path::Path>,
+    records: Option<&std::path::Path>,
 ) -> Result<Vec<FlatStream>, &'static str> {
     let mut streams = target.streams.to_vec();
     let Some(home) = home else {
@@ -697,7 +740,7 @@ fn place_tables(
         prefix: target.prefix,
         raw_path: target.raw_path,
     };
-    let mut claim = disk_claim(base, target.prefix);
+    let mut claim = disk_claim(base, target.prefix, records);
     for stream in &mut streams {
         place_stage_table(control, data, run, stream, home, &mut claim, TIMEOUT)?;
     }
@@ -714,6 +757,7 @@ fn publish_view(
     home: Option<&StageHome>,
     folder: Option<&str>,
     base: Option<&std::path::Path>,
+    records: Option<&std::path::Path>,
     uri_root: &str,
     run_id: &str,
 ) -> AfterCommit {
@@ -723,11 +767,11 @@ fn publish_view(
             data,
             target,
             folder,
-            &mut disk_claim(base, target.prefix),
+            &mut disk_claim(base, target.prefix, records),
             TIMEOUT,
         )
         .map_err(|error| clyote_core::commit::safe_commit_error(&error)),
-        None => place_tables(control, data, target, home, base),
+        None => place_tables(control, data, target, home, base, records),
     };
     let streams = match placed {
         Ok(streams) => streams,

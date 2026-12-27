@@ -468,10 +468,10 @@ fn names(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 fn a_folder_belongs_to_the_first_pipeline_and_stream_that_claim_it() {
     let folder = Folder::new("claim");
     let orders = names(&[(KEY, "orders")]);
-    claim_data_folders(&folder.0, "", "shop", "shop", &orders).unwrap();
-    claim_data_folders(&folder.0, "", "shop", "shop", &orders).unwrap();
+    claim_data_folders(&folder.0, "", "shop", "shop", &orders, None).unwrap();
+    claim_data_folders(&folder.0, "", "shop", "shop", &orders, None).unwrap();
     assert_eq!(
-        claim_data_folders(&folder.0, "", "store", "shop", &orders),
+        claim_data_folders(&folder.0, "", "store", "shop", &orders, None),
         Err(RawFolderClaim::Owned {
             folder: "shop/orders".to_owned(),
             owner_pipeline: "shop".to_owned(),
@@ -483,7 +483,14 @@ fn a_folder_belongs_to_the_first_pipeline_and_stream_that_claim_it() {
         [("Shop", "customers", "shop"), ("shop", "Orders", "orders")]
     {
         assert_eq!(
-            claim_data_folders(&folder.0, "", "other", raw_path, &names(&[(KEY, raw_name)])),
+            claim_data_folders(
+                &folder.0,
+                "",
+                "other",
+                raw_path,
+                &names(&[(KEY, raw_name)]),
+                None
+            ),
             Err(RawFolderClaim::LetterCase {
                 folder: format!("{raw_path}/{raw_name}"),
                 existing: existing.to_owned(),
@@ -491,7 +498,7 @@ fn a_folder_belongs_to_the_first_pipeline_and_stream_that_claim_it() {
         );
     }
     // A name that could leave its folder is one folder inside data/.
-    claim_data_folders(&folder.0, "", "shop", "..", &names(&[(KEY, "a/b")])).unwrap();
+    claim_data_folders(&folder.0, "", "shop", "..", &names(&[(KEY, "a/b")]), None).unwrap();
     assert!(folder.0.join("data/~2E~2E/a~2Fb/.owner.json").is_file());
 }
 
@@ -523,7 +530,7 @@ fn try_place(
         raw_path: pipeline_id,
     };
     let mut claim = |pipeline_id: &str, raw_path: &str, names: &BTreeMap<String, String>| {
-        claim_data_folders(&folder.0, "", pipeline_id, raw_path, names)
+        claim_data_folders(&folder.0, "", pipeline_id, raw_path, names, None).map(|_| ())
     };
     place_stage_table(
         &mut folder.store(),
@@ -591,7 +598,15 @@ fn a_stage_table_lies_beside_the_tables_of_its_pipeline_and_stays_there() {
 fn a_stage_table_named_as_a_stream_lies_in_the_folder_of_its_stage() {
     let folder = Folder::new("table-stream");
     // The stream of the Pipeline and its file.
-    claim_data_folders(&folder.0, "", "store", "store", &names(&[(KEY, "orders")])).unwrap();
+    claim_data_folders(
+        &folder.0,
+        "",
+        "store",
+        "store",
+        &names(&[(KEY, "orders")]),
+        None,
+    )
+    .unwrap();
     let stream = folder.0.join("data/store/orders/part-00000000.csv");
     fs::write(&stream, "the stream's").unwrap();
     commit_one(&folder, "r1", false);
@@ -677,4 +692,32 @@ fn a_stage_table_published_before_stays_where_it_is() {
         );
         assert!(!folder.0.join("data/store").exists(), "{area}");
     }
+}
+
+#[test]
+fn a_refused_disk_claim_writes_nothing_and_a_left_marker_is_taken_over() {
+    let folder = Folder::new("claim-all");
+    let claim = |pipeline: &str, path: &str, tables: &[(&str, &str)], control: Option<&Path>| {
+        claim_data_folders(&folder.0, "", pipeline, path, &names(tables), control)
+    };
+    let second = "[null,\"two\"]";
+    claim("one", "shop", &[(KEY, "orders")], None).unwrap();
+    claim("two", "shop", &[(second, "balance"), (KEY, "orders")], None).unwrap_err();
+    assert!(!folder.0.join("data/shop/balance/.owner.json").exists());
+    assert!(folder.0.join("data/.gitignore").is_file());
+    // No table folder holds the table folder of another.
+    assert!(matches!(
+        claim("two", "shop/orders", &[(KEY, "items")], None),
+        Err(RawFolderClaim::Nested { .. })
+    ));
+    assert!(matches!(
+        claim("two", "", &[(KEY, "shop")], None),
+        Err(RawFolderClaim::Nested { .. })
+    ));
+    // A Pipeline that committed nothing does not keep a folder from the next.
+    let records = folder.0.join("_clyote/control/failed");
+    crate::LocalObjectStore::new(records.clone()).unwrap();
+    claim("failed", "shop", &[(KEY, "stripe")], Some(&records)).unwrap();
+    claim("next", "shop", &[(KEY, "stripe")], None).unwrap();
+    assert!(folder.0.join("_clyote/.gitignore").is_file());
 }

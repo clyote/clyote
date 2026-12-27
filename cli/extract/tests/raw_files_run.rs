@@ -439,7 +439,7 @@ fn a_file_the_host_lost_is_a_status_in_its_row_and_the_run_still_succeeds() {
     assert!(
         !workspace
             .store()
-            .join(format!("data/raw/memos/_files/memo_files/example/conv-r2"))
+            .join("data/raw/memos/_files/memo_files/example/conv-r2")
             .exists()
     );
 }

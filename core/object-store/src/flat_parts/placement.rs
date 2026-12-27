@@ -14,8 +14,56 @@ pub fn has_record<C: CommitControlPort + ?Sized>(
     )
 }
 
-/// Where the landed files of a Pipeline lie, for what collects them: beside the tables a record
-/// puts in a folder of a step or of a `path`, else `before`.
+/// What the claim of a Pipeline's table folders decided, so it is decided once: the publication
+/// and the collection of landed files read it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderRecord {
+    /// The folder the Pipeline asked for.
+    pub asked: String,
+    /// The folder it has.
+    pub folder: String,
+    /// The tables claimed there.
+    pub tables: std::collections::BTreeSet<String>,
+    /// The Pipeline had landed files before its tables had a folder of their own: they stay
+    /// where they are.
+    #[serde(default)]
+    pub files_stay: bool,
+}
+
+fn folder_record_path(pipeline_id: &str) -> String {
+    format!("pipelines/{pipeline_id}/flat-parts-folder.json")
+}
+
+/// The folder record of a Pipeline and its generation; `None` when none can be read.
+pub fn read_folder<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    timeout: Duration,
+) -> Option<(FolderRecord, u64)> {
+    let stored = control
+        .read(&folder_record_path(pipeline_id), timeout)
+        .ok()??;
+    let record = serde_json::from_slice(&stored.bytes).ok()?;
+    Some((record, stored.generation))
+}
+
+/// Keep `record` over the generation `expected`. A record that cannot be written is decided
+/// again by the next run, against the same markers.
+pub fn write_folder<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    record: &FolderRecord,
+    expected: Option<u64>,
+    timeout: Duration,
+) {
+    if let Ok(bytes) = serde_json::to_vec(record) {
+        let _ =
+            control.compare_and_swap(&folder_record_path(pipeline_id), expected, bytes, timeout);
+    }
+}
+
+/// Where the landed files of a Pipeline lie, for what collects them: beside the tables that are
+/// in a folder of a step or of a `path`, else `before`.
 pub fn files_folder<C: CommitControlPort + ?Sized>(
     control: &mut C,
     pipeline_id: &str,
@@ -23,17 +71,23 @@ pub fn files_folder<C: CommitControlPort + ?Sized>(
     before: &str,
     timeout: Duration,
 ) -> String {
-    let streams = names
-        .iter()
-        .map(|(key, dir)| FlatStream {
-            key: key.clone(),
-            dir: dir.clone(),
-            empty_part: None,
-            home: None,
-        })
-        .collect::<Vec<_>>();
-    published_home(control, pipeline_id, &streams, timeout)
-        .filter(|home| home.starts_with('/') || clyote_core::raw_names::split_step(home).is_some())
+    let home = match read_folder(control, pipeline_id, timeout) {
+        Some((record, _)) if record.files_stay => None,
+        Some((record, _)) => Some(record.folder),
+        None => {
+            let streams = names
+                .iter()
+                .map(|(key, dir)| FlatStream {
+                    key: key.clone(),
+                    dir: dir.clone(),
+                    empty_part: None,
+                    home: None,
+                })
+                .collect::<Vec<_>>();
+            published_home(control, pipeline_id, &streams, timeout)
+        }
+    };
+    home.filter(|home| home.starts_with('/') || clyote_core::raw_names::split_step(home).is_some())
         .unwrap_or_else(|| before.to_owned())
 }
 
@@ -110,10 +164,22 @@ where
     {
         return Ok(streams);
     }
+    // What was claimed before the source was read is not chosen again.
+    if let Some((record, _)) = read_folder(control, target.pipeline_id, timeout) {
+        new.retain(|&position| {
+            let claimed = record.tables.contains(&target.streams[position].dir);
+            if claimed {
+                streams[position].home =
+                    (record.folder != target.raw_path).then(|| record.folder.clone());
+            }
+            !claimed
+        });
+    }
     let claimant = claim::Claimant {
         pipeline_id: target.pipeline_id,
         prefix: target.prefix,
         control_place: "",
+        keeps_case: false,
     };
     for position in new {
         let stream = &target.streams[position];

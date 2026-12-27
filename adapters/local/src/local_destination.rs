@@ -47,15 +47,19 @@ pub const DATA_ROOT_FIELD: &str = "data_root";
 /// an earlier release put it at the root itself.
 const CONTROL_DIRECTORY: &str = "control";
 
-/// The store of the Pipeline `pipeline_id` below `root`: where an earlier release put it when one
-/// is there, else in the hidden area.
+/// The store of the Pipeline `pipeline_id` below `root`: in the hidden area, else where an earlier
+/// release put it when only that one is there.
 fn control_directory(root: &Path, pipeline_id: &str) -> std::path::PathBuf {
     let name = clyote_core::raw_names::folder_name(pipeline_id);
     let flat = root.join(CONTROL_DIRECTORY).join(&name);
-    if flat.join("objects").is_dir() {
-        flat
+    let hidden = root.join(HIDDEN_AREA).join(CONTROL_DIRECTORY).join(name);
+    if !flat.join("objects").is_dir() {
+        hidden
+    } else if hidden.join("objects").is_dir() {
+        crate::say_both(&hidden, &flat);
+        hidden
     } else {
-        root.join(HIDDEN_AREA).join(CONTROL_DIRECTORY).join(name)
+        flat
     }
 }
 

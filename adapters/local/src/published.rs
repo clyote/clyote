@@ -23,7 +23,8 @@ use crate::file_sink::{TEMPORARY_PREFIX, link, open_temporary, stage};
 use chrono::{DateTime, Utc};
 use clyote_core::commit::{CommitError, MAX_OBJECT_BYTES, ObjectRef, StagedListing};
 use clyote_core::file_download::FileSinkError;
-use clyote_core::raw_names::RawFolderClaim;
+use clyote_core::raw_names::{RawFolderClaim, STAGE_TABLES};
+use clyote_object_store::flat_parts::claim::owns_nothing;
 use clyote_object_store::flat_parts::{Area, PublishedObjectPort, published_prefix};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -32,6 +33,8 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+/// The folder of the tables below the folder a `local` destination writes in.
+const DATA_DIRECTORY: &str = "data";
 /// The file of a stream folder that names its pipeline and stream.
 const OWNER_FILE: &str = ".owner.json";
 /// The prefix of a day's folder, removed once its last file is gone.
@@ -286,10 +289,15 @@ impl PublishedObjectPort for LocalPublished {
 }
 
 /// Claim, before the run writes, the folder below `base` of each `(stream key, raw name)` that
-/// `pipeline_id` writes under `raw_path`.
+/// `pipeline_id` writes under `raw_path`. Nothing is written unless all of them are free, and
+/// the markers this call wrote are given back, so that a caller refused elsewhere removes them.
+///
+/// `control` is the directory of the Pipeline's control records, when they are on this machine.
+/// A marker whose Pipeline keeps its records in a directory that holds no commit is taken over.
 ///
 /// # Errors
 /// [`RawFolderClaim::Owned`] for a folder another pipeline or stream writes in,
+/// [`RawFolderClaim::Nested`] for one above or below a table of another pipeline,
 /// [`RawFolderClaim::LetterCase`] for one that differs from a folder already there only in letter
 /// case, which macOS and Windows would make one, and [`RawFolderClaim::Unavailable`] when the
 /// folder cannot be read or written.
@@ -299,34 +307,18 @@ pub fn claim_data_folders(
     pipeline_id: &str,
     raw_path: &str,
     names: &BTreeMap<String, String>,
-) -> Result<(), RawFolderClaim> {
+    control: Option<&Path>,
+) -> Result<Vec<PathBuf>, RawFolderClaim> {
     let unavailable = |_| RawFolderClaim::Unavailable;
-    // `data/<step>/<name>/` may itself be a table published before steps had folders.
-    if clyote_core::raw_names::split_step(raw_path).is_some() {
-        let folder = published_prefix(prefix, Area::Data, raw_path, "_");
-        let folder = base.join(folder);
-        let marker = folder.parent().map(|parent| parent.join(OWNER_FILE));
-        if let Some(Ok(bytes)) = marker.map(fs::read) {
-            let owner: Value =
-                serde_json::from_slice(&bytes).map_err(|_| RawFolderClaim::Unavailable)?;
-            let text = |key: &str| {
-                owner
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .unwrap_or("?")
-                    .to_owned()
-            };
-            return Err(RawFolderClaim::Owned {
-                folder: raw_path.to_owned(),
-                owner_pipeline: text("pipeline_id"),
-                owner_stream: text("stream"),
-            });
-        }
-    }
+    let control = control
+        .map(|root| crate::store_dir(root).display().to_string())
+        .unwrap_or_default();
+    let mut new = Vec::new();
     for (stream, raw_name) in names {
         let claimed = published_prefix(prefix, Area::Data, raw_path, raw_name);
         let claimed = claimed.trim_end_matches('/');
         let folder = base.join(claimed);
+        let name = format!("{raw_path}/{raw_name}");
         // The two folders that carry names of a person or an API: the raw path's and the stream's.
         for named in [folder.parent(), Some(folder.as_path())]
             .into_iter()
@@ -334,35 +326,187 @@ pub fn claim_data_folders(
         {
             if let Some(existing) = other_case_of(named).map_err(unavailable)? {
                 return Err(RawFolderClaim::LetterCase {
-                    folder: format!("{raw_path}/{raw_name}"),
+                    folder: name,
                     existing,
                 });
             }
         }
-        let mine = json!({"pipeline_id": pipeline_id, "stream": stream});
-        let bytes = serde_json::to_vec(&mine).map_err(|_| RawFolderClaim::Unavailable)?;
+        for above in folder
+            .ancestors()
+            .skip(1)
+            .take_while(|above| *above != base)
+        {
+            if let Some(owner) = owner_in(above)?
+                && !owner.is_beside(pipeline_id)
+            {
+                return Err(owner.nested(&folder, above));
+            }
+        }
         let marker = folder.join(OWNER_FILE);
-        if write_create_only(&marker, &bytes).map_err(|_| RawFolderClaim::Unavailable)? {
+        match owner_in(&folder)? {
+            Some(owner) if owner.pipeline == pipeline_id && owner.stream == *stream => continue,
+            Some(owner) if owner.pipeline == pipeline_id || !owner.left() => {
+                return Err(RawFolderClaim::Owned {
+                    folder: name,
+                    owner_pipeline: owner.pipeline,
+                    owner_stream: owner.stream,
+                });
+            }
+            // Its Pipeline committed nothing: the marker is written again below.
+            Some(_) => {}
+            // A table that is new here may not hold the tables of another. The folder of a
+            // stage holds the tables of the stage.
+            None if stream != STAGE_TABLES => {
+                if let Some((below, owner)) = owner_below(&folder, pipeline_id)? {
+                    return Err(owner.nested(&folder, &below));
+                }
+            }
+            None => {}
+        }
+        new.push((marker, stream));
+    }
+    if !new.is_empty() && !raw_path.starts_with('/') {
+        ignore_new_data(&base.join(prefix.trim_matches('/')).join(DATA_DIRECTORY))
+            .map_err(unavailable)?;
+    }
+    let mut written = Vec::with_capacity(new.len());
+    for (marker, stream) in new {
+        let mine = json!({"pipeline_id": pipeline_id, "stream": stream, "control": control});
+        let bytes = serde_json::to_vec(&mine).map_err(|_| RawFolderClaim::Unavailable)?;
+        // A marker that was left is replaced.
+        match fs::remove_file(&marker) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(RawFolderClaim::Unavailable);
+            }
+            _ => {}
+        }
+        if !write_create_only(&marker, &bytes).map_err(|_| RawFolderClaim::Unavailable)? {
+            // Another run wrote it first: it is ours only when it says so.
+            let folder = marker.parent().unwrap_or(base);
+            let owner = owner_in(folder)?.ok_or(RawFolderClaim::Unavailable)?;
+            if owner.pipeline != pipeline_id || owner.stream != *stream {
+                give_back(&written);
+                return Err(RawFolderClaim::Owned {
+                    folder: folder.display().to_string(),
+                    owner_pipeline: owner.pipeline,
+                    owner_stream: owner.stream,
+                });
+            }
             continue;
         }
-        let owner: Value = serde_json::from_slice(&fs::read(&marker).map_err(unavailable)?)
-            .map_err(|_| RawFolderClaim::Unavailable)?;
-        if owner != mine {
-            let text = |key: &str| {
-                owner
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .unwrap_or("?")
-                    .to_owned()
-            };
-            return Err(RawFolderClaim::Owned {
-                folder: format!("{raw_path}/{raw_name}"),
-                owner_pipeline: text("pipeline_id"),
-                owner_stream: text("stream"),
-            });
+        written.push(marker);
+    }
+    Ok(written)
+}
+
+/// Remove the markers [`claim_data_folders`] has just written.
+pub fn give_back(markers: &[PathBuf]) {
+    for marker in markers {
+        remove_quietly(marker);
+    }
+}
+
+/// What the owner marker of a folder says.
+struct Owner {
+    pipeline: String,
+    stream: String,
+    /// The directory of its Pipeline's control records; empty when the marker does not say.
+    control: String,
+}
+
+impl Owner {
+    /// Whether this marker is no reason to refuse `pipeline_id` a folder above or below it: the
+    /// folder of a stage, its own, or one whose Pipeline committed nothing.
+    fn is_beside(&self, pipeline_id: &str) -> bool {
+        self.stream == STAGE_TABLES || self.pipeline == pipeline_id || self.left()
+    }
+
+    /// Whether the Pipeline has its records in a directory of this machine that holds no commit
+    /// of it and no run of it.
+    fn left(&self) -> bool {
+        let directory = Path::new(&self.control);
+        !self.control.is_empty()
+            && directory.is_dir()
+            && LocalObjectStore::open_existing(directory.to_path_buf()).is_ok_and(|mut store| {
+                owns_nothing(&mut store, &self.pipeline, Duration::from_secs(30))
+            })
+    }
+
+    fn nested(self, folder: &Path, other: &Path) -> RawFolderClaim {
+        RawFolderClaim::Nested {
+            folder: folder.display().to_string(),
+            other: other.display().to_string(),
+            owner_pipeline: self.pipeline,
+            owner_stream: self.stream,
         }
     }
-    Ok(())
+}
+
+fn owner_in(folder: &Path) -> Result<Option<Owner>, RawFolderClaim> {
+    let bytes = match fs::read(folder.join(OWNER_FILE)) {
+        Ok(bytes) => bytes,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(_) => return Err(RawFolderClaim::Unavailable),
+    };
+    let owner: Value = serde_json::from_slice(&bytes).map_err(|_| RawFolderClaim::Unavailable)?;
+    let text = |key: &str, absent: &str| {
+        owner
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or(absent)
+            .to_owned()
+    };
+    Ok(Some(Owner {
+        pipeline: text("pipeline_id", "?"),
+        stream: text("stream", "?"),
+        control: text("control", ""),
+    }))
+}
+
+/// The first folder below `folder` whose marker names a table of another Pipeline.
+fn owner_below(
+    folder: &Path,
+    pipeline_id: &str,
+) -> Result<Option<(PathBuf, Owner)>, RawFolderClaim> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(RawFolderClaim::Unavailable),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|_| RawFolderClaim::Unavailable)?;
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let below = entry.path();
+        if let Some(owner) = owner_in(&below)?
+            && !owner.is_beside(pipeline_id)
+        {
+            return Ok(Some((below, owner)));
+        }
+        if let Some(found) = owner_below(&below, pipeline_id)? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+/// Keep the tables out of version control when `data` is made here; a folder that is there is
+/// left as it is.
+fn ignore_new_data(data: &Path) -> io::Result<()> {
+    if data.is_dir() {
+        return Ok(());
+    }
+    require_inside_home(data)?;
+    create_dir_all_durable(data)?;
+    write_create_only(&data.join(".gitignore"), b"*\n").map(|_| ())
 }
 
 /// The name of a folder beside `folder` that differs from it only in letter case.

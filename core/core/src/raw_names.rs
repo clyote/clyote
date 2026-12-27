@@ -270,10 +270,12 @@ pub fn stream_entry<'a>(
 /// The control path of the owner marker of one folder, `<raw_path>/<raw_name>/` under `data/` or
 /// `raw/`: the first pipeline and stream that publish there.
 pub fn owner_marker_path(raw_path: &str, raw_name: &str) -> String {
-    format!(
-        "owners/{}/{raw_name}.json",
-        raw_path.trim_start_matches('/')
-    )
+    // A folder of the bucket itself (`path`, with a leading `/`) is not the folder of the same
+    // name below `data/`.
+    match raw_path.strip_prefix('/') {
+        Some(path) => format!("owners/_path/{path}/{raw_name}.json"),
+        None => format!("owners/{raw_path}/{raw_name}.json"),
+    }
 }
 
 /// Why a run may not publish to a raw folder: another pipeline or stream owns it.
@@ -288,6 +290,13 @@ pub enum RawFolderClaim {
     /// `<raw_path>/<raw_name>/` differs only in letter case from a folder that is there, and the
     /// two are one folder on macOS and Windows.
     LetterCase { folder: String, existing: String },
+    /// `folder` and `other`, the table of another Pipeline, lie one inside the other.
+    Nested {
+        folder: String,
+        other: String,
+        owner_pipeline: String,
+        owner_stream: String,
+    },
     /// The control store could not be read or written, or holds an unreadable marker.
     Unavailable,
 }
@@ -309,6 +318,15 @@ impl std::fmt::Display for RawFolderClaim {
             Self::LetterCase { folder, existing } => write!(
                 f,
                 "{RAW_FOLDER_OWNED}: the folder {folder}/ differs only in letter case from {existing}/, which is one folder on macOS and Windows; give one of the two Pipelines a source.alias, or the stream its own raw_name"
+            ),
+            Self::Nested {
+                folder,
+                other,
+                owner_pipeline,
+                owner_stream,
+            } => write!(
+                f,
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ and the folder {other}/ of pipeline {owner_pipeline}, stream {owner_stream}, lie one inside the other; give one of the two Pipelines another path or source.alias"
             ),
             Self::Unavailable => f.write_str("raw_folder_claim_unavailable"),
         }
@@ -346,6 +364,9 @@ pub enum MarkerOp<'a> {
     Create(&'a [u8]),
     /// Write these bytes over what is there.
     Replace(&'a [u8]),
+    /// The markers below the name, which ends in `/`, as one JSON array; `None` when there are
+    /// none, and when they cannot be listed.
+    Below,
 }
 
 /// Claim each `(stream key, raw name)` of `pipeline_id` under `raw_path`, before the run writes:

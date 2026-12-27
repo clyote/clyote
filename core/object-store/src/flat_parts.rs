@@ -689,6 +689,7 @@ impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
                 let there = client.read_control(&bucket, name, timeout)?;
                 return Ok(there.map(|there| there.bytes));
             }
+            MarkerOp::Below => return markers_below(client, &bucket, name, timeout),
             MarkerOp::Create(bytes) => (bytes, None),
             MarkerOp::Replace(bytes) => {
                 let there = client.read_control(&bucket, name, timeout)?;
@@ -704,6 +705,35 @@ impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
                 .ok_or(CommitError::StoreFailure),
         }
     }
+}
+
+/// The most markers a claim reads below a folder; more than that counts as one of another owner.
+const MARKERS_BELOW: usize = 1_000;
+
+/// The markers below `prefix` as one JSON array, for [`MarkerOp::Below`].
+fn markers_below(
+    client: &mut impl crate::StorageClient,
+    bucket: &str,
+    prefix: &str,
+    timeout: Duration,
+) -> Result<Option<Vec<u8>>, CommitError> {
+    let listed = match client.list_objects_limited(bucket, prefix, MARKERS_BELOW, timeout) {
+        Ok(listed) => listed,
+        Err(CommitError::StagingLimitExceeded) => return Ok(Some(b"[{}]".to_vec())),
+        // Cloud Storage lists over gRPC, which not every network lets through: a listing that
+        // cannot be had refuses nobody.
+        Err(_) => return Ok(None),
+    };
+    let mut markers = Vec::new();
+    for object in listed {
+        if let Some(marker) = client.read_control(bucket, &object.path, timeout)? {
+            if !markers.is_empty() {
+                markers.push(b',');
+            }
+            markers.extend(marker.bytes);
+        }
+    }
+    Ok((!markers.is_empty()).then(|| [b"[".as_slice(), &markers, b"]"].concat()))
 }
 
 /// Where a pipeline publishes.
@@ -959,6 +989,7 @@ where
             pipeline_id: target.pipeline_id,
             prefix: target.prefix,
             control_place: "",
+            keeps_case: expected.is_some(),
         },
         state.home.as_deref().unwrap_or(target.raw_path),
         &names,
@@ -971,7 +1002,11 @@ where
         // the markers goes on as it did before there were any.
         Err(RawFolderClaim::Unavailable) if expected.is_some() => {}
         Err(RawFolderClaim::Unavailable) => return Err(CommitError::StoreFailure.into()),
-        Err(RawFolderClaim::Owned { .. } | RawFolderClaim::LetterCase { .. }) => {
+        Err(
+            RawFolderClaim::Owned { .. }
+            | RawFolderClaim::LetterCase { .. }
+            | RawFolderClaim::Nested { .. },
+        ) => {
             return Err(Failure::FolderOwned);
         }
     }
@@ -1198,6 +1233,7 @@ where
             // The labels of the window's runs are in the record before its first copy.
             let mut labelled = Vec::with_capacity(window.len());
             let mut added = false;
+            let mut of_window = std::collections::BTreeSet::new();
             for object in &window {
                 let (key, label) = label_of(
                     control,
@@ -1207,10 +1243,15 @@ where
                     Some(&object.path),
                     timeout,
                 )?;
-                added |= next.labels.insert(key, label.clone()).is_none();
+                added |= next.labels.insert(key.clone(), label.clone()).is_none();
                 labelled.push(label);
+                of_window.insert(key);
             }
-            if added {
+            // Only the runs with an object still to copy keep a label, so the record stays small
+            // however long the history is. All before this window is verified and saved.
+            let held = next.labels.len();
+            next.labels.retain(|key, _| of_window.contains(key));
+            if added || next.labels.len() != held {
                 save!();
             }
             for (position, (object, label)) in (from..).zip(window.iter().zip(labelled)) {
@@ -1244,7 +1285,7 @@ where
                 }
                 unsaved += 1;
                 // How far the copy got is saved as it goes, so that each attempt gets further.
-                if (unsaved >= COPY_WINDOW || saved.elapsed() >= SAVE_EVERY)
+                if (unsaved >= COPY_WINDOW || saved.elapsed() >= SAVE_EVERY || position + 1 == to)
                     && position + 1 < next.count
                 {
                     next.verified = position + 1;
@@ -1299,8 +1340,8 @@ use names::{copied_already, counter, label_of, number_objects, take_number};
 pub(crate) use names::{staged_folder, valid_day};
 mod placement;
 pub use placement::{
-    files_folder, flat_parts_pending, has_record, place_in_data_folder, published_home,
-    published_without_home,
+    FolderRecord, files_folder, flat_parts_pending, has_record, place_in_data_folder,
+    published_home, published_without_home, read_folder, write_folder,
 };
 use placement::{holds_published_files, unrecorded_area};
 pub mod claim;

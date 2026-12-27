@@ -98,7 +98,7 @@ use clyote_core::execution::{ExecutionError, ObjectPort};
 use sha2::{Digest, Sha256};
 
 pub use file_sink::{LocalFileSink, LocalFileSinks};
-pub use published::{LocalPublished, claim_data_folders};
+pub use published::{LocalPublished, claim_data_folders, give_back};
 mod local_destination;
 pub use local_destination::{
     DATA_ROOT_FIELD, LOCAL_DESTINATION_TYPE, LocalDestinationContract, claim_store,
@@ -132,10 +132,40 @@ pub fn store_dir(root: &Path) -> PathBuf {
     let inside = root
         .components()
         .any(|part| part.as_os_str() == HIDDEN_AREA);
-    if inside || root.join(OBJECTS_DIR).is_dir() {
-        root.to_path_buf()
+    if inside {
+        return root.to_path_buf();
+    }
+    let hidden = root.join(HIDDEN_AREA);
+    if !root.join(OBJECTS_DIR).is_dir() {
+        hidden
+    } else if hidden.join(OBJECTS_DIR).is_dir() {
+        say_both(&hidden, root);
+        hidden
     } else {
-        root.join(HIDDEN_AREA)
+        root.to_path_buf()
+    }
+}
+
+/// Two stores for one Pipeline: say which one is used, once, and forget neither in silence.
+fn say_both(used: &Path, other: &Path) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        clyote_core::errln!(
+            "notice: two places hold control records: {} is used, and {} is left as it is.",
+            used.display(),
+            other.display()
+        );
+    });
+}
+
+/// Keep the records of the hidden area that `directory` lies in out of version control. Nothing
+/// is said or changed when it cannot be done, or a file is there already.
+fn ignore_hidden(directory: &Path) {
+    if let Some(hidden) = directory
+        .ancestors()
+        .find(|folder| folder.file_name().is_some_and(|name| name == HIDDEN_AREA))
+    {
+        let _ = published::write_create_only(&hidden.join(".gitignore"), b"*\n");
     }
 }
 
@@ -179,6 +209,7 @@ impl LocalObjectStore {
         let objects = dir.join(OBJECTS_DIR);
         durable::require_inside_home(&objects).map_err(failure)?;
         durable::create_dir_all_durable(&objects).map_err(failure)?;
+        ignore_hidden(&dir);
         let store = Self {
             root,
             dir,

@@ -377,12 +377,15 @@ fn claim_raw_folders(
     #[cfg(not(any(feature = "gcs", feature = "localfs", feature = "object")))]
     let (claimed, spelled) = {
         let _ = objects;
-        (None::<String>, false)
+        (None::<Claimed>, false)
     };
     // New tables take their landed files with them; a folder published before keeps its own
     // where they were.
     if loaded.plan.lands_files()
-        && let Some(folder) = claimed.as_deref()
+        && let Some(Claimed {
+            folder,
+            files_stay: false,
+        }) = &claimed
         && (folder.starts_with('/') || clyote_core::raw_names::split_step(folder).is_some())
     {
         loaded.plan.land_files_beside(folder);
@@ -396,7 +399,8 @@ fn claim_raw_folders(
     }
     // Tables claimed in a folder of their own leave none under the Pipeline's.
     let tables_elsewhere = claimed
-        .as_deref()
+        .as_ref()
+        .map(|claimed| claimed.folder.as_str())
         .is_some_and(|folder| folder != loaded.raw_path());
     clyote_core::raw_names::claim_raw_folders(
         control,
@@ -450,6 +454,13 @@ fn control_place(loaded: &clyote_core::ValidatedConfiguration) -> String {
         })
 }
 
+/// The folder the tables of a run were claimed in.
+struct Claimed {
+    folder: String,
+    /// The landed files stay where they were.
+    files_stay: bool,
+}
+
 /// Claim the folder of every table of the run, before the source is read, and give its name. A
 /// Pipeline that has committed nothing is refused a folder that is another's. One that has, and
 /// is refused the folder it would take for the first time, takes the next of its own
@@ -460,9 +471,9 @@ fn claim_tables(
     run_id: &str,
     control: &mut impl clyote_core::commit::CommitControlPort,
     objects: &mut impl clyote_core::execution::ObjectPort,
-) -> Result<Option<String>, clyote_core::commit::RunFailure> {
+) -> Result<Option<Claimed>, clyote_core::commit::RunFailure> {
     use clyote_core::raw_names::RawFolderClaim;
-    use clyote_object_store::flat_parts::claim;
+    use clyote_object_store::flat_parts::{FolderRecord, claim, read_folder, write_folder};
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
     let Some(destination) = loaded.plan.destination() else {
         return Ok(None);
@@ -471,6 +482,11 @@ fn claim_tables(
         return Ok(None);
     }
     let names = loaded.raw_names();
+    let raw_path = loaded.raw_path();
+    let chosen = loaded.new_data_folder();
+    let asked = chosen.map_or_else(|| raw_path.clone(), str::to_owned);
+    let (record, generation) = read_folder(control, &loaded.pipeline_id, TIMEOUT).unzip();
+    let kept = record.as_ref().filter(|record| record.asked == asked);
     let streams = names
         .iter()
         .map(|(key, dir)| clyote_object_store::flat_parts::FlatStream {
@@ -480,26 +496,24 @@ fn claim_tables(
             home: None,
         })
         .collect::<Vec<_>>();
-    let raw_path = loaded.raw_path();
     // Tables published before keep their folder, and it is claimed like any other.
-    let former = clyote_object_store::flat_parts::published_without_home(
+    let primary = if let Some(record) = kept {
+        record.folder.clone()
+    } else if clyote_object_store::flat_parts::published_without_home(
         control,
         &loaded.pipeline_id,
         &streams,
         TIMEOUT,
-    );
-    let chosen = loaded.new_data_folder();
-    let recorded = clyote_object_store::flat_parts::published_home(
-        control,
-        &loaded.pipeline_id,
-        &streams,
-        TIMEOUT,
-    );
-    let primary = match (&recorded, chosen) {
-        _ if former => raw_path.clone(),
-        (Some(home), _) => home.clone(),
-        (None, Some(folder)) => folder.to_owned(),
-        (None, None) => raw_path.clone(),
+    ) {
+        raw_path.clone()
+    } else {
+        clyote_object_store::flat_parts::published_home(
+            control,
+            &loaded.pipeline_id,
+            &streams,
+            TIMEOUT,
+        )
+        .unwrap_or_else(|| asked.clone())
     };
     if let Some(path) = chosen.and_then(|folder| folder.strip_prefix('/'))
         && primary.strip_prefix('/') != Some(path)
@@ -507,6 +521,23 @@ fn claim_tables(
         clyote_core::errln!(
             "notice: tables already published stay where they are; the destination's path {path} is for new tables."
         );
+    }
+    #[cfg(feature = "localfs")]
+    let base = crate::flat_parts::local_base(loaded);
+    // The folders of this machine say for themselves whose they are.
+    #[cfg(feature = "localfs")]
+    let on_machine = base.is_some();
+    #[cfg(not(feature = "localfs"))]
+    let on_machine = false;
+    // A bucket is asked once; a folder of this machine can be removed, so it is looked at again.
+    if !on_machine
+        && let Some(record) = kept
+        && names.values().all(|dir| record.tables.contains(dir))
+    {
+        return Ok(Some(Claimed {
+            folder: record.folder.clone(),
+            files_stay: record.files_stay,
+        }));
     }
     let committed = control
         .read(
@@ -522,19 +553,19 @@ fn claim_tables(
     } else {
         vec![primary.clone()]
     };
-    #[cfg(feature = "localfs")]
-    let base = crate::flat_parts::local_base(loaded);
     let place = control_place(loaded);
     let claimant = claim::Claimant {
         pipeline_id: &loaded.pipeline_id,
         prefix: &destination.prefix,
         control_place: &place,
+        keeps_case: committed && !on_machine,
     };
-    // The folders of this machine say for themselves whose they are.
+    // A Pipeline that committed before there was a record keeps its landed files where they are.
+    let files_stay = record
+        .as_ref()
+        .map_or(committed, |record| record.files_stay);
     #[cfg(feature = "localfs")]
-    let on_machine = base.is_some();
-    #[cfg(not(feature = "localfs"))]
-    let on_machine = false;
+    let records = crate::flat_parts::control_directory(loaded);
     let mut refused = None;
     for folder in &candidates {
         #[cfg(feature = "localfs")]
@@ -545,11 +576,12 @@ fn claim_tables(
                 &loaded.pipeline_id,
                 folder,
                 &names,
+                records.as_deref(),
             ),
-            None => Ok(()),
+            None => Ok(Vec::new()),
         };
         #[cfg(not(feature = "localfs"))]
-        let disk: Result<(), RawFolderClaim> = Ok(());
+        let disk: Result<Vec<std::path::PathBuf>, RawFolderClaim> = Ok(Vec::new());
         // A folder of this machine that cannot be written stops any run; a marker that is out
         // of reach stops only a Pipeline that has committed nothing.
         let (refusal, unwritable) = match disk {
@@ -557,7 +589,7 @@ fn claim_tables(
                 let unwritable = matches!(refusal, RawFolderClaim::Unavailable);
                 (refusal, unwritable)
             }
-            Ok(()) => {
+            Ok(written) => {
                 let mut none = claim::NoMarkers;
                 let mut beside = claim::Staged(&mut *objects);
                 let markers: &mut dyn claim::MarkerPort =
@@ -577,9 +609,34 @@ fn claim_tables(
                                 "notice: data/{primary}/ belongs to another Pipeline: this one keeps its tables under data/{folder}/. Set source.alias for a folder of its own."
                             );
                         }
-                        return Ok(Some(folder.clone()));
+                        let mut tables = record
+                            .as_ref()
+                            .filter(|record| &record.folder == folder)
+                            .map(|record| record.tables.clone())
+                            .unwrap_or_default();
+                        tables.extend(names.values().cloned());
+                        let new = FolderRecord {
+                            asked: asked.clone(),
+                            folder: folder.clone(),
+                            tables,
+                            files_stay,
+                        };
+                        if record.as_ref() != Some(&new) {
+                            write_folder(control, &loaded.pipeline_id, &new, generation, TIMEOUT);
+                        }
+                        return Ok(Some(Claimed {
+                            folder: folder.clone(),
+                            files_stay,
+                        }));
                     }
-                    Err(refusal) => (refusal, false),
+                    Err(refusal) => {
+                        // A refused Pipeline gives back what it has just claimed.
+                        #[cfg(feature = "localfs")]
+                        clyote_local::give_back(&written);
+                        #[cfg(not(feature = "localfs"))]
+                        let _ = written;
+                        (refusal, false)
+                    }
                 }
             }
         };
@@ -588,7 +645,10 @@ fn claim_tables(
                 clyote_core::errln!(
                     "notice: data/{folder}/ cannot be claimed (its owner marker is out of reach): the tables stay as they are until it can. Give the identity that access."
                 );
-                return Ok(Some(folder.clone()));
+                return Ok(Some(Claimed {
+                    folder: folder.clone(),
+                    files_stay,
+                }));
             }
             return Err(refused_folder(loaded, run_id, folder, refusal));
         }
@@ -597,15 +657,15 @@ fn claim_tables(
     let Some((folder, refusal)) = refused else {
         return Ok(None);
     };
-    if matches!(refusal, RawFolderClaim::Owned { .. }) {
-        let marker = names
-            .values()
-            .map(|dir| claim::delivery_marker(&destination.prefix, &folder, dir))
-            .next()
-            .unwrap_or_default();
+    // The marker named is the one in the way: of the table that is owned, in its own folder.
+    if let RawFolderClaim::Owned { folder: owned, .. } = &refusal
+        && let Some((above, dir)) = owned.rsplit_once('/')
+    {
+        let marker = claim::delivery_marker(&destination.prefix, above, dir);
         clyote_core::errln!(
-            "notice: if the Pipeline that holds data/{folder}/ is gone, delete its marker and run again: {}",
-            crate::flat_parts::marker_address(loaded, &folder, &marker)
+            "notice: if the Pipeline that holds {table} is gone, delete its marker ({address}), move the folder {table} away, and run again.",
+            table = crate::flat_parts::table_address(loaded, above, dir),
+            address = crate::flat_parts::marker_address(loaded, above, &marker),
         );
     }
     Err(refused_folder(loaded, run_id, &folder, refusal))
@@ -628,7 +688,8 @@ fn refused_folder(
     }));
     let code = match refusal {
         clyote_core::raw_names::RawFolderClaim::Owned { .. }
-        | clyote_core::raw_names::RawFolderClaim::LetterCase { .. } => {
+        | clyote_core::raw_names::RawFolderClaim::LetterCase { .. }
+        | clyote_core::raw_names::RawFolderClaim::Nested { .. } => {
             clyote_core::raw_names::RAW_FOLDER_OWNED
         }
         clyote_core::raw_names::RawFolderClaim::Unavailable => "raw_folder_claim_unavailable",
@@ -656,7 +717,9 @@ fn claim_local_folders(
             &loaded.pipeline_id,
             &loaded.raw_path(),
             &loaded.raw_names(),
-        );
+            crate::flat_parts::control_directory(loaded).as_deref(),
+        )
+        .map(|_| ());
     }
     #[cfg(not(feature = "localfs"))]
     let _ = (loaded, flat_parts);
@@ -1291,6 +1354,12 @@ fn publish_after_run_inner<C: CommitControlPort>(
                     "For {}: {}.",
                     clyote_object_store::flat_parts::NAME_TAKEN,
                     crate::flat_parts::IN_THE_WAY
+                )
+            } else if reasons.contains(clyote_core::raw_names::RAW_FOLDER_OWNED) {
+                format!(
+                    "For {}: {}.",
+                    clyote_core::raw_names::RAW_FOLDER_OWNED,
+                    crate::flat_parts::OWNED_ELSEWHERE
                 )
             } else {
                 "A later successful run can finish publishing the current view.".to_owned()

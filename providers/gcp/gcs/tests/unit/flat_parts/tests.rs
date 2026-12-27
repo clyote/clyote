@@ -2439,6 +2439,7 @@ fn claim_as(
             pipeline_id,
             prefix: PREFIX,
             control_place,
+            keeps_case: false,
         },
         folder,
         &names,
@@ -2615,7 +2616,7 @@ fn the_folders_of_the_steps_never_meet_the_older_areas() {
             "raw/shop",
             &["items"]
         ),
-        Err(RawFolderClaim::Owned { .. })
+        Err(RawFolderClaim::Nested { .. })
     ));
     claim_as(
         &mut other,
@@ -2626,4 +2627,148 @@ fn the_folders_of_the_steps_never_meet_the_older_areas() {
         &["items"],
     )
     .unwrap();
+}
+
+/// Markers in memory, listed as a bucket lists them.
+#[derive(Default)]
+struct Markers(std::collections::BTreeMap<String, Vec<u8>>);
+
+impl claim::MarkerPort for Markers {
+    fn marker(
+        &mut self,
+        name: &str,
+        op: clyote_core::raw_names::MarkerOp<'_>,
+        _timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, clyote_core::commit::CommitError> {
+        use clyote_core::raw_names::MarkerOp;
+        Ok(match op {
+            MarkerOp::Read => self.0.get(name).cloned(),
+            MarkerOp::Create(bytes) => match self.0.get(name) {
+                Some(there) => Some(there.clone()),
+                None => {
+                    self.0.insert(name.to_owned(), bytes.to_vec());
+                    Some(bytes.to_vec())
+                }
+            },
+            MarkerOp::Replace(bytes) => {
+                self.0.insert(name.to_owned(), bytes.to_vec());
+                Some(bytes.to_vec())
+            }
+            MarkerOp::Below => {
+                let below = self
+                    .0
+                    .iter()
+                    .filter(|(there, _)| there.starts_with(name))
+                    .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
+                    .collect::<Vec<_>>();
+                (!below.is_empty()).then(|| format!("[{}]", below.join(",")).into_bytes())
+            }
+        })
+    }
+}
+
+fn claim_in(
+    markers: &mut Markers,
+    pipeline_id: &str,
+    keeps_case: bool,
+    folder: &str,
+    tables: &[&str],
+) -> Result<(), clyote_core::raw_names::RawFolderClaim> {
+    let names = tables
+        .iter()
+        .map(|table| ((*table).to_owned(), (*table).to_owned()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    claim::claim_folder(
+        &mut store(),
+        markers,
+        claim::Claimant {
+            pipeline_id,
+            prefix: "",
+            control_place: "",
+            keeps_case,
+        },
+        folder,
+        &names,
+        &mut |_, _| false,
+        T,
+    )
+}
+
+#[test]
+fn a_marker_is_named_after_the_folder_however_it_was_chosen() {
+    assert_eq!(
+        claim::delivery_marker("", "raw/stripe", "charges"),
+        claim::delivery_marker("", "/data/raw/stripe", "charges")
+    );
+    let mut markers = Markers::default();
+    claim_in(&mut markers, "a", false, "raw/stripe", &["charges"]).unwrap();
+    claim_in(&mut markers, "b", false, "/data/raw/stripe", &["charges"]).unwrap_err();
+}
+
+#[test]
+fn no_table_folder_is_taken_inside_the_table_folder_of_another_pipeline() {
+    use clyote_core::raw_names::RawFolderClaim;
+    let nested = |claimed| matches!(claimed, Err(RawFolderClaim::Nested { .. }));
+    // Above: the folder asked for lies inside a table.
+    let mut markers = Markers::default();
+    claim_in(&mut markers, "a", false, "/warehouse", &["shop"]).unwrap();
+    assert!(nested(claim_in(
+        &mut markers,
+        "b",
+        false,
+        "/warehouse/shop",
+        &["orders"]
+    )));
+    claim_in(&mut markers, "a", false, "/warehouse/shop", &["orders"]).unwrap();
+    // Below: the table asked for would hold one.
+    let mut markers = Markers::default();
+    claim_in(&mut markers, "a", false, "/warehouse/shop", &["orders"]).unwrap();
+    assert!(nested(claim_in(
+        &mut markers,
+        "b",
+        false,
+        "/warehouse",
+        &["shop"]
+    )));
+    claim_in(&mut markers, "b", false, "/warehouse", &["shops"]).unwrap();
+}
+
+#[test]
+fn an_upgrade_keeps_two_streams_that_differ_only_in_case() {
+    use clyote_core::raw_names::RawFolderClaim;
+    let both = ["Orders", "orders"];
+    assert!(matches!(
+        claim_in(&mut Markers::default(), "a", false, "shop", &both),
+        Err(RawFolderClaim::LetterCase { .. })
+    ));
+    let mut markers = Markers::default();
+    claim_in(&mut markers, "a", true, "shop", &both).unwrap();
+    claim_in(&mut markers, "a", true, "shop", &both).unwrap();
+    // Another Pipeline is still refused.
+    claim_in(&mut markers, "b", true, "shop", &["ORDERS"]).unwrap_err();
+}
+
+/// The record keeps a label only for the runs that still have something to copy, so it stays
+/// small however many runs the history has.
+#[test]
+fn the_record_of_a_long_publication_holds_the_labels_of_one_window() {
+    let mut store = store();
+    let objects = (0..2_500)
+        .map(|run| {
+            let run = format!("r{run}");
+            record_run(&mut store, CONN, &run);
+            stage(&mut store, &run, 0, None)
+        })
+        .collect();
+    commit(&mut store, "last", objects, false);
+
+    assert!(publish_cut(&mut store, 2_200).is_err());
+    let labels = record(&mut store, "items")["labels"]
+        .as_object()
+        .unwrap()
+        .len();
+    assert!(labels <= 1_000, "{labels}");
+
+    publish(&mut store).unwrap();
+    assert_eq!(data_keys(&store).len(), 2_500);
 }

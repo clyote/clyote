@@ -169,6 +169,7 @@ fn take<C: CommitControlPort + ?Sized, D: PublishedObjectPort + ?Sized>(
                 pipeline_id,
                 prefix,
                 control_place: "",
+                keeps_case: false,
             },
             raw_path,
             names,
@@ -178,7 +179,11 @@ fn take<C: CommitControlPort + ?Sized, D: PublishedObjectPort + ?Sized>(
     });
     match claimed {
         Ok(()) => Ok(true),
-        Err(RawFolderClaim::Owned { .. } | RawFolderClaim::LetterCase { .. }) => Ok(false),
+        Err(
+            RawFolderClaim::Owned { .. }
+            | RawFolderClaim::LetterCase { .. }
+            | RawFolderClaim::Nested { .. },
+        ) => Ok(false),
         Err(RawFolderClaim::Unavailable) => Err(CLAIM_UNAVAILABLE),
     }
 }
