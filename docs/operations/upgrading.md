@@ -76,7 +76,15 @@ To turn it off, for yourself or for a project:
 export CLYOTE_NO_UPDATE_CHECK=1
 ```
 
-or `update_check: false` in [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml). Both stop the looking and the line. `clyote update` still works when you run it.
+or a [`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml) beside `pipelines/` that holds these three lines; with `update_check: false` alone, every command refuses the file:
+
+```yaml
+api_version: clyote/v1
+kind: settings
+update_check: false
+```
+
+Both stop the looking and the line. `clyote update` still works when you run it.
 
 ## Upgrade
 
