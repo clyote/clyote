@@ -9,7 +9,7 @@ use crate::commands::telemetry::SOURCE_WARNING_EVENT;
 
 /// The structured events a `run` child writes that the service forwards to its own log. Every other
 /// event of the child is dropped, so a child's free text never reaches the service log.
-pub(super) const FORWARDED_EVENTS: [&str; 50] = [
+pub(super) const FORWARDED_EVENTS: [&str; 51] = [
     "clyote_run_lifecycle",
     clyote_core::product::event::RUN_TERMINAL,
     clyote_core::product::event::RUN_START_FAILED,
