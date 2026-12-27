@@ -63,9 +63,19 @@ impl Prompter for Terminal {
         eprint!("{question} ");
         let _ = std::io::stderr().flush();
         let typed = hidden_line(&mut stdin.lock());
+        // The lines of a paste after the first would answer the next questions, in the open.
+        quiet.control_chars[SpecialCharacterIndices::VMIN as usize] = 0;
+        quiet.control_chars[SpecialCharacterIndices::VTIME as usize] = 1;
+        let more =
+            tcsetattr(&stdin, SetArg::TCSANOW, &quiet).is_ok() && thrown_away(&mut stdin.lock());
         let _ = tcsetattr(&stdin, SetArg::TCSANOW, &before);
         // The Enter that ended the answer was not shown either.
         self.tell("");
+        if more {
+            self.tell(
+                "  More than one line was pasted: the first was taken and the rest thrown away.",
+            );
+        }
         match typed {
             Hidden::Line(line) => Some(line),
             Hidden::Ended => None,
@@ -76,6 +86,20 @@ impl Prompter for Terminal {
             }
         }
     }
+}
+
+/// Reads away what is waiting at a terminal that answers a read with nothing when nothing comes,
+/// and says whether it was more than the ends of lines.
+#[cfg(unix)]
+fn thrown_away(input: &mut dyn std::io::Read) -> bool {
+    let mut more = false;
+    let mut waiting = [0; 1024];
+    while let Ok(read @ 1..) = input.read(&mut waiting) {
+        more |= waiting[..read]
+            .iter()
+            .any(|byte| !matches!(byte, b'\n' | b'\r'));
+    }
+    more
 }
 
 /// How the typing of an answer that is not shown ended.

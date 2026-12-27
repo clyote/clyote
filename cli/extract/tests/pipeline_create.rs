@@ -1837,62 +1837,126 @@ fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
     );
 }
 
+/// `create pipeline` at a terminal of this test, stopped at the question of the key: what it says
+/// from then on, the keyboard and the terminal.
+#[cfg(unix)]
+struct AtTheKey {
+    child: std::process::Child,
+    said: std::process::ChildStderr,
+    keyboard: std::fs::File,
+    terminal: std::os::fd::OwnedFd,
+}
+
+#[cfg(unix)]
+impl AtTheKey {
+    fn new(workspace: &Workspace) -> Self {
+        use nix::sys::signal::{Signal, kill};
+        use std::process::Stdio;
+        let terminal = nix::pty::openpty(None, None).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+            .args(["create", "pipeline", "--dir"])
+            .arg(workspace.repo())
+            .args([
+                "shop",
+                "--url",
+                "https://api.example.invalid/",
+                "--stream",
+                "items=/items",
+                "--auth",
+                "bearer",
+                "--destination",
+                "local",
+                "--destination-value",
+                "path=data",
+                "--destination-value",
+                "format=jsonl",
+            ])
+            .stdin(Stdio::from(terminal.slave.try_clone().unwrap()))
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A command that asks something else would wait for an answer that never comes.
+        let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            let _ = kill(pid, Signal::SIGKILL);
+        });
+        let said = child.stderr.take().unwrap();
+        let mut at = Self {
+            child,
+            said,
+            keyboard: std::fs::File::from(terminal.master),
+            terminal: terminal.slave,
+        };
+        at.read_until("not shown as you type");
+        at
+    }
+
+    /// What the command says, up to `words`.
+    fn read_until(&mut self, words: &str) -> String {
+        use std::io::Read;
+        let mut said = Vec::new();
+        let mut byte = [0];
+        while !String::from_utf8_lossy(&said).contains(words) {
+            assert_eq!(
+                self.said.read(&mut byte).unwrap(),
+                1,
+                "{}",
+                String::from_utf8_lossy(&said)
+            );
+            said.push(byte[0]);
+        }
+        String::from_utf8_lossy(&said).into_owned()
+    }
+
+    fn flags(&self) -> nix::sys::termios::LocalFlags {
+        nix::sys::termios::tcgetattr(&self.terminal)
+            .unwrap()
+            .local_flags
+    }
+}
+
 /// Ctrl-C while a key is typed ends the command and the terminal shows what is typed again.
 #[cfg(unix)]
 #[test]
 fn ctrl_c_at_a_hidden_question_leaves_the_terminal_as_it_was() {
-    use nix::sys::signal::{Signal, kill};
-    use nix::sys::termios::{LocalFlags, tcgetattr};
-    use std::io::{Read, Write};
+    use nix::sys::signal::Signal;
+    use nix::sys::termios::LocalFlags;
+    use std::io::Write;
     use std::os::unix::process::ExitStatusExt;
-    use std::process::Stdio;
     let workspace = Workspace::new();
-    let terminal = nix::pty::openpty(None, None).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
-        .args(["create", "pipeline", "--dir"])
-        .arg(workspace.repo())
-        .args([
-            "shop",
-            "--url",
-            "https://api.example.invalid/",
-            "--stream",
-            "items=/items",
-            "--auth",
-            "bearer",
-            "--destination",
-            "local",
-            "--destination-value",
-            "path=data",
-            "--destination-value",
-            "format=jsonl",
-        ])
-        .stdin(Stdio::from(terminal.slave.try_clone().unwrap()))
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+    let mut at = AtTheKey::new(&workspace);
+    assert!(!at.flags().contains(LocalFlags::ECHO));
+    at.keyboard.write_all(b"sk_half\x03").unwrap();
+    assert_eq!(
+        at.child.wait().unwrap().signal(),
+        Some(Signal::SIGINT as i32)
+    );
+    assert!(
+        at.flags()
+            .contains(LocalFlags::ECHO | LocalFlags::ICANON | LocalFlags::ISIG)
+    );
+}
+
+/// The lines of a paste after the first answer no other question, and are not shown.
+#[cfg(unix)]
+#[test]
+fn the_lines_pasted_after_a_key_are_thrown_away_and_said() {
+    use std::io::Write;
+    let workspace = Workspace::new();
+    let mut at = AtTheKey::new(&workspace);
+    at.keyboard
+        .write_all(b"sk_first\nsecond-line-of-the-paste\n")
         .unwrap();
-    // A command that asks something else would wait for an answer that never comes.
-    let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(60));
-        let _ = kill(pid, Signal::SIGKILL);
-    });
-    let mut stderr = child.stderr.take().unwrap();
-    let mut said = Vec::new();
-    let mut byte = [0];
-    while !String::from_utf8_lossy(&said).contains("not shown as you type") {
-        assert_eq!(
-            stderr.read(&mut byte).unwrap(),
-            1,
-            "{}",
-            String::from_utf8_lossy(&said)
-        );
-        said.push(byte[0]);
-    }
-    let flags = || tcgetattr(&terminal.slave).unwrap().local_flags;
-    assert!(!flags().contains(LocalFlags::ECHO));
-    let mut keyboard = std::fs::File::from(terminal.master);
-    keyboard.write_all(b"sk_half\x03").unwrap();
-    assert_eq!(child.wait().unwrap().signal(), Some(Signal::SIGINT as i32));
-    assert!(flags().contains(LocalFlags::ECHO | LocalFlags::ICANON | LocalFlags::ISIG));
+    let said = at.read_until("the rest thrown away.");
+    let written = at.read_until("which Git ignores.");
+    assert!(
+        !format!("{said}{written}").contains("second-line"),
+        "{said}{written}"
+    );
+    at.child.kill().unwrap();
+    at.child.wait().unwrap();
+    let env = std::fs::read_to_string(workspace.repo().join(".env")).unwrap();
+    assert!(env.ends_with("=sk_first\n"), "{env}");
 }
