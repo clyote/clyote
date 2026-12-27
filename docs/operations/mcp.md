@@ -148,6 +148,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote remove pipeline` | None. It removes files of the person's project, which the person does or confirms. |
 | `clyote remove manifest` | None. It removes files of the person's project, which the person does or confirms. |
 | `clyote remove stage` | None. It removes files of the person's project, which the person does or confirms. |
+| `clyote remove sample` | None. It erases rows the person sampled, which the person does or confirms. |
 | `clyote explain` | `explain` |
 | `clyote help` | `help` |
 | `clyote completions` | None. Shell setup is performed outside MCP. |

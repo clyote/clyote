@@ -951,6 +951,104 @@
     },
     {
       "path": [
+        "remove",
+        "sample"
+      ],
+      "about": "Remove the sample of a pipeline or of a source, or every sample",
+      "takes_documents": [
+        "pipeline:reads"
+      ],
+      "effect": "deletes",
+      "arguments": [
+        {
+          "positional": "name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The pipeline, by name or file"
+        },
+        {
+          "long": "--select",
+          "short": "-s",
+          "value_name": "PIPELINE[.PART]",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
+        },
+        {
+          "long": "--source",
+          "value_name": "SOURCE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "The source a sample was read from with --source"
+        },
+        {
+          "long": "--all",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Every sample of the project and of your own folder"
+        },
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "default": ".",
+          "required": false,
+          "repeatable": false,
+          "help": "The project: the directory that holds `manifests/` and `pipelines/`"
+        },
+        {
+          "long": "--plan",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Say what would be removed and what stays, and write nothing"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Remove without asking. Needed without a terminal"
+        }
+      ],
+      "conflicts": [
+        [
+          "--all",
+          "--select"
+        ],
+        [
+          "--all",
+          "--source"
+        ],
+        [
+          "--all",
+          "name"
+        ],
+        [
+          "--plan",
+          "--yes"
+        ],
+        [
+          "--select",
+          "--source"
+        ],
+        [
+          "--select",
+          "name"
+        ],
+        [
+          "--source",
+          "name"
+        ]
+      ]
+    },
+    {
+      "path": [
         "list",
         "pipelines"
       ],
@@ -1932,6 +2030,37 @@
           "minimum": 1
         },
         {
+          "long": "--source",
+          "value_name": "SOURCE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Read a source with no Pipeline: a manifest id, `official:id@x.y.z`, an OpenAPI document or the URL of one list of an API"
+        },
+        {
+          "long": "--source-value",
+          "value_name": "NAME=VALUE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "With --source: a non-secret value of it, NAME=VALUE. Repeatable"
+        },
+        {
+          "long": "--source-secret",
+          "value_name": "NAME=REFERENCE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "With --source: a secret of it, given as a reference: NAME=env:VARIABLE. Repeatable"
+        },
+        {
+          "long": "--yes",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --source: never ask for a value"
+        },
+        {
           "long": "--show",
           "value_name": "N",
           "value_type": "integer",
@@ -2084,6 +2213,54 @@
           "help": "Also run the enrich stages, which call a model and cost money"
         },
         {
+          "long": "--sample",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Read a few pages of each stream and keep the rows in a private folder of this machine, to ask with `query --sample`. The destination, the cursors and the history are not touched"
+        },
+        {
+          "long": "--pages",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: the pages to read from each stream [default: 1]",
+          "minimum": 1
+        },
+        {
+          "long": "--source",
+          "value_name": "SOURCE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Read a source with no Pipeline: a manifest id, `official:id@x.y.z`, an OpenAPI document or the URL of one list of an API"
+        },
+        {
+          "long": "--source-value",
+          "value_name": "NAME=VALUE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "With --source: a non-secret value of it, NAME=VALUE. Repeatable"
+        },
+        {
+          "long": "--source-secret",
+          "value_name": "NAME=REFERENCE",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "With --source: a secret of it, given as a reference: NAME=env:VARIABLE. Repeatable"
+        },
+        {
+          "long": "--stream",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "With --source: a stream to read, or a table of a database. Repeatable. A Pipeline's run reads every stream it selects"
+        },
+        {
           "long": "--all",
           "value_type": "boolean",
           "required": false,
@@ -2095,7 +2272,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "With --all: run without asking"
+          "help": "With --all: run without asking. With --source: never ask for a value"
         },
         {
           "long": "--plan",
@@ -2392,6 +2569,21 @@
           "required": false,
           "repeatable": false,
           "help": "The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each stream (default: 10)"
+        },
+        {
+          "long": "--sample",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Export the rows `run --sample` kept of the pipeline, not what its runs committed"
+        },
+        {
+          "long": "--source",
+          "value_name": "SOURCE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: export the sample of a source read with no Pipeline, as `run --source` named it"
         }
       ],
       "conflicts": [
@@ -2463,6 +2655,21 @@
           "required": false,
           "repeatable": false,
           "help": "The most rows to print [default 50]. Every row is still read and counted"
+        },
+        {
+          "long": "--sample",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "Ask the rows `run --sample` kept of the pipeline, not what its runs committed"
+        },
+        {
+          "long": "--source",
+          "value_name": "SOURCE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: ask the sample of a source read with no Pipeline, as `run --source` named it"
         }
       ],
       "conflicts": [
