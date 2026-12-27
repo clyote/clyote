@@ -110,13 +110,17 @@ thread_local! {
     static READ: RefCell<Vec<Read>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Keeps what the extraction of a sample read of each selected stream, by stream key.
-pub(super) fn note_read(plan: &ExecutionPlan, read: &BTreeMap<String, u64>) {
+/// Keeps what the extraction of a sample read of each selected stream, from the counts of its
+/// run, which are by the name of a stream. Only a native source counts what it read apart from
+/// what it wrote.
+pub(super) fn note_read(plan: &ExecutionPlan, counts: &BTreeMap<String, result::StreamCount>) {
     let streams = plan
         .selected_stream_descriptors()
         .into_iter()
         .map(|stream| Read {
-            rows: read.get(&stream.stream_key).copied().unwrap_or(0),
+            rows: counts
+                .get(&stream_label(&stream.stream_key))
+                .map_or(0, |count| count.read.unwrap_or(count.records)),
             incremental: stream.source_mode == SourceSyncMode::Incremental,
             key: stream.stream_key,
         })

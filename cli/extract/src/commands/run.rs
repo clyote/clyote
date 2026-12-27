@@ -811,9 +811,6 @@ pub(super) fn extract(
             )
         });
         let read = clyote_core::run_progress::take_read();
-        if args.sample {
-            super::samples::note_read(&loaded.plan, &read);
-        }
         for (stream, from) in clyote_core::run_progress::take_since() {
             since.entry(stream).or_insert(from);
         }
@@ -962,7 +959,11 @@ pub(super) fn extract(
         );
         match result {
             Ok((manifest, reused)) => {
-                for (stream, count) in result::stream_counts(&manifest, &read) {
+                let counts = result::stream_counts(&manifest, &read);
+                if args.sample {
+                    super::samples::note_read(&loaded.plan, &counts);
+                }
+                for (stream, count) in counts {
                     rows.entry(stream)
                         .and_modify(|held: &mut StreamCount| held.then(count))
                         .or_insert(count);
