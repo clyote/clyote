@@ -111,6 +111,8 @@ pub struct Settings {
     serve_port: Option<u16>,
     serve_max_active_runs: Option<u32>,
     update_check: Option<bool>,
+    sample_path: Option<PathBuf>,
+    sample_keep_days: Option<u16>,
 }
 
 /// Whether the `control` of `settings.yaml` is the default of a destination of this type: one
@@ -430,6 +432,8 @@ impl Settings {
             serve_port,
             serve_max_active_runs,
             update_check,
+            sample_path: None,
+            sample_keep_days: None,
         })
     }
 
@@ -535,6 +539,18 @@ impl Settings {
     #[must_use]
     pub fn update_check(&self) -> Option<bool> {
         self.update_check
+    }
+
+    /// `sample.path`, as written: relative to the folder of the file, or absolute.
+    #[must_use]
+    pub fn sample_path(&self) -> Option<&Path> {
+        self.sample_path.as_deref()
+    }
+
+    /// `sample.keep_days`.
+    #[must_use]
+    pub fn sample_keep_days(&self) -> Option<u16> {
+        self.sample_keep_days
     }
 
     /// Give the merged values of a destination the `control` of the file, when its type takes

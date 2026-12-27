@@ -34,7 +34,7 @@ use clyote_runtime::derived::convert::{
 };
 use clyote_runtime::exit::{EXIT_RUN_FAILED, EXIT_SUCCESS, operator_commit_error};
 use clyote_runtime::result::{Console, Process, print_run_error, start_failed};
-use clyote_runtime::{limits, load, pipeline_arg, resources, table};
+use clyote_runtime::{limits, load, pipeline_arg, resources, samples, table};
 use clyote_transform::{LimitKind, PlanError, Relation, TransformError};
 use serde_json::{Value, json};
 
@@ -76,6 +76,10 @@ pub struct QueryArgs {
     /// Print the result, or the failure, as JSON.
     #[arg(long)]
     pub json: bool,
+    /// The folder of the sample the command works in, made by its parent: see
+    /// `clyote_runtime::samples`.
+    #[arg(long, hide = true, value_name = "PATH")]
+    pub sample_folder: Option<PathBuf>,
 }
 
 /// Why a query gave no result.
@@ -325,6 +329,9 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
             None,
         );
     };
+    if args.sample_folder.is_some() {
+        return start_failed(console, args.json, None, None, samples::NOT_FOUND, None);
+    }
     // A person is told "in the query file" only when the query is one.
     if args.file.is_none() {
         clyote_runtime::view::query_is_inline();

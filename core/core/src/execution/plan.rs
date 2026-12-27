@@ -313,6 +313,7 @@ pub struct ExecutionPlan {
     pub(super) resume_from: Option<BTreeMap<usize, Value>>,
     /// Set when this run is part of a stage that replaces its tables.
     pub(super) replacement: Option<Replacement>,
+    pub(super) sample_pages: Option<usize>,
     /// The `secrets` key that holds the client certificate and its private key. The run
     /// installs the resolved bundle on its transport before the first request.
     pub(super) client_certificate: Option<String>,
@@ -517,6 +518,7 @@ impl ExecutionPlan {
             schema_validation: Default::default(),
             resume_from: None,
             replacement: None,
+            sample_pages: None,
             protection: Default::default(),
         })
     }
@@ -529,6 +531,16 @@ impl ExecutionPlan {
     /// Say that this run is part of a stage that replaces its tables.
     pub fn set_replacement(&mut self, replacement: Replacement) {
         self.replacement = Some(replacement);
+    }
+
+    /// The pages of each stream a sample reads and commits; `None` for a run.
+    pub fn sample_pages(&self) -> Option<usize> {
+        self.sample_pages
+    }
+
+    /// Make this run a sample: `pages` of each stream, from the start, and no cursor stored.
+    pub fn set_sample_pages(&mut self, pages: usize) {
+        self.sample_pages = Some(pages);
     }
 
     /// What a run of this plan may retain at once and how its batches are cut.

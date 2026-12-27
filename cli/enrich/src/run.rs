@@ -56,6 +56,7 @@ use clyote_runtime::result::{
     self, Console, Process, RunLogEvent, committed_attempt, emit_run_log_events, idle_published,
     mark_merged_by_file, resources_invalid, run_resources_event, start_failed, take_merged_by_file,
 };
+use clyote_runtime::samples;
 use clyote_runtime::{load, log, panic_hook};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -113,6 +114,10 @@ pub struct RunArgs {
     /// the stage when a person reads it.
     #[arg(long, hide = true)]
     pub progress: bool,
+    /// The folder of the sample the command works in, made by its parent: see
+    /// `clyote_runtime::samples`.
+    #[arg(long, hide = true, value_name = "PATH")]
+    pub sample_folder: Option<PathBuf>,
 }
 
 impl RunArgs {
@@ -461,6 +466,9 @@ pub fn execute<K: CancellationPort>(
     console: &mut dyn Console,
 ) -> u8 {
     let json = args.json;
+    if args.sample_folder.is_some() {
+        return start_failed(console, json, None, None, samples::NOT_FOUND, None);
+    }
     // The pipeline's limits are read first: loading may already read the origin, within them.
     let limits = limits::run_limits(&clyote_core::read_stage_limits(
         args.pipeline.as_deref(),

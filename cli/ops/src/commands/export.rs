@@ -79,6 +79,10 @@ pub(crate) struct ExportArgs {
     /// Print the records as a table. `export` asks for it at a terminal.
     #[arg(long, hide = true, conflicts_with_all = ["jsonl", "out"])]
     table: bool,
+    /// The folder of the sample the command works in, made by its parent: see
+    /// `clyote_runtime::samples`.
+    #[arg(long, hide = true, value_name = "PATH")]
+    sample_folder: Option<PathBuf>,
 }
 
 impl ExportArgs {
@@ -211,6 +215,10 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         let code = clyote_runtime::load::operator_configuration_code(&failure);
         fail_with_diagnostics(args, json, code, &failure.0)
     };
+    if args.sample_folder.is_some() {
+        let code = clyote_runtime::samples::NOT_FOUND;
+        return Err(emit_error(args, json, EXIT_NOT_STARTED, code, None));
+    }
     let loaded = super::load_pipeline(Some(&args.pipeline)).map_err(refused)?;
     // The ID the person named: a stage's own tables are committed under other ones.
     let pipeline_id = loaded.pipeline_id.clone();
