@@ -305,8 +305,8 @@ impl FileLanding {
             None if self.area.is_empty() => self.raw_path.clone(),
             None => format!("{}/{}", self.area, self.raw_path),
         };
-        let name = format!("{base}/{FILES_DIRECTORY}/{}/{rendered}", stream.stream_name);
-        valid_object_name(&name).then_some(name)
+        let folder = format!("{base}/{FILES_DIRECTORY}/{}", stream.stream_name);
+        valid_object_name(&folder, &rendered).then(|| format!("{folder}/{rendered}"))
     }
 }
 
@@ -342,14 +342,13 @@ fn render_text(
     }
 }
 
-/// Whether `name` is `/`-separated segments of `[A-Za-z0-9._-]`, none empty, `.` or `..`, within
-/// [`MAX_FILE_NAME_BYTES`] of the rendered part.
-pub(crate) fn valid_object_name(name: &str) -> bool {
-    // `<raw or data>/<raw_path>/_files/<stream>/` comes first; the rest is the rendered name.
-    let rendered = name.splitn(5, '/').nth(4).unwrap_or_default();
+/// Whether the file `rendered` may lie in `folder`: both are `/`-separated segments of
+/// `[A-Za-z0-9._-]`, none empty, `.` or `..`, and the rendered part is within
+/// [`MAX_FILE_NAME_BYTES`], however deep the folder is.
+pub(crate) fn valid_object_name(folder: &str, rendered: &str) -> bool {
     !rendered.is_empty()
         && rendered.len() <= MAX_FILE_NAME_BYTES
-        && name.split('/').all(|segment| {
+        && folder.split('/').chain(rendered.split('/')).all(|segment| {
             !segment.is_empty()
                 && segment != "."
                 && segment != ".."

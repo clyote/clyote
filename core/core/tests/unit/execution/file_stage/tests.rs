@@ -905,23 +905,17 @@ fn a_sink_that_failed_is_not_used_again() {
 
 #[test]
 fn object_names_are_checked_per_segment() {
-    assert!(valid_object_name("raw/c/_files/s/a/b.opus"));
-    assert!(valid_object_name("raw/c/_files/s/a_b-c.d"));
-    for bad in [
-        "raw/c/_files/s/",
-        "raw/c/_files/s/../x",
-        "raw/c/_files/s/./x",
-        "raw/c/_files/s//x",
-        "raw/c/_files/s/a b",
-        "raw/c/_files/s/é",
-        "raw/c/_files/s/a?b",
-    ] {
-        assert!(!valid_object_name(bad), "{bad}");
+    // A folder of one segment, as a `path` gives, and the default one of five.
+    for folder in ["warehouse/_files/s", "data/raw/c/_files/s"] {
+        assert!(valid_object_name(folder, "a/b.opus"));
+        assert!(valid_object_name(folder, "a_b-c.d"));
+        for bad in ["", "../x", "./x", "/x", "a b", "é", "a?b"] {
+            assert!(!valid_object_name(folder, bad), "{bad}");
+        }
+        assert!(valid_object_name(folder, &"a".repeat(MAX_FILE_NAME_BYTES)));
+        let long = "a".repeat(MAX_FILE_NAME_BYTES + 1);
+        assert!(!valid_object_name(folder, &long));
     }
-    let long = format!("raw/c/_files/s/{}", "a".repeat(MAX_FILE_NAME_BYTES + 1));
-    assert!(!valid_object_name(&long));
-    let longest = format!("raw/c/_files/s/{}", "a".repeat(MAX_FILE_NAME_BYTES));
-    assert!(valid_object_name(&longest));
 }
 
 #[test]
