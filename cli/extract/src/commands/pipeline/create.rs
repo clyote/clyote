@@ -143,7 +143,7 @@ pub(crate) struct CreateArgs {
     /// How a record becomes the columns of its table. Default fields: one for each field, objects as JSON.
     #[arg(long, value_parser = RECORD_AS)]
     record_as: Option<String>,
-    /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`. No git command is run.
+    /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`. No git command is run.
     #[arg(id = "dir", long = "dir", value_name = "DIR", value_parser = crate::commands::project_dir::dir_parser())]
     given_dir: Option<PathBuf>,
     /// Where the files are written: `--dir`, else as [`project_dir::unsaid`] says.

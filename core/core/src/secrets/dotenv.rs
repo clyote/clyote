@@ -184,7 +184,7 @@ fn reads(value: &str) -> bool {
 }
 
 /// The person typed `value` for `variable`: an `env:` reference finds it while this process lives.
-/// Nothing is written, and no child gets it.
+/// Nothing is written. A child of this command gets it only by [`typed_values`].
 pub fn given(variable: &str, value: &str) {
     state().given.insert(variable.to_owned(), value.to_owned());
 }

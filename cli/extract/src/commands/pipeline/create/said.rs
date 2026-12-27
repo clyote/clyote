@@ -186,7 +186,8 @@ pub(super) fn so_far(
     if let Some(word) = &args.record_as {
         parts.push(format!("--record-as {word}"));
     }
-    if args.dir != Path::new(".") && !args.own {
+    // A `.` that was written is kept: without it the files would go elsewhere.
+    if (args.given_dir.is_some() || args.dir != Path::new(".")) && !args.own {
         parts.push(format!("--dir {}", quote(&args.dir.to_string_lossy())));
     }
     if args.force {

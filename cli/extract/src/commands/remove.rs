@@ -57,7 +57,7 @@ enum RemoveCommand {
         target: Option<String>,
         #[command(flatten)]
         selector: Selector,
-        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
         #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
         dir: Option<PathBuf>,
         #[command(flatten)]
@@ -68,7 +68,7 @@ enum RemoveCommand {
         /// The id of a manifest under `manifests/`, or `official:ID@VERSION` for a published one.
         #[arg(id = "name", value_name = "MANIFEST")]
         id: String,
-        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
         #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
         dir: Option<PathBuf>,
         #[command(flatten)]
@@ -101,7 +101,7 @@ enum RemoveCommand {
         /// Every sample of the project and of your own folder.
         #[arg(long, conflicts_with_all = ["name", "select"])]
         all: bool,
-        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else your own folder, `~/.clyote`.
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
         #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
         dir: Option<PathBuf>,
         #[command(flatten)]
