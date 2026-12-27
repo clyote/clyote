@@ -928,7 +928,9 @@ fn streams_read_in_full_beside_appended_ones_replace_their_rows() {
         String::from_utf8(output.stdout).unwrap()
     };
     let pipeline = |name: &str| {
-        let file = workspace.0.join(format!("pipelines/{name}/pipeline.yaml"));
+        let file = workspace
+            .repo()
+            .join(format!("pipelines/{name}/pipeline.yaml"));
         std::fs::read_to_string(file).unwrap()
     };
     let said = github("chosen", &[]);
