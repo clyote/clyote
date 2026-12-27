@@ -1039,6 +1039,10 @@ pub(super) fn draft(
         });
         unset = still;
     }
+    // Stepped back: the API is not read with answers that are taken back.
+    if prompter.abandoned() {
+        return Err(Vec::new());
+    }
     if unset.is_empty() {
         let given = args.records_path.is_some();
         look_at_the_api(

@@ -362,6 +362,10 @@ fn create(
     // drafted now. The bundle's own manifest wins. Under the id of a source type, a manifest of
     // another kind would make the id mean two things, so it is refused until one is renamed.
     let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
+    // Stepped back from the question of what an address is: nothing is read from it.
+    if prompter.abandoned() {
+        return Err(Vec::new());
+    }
     asked |= chosen_at_terminal;
     prompter.keep(so_far(&args, Some(&origin), &none, &none));
     let mut to_fill = Vec::new();
@@ -442,7 +446,22 @@ fn create(
     if destination_asked {
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
-        prompter.keep(so_far(&args, Some(&origin), &none, &none));
+        // What a drafted source was given is in the flags by now: the answers so far keep it.
+        let mut given = read_flags(
+            Role::Source,
+            &source_side.id,
+            &source_side.descriptions,
+            &args.source_value,
+            &args.source_secret,
+            &mut Vec::new(),
+        );
+        read_expiries(
+            Role::Source,
+            &args.source_secret_expires,
+            &mut given,
+            &mut Vec::new(),
+        );
+        prompter.keep(so_far(&args, Some(&origin), &given, &none));
     }
     let (mut replaces_rows, mut dedupes) = (false, false);
     let destination_side = match &args.destination {

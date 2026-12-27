@@ -1630,3 +1630,86 @@ fn streams_unlike_each_other_are_created_into_warehouses_and_spreadsheets() {
         );
     }
 }
+
+/// A terminal whose person steps back at the first question.
+#[derive(Default)]
+struct SteppingBack(bool);
+
+impl Prompter for SteppingBack {
+    fn ask(&mut self, _: &str) -> Option<String> {
+        self.0 = true;
+        None
+    }
+    fn tell(&mut self, _: &str) {}
+    fn abandoned(&self) -> bool {
+        self.0
+    }
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn stepping_back_at_the_openapi_question_reads_nothing_from_the_address() {
+    let bundle = Bundle::new();
+    let mut args = bare(&bundle, &["shop"]);
+    args.source = Some("https://api.example.invalid/openapi.json".to_owned());
+    let problems = create(args, &mut SteppingBack::default(), true)
+        .map(drop)
+        .unwrap_err();
+    // Reading the address would answer with a refusal of its own.
+    assert!(problems.is_empty(), "{}", problems[0].text());
+}
+
+/// A scripted terminal that keeps the commands that say the answers so far.
+struct Keeping(Script, Vec<String>);
+
+impl Prompter for Keeping {
+    fn ask(&mut self, question: &str) -> Option<String> {
+        self.0.ask(question)
+    }
+    fn tell(&mut self, line: &str) {
+        self.0.tell(line);
+    }
+    fn keep(&mut self, command: String) {
+        self.1.push(command);
+    }
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn the_answers_so_far_keep_the_source_values_after_the_destination_question() {
+    let bundle = Bundle::new();
+    let mut keeping = Keeping(
+        Script::new(&[
+            ("Destination, or none", &["local"]),
+            ("destination format", &["parquet"]),
+            ("api_key", &["env:TICKETS_API_KEY"]),
+        ]),
+        Vec::new(),
+    );
+    let args = bare(
+        &bundle,
+        &[
+            "support",
+            "--source",
+            "tickets",
+            "--source-value",
+            "start_date=2026-01-01",
+        ],
+    );
+    create(args, &mut keeping, true)
+        .map(drop)
+        .map_err(|problems| problems[0].text())
+        .unwrap();
+    let after: Vec<&String> = keeping
+        .1
+        .iter()
+        .filter(|command| command.contains("--destination local"))
+        .collect();
+    assert!(!after.is_empty(), "{:?}", keeping.1);
+    for command in after {
+        assert!(
+            command.contains("--source-value start_date=2026-01-01"),
+            "{command}"
+        );
+    }
+}
