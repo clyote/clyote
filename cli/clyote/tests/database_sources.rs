@@ -186,7 +186,14 @@ impl Bundle {
     /// The committed records, oldest first, as `export` reads them: each with what its record
     /// column holds, which is the row as the source read it.
     fn exported(&self) -> Vec<(Value, Value)> {
-        self.clyote(&["export", "shop", "--jsonl", "--max-records", "1000"])
+        self.exported_with(&[])
+    }
+
+    /// [`Self::exported`] with more options of `export`.
+    fn exported_with(&self, more: &[&str]) -> Vec<(Value, Value)> {
+        let mut args = vec!["export", "shop", "--jsonl", "--max-records", "1000"];
+        args.extend(more);
+        self.clyote(&args)
             .lines()
             .map(|line| {
                 let record: Value = serde_json::from_str(line).expect("one record a line");
@@ -532,6 +539,18 @@ fn changes(server: &mut dyn Orders) {
     server.sql(&format!(
         "INSERT INTO {table} (id, status) VALUES (4, 'new')"
     ));
+    // A sample reads the table as it is, loads nothing and takes no change from the run after it.
+    bundle.clyote(&["run", "shop", "--sample"]);
+    let sampled: Vec<Value> = bundle
+        .exported_with(&["--sample"])
+        .into_iter()
+        .map(|(_, row)| row)
+        .collect();
+    assert_eq!(
+        operations(&sampled),
+        [snapshot(1), snapshot(3), snapshot(4)]
+    );
+    assert_eq!(bundle.rows().len(), 3, "a sample loads no row");
     bundle.run();
     let rows = bundle.rows();
     assert_eq!(rows.len(), 6, "{rows:?}");
