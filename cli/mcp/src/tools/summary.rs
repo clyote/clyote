@@ -1039,6 +1039,15 @@ fn next(
         });
     }
     let usual = usual?;
+    // Rows of a sample are said to be one, whatever else the step says of them.
+    if status == "ok"
+        && matches!(name, "query" | "export")
+        && arguments.get("sample") == Some(&Value::Bool(true))
+        && usual != OF_A_SAMPLE
+    {
+        let usual = usual.replace(" Every row was read and counted.", "");
+        return Some(format!("{usual} {OF_A_SAMPLE}"));
+    }
     Some(match arguments.get("name").and_then(Value::as_str) {
         Some(named) if matches!(name, "create_manifest" | "create_pipeline") => {
             usual.replace("<name>", named)
@@ -1046,6 +1055,9 @@ fn next(
         _ => usual.to_owned(),
     })
 }
+
+/// What is said of rows read from a sample.
+const OF_A_SAMPLE: &str = "These rows are of a sample, not all the data: tell the person so. `sample` says how many were read and when.";
 
 /// The one step that usually comes next.
 fn usual_next(
@@ -1132,9 +1144,7 @@ fn usual_next(
         ("ok", "query") if rows_are_missing(body) => {
             "Not every row of the result is here: aggregate or narrow the SELECT, or raise `max_records` or `max_bytes`. Every row was read and counted."
         }
-        ("ok", "query" | "export") if sampled => {
-            "These rows are of a sample, not all the data: tell the person so. `sample` says how many were read and when."
-        }
+        ("ok", "query" | "export") if sampled => OF_A_SAMPLE,
         ("ok", "create_manifest") if copies() && planned && effects_allowed => {
             "Nothing was written. Call again without `plan` to copy the manifest."
         }
@@ -1333,6 +1343,35 @@ mod tests {
             &mut reply,
         );
         reply.body
+    }
+
+    #[test]
+    fn rows_cut_from_a_sample_are_still_said_to_be_of_one() {
+        let next = |name: &str, body: Value| {
+            summarized(name, json!({"sample": true}), body, false)["next"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        for (name, body) in [
+            (
+                "query",
+                json!({"exit_code": 0, "records": [{}], "rows_total": 50}),
+            ),
+            (
+                "export",
+                json!({"exit_code": 0, "records": [{}], "rows_total": 50}),
+            ),
+            (
+                "export",
+                json!({"exit_code": 0, "records": [{}], "rows_total": 1, "not_reached": ["b"]}),
+            ),
+        ] {
+            let said = next(name, body);
+            assert!(said.starts_with("Not every row"), "{name}: {said}");
+            assert!(said.ends_with(OF_A_SAMPLE), "{name}: {said}");
+            assert!(!said.contains("Every row was read"), "{name}: {said}");
+        }
     }
 
     #[test]
