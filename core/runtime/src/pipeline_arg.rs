@@ -744,16 +744,45 @@ pub fn project_root() -> Option<PathBuf> {
 }
 
 /// The nearest folder above `here` that holds a Pipeline or a manifest. The `home` folder is a
-/// project only to a command run in it, and nothing above it is looked at from below it.
+/// project only to a command run in it, and nothing above it is looked at from below it. A folder
+/// of another user, or one anybody may write to, is never taken, and nothing on another file
+/// system is looked at: a project found this way is one the person could have made.
 fn project_above(here: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let file_system = file_system_of(here);
     here.ancestors()
         .skip(1)
-        .take_while(|folder| Some(*folder) != home)
+        .take_while(|folder| Some(*folder) != home && file_system_of(folder) == file_system)
+        .filter(|folder| of_the_person(folder))
         // A folder called `pipelines` says little by itself: it has to hold one.
         .find(|folder| {
             !pipelines_in(&folder.join(PIPELINES)).is_empty() || holds_a_manifest(folder)
         })
         .map(Path::to_path_buf)
+}
+
+#[cfg(unix)]
+fn file_system_of(folder: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(folder).ok().map(|found| found.dev())
+}
+
+/// Whether `folder` is the person's own and no other may write anything into it.
+#[cfg(unix)]
+fn of_the_person(folder: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(folder).is_ok_and(|found| {
+        found.uid() == rustix::process::geteuid().as_raw() && found.mode() & 0o002 == 0
+    })
+}
+
+#[cfg(not(unix))]
+fn file_system_of(_folder: &Path) -> Option<u64> {
+    None
+}
+
+#[cfg(not(unix))]
+fn of_the_person(_folder: &Path) -> bool {
+    true
 }
 
 pub use clyote_core::secrets::dotenv::config_root;

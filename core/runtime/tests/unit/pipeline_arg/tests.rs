@@ -300,6 +300,24 @@ fn a_project_is_found_from_a_folder_below_it_and_never_in_the_home_folder_above(
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// A folder anybody may write into is no project found from below: somebody else may have put
+/// the Pipeline there.
+#[cfg(unix)]
+#[test]
+fn a_folder_anybody_may_write_to_is_no_project_above() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("open-to-all");
+    let project = scratch.0.join("project");
+    scratch.write("project/pipelines/x/pipeline.yaml");
+    let below = project.join("work/deep");
+    std::fs::create_dir_all(&below).unwrap();
+    assert_eq!(project_above(&below, None), Some(project.clone()));
+    let mode = |bits| std::fs::set_permissions(&project, std::fs::Permissions::from_mode(bits));
+    mode(0o777).unwrap();
+    assert_eq!(project_above(&below, None), None);
+    mode(0o755).unwrap();
+}
+
 #[test]
 fn a_project_holds_pipelines_or_a_manifest() {
     let root = std::env::temp_dir().join(format!("clyote-is-project-{}", std::process::id()));
