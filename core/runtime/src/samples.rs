@@ -22,6 +22,7 @@ use clyote_core::candidate;
 use clyote_core::home::{Folders, own_folder};
 use clyote_core::settings::Settings;
 use clyote_core::transform::Tool;
+use clyote_core::{Diagnostic, ValidationFailure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -172,6 +173,20 @@ pub struct Opened {
     pub held: candidate::Held,
     /// Shared with other readers, so that no sweep deletes the sample meanwhile.
     _lock: Option<File>,
+}
+
+/// `refusal` as what a run that did not start reports.
+#[must_use]
+pub fn not_started(refusal: Refusal) -> ValidationFailure {
+    let summary = clyote_core::diagnostic_registry::lookup(refusal.code)
+        .map_or("The sample cannot be used.", |entry| entry.summary.as_str());
+    ValidationFailure(vec![Diagnostic {
+        code: refusal.code,
+        document: "pipeline",
+        path: String::new(),
+        message: clyote_core::dynamic_message(refusal.message, summary),
+        http_error: None,
+    }])
 }
 
 impl Key {

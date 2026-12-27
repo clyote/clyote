@@ -104,3 +104,78 @@ fn a_query_reads_a_sample_and_says_that_it_is_one() {
         String::from_utf8_lossy(&loaded.stderr)
     );
 }
+
+/// The stages of `run --sample` run while the sample is being made: they read its derived
+/// Pipeline and write into it, not where the file says.
+#[test]
+fn a_stage_of_a_sample_being_made_writes_into_the_sample() {
+    let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("transform-sample-stage");
+    let _ = std::fs::remove_dir_all(&bundle);
+    let dir = bundle.join("pipelines");
+    std::fs::create_dir_all(&dir).expect("create the test directory");
+    let origin = dir.join("origin");
+    local_origin::publish(
+        &dir.join("origin-documents"),
+        &origin,
+        "origin-1",
+        vec![json!({"reading_id": "a", "value": 1})],
+    );
+    let place = Place {
+        root: bundle.join(".clyote/samples"),
+        keep_days: 7,
+    };
+    let key = Key::Pipeline(dir.join("reading-stage.yaml"));
+    let writing = samples::begin(&place, &key).expect("a sample");
+    let destination = |path: &Path| {
+        format!(
+            "destination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+            path.display()
+        )
+    };
+    let elsewhere = bundle.join("elsewhere");
+    let pipeline = local_origin::write_stage(
+        &dir,
+        &origin,
+        "reading-stage",
+        &destination(&writing.store()),
+    );
+    let derived = std::fs::read(&pipeline).expect("the Pipeline of the sample");
+    local_origin::write_stage(&dir, &origin, "reading-stage", &destination(&elsewhere));
+    writing
+        .save_documents(&pipeline, &derived, &[])
+        .expect("its documents");
+    let folder = writing.folder().to_path_buf();
+    let command = |arguments: &[&str]| -> Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_clyote-transform"))
+            .args(arguments)
+            .arg("--pipeline")
+            .arg(&pipeline)
+            .arg("--sample-folder")
+            .arg(&folder)
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_TRANSFORM_LOG_LEVEL")
+            .current_dir(&dir)
+            .stdin(Stdio::null())
+            .output()
+            .expect("run clyote transform");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).expect("one JSON object")
+    };
+
+    command(&["run", "--json", "--idempotency-key", "sample-1"]);
+    assert!(!elsewhere.exists());
+    writing
+        .finish(Record {
+            read_at: Utc::now(),
+            pages: 1,
+            ..Record::default()
+        })
+        .expect("the sample is in use");
+    let result = command(&["query", "--sql", "SELECT doubled FROM reading_totals"]);
+    assert_eq!(result["records"], json!([{"doubled": 2}]));
+}

@@ -466,9 +466,20 @@ pub fn execute<K: CancellationPort>(
     console: &mut dyn Console,
 ) -> u8 {
     let json = args.json;
-    if args.sample_folder.is_some() {
-        return start_failed(console, json, None, None, samples::NOT_FOUND, None);
-    }
+    // Held until the run ends: every read of the Pipeline below takes the sample's.
+    let _sample = match args
+        .sample_folder
+        .as_deref()
+        .map(|folder| samples::open(folder, args.pipeline.as_deref()))
+        .transpose()
+    {
+        Ok(sample) => sample,
+        Err(refused) => {
+            let code = refused.code;
+            let failure = samples::not_started(refused);
+            return start_failed(console, json, None, None, code, Some(failure));
+        }
+    };
     // The pipeline's limits are read first: loading may already read the origin, within them.
     let limits = limits::run_limits(&clyote_core::read_stage_limits(
         args.pipeline.as_deref(),
