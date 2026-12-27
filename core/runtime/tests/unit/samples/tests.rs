@@ -371,6 +371,22 @@ fn each_query_of_an_address_is_a_list_of_its_own_and_no_part_of_it_names_a_folde
 
 #[cfg(unix)]
 #[test]
+fn a_new_folder_that_stays_open_to_others_is_refused_and_not_left() {
+    let scratch = Scratch::new();
+    let folder = scratch.0.join("rows");
+    // As a mount that shows every folder as 0777 does.
+    let refused = make_folder_closed(&folder, |path, _| set_mode(path, 0o777)).unwrap_err();
+    assert_eq!(refused.code, UNSAFE);
+    assert!(
+        refused.message.contains("sample.path"),
+        "{}",
+        refused.message
+    );
+    assert!(!folder.exists());
+}
+
+#[cfg(unix)]
+#[test]
 fn a_folder_that_holds_other_things_is_never_taken_for_the_area() {
     let scratch = Scratch::new();
     let root = scratch.place().root;

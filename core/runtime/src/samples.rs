@@ -989,11 +989,31 @@ fn check_folder(folder: &Path) -> Result<bool, Refusal> {
 
 /// Makes `folder` for this user alone. One that is there is checked, never repaired.
 fn make_folder(folder: &Path) -> Result<(), Refusal> {
+    make_folder_closed(folder, set_mode)
+}
+
+/// [`make_folder`], with what closes the new folder to other users.
+fn make_folder_closed(
+    folder: &Path,
+    close: impl Fn(&Path, u32) -> io::Result<()>,
+) -> Result<(), Refusal> {
     if check_folder(folder)? {
         return Ok(());
     }
     match fs::create_dir(folder) {
-        Ok(()) => set_mode(folder, 0o700).map_err(|error| cannot(folder, "be closed", &error)),
+        Ok(()) => {
+            close(folder, 0o700).map_err(|error| cannot(folder, "be closed", &error))?;
+            // Some file systems show every folder as open to all, whatever is asked: said now,
+            // before rows are read into one that nothing could read or remove afterwards.
+            check_folder(folder).map(drop).map_err(|_| {
+                let _ = fs::remove_dir(folder);
+                unsafe_at(
+                    folder,
+                    "cannot be closed to other users on this file system: name a folder of \
+                     another one in `sample.path` of settings.yaml",
+                )
+            })
+        }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             check_folder(folder).map(|_| ())
         }
