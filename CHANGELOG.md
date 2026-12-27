@@ -7,6 +7,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+Coming from 0.1.1? Read [what you can meet](docs/operations/upgrading.md#from-011-to-012) first.
+
 The manifests of APIs are no longer part of the program. They are published in [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and a project holds the ones it uses.
 
 ### Added
@@ -45,35 +47,27 @@ The manifests of APIs are no longer part of the program. They are published in [
 - A Pipeline names a published source as `manifest: official:<id>@<x.y.z>`, and the files of that version are in the project, at `manifests/official/<id>/<x.y.z>/`, every file pinned by SHA-256 in `product.lock`. What is trusted is the repository on GitHub over HTTPS when a version is first taken, and the lock afterwards. `clyote create pipeline <name> --source <id>` takes the newest supported version and writes the line in full; `--source official:<id>@<version>` picks one. The guided question and the MCP tool `create_pipeline` do the same, and report `published_manifest` and `source_manifest`.
 - Changing the version is changing the line: the next `validate`, `sample`, `check`, `run` or `publish config` downloads it, says so in one line, and keeps the cursors. `clyote serve` and a run whose config is remote never download, and with `CLYOTE_SOURCES_DOWNLOAD=off` no Pipeline causes a download.
 - A published manifest is not edited: a changed file is refused by its SHA-256. To change one, `clyote create manifest [name] --from official:<id>[@<version>]` (MCP: `from` of `create_manifest`) copies it into a manifest of your own, which gets no new versions. No source needs a copy.
-- `validate manifest <id>` and `show manifest <id>` read the published version the project holds when it has no manifest of its own under the id.
 - `clyote publish config` carries the manifest files, so a service needs no access to GitHub. A Clyote older than this release refuses a Pipeline that names `official:`, and refuses whole a published config version that holds a published source: update everything that reads the location before the first such publication (`publish config` says so, also with `--plan`; `--version N` goes back).
 - `clyote create manifest` writes a manifest of your own. With a name and neither `--url`, `--from-openapi` nor `--from` it writes nothing and says what to do; to say whether the name is a published source it reads the public index, unless `--offline`. `create manifest <id> --from-registry` of 0.1.0 and 0.1.1, and `from_registry` of the MCP tool `create_manifest`, still work. `official` is no longer a name for a new manifest.
-- `list manifests` and `show manifest <id>` read the published manifests without writing. They, and a command that needs a version the project lacks, need the network; `CLYOTE_SOURCES_URL` names a mirror.
+- `list manifests` and `show manifest <id>` read the published manifests without writing. They, and a command that needs a version the project lacks, need the network; `CLYOTE_SOURCES_URL` names a mirror. With no manifest of your own under an id, `validate manifest <id>` and `show manifest <id>` read the published version the project holds.
 - A downloaded manifest is recorded in `registry.json` beside it, which says whether it is experimental. Commit the folder.
 - MCP: `list_manifests` gives the `origin` `registry` for a manifest the project does not hold and `official` for a published version it holds, and `registry_unavailable` when the index cannot be read. A server that only reads downloads nothing into a project.
 - `clyote check` opens a `duckdb` file or a database destination, read only, and exits 2 when it cannot be reached; before, it said `not_checked` and exited 0. A `duckdb` file that can be read and not written fails it too, since a run could not load into it. `check --only source` leaves the destination out, as before.
 - `create stage` and the guided questions say at once that a transform stage needs a `local` or `gcs` destination.
 - `clyote validate` compares the columns a transform's SQL gives with the columns of its `schema` and names the ones that differ; such a stage, which `run` refused, is no longer reported as valid.
+- MCP: a path that starts with `~` is refused; write it in full.
+- `help --json` lists `registry` in the `reaches` of the commands that can read the published sources; their help and the MCP hints of `validate` and `show_pipeline` say so, and the instructions of the MCP server and the agent skill say to use a published source before writing a manifest.
 
 ### Fixed
 
+- A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`. **Rows of earlier runs may be missing:** [`repair`](docs/reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.
 - The table `clyote_control_objects` of a `duckdb` file has to be a table: a view under its name is refused.
 - A `duckdb` `path` that starts with `~` is the same file for every command: `status`, `list runs`, `show`, `repair`, `reset` and `check` looked for a file literally named so and found no earlier run.
 - A `duckdb` destination makes the missing folder of its file. A run that makes the database file says `(new file)` (`new_database_file` with `--json`), so that the folder of a disk that is not mounted is seen: the state of earlier runs is in the file that is not there.
-- `validate manifest <id>` and `validate manifest official:<id>@<version>` refuse a published file that was changed, and for a version the project lacks say which command brings it.
-- `detect pagination` and `infer schema` over a published manifest refuse before they read the API, not after.
-- `create pipeline --source <id>` takes the version the project holds also when the registry answers 429 or 503.
-- The instructions of the MCP server and the agent skill say to use a published source before writing a manifest.
-- `list manifests` shows a published version the project holds once, not a second time as `registry`.
-- `clyote update` also names a published source that 0.1.x downloaded into `manifests/<id>/` with no `registry.json`.
-- The line about a newer version is said once when `run` runs several pipelines, after all of them, and not after `ops completions`, `enrich completions` or `transform serve`.
-- `help --json` lists `registry` in the `reaches` of the commands that can read the published sources, and the help of `validate`, `check` and `sample`, and the MCP hints of `validate` and `show_pipeline`, say what these commands do when the project lacks a published source.
 - The command `remove pipeline` suggests for its manifest is one that works: `remove manifest official:<id>@<version>` removes a published version no Pipeline uses, with its files and its entries in `product.lock`. `remove manifest` of a copy made with `create manifest <name> --from` takes the files the copy brought.
 - When a destination cannot be opened or written, the error names the path or `host:port` and the reason of the system: a missing folder, a file open in another program, no permission, nothing answers, a host name not found, a refused password. The password is never shown.
 - `clyote explain` knows every code the program prints.
-- A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`.
 - OAuth `scopes` are sent as one field, `scope`, with the values separated by spaces, as RFC 6749 says; before, one `scopes=` was sent for each, which a strict server ignores or refuses. A `scope` in `refresh_request_body` is sent instead of the list.
-- A transform whose SQL and `schema` differ names the columns when `run` refuses it.
 - `clyote sample` of a stream read in date windows goes on past the empty ones to its first records (at most 24 of them for each stream, and only while half of its time limit is left), says which dates it read, and reports `windows_remaining` when others are left. `--json` names those dates in `dates_read`.
 - Two streams of one name in different namespaces each keep their own `schema`, `schema_drift` and protected fields; before, what the Pipeline said of one could be used for the other.
 - `repair` of a stream with a `schema` of its own, read from a database, checks and counts the table by that schema at every destination; before, it read the one `schema` of the Pipeline and refused a repair that could be made, or allowed windows its cursor column cannot hold.
@@ -85,7 +79,6 @@ The manifests of APIs are no longer part of the program. They are published in [
 - A refused OAuth token request or session login shows the `error_message` the manifest has for its status, and without one what the endpoint answered; before, only the code and `http=401`.
 - `CLY-EXECUTION-NEXT-PAGE-URL-REJECTED` names the parameter the next-page URL changed, and `explain` lists that cause.
 - A record filter that reads a `config` key the Pipeline does not set is refused with the key and `config.get('key')`, not as an unsupported template.
-- `validate manifest` refuses `split_window` with a granularity of no fixed length (`PT0S`, `P1M`), which failed at the first split.
 - `clyote validate` says under `Next runs` that they start only while `clyote serve --serve-project serve.yaml` runs, and a serve project may leave out `limits` (one run at a time).
 - A YAML mistake of indentation or a tab says so beside the line and column.
 - A mistyped stream or stream key is one error, with the name it likely meant; before, a second error of the same mistake came with it.
@@ -95,9 +88,9 @@ The manifests of APIs are no longer part of the program. They are published in [
 - Without `--verbose`, `run` and `check` no longer print `Peak memory estimate` and `Source schema observations` on standard output of a pipe or a scheduler; the JSON events on standard error are unchanged. A script that reads those lines adds `--verbose`.
 - At a terminal `serve` writes log lines, not JSON; `--log-format json` keeps JSON.
 - A pipeline name that is not found says which folders were searched and to run the command in the project's folder: a cron line started elsewhere. The guide of a local run shows the cron line.
-- `validate manifest` refuses an `add_fields` or record filter template the run would refuse (the `format` filter, a method or test Clyote does not have), and names the stream. `{{ x if record.a is defined else none }}` in `add_fields` now runs.
 - `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS` says why the read stopped and what to change, and the manifest reference says what `pagination.reset.after_records` can do: it starts over at the first page, so it works only above the records of one window.
 - A secret that is in `.env` and not read, because the destination keeps the state elsewhere, says so with the command that reads it (`Run: clyote run NAME --dotenv`), and `create pipeline` prints its next commands with `--dotenv`. What is read does not change.
+- `validate manifest` refuses what the run would refuse, and names the stream: an `add_fields` or record filter template (the `format` filter, a method or test Clyote does not have), and `split_window` with a granularity of no fixed length (`PT0S`, `P1M`). `{{ x if record.a is defined else none }}` in `add_fields` now runs.
 
 ### Removed
 
