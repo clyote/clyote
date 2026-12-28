@@ -233,7 +233,11 @@ pub fn rewrite(
         && typed(words.positionals[1])
             .trim()
             .contains(char::is_whitespace);
+    // Not beside an option that names the pipeline, or asks for every one: the word is the kind
+    // then, as a command passes its pipeline to another.
     if kind.is_some()
+        && !words.selects()
+        && !words.has("--all")
         && (words.positionals.len() == 1 || sql_next)
         && default == Kind::Pipeline
         && first.is_some_and(is_pipeline)

@@ -23,6 +23,7 @@ fn tree() -> Command {
             .arg(flag("all"))
             .arg(value("show"))
             .arg(value("stage"))
+            .arg(value("pipeline"))
             .arg(value("memory-limit-bytes"));
         if name == "source" {
             command.alias("manifest")
@@ -177,6 +178,17 @@ fn a_pipeline_named_like_a_kind_is_still_reached() {
         Ok(("clyote status pipeline source".to_owned(), true))
     );
     new("clyote run source");
+    // Beside an option that names the pipeline, or asks for every one, the word stays the kind.
+    for line in [
+        "clyote run pipeline --pipeline pipelines/pipeline.yaml",
+        "clyote run pipeline --all",
+    ] {
+        assert_eq!(
+            of(line, &["pipeline"]),
+            Ok((line.to_owned(), false)),
+            "{line}"
+        );
+    }
 }
 
 #[test]
