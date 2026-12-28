@@ -362,7 +362,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "from",
                 Kind::Text,
-                "What `create_pipeline` takes as `source`: a manifest of the project first, then a published one (`<id>`, `<id>@<x.y.z>` or `official:<id>`). It is copied into manifests/<name> of `dir`, as one of your own to edit; a copy of a manifest of the project needs another `name`. It writes.",
+                "A `source` as `create_pipeline` takes it: copied into manifests/<name> of `dir`, yours to edit. One of the project needs another `name`. It writes.",
             ),
             optional(
                 "from_registry",
