@@ -289,12 +289,12 @@ fn help_json_lists_the_commands_of_every_surface() {
         })
         .collect();
     for (command, experimental) in [
-        ("run", false),
+        ("run pipeline", false),
         ("serve token-digest", false),
-        ("export", false),
-        ("enrich eval", true),
-        ("ops clean", false),
-        ("ops iceberg", false),
+        ("export pipeline", false),
+        ("enrich eval pipeline", true),
+        ("ops clean pipeline", false),
+        ("ops iceberg pipeline", false),
     ] {
         assert!(
             commands.contains(&(command.to_owned(), experimental)),
@@ -325,10 +325,10 @@ fn help_json_lists_the_commands_of_every_surface() {
             .clone()
     };
     assert_eq!(
-        refused(&["ops", "clean"]),
+        refused(&["ops", "clean", "pipeline"]),
         serde_json::json!(["--log-format", "--verbose", "--dotenv", "--config-location"])
     );
-    assert_eq!(refused(&["run"]), serde_json::Value::Null);
+    assert_eq!(refused(&["run", "pipeline"]), serde_json::Value::Null);
 }
 
 /// `help <surface> …` prints what `<surface> … --help` prints, at every depth.

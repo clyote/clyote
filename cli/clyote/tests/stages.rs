@@ -978,7 +978,7 @@ fn a_sample_with_a_failed_stage_is_not_kept() {
     assert_eq!(result["code"], "CLY-RUN-STAGE-FAILED", "{result}");
     assert!(result.get("sample").is_none(), "{result}");
     assert!(
-        stderr.contains("Run the sample again:") && stderr.contains("--sample"),
+        stderr.contains("Run the sample again: clyote sample pipeline items"),
         "{stderr}"
     );
     assert!(
@@ -999,7 +999,8 @@ fn a_sample_is_asked_like_loaded_rows() {
     let (code, stdout, stderr) = bundle.typed(&["query", pipeline, ids, "--sample"]);
     assert_eq!(code, Some(2), "{stdout} {stderr}");
     assert!(
-        stderr.contains("CLY-SAMPLE-NOT-FOUND") && stderr.contains("--sample`."),
+        stderr.contains("CLY-SAMPLE-NOT-FOUND")
+            && stderr.contains("clyote sample pipeline items`."),
         "{stderr}"
     );
     assert!(
