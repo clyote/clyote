@@ -13,7 +13,7 @@ use crate::confine::{
 use crate::tools::{Server, pointer};
 
 /// What a `source` that is no id is answered with.
-pub(crate) const ID_ONLY: &str = "`source` takes a manifest id. To write a manifest from a URL or a document, call create_manifest, then give its name as `source`.";
+pub(crate) const ID_ONLY: &str = "`source` takes a manifest id. To write a manifest from a URL or a document, call create_source, then give its name as `source`.";
 
 /// The source types of databases and files, which a source read alone is named by. This server
 /// reads only an API. A test holds the list to the packaged source types.

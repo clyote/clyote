@@ -1,4 +1,4 @@
-//! The tools that draft and complete a manifest: `create_manifest`, `detect_pagination` and
+//! The tools that draft and complete a manifest: `create_source`, `detect_pagination` and
 //! `infer_schema`. Without `write` the command prints the manifest and writes nothing. With it the
 //! command writes its own file, which the guard named, and the answer holds what the file then
 //! holds: the server writes no manifest itself.
@@ -108,7 +108,7 @@ fn show_file(target: &Path, body: &mut Map<String, Value>) {
     body.insert("manifest".to_owned(), Value::from(text));
 }
 
-/// `clyote create manifest`. From a URL or an OpenAPI document it takes `--plan`, so the manifest
+/// `clyote create source`. From a URL or an OpenAPI document it takes `--plan`, so the manifest
 /// comes back on standard output and nothing is written, unless the call has `write`; from the
 /// published ones it writes into the bundle.
 pub(super) fn create_manifest(
@@ -117,7 +117,7 @@ pub(super) fn create_manifest(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["create", "manifest"]);
+    let mut argv = words(&["create", "source"]);
     let from = arguments.text("from");
     let registry = from.is_some() || arguments.value("from_registry") == Some(&Value::Bool(true));
     // The file of a call with `write`, as the guard admitted it.

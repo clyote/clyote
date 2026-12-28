@@ -244,7 +244,17 @@ fn in_argument_words(tool: &ServerTool, arguments: &Map<String, Value>, body: &m
 fn in_tool_names(body: &mut Value) {
     let cli = clyote_core::product::binary::CLI;
     in_failure_parts(body, &|text| {
-        text.replace(&format!("`{cli} list manifests`"), "`list_manifests`")
+        // The words that say how to try or load a source are commands: a tool call is meant.
+        let tried = format!("Try it:\n  {cli} sample source ");
+        if let Some(at) = text.find(&tried) {
+            let name = text[at + tried.len()..].lines().next().unwrap_or_default();
+            return format!(
+                "{}{}",
+                &text[..at],
+                clyote_runtime::suggest::source_tool_steps(name)
+            );
+        }
+        text.replace(&format!("`{cli} list sources`"), "`list_sources`")
             .replace(&format!("`{cli} list destinations`"), "`list_destinations`")
     });
 }
@@ -461,7 +471,7 @@ fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply
             )
         } else {
             format!(
-                "`sample`, `check`, `run` and `list_streams` read only an `api` source, and this one is `{kind}`: give the person `{cli} sample {pipeline}`, `{cli} check {pipeline}` and `{cli} run {pipeline}`, to run in a shell from the project directory."
+                "`sample`, `check`, `run` and `list_streams` read only an `api` source, and this one is `{kind}`: give the person `{cli} sample pipeline {pipeline}`, `{cli} check pipeline {pipeline}` and `{cli} run pipeline {pipeline}`, to run in a shell from the project directory."
             )
         };
         next = next.replace(said, &format!("{first}{then}"));
@@ -477,7 +487,7 @@ fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply
         };
         let cli = clyote_core::product::binary::CLI;
         let person = format!(
-            "{first} with `{cli} status {pipeline}`: the `status` tool does not read this destination."
+            "{first} with `{cli} status pipeline {pipeline}`: the `status` tool does not read this destination."
         );
         // Only the sentence that names the tool: what else `next` says stays.
         next = next
@@ -1065,7 +1075,7 @@ fn next(
         return Some(format!("{usual} {OF_A_SAMPLE}"));
     }
     Some(match arguments.get("name").and_then(Value::as_str) {
-        Some(named) if matches!(name, "create_manifest" | "create_pipeline") => {
+        Some(named) if matches!(name, "create_source" | "create_pipeline") => {
             usual.replace("<name>", named)
         }
         _ => usual.to_owned(),
@@ -1161,44 +1171,44 @@ fn usual_next(
             "Not every row of the result is here: aggregate or narrow the SELECT, or raise `max_records` or `max_bytes`. Every row was read and counted."
         }
         ("ok", "query" | "export") if sampled => OF_A_SAMPLE,
-        ("ok", "create_manifest") if copies() && planned && effects_allowed => {
+        ("ok", "create_source") if copies() && planned && effects_allowed => {
             "Nothing was written. Call again without `plan` to copy the manifest."
         }
-        ("ok", "create_manifest") if copies() && planned => {
+        ("ok", "create_source") if copies() && planned => {
             "Nothing was written. To use the published source as it is, call create_pipeline with `source`: no copy is needed."
         }
-        ("ok", "create_manifest") if copies() => {
+        ("ok", "create_source") if copies() => {
             "The copy gets no new versions. Call create_pipeline with `source` as the `id` of the copy, or write `manifest:` with it in the Pipeline."
         }
         // Without `write` the answer only holds the text: that is said first.
-        ("ok", "create_manifest")
+        ("ok", "create_source")
             if arguments.contains_key("from_openapi")
                 && manifest_holds(body, PLACEHOLDER_HOST)
                 && effects_allowed =>
         {
-            "Nothing was written. `base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API, and `write: true`."
+            "Nothing was written. `base_url` in `manifest` is a placeholder: the document names no server. Call create_source again with `url`, the base URL of the API, and `write: true`."
         }
-        ("ok", "create_manifest")
+        ("ok", "create_source")
             if arguments.contains_key("from_openapi") && manifest_holds(body, PLACEHOLDER_HOST) =>
         {
-            "Nothing was written. `base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API."
+            "Nothing was written. `base_url` in `manifest` is a placeholder: the document names no server. Call create_source again with `url`, the base URL of the API."
         }
-        ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) && effects_allowed => {
-            "Nothing was written: the call had no `write: true`. `base_url` in `manifest` is a placeholder: call create_manifest again with `url`, the base URL of the API, and `write: true`."
+        ("ok", "create_source") if manifest_holds(body, PLACEHOLDER_HOST) && effects_allowed => {
+            "Nothing was written: the call had no `write: true`. `base_url` in `manifest` is a placeholder: call create_source again with `url`, the base URL of the API, and `write: true`."
         }
-        ("ok", "create_manifest") if manifest_holds(body, PLACEHOLDER_HOST) => {
+        ("ok", "create_source") if manifest_holds(body, PLACEHOLDER_HOST) => {
             "Nothing was written, and this server writes no file. `base_url` in `manifest` is a placeholder: set the real one, save it as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
         }
-        ("ok", "create_manifest") if manifest_holds(body, "# GAP:") && effects_allowed => {
-            "Nothing was written: the call had no `write: true`. Read the `# GAP:` lines of `manifest`, call create_manifest again with `write: true`, and complete what the API needs in manifests/<name>/manifest.yaml before create_pipeline."
+        ("ok", "create_source") if manifest_holds(body, "# GAP:") && effects_allowed => {
+            "Nothing was written: the call had no `write: true`. Read the `# GAP:` lines of `manifest`, call create_source again with `write: true`, and complete what the API needs in manifests/<name>/manifest.yaml before create_pipeline."
         }
-        ("ok", "create_manifest") if manifest_holds(body, "# GAP:") => {
+        ("ok", "create_source") if manifest_holds(body, "# GAP:") => {
             "Nothing was written, and this server writes no file. Read the `# GAP:` lines of `manifest`, complete what the API needs, save it as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
         }
-        ("ok", "create_manifest") if effects_allowed => {
-            "Nothing was written: the call had no `write: true`. Call create_manifest again with `write: true` to write manifests/<name>/manifest.yaml, then call create_pipeline."
+        ("ok", "create_source") if effects_allowed => {
+            "Nothing was written: the call had no `write: true`. Call create_source again with `write: true` to write manifests/<name>/manifest.yaml, then call create_pipeline."
         }
-        ("ok", "create_manifest") => {
+        ("ok", "create_source") => {
             "Nothing was written, and this server writes no file: save `manifest` as manifests/<name>/manifest.yaml yourself, then call create_pipeline."
         }
         ("ok", "detect_pagination")
@@ -1292,7 +1302,7 @@ fn written_next(
             (Some(Value::Null), _) => Some(
                 "Nothing was written, and without `plan` nothing would be: `messages` says why.",
             ),
-            (Some(_), "create_manifest") if effects_allowed => Some(
+            (Some(_), "create_source") if effects_allowed => Some(
                 "Nothing was written. Call again without `plan` to write `would_write`; to replace a file that exists, add `force`.",
             ),
             (Some(_), _) if effects_allowed => {
@@ -1305,13 +1315,13 @@ fn written_next(
         };
     }
     Some(match name {
-        "create_manifest" if manifest_holds(body, PLACEHOLDER_HOST) => {
-            "`base_url` in `manifest` is a placeholder: the document names no server. Call create_manifest again with `url`, the base URL of the API, and `force`."
+        "create_source" if manifest_holds(body, PLACEHOLDER_HOST) => {
+            "`base_url` in `manifest` is a placeholder: the document names no server. Call create_source again with `url`, the base URL of the API, and `force`."
         }
-        "create_manifest" if manifest_holds(body, "# GAP:") => {
+        "create_source" if manifest_holds(body, "# GAP:") => {
             "Read the `# GAP:` lines of `manifest`. Say what the API needs in the arguments or in the file `written`, then call detect_pagination with `manifest` set to it."
         }
-        "create_manifest" if written => {
+        "create_source" if written => {
             "Call detect_pagination with `manifest` set to `written`, and a `source_secret` for each secret the manifest declares."
         }
         "detect_pagination" if !written => {
@@ -1675,7 +1685,7 @@ mod tests {
         assert_eq!(ran("database.yaml"), format!("{RUN_THEN} Labels wait."));
         let refused_by_both = ran("remote.yaml");
         assert!(
-            refused_by_both.contains("`clyote status orders`"),
+            refused_by_both.contains("`clyote status pipeline orders`"),
             "{refused_by_both}"
         );
         assert!(
@@ -1724,7 +1734,7 @@ mod tests {
                 json!({"plan": true, "destination": "local"}),
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"plan": true, "from_registry": true}),
             ),
         ] {
@@ -1794,8 +1804,11 @@ mod tests {
         // `create_pipeline` names no Pipeline: the one it wrote gives its id.
         let created = after("shop", json!({}), VALIDATE_THEN_SAMPLE);
         assert!(created.starts_with("Call validate. "), "{created}");
-        assert!(created.contains("`clyote sample shop`"), "{created}");
-        assert!(created.contains("`clyote run shop`"), "{created}");
+        assert!(
+            created.contains("`clyote sample pipeline shop`"),
+            "{created}"
+        );
+        assert!(created.contains("`clyote run pipeline shop`"), "{created}");
         let validated = after("shop", json!({"pipeline": "shop"}), SAMPLE_NEXT);
         assert!(!validated.contains("Call sample"), "{validated}");
         assert!(validated.contains("`mysql`"), "{validated}");
@@ -1824,7 +1837,7 @@ mod tests {
     fn an_id_without_a_manifest_is_told_in_the_commands_words_and_names_the_tool() {
         let cli = clyote_core::product::binary::CLI;
         let said = format!(
-            "No manifest has this id: run `{cli} list manifests` to see the ids. Did you mean `usgs-earthquakes`?"
+            "No manifest has this id: run `{cli} list sources` to see the ids. Did you mean `usgs-earthquakes`?"
         );
         let body = json!({"exit_code": 2, "diagnostics": [
             {
@@ -1842,12 +1855,12 @@ mod tests {
         );
         assert_eq!(
             result["cause"]["message"],
-            "No manifest has this id: run `list_manifests` to see the ids. Did you mean `usgs-earthquakes`?"
+            "No manifest has this id: run `list_sources` to see the ids. Did you mean `usgs-earthquakes`?"
         );
         let fix = result["cause"]["fix"].as_str().unwrap();
-        assert!(fix.contains("`list_manifests`"), "{fix}");
+        assert!(fix.contains("`list_sources`"), "{fix}");
         assert!(fix.contains("`list_destinations`"), "{fix}");
-        assert!(!result["diagnostics"].to_string().contains("list manifests"));
+        assert!(!result["diagnostics"].to_string().contains("list sources"));
 
         // A line of the log is still the cause when the command says no more.
         let body = json!({"exit_code": 4, "diagnostics": [{
@@ -1938,14 +1951,14 @@ mod tests {
         let draft =
             "# GAP: url_base: replace placeholder\nbase_url: https://api.example.invalid/\n";
         for manifest in [draft, "# GAP: auth\n", "id: a\n"] {
-            let said = next("create_manifest", manifest);
+            let said = next("create_source", manifest);
             assert!(
                 said.starts_with("Nothing was written: the call had no `write: true`."),
                 "{said}"
             );
         }
-        assert!(next("create_manifest", draft).contains("`base_url`"));
-        assert!(next("create_manifest", "# GAP: auth\n").contains("`# GAP:`"));
+        assert!(next("create_source", draft).contains("`base_url`"));
+        assert!(next("create_source", "# GAP: auth\n").contains("`# GAP:`"));
         let missed = "# GAP: pagination for stream 'a' was not detected\n";
         assert!(next("detect_pagination", missed).starts_with("No pagination was added"));
         assert!(next("detect_pagination", "id: a\n").starts_with("Save"));
@@ -1958,10 +1971,10 @@ mod tests {
             "{result}"
         );
         let body = json!({"exit_code": 0, "manifest": "id: a\n"});
-        let result = summarized("create_manifest", json!({"name": "shop"}), body, false);
+        let result = summarized("create_source", json!({"name": "shop"}), body, false);
         assert_eq!(
             result["next"],
-            "Nothing was written: the call had no `write: true`. Call create_manifest again with `write: true` to write manifests/shop/manifest.yaml, then call create_pipeline."
+            "Nothing was written: the call had no `write: true`. Call create_source again with `write: true` to write manifests/shop/manifest.yaml, then call create_pipeline."
         );
         // A server that writes no file does not ask for `write`.
         let mut reply = Reply {
@@ -1970,7 +1983,7 @@ mod tests {
         };
         let arguments = json!({"name": "shop"});
         summarize(
-            "create_manifest",
+            "create_source",
             true,
             false,
             arguments.as_object().unwrap(),

@@ -422,7 +422,7 @@ pub(super) fn show_manifest(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["show", "manifest", "--json"]);
+    let mut argv = words(&["show", "source", "--json"]);
     argv.push(path_flag("--dir", admitted.path("dir")));
     argv.push("--".into());
     let file = admitted.path("name");

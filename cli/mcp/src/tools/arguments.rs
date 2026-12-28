@@ -202,7 +202,7 @@ impl<'a> Arguments<'a> {
         // read it as not given.
         let given = |name: &str| !matches!(arguments.get(name), None | Some(Value::Bool(false)));
         // The published manifest is copied as it is.
-        if tool.name == "create_manifest" {
+        if tool.name == "create_source" {
             let copy = ["from", "from_registry"]
                 .into_iter()
                 .find(|name| given(name));
@@ -274,7 +274,7 @@ impl<'a> Arguments<'a> {
         }
         // A manifest that exists is replaced only by a call that writes one.
         let writing = |name| arguments.get(name) == Some(&Value::Bool(true));
-        if tool.name == "create_manifest"
+        if tool.name == "create_source"
             && given("force")
             && !writing(WRITE)
             && !writing("from_registry")
@@ -366,7 +366,7 @@ impl<'a> Arguments<'a> {
         }
         // Beside a document, `url` is not a second source: it replaces the document's servers.
         let replaces =
-            |name: &str| tool.name == "create_manifest" && name == "url" && given("from_openapi");
+            |name: &str| tool.name == "create_source" && name == "url" && given("from_openapi");
         if let Some(first) = tool.one_of.first() {
             let sources = tool
                 .one_of
@@ -374,8 +374,8 @@ impl<'a> Arguments<'a> {
                 .filter(|name| given(name) && !replaces(name))
                 .count();
             if sources != 1 {
-                // Two sources of `create_manifest` mean that one of them copies a published one.
-                let message = if sources > 1 && tool.name == "create_manifest" {
+                // Two sources of `create_source` mean that one of them copies a published one.
+                let message = if sources > 1 && tool.name == "create_source" {
                     let copy = if given("from") {
                         "from"
                     } else {
@@ -431,8 +431,8 @@ impl<'a> Arguments<'a> {
 /// a call that gives none. No input schema can say it: the Anthropic API takes no combinator at the
 /// top of a schema, and Claude Code leaves out a tool that has one.
 pub(super) fn one_of_rule(tool: &Tool) -> Option<String> {
-    // `create_manifest` takes `url` beside `from_openapi`.
-    let count = if tool.name == "create_manifest" {
+    // `create_source` takes `url` beside `from_openapi`.
+    let count = if tool.name == "create_source" {
         "at least"
     } else {
         "exactly"

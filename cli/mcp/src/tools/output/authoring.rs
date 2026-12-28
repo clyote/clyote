@@ -9,16 +9,16 @@ use super::{Success, any_of, counter, document, keys, object};
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
-    "create_manifest",
+    "create_source",
     "create_pipeline",
     "create_stage",
     "list_config_versions",
     "publish_config",
-    "list_manifests",
+    "list_sources",
     "update",
     "list_destinations",
     "list_pipelines",
-    "show_manifest",
+    "show_source",
     "show_destination",
     "infer_schema",
     "detect_pagination",
@@ -476,7 +476,7 @@ fn written_keys() -> [(&'static str, Value); 2] {
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
-        "create_manifest" => {
+        "create_source" => {
             let mut success = keys(
                 vec![
                     (
@@ -532,8 +532,8 @@ pub(super) fn success(name: &str) -> Option<Success> {
             success.properties.extend(written_keys());
             success
         }
-        "show_manifest" => document(any_of([source_describe(), json!({"type": "object"})])),
-        "list_manifests" => document(source_list()),
+        "show_source" => document(any_of([source_describe(), json!({"type": "object"})])),
+        "list_sources" => document(source_list()),
         "update" => document(newer_versions()),
         "list_destinations" => document(destination_list()),
         "show_destination" => document(any_of([destination_describe(), json!({"type": "object"})])),

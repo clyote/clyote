@@ -620,7 +620,7 @@ fn bundle(
     if tool.name == "create_pipeline" {
         create_paths(server, arguments, admitted, &dir)?;
     }
-    if tool.name == "create_manifest" {
+    if tool.name == "create_source" {
         if arguments.value("from_registry") == Some(&Value::Bool(true))
             || arguments.text("from").is_some()
         {
@@ -693,7 +693,7 @@ fn catalog_files(
     Ok(())
 }
 
-/// The one file `create_manifest` writes, `manifests/<id>/manifest.yaml` of the bundle: its folder
+/// The one file `create_source` writes, `manifests/<id>/manifest.yaml` of the bundle: its folder
 /// and the file are pinned like the files of `create_pipeline`, and a link in the way is refused.
 /// A server started with `--allow-pipeline` does not let an agent write the manifest a listed
 /// Pipeline reads: it says where that Pipeline's secrets are sent.
@@ -723,7 +723,7 @@ fn manifest_output(
     Ok(target)
 }
 
-/// The file `create_manifest` writes with `write`.
+/// The file `create_source` writes with `write`.
 fn write_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -775,7 +775,7 @@ fn completed_manifest(server: &Server, admitted: &mut Admitted) -> Result<(), Re
     Ok(())
 }
 
-/// The files `create_manifest` writes for a copy of a published manifest: the folder of `name`,
+/// The files `create_source` writes for a copy of a published manifest: the folder of `name`,
 /// else of the id `from` names.
 fn pull_paths(
     server: &Server,
@@ -1362,7 +1362,7 @@ pub(crate) fn admit(
             | Kind::Confirm => {}
         }
     }
-    if tool.name != "create_manifest" && arguments.value(WRITE) == Some(&Value::Bool(true)) {
+    if tool.name != "create_source" && arguments.value(WRITE) == Some(&Value::Bool(true)) {
         completed_manifest(server, &mut admitted)?;
     }
     if tool.name == "enrich_taxonomy_approve" && arguments.text("out").is_none() {

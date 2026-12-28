@@ -22,7 +22,7 @@ const OF_THE_WORKDIR: [&str; 13] = [
     "explain",
     "help",
     "create_pipeline",
-    "create_manifest",
+    "create_source",
     "create_stage",
     "detect_pagination",
     "infer_schema",

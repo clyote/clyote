@@ -154,7 +154,7 @@ pub(crate) struct Tool {
 
 /// Arguments a tool still takes and no longer lists, so that a call written for 0.1.x works:
 /// a published manifest comes into a project with `create_pipeline` and its `source`.
-const UNLISTED: [(&str, &str); 1] = [("create_manifest", "from_registry")];
+const UNLISTED: [(&str, &str); 1] = [("create_source", "from_registry")];
 
 pub(crate) fn unlisted(tool: &str, argument: &str) -> bool {
     UNLISTED.contains(&(tool, argument))
@@ -176,12 +176,12 @@ impl Tool {
         };
         match self.name {
             _ if self.read_form().is_some_and(enabled) => Class::Read,
-            "create_manifest" if enabled("from_registry") || arguments.contains_key("from") => {
+            "create_source" if enabled("from_registry") || arguments.contains_key("from") => {
                 Class::Writes("writes_files")
             }
             // Every stream and stage, not one: its own consent.
             "reset_state" if enabled("start_over") => deletes("start_over"),
-            "create_manifest" | "detect_pagination" | "infer_schema"
+            "create_source" | "detect_pagination" | "infer_schema"
                 if enabled(WRITE) && !enabled("plan") =>
             {
                 Class::Writes("writes_files")
@@ -223,7 +223,7 @@ impl Tool {
     fn read_form(&self) -> Option<&'static str> {
         match self.name {
             "create_pipeline"
-            | "create_manifest"
+            | "create_source"
             | "create_stage"
             | "run"
             | "repair"
@@ -361,7 +361,7 @@ pub(crate) fn list(server: &Server, output_schemas: bool) -> Value {
         .map(|tool| {
             let mut schema = input_schema(tool, server.allow_effects);
             // An annotation holds for the worst the tool can do: a tool that writes with `write`
-            // (`create_manifest` also with `from_registry`), or that has an effect with another
+            // (`create_source` also with `from_registry`), or that has an effect with another
             // argument, reads only where the server offers no effect.
             let mut reads = !tool.class.has_effect()
                 && !(server.allow_effects && (tool.takes_write() || tool.has_effect_argument()));
@@ -428,6 +428,17 @@ fn span_effect(tool: Option<&Tool>, arguments: &Map<String, Value>) -> &'static 
     tool.map_or("unknown", |tool| tool.class_for(arguments).effect())
 }
 
+/// The name of the tool that answers `name`: a tool that was called a manifest's is still
+/// answered by that name, and listed by the one it has now.
+fn now_named(name: &str) -> &str {
+    match name {
+        "list_manifests" => "list_sources",
+        "show_manifest" => "show_source",
+        "create_manifest" => "create_source",
+        name => name,
+    }
+}
+
 /// Call the tool `request` names for request `id`, and record the call in the audit log when there
 /// is one. A malformed request is a failed call with the tool name `unknown` and the refusal code
 /// of an invalid argument; it runs nothing and has no audit line.
@@ -438,6 +449,7 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
         Ok((name, arguments)) => (name, arguments, None),
         Err(reason) => ("", &no_arguments, Some(reason)),
     };
+    let name = now_named(name);
     let tool = TOOLS.iter().find(|tool| tool.name == name);
     let call = Call::new(tool, name, arguments);
     let tool_name = tool.map_or("unknown", |tool| tool.name);
@@ -594,14 +606,17 @@ fn sample_typed(name: &str, arguments: &Map<String, Value>) -> Option<String> {
     };
     let what = match text("source") {
         Some(source) => format!(
-            "--source {}",
+            "source {}",
             plain(clyote_core::official::id_of(source), "ID")
         ),
-        None => plain(text("pipeline").unwrap_or_default(), "PIPELINE"),
+        None => format!(
+            "pipeline {}",
+            plain(text("pipeline").unwrap_or_default(), "PIPELINE")
+        ),
     };
     let cli = clyote_core::product::binary::CLI;
     Some(format!(
-        " A person can also type `{cli} run {what} --sample`, and `query` with `sample`: true then reads it."
+        " A person can also type `{cli} sample {what}`, and `query` with `sample`: true then reads it."
     ))
 }
 
@@ -827,7 +842,7 @@ mod tests {
     fn a_manifest_from_a_document_takes_what_differs_and_one_from_the_registry_takes_nothing() {
         let tool = TOOLS
             .iter()
-            .find(|tool| tool.name == "create_manifest")
+            .find(|tool| tool.name == "create_source")
             .unwrap();
         let checked = |value: Value| {
             Arguments::checked(tool, value.as_object().unwrap())
@@ -980,14 +995,14 @@ mod tests {
             (names.into(), "SOURCE_API_TOKEN".into()),
         ];
         for (name, arguments) in [
-            ("show_manifest", json!({"name": "pokeapi"})),
+            ("show_source", json!({"name": "pokeapi"})),
             ("help", json!({})),
             (
                 "create_stage",
                 json!({"pipeline": "pipelines/orders/pipeline.yaml", "kind": "transform"}),
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"name": "orders-api", "url": "https://api.example/"}),
             ),
         ] {
@@ -1252,7 +1267,7 @@ mod tests {
     fn a_call_of_0_1_with_from_registry_is_taken_and_no_tool_list_says_it() {
         let tool = TOOLS
             .iter()
-            .find(|tool| tool.name == "create_manifest")
+            .find(|tool| tool.name == "create_source")
             .unwrap();
         for effects in [false, true] {
             let schema = input_schema(tool, effects);
@@ -1279,7 +1294,7 @@ mod tests {
             ("run", A_SUBJECT),
             ("query", A_SUBJECT),
             ("export", A_SUBJECT),
-            ("create_manifest", A_SOURCE),
+            ("create_source", A_SOURCE),
             ("detect_pagination", EXACTLY_A_SOURCE),
             ("infer_schema", EXACTLY_A_SOURCE),
             ("validate", A_TARGET),
@@ -1309,17 +1324,17 @@ mod tests {
             assert_eq!(refusal.code, ARGUMENT_INVALID, "{name} {arguments}");
             refusal.message
         };
-        assert_eq!(refused("create_manifest", json!({"name": "a"})), A_SOURCE);
+        assert_eq!(refused("create_source", json!({"name": "a"})), A_SOURCE);
         assert_eq!(
             refused(
-                "create_manifest",
+                "create_source",
                 json!({"name": "a", "url": "https://api.example.com", "from_registry": true})
             ),
             "`from_registry` takes neither `url` nor `from_openapi`."
         );
         assert_eq!(
             refused(
-                "create_manifest",
+                "create_source",
                 json!({"name": "a", "from_registry": false})
             ),
             A_SOURCE
@@ -1327,24 +1342,24 @@ mod tests {
         // A copy of a published manifest takes its id when no name is given.
         let manifest = TOOLS
             .iter()
-            .find(|tool| tool.name == "create_manifest")
+            .find(|tool| tool.name == "create_source")
             .unwrap();
         let copy = json!({"from": "official:pokeapi@0.1.0", "force": true});
         assert!(Arguments::checked(manifest, copy.as_object().unwrap()).is_ok());
         assert_eq!(
-            refused("create_manifest", json!({"url": "https://api.example.com"})),
+            refused("create_source", json!({"url": "https://api.example.com"})),
             "Required without `from`."
         );
         assert_eq!(
             refused(
-                "create_manifest",
+                "create_source",
                 json!({"from": "official:pokeapi", "write": true})
             ),
             "Not with `from`: it always writes."
         );
         assert_eq!(
             refused(
-                "create_manifest",
+                "create_source",
                 json!({"from": "official:pokeapi", "url": "https://api.example.com"})
             ),
             "`from` takes neither `url` nor `from_openapi`."
@@ -1895,12 +1910,12 @@ mod tests {
             ),
             ("sample", json!({"pipeline": "c", "input": "i"}), "input"),
             (
-                "create_manifest",
+                "create_source",
                 json!({"name": "a", "url": "https://a.test", "force": true}),
                 "force",
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"name": "a", "from_registry": true, "write": true}),
                 "write",
             ),
@@ -2001,7 +2016,7 @@ mod tests {
         }
         for (name, given) in [
             (
-                "create_manifest",
+                "create_source",
                 json!({"name": "a", "url": "https://a.test", "write": true, "force": true}),
             ),
             (
@@ -2049,14 +2064,14 @@ mod tests {
             ("reset_state", json!({"pipeline": "c", "start_over": true})),
             // A client that fills in every default says `false` where nothing was asked.
             (
-                "create_manifest",
+                "create_source",
                 json!({
                     "name": "a", "url": "https://a.test", "stream": ["s"], "write": true,
                     "force": false, "from_registry": false, "plan": false,
                 }),
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"name": "a", "from_registry": true, "force": false}),
             ),
             (
@@ -2118,11 +2133,11 @@ mod tests {
                 "none",
             ),
             ("reset_state", json!({"plan": true}), "none"),
-            ("create_manifest", json!({}), "none"),
-            ("create_manifest", json!({"write": true}), "writes_files"),
-            ("create_manifest", json!({"write": false}), "none"),
+            ("create_source", json!({}), "none"),
+            ("create_source", json!({"write": true}), "writes_files"),
+            ("create_source", json!({"write": false}), "none"),
             (
-                "create_manifest",
+                "create_source",
                 json!({"write": true, "plan": true}),
                 "none",
             ),
@@ -2136,22 +2151,22 @@ mod tests {
             ("infer_schema", json!({"write": false}), "none"),
             ("infer_schema", json!({"write": true}), "writes_files"),
             (
-                "create_manifest",
+                "create_source",
                 json!({"from_registry": true}),
                 "writes_files",
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"from_registry": true, "plan": true}),
                 "none",
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"from": "official:pokeapi"}),
                 "writes_files",
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"from": "official:pokeapi", "plan": true}),
                 "none",
             ),

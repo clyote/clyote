@@ -22,7 +22,7 @@ pub(crate) fn replaces_rows(arguments: &Map<String, Value>) -> bool {
 pub(super) const REPAIR: Tool = Tool {
     name: "repair",
     title: "",
-    description: "`clyote repair`: extract a past period of one stream again and commit it window by window; the live cursor never moves. This writes: ask the person first, then give `confirm`. With `plan`, write nothing and return the range, windows, counts and `run_arguments`. With `abandon`, end one repair. See `docs/reference/repair.md`.",
+    description: "`clyote repair pipeline`: extract a past period of one stream again and commit it window by window; the live cursor never moves. This writes: ask the person first, then give `confirm`. With `plan`, write nothing and return the range, windows, counts and `run_arguments`. With `abandon`, end one repair. See `docs/reference/repair.md`.",
     class: Class::Writes("writes_destination"),
     network: true,
     companion: None,
@@ -100,7 +100,7 @@ pub(super) const REPAIR: Tool = Tool {
 
 pub(super) const LIST_REPAIRS: Tool = command_tool!(
     "list_repairs",
-    "`clyote list repairs`: the open and complete repairs of a pipeline. Writes nothing and reads no source.",
+    "`clyote list repairs pipeline`: the open and complete repairs of a pipeline. Writes nothing and reads no source.",
     Class::Read,
     true,
     None,
