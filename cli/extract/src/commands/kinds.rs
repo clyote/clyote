@@ -3,7 +3,6 @@
 //! refused with the command to write.
 use clyote_runtime::outln;
 use std::ffi::OsString;
-use std::path::Path;
 use std::process::ExitCode;
 
 use super::first_use;

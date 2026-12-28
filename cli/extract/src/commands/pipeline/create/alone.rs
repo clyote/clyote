@@ -14,7 +14,6 @@ use clyote_runtime::samples::Remembered;
 use serde_json::{Map, Value};
 use std::{
     collections::BTreeMap,
-    io::IsTerminal,
     path::{Path, PathBuf},
 };
 
