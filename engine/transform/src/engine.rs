@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use datafusion::catalog::streaming::StreamingTable;
+use datafusion::catalog::{CatalogProvider, MemorySchemaProvider};
+use datafusion::common::TableReference;
 use datafusion::error::{DataFusionError, Result as DfResult};
 use datafusion::execution::TaskContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
@@ -28,10 +30,13 @@ use datafusion::prelude::{DataFrame, SessionConfig, SessionContext};
 use object_store::ObjectStore;
 use url::Url;
 
-use crate::{LimitKind, Relation};
+use crate::{LimitKind, Relation, TableName};
 
 /// The input relations of a query, by name.
-pub(crate) type Relations = BTreeMap<String, Arc<dyn Relation>>;
+pub(crate) type Relations = BTreeMap<TableName, Arc<dyn Relation>>;
+
+/// The catalog a session has, which holds the schema of every two-part name.
+const CATALOG: &str = "datafusion";
 
 /// Batches of one relation that wait between its reader and the query. The reader blocks when the
 /// query is slower, so a scan holds this many batches and the one it is making.
@@ -377,17 +382,37 @@ fn session(
     for (name, relation) in relations {
         let schema = relation.schema();
         let scan = Scan {
-            name: name.clone(),
+            name: name.to_string(),
             schema: schema.clone(),
             relation: Arc::clone(relation),
             reads: Arc::clone(reads),
         };
         let table = StreamingTable::try_new(schema, vec![Arc::new(scan)])
             .map_err(|e| EngineError::Other(e.to_string()))?;
-        ctx.register_table(name.as_str(), Arc::new(table))
+        let reference = match &name.schema {
+            Some(within) => {
+                add_schema(&ctx, within)?;
+                TableReference::partial(within.clone(), name.table.clone())
+            }
+            None => TableReference::bare(name.table.clone()),
+        };
+        ctx.register_table(reference, Arc::new(table))
             .map_err(|e| EngineError::Other(e.to_string()))?;
     }
     Ok(ctx)
+}
+
+/// Adds the schema `name` to the catalog of `ctx`, once.
+fn add_schema(ctx: &SessionContext, name: &str) -> Result<(), EngineError> {
+    let catalog = ctx
+        .catalog(CATALOG)
+        .ok_or_else(|| EngineError::Other("the session has no catalog".to_owned()))?;
+    if catalog.schema(name).is_none() {
+        catalog
+            .register_schema(name, Arc::new(MemorySchemaProvider::new()))
+            .map_err(|e| EngineError::Other(e.to_string()))?;
+    }
+    Ok(())
 }
 
 /// The frame of one `SELECT`, parsed as [`crate::dialect`] reads it: names and types are resolved,
@@ -464,7 +489,7 @@ fn query(
 /// because no row exists.
 pub(crate) fn plan(
     sql: &str,
-    relations: &BTreeMap<String, SchemaRef>,
+    relations: &BTreeMap<TableName, SchemaRef>,
     max_memory_bytes: u64,
 ) -> Result<SchemaRef, EngineError> {
     let empty: Relations = relations

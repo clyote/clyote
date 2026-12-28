@@ -17,6 +17,7 @@ mod json_bool;
 mod normalize;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -55,6 +56,49 @@ pub trait Relation: Send + Sync {
     /// Opens one pass over the relation. A query that reads the relation twice (a self join), and
     /// each output that reads it, opens its own pass: every pass gives the same batches.
     fn scan(&self) -> Batches;
+}
+
+/// The name a query reads a table by: `table` alone, or `schema.table`. Both parts are exact: a
+/// part that is not a lower-case identifier is what the SQL wrote between quotes.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TableName {
+    pub schema: Option<String>,
+    pub table: String,
+}
+
+impl TableName {
+    /// `table`, with no schema.
+    pub fn bare(table: impl Into<String>) -> Self {
+        Self {
+            schema: None,
+            table: table.into(),
+        }
+    }
+
+    /// `table` of the schema `schema`.
+    pub fn within(schema: impl Into<String>, table: impl Into<String>) -> Self {
+        Self {
+            schema: Some(schema.into()),
+            table: table.into(),
+        }
+    }
+}
+
+/// As SQL writes it: a part that is not a lower-case identifier between double quotes.
+impl fmt::Display for TableName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let part = |name: &str| {
+            if is_identifier(name) {
+                name.to_owned()
+            } else {
+                format!("\"{}\"", name.replace('"', "\"\""))
+            }
+        };
+        if let Some(schema) = &self.schema {
+            write!(f, "{}.", part(schema))?;
+        }
+        f.write_str(&part(&self.table))
+    }
 }
 
 /// Batches the caller already holds, as a relation.
@@ -108,47 +152,104 @@ pub fn run_streaming<E: From<TransformError>>(
     for &(name, sql) in outputs {
         check::check(name, sql, &relation_names)?;
     }
+    let relations: engine::Relations = inputs
+        .iter()
+        .map(|(name, relation)| (TableName::bare(name.as_str()), Arc::clone(relation)))
+        .collect();
+    for &(name, sql) in outputs {
+        drive(
+            (name, sql),
+            &relations,
+            limits,
+            max_query,
+            &cancel,
+            &mut |batch| sink(name, batch),
+        )?;
+    }
+    Ok(())
+}
+
+/// Runs one `SELECT` over tables that may have a schema, and hands every result batch to `sink`.
+/// Every table the SQL reads must be a key of `tables`; a name is matched exactly, as
+/// [`table_references`] gives it. `name` is what an error calls the query. Limits, deadline and
+/// cancellation are those of [`run_streaming`], whose rule that a relation is a lower-case
+/// identifier does not hold here.
+pub fn run_query<E: From<TransformError>>(
+    (name, sql): (&str, &str),
+    tables: &BTreeMap<TableName, Arc<dyn Relation>>,
+    limits: &Limits,
+    max_query: Option<Duration>,
+    cancel: Arc<AtomicBool>,
+    mut sink: impl FnMut(RecordBatch) -> Result<(), E>,
+) -> Result<(), E> {
+    let read = table_references(name, sql).map_err(|error| match error {
+        PlanError::MissingRelation { output, relation } => {
+            TransformError::MissingRelation { output, relation }
+        }
+        PlanError::Syntax { output, message }
+        | PlanError::Plan { output, message }
+        | PlanError::Engine { output, message } => TransformError::Sql { output, message },
+    })?;
+    if let Some(missing) = read.iter().find(|table| !tables.contains_key(table)) {
+        return Err(TransformError::MissingRelation {
+            output: name.to_string(),
+            relation: missing.to_string(),
+        }
+        .into());
+    }
+    drive((name, sql), tables, limits, max_query, &cancel, &mut sink)
+}
+
+/// Runs one checked query and hands each result batch to `sink`.
+fn drive<E: From<TransformError>>(
+    (name, sql): (&str, &str),
+    relations: &engine::Relations,
+    limits: &Limits,
+    max_query: Option<Duration>,
+    cancel: &Arc<AtomicBool>,
+    sink: &mut dyn FnMut(RecordBatch) -> Result<(), E>,
+) -> Result<(), E> {
     let query_limits = engine::QueryLimits {
         max_memory_bytes: limits.max_memory_bytes,
         max_input_rows: limits.max_input_rows,
         max_input_bytes: limits.max_input_bytes,
     };
-    for &(name, sql) in outputs {
-        let engine_failed = |message: String| TransformError::Engine {
-            output: name.to_string(),
-            message,
-        };
-        let mut refused: Option<E> = None;
-        let mut delivered = false;
-        let mut on_batch = |batch: RecordBatch| {
-            let handed = normalize::normal_batch(batch)
-                .map_err(|error| E::from(engine_failed(error.to_string())))
-                .and_then(|batch| sink(name, batch));
-            match handed {
-                Ok(()) => delivered = true,
-                Err(error) => refused = Some(error),
-            }
-            refused.is_none()
-        };
-        let ended = engine::execute(sql, inputs, query_limits, max_query, &cancel, &mut on_batch);
-        match ended {
-            Ok(schema) => {
-                if !delivered {
-                    sink(
-                        name,
-                        RecordBatch::new_empty(normalize::normal_schema(&schema)),
-                    )?;
-                }
-            }
-            Err(engine::EngineError::Refused) => {
-                return Err(refused.unwrap_or_else(|| {
-                    engine_failed("a result batch was refused without a reason".to_owned()).into()
-                }));
-            }
-            Err(error) => return Err(query_failure(name, error, limits, max_query).into()),
+    let engine_failed = |message: String| TransformError::Engine {
+        output: name.to_string(),
+        message,
+    };
+    let mut refused: Option<E> = None;
+    let mut delivered = false;
+    let mut on_batch = |batch: RecordBatch| {
+        let handed = normalize::normal_batch(batch)
+            .map_err(|error| E::from(engine_failed(error.to_string())))
+            .and_then(&mut *sink);
+        match handed {
+            Ok(()) => delivered = true,
+            Err(error) => refused = Some(error),
         }
+        refused.is_none()
+    };
+    let ended = engine::execute(
+        sql,
+        relations,
+        query_limits,
+        max_query,
+        cancel,
+        &mut on_batch,
+    );
+    match ended {
+        Ok(schema) => {
+            if !delivered {
+                sink(RecordBatch::new_empty(normalize::normal_schema(&schema)))?;
+            }
+            Ok(())
+        }
+        Err(engine::EngineError::Refused) => Err(refused.unwrap_or_else(|| {
+            engine_failed("a result batch was refused without a reason".to_owned()).into()
+        })),
+        Err(error) => Err(query_failure(name, error, limits, max_query).into()),
     }
-    Ok(())
 }
 
 /// Why the query of output `name` failed, as the library reports it.
@@ -280,16 +381,17 @@ pub fn check_sql(outputs: &[(&str, &str)], relations: &BTreeSet<&str>) -> Result
 }
 
 /// The table names that one `SELECT` reads, as the engine resolves them: an unquoted name in lower
-/// case, a qualified name with its dots, and no common table expression. A caller that has to
-/// load its relations first asks this to load only those the SQL names.
+/// case, the schema of a two-part name apart from the table, and no common table expression. A
+/// caller that has to load its relations first asks this to load only those the SQL names.
 ///
 /// The SQL follows the rules of [`check_sql`]: a statement that does not parse or is not one
-/// `SELECT` is [`PlanError::Syntax`]. `output` is the name that error carries.
-pub fn table_references(output: &str, sql: &str) -> Result<BTreeSet<String>, PlanError> {
-    Ok(check::references(output, sql)?
+/// `SELECT` is [`PlanError::Syntax`], and a name of three parts is
+/// [`PlanError::MissingRelation`]. `output` is the name that error carries.
+pub fn table_references(output: &str, sql: &str) -> Result<BTreeSet<TableName>, PlanError> {
+    check::references(output, sql)?
         .into_iter()
-        .map(|reference| reference.to_string())
-        .collect())
+        .map(|reference| check::table_name(output, &reference))
+        .collect()
 }
 
 /// Plans each `(output table name, SQL)` over empty relations that have the given Arrow schemas,
@@ -306,27 +408,32 @@ pub fn plan(
 ) -> Result<BTreeMap<String, arrow::datatypes::SchemaRef>, PlanError> {
     let relation_names: BTreeSet<&str> = inputs.keys().map(String::as_str).collect();
     check_sql(outputs, &relation_names)?;
+    let relations: BTreeMap<TableName, SchemaRef> = inputs
+        .iter()
+        .map(|(name, schema)| (TableName::bare(name.as_str()), schema.clone()))
+        .collect();
     let mut planned = BTreeMap::new();
     for (name, sql) in outputs {
-        let schema = engine::plan(sql, inputs, PLAN_MEMORY_BYTES).map_err(|error| match error {
-            engine::EngineError::Sql(message) => PlanError::Plan {
-                output: name.to_string(),
-                message,
-            },
-            engine::EngineError::ResourcesExhausted => PlanError::Engine {
-                output: name.to_string(),
-                message: "the planner ran out of memory".to_string(),
-            },
-            engine::EngineError::Other(message) => PlanError::Engine {
-                output: name.to_string(),
-                message: engine::printable(&message, engine::MAX_MESSAGE_BYTES),
-            },
-            // A plan reads no row and has no caller to wait for, so nothing else can stop it.
-            other => PlanError::Engine {
-                output: name.to_string(),
-                message: format!("the planner stopped: {other:?}"),
-            },
-        })?;
+        let schema =
+            engine::plan(sql, &relations, PLAN_MEMORY_BYTES).map_err(|error| match error {
+                engine::EngineError::Sql(message) => PlanError::Plan {
+                    output: name.to_string(),
+                    message,
+                },
+                engine::EngineError::ResourcesExhausted => PlanError::Engine {
+                    output: name.to_string(),
+                    message: "the planner ran out of memory".to_string(),
+                },
+                engine::EngineError::Other(message) => PlanError::Engine {
+                    output: name.to_string(),
+                    message: engine::printable(&message, engine::MAX_MESSAGE_BYTES),
+                },
+                // A plan reads no row and has no caller to wait for, so nothing else can stop it.
+                other => PlanError::Engine {
+                    output: name.to_string(),
+                    message: format!("the planner stopped: {other:?}"),
+                },
+            })?;
         planned.insert(name.to_string(), schema);
     }
     Ok(planned)
