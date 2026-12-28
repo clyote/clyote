@@ -11,6 +11,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - The lines a person reads write the home folder as `~`, as `create pipeline` does. JSON, JSON logs, the commands to copy and refusals keep the whole path.
 - A run that publishes files reads each object it staged back once, before it makes it visible, and not again for the run record. A replayed run, a recovery and `status` verify as before.
+- A run that reads pages by number or offset asks for the next page before it writes the last batch of the one it has, so the two waits overlap. The rows, the requests and the saved state are the same; a run whose write fails may have sent one request whose answer it never reads. A token or next-page address the source gives is followed after the write, as before.
 - A stage says where it wrote: `Stage orders-transform (transform): succeeded, 468 row(s) written to data/transformed/shop/.` Its `run --json` result lists `table_folders`. A destination without data folders says what it said before.
 - `create manifest NAME --from` takes what `--source` takes: a manifest of the project first, then a published one (`ID`, `ID@VERSION` or `official:ID`); it asked for `official:ID`. So does `from` of MCP's `create_manifest`. A copy of a manifest of the project needs a name of its own.
 

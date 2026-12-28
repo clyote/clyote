@@ -268,6 +268,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             repair_dedup: None,
             repair_source_count: None,
             commits: Default::default(),
+            prefetch: Default::default(),
         };
         let memory = Arc::clone(self.usage.memory());
         let mut replayed_records = 0;
@@ -341,6 +342,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     repair_dedup: None,
                     repair_source_count: None,
                     commits: Default::default(),
+                    prefetch: Default::default(),
                 };
                 let mut collected =
                     ParentRows::new(Arc::clone(&worker.usage), worker.plan.parent_cache_bytes);

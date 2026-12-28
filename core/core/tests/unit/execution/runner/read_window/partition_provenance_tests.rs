@@ -130,6 +130,7 @@ fn cursor_observation_error_releases_charged_original_sidecar() {
             repair_dedup: None,
             repair_source_count: None,
             commits: Default::default(),
+            prefetch: Default::default(),
         };
         let window = Window {
             stream: &plan.streams[0],

@@ -1189,6 +1189,8 @@ mod ordinary_json;
 mod parallel;
 #[path = "streamed_pages/partition_memory.rs"]
 mod partition_memory;
+#[path = "streamed_pages/prefetch.rs"]
+mod prefetch;
 
 #[test]
 fn ignored_later_streamed_page_fails_the_read() {

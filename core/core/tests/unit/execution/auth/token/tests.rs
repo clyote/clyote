@@ -2369,6 +2369,7 @@ fn every_auth_response_reservation_is_refunded_and_settled_once() {
             repair_dedup: None,
             repair_source_count: None,
             commits: Default::default(),
+            prefetch: Default::default(),
         };
         let _ = runner.auth_exchange(&request, ExecutionError::OAuthTokenEndpoint);
         assert_eq!(runner.report.response_bytes, consumed);

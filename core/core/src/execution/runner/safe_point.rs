@@ -162,6 +162,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         commits.pages = pages.filter(|_| !commits.unsorted);
     }
 
+    /// Whether a commit may end between two pages of the window stream `index` is reading.
+    pub(super) fn holds_page_commits(&self, index: usize) -> bool {
+        self.commits
+            .get(&index)
+            .is_some_and(|commits| commits.pages.is_some())
+    }
+
     /// A page of stream `index` is complete and another one follows.
     pub(super) fn page_complete(&mut self, index: usize) {
         if let Some(pages) = self

@@ -260,6 +260,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         }
                         Sent::Buffered(_) => return Err(ExecutionError::Configuration),
                     };
+                    let ahead =
+                        (halvable.is_none() && self.may_prefetch(window)).then_some(&page_state);
                     match self.read_streamed_page(
                         window,
                         interval,
@@ -267,6 +269,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         collected,
                         body,
                         &mut replay,
+                        ahead,
                     ) {
                         Ok(page) => break Some(page),
                         Err(ExecutionError::Http) if replay.transport_failed => {
