@@ -273,7 +273,11 @@ impl FileSink for LocalFileSink {
         // A record left by a file that was here before says nothing about this one.
         let result = stage(file, source)
             .and_then(|()| link(&temporary, &target, directory))
-            .and_then(|()| remove_if_present(&self.record_path(request.name)).map_err(io_error));
+            .and_then(|()| {
+                remove_if_present(&self.record_path(request.name))
+                    .map(|_| ())
+                    .map_err(io_error)
+            });
         // The temporary name is never left behind, whatever happened. One that cannot be removed
         // does not change the result: it is said, and the files collector removes it when it is old.
         remove_quietly(&temporary, step::FILE_TEMP_REMOVE);
