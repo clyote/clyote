@@ -8,12 +8,15 @@ use clyote_core::{
 
 #[test]
 fn audit_cli_takes_the_pipeline_by_position_and_refuses_removed_flags() {
-    assert!(crate::Cli::try_parse_from(["clyote-ops", "history", "audit", "conn"]).is_ok());
+    assert!(
+        crate::Cli::try_parse_from(["clyote-ops", "history", "audit", "pipeline", "conn"]).is_ok()
+    );
     assert!(
         crate::Cli::try_parse_from([
             "clyote-ops",
             "history",
             "audit",
+            "pipeline",
             "conn",
             "--pipeline",
             "conn.yaml",
@@ -25,6 +28,7 @@ fn audit_cli_takes_the_pipeline_by_position_and_refuses_removed_flags() {
             "clyote-ops",
             "history",
             "audit",
+            "pipeline",
             "--pipeline-id",
             "conn",
             "--pipeline",
@@ -37,6 +41,7 @@ fn audit_cli_takes_the_pipeline_by_position_and_refuses_removed_flags() {
             "clyote-ops",
             "history",
             "audit",
+            "pipeline",
             "--database",
             "x.duckdb",
             "--json"
@@ -48,6 +53,7 @@ fn audit_cli_takes_the_pipeline_by_position_and_refuses_removed_flags() {
             "clyote-ops",
             "history",
             "audit",
+            "pipeline",
             "--pipeline",
             "conn.yaml",
             "--json"
@@ -148,31 +154,62 @@ fn index_cli_takes_pipeline_and_an_optional_remove() {
             "clyote-ops",
             "history",
             "index",
+            "pipeline",
             "conn",
             "--pipeline",
             "conn.yaml",
         ][..],
-        &["clyote-ops", "history", "index", "conn", "--apply"][..],
         &[
             "clyote-ops",
             "history",
             "index",
+            "pipeline",
+            "conn",
+            "--apply",
+        ][..],
+        &[
+            "clyote-ops",
+            "history",
+            "index",
+            "pipeline",
             "--pipeline-id",
             "conn",
             "--pipeline",
             "conn.yaml",
         ][..],
-        &["clyote-ops", "history", "index", "--database", "x.duckdb"][..],
-    ] {
-        assert!(crate::Cli::try_parse_from(args).is_err(), "{args:?}");
-    }
-    for args in [
-        &["clyote-ops", "history", "index", "conn", "--plan"][..],
-        &["clyote-ops", "history", "index", "--pipeline", "conn.yaml"][..],
         &[
             "clyote-ops",
             "history",
             "index",
+            "pipeline",
+            "--database",
+            "x.duckdb",
+        ][..],
+    ] {
+        assert!(crate::Cli::try_parse_from(args).is_err(), "{args:?}");
+    }
+    for args in [
+        &[
+            "clyote-ops",
+            "history",
+            "index",
+            "pipeline",
+            "conn",
+            "--plan",
+        ][..],
+        &[
+            "clyote-ops",
+            "history",
+            "index",
+            "pipeline",
+            "--pipeline",
+            "conn.yaml",
+        ][..],
+        &[
+            "clyote-ops",
+            "history",
+            "index",
+            "pipeline",
             "--pipeline",
             "conn.yaml",
             "--remove",
@@ -348,7 +385,14 @@ fn index_refuses_a_held_lease_and_reports_a_missing_pipeline() {
 }
 
 fn collect_args(extra: &[&str]) -> Result<crate::Cli, clap::Error> {
-    let mut args = vec!["clyote-ops", "history", "index", "--pipeline", "conn.yaml"];
+    let mut args = vec![
+        "clyote-ops",
+        "history",
+        "index",
+        "pipeline",
+        "--pipeline",
+        "conn.yaml",
+    ];
     args.extend_from_slice(extra);
     crate::Cli::try_parse_from(args)
 }
@@ -356,8 +400,8 @@ fn collect_args(extra: &[&str]) -> Result<crate::Cli, clap::Error> {
 fn index_args(cli: crate::Cli) -> HistoryIndexArgs {
     match cli.command {
         crate::Command::History(HistoryArgs {
-            command: HistoryCommand::Index(args),
-        }) => args,
+            command: HistoryCommand::Index(verb),
+        }) => verb.into_args(),
         _ => panic!("not history index"),
     }
 }

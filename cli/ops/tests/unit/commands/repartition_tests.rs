@@ -4,8 +4,12 @@ use clap::Parser;
 #[test]
 fn command_accepts_plan_and_apply_without_source_execution() {
     let parsed = |arguments: &[&str]| {
-        crate::Cli::try_parse_from(["clyote", "repartition", "orders"].iter().chain(arguments))
-            .is_ok()
+        crate::Cli::try_parse_from(
+            ["clyote", "repartition", "pipeline", "orders"]
+                .iter()
+                .chain(arguments),
+        )
+        .is_ok()
     };
     assert!(parsed(&[
         "--plan",
