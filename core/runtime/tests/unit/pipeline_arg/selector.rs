@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clyote_core::transform::Tool;
 use serde_json::json;
 
-use super::{Part, Places, Refused, choose, part, split, split_after};
+use super::{Part, Places, Refused, Takes, choose, fill, part, split, split_after};
 
 struct Scratch(PathBuf);
 
@@ -191,5 +191,27 @@ fn a_pipeline_is_chosen_once_with_each_part_once() {
             name: "ordres".to_owned(),
             names: vec!["customers".to_owned(), "orders".to_owned()],
         }
+    );
+}
+
+#[test]
+fn a_step_with_two_stages_says_how_to_export_the_tables_of_both() {
+    let scratch = Scratch::new("both-tables");
+    scratch.pipeline(
+        "orders",
+        "kind: pipeline\ntransform:\n  a:\n    outputs:\n      one: {}\n  b:\n    outputs:\n      two: {}\n",
+    );
+    let chosen = choose(&scratch.places(), &["orders.transform".to_owned()])
+        .unwrap()
+        .remove(0);
+    let (mut stage, mut stream) = (None, None);
+    let takes = Takes::StageOrStream(&mut stage, &mut stream, " --out x");
+    assert_eq!(
+        fill(takes, &chosen, "export"),
+        Err(
+            "`orders.transform` names 2 stages: name one (orders.a, orders.b).\nTheir tables \
+             together: clyote export pipeline orders.transformed --out x"
+                .to_owned()
+        )
     );
 }
